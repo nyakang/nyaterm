@@ -157,3 +157,6 @@ windows = { version = "0.61", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[patch.crates-io]
+zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "499b4a4ed465a4530397c338e95f81ff1b2ed87b" }
