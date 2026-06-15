@@ -142,7 +142,7 @@ opendal = { version = "0.55", features = [
     "layers-tracing",
 ] }
 redb = "4.1.0"
-zmodem2 = "0.5"
+zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "499b4a4ed465a4530397c338e95f81ff1b2ed87b" }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
@@ -157,6 +157,3 @@ windows = { version = "0.61", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
-
-[patch.crates-io]
-zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "499b4a4ed465a4530397c338e95f81ff1b2ed87b" }
