@@ -96,7 +96,7 @@ tokio = { version = "1", features = [
     "process",
 ] }
 russh = { version = "0.62", features = ["des", "dsa"] }
-russh-sftp = { path = "crates/russh-sftp" }
+russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "77d890e6bfb88a495a025a0e03bec19ef2c1b219" }
 ssh-key = { version = "0.6", features = ["std"] }
 portable-pty = "0.8"
 uuid = { version = "1", features = ["v4"] }

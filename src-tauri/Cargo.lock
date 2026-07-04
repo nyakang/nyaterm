@@ -5914,6 +5914,7 @@ dependencies = [
 [[package]]
 name = "russh-sftp"
 version = "2.3.0"
+source = "git+https://github.com/nyakang/russh-sftp?rev=77d890e6bfb88a495a025a0e03bec19ef2c1b219#77d890e6bfb88a495a025a0e03bec19ef2c1b219"
 dependencies = [
  "bitflags 2.11.1",
  "bytes",
