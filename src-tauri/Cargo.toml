@@ -166,7 +166,7 @@ opendal = { version = "0.57", default-features = false, features = [
     "layers-tracing",
 ] }
 redb = "4.1.0"
-zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "943dc5bd591e447fde0bb93dc56c7c88110fc434" }
+zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "60ed56849a4b53237753ca93f8ab2d5fdf1660c1" }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = { version = "2", default-features = false, features = [
