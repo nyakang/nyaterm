@@ -358,25 +358,25 @@ checksum = "c08606f8c3cbf4ce6ec8e28fb0014a2c086708fe954eaa885384a6165172e7e8"
 
 [[package]]
 name = "aws-lc-rs"
-version = "1.16.2"
+version = "1.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a054912289d18629dc78375ba2c3726a3afe3ff71b4edba9dedfca0e3446d1fc"
+checksum = "4342d8937fc7e5dd9b1c60292261c0670c882a2cd1719cfc11b1af41731e32ad"
 dependencies = [
  "aws-lc-sys",
- "untrusted 0.7.1",
  "zeroize",
 ]
 
 [[package]]
 name = "aws-lc-sys"
-version = "0.39.1"
+version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83a25cf98105baa966497416dbd42565ce3a8cf8dbfd59803ec9ad46f3126399"
+checksum = "6d9ceb1da931507a12f4fccea479dccd00da1943e1b4ae72d8e502d707361444"
 dependencies = [
  "cc",
  "cmake",
  "dunce",
  "fs_extra",
+ "pkg-config",
 ]
 
 [[package]]
@@ -790,9 +790,9 @@ dependencies = [
 
 [[package]]
 name = "cmake"
-version = "0.1.57"
+version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "75443c44cd6b379beb8c5b45d85d0773baf31cce901fe7bb252f4eff3008ef7d"
+checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
 dependencies = [
  "cc",
 ]
@@ -6128,7 +6128,7 @@ dependencies = [
  "cfg-if",
  "getrandom 0.2.17",
  "libc",
- "untrusted 0.9.0",
+ "untrusted",
  "windows-sys 0.52.0",
 ]
 
@@ -6189,7 +6189,6 @@ version = "0.62.1"
 source = "git+https://github.com/nyakang/russh?rev=6fc67ae80b23dd505dafe63dece012cf18dbedf6#6fc67ae80b23dd505dafe63dece012cf18dbedf6"
 dependencies = [
  "aes 0.9.1",
- "aws-lc-rs",
  "bitflags 2.11.1",
  "block-padding 0.4.2",
  "byteorder",
@@ -6234,6 +6233,7 @@ dependencies = [
  "polyval 0.7.1",
  "rand 0.10.0",
  "rand_core 0.10.0",
+ "ring",
  "rsa 0.10.0-rc.18",
  "russh-cryptovec",
  "russh-util",
@@ -6269,12 +6269,13 @@ dependencies = [
 [[package]]
 name = "russh-sftp"
 version = "2.3.0"
-source = "git+https://github.com/nyakang/russh-sftp?rev=77d890e6bfb88a495a025a0e03bec19ef2c1b219#77d890e6bfb88a495a025a0e03bec19ef2c1b219"
+source = "git+https://github.com/nyakang/russh-sftp?rev=c157237478b188e92c0d658a7a29d1a79b082624#c157237478b188e92c0d658a7a29d1a79b082624"
 dependencies = [
  "bitflags 2.11.1",
  "bytes",
  "chrono",
  "dashmap",
+ "encoding_rs",
  "gloo-timers 0.4.0",
  "log",
  "serde",
@@ -6406,7 +6407,7 @@ dependencies = [
  "aws-lc-rs",
  "ring",
  "rustls-pki-types",
- "untrusted 0.9.0",
+ "untrusted",
 ]
 
 [[package]]
@@ -8490,12 +8491,6 @@ dependencies = [
  "crypto-common 0.2.2",
  "ctutils",
 ]
-
-[[package]]
-name = "untrusted"
-version = "0.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a156c684c91ea7d62626509bce3cb4e1d9ed5c4d978f7b4352658f96a4c26b4a"
 
 [[package]]
 name = "untrusted"
