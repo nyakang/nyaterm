@@ -98,7 +98,7 @@ tokio = { version = "1", features = [
 ] }
 russh = { git = "https://github.com/nyakang/russh", rev = "7a5fabd944b108e0929a075b3b02a6527826ba94", default-features = false, features = ["des", "dsa", "flate2", "ring", "rsa"] }
 russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "4e3b4d4244ad14de5d0a497059de4c4875738309" }
-ssh-key = { version = "0.6", features = ["std"] }
+ssh-key = { version = "0.6", features = ["ed25519", "std"] }
 portable-pty = "0.8"
 uuid = { version = "1", features = ["v4"] }
 async-trait = "0.1"
