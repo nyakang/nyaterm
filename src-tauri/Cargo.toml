@@ -157,10 +157,11 @@ encoding_rs = "0.8"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp"] }
 rqrr = "0.9"
 serialport = "4"
-ironrdp = { version = "0.17", default-features = false, features = ["client", "connector", "rustls", "input", "pdu"] }
+ironrdp = { version = "0.17", default-features = false, features = ["client", "client-clipboard", "cliprdr", "connector", "core", "rustls", "input", "pdu"] }
 smallvec = "1"
 strip-ansi-escapes = "0.2"
 arboard = { version = "3", features = ["wayland-data-control"] }
+x509-cert = { version = "0.2", default-features = false, features = ["std"] }
 opendal = { version = "0.58", default-features = false, features = [
     "executors-tokio",
     "reqwest-rustls-tls",
@@ -178,7 +179,7 @@ zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "87d959d5f9168d225
 
 [patch.crates-io]
 ironrdp-connector = { git = "https://github.com/nyakang/IronRDP", rev = "430c1866964d81f4b8b97c6175eaec098afad567" }
-ironrdp-client = { git = "https://github.com/nyakang/IronRDP", rev = "c61a41a11bbe6d56521ee775d142e6d4b07f6195" }
+ironrdp-client = { git = "https://github.com/nyakang/IronRDP", rev = "0158c4eee954c1213e0ba8e53c8eb520de1eea2d" }
 picky = { git = "https://github.com/nyakang/picky-rs", rev = "e599039d58837f6875c6eac0ff6ba22db64d97b9" }
 sspi = { git = "https://github.com/nyakang/sspi-rs", rev = "464811baa5172a08e8fc2f8b4eee38a21e7a10d0" }
 
