@@ -157,6 +157,8 @@ encoding_rs = "0.8"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp"] }
 rqrr = "0.9"
 serialport = "4"
+ironrdp = { version = "0.17", default-features = false, features = ["client", "connector", "rustls", "input", "pdu"] }
+smallvec = "1"
 strip-ansi-escapes = "0.2"
 arboard = { version = "3", features = ["wayland-data-control"] }
 opendal = { version = "0.58", default-features = false, features = [
@@ -173,6 +175,12 @@ opendal = { version = "0.58", default-features = false, features = [
 ] }
 redb = "4.1.0"
 zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "87d959d5f9168d2258674cf565d440961f491dd3" }
+
+[patch.crates-io]
+ironrdp-connector = { git = "https://github.com/nyakang/IronRDP", rev = "430c1866964d81f4b8b97c6175eaec098afad567" }
+ironrdp-client = { git = "https://github.com/nyakang/IronRDP", rev = "c61a41a11bbe6d56521ee775d142e6d4b07f6195" }
+picky = { git = "https://github.com/nyakang/picky-rs", rev = "e599039d58837f6875c6eac0ff6ba22db64d97b9" }
+sspi = { git = "https://github.com/nyakang/sspi-rs", rev = "464811baa5172a08e8fc2f8b4eee38a21e7a10d0" }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = { version = "2", default-features = false, features = [
