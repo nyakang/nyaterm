@@ -3593,10 +3593,11 @@ dependencies = [
 [[package]]
 name = "ironrdp-client"
 version = "0.1.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=0158c4eee954c1213e0ba8e53c8eb520de1eea2d#0158c4eee954c1213e0ba8e53c8eb520de1eea2d"
+source = "git+https://github.com/nyakang/IronRDP?rev=00e97b9a635fe9da4367d71f9b1457118fd6fdf6#00e97b9a635fe9da4367d71f9b1457118fd6fdf6"
 dependencies = [
  "anyhow",
  "futures-util",
+ "ironrdp-bulk",
  "ironrdp-cfg",
  "ironrdp-cliprdr",
  "ironrdp-cliprdr-native",

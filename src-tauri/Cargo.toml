@@ -179,7 +179,7 @@ zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "87d959d5f9168d225
 
 [patch.crates-io]
 ironrdp-connector = { git = "https://github.com/nyakang/IronRDP", rev = "430c1866964d81f4b8b97c6175eaec098afad567" }
-ironrdp-client = { git = "https://github.com/nyakang/IronRDP", rev = "0158c4eee954c1213e0ba8e53c8eb520de1eea2d" }
+ironrdp-client = { git = "https://github.com/nyakang/IronRDP", rev = "00e97b9a635fe9da4367d71f9b1457118fd6fdf6" }
 picky = { git = "https://github.com/nyakang/picky-rs", rev = "e599039d58837f6875c6eac0ff6ba22db64d97b9" }
 sspi = { git = "https://github.com/nyakang/sspi-rs", rev = "464811baa5172a08e8fc2f8b4eee38a21e7a10d0" }
 
