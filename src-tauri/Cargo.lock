@@ -3651,7 +3651,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-connector"
 version = "0.10.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=430c1866964d81f4b8b97c6175eaec098afad567#430c1866964d81f4b8b97c6175eaec098afad567"
+source = "git+https://github.com/nyakang/IronRDP?rev=ce39b7659d32a1c44cf781c1f5b6fe7fd690b8ca#ce39b7659d32a1c44cf781c1f5b6fe7fd690b8ca"
 dependencies = [
  "ironrdp-core",
  "ironrdp-error",
@@ -5904,7 +5904,7 @@ dependencies = [
 [[package]]
 name = "picky"
 version = "7.0.0-rc.25"
-source = "git+https://github.com/nyakang/picky-rs?rev=e599039d58837f6875c6eac0ff6ba22db64d97b9#e599039d58837f6875c6eac0ff6ba22db64d97b9"
+source = "git+https://github.com/nyakang/picky-rs?rev=ba0f86932f77f83816d48d813167c46f8af7a75a#ba0f86932f77f83816d48d813167c46f8af7a75a"
 dependencies = [
  "aes 0.9.1",
  "aes-gcm 0.11.0",
@@ -11177,7 +11177,7 @@ checksum = "4de98dfa5d5b7fef4ee834d0073d560c9ca7b6c46a71d058c48db7960f8cfaf7"
 [[package]]
 name = "zmodem2"
 version = "0.5.0"
-source = "git+https://github.com/nyakang/zmodem2?rev=87d959d5f9168d2258674cf565d440961f491dd3#87d959d5f9168d2258674cf565d440961f491dd3"
+source = "git+https://github.com/nyakang/zmodem2?rev=9790447b9b278c90d8b8cabc0f7ca30707628496#9790447b9b278c90d8b8cabc0f7ca30707628496"
 dependencies = [
  "bitflags 2.11.1",
  "crc32fast",
