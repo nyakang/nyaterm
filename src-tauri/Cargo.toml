@@ -181,7 +181,7 @@ zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "87d959d5f9168d225
 ironrdp-connector = { git = "https://github.com/nyakang/IronRDP", rev = "430c1866964d81f4b8b97c6175eaec098afad567" }
 ironrdp-client = { git = "https://github.com/nyakang/IronRDP", rev = "00e97b9a635fe9da4367d71f9b1457118fd6fdf6" }
 picky = { git = "https://github.com/nyakang/picky-rs", rev = "e599039d58837f6875c6eac0ff6ba22db64d97b9" }
-sspi = { git = "https://github.com/nyakang/sspi-rs", rev = "464811baa5172a08e8fc2f8b4eee38a21e7a10d0" }
+sspi = { git = "https://github.com/nyakang/sspi-rs", rev = "773e30ff6f554aa559f45881d3a722a5ede21abb" }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = { version = "2", default-features = false, features = [
