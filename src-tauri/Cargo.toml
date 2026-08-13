@@ -1,6 +1,6 @@
 [package]
 name = "nyaterm"
-version = "1.2.1"
+version = "1.2.2"
 description = "A modern remote terminal workspace built with Tauri, React, and Rust."
 authors = ["Kang"]
 edition = "2024"
@@ -26,7 +26,7 @@ debug = false
 debug-assertions = false
 overflow-checks = false
 incremental = false
-panic = "unwind"
+panic = "abort"
 rpath = false
 
 [profile.release-size]
@@ -36,7 +36,7 @@ lto = true
 codegen-units = 1
 strip = true
 debug = false
-panic = "unwind"
+panic = "abort"
 
 [profile.release-debug]
 inherits = "release"
@@ -175,12 +175,13 @@ opendal = { version = "0.58", default-features = false, features = [
     "layers-tracing",
 ] }
 redb = "4.1.0"
-zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "87d959d5f9168d2258674cf565d440961f491dd3" }
+zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "9790447b9b278c90d8b8cabc0f7ca30707628496" }
+vnc-rs = { git = "https://github.com/nyakang/vnc-rs", rev = "6fa9e2eb97c4e6edbc12fd43c1c23b3f7a12a48d" }
 
 [patch.crates-io]
-ironrdp-connector = { git = "https://github.com/nyakang/IronRDP", rev = "430c1866964d81f4b8b97c6175eaec098afad567" }
+ironrdp-connector = { git = "https://github.com/nyakang/IronRDP", rev = "ce39b7659d32a1c44cf781c1f5b6fe7fd690b8ca" }
 ironrdp-client = { git = "https://github.com/nyakang/IronRDP", rev = "00e97b9a635fe9da4367d71f9b1457118fd6fdf6" }
-picky = { git = "https://github.com/nyakang/picky-rs", rev = "e599039d58837f6875c6eac0ff6ba22db64d97b9" }
+picky = { git = "https://github.com/nyakang/picky-rs", rev = "ba0f86932f77f83816d48d813167c46f8af7a75a" }
 sspi = { git = "https://github.com/nyakang/sspi-rs", rev = "773e30ff6f554aa559f45881d3a722a5ede21abb" }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
