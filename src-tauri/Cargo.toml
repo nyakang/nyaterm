@@ -176,7 +176,7 @@ opendal = { version = "0.58", default-features = false, features = [
 ] }
 redb = "4.1.0"
 zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "9790447b9b278c90d8b8cabc0f7ca30707628496" }
-vnc-rs = { git = "https://github.com/nyakang/vnc-rs", rev = "243eb643543a52459b479aae5012ab052d0d7235" }
+vnc-rs = { git = "https://github.com/nyakang/vnc-rs", rev = "6fa9e2eb97c4e6edbc12fd43c1c23b3f7a12a48d" }
 
 [patch.crates-io]
 ironrdp-connector = { git = "https://github.com/nyakang/IronRDP", rev = "ce39b7659d32a1c44cf781c1f5b6fe7fd690b8ca" }
