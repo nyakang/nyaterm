@@ -178,7 +178,7 @@ opendal = { version = "0.58", default-features = false, features = [
     "layers-tracing",
 ] }
 redb = "4.1.0"
-zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "9790447b9b278c90d8b8cabc0f7ca30707628496" }
+zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "d594de6283eeefccb0c23924f1fe104c5c231b07" }
 vnc-rs = { git = "https://github.com/nyakang/vnc-rs", rev = "6fa9e2eb97c4e6edbc12fd43c1c23b3f7a12a48d" }
 
 [patch.crates-io]
