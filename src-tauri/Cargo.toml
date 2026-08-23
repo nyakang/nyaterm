@@ -183,7 +183,7 @@ vnc-rs = { git = "https://github.com/nyakang/vnc-rs", rev = "6fa9e2eb97c4e6edbc1
 
 [patch.crates-io]
 ironrdp-connector = { git = "https://github.com/nyakang/IronRDP", rev = "ce39b7659d32a1c44cf781c1f5b6fe7fd690b8ca" }
-ironrdp-client = { git = "https://github.com/nyakang/IronRDP", rev = "00e97b9a635fe9da4367d71f9b1457118fd6fdf6" }
+ironrdp-client = { git = "https://github.com/nyakang/IronRDP", rev = "720a1e086a3d29a8bc61cd07a1358491442b5d39" }
 ironrdp-tls = { git = "https://github.com/nyakang/IronRDP", rev = "5602ccb092c44719f870e408c140484ea15d7478" }
 picky = { git = "https://github.com/nyakang/picky-rs", rev = "ba0f86932f77f83816d48d813167c46f8af7a75a" }
 sspi = { git = "https://github.com/nyakang/sspi-rs", rev = "773e30ff6f554aa559f45881d3a722a5ede21abb" }

@@ -3603,7 +3603,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-client"
 version = "0.1.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=00e97b9a635fe9da4367d71f9b1457118fd6fdf6#00e97b9a635fe9da4367d71f9b1457118fd6fdf6"
+source = "git+https://github.com/nyakang/IronRDP?rev=720a1e086a3d29a8bc61cd07a1358491442b5d39#720a1e086a3d29a8bc61cd07a1358491442b5d39"
 dependencies = [
  "anyhow",
  "futures-util",
