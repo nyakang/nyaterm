@@ -85,6 +85,7 @@ tokio = { version = "1", features = ["test-util"] }
 
 [dependencies]
 nyaterm-otp = { path = "crates/otp" }
+nyaterm-mcp-protocol = { path = "crates/nyaterm-mcp-protocol" }
 tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
@@ -98,7 +99,9 @@ tokio = { version = "1", features = [
     "time",
     "fs",
     "process",
+    "net",
 ] }
+tokio-util = { version = "0.7", features = ["rt"] }
 russh = { git = "https://github.com/nyakang/russh", rev = "7a5fabd944b108e0929a075b3b02a6527826ba94", default-features = false, features = ["des", "dsa", "flate2", "ring", "rsa"] }
 russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "71dd9ea5c69c63a0110d73c2c160960d97383c6c" }
 ssh-key = { version = "0.6", features = ["ed25519", "std"] }
@@ -207,6 +210,7 @@ webview2-com = "0.38.2"
 window-vibrancy = "0.6"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Storage_FileSystem",
     "Win32_System_LibraryLoader",
     "Win32_System_Threading",
     "Win32_UI_Input_KeyboardAndMouse",
