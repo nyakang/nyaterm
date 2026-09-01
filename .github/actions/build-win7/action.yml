@@ -87,19 +87,7 @@ runs:
 
     - name: Enable Win7-only Cargo patches
       shell: pwsh
-      run: |
-        $ErrorActionPreference = "Stop"
-
-        New-Item -ItemType Directory -Force -Path ".cargo" | Out-Null
-        @'
-        [patch.crates-io]
-        webview2-com-sys = { git = "https://github.com/nyakang/webview2-com-sys", rev = "d6e333c56b869e562e8505f5d7d7a64ddd0fc25b" }
-        windows-core = { git = "https://github.com/nyakang/windows-core", rev = "677148eeef496564a6f77b99d5a1448cf2f61c91" }
-        '@ | Set-Content -LiteralPath ".cargo/config.toml" -Encoding UTF8
-
-        cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1 | Out-Null
-        Write-Host "Enabled Win7-only Cargo patches:"
-        Get-Content -LiteralPath ".cargo/config.toml"
+      run: ./.github/scripts/enable-win7-cargo-patches.ps1
 
     - name: Print build metadata
       shell: pwsh

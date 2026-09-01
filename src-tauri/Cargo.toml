@@ -1,6 +1,6 @@
 [package]
 name = "nyaterm"
-version = "1.2.5"
+version = "1.2.6"
 description = "A modern remote terminal workspace built with Tauri, React, and Rust."
 authors = ["Kang"]
 edition = "2024"
@@ -103,7 +103,7 @@ tokio = { version = "1", features = [
 ] }
 tokio-util = { version = "0.7", features = ["rt"] }
 russh = { git = "https://github.com/nyakang/russh", rev = "7a5fabd944b108e0929a075b3b02a6527826ba94", default-features = false, features = ["des", "dsa", "flate2", "ring", "rsa"] }
-russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "71dd9ea5c69c63a0110d73c2c160960d97383c6c" }
+russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "b85ce4fcf439b7d1000d8a7823ae64a589d3af5f" }
 ssh-key = { version = "0.6", features = ["ed25519", "std"] }
 portable-pty = "0.8"
 uuid = { version = "1", features = ["v4"] }
@@ -115,6 +115,7 @@ time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }
 tracing-appender = "0.2"
 nucleo-matcher = "0.3"
 dirs = "6.0.0"
+whoami = "1"
 aes-gcm = "0.10"
 aes = "0.8"
 cbc = "0.1"
@@ -213,6 +214,8 @@ webview2-com = "0.38.2"
 window-vibrancy = "0.6"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     "Win32_System_LibraryLoader",
     "Win32_System_Threading",
