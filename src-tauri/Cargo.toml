@@ -4,6 +4,7 @@ version = "1.2.11"
 description = "A modern remote terminal workspace built with Tauri, React, and Rust."
 authors = ["Kang"]
 edition = "2024"
+rust-version = "1.94"
 
 [profile.dev]
 opt-level = 0
@@ -164,7 +165,7 @@ encoding_rs = "0.8"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp"] }
 rqrr = "0.9"
 serialport = "4"
-ironrdp = { version = "0.17", default-features = false, features = ["client", "client-clipboard", "cliprdr", "connector", "core", "input", "pdu"] }
+ironrdp = { git = "https://github.com/nyakang/IronRDP", rev = "39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e", default-features = false, features = ["client", "client-clipboard", "cliprdr", "connector", "core", "input", "pdu"] }
 smallvec = "1"
 strip-ansi-escapes = "0.2"
 arboard = { version = "3", features = ["wayland-data-control"] }
@@ -186,9 +187,6 @@ zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "d594de6283eeefccb
 vnc-rs = { git = "https://github.com/nyakang/vnc-rs", rev = "6fa9e2eb97c4e6edbc12fd43c1c23b3f7a12a48d" }
 
 [patch.crates-io]
-ironrdp-connector = { git = "https://github.com/nyakang/IronRDP", rev = "ce39b7659d32a1c44cf781c1f5b6fe7fd690b8ca" }
-ironrdp-client = { git = "https://github.com/nyakang/IronRDP", rev = "720a1e086a3d29a8bc61cd07a1358491442b5d39" }
-ironrdp-tls = { git = "https://github.com/nyakang/IronRDP", rev = "5602ccb092c44719f870e408c140484ea15d7478" }
 picky = { git = "https://github.com/nyakang/picky-rs", rev = "ba0f86932f77f83816d48d813167c46f8af7a75a" }
 sspi = { git = "https://github.com/nyakang/sspi-rs", rev = "773e30ff6f554aa559f45881d3a722a5ede21abb" }
 
@@ -201,13 +199,13 @@ tauri-plugin-process = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 
 [target.'cfg(not(windows))'.dependencies]
-ironrdp = { version = "0.17", default-features = false, features = ["rustls"] }
+ironrdp = { git = "https://github.com/nyakang/IronRDP", rev = "39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e", default-features = false, features = ["rustls"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-ironrdp = { version = "0.17", default-features = false, features = ["native-tls"] }
+ironrdp = { git = "https://github.com/nyakang/IronRDP", rev = "39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e", default-features = false, features = ["native-tls"] }
 webview2-com = "0.38.2"
 # Native Acrylic window material. Pinned to 0.6 to match the version
 # tauri 2.x already pulls in transitively, avoiding duplicate crate versions.
