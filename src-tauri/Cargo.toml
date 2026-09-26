@@ -106,7 +106,7 @@ tokio-util = { version = "0.7", features = ["rt"] }
 russh = { git = "https://github.com/nyakang/russh", rev = "7a5fabd944b108e0929a075b3b02a6527826ba94", default-features = false, features = ["des", "dsa", "flate2", "ring", "rsa"] }
 russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "78a195d772e5df3fa9a5b8dd4a009bfa6a0eb652" }
 ssh-key = { version = "0.6", features = ["ed25519", "std"] }
-portable-pty = "0.8"
+portable-pty = "0.9.0"
 uuid = { version = "1", features = ["v4"] }
 async-trait = "0.1"
 thiserror = "2"
@@ -189,6 +189,7 @@ vnc-rs = { git = "https://github.com/nyakang/vnc-rs", rev = "6fa9e2eb97c4e6edbc1
 [patch.crates-io]
 picky = { git = "https://github.com/nyakang/picky-rs", rev = "ba0f86932f77f83816d48d813167c46f8af7a75a" }
 sspi = { git = "https://github.com/nyakang/sspi-rs", rev = "773e30ff6f554aa559f45881d3a722a5ede21abb" }
+portable-pty = { git = "https://github.com/nyakang/portable-pty", rev = "ca13b7030815a99cfc8690297e4f7632718134be" }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = { version = "2", default-features = false, features = [
