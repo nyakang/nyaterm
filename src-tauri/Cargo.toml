@@ -165,7 +165,7 @@ encoding_rs = "0.8"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp"] }
 rqrr = "0.9"
 serialport = "4"
-ironrdp = { git = "https://github.com/nyakang/IronRDP", rev = "39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e", default-features = false, features = ["client", "client-clipboard", "cliprdr", "connector", "core", "input", "pdu"] }
+ironrdp = { git = "https://github.com/nyakang/IronRDP", rev = "13b302bffb920d0661fe52ed1e47cfa264b1fb0f", default-features = false, features = ["client", "client-clipboard", "cliprdr", "connector", "core", "input", "pdu"] }
 smallvec = "1"
 strip-ansi-escapes = "0.2"
 arboard = { version = "3", features = ["wayland-data-control"] }
@@ -200,13 +200,13 @@ tauri-plugin-process = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 
 [target.'cfg(not(windows))'.dependencies]
-ironrdp = { git = "https://github.com/nyakang/IronRDP", rev = "39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e", default-features = false, features = ["rustls"] }
+ironrdp = { git = "https://github.com/nyakang/IronRDP", rev = "13b302bffb920d0661fe52ed1e47cfa264b1fb0f", default-features = false, features = ["rustls"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-ironrdp = { git = "https://github.com/nyakang/IronRDP", rev = "39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e", default-features = false, features = ["native-tls"] }
+ironrdp = { git = "https://github.com/nyakang/IronRDP", rev = "13b302bffb920d0661fe52ed1e47cfa264b1fb0f", default-features = false, features = ["native-tls"] }
 webview2-com = "0.38.2"
 # Native Acrylic window material. Pinned to 0.6 to match the version
 # tauri 2.x already pulls in transitively, avoiding duplicate crate versions.

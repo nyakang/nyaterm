@@ -3557,7 +3557,7 @@ checksum = "6a756c3fac73139e83f14c2d742155dd2b78d3ee56597b419a0579b7bdd6dd78"
 [[package]]
 name = "ironrdp"
 version = "0.17.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "ironrdp-client",
  "ironrdp-cliprdr",
@@ -3571,7 +3571,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-async"
 version = "0.10.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "bytes",
  "ironrdp-connector",
@@ -3584,12 +3584,12 @@ dependencies = [
 [[package]]
 name = "ironrdp-bulk"
 version = "0.1.1"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 
 [[package]]
 name = "ironrdp-cfg"
 version = "0.1.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "ironrdp-propertyset",
 ]
@@ -3597,7 +3597,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-client"
 version = "0.1.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -3632,7 +3632,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-cliprdr"
 version = "0.7.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "bitflags 2.13.1",
  "ironrdp-core",
@@ -3644,7 +3644,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-cliprdr-native"
 version = "0.7.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "ironrdp-cliprdr",
  "ironrdp-core",
@@ -3655,7 +3655,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-connector"
 version = "0.10.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "ironrdp-core",
  "ironrdp-error",
@@ -3673,7 +3673,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-core"
 version = "0.2.1"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "ironrdp-error",
 ]
@@ -3681,7 +3681,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-displaycontrol"
 version = "0.8.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "ironrdp-core",
  "ironrdp-dvc",
@@ -3693,7 +3693,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-dvc"
 version = "0.8.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "ironrdp-core",
  "ironrdp-pdu",
@@ -3704,7 +3704,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-echo"
 version = "0.4.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "ironrdp-core",
  "ironrdp-dvc",
@@ -3715,7 +3715,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-egfx"
 version = "0.3.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "bit_field",
  "bitflags 2.13.1",
@@ -3729,12 +3729,12 @@ dependencies = [
 [[package]]
 name = "ironrdp-error"
 version = "0.2.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 
 [[package]]
 name = "ironrdp-graphics"
 version = "0.9.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "bit_field",
  "bitflags 2.13.1",
@@ -3751,7 +3751,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-input"
 version = "0.7.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "bitvec",
  "ironrdp-pdu",
@@ -3761,7 +3761,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-mstsgu"
 version = "0.0.1"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "base64 0.22.1",
  "bitflags 2.13.1",
@@ -3784,7 +3784,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-pdu"
 version = "0.9.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "bit_field",
  "bitflags 2.13.1",
@@ -3807,12 +3807,12 @@ dependencies = [
 [[package]]
 name = "ironrdp-propertyset"
 version = "0.1.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 
 [[package]]
 name = "ironrdp-rail"
 version = "0.1.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "ironrdp-core",
  "ironrdp-svc",
@@ -3821,7 +3821,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-rdcleanpath"
 version = "0.2.2"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "der 0.8.1",
 ]
@@ -3829,7 +3829,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-rdpei"
 version = "0.1.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "bitflags 2.13.1",
  "ironrdp-core",
@@ -3842,7 +3842,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-session"
 version = "0.11.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "ironrdp-bulk",
  "ironrdp-core",
@@ -3860,7 +3860,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-svc"
 version = "0.8.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "bitflags 2.13.1",
  "ironrdp-core",
@@ -3870,7 +3870,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-tls"
 version = "0.2.2"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "rustls-native-certs",
  "tokio",
@@ -3882,7 +3882,7 @@ dependencies = [
 [[package]]
 name = "ironrdp-tokio"
 version = "0.10.0"
-source = "git+https://github.com/nyakang/IronRDP?rev=39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e#39a81e6c2e4ad3f86fce19bb29cfe8f62170ff1e"
+source = "git+https://github.com/nyakang/IronRDP?rev=13b302bffb920d0661fe52ed1e47cfa264b1fb0f#13b302bffb920d0661fe52ed1e47cfa264b1fb0f"
 dependencies = [
  "ironrdp-async",
  "ironrdp-connector",
