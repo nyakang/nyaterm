@@ -4906,7 +4906,7 @@ dependencies = [
 
 [[package]]
 name = "nyaterm"
-version = "1.2.11"
+version = "1.2.12"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm 0.10.3",
