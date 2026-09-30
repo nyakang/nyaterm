@@ -184,7 +184,7 @@ opendal = { version = "0.58", default-features = false, features = [
 ] }
 redb = "4.1.0"
 zmodem2 = { git = "https://github.com/nyakang/zmodem2", rev = "9e9428e8d9a8c4b4654590fd8496d6865b22f818" }
-vnc-rs = { git = "https://github.com/nyakang/vnc-rs", rev = "6fa9e2eb97c4e6edbc12fd43c1c23b3f7a12a48d" }
+vnc-rs = { git = "https://github.com/nyakang/vnc-rs", rev = "d12039d5fae75490a2cb28139fee9e2d411e5cac" }
 
 [patch.crates-io]
 picky = { git = "https://github.com/nyakang/picky-rs", rev = "ba0f86932f77f83816d48d813167c46f8af7a75a" }
