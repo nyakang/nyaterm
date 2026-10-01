@@ -9574,7 +9574,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "vnc-rs"
 version = "0.5.3"
-source = "git+https://github.com/nyakang/vnc-rs?rev=d12039d5fae75490a2cb28139fee9e2d411e5cac#d12039d5fae75490a2cb28139fee9e2d411e5cac"
+source = "git+https://github.com/nyakang/vnc-rs?rev=9acbe212e36e65cc8b92de1fbdc4638e549d016a#9acbe212e36e65cc8b92de1fbdc4638e549d016a"
 dependencies = [
  "aes 0.8.4",
  "async_io_stream",
