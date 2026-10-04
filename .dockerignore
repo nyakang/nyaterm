@@ -16,3 +16,6 @@ temp
 docs-site
 src-tauri/binaries
 src-tauri/resources
+
+artifacts
+playwright-report
