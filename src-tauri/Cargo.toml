@@ -205,6 +205,9 @@ tauri-plugin-updater = { version = "2", default-features = false, features = [
 tauri-plugin-process = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri = { version = "2", features = ["macos-private-api"] }
+
 [target.'cfg(not(windows))'.dependencies]
 ironrdp = { git = "https://github.com/nyakang/IronRDP", rev = "13b302bffb920d0661fe52ed1e47cfa264b1fb0f", default-features = false, features = ["rustls"] }
 
