@@ -5043,7 +5043,10 @@ dependencies = [
  "genai",
  "hex",
  "hmac 0.12.1",
+ "md-5 0.10.6",
  "nucleo-matcher",
+ "nyaterm-gpu",
+ "rand 0.8.8",
  "redb",
  "regex",
  "reqwest 0.13.4",
@@ -5061,9 +5064,11 @@ dependencies = [
  "tokio-socks",
  "tokio-util",
  "tracing",
+ "urlencoding",
  "uuid",
  "vnc-rs",
  "zeroize",
+ "zip 8.6.0",
 ]
 
 [[package]]
@@ -7065,7 +7070,7 @@ dependencies = [
 [[package]]
 name = "russh-sftp"
 version = "2.3.0"
-source = "git+https://github.com/nyakang/russh-sftp?rev=78a195d772e5df3fa9a5b8dd4a009bfa6a0eb652#78a195d772e5df3fa9a5b8dd4a009bfa6a0eb652"
+source = "git+https://github.com/nyakang/russh-sftp?rev=9cb94f8407a3aa7cd3a5747916b501280803c97e#9cb94f8407a3aa7cd3a5747916b501280803c97e"
 dependencies = [
  "bitflags 2.13.1",
  "bytes",

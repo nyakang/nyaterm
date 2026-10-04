@@ -18,6 +18,11 @@ sha2 = "0.10"
 sha1 = "0.10"
 hmac = "0.12"
 hex = "0.4"
+md-5 = "0.10"
+urlencoding = "2"
+rand = "0.8"
+nyaterm-gpu = { path = "../nyaterm-gpu" }
+zip = "8"
 dirs = "6"
 uuid = { version = "1", features = ["v4"] }
 font-kit = "0.14.3"
@@ -26,7 +31,7 @@ regex = "1"
 tracing = "0.1"
 ssh-key = { version = "0.6", features = ["ed25519", "std"] }
 russh = { git = "https://github.com/nyakang/russh", rev = "7a5fabd944b108e0929a075b3b02a6527826ba94", default-features = false, features = ["des", "dsa", "flate2", "ring", "rsa"] }
-russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "78a195d772e5df3fa9a5b8dd4a009bfa6a0eb652" }
+russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "9cb94f8407a3aa7cd3a5747916b501280803c97e" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "io-util", "time", "fs"] }
 tokio-util = { version = "0.7", features = ["rt", "io"] }
 futures-util = "0.3"
