@@ -35,6 +35,12 @@ time = { version = "0.3", features = ["formatting", "macros"] }
 genai = { version = "0.6.5", default-features = false, features = ["native-tls"] }
 reqwest = { version = "0.13", default-features = false, features = ["socks", "json", "form", "query", "native-tls"] }
 
+encoding_rs = "0.8"
+strip-ansi-escapes = "0.2"
+vnc-rs = { git = "https://github.com/nyakang/vnc-rs", rev = "9acbe212e36e65cc8b92de1fbdc4638e549d016a" }
+tokio-socks = "0.5.2"
+async-http-proxy = { version = "1.2.5", features = ["runtime-tokio", "basic-auth"] }
+
 [dev-dependencies]
 tempfile = "3"
 
