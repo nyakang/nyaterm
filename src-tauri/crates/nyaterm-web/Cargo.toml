@@ -26,6 +26,11 @@ russh = { git = "https://github.com/nyakang/russh", rev = "7a5fabd944b108e0929a0
 russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "9cb94f8407a3aa7cd3a5747916b501280803c97e" }
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "native-tls"] }
 
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["registry"] }
+time = { version = "0.3", features = ["formatting"] }
+zip = "8"
+
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 tempfile = "3"
