@@ -4970,6 +4970,7 @@ dependencies = [
  "md-5 0.10.6",
  "notify",
  "nucleo-matcher",
+ "nyaterm-core",
  "nyaterm-gpu",
  "nyaterm-mcp-protocol",
  "nyaterm-otp",
@@ -5026,6 +5027,56 @@ dependencies = [
  "zeroize",
  "zip 8.6.0",
  "zmodem2",
+]
+
+[[package]]
+name = "nyaterm-core"
+version = "0.1.0"
+dependencies = [
+ "aes 0.8.4",
+ "aes-gcm 0.10.3",
+ "async-http-proxy",
+ "base64 0.22.1",
+ "cbc 0.1.2",
+ "crypto_secretbox",
+ "dirs",
+ "encoding_rs",
+ "font-kit",
+ "futures-util",
+ "genai",
+ "hex",
+ "hmac 0.12.1",
+ "keyring",
+ "md-5 0.10.6",
+ "nucleo-matcher",
+ "nyaterm-gpu",
+ "pbkdf2 0.12.2",
+ "quick-xml 0.40.1",
+ "rand 0.8.8",
+ "redb",
+ "regex",
+ "reqwest 0.13.4",
+ "russh",
+ "russh-sftp",
+ "rusty-leveldb",
+ "serde",
+ "serde_json",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
+ "sha3 0.10.9",
+ "ssh-key 0.6.7",
+ "strip-ansi-escapes",
+ "thiserror 2.0.20",
+ "time",
+ "tokio",
+ "tokio-socks",
+ "tokio-util",
+ "tracing",
+ "urlencoding",
+ "uuid",
+ "vnc-rs",
+ "zeroize",
+ "zip 8.6.0",
 ]
 
 [[package]]
@@ -7027,7 +7078,7 @@ dependencies = [
 [[package]]
 name = "russh-sftp"
 version = "2.3.0"
-source = "git+https://github.com/nyakang/russh-sftp?rev=78a195d772e5df3fa9a5b8dd4a009bfa6a0eb652#78a195d772e5df3fa9a5b8dd4a009bfa6a0eb652"
+source = "git+https://github.com/nyakang/russh-sftp?rev=9cb94f8407a3aa7cd3a5747916b501280803c97e#9cb94f8407a3aa7cd3a5747916b501280803c97e"
 dependencies = [
  "bitflags 2.13.1",
  "bytes",
