@@ -5712,7 +5712,7 @@ dependencies = [
 [[package]]
 name = "pageant"
 version = "0.2.1"
-source = "git+https://github.com/nyakang/russh?rev=7a5fabd944b108e0929a075b3b02a6527826ba94#7a5fabd944b108e0929a075b3b02a6527826ba94"
+source = "git+https://github.com/nyakang/russh?rev=74bfcddaf53f6d3a9dc44b7d5db67300d94e571c#74bfcddaf53f6d3a9dc44b7d5db67300d94e571c"
 dependencies = [
  "base16ct 1.0.0",
  "byteorder",
@@ -6995,7 +6995,7 @@ dependencies = [
 [[package]]
 name = "russh"
 version = "0.62.1"
-source = "git+https://github.com/nyakang/russh?rev=7a5fabd944b108e0929a075b3b02a6527826ba94#7a5fabd944b108e0929a075b3b02a6527826ba94"
+source = "git+https://github.com/nyakang/russh?rev=74bfcddaf53f6d3a9dc44b7d5db67300d94e571c#74bfcddaf53f6d3a9dc44b7d5db67300d94e571c"
 dependencies = [
  "aes 0.9.3",
  "bitflags 2.13.1",
@@ -7067,7 +7067,7 @@ dependencies = [
 [[package]]
 name = "russh-cryptovec"
 version = "0.62.0"
-source = "git+https://github.com/nyakang/russh?rev=7a5fabd944b108e0929a075b3b02a6527826ba94#7a5fabd944b108e0929a075b3b02a6527826ba94"
+source = "git+https://github.com/nyakang/russh?rev=74bfcddaf53f6d3a9dc44b7d5db67300d94e571c#74bfcddaf53f6d3a9dc44b7d5db67300d94e571c"
 dependencies = [
  "log",
  "nix 0.31.3",
@@ -7098,7 +7098,7 @@ dependencies = [
 [[package]]
 name = "russh-util"
 version = "0.52.0"
-source = "git+https://github.com/nyakang/russh?rev=7a5fabd944b108e0929a075b3b02a6527826ba94#7a5fabd944b108e0929a075b3b02a6527826ba94"
+source = "git+https://github.com/nyakang/russh?rev=74bfcddaf53f6d3a9dc44b7d5db67300d94e571c#74bfcddaf53f6d3a9dc44b7d5db67300d94e571c"
 dependencies = [
  "chrono",
  "tokio",
