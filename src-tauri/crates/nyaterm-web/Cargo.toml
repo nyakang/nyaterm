@@ -22,8 +22,8 @@ zeroize = "1"
 url = "2"
 async-stream = "0.3"
 subtle = "2"
-russh = { git = "https://github.com/nyakang/russh", rev = "74bfcddaf53f6d3a9dc44b7d5db67300d94e571c", default-features = false, features = ["des", "dsa", "flate2", "ring", "rsa"] }
-russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "9cb94f8407a3aa7cd3a5747916b501280803c97e" }
+russh = { git = "https://github.com/nyakang/russh", rev = "7bced1dc48ded271de2b9a2d278b20d46f935a9d", default-features = false, features = ["des", "dsa", "flate2", "ring", "rsa"] }
+russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "3726d1068a9f135dd0b99881f04bffe3e30eae67" }
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "native-tls"] }
 
 tracing = "0.1"
