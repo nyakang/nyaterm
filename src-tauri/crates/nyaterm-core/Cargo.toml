@@ -31,8 +31,8 @@ nucleo-matcher = "0.3"
 regex = "1"
 tracing = "0.1"
 ssh-key = { version = "0.6", features = ["ed25519", "std"] }
-russh = { git = "https://github.com/nyakang/russh", rev = "7a5fabd944b108e0929a075b3b02a6527826ba94", default-features = false, features = ["des", "dsa", "flate2", "ring", "rsa"] }
-russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "9cb94f8407a3aa7cd3a5747916b501280803c97e" }
+russh = { git = "https://github.com/nyakang/russh", rev = "7bced1dc48ded271de2b9a2d278b20d46f935a9d", default-features = false, features = ["des", "dsa", "flate2", "ring", "rsa"] }
+russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "3726d1068a9f135dd0b99881f04bffe3e30eae67" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "io-util", "time", "fs"] }
 tokio-util = { version = "0.7", features = ["rt", "io"] }
 futures-util = "0.3"
@@ -59,4 +59,5 @@ keyring = { version = "3.6", optional = true, features = ["apple-native", "windo
 
 [dev-dependencies]
 tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
 
