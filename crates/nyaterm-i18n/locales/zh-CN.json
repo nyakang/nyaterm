@@ -5393,5 +5393,29 @@
     "network": "Mosh 网络",
     "online": "连接已恢复",
     "waiting": "等待网络恢复：%{seconds} 秒"
+  },
+  "translationPreferences": {
+    "description": "管理翻译偏好及第三方翻译服务。",
+    "general": "常规",
+    "targetHint": "翻译文本时使用的目标语言",
+    "selectionHint": "选中文本后，在终端右键菜单的“翻译”子菜单中选择服务商。",
+    "saveHint": "修改后点击底部“应用”或“确定”保存。",
+    "privacyHint": "翻译时，文本将发送至所选的第三方翻译服务。",
+    "testing": "测试中…",
+    "testSuccess": "测试成功",
+    "testFailed": "测试失败",
+    "noSetup": "无需配置",
+    "collapse": "收起",
+    "configure": "配置",
+    "testConnection": "测试连接",
+    "clearCredentials": "清除凭据",
+    "clearHint": "清除密钥，保留 App ID；应用后保存。",
+    "more": "服务商操作",
+    "credentialsRequired": "需要 API 凭据",
+    "pending": "待应用",
+    "keepSecret": "密钥留空将保留现有密钥。",
+    "completeFields": "填写完整凭据后即可测试此服务。",
+    "testHint": "测试使用当前配置发送“Hello”，不会保存配置。",
+    "failureHint": "测试失败。请检查凭据、网络及服务可用性，然后重试。"
   }
 }

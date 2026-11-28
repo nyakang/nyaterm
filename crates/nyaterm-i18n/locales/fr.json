@@ -5393,5 +5393,29 @@
     "network": "Mosh network",
     "online": "Connection restored",
     "waiting": "Waiting for network: %{seconds}s"
+  },
+  "translationPreferences": {
+    "description": "Gérez les préférences de traduction et les services tiers.",
+    "general": "Général",
+    "targetHint": "Langue du texte traduit",
+    "selectionHint": "Sélectionnez du texte, puis un service dans Traduire du menu contextuel du terminal.",
+    "saveHint": "Enregistrez les modifications avec Appliquer ou OK en bas.",
+    "privacyHint": "Le texte à traduire est envoyé au service tiers sélectionné.",
+    "testing": "Test en cours…",
+    "testSuccess": "Test réussi",
+    "testFailed": "Échec du test",
+    "noSetup": "Aucune configuration",
+    "collapse": "Replier",
+    "configure": "Configurer",
+    "testConnection": "Tester la connexion",
+    "clearCredentials": "Effacer les identifiants",
+    "clearHint": "Efface la clé et conserve l’App ID. Appliquez pour enregistrer.",
+    "more": "Actions du service",
+    "credentialsRequired": "Identifiants API requis",
+    "pending": "Modifications en attente",
+    "keepSecret": "Laissez la clé vide pour conserver la clé existante.",
+    "completeFields": "Renseignez les identifiants requis pour tester ce service.",
+    "testHint": "Le test envoie « Hello » avec les réglages actuels sans les enregistrer.",
+    "failureHint": "Échec du test. Vérifiez les identifiants, le réseau et la disponibilité du service, puis réessayez."
   }
 }

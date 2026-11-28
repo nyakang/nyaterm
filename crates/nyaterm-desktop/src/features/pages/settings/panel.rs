@@ -5,6 +5,7 @@ use crate::features::settings::{
 };
 use crate::features::sync::CloudSyncLiveState;
 use crate::features::text_inputs::number_input_box_from_state;
+use crate::features::translation::state::settings::TranslationSettingsView;
 use crate::features::{
     FontAvailability, FontCatalogKind, FontCatalogLoadState, FontCatalogPresentation,
     FontResolutionStatus, NyaTermApp, normalize_font_family,
@@ -12,7 +13,7 @@ use crate::features::{
 use crate::models::{
     AiActionEditorField, AiActionListKind, CloudSyncConflictState, CloudSyncSecretDraft,
     GithubGistAuthState, KeywordHighlightEditorField, KeywordMatchOption, SettingsTab,
-    SnapshotPasswordPromptState, TranslationSecretDraft,
+    SnapshotPasswordPromptState,
 };
 use crate::theme::ThemePalette;
 use gpui::{
@@ -22,7 +23,7 @@ use gpui::{
 };
 use nyaterm_core::{
     AiSettings, AppSettingsSummary, CloudSyncHistoryEntry, CloudSyncSettings, CloudSyncState,
-    KeywordHighlightConfig, TranslationSettings,
+    KeywordHighlightConfig,
 };
 use nyaterm_ui::{
     NYA_FORM_CONTROL_HEIGHT_PX, NyaInputShell, NyaNumberInputState, NyaSelect, NyaSelectOption,
@@ -72,7 +73,7 @@ pub(in crate::features) struct SettingsSnapshot {
     pub settings: SettingsPresentation,
     pub ai: AiSettingsPresentation,
     pub cloud_sync: CloudSyncPresentation,
-    pub translation: TranslationPresentation,
+    pub translation: TranslationSettingsView,
     pub transfer: TransferSettingsPresentation,
     pub text_inputs: HashMap<SharedString, Entity<nyaterm_ui::NyaInputState>>,
     pub number_inputs: HashMap<SharedString, Entity<NyaNumberInputState>>,
@@ -426,20 +427,6 @@ impl CloudSyncPresentation {
 }
 
 #[derive(Clone, Default, PartialEq)]
-pub(in crate::features) struct TranslationPresentation {
-    pub(in crate::features) settings: TranslationSettings,
-    pub(in crate::features) secret_draft: TranslationSecretDraft,
-}
-
-impl TranslationPresentation {
-    pub(in crate::features) fn settings_draft_snapshot(
-        &self,
-    ) -> (TranslationSettings, TranslationSecretDraft) {
-        (self.settings.clone(), self.secret_draft.clone())
-    }
-}
-
-#[derive(Clone, Default, PartialEq)]
 pub(in crate::features) struct TransferSettingsPresentation {
     pub(in crate::features) duplicate_policy:
         nyaterm_files::sftp_transfer_types::SftpDuplicatePolicy,
@@ -519,7 +506,8 @@ pub(in crate::features) struct SettingsPanel {
     pub(in crate::features) settings: SettingsPresentation,
     pub(in crate::features) ai: AiSettingsPresentation,
     pub(in crate::features) cloud_sync: CloudSyncPresentation,
-    pub(in crate::features) translation: TranslationPresentation,
+    pub(in crate::features) translation: TranslationSettingsView,
+    pub(super) translation_focus: super::translation::TranslationPanelFocus,
     pub(in crate::features) transfer: TransferSettingsPresentation,
     text_inputs: HashMap<SharedString, Entity<nyaterm_ui::NyaInputState>>,
     number_inputs: HashMap<SharedString, Entity<NyaNumberInputState>>,
@@ -606,7 +594,8 @@ impl SettingsPanel {
             settings: SettingsPresentation::empty(cx),
             ai: AiSettingsPresentation::empty(cx),
             cloud_sync: CloudSyncPresentation::default(),
-            translation: TranslationPresentation::default(),
+            translation: TranslationSettingsView::default(),
+            translation_focus: super::translation::TranslationPanelFocus::default(),
             transfer: TransferSettingsPresentation::default(),
             text_inputs: HashMap::new(),
             number_inputs: HashMap::new(),
@@ -2270,6 +2259,132 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn translation_settings_fit_narrow_panes_and_only_render_the_expanded_editor() {
+        use crate::models::TranslateInputField;
+
+        let dir = TestConfigDir::new("nyaterm-translation-settings-layout");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app(&mut cx, dir.path());
+        app.update(&mut cx, |app, cx| {
+            app.sync_component_theme(cx);
+            app.open_page(NavItem::Settings, cx);
+            app.focus_settings_tab(SettingsTab::Translation, cx);
+            app.flush_settings_panel_snapshots(cx);
+        });
+        let panel = app.read_with(&cx, |app, _| app.settings_panel.clone());
+        let (host, vcx) = cx.add_window_view(|_, _| SettingsBodyHost {
+            panel: panel.clone(),
+            width: 640.,
+        });
+        vcx.simulate_resize(gpui::size(px(1200.), px(3000.)));
+        let draw = |vcx: &mut VisualTestContext| {
+            for _ in 0..3 {
+                vcx.run_until_parked();
+                vcx.update(|window, cx| {
+                    window.refresh();
+                    _ = window.draw(cx);
+                });
+            }
+        };
+        draw(vcx);
+        let provider_ids = [
+            "translation-provider-google",
+            "translation-provider-microsoft",
+            "translation-provider-deepl",
+            "translation-provider-baidu",
+            "translation-provider-ali",
+            "translation-provider-youdao",
+        ];
+        for id in [
+            "translation-editor-deepl",
+            "translation-editor-baidu",
+            "translation-editor-ali",
+            "translation-editor-youdao",
+        ] {
+            assert!(vcx.debug_bounds(id).is_none());
+        }
+        for id in provider_ids {
+            assert!(vcx.debug_bounds(id).is_some());
+        }
+        let expand = vcx.debug_bounds("translation-expand-baidu").unwrap();
+        vcx.simulate_click(expand.center(), Modifiers::default());
+        draw(vcx);
+        let key = format!(
+            "translation.input.{}",
+            TranslateInputField::BaiduAppId.input_key()
+        );
+        let input = panel.read_with(vcx, |panel, _| panel.existing_text_input(&key).unwrap());
+        vcx.update(|window, cx| {
+            input.update(cx, |input, cx| input.focus_with_cursor_at_end(window, cx))
+        });
+        vcx.simulate_input("draft-app-id");
+        draw(vcx);
+        assert!(panel.read_with(vcx, |panel, _| panel.snapshot().unwrap().draft_dirty));
+        let collapse = vcx.debug_bounds("translation-expand-baidu").unwrap();
+        vcx.simulate_click(collapse.center(), Modifiers::default());
+        draw(vcx);
+        assert!(vcx.debug_bounds("translation-editor-baidu").is_none());
+        let keystroke = gpui::Keystroke::parse("space").unwrap();
+        vcx.simulate_event(gpui::KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        vcx.simulate_event(gpui::KeyUpEvent { keystroke });
+        draw(vcx);
+        assert!(
+            vcx.debug_bounds("translation-editor-baidu").is_some(),
+            "collapse must restore keyboard focus to the disclosure"
+        );
+        assert_eq!(
+            input.read_with(vcx, |input, cx| input.value(cx)),
+            "draft-app-id"
+        );
+        for width in [280., 479., 480., 820., 1100.] {
+            host.update(vcx, |host, cx| {
+                host.width = width;
+                cx.notify();
+            });
+            draw(vcx);
+            let body = vcx.debug_bounds("translation-settings").unwrap();
+            assert_eq!(body.size.width, px(width.min(820.)));
+            for id in provider_ids {
+                let row = vcx.debug_bounds(id).unwrap();
+                assert!(
+                    row.left() >= body.left() && row.right() <= body.right(),
+                    "provider at {width}: {row:?}"
+                );
+            }
+            for id in [
+                "translation-field-baidu-app-id",
+                "translation-field-baidu-app-key",
+                "translation-expand-baidu",
+                "translation-expand-deepl",
+                "translation-expand-ali",
+                "translation-expand-youdao",
+            ] {
+                let bounds = vcx.debug_bounds(id).unwrap();
+                assert!(
+                    bounds.size.width > px(0.)
+                        && bounds.left() >= body.left()
+                        && bounds.right() <= body.right(),
+                    "field at {width}: {bounds:?}"
+                );
+            }
+        }
+        let expand = vcx.debug_bounds("translation-expand-deepl").unwrap();
+        vcx.simulate_click(expand.center(), Modifiers::default());
+        draw(vcx);
+        assert!(vcx.debug_bounds("translation-editor-baidu").is_none());
+        assert!(vcx.debug_bounds("translation-editor-deepl").is_some());
+        assert_eq!(
+            input.read_with(vcx, |input, cx| input.value(cx)),
+            "draft-app-id"
+        );
     }
 
     #[test]

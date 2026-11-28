@@ -13,8 +13,58 @@ use crate::models::TranslateInputField;
 use crate::widgets::small_button;
 
 use super::state::TranslateJobResult;
+use super::state::settings::TranslationProvider;
 
 impl NyaTermApp {
+    pub(in crate::features) fn test_translation_connection(
+        &mut self,
+        provider: TranslationProvider,
+        cx: &mut Context<Self>,
+    ) {
+        self.test_translation_connection_using(
+            provider,
+            |provider, settings| {
+                // Drop provider errors here: they can contain response bodies or signed
+                // request URLs. The settings projection receives only success/failure.
+                translate_text(provider.id(), "Hello", &settings.target_language, &settings).is_ok()
+            },
+            cx,
+        );
+    }
+
+    fn test_translation_connection_using(
+        &mut self,
+        provider: TranslationProvider,
+        run: impl FnOnce(TranslationProvider, TranslationSettings) -> bool + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((token, settings)) = self.translation.begin_connection_test(provider) else {
+            return;
+        };
+        let task = self
+            .blocking_jobs
+            .submit_task("translation-connection-test", move |_| {
+                run(provider, settings)
+            });
+        self.request_settings_panel_refresh(cx);
+        match task {
+            Ok(task) => {
+                cx.spawn(async move |this, cx| {
+                    let succeeded = matches!(task.await, Ok(true));
+                    let _ = this.update(cx, |app, cx| {
+                        app.translation.finish_connection_test(token, succeeded);
+                        app.request_settings_panel_refresh(cx);
+                    });
+                })
+                .detach();
+            }
+            Err(_) => {
+                self.translation.finish_connection_test(token, false);
+                self.request_settings_panel_refresh(cx);
+            }
+        }
+    }
+
     pub(in crate::features) fn run_translation(
         &mut self,
         _window: &mut Window,
@@ -107,6 +157,8 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         self.translation.clear_secret(provider);
+        self.reset_translation_settings_inputs(cx);
+        self.request_settings_panel_refresh(cx);
         cx.notify();
     }
 
@@ -118,6 +170,9 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         self.translation.edit_input(field, text);
+        if field.is_settings_field() {
+            self.request_settings_panel_refresh(cx);
+        }
         cx.notify();
     }
 
@@ -357,3 +412,6 @@ impl NyaTermApp {
         .detach();
     }
 }
+
+#[cfg(test)]
+mod tests;

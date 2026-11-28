@@ -5393,5 +5393,29 @@
     "network": "Mosh network",
     "online": "Connection restored",
     "waiting": "Waiting for network: %{seconds}s"
+  },
+  "translationPreferences": {
+    "description": "翻訳の設定と外部翻訳サービスを管理します。",
+    "general": "一般",
+    "targetHint": "翻訳結果の言語",
+    "selectionHint": "テキストを選択し、端末の右クリックメニューの「翻訳」からサービスを選びます。",
+    "saveHint": "変更は下部の「適用」または「OK」で保存されます。",
+    "privacyHint": "翻訳するテキストは選択した外部サービスに送信されます。",
+    "testing": "テスト中…",
+    "testSuccess": "テスト成功",
+    "testFailed": "テスト失敗",
+    "noSetup": "設定不要",
+    "collapse": "折りたたむ",
+    "configure": "設定",
+    "testConnection": "接続テスト",
+    "clearCredentials": "認証情報を消去",
+    "clearHint": "キーを消去し、App ID は保持します。適用で保存。",
+    "more": "サービスの操作",
+    "credentialsRequired": "API 認証情報が必要",
+    "pending": "未適用",
+    "keepSecret": "キーを空欄にすると既存のキーを保持します。",
+    "completeFields": "必要な認証情報を入力するとテストできます。",
+    "testHint": "テストは現在の設定で「Hello」を送信します。設定は保存しません。",
+    "failureHint": "テストに失敗しました。認証情報、ネットワーク、サービスの稼働状況を確認して再試行してください。"
   }
 }
