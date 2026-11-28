@@ -472,6 +472,28 @@ fn ssh_authentication(
                                     )),
                             ),
                     )
+                    .child(
+                        NyaCheckbox::new("connection-agent-auth-restricted")
+                            .label(t!("dialog.sshAgentAuthRestricted"))
+                            .checked(!editor.agent_auth_policy.is_all())
+                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                this.set_connection_editor_agent_auth_restricted(*checked, cx);
+                            })),
+                    )
+                    .child(div().text_xs().text_color(rgb(palette.text_muted))
+                        .child(t!("dialog.sshAgentAuthPolicyDescription")))
+                    .when(!editor.agent_auth_policy.is_all(), |this| {
+                        let count = match &editor.agent_auth_policy {
+                            nyaterm_core::models::connection::agent_auth::SshAgentAuthPolicy::Allowlist { fingerprints } => fingerprints.len(),
+                            _ => 0,
+                        };
+                        this.child(nyaterm_ui::NyaButton::new(
+                            "connection-agent-auth-identities",
+                            t!("dialog.sshAgentAuthChoose", count = count.to_string()),
+                        ).on_click(cx.listener(|this, _, _, cx| {
+                            this.open_connection_editor_auth_identity_picker(cx);
+                        })))
+                    })
                     .when(
                         matches!(
                             editor.agent_endpoint,

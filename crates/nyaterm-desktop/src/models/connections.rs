@@ -387,6 +387,8 @@ pub(crate) struct ConnectionEditorState {
     pub(crate) x11_forwarding: bool,
     pub(crate) dynamic_tab_title: bool,
     pub(crate) agent_endpoint: nyaterm_core::SshAgentEndpoint,
+    pub(crate) agent_auth_policy: nyaterm_core::models::connection::agent_auth::SshAgentAuthPolicy,
+    pub(crate) agent_picker_purpose: AgentIdentityPickerPurpose,
     pub(crate) agent_forwarding_config: nyaterm_core::SshAgentForwardingConfig,
     pub(crate) agent_allow_all_confirmed: bool,
     pub(crate) agent_forwarding_endpoint_index: usize,
@@ -1179,4 +1181,12 @@ mod tests {
         assert_eq!(credential_autofill_target_display_name(&target), "GitHub");
         assert_eq!(credential_autofill_target_subtitle(&target), "octocat");
     }
+}
+
+/// The shared identity picker always edits exactly one policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum AgentIdentityPickerPurpose {
+    Authentication,
+    #[default]
+    Forwarding,
 }

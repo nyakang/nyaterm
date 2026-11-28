@@ -50,6 +50,7 @@ fn test_config() -> SshSessionConfig {
         password: Some(required_env("NYATERM_TEST_SFTP_PASSWORD").into()),
         key_auth: None,
         agent_auth: false,
+        agent_auth_policy: Default::default(),
         agent_endpoint: Default::default(),
         agent_forwarding: false,
         agent_forwarding_config: None,

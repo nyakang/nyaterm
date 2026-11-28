@@ -28,12 +28,19 @@ fn take_string<'a>(frame: &mut &'a [u8]) -> &'a [u8] {
     value
 }
 
-async fn serve_agent<S: AsyncRead + AsyncWrite + Unpin>(
+async fn serve_agent<S: AsyncRead + AsyncWrite + Unpin>(stream: S, signatures: Arc<AtomicUsize>) {
+    serve_agent_keys(stream, signatures, vec![key()]).await;
+}
+
+async fn serve_agent_keys<S: AsyncRead + AsyncWrite + Unpin>(
     mut stream: S,
     signatures: Arc<AtomicUsize>,
+    keys: Vec<russh::keys::PrivateKey>,
 ) {
-    let key = key();
-    let blob = key.public_key().to_bytes().unwrap();
+    let blobs: Vec<_> = keys
+        .iter()
+        .map(|key| key.public_key().to_bytes().unwrap())
+        .collect();
     while let Ok(length) = stream.read_u32().await {
         assert!(length < 4096);
         let mut frame = vec![0; length as usize];
@@ -41,14 +48,20 @@ async fn serve_agent<S: AsyncRead + AsyncWrite + Unpin>(
         let response = match frame[0] {
             11 => {
                 let mut response = vec![12];
-                response.extend_from_slice(&1u32.to_be_bytes());
-                put_string(&mut response, &blob);
-                put_string(&mut response, b"auth-test");
+                response.extend_from_slice(&(keys.len() as u32).to_be_bytes());
+                for blob in &blobs {
+                    put_string(&mut response, blob);
+                    put_string(&mut response, b"auth-test");
+                }
                 response
             }
             13 => {
                 let mut payload = &frame[1..];
-                assert_eq!(take_string(&mut payload), blob);
+                let requested = take_string(&mut payload);
+                let key = &keys[blobs
+                    .iter()
+                    .position(|blob| blob == requested)
+                    .expect("known identity")];
                 let data = take_string(&mut payload);
                 assert_eq!(payload, [0; 4]);
                 signatures.fetch_add(1, Ordering::SeqCst);
@@ -192,6 +205,15 @@ async fn agent_signs_once_and_dismisses_its_prompt_before_additional_password_re
         });
         let config = SshSessionConfig {
             agent_auth: true,
+            agent_auth_policy:
+                nyaterm_core::models::connection::agent_auth::SshAgentAuthPolicy::Allowlist {
+                    fingerprints: vec![
+                        key()
+                            .public_key()
+                            .fingerprint(russh::keys::HashAlg::Sha256)
+                            .to_string(),
+                    ],
+                },
             agent_endpoint: endpoint,
             agent_prompt_provider: Some(Arc::new(PromptProvider(slot.clone()))),
             credential_provider: Some(Arc::new(PasswordProvider {
@@ -221,4 +243,255 @@ async fn agent_signs_once_and_dismisses_its_prompt_before_additional_password_re
         );
         agent.await.unwrap();
     }
+}
+
+struct IdentityAgent {
+    _root: tempfile::TempDir,
+    endpoint: SshAgentEndpoint,
+    environment: Arc<ShellEnvironmentCache>,
+    task: tokio::task::JoinHandle<()>,
+    keys: Arc<Mutex<Vec<russh::keys::PrivateKey>>>,
+    signatures: Arc<AtomicUsize>,
+}
+
+impl IdentityAgent {
+    fn start(keys: Vec<russh::keys::PrivateKey>) -> Self {
+        let keys = Arc::new(Mutex::new(keys));
+        let served_keys = keys.clone();
+        let root = tempfile::tempdir().unwrap();
+        let signatures = Arc::new(AtomicUsize::new(0));
+        let observed = signatures.clone();
+        #[cfg(unix)]
+        let (endpoint, environment, task) = {
+            let path = root.path().join("agent.sock");
+            let listener = tokio::net::UnixListener::bind(&path).unwrap();
+            let task = tokio::spawn(async move {
+                // Preview and retries each open their own connection.
+                loop {
+                    let (stream, _) = listener.accept().await.unwrap();
+                    let keys = served_keys.lock().unwrap().clone();
+                    serve_agent_keys(stream, observed.clone(), keys).await;
+                }
+            });
+            (
+                SshAgentEndpoint::UnixSocket {
+                    path: path.to_string_lossy().into_owned(),
+                },
+                ShellEnvironmentCache::new(),
+                task,
+            )
+        };
+        #[cfg(windows)]
+        let (endpoint, environment, task) = {
+            let path = format!(r"\\.\pipe\nyaterm-identities-test-{}", uuid::Uuid::new_v4());
+            let mut pipe = tokio::net::windows::named_pipe::ServerOptions::new()
+                .first_pipe_instance(true)
+                .create(&path)
+                .unwrap();
+            let next_path = path.clone();
+            let task = tokio::spawn(async move {
+                loop {
+                    pipe.connect().await.unwrap();
+                    let next = tokio::net::windows::named_pipe::ServerOptions::new()
+                        .create(&next_path)
+                        .unwrap();
+                    let keys = served_keys.lock().unwrap().clone();
+                    serve_agent_keys(pipe, observed.clone(), keys).await;
+                    pipe = next;
+                }
+            });
+            let environment = ShellEnvironmentCache::with_values_for_test(
+                root.path().join("unused-shell"),
+                [(
+                    "NYATERM_AUTH_TEST_AGENT".into(),
+                    crate::EnvironmentValue::new(path),
+                )]
+                .into_iter()
+                .collect(),
+            );
+            (
+                SshAgentEndpoint::Environment {
+                    variable: "NYATERM_AUTH_TEST_AGENT".into(),
+                },
+                environment,
+                task,
+            )
+        };
+        Self {
+            _root: root,
+            endpoint,
+            environment,
+            task,
+            keys,
+            signatures,
+        }
+    }
+}
+
+impl Drop for IdentityAgent {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+fn other_key(seed: u8) -> russh::keys::PrivateKey {
+    use russh::keys::ssh_key::private::{Ed25519Keypair, KeypairData};
+    russh::keys::PrivateKey::new(
+        KeypairData::Ed25519(Ed25519Keypair::from_seed(&[seed; 32])),
+        "other",
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn login_allowlist_reaches_thirteenth_identity_without_offering_unselected_keys() {
+    use nyaterm_core::models::connection::agent_auth::SshAgentAuthPolicy;
+    let mut keys: Vec<_> = (1..=12).map(other_key).collect();
+    keys.push(key());
+    let agent = IdentityAgent::start(keys);
+    let target = key()
+        .public_key()
+        .fingerprint(russh::keys::HashAlg::Sha256)
+        .to_string();
+    let preview = crate::ssh_agent_preview::preview_login_identities(
+        &agent.endpoint,
+        agent.environment.clone(),
+    )
+    .await;
+    assert_eq!(preview.identities.len(), 13);
+    assert_eq!(preview.identities[12].fingerprint, target);
+    assert_eq!(preview.identities[12].algorithm, "ssh-ed25519");
+    assert_eq!(agent.signatures.load(Ordering::SeqCst), 0);
+    for (policy, expected) in [
+        (SshAgentAuthPolicy::All, false),
+        (
+            SshAgentAuthPolicy::Allowlist {
+                fingerprints: vec![target.clone()],
+            },
+            true,
+        ),
+        // A missing selected key does not prevent using another selected key.
+        (
+            SshAgentAuthPolicy::Allowlist {
+                fingerprints: vec![
+                    other_key(99)
+                        .public_key()
+                        .fingerprint(russh::keys::HashAlg::Sha256)
+                        .to_string(),
+                    target.clone(),
+                ],
+            },
+            true,
+        ),
+    ] {
+        let (success, _, seen) = run_with_config(
+            Scenario::AgentLimited,
+            SshSessionConfig {
+                agent_auth: true,
+                agent_auth_policy: policy,
+                agent_endpoint: agent.endpoint.clone(),
+                ..Default::default()
+            },
+            vec![],
+            false,
+            Some(agent.environment.clone()),
+        )
+        .await;
+        assert_eq!(success, expected);
+        let offers: Vec<_> = seen
+            .iter()
+            .filter(|event| event.starts_with("offer:"))
+            .cloned()
+            .collect();
+        if expected {
+            assert!(!offers.is_empty());
+            assert!(
+                offers
+                    .iter()
+                    .all(|offer| offer == &format!("offer:{target}")),
+                "{offers:?}"
+            );
+        } else {
+            assert!(
+                !offers
+                    .iter()
+                    .any(|offer| offer == &format!("offer:{target}"))
+            );
+        }
+    }
+    assert_eq!(agent.signatures.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn missing_or_invalid_login_allowlist_never_offers_or_signs_another_identity() {
+    use nyaterm_core::models::connection::agent_auth::SshAgentAuthPolicy;
+    let agent = IdentityAgent::start(vec![key()]);
+    for fingerprints in [
+        vec![],
+        vec!["invalid".into()],
+        vec![
+            other_key(99)
+                .public_key()
+                .fingerprint(russh::keys::HashAlg::Sha256)
+                .to_string(),
+        ],
+    ] {
+        let (success, _, seen) = run_with_config(
+            Scenario::AgentLimited,
+            SshSessionConfig {
+                agent_auth: true,
+                agent_auth_policy: SshAgentAuthPolicy::Allowlist { fingerprints },
+                agent_endpoint: agent.endpoint.clone(),
+                ..Default::default()
+            },
+            vec![],
+            false,
+            Some(agent.environment.clone()),
+        )
+        .await;
+        assert!(!success);
+        assert!(
+            !seen
+                .iter()
+                .any(|event| event.starts_with("offer:") || event == "key")
+        );
+    }
+    assert_eq!(agent.signatures.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn login_retry_reenumerates_the_agent_without_relaxing_the_allowlist() {
+    use nyaterm_core::models::connection::agent_auth::SshAgentAuthPolicy;
+    let agent = IdentityAgent::start(vec![other_key(1)]);
+    let policy = SshAgentAuthPolicy::Allowlist {
+        fingerprints: vec![
+            key()
+                .public_key()
+                .fingerprint(russh::keys::HashAlg::Sha256)
+                .to_string(),
+        ],
+    };
+    for available in [false, true] {
+        if available {
+            agent.keys.lock().unwrap().push(key());
+        }
+        let (success, _, seen) = run_with_config(
+            Scenario::AgentLimited,
+            SshSessionConfig {
+                agent_auth: true,
+                agent_auth_policy: policy.clone(),
+                agent_endpoint: agent.endpoint.clone(),
+                ..Default::default()
+            },
+            vec![],
+            false,
+            Some(agent.environment.clone()),
+        )
+        .await;
+        assert_eq!(success, available);
+        if !available {
+            assert!(!seen.iter().any(|event| event.starts_with("offer:")));
+        }
+    }
+    assert_eq!(agent.signatures.load(Ordering::SeqCst), 1);
 }

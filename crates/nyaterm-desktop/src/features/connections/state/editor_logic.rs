@@ -617,10 +617,32 @@ pub(super) fn toggle_connection_editor_agent_allowlist_fingerprint(
     let Some(editor) = draft.as_mut() else {
         return false;
     };
-    let nyaterm_core::SshAgentForwardingPolicy::Allowlist { fingerprints } =
-        &mut editor.agent_forwarding_config.policy
-    else {
-        return false;
+    let limit = match editor.agent_picker_purpose {
+        crate::models::connections::AgentIdentityPickerPurpose::Authentication => {
+            nyaterm_core::models::connection::agent_auth::MAX_SSH_AGENT_AUTH_IDENTITIES
+        }
+        crate::models::connections::AgentIdentityPickerPurpose::Forwarding => {
+            nyaterm_core::MAX_SSH_AGENT_FORWARDING_IDENTITIES
+        }
+    };
+    let fingerprints = match editor.agent_picker_purpose {
+        crate::models::connections::AgentIdentityPickerPurpose::Authentication => {
+            let nyaterm_core::models::connection::agent_auth::SshAgentAuthPolicy::Allowlist {
+                fingerprints,
+            } = &mut editor.agent_auth_policy
+            else {
+                return false;
+            };
+            fingerprints
+        }
+        crate::models::connections::AgentIdentityPickerPurpose::Forwarding => {
+            let nyaterm_core::SshAgentForwardingPolicy::Allowlist { fingerprints } =
+                &mut editor.agent_forwarding_config.policy
+            else {
+                return false;
+            };
+            fingerprints
+        }
     };
     let fingerprint = fingerprint.trim();
     if fingerprint.is_empty() {
@@ -628,7 +650,7 @@ pub(super) fn toggle_connection_editor_agent_allowlist_fingerprint(
     }
     if let Some(index) = fingerprints.iter().position(|value| value == fingerprint) {
         fingerprints.remove(index);
-    } else if fingerprints.len() < nyaterm_core::MAX_SSH_AGENT_FORWARDING_IDENTITIES {
+    } else if fingerprints.len() < limit {
         fingerprints.push(fingerprint.to_string());
     } else {
         return false;

@@ -1,4 +1,7 @@
+pub mod agent_auth;
 pub mod validation;
+
+use self::agent_auth::SshAgentAuthPolicy;
 
 use crate::models::android::{AdbDeviceSelector, AndroidScreenSettings, default_android_directory};
 use serde::{Deserialize, Serialize};
@@ -542,6 +545,8 @@ pub enum ConnectionType {
         ai_execution_profile: AiExecutionProfile,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         auth_agent_endpoint: Option<SshAgentEndpoint>,
+        #[serde(default, skip_serializing_if = "SshAgentAuthPolicy::is_all")]
+        auth_agent_policy: SshAgentAuthPolicy,
         #[serde(default, skip_serializing_if = "is_false")]
         dynamic_tab_title: bool,
         #[serde(default)]
@@ -572,6 +577,8 @@ pub enum ConnectionType {
             skip_serializing_if = "Option::is_none"
         )]
         auth_agent_endpoint: Option<SshAgentEndpoint>,
+        #[serde(default, skip_serializing_if = "SshAgentAuthPolicy::is_all")]
+        auth_agent_policy: SshAgentAuthPolicy,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         agent_forwarding_config: Option<SshAgentForwardingConfig>,
         #[serde(rename = "agent_forwarding", default, skip_serializing)]
@@ -1014,6 +1021,7 @@ impl ConnectionType {
             backspace_mode,
             ai_execution_profile,
             auth_agent_endpoint,
+            auth_agent_policy,
             dynamic_tab_title,
             ..
         } = self
@@ -1025,6 +1033,7 @@ impl ConnectionType {
                 backspace_mode: backspace_mode.clone(),
                 ai_execution_profile: *ai_execution_profile,
                 auth_agent_endpoint: auth_agent_endpoint.clone(),
+                auth_agent_policy: auth_agent_policy.clone(),
                 dynamic_tab_title: *dynamic_tab_title,
                 x11_forwarding: false,
                 agent_forwarding_config: None,

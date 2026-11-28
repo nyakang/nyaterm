@@ -1064,6 +1064,13 @@
     "usernameRegexPlaceholder": "Regular expression for username prompts"
   },
   "dialog": {
+    "sshAgentAuthRestricted": "Use only selected login identities",
+    "sshAgentAuthPolicyDescription": "When unchecked, all Agent identities are tried. This setting applies to login on this device, independently of forwarding.",
+    "sshAgentAuthChoose": "Select login identities (%{count})",
+    "sshAgentAuthPickerTitle": "SSH Agent login identities",
+    "sshAgentAuthPickerDescription": "Select the identities this connection may use to log in. If none are available, login fails without trying other identities.",
+    "sshAgentIdentityUnavailable": "Not currently available",
+    "sshAgentAuthPolicyInvalid": "Select at least one valid SHA256 identity fingerprint; duplicates are not allowed.",
     "rdpGraphicsPipelineUnavailable": "RDPEGFX is unavailable in this release pending validation. Saved requests are retained.",
     "editorSections": {
       "basic": "Basic information",
@@ -4254,6 +4261,7 @@
     "keywordHighlightMatchOptions": "Match options"
   },
   "sshAuth": {
+    "agentSelectedIdentitiesUnavailable": "Selected SSH Agent login identities are unavailable or invalid",
     "securityKeyTitle": "Security key authentication",
     "securityKeyQueued": "Waiting for another security key operation to finish.",
     "securityKeyTouch": "Insert your security key and touch it to confirm. If several keys are connected, touch the one you want to use.",

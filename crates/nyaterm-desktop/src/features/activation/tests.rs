@@ -11,6 +11,7 @@ fn ssh_connection(username: &str) -> ConnectionType {
         ai_execution_profile: Default::default(),
         x11_forwarding: false,
         auth_agent_endpoint: None,
+        auth_agent_policy: Default::default(),
         agent_forwarding_config: None,
         legacy_agent_forwarding: None,
         encoding: String::new(),

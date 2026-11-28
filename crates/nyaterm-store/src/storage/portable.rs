@@ -1002,6 +1002,15 @@ fn is_known_portable_entity(entity: &str) -> bool {
 
 fn strip_device_local_ssh_agent_settings(sessions: &mut SessionsConfig) {
     for connection in &mut sessions.connections {
+        match &mut connection.config {
+            ConnectionType::Ssh {
+                auth_agent_policy, ..
+            }
+            | ConnectionType::Mosh {
+                auth_agent_policy, ..
+            } => *auth_agent_policy = Default::default(),
+            _ => {}
+        }
         if let ConnectionType::Ssh {
             auth_agent_endpoint,
             agent_forwarding_config,
@@ -1019,6 +1028,22 @@ fn strip_device_local_ssh_agent_settings(sessions: &mut SessionsConfig) {
 fn validate_and_migrate_agent_settings(sessions: &mut SessionsConfig) -> Result<(), StorageError> {
     for connection in &mut sessions.connections {
         migrate_legacy_ssh_agent_settings(connection);
+        match &connection.config {
+            ConnectionType::Ssh {
+                auth_agent_policy, ..
+            }
+            | ConnectionType::Mosh {
+                auth_agent_policy, ..
+            } => {
+                auth_agent_policy.validate().map_err(|error| {
+                    StorageError::PortableSnapshotEntity {
+                        entity: "sessions".to_string(),
+                        message: format!("invalid SSH Agent login policy: {error:?}"),
+                    }
+                })?;
+            }
+            _ => {}
+        }
         if let ConnectionType::Ssh {
             auth_agent_endpoint,
             agent_forwarding_config,
@@ -1083,6 +1108,15 @@ fn normalize_backup_agent_settings(sessions: &mut SessionsConfig) {
 
 fn preserve_device_local_ssh_agent_settings(incoming: &mut SessionsConfig, local: &SessionsConfig) {
     for connection in &mut incoming.connections {
+        match &mut connection.config {
+            ConnectionType::Ssh {
+                auth_agent_policy, ..
+            }
+            | ConnectionType::Mosh {
+                auth_agent_policy, ..
+            } => *auth_agent_policy = Default::default(),
+            _ => {}
+        }
         let Some(local_connection) = local
             .connections
             .iter()
@@ -1090,6 +1124,25 @@ fn preserve_device_local_ssh_agent_settings(incoming: &mut SessionsConfig, local
         else {
             continue;
         };
+        if let (
+            ConnectionType::Ssh {
+                auth_agent_policy, ..
+            }
+            | ConnectionType::Mosh {
+                auth_agent_policy, ..
+            },
+            ConnectionType::Ssh {
+                auth_agent_policy: local_policy,
+                ..
+            }
+            | ConnectionType::Mosh {
+                auth_agent_policy: local_policy,
+                ..
+            },
+        ) = (&mut connection.config, &local_connection.config)
+        {
+            *auth_agent_policy = local_policy.clone();
+        }
         if let (
             ConnectionType::Ssh {
                 auth_agent_endpoint,

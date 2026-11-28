@@ -48,6 +48,7 @@ static FINGERPRINT_LOCKS: OnceLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = Onc
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SshAgentIdentityPreview {
     pub fingerprint: String,
+    pub algorithm: String,
     pub comment: String,
     pub source: String,
     pub custom_endpoint_index: Option<usize>,
@@ -891,6 +892,9 @@ impl IdentityRecord {
         };
         SshAgentIdentityPreview {
             fingerprint: self.fingerprint.clone(),
+            algorithm: russh::keys::PublicKey::from_bytes(&self.blob)
+                .map(|key| key.algorithm().to_string())
+                .unwrap_or_default(),
             comment: self.comment.clone(),
             source,
             custom_endpoint_index,

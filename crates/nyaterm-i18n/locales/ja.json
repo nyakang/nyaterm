@@ -1064,6 +1064,13 @@
     "usernameRegexPlaceholder": "ユーザー名プロンプト用の正規表現"
   },
   "dialog": {
+    "sshAgentAuthRestricted": "選択したログイン用の鍵のみを使用",
+    "sshAgentAuthPolicyDescription": "オフの場合、Agent のすべての鍵を試行します。この設定はこのデバイスのログインに適用され、転送ポリシーとは独立しています。",
+    "sshAgentAuthChoose": "ログイン用の鍵を選択（%{count}）",
+    "sshAgentAuthPickerTitle": "SSH Agent のログイン用の鍵",
+    "sshAgentAuthPickerDescription": "この接続でログインに使用する鍵を選択します。選択した鍵がすべて利用できない場合、他の鍵を試さずにログインが失敗します。",
+    "sshAgentIdentityUnavailable": "現在利用できません",
+    "sshAgentAuthPolicyInvalid": "有効な SHA256 フィンガープリントを重複なく1つ以上選択してください。",
     "rdpGraphicsPipelineUnavailable": "RDPEGFX は検証待ちのため、このバージョンでは利用できません。保存済みの要求値は保持されます。",
     "editorSections": {
       "basic": "基本情報",
@@ -4254,6 +4261,7 @@
     "keywordHighlightMatchOptions": "匹配オプション"
   },
   "sshAuth": {
+    "agentSelectedIdentitiesUnavailable": "選択した SSH Agent のログイン用の鍵が利用できないか無効です",
     "securityKeyTitle": "セキュリティキー認証",
     "securityKeyQueued": "別のセキュリティキー操作の完了を待っています。",
     "securityKeyTouch": "セキュリティキーを接続してタッチしてください。複数ある場合は使用するキーにタッチしてください。",

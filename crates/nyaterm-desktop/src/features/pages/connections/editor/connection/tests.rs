@@ -449,6 +449,8 @@ fn editor(group_id: Option<&str>, pending_group_name: Option<&str>) -> Connectio
         agent_forwarding_config: Default::default(),
         agent_allow_all_confirmed: false,
         agent_forwarding_endpoint_index: 0,
+        agent_auth_policy: Default::default(),
+        agent_picker_purpose: Default::default(),
         agent_preview: None,
         agent_preview_loading: false,
         backspace_mode: "del".to_string(),
@@ -2429,5 +2431,81 @@ fn the_baud_popover_defers_the_rate_without_losing_the_saved_one(cx: &mut TestAp
         let draft = state.active_editor_draft().unwrap();
         assert!(!draft.serial_prompt_baud_rate);
         assert_eq!(draft.baud_rate, "115200");
+    });
+}
+
+#[gpui::test]
+fn login_identity_picker_keeps_policies_separate_and_discards_stale_previews(
+    cx: &mut TestAppContext,
+) {
+    use crate::models::ConnectionEditorSelect;
+    use crate::models::connections::AgentIdentityPickerPurpose;
+    let test_dir = TestConfigDir::new("nyaterm-editor-login-identities");
+    let (app, vcx) = hosted_editor(cx, test_dir.path(), 900., 680., 12.);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.set_connection_editor_kind(ConnectionKindTab::Ssh, cx);
+            let state = &mut app.connection_state;
+            state.set_editor_select_value(
+                ConnectionEditorSelect::Authentication,
+                Some("agent".into()),
+            );
+            state.set_editor_agent_auth_restricted(true);
+            state.set_editor_agent_picker_purpose(AgentIdentityPickerPurpose::Authentication);
+            state.set_editor_agent_identity_picker_open(true);
+            let fingerprint = format!("SHA256:{}", "A".repeat(43));
+            assert!(state.toggle_editor_agent_allowlist_fingerprint(&fingerprint));
+            let draft = state.active_editor_draft().unwrap();
+            assert!(draft.agent_auth_policy.allows(&fingerprint));
+            assert_eq!(
+                draft.agent_forwarding_config.policy,
+                nyaterm_core::SshAgentForwardingPolicy::default()
+            );
+            let (old, _) = state.begin_editor_agent_preview().unwrap();
+            state.set_editor_agent_picker_purpose(AgentIdentityPickerPurpose::Forwarding);
+            assert!(!state.set_editor_agent_preview(old, Default::default()));
+            state.toggle_editor_agent_allowlist_fingerprint(&fingerprint);
+            state.set_editor_agent_picker_purpose(AgentIdentityPickerPurpose::Authentication);
+            state.toggle_editor_agent_allowlist_fingerprint(&fingerprint);
+            let draft = state.active_editor_draft().unwrap();
+            assert!(!draft.agent_auth_policy.allows(&fingerprint));
+            assert_eq!(
+                draft.agent_forwarding_config.policy,
+                nyaterm_core::SshAgentForwardingPolicy::Allowlist {
+                    fingerprints: vec![fingerprint.clone()]
+                }
+            );
+            // An unavailable selected identity must survive preview refreshes.
+            state.toggle_editor_agent_allowlist_fingerprint(&fingerprint);
+            let (old, _) = state.begin_editor_agent_preview().unwrap();
+            state.set_editor_select_value(
+                ConnectionEditorSelect::SshAgentEndpoint,
+                Some("auto".into()),
+            );
+            assert!(!state.set_editor_agent_preview(old, Default::default()));
+            let (current, _) = state.begin_editor_agent_preview().unwrap();
+            assert!(state.set_editor_agent_preview(current, Default::default()));
+            assert!(
+                state
+                    .active_editor_draft()
+                    .unwrap()
+                    .agent_auth_policy
+                    .allows(&fingerprint)
+            );
+            cx.notify();
+        })
+    });
+    draw_editor(&app, vcx);
+    assert!(
+        vcx.debug_bounds("connection-agent-missing-identity-0")
+            .is_some()
+    );
+    vcx.update(|_, cx| {
+        app.update(cx, |app, _| {
+            let state = &mut app.connection_state;
+            let (old, _) = state.begin_editor_agent_preview().unwrap();
+            state.set_editor_agent_identity_picker_open(false);
+            assert!(!state.set_editor_agent_preview(old, Default::default()));
+        })
     });
 }

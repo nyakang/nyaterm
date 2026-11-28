@@ -23,6 +23,7 @@ fn ssh_connection() -> SavedConnection {
             ai_execution_profile: AiExecutionProfile::default(),
             x11_forwarding: false,
             auth_agent_endpoint: None,
+            auth_agent_policy: Default::default(),
             agent_forwarding_config: None,
             legacy_agent_forwarding: None,
             encoding: String::new(),
@@ -1748,4 +1749,32 @@ fn clearing_the_serial_device_enables_prompt_without_changing_baud_prompt() {
         assert!(connect_prompt.port);
         assert!(!connect_prompt.baud_rate);
     }
+}
+
+#[test]
+fn batch_editing_authentication_preserves_the_device_login_allowlist() {
+    use crate::models::connection::agent_auth::SshAgentAuthPolicy;
+    let mut connection = ssh_connection();
+    let policy = SshAgentAuthPolicy::Allowlist {
+        fingerprints: vec![format!("SHA256:{}", "A".repeat(43))],
+    };
+    let ConnectionType::Ssh {
+        auth_agent_policy, ..
+    } = &mut connection.config
+    else {
+        panic!("SSH expected")
+    };
+    *auth_agent_policy = policy.clone();
+    let edit = ConnectionBatchEdit {
+        auth_agent_endpoint: BatchField::Set(SshAgentEndpoint::Auto),
+        ..Default::default()
+    };
+    apply_connection_batch_edit(&mut connection, &edit);
+    let ConnectionType::Ssh {
+        auth_agent_policy, ..
+    } = connection.config
+    else {
+        panic!("SSH expected")
+    };
+    assert_eq!(auth_agent_policy, policy);
 }

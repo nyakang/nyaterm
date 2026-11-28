@@ -1064,6 +1064,13 @@
     "usernameRegexPlaceholder": "匹配用户名提示的正则表达式"
   },
   "dialog": {
+    "sshAgentAuthRestricted": "仅使用所选登录身份",
+    "sshAgentAuthPolicyDescription": "未勾选时会尝试全部 Agent 身份。此设置仅作用于本设备登录，与转发策略相互独立。",
+    "sshAgentAuthChoose": "选择登录身份（%{count}）",
+    "sshAgentAuthPickerTitle": "SSH Agent 登录身份",
+    "sshAgentAuthPickerDescription": "选择此连接可用于登录的身份。若所选身份均不可用，登录将失败，不会尝试其他身份。",
+    "sshAgentIdentityUnavailable": "当前不可用",
+    "sshAgentAuthPolicyInvalid": "请至少选择一个有效的 SHA256 身份指纹，且不能重复。",
     "rdpGraphicsPipelineUnavailable": "当前版本暂不提供 RDPEGFX，等待验证；已保存的请求值会保留。",
     "editorSections": {
       "basic": "基本信息",
@@ -4254,6 +4261,7 @@
     "keywordHighlightMatchOptions": "匹配选项"
   },
   "sshAuth": {
+    "agentSelectedIdentitiesUnavailable": "所选 SSH Agent 登录身份不可用或无效",
     "securityKeyTitle": "安全密钥认证",
     "securityKeyQueued": "正在等待其他安全密钥操作完成。",
     "securityKeyTouch": "请插入并触摸安全密钥确认；连接多个设备时，触摸要使用的设备。",

@@ -703,6 +703,7 @@ fn parse_content_full(
                 ai_execution_profile: AiExecutionProfile::Auto,
                 x11_forwarding: entry.x11,
                 auth_agent_endpoint: None,
+                auth_agent_policy: Default::default(),
                 agent_forwarding_config: None,
                 legacy_agent_forwarding: None,
                 encoding: String::new(),

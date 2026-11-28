@@ -1064,6 +1064,13 @@
     "usernameRegexPlaceholder": "사용자 이름 프롬프트용 정규식"
   },
   "dialog": {
+    "sshAgentAuthRestricted": "선택한 로그인 ID만 사용",
+    "sshAgentAuthPolicyDescription": "선택하지 않으면 모든 Agent ID를 시도합니다. 이 설정은 이 장치의 로그인에 적용되며 전달 정책과 별개입니다.",
+    "sshAgentAuthChoose": "로그인 ID 선택 (%{count})",
+    "sshAgentAuthPickerTitle": "SSH Agent 로그인 ID",
+    "sshAgentAuthPickerDescription": "이 연결의 로그인에 사용할 ID를 선택하세요. 선택한 ID를 모두 사용할 수 없으면 다른 ID를 시도하지 않고 로그인이 실패합니다.",
+    "sshAgentIdentityUnavailable": "현재 사용할 수 없음",
+    "sshAgentAuthPolicyInvalid": "유효한 SHA256 ID 지문을 중복 없이 하나 이상 선택하세요.",
     "rdpGraphicsPipelineUnavailable": "RDPEGFX는 검증 대기 중으로 이 버전에서 사용할 수 없습니다. 저장된 요청 값은 유지됩니다.",
     "editorSections": {
       "basic": "기본 정보",
@@ -4254,6 +4261,7 @@
     "keywordHighlightMatchOptions": "일치 옵션"
   },
   "sshAuth": {
+    "agentSelectedIdentitiesUnavailable": "선택한 SSH Agent 로그인 ID를 사용할 수 없거나 유효하지 않습니다",
     "securityKeyTitle": "보안 키 인증",
     "securityKeyQueued": "다른 보안 키 작업이 끝나기를 기다리는 중입니다.",
     "securityKeyTouch": "보안 키를 연결하고 터치하세요. 여러 키가 연결된 경우 사용할 키를 터치하세요.",

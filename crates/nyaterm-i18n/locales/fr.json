@@ -1064,6 +1064,13 @@
     "usernameRegexPlaceholder": "Expression régulière pour les invites de nom d'utilisateur"
   },
   "dialog": {
+    "sshAgentAuthRestricted": "Utiliser uniquement les identités de connexion sélectionnées",
+    "sshAgentAuthPolicyDescription": "Sinon, toutes les identités de l’agent sont essayées. Ce réglage concerne la connexion sur cet appareil, indépendamment du transfert.",
+    "sshAgentAuthChoose": "Choisir les identités de connexion (%{count})",
+    "sshAgentAuthPickerTitle": "Identités de connexion SSH Agent",
+    "sshAgentAuthPickerDescription": "Sélectionnez les identités autorisées pour cette connexion. Si aucune n’est disponible, la connexion échoue sans essayer d’autres identités.",
+    "sshAgentIdentityUnavailable": "Actuellement indisponible",
+    "sshAgentAuthPolicyInvalid": "Sélectionnez au moins une empreinte SHA256 valide, sans doublons.",
     "rdpGraphicsPipelineUnavailable": "RDPEGFX est indisponible dans cette version en attente de validation. Les demandes enregistrées sont conservées.",
     "editorSections": {
       "basic": "Informations générales",
@@ -4254,6 +4261,7 @@
     "keywordHighlightMatchOptions": "Options de correspondance"
   },
   "sshAuth": {
+    "agentSelectedIdentitiesUnavailable": "Les identités de connexion SSH Agent sélectionnées sont indisponibles ou invalides",
     "securityKeyTitle": "Authentification par clé de sécurité",
     "securityKeyQueued": "En attente de la fin d’une autre opération sur une clé de sécurité.",
     "securityKeyTouch": "Branchez votre clé de sécurité et touchez-la pour confirmer. Si plusieurs clés sont branchées, touchez celle à utiliser.",

@@ -350,6 +350,7 @@ pub struct SshSessionConfig {
     pub security_keys: Option<Arc<crate::security_key::SecurityKeyService>>,
     pub agent_auth: bool,
     pub agent_endpoint: SshAgentEndpoint,
+    pub agent_auth_policy: nyaterm_core::models::connection::agent_auth::SshAgentAuthPolicy,
     /// Only interactive terminal sessions request forwarding. Shared configs
     /// used by SFTP, tunnels and jump hosts never request it themselves.
     pub agent_forwarding: bool,
@@ -564,6 +565,7 @@ impl std::fmt::Debug for SshSessionConfig {
             .field("key_auth", &self.key_auth.as_ref().map(|_| "<redacted>"))
             .field("agent_auth", &self.agent_auth)
             .field("agent_endpoint", &self.agent_endpoint)
+            .field("agent_auth_policy", &self.agent_auth_policy)
             .field("agent_forwarding", &self.agent_forwarding)
             .field(
                 "agent_forwarding_config",
@@ -760,6 +762,7 @@ pub enum SshAgentPromptPhase {
     SecurityKeySystem,
     Connect,
     ListIdentities,
+    SelectIdentities,
     Sign,
 }
 
@@ -856,6 +859,7 @@ impl Default for SshSessionConfig {
             security_keys: None,
             agent_auth: false,
             agent_endpoint: SshAgentEndpoint::Auto,
+            agent_auth_policy: Default::default(),
             agent_forwarding: false,
             agent_forwarding_config: None,
             otp_id: None,

@@ -305,6 +305,7 @@ impl NyaTermApp {
             key_auth: None,
             security_keys: Some(self.session.security_keys.clone()),
             agent_auth: false,
+            agent_auth_policy: Default::default(),
             agent_endpoint: Default::default(),
             agent_forwarding: false,
             agent_forwarding_config: None,
