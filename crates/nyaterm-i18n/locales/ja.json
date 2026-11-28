@@ -351,6 +351,8 @@
     "showLabel": "ラベルを表示"
   },
   "ai": {
+    "composerComingSoon": "この機能はまだ利用できません",
+    "resetReasoningAuto": "自動に戻す",
     "acp": {
       "permissionHint": "今回のみ許可はこの要求にのみ適用されます。NyaTerm MCP 操作には別途承認が必要です。",
       "permissionTitle": "%{agent}：ローカルツールの権限",

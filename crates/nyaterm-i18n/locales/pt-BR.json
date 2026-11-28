@@ -351,6 +351,8 @@
     "showLabel": "Mostrar rótulos"
   },
   "ai": {
+    "composerComingSoon": "Recurso ainda não disponível",
+    "resetReasoningAuto": "Restaurar automático",
     "acp": {
       "permissionHint": "Permitir uma vez vale apenas para esta solicitação. As operações NyaTerm MCP mantêm suas próprias aprovações.",
       "permissionTitle": "%{agent}: permissão de ferramenta local",

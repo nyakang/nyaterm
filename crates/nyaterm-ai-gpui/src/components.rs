@@ -51,13 +51,14 @@ pub fn ai_send_button(
         .flex_none()
         .child(
             NyaButton::new("ai-ask-run", "")
+                .radius(px(14.))
                 .small()
                 .full_width()
                 .height(px(28.))
                 .icon(if running {
                     "icons/ai/stop.svg"
                 } else {
-                    "icons/ai/send.svg"
+                    "icons/ai/send-up.svg"
                 })
                 .variant(if running {
                     NyaButtonVariant::Secondary

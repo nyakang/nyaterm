@@ -123,3 +123,192 @@ fn model_menu_owns_pointer_above_deferred_dividers() {
         "the divider must still work outside the menu"
     );
 }
+
+#[test]
+fn model_search_indexes_only_models_and_does_not_filter_reasoning() {
+    let root = TestConfigDir::new("nyaterm-ai-independent-pickers");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, vcx) = super::compact_host(&mut cx, root.path());
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let efforts = app.ai_reasoning_choices();
+            app.ai.toggle_discovery_menu(app.ai_selected_model_index());
+            assert_eq!(app.ai.discovery_index(), 0);
+            app.apply_ai_model_search("fixture".into(), cx);
+            assert_eq!(app.ai_reasoning_choices(), efforts);
+            let previous = app.ai.settings_config().default_reasoning_effort.clone();
+            app.select_ai_model_choice(cx);
+            assert!(!app.ai.discovery_menu_is_open());
+            assert_eq!(app.ai.settings_config().default_reasoning_effort, previous);
+        })
+    });
+}
+
+#[test]
+fn reasoning_picker_accepts_keyboard_and_closes_when_model_picker_opens() {
+    let root = TestConfigDir::new("nyaterm-ai-reasoning-picker");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, vcx) = super::compact_host(&mut cx, root.path());
+    let effort = vcx.debug_bounds("ai-reasoning-control").unwrap();
+    vcx.simulate_click(effort.center(), Modifiers::default());
+    compact_draw(&app, vcx);
+    assert!(vcx.debug_bounds("ai-reasoning-menu").is_some());
+    vcx.simulate_keystrokes("end");
+    compact_draw(&app, vcx);
+    app.read_with(vcx, |app, _| {
+        assert_eq!(
+            Some(&app.ai.settings_config().default_reasoning_effort),
+            app.ai_reasoning_choices().last()
+        );
+    });
+    vcx.simulate_keystrokes("home");
+    compact_draw(&app, vcx);
+    assert_eq!(
+        app.read_with(vcx, |app, _| app
+            .ai
+            .settings_config()
+            .default_reasoning_effort
+            .clone()),
+        nyaterm_core::AiReasoningEffort::Auto
+    );
+    vcx.simulate_keystrokes("escape");
+    compact_draw(&app, vcx);
+    assert!(vcx.debug_bounds("ai-reasoning-menu").is_none());
+    assert!(vcx.update(|window, cx| {
+        app.read(cx)
+            .ai_panel
+            .read(cx)
+            .snapshot()
+            .unwrap()
+            .prompt_input
+            .read(cx)
+            .component_focus_handle(cx)
+            .contains_focused(window, cx)
+    }));
+    vcx.simulate_click(effort.center(), Modifiers::default());
+    compact_draw(&app, vcx);
+    let model = vcx.debug_bounds("ai-model-control").unwrap();
+    vcx.simulate_click(model.center(), Modifiers::default());
+    compact_draw(&app, vcx);
+    assert!(vcx.debug_bounds("ai-reasoning-menu").is_none());
+    assert!(vcx.debug_bounds("ai-model-menu").is_some());
+    vcx.simulate_click(model.center(), Modifiers::default());
+    compact_draw(&app, vcx);
+    assert!(vcx.debug_bounds("ai-model-menu").is_none());
+    vcx.simulate_click(effort.center(), Modifiers::default());
+    compact_draw(&app, vcx);
+    assert!(vcx.debug_bounds("ai-reasoning-menu").is_some());
+    vcx.simulate_click(effort.center(), Modifiers::default());
+    compact_draw(&app, vcx);
+    assert!(vcx.debug_bounds("ai-reasoning-menu").is_none());
+}
+
+#[test]
+fn composer_controls_and_model_popup_fit_all_width_tiers() {
+    for width in [280., 309., 360., 480., 600.] {
+        let root = TestConfigDir::new("nyaterm-ai-composer-widths");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let (app, vcx) = super::sized_host(&mut cx, root.path(), width);
+        vcx.update(|_, cx| {
+            app.update(cx, |app, cx| {
+                app.set_ai_run_mode(
+                    nyaterm_core::AiMode::Agent,
+                    nyaterm_core::AiAgentKind::Nyaterm,
+                    cx,
+                );
+                app.set_ai_command_mode(nyaterm_core::AgentCommandExecutionMode::Auto, cx);
+            })
+        });
+        compact_draw(&app, vcx);
+        let host = vcx.debug_bounds("ai-compact-host").unwrap();
+        let card = vcx.debug_bounds("ai-composer-card").unwrap();
+        for id in [
+            "ai-model-control",
+            "ai-reasoning-control",
+            "ai-execution-mode-chip",
+            "ai-send-control",
+        ] {
+            super::assert_inside(card, vcx.debug_bounds(id).unwrap(), id);
+        }
+        let mode = vcx.debug_bounds("ai-work-mode-toggle").unwrap();
+        assert!(mode.top() >= card.bottom());
+        let model = vcx.debug_bounds("ai-model-control").unwrap();
+        vcx.simulate_click(model.center(), Modifiers::default());
+        compact_draw(&app, vcx);
+        let menu = vcx.debug_bounds("ai-model-menu").unwrap();
+        super::assert_inside(host, menu, "model menu");
+        assert!(menu.top() >= host.top());
+        assert!(menu.bottom() <= card.top());
+        vcx.simulate_click(
+            point(host.left() + px(4.), host.top() + px(4.)),
+            Modifiers::default(),
+        );
+        compact_draw(&app, vcx);
+        assert!(vcx.debug_bounds("ai-model-menu").is_none());
+    }
+}
+
+#[test]
+fn reasoning_drag_only_commits_on_release_and_reset_restores_auto() {
+    let root = TestConfigDir::new("nyaterm-ai-reasoning-release");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, vcx) = super::compact_host(&mut cx, root.path());
+    let control = vcx.debug_bounds("ai-reasoning-control").unwrap();
+    vcx.simulate_click(control.center(), Modifiers::default());
+    compact_draw(&app, vcx);
+    let slider = vcx.debug_bounds("ai-reasoning-slider").unwrap();
+    let end = point(slider.right() - px(2.), slider.center().y);
+    vcx.simulate_mouse_down(end, MouseButton::Left, Modifiers::default());
+    compact_draw(&app, vcx);
+    assert_eq!(
+        app.read_with(vcx, |app, _| app
+            .ai
+            .settings_config()
+            .default_reasoning_effort
+            .clone()),
+        nyaterm_core::AiReasoningEffort::Auto
+    );
+    vcx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
+    compact_draw(&app, vcx);
+    app.read_with(vcx, |app, _| {
+        assert_eq!(
+            Some(&app.ai.settings_config().default_reasoning_effort),
+            app.ai_reasoning_choices().last()
+        );
+    });
+    // Reset is a normal keyboard-accessible button inside the same popover.
+    let reset = vcx.debug_bounds("ai-reasoning-reset-control").unwrap();
+    vcx.simulate_click(reset.center(), Modifiers::default());
+    compact_draw(&app, vcx);
+    assert_eq!(
+        app.read_with(vcx, |app, _| app
+            .ai
+            .settings_config()
+            .default_reasoning_effort
+            .clone()),
+        nyaterm_core::AiReasoningEffort::Auto
+    );
+}
+
+#[test]
+fn models_with_no_configurable_effort_hide_the_reasoning_control() {
+    let root = TestConfigDir::new("nyaterm-ai-auto-only");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, vcx) = super::compact_host(&mut cx, root.path());
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let mut settings = app.ai.settings_config_cloned();
+            settings.models[0].supported_reasoning_efforts = Some(vec![]);
+            app.ai.replace_settings_config(settings, false);
+            app.flush_ai_panel_snapshot(cx);
+        })
+    });
+    compact_draw(&app, vcx);
+    assert!(vcx.debug_bounds("ai-model-control").is_some());
+    assert!(vcx.debug_bounds("ai-reasoning-control").is_none());
+}

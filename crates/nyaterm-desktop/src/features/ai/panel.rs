@@ -4,8 +4,7 @@ use rust_i18n::t;
 
 use gpui::{
     Context, Entity, FontWeight, IntoElement, MouseButton, RenderImage, Rgba, ScrollHandle,
-    SharedString, Subscription, WeakEntity, Window, deferred, div, img, prelude::*, px, rgb, rgba,
-    svg,
+    SharedString, Subscription, WeakEntity, Window, div, img, prelude::*, px, rgb, rgba, svg,
 };
 use nyaterm_core::{
     AgentCommandExecutionMode, AiAgentKind, AiCommandCard, AiMessage, AiModelConfigItem,
@@ -18,7 +17,7 @@ use crate::features::NyaTermApp;
 use crate::features::capability_runtime::approvals::NativeCapabilityApproval;
 use crate::features::formatting::{group_ai_sessions_by_date, short_id};
 use crate::features::text_inputs::TextInputSetup;
-use crate::features::view_widgets::{APP_OVERLAY_PRIORITY, tab_menu_separator};
+use crate::features::view_widgets::tab_menu_separator;
 use crate::models::{AiDetectedErrorState, NavItem, SettingsTab};
 use crate::theme::ThemePalette;
 use crate::widgets::{small_button, svg_icon_button};
@@ -39,6 +38,7 @@ pub(super) mod harness;
 mod index;
 pub(super) mod layout;
 mod messages;
+mod reasoning;
 mod snapshot;
 mod texts;
 mod tool_call;
@@ -55,7 +55,6 @@ pub(in crate::features) const AI_COMPOSER_RESIZE_HANDLE_ID: &str = "ai-composer-
 pub(in crate::features) struct AiPanelChrome {
     pub palette: ThemePalette,
     pub transparent_surface: Rgba,
-    pub transparent_section_header: Rgba,
     pub surface: Rgba,
     pub viewport_width: f32,
     pub viewport_height: f32,
@@ -112,11 +111,10 @@ pub(in crate::features) struct AiPanelSnapshot {
     pub selected_model_id: Option<String>,
     pub selected_model_exists: bool,
     pub model_label: String,
-    pub selected_provider_kind: Option<AiProviderKind>,
-    pub selected_provider_icon: Option<Arc<RenderImage>>,
     pub enabled_models: Arc<[AiModelConfigItem]>,
     pub model_choices: Arc<[AiModelChoice]>,
     pub discovery_menu_open: bool,
+    pub reasoning_menu_open: bool,
     pub discovery_index: usize,
     pub prompt_draft: String,
     pub prompt_input: Entity<nyaterm_ui::NyaInputState>,
@@ -188,6 +186,7 @@ pub(in crate::features) struct AiPanel {
     layout: AiPanelLayout,
     composer_layout: AiComposerLayout,
     prompt_observation: Option<Subscription>,
+    reasoning_slider: Option<reasoning::ReasoningSlider>,
     #[cfg(test)]
     paint_count: usize,
     #[cfg(test)]
@@ -216,6 +215,7 @@ impl AiPanel {
             layout: AiPanelLayout::default(),
             composer_layout: AiComposerLayout::default(),
             prompt_observation: None,
+            reasoning_slider: None,
             #[cfg(test)]
             paint_count: 0,
             #[cfg(test)]
@@ -236,6 +236,7 @@ impl AiPanel {
             self.prompt_observation =
                 Some(cx.observe(&snapshot.prompt_input, |_, _, cx| cx.notify()));
         }
+        self.sync_reasoning_slider(&snapshot, cx);
         snapshot.index = Arc::new(index::AiSnapshotIndex::build(&snapshot));
         self.refresh_content(&snapshot, cx);
         self.refresh_command_syntax(&snapshot, cx);
@@ -278,7 +279,6 @@ impl AiPanel {
             && self.snapshot.as_ref().is_none_or(|previous| {
                 !previous.discovery_menu_open
                     || previous.discovery_index != snapshot.discovery_index
-                    || previous.reasoning_choices != snapshot.reasoning_choices
                     || !previous
                         .model_choices
                         .iter()
@@ -286,13 +286,8 @@ impl AiPanel {
                         .eq(snapshot.model_choices.iter().map(|choice| &choice.model.id))
             })
         {
-            let index = snapshot.discovery_index
-                + if snapshot.discovery_index < snapshot.reasoning_choices.len() {
-                    1
-                } else {
-                    2
-                };
-            self.model_scroll.scroll_to_item(index);
+            self.model_scroll
+                .scroll_to_item(snapshot.discovery_index + 1);
             self.picker_reveal_pending = true;
         }
         self.snapshot = Some(snapshot);
@@ -365,7 +360,7 @@ impl AiPanel {
         self.composer_layout.prompt_height
     }
 
-    fn render_panel(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn render_panel(&mut self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let Some(snapshot) = self.snapshot.clone() else {
             return div().size_full().into_any_element();
         };
@@ -437,16 +432,9 @@ impl AiPanel {
                                 panel.mention_scroll.scroll_to_item(snapshot.mention_index);
                             }
                             if snapshot.discovery_menu_open {
-                                let headings = if snapshot.discovery_index
-                                    < snapshot.reasoning_choices.len()
-                                {
-                                    1
-                                } else {
-                                    2
-                                };
                                 panel
                                     .model_scroll
-                                    .scroll_to_item(snapshot.discovery_index + headings);
+                                    .scroll_to_item(snapshot.discovery_index + 1);
                             }
                         }
                         cx.notify();
@@ -474,7 +462,7 @@ impl AiPanel {
                     ),
             )
             .child(self.ai_composer_resize_handle(&snapshot, cx))
-            .child(self.ai_composer(&snapshot, cx))
+            .child(self.ai_composer(&snapshot, window, cx))
             .child(
                 gpui::canvas(
                     move |bounds, _, cx| {
@@ -750,23 +738,14 @@ impl AiPanel {
     fn ai_model_selector(
         &self,
         snapshot: &AiPanelSnapshot,
-        model_search_input: Option<gpui::AnyElement>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let palette = snapshot.chrome.palette;
         let content = div()
             .min_w_0()
             .flex_1()
             .flex()
             .items_center()
             .gap_1()
-            .when(snapshot.selected_model_exists, |this| {
-                this.child(ai_model_provider_badge(
-                    palette,
-                    snapshot.selected_provider_kind.as_ref(),
-                    snapshot.selected_provider_icon.as_ref(),
-                ))
-            })
             .child(
                 div()
                     .min_w_0()
@@ -775,87 +754,48 @@ impl AiPanel {
                     .text_ellipsis()
                     .child(snapshot.model_label.clone()),
             )
-            .when(snapshot.selected_model_exists, |this| {
-                this.child(
-                    div()
-                        .flex_none()
-                        .text_size(px(10.))
-                        .text_color(rgb(palette.text_muted))
-                        .child(format!(
-                            "· {}",
-                            super::reasoning_effort_label(&snapshot.reasoning_effort)
-                        )),
-                )
-            })
             .child(
                 svg()
                     .size(px(12.))
                     .flex_none()
                     .path("icons/chevron-down.svg"),
             );
-        div()
-            .min_w_0()
-            .flex_1()
-            .relative()
-            .child(
-                div()
-                    .debug_selector(|| "ai-model-control".to_string())
-                    .h(px(28.))
-                    .min_w_0()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(rgb(palette.border))
-                    .bg(rgb(palette.input_surface()))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        nyaterm_ui::NyaButton::new("ai-model-selector", "")
-                            .variant(nyaterm_ui::NyaButtonVariant::Ghost)
-                            .small()
-                            .height(px(28.))
-                            .full_width()
-                            .content(content)
-                            .disabled(snapshot.enabled_models.is_empty())
-                            .tooltip(format!(
-                                "{} · {}",
-                                snapshot.model_label,
-                                super::reasoning_effort_label(&snapshot.reasoning_effort)
-                            ))
-                            .on_click(cx.listener(|panel, _, window, cx| {
-                                panel.with_app(cx, |app, cx| {
-                                    let selected_index = app.ai_selected_model_index();
-                                    if app.ai.toggle_discovery_menu(selected_index) {
-                                        app.reset_text_input("ai.model-search", "", cx);
-                                        let field = app.text_input(
-                                            "ai.model-search",
-                                            "",
-                                            TextInputSetup::placeholder(t!("ai.searchModels")),
-                                            cx,
-                                        );
+        div().min_w_0().flex_1().relative().child(
+            div()
+                .debug_selector(|| "ai-model-control".to_string())
+                .h(px(28.))
+                .min_w_0()
+                .rounded_md()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    nyaterm_ui::NyaButton::new("ai-model-selector", "")
+                        .variant(nyaterm_ui::NyaButtonVariant::Ghost)
+                        .small()
+                        .height(px(28.))
+                        .full_width()
+                        .content(content)
+                        .tooltip(snapshot.model_label.clone())
+                        .on_click(cx.listener(|panel, _, window, cx| {
+                            panel.with_app(cx, |app, cx| {
+                                let selected_index = app.ai_selected_model_index();
+                                if app.ai.toggle_discovery_menu(selected_index) {
+                                    app.reset_text_input("ai.model-search", "", cx);
+                                    let field = app.text_input(
+                                        "ai.model-search",
+                                        "",
+                                        TextInputSetup::placeholder(t!("ai.searchModels")),
+                                        cx,
+                                    );
+                                    if !app.ai_enabled_models().is_empty() {
                                         window.focus(&field.read(cx).focus_handle(), cx);
-                                    } else {
-                                        app.focus_text_input_if_present(
-                                            "ai.chat.prompt",
-                                            window,
-                                            cx,
-                                        );
                                     }
-                                });
-                            })),
-                    ),
-            )
-            .when(snapshot.discovery_menu_open, |this| {
-                // Resize handles paint in the default deferred layer; the menu
-                // must paint above them and own the pointer where they overlap.
-                this.child(
-                    deferred(self.ai_model_menu(
-                        snapshot,
-                        snapshot.selected_model_id.clone(),
-                        model_search_input,
-                        cx,
-                    ))
-                    .with_priority(APP_OVERLAY_PRIORITY),
-                )
-            })
+                                } else {
+                                    app.focus_text_input_if_present("ai.chat.prompt", window, cx);
+                                }
+                            });
+                        })),
+                ),
+        )
     }
 
     fn ai_model_menu(
@@ -871,14 +811,14 @@ impl AiPanel {
             .debug_selector(|| "ai-model-menu".to_string())
             .occlude()
             .absolute()
-            // The selector shares its row with the mode switch and send
-            // button. Expanding from its left edge made the fixed-width menu
-            // cross the side-panel boundary; anchoring the trailing edges
-            // keeps the popup inside the panel at its normal width.
-            .right_0()
-            .bottom(px(34.))
-            .w(px(260.))
-            .max_h(px(360.))
+            // Anchor to the composer shell, independently of the model label
+            // shrinking between the other toolbar controls.
+            .right(px(8.))
+            .bottom(gpui::relative(1.))
+            .mb_1()
+            .when(self.layout.is_compact(), |menu| menu.left(px(8.)))
+            .when(!self.layout.is_compact(), |menu| menu.w(px(260.)))
+            .max_h(self.picker_height())
             .overflow_hidden()
             .rounded_md()
             .border_1()
@@ -888,15 +828,21 @@ impl AiPanel {
             .p_1()
             .flex()
             .flex_col()
-            .on_mouse_down_out(
-                cx.listener(|panel, event: &gpui::MouseDownEvent, window, cx| {
-                    if event.button == MouseButton::Left {
-                        panel.with_app(cx, |app, cx| {
-                            app.dismiss_floating_ai_menu_on_outside_press(window, cx);
-                        });
-                    }
-                }),
-            )
+            .on_mouse_down_out(cx.listener(|panel, event: &gpui::MouseDownEvent, _, cx| {
+                if event.button == MouseButton::Left
+                    && !panel
+                        .composer_layout
+                        .toolbar_bounds
+                        .is_some_and(|bounds| bounds.contains(&event.position))
+                {
+                    // A toolbar click owns the toggle/transition; dismissing on
+                    // mouse-down would reopen the same menu on the later click.
+                    panel.with_app(cx, |app, cx| {
+                        app.ai.close_transient_menus();
+                        app.defer_ai_panel_snapshot_flush(cx);
+                    });
+                }
+            }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         if snapshot.enabled_models.is_empty() {
             return menu
@@ -953,46 +899,12 @@ impl AiPanel {
         let mut rows = div()
             .id(SharedString::from("ai-model-choice-list"))
             .min_h_0()
-            .max_h(px(300.))
+            .max_h((self.picker_height() - px(48.)).max(px(28.)))
             .overflow_y_scroll()
             .track_scroll(&self.model_scroll)
             .flex()
             .flex_col()
-            .child(ai_menu_heading(palette, t!("ai.reasoningIntensity")));
-        for (index, effort) in snapshot.reasoning_choices.iter().enumerate() {
-            let effort = effort.clone();
-            let selected = snapshot.reasoning_effort == effort;
-            let label = super::reasoning_effort_label(&effort);
-            rows = rows.child(
-                div()
-                    .id(SharedString::from(format!("ai-reasoning-choice-{index}")))
-                    .h(px(28.))
-                    .flex_none()
-                    .px_2()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .rounded_sm()
-                    .text_size(px(11.))
-                    .text_color(rgb(palette.text))
-                    .bg(if snapshot.discovery_index == index {
-                        rgb(palette.hover)
-                    } else {
-                        rgba(0x00000000)
-                    })
-                    .cursor_pointer()
-                    .hover(move |this| this.bg(rgb(palette.hover)))
-                    .on_click(cx.listener(move |panel, _, _, cx| {
-                        panel.with_app(cx, |app, cx| {
-                            app.ai.set_discovery_index(index);
-                            app.set_ai_reasoning_effort(effort.clone(), cx);
-                        });
-                    }))
-                    .child(ai_choice_check(palette, selected))
-                    .child(label),
-            );
-        }
-        rows = rows.child(ai_menu_heading(palette, t!("ai.models")));
+            .child(ai_menu_heading(palette, t!("ai.models")));
         if snapshot.model_choices.is_empty() {
             rows = rows.child(
                 div()
@@ -1008,7 +920,7 @@ impl AiPanel {
             let provider_label = choice.provider_label.clone();
             let model_id = model.id.clone();
             let is_selected = selected_id.as_deref() == Some(model.id.as_str());
-            let choice_index = index + snapshot.reasoning_choices.len();
+            let choice_index = index;
             let focused = choice_index == snapshot.discovery_index;
             rows = rows.child(
                 div()
@@ -1278,60 +1190,73 @@ impl AiPanel {
             .py_1()
             .flex()
             .flex_col()
-            .on_mouse_down_out(
-                cx.listener(|panel, event: &gpui::MouseDownEvent, window, cx| {
-                    if event.button == MouseButton::Left {
-                        panel.with_app(cx, |app, cx| {
-                            app.dismiss_floating_ai_menu_on_outside_press(window, cx);
-                        });
-                    }
-                }),
-            )
+            .on_mouse_down_out(cx.listener(|panel, event: &gpui::MouseDownEvent, _, cx| {
+                if event.button == MouseButton::Left
+                    && !panel
+                        .composer_layout
+                        .toolbar_bounds
+                        .is_some_and(|bounds| bounds.contains(&event.position))
+                {
+                    // A toolbar click owns the toggle/transition; dismissing on
+                    // mouse-down would reopen the same menu on the later click.
+                    panel.with_app(cx, |app, cx| {
+                        app.ai.close_transient_menus();
+                        app.defer_ai_panel_snapshot_flush(cx);
+                    });
+                }
+            }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
-                    .px_3()
-                    .py_1()
-                    .text_size(px(11.))
-                    .font_weight(FontWeight(700.))
-                    .text_color(rgb(palette.text))
-                    .child(t!("ai.agentCommandExecutionMode")),
+                    .max_h(self.picker_height())
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .px_3()
+                            .py_1()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight(700.))
+                            .text_color(rgb(palette.text))
+                            .child(t!("ai.agentCommandExecutionMode")),
+                    )
+                    .child(self.ai_execution_mode_item(
+                        "ai-exec-confirm",
+                        t!("ai.executionModeConfirmEach"),
+                        t!("ai.executionModeConfirmEachDesc"),
+                        AgentCommandExecutionMode::ConfirmEach,
+                        snapshot.command_execution_mode == AgentCommandExecutionMode::ConfirmEach,
+                        cx,
+                    ))
+                    .child(self.ai_execution_mode_item(
+                        "ai-exec-smart",
+                        t!("ai.executionModeSmart"),
+                        t!("ai.executionModeSmartDesc"),
+                        AgentCommandExecutionMode::Smart,
+                        snapshot.command_execution_mode == AgentCommandExecutionMode::Smart,
+                        cx,
+                    ))
+                    .child(self.ai_execution_mode_item(
+                        "ai-exec-auto",
+                        t!("ai.executionModeAuto"),
+                        t!("ai.executionModeAutoDesc"),
+                        AgentCommandExecutionMode::Auto,
+                        snapshot.command_execution_mode == AgentCommandExecutionMode::Auto,
+                        cx,
+                    ))
+                    .child(tab_menu_separator(palette))
+                    .child(
+                        div()
+                            .px_3()
+                            .py_1()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight(700.))
+                            .text_color(rgb(palette.text))
+                            .child(t!("ai.executionMethod")),
+                    )
+                    .child(self.ai_background_execution_item(snapshot, cx))
+                    .overflow_y_scrollbar(),
             )
-            .child(self.ai_execution_mode_item(
-                "ai-exec-confirm",
-                t!("ai.executionModeConfirmEach"),
-                t!("ai.executionModeConfirmEachDesc"),
-                AgentCommandExecutionMode::ConfirmEach,
-                snapshot.command_execution_mode == AgentCommandExecutionMode::ConfirmEach,
-                cx,
-            ))
-            .child(self.ai_execution_mode_item(
-                "ai-exec-smart",
-                t!("ai.executionModeSmart"),
-                t!("ai.executionModeSmartDesc"),
-                AgentCommandExecutionMode::Smart,
-                snapshot.command_execution_mode == AgentCommandExecutionMode::Smart,
-                cx,
-            ))
-            .child(self.ai_execution_mode_item(
-                "ai-exec-auto",
-                t!("ai.executionModeAuto"),
-                t!("ai.executionModeAutoDesc"),
-                AgentCommandExecutionMode::Auto,
-                snapshot.command_execution_mode == AgentCommandExecutionMode::Auto,
-                cx,
-            ))
-            .child(tab_menu_separator(palette))
-            .child(
-                div()
-                    .px_3()
-                    .py_1()
-                    .text_size(px(11.))
-                    .font_weight(FontWeight(700.))
-                    .text_color(rgb(palette.text))
-                    .child(t!("ai.executionMethod")),
-            )
-            .child(self.ai_background_execution_item(snapshot, cx))
     }
 
     fn ai_background_execution_item(
@@ -1454,6 +1379,7 @@ impl AiPanel {
                     }
                     app.set_ai_command_mode(mode.clone(), cx);
                     app.ai.close_execution_menu();
+                    app.focus_text_input_if_present("ai.chat.prompt", window, cx);
                     app.ai.set_panel_status(format!(
                         "Agent execution mode: {}",
                         match mode {
@@ -1949,7 +1875,7 @@ impl gpui::Render for AiPanel {
         {
             self.paint_count += 1;
         }
-        self.render_panel(cx)
+        self.render_panel(window, cx)
     }
 }
 
@@ -1979,9 +1905,6 @@ fn ai_agent_status_badge(snapshot: &AiPanelSnapshot) -> impl IntoElement {
         .flex()
         .items_center()
         .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .bg(rgb(palette.input))
         .text_size(px(11.))
         .text_color(rgb(palette.text_muted))
         .child(
@@ -2002,17 +1925,6 @@ fn ai_menu_heading(palette: ThemePalette, label: impl Into<SharedString>) -> imp
         .text_size(px(10.))
         .text_color(rgb(palette.text_muted))
         .child(label.into())
-}
-
-fn ai_choice_check(palette: ThemePalette, selected: bool) -> impl IntoElement {
-    div().size(px(14.)).flex_none().when(selected, |this| {
-        this.child(
-            svg()
-                .size(px(13.))
-                .path("icons/check.svg")
-                .text_color(rgb(palette.link)),
-        )
-    })
 }
 
 fn ai_model_provider_badge(

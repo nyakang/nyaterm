@@ -351,6 +351,8 @@
     "showLabel": "顯示工具名稱"
   },
   "ai": {
+    "composerComingSoon": "功能尚未開放",
+    "resetReasoningAuto": "恢復自動",
     "acp": {
       "permissionHint": "允許一次僅適用於此 Agent 請求。NyaTerm MCP 操作仍需經過自身審批。",
       "permissionTitle": "%{agent}：本機工具權限",

@@ -615,8 +615,8 @@ fn narrow_ai_panel_centers_empty_state_and_keeps_compact_controls_inside_compose
         assert!(control.right() <= composer.right());
     }
     assert!(
-        mode.bottom() <= model.top(),
-        "compact tier puts the mode row above the model row"
+        mode.top() >= model.bottom(),
+        "session configuration sits below the card toolbar"
     );
     assert!((model.center().y - send.center().y).abs() <= px(2.));
     assert!(model.right() <= send.left());
@@ -757,8 +757,9 @@ fn ask_then_agent_restores_the_previous_agent_runtime() {
         });
     });
     compact_draw(&app, vcx);
-    let ask = vcx.debug_bounds("ai-work-mode-ask").unwrap();
-    vcx.simulate_click(ask.center(), gpui::Modifiers::default());
+    let mode = vcx.debug_bounds("ai-work-mode-toggle").unwrap();
+    vcx.simulate_click(mode.center(), gpui::Modifiers::default());
+    vcx.simulate_keystrokes("down enter");
     compact_draw(&app, vcx);
     assert_eq!(
         app.read_with(vcx, |app, _| app.ai.chat_run_mode()),
@@ -766,8 +767,9 @@ fn ask_then_agent_restores_the_previous_agent_runtime() {
     );
     assert!(vcx.debug_bounds("ai-agent-kind-control").is_none());
 
-    let agent = vcx.debug_bounds("ai-work-mode-agent").unwrap();
-    vcx.simulate_click(agent.center(), gpui::Modifiers::default());
+    let mode = vcx.debug_bounds("ai-work-mode-toggle").unwrap();
+    vcx.simulate_click(mode.center(), gpui::Modifiers::default());
+    vcx.simulate_keystrokes("down down enter");
     compact_draw(&app, vcx);
     app.read_with(vcx, |app, _| {
         assert_eq!(app.ai.chat_run_mode(), AiMode::Agent);

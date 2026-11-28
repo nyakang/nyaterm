@@ -351,6 +351,8 @@
     "showLabel": "레이블 표시"
   },
   "ai": {
+    "composerComingSoon": "아직 사용할 수 없는 기능입니다",
+    "resetReasoningAuto": "자동으로 재설정",
     "acp": {
       "permissionHint": "한 번 허용은 이 요청에만 적용됩니다. NyaTerm MCP 작업에는 별도의 승인이 적용됩니다.",
       "permissionTitle": "%{agent}: 로컬 도구 권한",

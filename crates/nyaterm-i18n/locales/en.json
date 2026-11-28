@@ -351,6 +351,8 @@
     "showLabel": "Show Labels"
   },
   "ai": {
+    "composerComingSoon": "Feature not available yet",
+    "resetReasoningAuto": "Reset to automatic",
     "acp": {
       "permissionHint": "Allow once applies only to this Agent request. NyaTerm MCP operations retain their own approvals.",
       "permissionTitle": "%{agent}: local tool permission",
