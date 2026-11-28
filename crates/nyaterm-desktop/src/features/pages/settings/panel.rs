@@ -2351,7 +2351,8 @@ mod tests {
             });
             draw(vcx);
             let body = vcx.debug_bounds("translation-settings").unwrap();
-            assert_eq!(body.size.width, px(width.min(820.)));
+            assert_eq!(body.size.width, px(width));
+            assert_eq!(body.left(), px(0.));
             for id in provider_ids {
                 let row = vcx.debug_bounds(id).unwrap();
                 assert!(

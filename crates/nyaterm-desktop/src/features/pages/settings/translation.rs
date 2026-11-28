@@ -10,6 +10,8 @@ use crate::features::translation::state::settings::{
 };
 use crate::models::TranslateInputField;
 
+use super::settings_form_section;
+
 #[derive(Default)]
 pub(super) struct TranslationPanelFocus {
     disclosure: HashMap<TranslationProvider, FocusHandle>,
@@ -45,95 +47,49 @@ impl SettingsPanel {
             .debug_selector(|| "translation-settings".into())
             .w_full()
             .min_w_0()
-            .max_w(px(820.))
-            .mx_auto()
             .flex()
             .flex_col()
-            .gap_6()
+            .gap_3()
             .child(
                 div()
                     .text_sm()
                     .text_color(rgb(palette.text_muted))
                     .child(t!("translationPreferences.description")),
             )
-            .child(
+            .child(settings_form_section(
+                palette,
+                Some(t!("translationPreferences.general")),
+                None,
                 div()
+                    .w_full()
+                    .min_w_0()
                     .flex()
-                    .flex_col()
-                    .gap_2()
+                    .gap_4()
+                    .when(compact, |row| row.flex_col())
+                    .when(!compact, |row| row.items_center().justify_between())
                     .child(
                         div()
-                            .text_sm()
-                            .font_weight(FontWeight(600.))
-                            .child(t!("translationPreferences.general")),
-                    )
-                    .child(
-                        div()
-                            .w_full()
                             .min_w_0()
-                            .rounded_lg()
-                            .bg(rgba((palette.surface << 8) | 0x99))
-                            .p_4()
+                            .flex_1()
                             .flex()
-                            .gap_4()
-                            .when(compact, |row| row.flex_col())
-                            .when(!compact, |row| row.items_center().justify_between())
+                            .flex_col()
+                            .gap_1()
+                            .child(div().text_sm().child(t!("settings.targetLanguage")))
                             .child(
                                 div()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .child(div().text_sm().child(t!("settings.targetLanguage")))
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(rgb(palette.text_muted))
-                                            .child(t!("translationPreferences.targetHint")),
-                                    ),
-                            )
-                            .child(div().w(px(200.)).max_w_full().flex_none().child(select)),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight(600.))
-                            .child(t!("settings.translationProviders")),
+                                    .text_xs()
+                                    .text_color(rgb(palette.text_muted))
+                                    .child(t!("translationPreferences.targetHint")),
+                            ),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(palette.text_muted))
-                            .child(t!("translationPreferences.selectionHint")),
-                    )
-                    .child(
-                        div()
-                            .w_full()
-                            .min_w_0()
-                            .rounded_lg()
-                            .bg(rgba((palette.surface << 8) | 0x99))
-                            .px_4()
-                            .children(rows),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .text_xs()
-                    .text_color(rgb(palette.text_muted))
-                    .child(t!("translationPreferences.saveHint"))
-                    .child(t!("translationPreferences.privacyHint"))
-                    .child(t!("translationPreferences.testHint")),
-            )
+                    .child(div().w(px(200.)).max_w_full().flex_none().child(select)),
+            ))
+            .child(settings_form_section(
+                palette,
+                Some(t!("settings.translationProviders")),
+                None,
+                div().w_full().min_w_0().flex().flex_col().children(rows),
+            ))
     }
 
     fn translation_provider_row(
