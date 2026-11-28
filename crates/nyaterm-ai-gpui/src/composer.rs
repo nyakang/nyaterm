@@ -30,7 +30,7 @@ pub fn card(palette: ThemePalette, focused: bool, body: AnyElement, controls: An
         .rounded(px(16.))
         .border_1()
         .border_color(rgb(if focused {
-            palette.link
+            palette.focus_ring
         } else {
             palette.border
         }))
