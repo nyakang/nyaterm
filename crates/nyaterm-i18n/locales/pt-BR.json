@@ -1064,6 +1064,13 @@
     "usernameRegexPlaceholder": "Expressão regular para prompts de nome de usuário"
   },
   "dialog": {
+    "sshAgentAuthRestricted": "Usar apenas as identidades de login selecionadas",
+    "sshAgentAuthPolicyDescription": "Se desmarcado, todas as identidades do Agent serão tentadas. Esta configuração se aplica ao login neste dispositivo, independentemente do encaminhamento.",
+    "sshAgentAuthChoose": "Selecionar identidades de login (%{count})",
+    "sshAgentAuthPickerTitle": "Identidades de login do SSH Agent",
+    "sshAgentAuthPickerDescription": "Selecione as identidades permitidas para esta conexão. Se nenhuma estiver disponível, o login falhará sem tentar outras identidades.",
+    "sshAgentIdentityUnavailable": "Indisponível no momento",
+    "sshAgentAuthPolicyInvalid": "Selecione pelo menos uma impressão digital SHA256 válida, sem duplicatas.",
     "rdpGraphicsPipelineUnavailable": "RDPEGFX não está disponível nesta versão com validação pendente. As solicitações salvas são retidas.",
     "editorSections": {
       "basic": "Informações básicas",
@@ -4254,6 +4261,7 @@
     "keywordHighlightMatchOptions": "Opções de correspondência"
   },
   "sshAuth": {
+    "agentSelectedIdentitiesUnavailable": "As identidades de login do SSH Agent selecionadas estão indisponíveis ou são inválidas",
     "securityKeyTitle": "Autenticação com chave de segurança",
     "securityKeyQueued": "Aguardando a conclusão de outra operação com chave de segurança.",
     "securityKeyTouch": "Conecte e toque na chave de segurança para confirmar. Se houver várias, toque na que deseja usar.",

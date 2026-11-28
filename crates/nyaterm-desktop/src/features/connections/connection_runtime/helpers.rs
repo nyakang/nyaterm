@@ -54,6 +54,7 @@ pub(super) enum ConnectionEditorValidationError {
     FtpTlsVersionInvalid,
     FtpConnectTimeoutInvalid,
     SshAgentEndpoint(SshAgentEndpointValidationError),
+    SshAgentAuthPolicy,
     SshAgentForwarding {
         error: SshAgentEndpointValidationError,
         endpoint_index: Option<usize>,
@@ -267,6 +268,8 @@ pub(super) fn connection_editor_from_saved(
         agent_forwarding_config: SshAgentForwardingConfig::default(),
         agent_allow_all_confirmed: false,
         agent_forwarding_endpoint_index: 0,
+        agent_auth_policy: Default::default(),
+        agent_picker_purpose: Default::default(),
         agent_preview: None,
         agent_preview_loading: false,
         backspace_mode: "del".to_string(),
@@ -366,6 +369,7 @@ pub(super) fn connection_editor_from_saved(
             username,
             backspace_mode,
             auth_agent_endpoint,
+            auth_agent_policy,
             dynamic_tab_title,
             mosh,
             ..
@@ -375,6 +379,7 @@ pub(super) fn connection_editor_from_saved(
             editor.username = username;
             editor.backspace_mode = backspace_mode;
             editor.agent_endpoint = auth_agent_endpoint.unwrap_or_default();
+            editor.agent_auth_policy = auth_agent_policy;
             editor.dynamic_tab_title = dynamic_tab_title;
             editor.mosh = mosh.into();
             editor.encoding = "UTF-8".into();
@@ -387,6 +392,7 @@ pub(super) fn connection_editor_from_saved(
             x11_forwarding,
             dynamic_tab_title,
             auth_agent_endpoint,
+            auth_agent_policy,
             agent_forwarding_config,
             encoding,
             ..
@@ -400,6 +406,7 @@ pub(super) fn connection_editor_from_saved(
             // Preserve foreign-platform endpoints so editing unrelated fields
             // on another device does not erase the original Agent settings.
             editor.agent_endpoint = auth_agent_endpoint.unwrap_or_default();
+            editor.agent_auth_policy = auth_agent_policy;
             editor.agent_forwarding_config = agent_forwarding_config.unwrap_or_default();
             editor.agent_allow_all_confirmed = editor.agent_forwarding_config.enabled
                 && matches!(
@@ -627,6 +634,7 @@ pub(super) fn build_saved_connection_from_editor(
             backspace_mode,
             ai_execution_profile,
             auth_agent_endpoint,
+            auth_agent_policy,
             dynamic_tab_title,
             ..
         } = connection.config
@@ -640,6 +648,7 @@ pub(super) fn build_saved_connection_from_editor(
             backspace_mode,
             ai_execution_profile,
             auth_agent_endpoint,
+            auth_agent_policy,
             dynamic_tab_title,
             mosh: settings,
         };
@@ -671,6 +680,7 @@ pub(super) fn build_saved_connection_from_editor(
                 .to_string(),
                 ai_execution_profile: AiExecutionProfile::Auto,
                 x11_forwarding: editor.x11_forwarding,
+                auth_agent_policy: editor.agent_auth_policy.clone(),
                 auth_agent_endpoint: (editor.auth_mode == "agent"
                     || editor.agent_endpoint != nyaterm_core::SshAgentEndpoint::default())
                 .then(|| editor.agent_endpoint.clone()),
@@ -1006,6 +1016,10 @@ pub(super) fn build_saved_connection_from_editor(
     if editor.kind == ConnectionKindTab::Ssh {
         // Endpoint drafts are used only by Agent authentication or forwarding.
         // Hidden values left after changing auth mode must not block saving.
+        editor
+            .agent_auth_policy
+            .validate()
+            .map_err(|_| ConnectionEditorValidationError::SshAgentAuthPolicy)?;
         if editor.auth_mode == "agent" {
             validate_ssh_agent_endpoint(&editor.agent_endpoint)
                 .map_err(ConnectionEditorValidationError::SshAgentEndpoint)?;
@@ -1800,6 +1814,7 @@ mod tests {
                 ai_execution_profile: AiExecutionProfile::Auto,
                 x11_forwarding: false,
                 auth_agent_endpoint: None,
+                auth_agent_policy: Default::default(),
                 agent_forwarding_config: None,
                 legacy_agent_forwarding: None,
                 encoding: String::new(),
@@ -2000,6 +2015,7 @@ mod tests {
                 ai_execution_profile: AiExecutionProfile::Auto,
                 x11_forwarding: false,
                 auth_agent_endpoint: Some(expected_endpoint.clone()),
+                auth_agent_policy: Default::default(),
                 agent_forwarding_config: Some(nyaterm_core::SshAgentForwardingConfig {
                     enabled: true,
                     sources: nyaterm_core::SshAgentForwardingSources {
@@ -2068,6 +2084,7 @@ mod tests {
                 ai_execution_profile: AiExecutionProfile::Auto,
                 x11_forwarding: false,
                 auth_agent_endpoint: Some(SshAgentEndpoint::Auto),
+                auth_agent_policy: Default::default(),
                 agent_forwarding_config: None,
                 legacy_agent_forwarding: None,
                 encoding: String::new(),
@@ -2126,6 +2143,7 @@ mod tests {
                 ai_execution_profile: AiExecutionProfile::Auto,
                 x11_forwarding: false,
                 auth_agent_endpoint: None,
+                auth_agent_policy: Default::default(),
                 agent_forwarding_config: None,
                 legacy_agent_forwarding: None,
                 encoding: "GBK".to_string(),
@@ -3275,5 +3293,46 @@ mod account_edit_tests {
             build_saved_connection_from_editor(&deferred).unwrap().name,
             "Serial"
         );
+    }
+}
+
+#[cfg(test)]
+mod agent_login_policy_tests {
+    use super::{
+        ConnectionEditorValidationError, build_saved_connection_from_editor,
+        connection_editor_from_saved,
+    };
+    use nyaterm_core::{ConnectionType, SavedConnection};
+
+    #[test]
+    fn ssh_and_mosh_editor_preserve_login_policy_across_auth_mode_changes() {
+        for kind in ["ssh", "mosh"] {
+            let connection: SavedConnection = serde_json::from_value(serde_json::json!({
+                "id":"agent-login", "name":"Agent login", "type":kind, "host":"example.test", "username":"test",
+                "auth":{"mode":"agent"},
+                "auth_agent_policy":{"mode":"allowlist","fingerprints":[format!("SHA256:{}", "A".repeat(43))]}
+            })).unwrap();
+            let mut editor = connection_editor_from_saved(connection, false);
+            let expected = editor.agent_auth_policy.clone();
+            for auth_mode in ["agent", "password", "agent"] {
+                editor.auth_mode = auth_mode.into();
+                let saved = build_saved_connection_from_editor(&editor).unwrap();
+                let ConnectionType::Ssh {
+                    auth_agent_policy, ..
+                } = saved.config.ssh_bootstrap_config()
+                else {
+                    panic!("SSH expected")
+                };
+                assert_eq!(auth_agent_policy, expected);
+            }
+            editor.agent_auth_policy =
+                nyaterm_core::models::connection::agent_auth::SshAgentAuthPolicy::Allowlist {
+                    fingerprints: Vec::new(),
+                };
+            assert!(matches!(
+                build_saved_connection_from_editor(&editor),
+                Err(ConnectionEditorValidationError::SshAgentAuthPolicy)
+            ));
+        }
     }
 }

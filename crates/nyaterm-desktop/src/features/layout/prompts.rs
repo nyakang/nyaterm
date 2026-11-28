@@ -52,6 +52,9 @@ impl NyaTermApp {
             _ if pending => t!("sshAuth.agentApprovalWaiting"),
             SshAgentPromptPhase::Connect => t!("sshAuth.agentConnectFailed"),
             SshAgentPromptPhase::ListIdentities => t!("sshAuth.agentIdentitiesFailed"),
+            SshAgentPromptPhase::SelectIdentities => {
+                t!("sshAuth.agentSelectedIdentitiesUnavailable")
+            }
             SshAgentPromptPhase::Sign => t!("sshAuth.agentApprovalRequired"),
         };
         let native_parent = request.native_parent.clone();

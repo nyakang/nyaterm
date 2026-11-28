@@ -612,6 +612,13 @@ async fn authenticate_ssh_agent_once(
     config: &SshSessionConfig,
     shell_environment: Arc<ShellEnvironmentCache>,
 ) -> Result<client::AuthResult, SshAgentFailure> {
+    config
+        .agent_auth_policy
+        .validate()
+        .map_err(|_| SshAgentFailure {
+            phase: SshAgentPromptPhase::SelectIdentities,
+            error: anyhow::anyhow!("Invalid SSH Agent login identity allowlist"),
+        })?;
     let deadline = Instant::now() + AGENT_CONNECTION_TIMEOUT;
     let mut agent = tokio::time::timeout(
         AGENT_CONNECTION_TIMEOUT,
@@ -644,6 +651,25 @@ async fn authenticate_ssh_agent_once(
         return Err(SshAgentFailure {
             phase: SshAgentPromptPhase::ListIdentities,
             error: anyhow::anyhow!("SSH Agent has no identities"),
+        });
+    }
+    let identities: Vec<_> = identities
+        .into_iter()
+        .filter(|identity| {
+            config.agent_auth_policy.allows(
+                &identity
+                    .public_key()
+                    .fingerprint(russh::keys::HashAlg::Sha256)
+                    .to_string(),
+            )
+        })
+        .collect();
+    if identities.is_empty() {
+        return Err(SshAgentFailure {
+            phase: SshAgentPromptPhase::SelectIdentities,
+            error: anyhow::anyhow!(
+                "None of the selected login identities are available in the current SSH Agent"
+            ),
         });
     }
     for identity in identities {

@@ -962,6 +962,13 @@ impl ConnectionFeatureState {
         if field == ConnectionEditorField::Password {
             self.invalidate_editor_password_request();
         }
+        if matches!(
+            field,
+            ConnectionEditorField::AgentEnvironmentVariable
+                | ConnectionEditorField::AgentUnixSocket
+        ) {
+            self.invalidate_editor_agent_preview();
+        }
         if let Some(draft) = self.editor.draft.as_mut() {
             set_connection_editor_field_text(draft, field, text);
         }
@@ -1199,14 +1206,50 @@ impl ConnectionFeatureState {
         self.editor.set_icon_picker_open(open)
     }
 
+    pub fn invalidate_editor_agent_preview(&mut self) {
+        self.editor.agent_preview_generation = self.editor.agent_preview_generation.wrapping_add(1);
+        if let Some(editor) = self.editor.draft.as_mut() {
+            editor.agent_preview = None;
+            editor.agent_preview_loading = false;
+        }
+    }
+
+    pub fn set_editor_agent_picker_purpose(
+        &mut self,
+        purpose: crate::models::connections::AgentIdentityPickerPurpose,
+    ) {
+        self.invalidate_editor_agent_preview();
+        if let Some(editor) = self.editor.draft.as_mut() {
+            editor.agent_picker_purpose = purpose;
+        }
+    }
+
+    pub fn set_editor_agent_auth_restricted(&mut self, restricted: bool) -> bool {
+        if self.editor_save_in_flight() {
+            return false;
+        }
+        let Some(editor) = self.editor.draft.as_mut() else {
+            return false;
+        };
+        use nyaterm_core::models::connection::agent_auth::SshAgentAuthPolicy;
+        match (&editor.agent_auth_policy, restricted) {
+            (SshAgentAuthPolicy::All, true) => {
+                editor.agent_auth_policy = SshAgentAuthPolicy::Allowlist {
+                    fingerprints: Vec::new(),
+                }
+            }
+            (_, false) => editor.agent_auth_policy = SshAgentAuthPolicy::All,
+            _ => return false,
+        }
+        editor.error = None;
+        editor.field_errors.clear();
+        true
+    }
+
     pub fn set_editor_agent_identity_picker_open(&mut self, open: bool) -> bool {
         let changed = self.editor.set_agent_identity_picker_open(open);
         if changed && !open {
-            self.editor.agent_preview_generation =
-                self.editor.agent_preview_generation.wrapping_add(1);
-            if let Some(editor) = self.editor.draft.as_mut() {
-                editor.agent_preview_loading = false;
-            }
+            self.invalidate_editor_agent_preview();
         }
         changed
     }
@@ -1215,6 +1258,9 @@ impl ConnectionFeatureState {
         &mut self,
         overlay: Option<ConnectionEditorCredentialOverlay>,
     ) -> bool {
+        if overlay.is_some() {
+            self.invalidate_editor_agent_preview();
+        }
         self.editor.set_credential_overlay(overlay)
     }
 
@@ -1452,6 +1498,9 @@ impl ConnectionFeatureState {
             return false;
         }
         self.invalidate_editor_password_request();
+        if matches!(select, ConnectionEditorSelect::SshAgentEndpoint) {
+            self.invalidate_editor_agent_preview();
+        }
         self.editor.set_select_value(select, value)
     }
 

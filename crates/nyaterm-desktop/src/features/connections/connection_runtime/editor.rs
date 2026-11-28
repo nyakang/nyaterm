@@ -194,6 +194,9 @@ impl NyaTermApp {
                 max = "120000"
             )
             .into(),
+            ConnectionEditorValidationError::SshAgentAuthPolicy => {
+                t!("dialog.sshAgentAuthPolicyInvalid").into()
+            }
             ConnectionEditorValidationError::SshAgentEndpoint(error)
             | ConnectionEditorValidationError::SshAgentForwarding { error, .. } => match error {
                 nyaterm_core::SshAgentEndpointValidationError::Empty => {
@@ -310,6 +313,8 @@ impl NyaTermApp {
             agent_forwarding_config: nyaterm_core::SshAgentForwardingConfig::default(),
             agent_allow_all_confirmed: false,
             agent_forwarding_endpoint_index: 0,
+            agent_auth_policy: Default::default(),
+            agent_picker_purpose: Default::default(),
             agent_preview: None,
             agent_preview_loading: false,
             backspace_mode: "del".to_string(),
@@ -664,9 +669,40 @@ impl NyaTermApp {
         open: bool,
         cx: &mut Context<Self>,
     ) {
+        if open {
+            self.connection_state.set_editor_agent_picker_purpose(
+                crate::models::connections::AgentIdentityPickerPurpose::Forwarding,
+            );
+        }
         if self
             .connection_state
             .set_editor_agent_identity_picker_open(open)
+        {
+            cx.notify();
+        }
+    }
+
+    pub(in crate::features) fn open_connection_editor_auth_identity_picker(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) {
+        self.connection_state.set_editor_agent_picker_purpose(
+            crate::models::connections::AgentIdentityPickerPurpose::Authentication,
+        );
+        self.connection_state
+            .set_editor_agent_identity_picker_open(true);
+        self.refresh_connection_editor_agent_preview(cx);
+        cx.notify();
+    }
+
+    pub(in crate::features) fn set_connection_editor_agent_auth_restricted(
+        &mut self,
+        restricted: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .connection_state
+            .set_editor_agent_auth_restricted(restricted)
         {
             cx.notify();
         }
@@ -1396,6 +1432,9 @@ impl NyaTermApp {
             "escape" => {
                 if self.connection_state.editor_agent_identity_picker_is_open() {
                     self.set_connection_editor_agent_identity_picker_open(false, cx);
+                    self.connection_state
+                        .editor_focus_handle()
+                        .focus(window, cx);
                     return true;
                 }
                 if let Some(overlay) = self.connection_state.editor_credential_overlay() {

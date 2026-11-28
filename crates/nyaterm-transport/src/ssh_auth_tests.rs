@@ -23,6 +23,7 @@ enum Scenario {
     PasswordFallback,
     KeyOnly,
     RejectKeyOffer,
+    AgentLimited,
     SwitchKey,
     KeyOtp,
     KeyOtpReject,
@@ -119,8 +120,21 @@ impl server::Handler for Peer {
     async fn auth_publickey_offered(
         &mut self,
         _: &str,
-        _: russh::server::PublicKeyOffer<'_>,
+        offered: russh::server::PublicKeyOffer<'_>,
     ) -> Result<server::Auth, Self::Error> {
+        if matches!(self.scenario, Scenario::AgentLimited) {
+            self.seen.lock().unwrap().push(format!(
+                "offer:{}",
+                offered.public_key.fingerprint(russh::keys::HashAlg::Sha256)
+            ));
+            return Ok(
+                if offered.public_key.key_data() == key().public_key().key_data() {
+                    server::Auth::Accept
+                } else {
+                    reject(&[MethodKind::PublicKey], false)
+                },
+            );
+        }
         Ok(if matches!(self.scenario, Scenario::RejectKeyOffer) {
             reject(&[MethodKind::PublicKey], false)
         } else {
@@ -356,7 +370,11 @@ async fn run_with_config(
             keys: vec![key()],
             auth_rejection_time: Duration::ZERO,
             auth_rejection_time_initial: Some(Duration::ZERO),
-            max_auth_attempts: 30,
+            max_auth_attempts: if matches!(scenario, Scenario::AgentLimited) {
+                3
+            } else {
+                30
+            },
             methods: MethodSet::from(
                 &[
                     MethodKind::Password,

@@ -50,6 +50,12 @@ impl ConnectionEditorValidationError {
                     ),
                 );
             }
+            Self::SshAgentAuthPolicy => {
+                return location(
+                    ConnectionEditorSection::Basic,
+                    ConnectionEditorFocusTarget::Select(ConnectionEditorSelect::Authentication),
+                );
+            }
             Self::SshAgentEndpoint(_) => {
                 let target = match editor.agent_endpoint {
                     nyaterm_core::SshAgentEndpoint::Environment { .. } => {
@@ -208,6 +214,7 @@ impl ConnectionEditorValidationError {
             | ConnectionEditorValidationError::RdpRelayUnsupported
             | ConnectionEditorValidationError::AndroidSettings(_)
             | ConnectionEditorValidationError::RdpMstscRelayUnsupported
+            | ConnectionEditorValidationError::SshAgentAuthPolicy
             | ConnectionEditorValidationError::SshAgentEndpoint(_)
             | ConnectionEditorValidationError::SshAgentForwarding { .. }
             | ConnectionEditorValidationError::SshAlgorithms(_)

@@ -179,6 +179,7 @@ fn runtime_activity_and_local_bindings_do_not_change_cloud_projection() {
     used["asset"]["cpu_model"] = json!("new");
     used["asset"]["memory_bytes"] = json!(123);
     used["auth_agent_endpoint"] = json!("new");
+    used["auth_agent_policy"] = json!({"mode":"allowlist","fingerprints":["fixture"]});
     assert_eq!(
         project_record("connection", &original).unwrap(),
         project_record("connection", &used).unwrap()
@@ -303,12 +304,13 @@ fn terminal_row_stripes_remain_local_when_preferences_are_synced() {
 
 #[test]
 fn applying_portable_fields_preserves_device_and_unknown_fields() {
-    let original = json!({"type":"ssh","name":"old","host":"a","auth_agent_endpoint":"local","future":{"x":1},"asset":{"cpu_model":"local","tags":["old"]}});
+    let original = json!({"type":"ssh","name":"old","host":"a","auth_agent_endpoint":"local","auth_agent_policy":{"mode":"allowlist","fingerprints":["fixture"]},"future":{"x":1},"asset":{"cpu_model":"local","tags":["old"]}});
     let mut projected = project_record("connection", &original).unwrap();
     projected["name"] = json!("new");
     projected["asset"]["tags"] = json!(["new"]);
     let applied = apply_record("connection", &original, &projected).unwrap();
     assert_eq!(applied["auth_agent_endpoint"], "local");
+    assert_eq!(applied["auth_agent_policy"], original["auth_agent_policy"]);
     assert_eq!(applied["future"], original["future"]);
     assert_eq!(applied["asset"]["cpu_model"], "local");
     assert_eq!(applied["name"], "new");

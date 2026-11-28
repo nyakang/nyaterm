@@ -434,6 +434,7 @@ fn omitted_fields(path: &str) -> &'static [&'static str] {
             "last_used_at_ms",
             "dynamic_tab_title",
             "auth_agent_endpoint",
+            "auth_agent_policy",
             "agent_endpoint",
             "agent_forwarding_config",
             "agent_forwarding",

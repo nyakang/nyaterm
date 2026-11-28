@@ -228,9 +228,20 @@ pub(super) fn connection_editor_agent_identity_picker(
     editor: &ConnectionEditorState,
     cx: &mut Context<NyaTermApp>,
 ) -> AnyElement {
-    let allowlist_fingerprints: &[String] = match &editor.agent_forwarding_config.policy {
-        nyaterm_core::SshAgentForwardingPolicy::Allowlist { fingerprints } => fingerprints,
-        nyaterm_core::SshAgentForwardingPolicy::All => &[],
+    let login = editor.agent_picker_purpose
+        == crate::models::connections::AgentIdentityPickerPurpose::Authentication;
+    let allowlist_fingerprints: &[String] = if login {
+        match &editor.agent_auth_policy {
+            nyaterm_core::models::connection::agent_auth::SshAgentAuthPolicy::Allowlist {
+                fingerprints,
+            } => fingerprints,
+            _ => &[],
+        }
+    } else {
+        match &editor.agent_forwarding_config.policy {
+            nyaterm_core::SshAgentForwardingPolicy::Allowlist { fingerprints } => fingerprints,
+            nyaterm_core::SshAgentForwardingPolicy::All => &[],
+        }
     };
     let mut identity_list = div().flex().flex_col().gap_2();
     if let Some(preview) = editor.agent_preview.as_ref() {
@@ -314,7 +325,7 @@ pub(super) fn connection_editor_agent_identity_picker(
                                 div()
                                     .text_size(px(10.))
                                     .text_color(rgb(palette.text_dimmed))
-                                    .child(source),
+                                    .child(format!("{} · {}", identity.algorithm, source)),
                             ),
                     ),
             );
@@ -368,6 +379,37 @@ pub(super) fn connection_editor_agent_identity_picker(
         );
     }
 
+    // Missing identities remain removable even while the Agent is unavailable.
+    for (index, fingerprint) in allowlist_fingerprints.iter().enumerate() {
+        if editor.agent_preview.as_ref().is_some_and(|preview| {
+            preview
+                .identities
+                .iter()
+                .any(|identity| &identity.fingerprint == fingerprint)
+        }) {
+            continue;
+        }
+        let fingerprint = fingerprint.clone();
+        identity_list = identity_list.child(
+            div()
+                .debug_selector(move || format!("connection-agent-missing-identity-{index}"))
+                .child(
+                    NyaCheckbox::new(SharedString::from(format!(
+                        "connection-agent-missing-identity-{index}"
+                    )))
+                    .checked(true)
+                    .label(format!(
+                        "{} · {}",
+                        fingerprint,
+                        t!("dialog.sshAgentIdentityUnavailable")
+                    ))
+                    .on_click(cx.listener(move |this, _: &bool, _, cx| {
+                        this.toggle_connection_editor_agent_allowlist_fingerprint(&fingerprint, cx);
+                    })),
+                ),
+        );
+    }
+
     let refresh_label = if editor.agent_preview_loading {
         t!("dialog.sshAgentPreviewLoading")
     } else {
@@ -400,24 +442,24 @@ pub(super) fn connection_editor_agent_identity_picker(
                         .font_weight(FontWeight(700.))
                         .text_color(rgb(palette.text))
                         .text_center()
-                        .child(t!("dialog.sshAgentIdentityPickerTitle")),
+                        .child(if login {
+                            t!("dialog.sshAgentAuthPickerTitle")
+                        } else {
+                            t!("dialog.sshAgentIdentityPickerTitle")
+                        }),
                 )
                 .child(
-                    div()
-                        .id("connection-agent-identity-picker-close")
-                        .size(px(28.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_sm()
-                        .text_lg()
-                        .text_color(rgb(palette.text_muted))
-                        .cursor_pointer()
-                        .hover(|this| this.bg(rgb(palette.hover)))
-                        .child("×")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.set_connection_editor_agent_identity_picker_open(false, cx);
-                        })),
+                    nyaterm_ui::NyaIconButton::new(
+                        "connection-agent-identity-picker-close",
+                        "icons/close.svg",
+                    )
+                    .tooltip(t!("common.close"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.set_connection_editor_agent_identity_picker_open(false, cx);
+                        this.connection_state
+                            .editor_focus_handle()
+                            .focus(window, cx);
+                    })),
                 ),
         )
         .child(
@@ -425,7 +467,11 @@ pub(super) fn connection_editor_agent_identity_picker(
                 .text_sm()
                 .text_color(rgb(palette.text_muted))
                 .text_center()
-                .child(t!("dialog.sshAgentIdentityPickerDescription")),
+                .child(if login {
+                    t!("dialog.sshAgentAuthPickerDescription")
+                } else {
+                    t!("dialog.sshAgentIdentityPickerDescription")
+                }),
         )
         .child(
             NyaScrollArea::new("connection-agent-identity-picker-list")
@@ -435,52 +481,30 @@ pub(super) fn connection_editor_agent_identity_picker(
         .child(
             div()
                 .flex()
+                .justify_end()
                 .gap_2()
                 .child(
-                    div()
-                        .id("connection-agent-identity-picker-refresh")
-                        .h(px(36.))
-                        .flex_1()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_sm()
-                        .border_1()
-                        .border_color(rgb(palette.border))
-                        .bg(rgb(palette.input))
-                        .text_sm()
-                        .text_color(if editor.agent_preview_loading {
-                            rgb(palette.text_muted)
-                        } else {
-                            rgb(palette.text)
-                        })
-                        .child(refresh_label)
-                        .when(!editor.agent_preview_loading, |this| {
-                            this.cursor_pointer()
-                                .hover(|this| this.bg(rgb(palette.hover)))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.refresh_connection_editor_agent_preview(cx);
-                                }))
-                        }),
+                    nyaterm_ui::NyaButton::new(
+                        "connection-agent-identity-picker-refresh",
+                        refresh_label,
+                    )
+                    .disabled(editor.agent_preview_loading)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.refresh_connection_editor_agent_preview(cx);
+                    })),
                 )
                 .child(
-                    div()
-                        .id("connection-agent-identity-picker-done")
-                        .h(px(36.))
-                        .flex_1()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_sm()
-                        .bg(rgb(palette.primary))
-                        .text_sm()
-                        .text_color(rgb(palette.on_primary))
-                        .cursor_pointer()
-                        .hover(|this| this.bg(rgb(palette.primary_hover)))
-                        .child(t!("dialog.sshAgentIdentityPickerDone"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.set_connection_editor_agent_identity_picker_open(false, cx);
-                        })),
+                    nyaterm_ui::NyaButton::new(
+                        "connection-agent-identity-picker-done",
+                        t!("dialog.sshAgentIdentityPickerDone"),
+                    )
+                    .variant(nyaterm_ui::NyaButtonVariant::Primary)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.set_connection_editor_agent_identity_picker_open(false, cx);
+                        this.connection_state
+                            .editor_focus_handle()
+                            .focus(window, cx);
+                    })),
                 ),
         )
         .into_any_element();

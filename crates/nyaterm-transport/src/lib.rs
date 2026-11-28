@@ -84,6 +84,7 @@ pub mod session_notice;
 mod session_types;
 mod ssh_agent;
 mod ssh_agent_broker;
+pub mod ssh_agent_preview;
 mod ssh_algorithms;
 mod ssh_auth;
 #[cfg(test)]

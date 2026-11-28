@@ -1413,8 +1413,19 @@ impl NyaTermApp {
         if let Err(error) = self
             .blocking_jobs
             .submit_detached("ssh-agent-preview", move |_| {
-                let preview =
-                    nyaterm_transport::preview_identities_blocking(&runtime_config, Some(provider));
+                let preview = match editor.agent_picker_purpose {
+                    crate::models::connections::AgentIdentityPickerPurpose::Authentication => {
+                        nyaterm_transport::ssh_agent_preview::preview_login_identities_blocking(
+                            &map_login_agent_endpoint(editor.agent_endpoint),
+                        )
+                    }
+                    crate::models::connections::AgentIdentityPickerPurpose::Forwarding => {
+                        nyaterm_transport::preview_identities_blocking(
+                            &runtime_config,
+                            Some(provider),
+                        )
+                    }
+                };
                 let _ = sender.send(preview);
             })
         {
@@ -1482,6 +1493,7 @@ pub(in crate::features) fn build_ssh_session_config_with_context(
         ai_execution_profile: _,
         x11_forwarding,
         auth_agent_endpoint,
+        auth_agent_policy,
         agent_forwarding_config,
         encoding,
         ..
@@ -1521,20 +1533,8 @@ pub(in crate::features) fn build_ssh_session_config_with_context(
         key_auth: key_auth.clone(),
         security_keys: Some(context.security_keys.clone()),
         agent_auth: auth.mode == "agent",
-        agent_endpoint: match normalize_ssh_agent_endpoint(auth_agent_endpoint.unwrap_or_default())
-        {
-            nyaterm_core::SshAgentEndpoint::Auto => nyaterm_transport::SshAgentEndpoint::Auto,
-            nyaterm_core::SshAgentEndpoint::Environment { variable } => {
-                nyaterm_transport::SshAgentEndpoint::Environment { variable }
-            }
-            nyaterm_core::SshAgentEndpoint::UnixSocket { path } => {
-                nyaterm_transport::SshAgentEndpoint::UnixSocket { path }
-            }
-            nyaterm_core::SshAgentEndpoint::Pageant => nyaterm_transport::SshAgentEndpoint::Pageant,
-            nyaterm_core::SshAgentEndpoint::WindowsOpenSsh => {
-                nyaterm_transport::SshAgentEndpoint::WindowsOpenSsh
-            }
-        },
+        agent_auth_policy: auth_agent_policy,
+        agent_endpoint: map_login_agent_endpoint(auth_agent_endpoint.unwrap_or_default()),
         agent_forwarding: agent_forwarding_config
             .as_ref()
             .is_some_and(|config| config.enabled),
@@ -1900,6 +1900,24 @@ mod mstsc_tests;
 
 #[cfg(test)]
 mod request_tests;
+
+fn map_login_agent_endpoint(
+    endpoint: nyaterm_core::SshAgentEndpoint,
+) -> nyaterm_transport::SshAgentEndpoint {
+    match normalize_ssh_agent_endpoint(endpoint) {
+        nyaterm_core::SshAgentEndpoint::Auto => nyaterm_transport::SshAgentEndpoint::Auto,
+        nyaterm_core::SshAgentEndpoint::Environment { variable } => {
+            nyaterm_transport::SshAgentEndpoint::Environment { variable }
+        }
+        nyaterm_core::SshAgentEndpoint::UnixSocket { path } => {
+            nyaterm_transport::SshAgentEndpoint::UnixSocket { path }
+        }
+        nyaterm_core::SshAgentEndpoint::Pageant => nyaterm_transport::SshAgentEndpoint::Pageant,
+        nyaterm_core::SshAgentEndpoint::WindowsOpenSsh => {
+            nyaterm_transport::SshAgentEndpoint::WindowsOpenSsh
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -2370,6 +2388,60 @@ mod tests {
     }
 
     #[test]
+    fn login_identity_policy_is_reloaded_for_ssh_mosh_and_each_jump_host() {
+        use nyaterm_core::models::connection::agent_auth::SshAgentAuthPolicy;
+        let dir = unique_temp_dir("ssh-login-policy");
+        let context = test_ssh_build_context(dir.path());
+        let jump_policy = SshAgentAuthPolicy::Allowlist {
+            fingerprints: vec![format!("SHA256:{}", "A".repeat(43))],
+        };
+        let target_policy = SshAgentAuthPolicy::Allowlist {
+            fingerprints: vec![format!("SHA256:{}A", "B".repeat(42))],
+        };
+        let jump: SavedConnection = serde_json::from_value(serde_json::json!({
+            "id":"jump-policy", "name":"Jump", "type":"ssh", "host":"jump.example.test", "username":"test",
+            "auth":{"mode":"agent"}, "auth_agent_policy":jump_policy
+        })).unwrap();
+        context
+            .store
+            .request_fn(StoreDomain::Connections, move |store| {
+                store.save_connection(&jump)
+            })
+            .unwrap();
+        for kind in ["ssh", "mosh"] {
+            let saved: SavedConnection = serde_json::from_value(serde_json::json!({
+                "id":"target-policy", "name":"Target", "type":kind, "host":"target.example.test", "username":"test",
+                "auth":{"mode":"agent"}, "auth_agent_policy":target_policy,
+                "network":{"proxy_jump_id":"jump-policy"}
+            })).unwrap();
+            let copy = saved.clone();
+            context
+                .store
+                .request_fn(StoreDomain::Connections, move |store| {
+                    store.save_connection(&copy)
+                })
+                .unwrap();
+            let mut stale = saved;
+            match &mut stale.config {
+                ConnectionType::Ssh {
+                    auth_agent_policy, ..
+                }
+                | ConnectionType::Mosh {
+                    auth_agent_policy, ..
+                } => *auth_agent_policy = SshAgentAuthPolicy::All,
+                _ => unreachable!(),
+            }
+            let config =
+                build_ssh_session_config_with_context(&stale, &mut Vec::new(), &context).unwrap();
+            assert_eq!(config.agent_auth_policy, target_policy);
+            assert!(config.agent_auth);
+            let jump = config.proxy_jump.as_ref().unwrap();
+            assert_eq!(jump.agent_auth_policy, jump_policy);
+            assert!(jump.agent_auth);
+        }
+    }
+
+    #[test]
     fn ssh_session_config_uses_context_keep_alive_interval() {
         let dir = unique_temp_dir("ssh-keepalive");
         let mut context = test_ssh_build_context(dir.path());
@@ -2387,6 +2459,7 @@ mod tests {
                 ai_execution_profile: AiExecutionProfile::Posix,
                 x11_forwarding: false,
                 auth_agent_endpoint: None,
+                auth_agent_policy: Default::default(),
                 agent_forwarding_config: None,
                 legacy_agent_forwarding: None,
                 encoding: String::new(),
@@ -2441,6 +2514,7 @@ mod tests {
                 ai_execution_profile: AiExecutionProfile::Posix,
                 x11_forwarding: false,
                 auth_agent_endpoint: None,
+                auth_agent_policy: Default::default(),
                 agent_forwarding_config: None,
                 legacy_agent_forwarding: None,
                 encoding: String::new(),
