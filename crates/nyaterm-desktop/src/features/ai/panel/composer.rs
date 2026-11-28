@@ -2,7 +2,7 @@
 
 use gpui::{
     AnyElement, Context, IntoElement, MouseButton, MouseDownEvent, SharedString, deferred, div,
-    prelude::*, px, rgb, svg,
+    prelude::*, px, rgb,
 };
 use nyaterm_core::{AgentCommandExecutionMode, AiAgentKind, AiMode};
 use nyaterm_ui::{
@@ -385,9 +385,16 @@ impl AiPanel {
         div()
             .debug_selector(|| "ai-work-mode-toggle".to_string())
             .h(px(CONTROL_HEIGHT))
+            .w(px(96.))
             .flex_none()
             .child(
                 NyaDropdownMenu::new("ai-work-mode-selector")
+                    .select_trigger()
+                    .label(if snapshot.agent_mode {
+                        t!("ai.modeAgent")
+                    } else {
+                        t!("ai.modeAsk")
+                    })
                     .anchor(NyaMenuAnchor::BottomLeft)
                     .on_trigger(cx.listener(|panel, _, _, cx| {
                         panel.with_app(cx, |app, cx| {
@@ -395,19 +402,6 @@ impl AiPanel {
                             app.defer_ai_panel_snapshot_flush(cx);
                         });
                     }))
-                    .content(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .text_size(px(11.))
-                            .child(if snapshot.agent_mode {
-                                t!("ai.modeAgent")
-                            } else {
-                                t!("ai.modeAsk")
-                            })
-                            .child(svg().size(px(12.)).path("icons/chevron-down.svg")),
-                    )
                     .items(items),
             )
             .into_any_element()
@@ -447,10 +441,12 @@ impl AiPanel {
             .debug_selector(|| "ai-agent-kind-control".to_string())
             .h(px(CONTROL_HEIGHT))
             .min_w_0()
-            .max_w(px(if self.layout.is_compact() { 140. } else { 120. }))
+            .w(px(120.))
             .flex_none()
             .child(
                 NyaDropdownMenu::new("ai-agent-kind-selector")
+                    .select_trigger()
+                    .label(snapshot.agent_label.clone())
                     .anchor(NyaMenuAnchor::BottomLeft)
                     .on_trigger(cx.listener(|panel, _, _, cx| {
                         panel.with_app(cx, |app, cx| {
@@ -460,28 +456,6 @@ impl AiPanel {
                     }))
                     .min_width(px(180.))
                     .tooltip(format!("{} · {}", t!("ai.agentKind"), snapshot.agent_label))
-                    .content(
-                        div()
-                            .min_w_0()
-                            .flex_1()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .text_size(px(11.))
-                                    .text_ellipsis()
-                                    .child(snapshot.agent_label.clone()),
-                            )
-                            .child(
-                                svg()
-                                    .size(px(12.))
-                                    .flex_none()
-                                    .path("icons/chevron-down.svg"),
-                            ),
-                    )
                     .items(items),
             )
             .into_any_element()
