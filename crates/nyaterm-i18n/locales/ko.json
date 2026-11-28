@@ -5393,5 +5393,29 @@
     "network": "Mosh network",
     "online": "Connection restored",
     "waiting": "Waiting for network: %{seconds}s"
+  },
+  "translationPreferences": {
+    "description": "번역 환경설정과 외부 번역 서비스를 관리합니다.",
+    "general": "일반",
+    "targetHint": "번역 결과에 사용할 언어",
+    "selectionHint": "텍스트를 선택한 뒤 터미널 우클릭 메뉴의 번역에서 서비스를 선택하세요.",
+    "saveHint": "변경 내용은 아래 적용 또는 확인을 누르면 저장됩니다.",
+    "privacyHint": "번역할 텍스트는 선택한 외부 서비스로 전송됩니다.",
+    "testing": "테스트 중…",
+    "testSuccess": "테스트 성공",
+    "testFailed": "테스트 실패",
+    "noSetup": "설정 불필요",
+    "collapse": "접기",
+    "configure": "설정",
+    "testConnection": "연결 테스트",
+    "clearCredentials": "인증 정보 지우기",
+    "clearHint": "키를 지우고 App ID는 유지합니다. 적용하면 저장됩니다.",
+    "more": "서비스 작업",
+    "credentialsRequired": "API 인증 정보 필요",
+    "pending": "적용 대기",
+    "keepSecret": "키를 비워 두면 기존 키를 유지합니다.",
+    "completeFields": "필수 인증 정보를 입력하면 테스트할 수 있습니다.",
+    "testHint": "테스트는 현재 설정으로 “Hello”를 전송하며 설정을 저장하지 않습니다.",
+    "failureHint": "테스트에 실패했습니다. 인증 정보, 네트워크 및 서비스 상태를 확인하고 다시 시도하세요."
   }
 }

@@ -5393,5 +5393,29 @@
     "network": "Mosh network",
     "online": "Connection restored",
     "waiting": "Waiting for network: %{seconds}s"
+  },
+  "translationPreferences": {
+    "description": "Manage translation preferences and third-party services.",
+    "general": "General",
+    "targetHint": "Target language for translated text",
+    "selectionHint": "Select text, then choose a provider from Translate in the terminal context menu.",
+    "saveHint": "Changes are saved when you click Apply or OK below.",
+    "privacyHint": "Translated text is sent to the selected third-party service.",
+    "testing": "Testing…",
+    "testSuccess": "Test succeeded",
+    "testFailed": "Test failed",
+    "noSetup": "No setup needed",
+    "collapse": "Collapse",
+    "configure": "Configure",
+    "testConnection": "Test connection",
+    "clearCredentials": "Clear credentials",
+    "clearHint": "Clears the key; keeps the App ID. Apply to save.",
+    "more": "Provider actions",
+    "credentialsRequired": "API credentials required",
+    "pending": "Pending changes",
+    "keepSecret": "Leave the key empty to keep the existing key.",
+    "completeFields": "Complete the required credentials to test this service.",
+    "testHint": "Tests send “Hello” using the current settings without saving them.",
+    "failureHint": "Test failed. Check the credentials, network and service availability, then try again."
   }
 }

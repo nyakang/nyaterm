@@ -8,7 +8,7 @@ use crate::models::SettingsTab;
 use super::panel::{
     AiSettingsPresentation, CloudSyncPresentation, MasterPasswordPresentation, SettingsChrome,
     SettingsPresentation, SettingsSectionPresentation, SettingsSnapshot,
-    TransferSettingsPresentation, TranslationPresentation,
+    TransferSettingsPresentation,
 };
 
 impl NyaTermApp {
@@ -122,13 +122,11 @@ impl NyaTermApp {
                 conflict: self.cloud_sync.conflict().cloned(),
                 github_auth: self.cloud_sync.github_auth().clone(),
             },
-            translation: {
-                let (settings, secret_draft) = self.translation.settings_draft_snapshot();
-                TranslationPresentation {
-                    settings,
-                    secret_draft,
-                }
-            },
+            translation: self.translation.settings_view(
+                self.shell
+                    .settings_draft_snapshot()
+                    .map(|base| (&base.translation_settings, &base.translation_secret_draft)),
+            ),
             transfer: TransferSettingsPresentation {
                 duplicate_policy: self.transfer.duplicate_policy(),
             },

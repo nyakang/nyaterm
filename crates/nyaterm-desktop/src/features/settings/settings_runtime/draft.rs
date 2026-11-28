@@ -13,6 +13,7 @@ impl NyaTermApp {
             return;
         }
         self.settings.clear_draft_dirty_domains();
+        self.translation.open_settings_editor();
         let (translation_settings, translation_secret_draft) =
             self.translation.settings_draft_snapshot();
         let (cloud_sync_settings, cloud_sync_secret_draft) =
@@ -510,6 +511,7 @@ impl NyaTermApp {
                         saved_translation_settings,
                         TranslationSecretDraft::default(),
                     );
+                    this.reset_translation_settings_inputs(cx);
                     this.settings
                         .replace_keyword_config(saved_keyword_highlights);
                     this.sync_ai_drafts_from_active_profile();
@@ -598,6 +600,7 @@ impl NyaTermApp {
                 snapshot.translation_settings,
                 snapshot.translation_secret_draft,
             );
+            self.reset_translation_settings_inputs(cx);
             self.settings
                 .replace_keyword_config(snapshot.keyword_highlights);
             self.settings.restore_master_password_draft(
@@ -669,6 +672,7 @@ impl NyaTermApp {
     }
 
     fn finish_settings_page(&mut self, cx: &mut Context<Self>) {
+        self.translation.close_settings_editor();
         let browser_was_visible = self.transfer_browser_is_visible();
         self.collapse_open_search_engine(cx);
         self.hide_secret_inputs(cx);

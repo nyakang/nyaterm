@@ -27,7 +27,6 @@ use nyaterm_core::RecordingRotationPolicy;
 
 use crate::models::{
     AiActionEditorField, AiActionListKind, AiInputField, CloudSyncInputField, SettingsTab,
-    TranslateInputField,
 };
 
 impl NyaTermApp {
@@ -217,40 +216,26 @@ impl NyaTermApp {
     /// here, so a new `*-api-key` or `*-app-key` variant cannot be added to the enum and
     /// silently seed an unmasked input.
     pub(in crate::features) fn ensure_translation_inputs(&mut self, cx: &mut Context<Self>) {
-        let (settings, secret_draft) = self.translation.settings_draft_snapshot();
-        for (field, value) in [
-            (
-                TranslateInputField::DeeplApiKey,
-                secret_draft.deepl_api_key.expose_secret().to_owned(),
-            ),
-            (
-                TranslateInputField::BaiduAppId,
-                settings.baidu_app_id.clone(),
-            ),
-            (
-                TranslateInputField::BaiduAppKey,
-                secret_draft.baidu_app_key.expose_secret().to_owned(),
-            ),
-            (TranslateInputField::AliAppId, settings.ali_app_id.clone()),
-            (
-                TranslateInputField::AliAppKey,
-                secret_draft.ali_app_key.expose_secret().to_owned(),
-            ),
-            (
-                TranslateInputField::YoudaoAppId,
-                settings.youdao_app_id.clone(),
-            ),
-            (
-                TranslateInputField::YoudaoAppKey,
-                secret_draft.youdao_app_key.expose_secret().to_owned(),
-            ),
-        ] {
+        for (field, value) in self.translation.settings_input_values() {
             self.ensure_text_input(
                 format!("translation.input.{}", field.input_key()),
                 &value,
                 secret_input_setup(field.is_secret()),
                 cx,
             );
+        }
+    }
+
+    pub(in crate::features) fn reset_translation_settings_inputs(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) {
+        for (field, value) in self.translation.settings_input_values() {
+            if let Some(input) =
+                self.existing_text_input(format!("translation.input.{}", field.input_key()))
+            {
+                input.update(cx, |input, cx| input.set_content_silent(&value, cx));
+            }
         }
     }
 

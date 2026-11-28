@@ -1,5 +1,9 @@
 //! Authoritative transient state for translation settings and jobs.
 
+pub(in crate::features) mod settings;
+
+use self::settings::{TranslationProvider, TranslationSettingsState};
+
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 
 use rust_i18n::t;
@@ -64,6 +68,7 @@ pub(in crate::features) struct TranslationFeatureState {
     persistence_in_flight: Option<u64>,
     persistence_pending: Option<TranslationSettings>,
     persistence_dirty: bool,
+    settings_ui: TranslationSettingsState,
 }
 
 pub(super) struct TranslationPersistenceCompletion {
@@ -105,6 +110,7 @@ impl TranslationFeatureState {
             persistence_in_flight: None,
             persistence_pending: None,
             persistence_dirty: false,
+            settings_ui: TranslationSettingsState::default(),
         }
     }
 
@@ -197,12 +203,16 @@ impl TranslationFeatureState {
         settings: TranslationSettings,
         secret_draft: TranslationSecretDraft,
     ) {
+        self.settings_ui.invalidate_all();
         self.settings = settings;
         self.secret_draft = secret_draft;
     }
 
     pub(in crate::features) fn select_target_language(&mut self, language: &str) {
-        self.settings.target_language = language.to_string();
+        if self.settings.target_language != language {
+            self.settings_ui.invalidate_all();
+            self.settings.target_language = language.to_string();
+        }
     }
 
     pub(super) fn settings_staged(&mut self, settings: TranslationSettings) {
@@ -267,6 +277,12 @@ impl TranslationFeatureState {
     }
 
     pub(super) fn clear_secret(&mut self, provider: &str) {
+        if let Some(provider) = TranslationProvider::ALL
+            .into_iter()
+            .find(|item| item.id() == provider)
+        {
+            self.settings_ui.invalidate(provider);
+        }
         match provider {
             "deepl" => {
                 self.settings.deepl_api_key.expose_secret_mut().clear();
@@ -290,6 +306,14 @@ impl TranslationFeatureState {
     }
 
     pub(super) fn edit_input(&mut self, field: TranslateInputField, text: String) {
+        if field == TranslateInputField::TargetLanguage {
+            self.settings_ui.invalidate_all();
+        } else if let Some(provider) = TranslationProvider::ALL
+            .into_iter()
+            .find(|provider| provider.fields().contains(&field))
+        {
+            self.settings_ui.invalidate(provider);
+        }
         self.focused_field = field;
         *self.input_value_mut() = text;
         self.status = if field.is_settings_field() {

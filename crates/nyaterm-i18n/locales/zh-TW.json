@@ -5393,5 +5393,29 @@
     "network": "Mosh network",
     "online": "Connection restored",
     "waiting": "Waiting for network: %{seconds}s"
+  },
+  "translationPreferences": {
+    "description": "管理翻譯偏好及第三方翻譯服務。",
+    "general": "一般",
+    "targetHint": "翻譯文字時使用的目標語言",
+    "selectionHint": "選取文字後，在終端右鍵選單的「翻譯」子選單中選擇服務商。",
+    "saveHint": "修改後點擊底部「套用」或「確定」儲存。",
+    "privacyHint": "翻譯時，文字將傳送至所選的第三方翻譯服務。",
+    "testing": "測試中…",
+    "testSuccess": "測試成功",
+    "testFailed": "測試失敗",
+    "noSetup": "無需設定",
+    "collapse": "收合",
+    "configure": "設定",
+    "testConnection": "測試連線",
+    "clearCredentials": "清除憑證",
+    "clearHint": "清除金鑰，保留 App ID；套用後儲存。",
+    "more": "服務商操作",
+    "credentialsRequired": "需要 API 憑證",
+    "pending": "待套用",
+    "keepSecret": "金鑰留空將保留現有金鑰。",
+    "completeFields": "填寫完整憑證後即可測試此服務。",
+    "testHint": "測試使用目前設定傳送「Hello」，不會儲存設定。",
+    "failureHint": "測試失敗。請檢查憑證、網路及服務可用性，然後重試。"
   }
 }
