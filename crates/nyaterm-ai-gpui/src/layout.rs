@@ -12,6 +12,7 @@ pub struct AiComposerLayout {
     pub panel_height: Pixels,
     pub banner_height: Pixels,
     pub footer_height: Pixels,
+    pub toolbar_bounds: Option<gpui::Bounds<Pixels>>,
     pub context_height: Pixels,
     pub prompt_height: Pixels,
 }
@@ -29,9 +30,9 @@ impl AiComposerLayout {
             return None;
         }
         // The handle's 5px hit strip overlaps its neighbours by 2px on each
-        // side. The composer adds padding, a border and the footer gap.
+        // side. footer_height includes the card chrome and both action rows.
         let available = (self.panel_height - self.banner_height - px(1.)).max(px(0.));
-        let chrome = self.footer_height + COMPOSER_PADDING * 2. + px(1.) + COMPOSER_GAP;
+        let chrome = self.footer_height + COMPOSER_PADDING * 2. + COMPOSER_GAP;
         let editable_room = (available - chrome).max(px(0.));
         let transcript = (editable_room - self.context_height - single_row).clamp(px(0.), px(80.));
         let editable = (editable_room - transcript).max(px(0.));

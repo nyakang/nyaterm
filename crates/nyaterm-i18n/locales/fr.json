@@ -351,6 +351,8 @@
     "showLabel": "Afficher les libellés"
   },
   "ai": {
+    "composerComingSoon": "Fonctionnalité pas encore disponible",
+    "resetReasoningAuto": "Rétablir le mode automatique",
     "acp": {
       "permissionHint": "L’autorisation unique concerne uniquement cette demande. Les opérations NyaTerm MCP conservent leurs propres approbations.",
       "permissionTitle": "%{agent} : autorisation d’un outil local",

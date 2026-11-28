@@ -277,6 +277,7 @@ pub(in crate::features) enum AiSettingsMutation {
 /// Panel chrome: status line, focus routing and the detected-error banner.
 struct AiPanelState {
     execution_menu_open: bool,
+    reasoning_menu_open: bool,
     /// Agent runtime restored when the composer switches from Ask back to
     /// Agent. Ask persists `Nyaterm` as the default kind, so this choice is
     /// remembered for the process lifetime only.
@@ -456,6 +457,7 @@ impl AiFeatureState {
             agent_management: AgentManagementState::new(),
             panel: AiPanelState {
                 execution_menu_open: false,
+                reasoning_menu_open: false,
                 last_agent_kind: last_agent_kind_seed,
                 status: "AI settings ready".to_string(),
                 focused_field: AiInputField::Model,
@@ -1579,6 +1581,7 @@ impl AiFeatureState {
         }
         self.discovery.menu_open = false;
         self.panel.execution_menu_open = false;
+        self.panel.reasoning_menu_open = false;
         true
     }
 
@@ -1598,6 +1601,7 @@ impl AiFeatureState {
 
     pub(in crate::features) fn toggle_history(&mut self) -> bool {
         self.panel.execution_menu_open = false;
+        self.panel.reasoning_menu_open = false;
         self.history.open = !self.history.open;
         if self.history.open {
             self.discovery.menu_open = false;
@@ -1846,6 +1850,7 @@ impl AiFeatureState {
             self.discovery.index = selected_index;
             self.history.open = false;
             self.panel.execution_menu_open = false;
+            self.panel.reasoning_menu_open = false;
         } else {
             self.discovery.query.clear();
             self.discovery.index = 0;
@@ -2173,6 +2178,17 @@ impl AiFeatureState {
         self.panel.status = "AI settings edited".to_string();
     }
 
+    pub(in crate::features) fn reasoning_menu_is_open(&self) -> bool {
+        self.panel.reasoning_menu_open
+    }
+
+    pub(in crate::features) fn toggle_reasoning_menu(&mut self) -> bool {
+        let open = !self.panel.reasoning_menu_open;
+        self.close_transient_menus();
+        self.panel.reasoning_menu_open = open;
+        open
+    }
+
     pub(in crate::features) fn panel_execution_menu_is_open(&self) -> bool {
         self.panel.execution_menu_open
     }
@@ -2210,6 +2226,7 @@ impl AiFeatureState {
     pub(in crate::features) fn toggle_execution_menu(&mut self) -> bool {
         self.history.open = false;
         self.history.query.clear();
+        self.panel.reasoning_menu_open = false;
         self.panel.execution_menu_open = !self.panel.execution_menu_open;
         if self.panel.execution_menu_open {
             self.discovery.menu_open = false;
@@ -2257,10 +2274,14 @@ impl AiFeatureState {
         self.history.open = false;
         self.discovery.menu_open = false;
         self.panel.execution_menu_open = false;
+        self.panel.reasoning_menu_open = false;
     }
 
     pub(in crate::features) fn transient_menus_are_open(&self) -> bool {
-        self.history.open || self.discovery.menu_open || self.panel.execution_menu_open
+        self.history.open
+            || self.discovery.menu_open
+            || self.panel.execution_menu_open
+            || self.panel.reasoning_menu_open
     }
 }
 
@@ -2427,6 +2448,7 @@ impl AiFeatureState {
 
         self.panel.detected_error = None;
         self.panel.execution_menu_open = false;
+        self.panel.reasoning_menu_open = false;
         self.panel.status = "new AI chat".to_string();
     }
 }

@@ -1221,8 +1221,16 @@ fn transient_ai_menus_are_mutually_exclusive() {
     assert!(!state.panel_execution_menu_is_open());
     assert!(state.discovery_menu_is_open());
 
+    assert!(state.toggle_reasoning_menu());
+    assert!(!state.discovery_menu_is_open());
+    assert!(state.reasoning_menu_is_open());
+    assert!(state.toggle_execution_menu());
+    assert!(!state.reasoning_menu_is_open());
+    assert!(state.toggle_reasoning_menu());
+    assert!(!state.panel_execution_menu_is_open());
     assert!(state.toggle_history());
     assert!(!state.discovery_menu_is_open());
+    assert!(!state.reasoning_menu_is_open());
     state.close_transient_menus();
     assert!(!state.transient_menus_are_open());
 }

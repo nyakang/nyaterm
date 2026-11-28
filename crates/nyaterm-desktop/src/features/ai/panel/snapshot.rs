@@ -149,17 +149,9 @@ impl NyaTermApp {
             .and_then(|model_id| enabled_models.iter().find(|model| model.id == model_id))
             .map(|model| model.name.clone())
             .unwrap_or_else(|| t!("ai.notConfigured").to_string());
-        let selected_model = enabled_models
-            .iter()
-            .find(|model| Some(&model.id) == selected_model_id.as_ref());
-        let (selected_provider_kind, selected_provider_icon) = selected_model
-            .map(|model| self.ai_model_provider_presentation(model))
-            .unwrap_or_default();
-        let reasoning_choices: Arc<[AiReasoningEffort]> =
-            self.ai_filtered_reasoning_choices().into();
+        let reasoning_choices: Arc<[AiReasoningEffort]> = self.ai_reasoning_choices().into();
         let model_choices_vec = self.ai_filtered_model_choices();
-        self.ai
-            .clamp_discovery_index(reasoning_choices.len() + model_choices_vec.len());
+        self.ai.clamp_discovery_index(model_choices_vec.len());
         let model_choices = model_choices_vec
             .into_iter()
             .map(|(model, provider_label)| {
@@ -313,7 +305,6 @@ impl NyaTermApp {
             chrome: AiPanelChrome {
                 palette,
                 transparent_surface: self.shell_transparent_color(palette.surface),
-                transparent_section_header: self.shell_transparent_color(palette.section_header),
                 surface: self.shell_surface_color(palette.surface),
                 viewport_width,
                 viewport_height,
@@ -342,11 +333,10 @@ impl NyaTermApp {
             selected_model_id,
             selected_model_exists,
             model_label,
-            selected_provider_kind,
-            selected_provider_icon,
             enabled_models,
             model_choices,
             discovery_menu_open: self.ai.discovery_menu_is_open(),
+            reasoning_menu_open: self.ai.reasoning_menu_is_open(),
             discovery_index: self.ai.discovery_index(),
             prompt_draft,
             prompt_input,

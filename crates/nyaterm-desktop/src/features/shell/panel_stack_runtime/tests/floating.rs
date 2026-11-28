@@ -525,7 +525,7 @@ fn dialog_and_ai_menu_dismissal_clicks_preserve_the_floating_panels() {
 }
 
 #[test]
-fn ai_model_choice_beyond_a_narrow_panel_remains_clickable() {
+fn ai_model_choice_stays_inside_a_narrow_floating_panel_and_remains_clickable() {
     let root = TestConfigDir::new("nyaterm-floating-narrow-ai-menu");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
@@ -546,7 +546,11 @@ fn ai_model_choice_beyond_a_narrow_panel_remains_clickable() {
     click_icon(&app, cx, "ai-model-control");
     let choice = cx.debug_bounds("ai-model-choice-second").unwrap();
     let click = point(choice.left() + px(5.), choice.center().y);
-    assert!(click.x < cx.debug_bounds("floating-right-panel").unwrap().left());
+    let panel = cx.debug_bounds("floating-right-panel").unwrap();
+    let menu = cx.debug_bounds("ai-model-menu").unwrap();
+    assert!(menu.left() >= panel.left() && menu.right() <= panel.right());
+    assert!(menu.top() >= panel.top() && menu.bottom() <= panel.bottom());
+    assert!(panel.contains(&click));
     cx.simulate_click(click, Modifiers::none());
     draw(&app, cx);
     cx.read(|cx| {

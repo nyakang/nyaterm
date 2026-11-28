@@ -25,6 +25,7 @@ pub struct NyaButton {
     content: Option<AnyElement>,
     variant: NyaButtonVariant,
     height: Option<Pixels>,
+    radius: Option<Pixels>,
     text_color: Option<Hsla>,
     text_size: Option<Pixels>,
     font_weight: Option<FontWeight>,
@@ -53,6 +54,7 @@ impl NyaButton {
             content: None,
             variant: NyaButtonVariant::Secondary,
             height: None,
+            radius: None,
             text_color: None,
             text_size: None,
             font_weight: None,
@@ -90,6 +92,11 @@ impl NyaButton {
 
     pub fn height(mut self, height: Pixels) -> Self {
         self.height = Some(height);
+        self
+    }
+
+    pub fn radius(mut self, radius: Pixels) -> Self {
+        self.radius = Some(radius);
         self
     }
 
@@ -288,6 +295,9 @@ impl RenderOnce for NyaButton {
         }
         if let Some(color) = self.text_color {
             button = button.text_color(color);
+        }
+        if let Some(radius) = self.radius {
+            button = button.rounded(radius);
         }
         button.disabled(self.disabled).render(window, cx)
     }
