@@ -1,9 +1,9 @@
 //! Opt-in interoperability probe for scripts/test/ssh-gm/run.py.
 use nyaterm_transport::ssh_execution::exec_ssh_command;
 use nyaterm_transport::{
-    SshAlgorithmMode, SshAlgorithmPreferences, SshAlgorithmValidationError, SshHostKey,
-    SshHostKeyDecision, SshHostKeyVerifier, SshKeyAuthConfig, SshSessionConfig,
-    supported_ssh_algorithms, validate_ssh_algorithm_preferences,
+    SshAlgorithmMode, SshAlgorithmPreferences, SshHostKey, SshHostKeyDecision, SshHostKeyVerifier,
+    SshKeyAuthConfig, SshSessionConfig, supported_ssh_algorithms,
+    validate_ssh_algorithm_preferences,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,14 +21,19 @@ impl SshHostKeyVerifier for PinnedFixtureKey {
 }
 
 fn config(port_variable: &str) -> SshSessionConfig {
+    let (key_type, key_variable) = if port_variable == "NYATERM_GM_PORT" {
+        ("sm2", "NYATERM_GM_HOST_KEY")
+    } else {
+        ("ssh-ed25519", "NYATERM_GM_BASELINE_KEY")
+    };
     SshSessionConfig {
         host: "127.0.0.1".into(),
         port: std::env::var(port_variable).unwrap().parse().unwrap(),
         username: "fixture".into(),
         password: Some(std::env::var("NYATERM_GM_PASSWORD").unwrap().into()),
         host_key_verifier: Some(Arc::new(PinnedFixtureKey(
-            "ssh-ed25519".into(),
-            std::env::var("NYATERM_GM_BASELINE_KEY").unwrap(),
+            key_type.into(),
+            std::env::var(key_variable).unwrap(),
         ))),
         ..Default::default()
     }
@@ -78,7 +83,9 @@ async fn openeuler_explicit_gm_password_and_sm2_keys() {
     gm.ssh_algorithms = Some(SshAlgorithmPreferences {
         mode: SshAlgorithmMode::Custom,
         kex: preset.kex.clone(),
-        ciphers: preset.ciphers.clone(),
+        ciphers: std::env::var("NYATERM_GM_CIPHER")
+            .map(|cipher| vec![cipher])
+            .unwrap_or_else(|_| preset.ciphers.clone()),
         macs: preset.macs.clone(),
         host_keys: preset.host_keys.clone(),
     });
@@ -139,10 +146,7 @@ async fn openeuler_explicit_gm_password_and_sm2_keys() {
     );
     let mut cbc = gm.ssh_algorithms.clone().unwrap();
     cbc.ciphers = vec!["sm4-cbc".into()];
-    assert!(matches!(
-        validate_ssh_algorithm_preferences(Some(&cbc)),
-        Err(SshAlgorithmValidationError::Unsupported { .. })
-    ));
+    validate_ssh_algorithm_preferences(Some(&cbc)).unwrap();
 }
 
 #[test]
@@ -160,7 +164,9 @@ fn gm_terminal_and_exec_share_a_connection_across_rekey() {
     gm.ssh_algorithms = Some(SshAlgorithmPreferences {
         mode: SshAlgorithmMode::Custom,
         kex: preset.kex.clone(),
-        ciphers: preset.ciphers.clone(),
+        ciphers: std::env::var("NYATERM_GM_CIPHER")
+            .map(|cipher| vec![cipher])
+            .unwrap_or_else(|_| preset.ciphers.clone()),
         macs: preset.macs.clone(),
         host_keys: preset.host_keys.clone(),
     });

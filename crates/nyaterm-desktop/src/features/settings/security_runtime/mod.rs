@@ -9,6 +9,7 @@ mod keys;
 mod known_hosts;
 mod otp;
 mod passwords;
+mod public_key;
 mod reorder;
 mod unlock;
 

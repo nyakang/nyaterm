@@ -3074,10 +3074,14 @@
     "wrongPassword": "Wrong password. Try again."
   },
   "securityAuth": {
+    "publicKeyPassphraseTitle": "Unlock private key to copy public key",
+    "publicKeyPassphraseDescription": "Enter the private key passphrase. It is used only for this copy and will not be saved.",
+    "publicKeyPassphraseRejected": "Could not decrypt the key. Check the passphrase and try again.",
+    "publicKeyCopyChanged": "The saved key changed. Copy its public key again.",
     "reorderSuccess": "Key order saved",
     "reorderFailed": "Failed to save key order",
     "copyPublicKey": "Copy public key",
-    "publicKeyCopyFailed": "Cannot read the public key: invalid or unsupported OpenSSH private key.",
+    "publicKeyCopyFailed": "Cannot read the public key: invalid or unsupported private key.",
     "addKey": "Add Key",
     "browse": "Browse",
     "certificate": "Certificate",

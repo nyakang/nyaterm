@@ -28,6 +28,9 @@ pub(super) struct SecurityStoreProxy {
 }
 
 impl SecurityStoreProxy {
+    pub(super) fn ssh_key_revision(&self) -> Result<u64, StoreClientError> {
+        self.request(|store| Ok(store.ssh_key_revision()))
+    }
     fn request<T>(
         &self,
         operation: impl FnOnce(

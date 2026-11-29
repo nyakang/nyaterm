@@ -8,10 +8,10 @@ changes are needed. Existing Custom configurations can also select these names.
 
 The application uses pure Rust crypto. SM2 keys support unencrypted and encrypted
 **OpenSSH** private containers, public-key copying and ordinary known-host checks.
-This does not implement SM4-CBC, SM2 certificates, PKCS#8 import, `ecgm-*`, CSSH,
-or guarantee external agent or other Kylin/UOS vendor profiles. Enabling the
-SM2 dependency's `pkcs8` feature supplies DER signature machinery, not a new
-application key-import format.
+Explicit SM4-CBC selection and SM2 PKCS#8 PEM/DER import are covered by the
+[extension acceptance tests](extensions/README.md). The openEuler preset remains
+SM4-CTR. SM2 certificates, `ecgm-*`, CSSH, external agents and other Kylin/UOS
+vendor profiles are not guaranteed by these tests.
 
 ## Reproduce
 

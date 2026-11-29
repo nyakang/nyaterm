@@ -52,8 +52,17 @@ fn test_config() -> SshSessionConfig {
             .expect("NYATERM_TEST_SFTP_PORT must be a valid port"),
         host_key_alias: None,
         username: required_env("NYATERM_TEST_SFTP_USERNAME"),
-        password: Some(required_env("NYATERM_TEST_SFTP_PASSWORD").into()),
-        key_auth: None,
+        password: env::var_os("NYATERM_TEST_SFTP_PRIVATE_KEY_FILE")
+            .is_none()
+            .then(|| required_env("NYATERM_TEST_SFTP_PASSWORD").into()),
+        key_auth: env::var_os("NYATERM_TEST_SFTP_PRIVATE_KEY_FILE").map(|path| {
+            nyaterm_transport::SshKeyAuthConfig {
+                key_data: fs::read_to_string(path).unwrap().into(),
+                passphrase: env::var_os("NYATERM_TEST_SFTP_KEY_PASSWORD_FILE")
+                    .map(|path| fs::read_to_string(path).unwrap().into()),
+                cert_data: None,
+            }
+        }),
         agent_auth: false,
         agent_auth_policy: Default::default(),
         agent_endpoint: Default::default(),
@@ -80,7 +89,9 @@ fn test_config() -> SshSessionConfig {
             nyaterm_transport::SshAlgorithmPreferences {
                 mode: nyaterm_transport::SshAlgorithmMode::Custom,
                 kex: gm.kex.clone(),
-                ciphers: gm.ciphers.clone(),
+                ciphers: env::var("NYATERM_TEST_SFTP_GM_CIPHER")
+                    .map(|cipher| vec![cipher])
+                    .unwrap_or_else(|_| gm.ciphers.clone()),
                 macs: gm.macs.clone(),
                 host_keys: gm.host_keys.clone(),
             }

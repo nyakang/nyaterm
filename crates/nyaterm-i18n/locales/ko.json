@@ -3074,10 +3074,14 @@
     "wrongPassword": "비밀번호가 틀렸습니다. 다시 시도하세요."
   },
   "securityAuth": {
+    "publicKeyPassphraseTitle": "개인 키 잠금을 해제하여 공개 키 복사",
+    "publicKeyPassphraseDescription": "개인 키 암호를 입력하세요. 이번 복사에만 사용되며 저장되지 않습니다.",
+    "publicKeyPassphraseRejected": "키를 복호화할 수 없습니다. 암호를 확인하고 다시 시도하세요.",
+    "publicKeyCopyChanged": "저장된 키가 변경되었습니다. 공개 키를 다시 복사하세요.",
     "reorderSuccess": "키 순서가 저장되었습니다",
     "reorderFailed": "키 순서를 저장하지 못했습니다",
     "copyPublicKey": "공개 키 복사",
-    "publicKeyCopyFailed": "공개 키를 읽을 수 없습니다: 잘못되었거나 지원하지 않는 OpenSSH 개인 키입니다.",
+    "publicKeyCopyFailed": "공개 키를 읽을 수 없습니다: 잘못되었거나 지원하지 않는 개인 키입니다.",
     "addKey": "키 추가",
     "browse": "찾아보기",
     "certificate": "인증서",

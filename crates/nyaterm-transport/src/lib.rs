@@ -90,6 +90,7 @@ mod ssh_auth;
 #[cfg(test)]
 mod ssh_auth_tests;
 pub mod ssh_authentication;
+pub mod ssh_keys;
 mod ssh_mailbox;
 mod telnet_codec;
 mod telnet_input;

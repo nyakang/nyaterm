@@ -121,3 +121,50 @@ impl NyaTermApp {
             .into_any_element()
     }
 }
+
+impl NyaTermApp {
+    pub(in crate::features) fn public_key_passphrase_view(
+        &mut self,
+        request_id: u64,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let Some(prompt) = self
+            .security
+            .public_key_prompt()
+            .filter(|prompt| prompt.request_id == request_id)
+        else {
+            return div().into_any_element();
+        };
+        let app = cx.entity().downgrade();
+        let palette = self.theme_palette();
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(palette.text_muted))
+                    .child(t!("securityAuth.publicKeyPassphraseDescription")),
+            )
+            .child(
+                nyaterm_ui::NyaInputShell::new("public-key-passphrase", &prompt.input)
+                    .on_plain_enter(move |window, cx| {
+                        let _ = app.update(cx, |app, cx| {
+                            if app
+                                .security
+                                .public_key_prompt()
+                                .is_some_and(|prompt| prompt.request_id == request_id)
+                            {
+                                app.submit_public_key_passphrase(window, cx);
+                            }
+                        });
+                    }),
+            )
+            .when_some(prompt.error.clone(), |this, error| {
+                this.child(div().text_xs().text_color(rgb(palette.danger)).child(error))
+            })
+            .into_any_element()
+    }
+}

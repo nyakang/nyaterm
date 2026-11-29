@@ -4467,7 +4467,12 @@ fn gm_algorithms_are_available_only_through_explicit_custom_preferences() {
     let supported = crate::supported_ssh_algorithms();
     for defaults in [&supported.compatible, &supported.secure] {
         assert!(!defaults.kex.iter().any(|name| name == "sm2-sm3"));
-        assert!(!defaults.ciphers.iter().any(|name| name == "sm4-ctr"));
+        assert!(
+            !defaults
+                .ciphers
+                .iter()
+                .any(|name| name == "sm4-ctr" || name == "sm4-cbc")
+        );
         assert!(!defaults.macs.iter().any(|name| name == "hmac-sm3"));
         assert!(!defaults.host_keys.iter().any(|name| name == "sm2"));
     }
@@ -4489,4 +4494,24 @@ fn gm_algorithms_are_available_only_through_explicit_custom_preferences() {
         actual.preferred.key.as_ref(),
         &[russh::keys::Algorithm::Sm2]
     );
+}
+
+#[test]
+fn sm4_cbc_is_an_explicit_legacy_option_without_changing_gm_preset() {
+    let supported = crate::supported_ssh_algorithms();
+    assert_eq!(supported.gm.ciphers, ["sm4-ctr"]);
+    assert!(
+        supported
+            .ciphers
+            .iter()
+            .any(|option| option.id == "sm4-cbc" && option.risk == SshAlgorithmRisk::Legacy)
+    );
+    let preferences = SshAlgorithmPreferences {
+        mode: SshAlgorithmMode::Custom,
+        kex: supported.gm.kex.clone(),
+        ciphers: vec!["sm4-cbc".into()],
+        macs: supported.gm.macs.clone(),
+        host_keys: supported.gm.host_keys.clone(),
+    };
+    crate::validate_ssh_algorithm_preferences(Some(&preferences)).unwrap();
 }
