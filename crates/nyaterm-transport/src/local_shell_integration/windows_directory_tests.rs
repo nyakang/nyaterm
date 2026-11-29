@@ -5,12 +5,24 @@ use std::time::{Duration, Instant};
 use nyaterm_terminal::TerminalCore;
 
 use crate::directory_command::{DirectoryShell, build_directory_change_command};
+use crate::session::ManagedSession;
 use crate::{LocalSessionConfig, SessionEvent, SessionManager};
 
-fn wait_for_cwd(manager: &SessionManager, id: &str, expected: &std::path::Path) {
+fn advance_terminal(manager: &SessionManager, id: &str, terminal: &mut TerminalCore, data: &[u8]) {
+    terminal.advance(data);
+    for reply in terminal.take_effects().pty_write {
+        manager.write_raw(id, &reply).unwrap();
+    }
+}
+
+fn wait_for_cwd(
+    manager: &SessionManager,
+    id: &str,
+    terminal: &mut TerminalCore,
+    expected: &std::path::Path,
+) {
     // PowerShell may expand a short TEMP path or normalize its drive casing.
     let expected = std::fs::canonicalize(expected).unwrap();
-    let mut terminal = TerminalCore::new(240, 24);
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut visible = Vec::new();
     let mut matched = false;
@@ -27,10 +39,7 @@ fn wait_for_cwd(manager: &SessionManager, id: &str, expected: &std::path::Path) 
                     );
                 }
                 SessionEvent::Output { data, .. } => {
-                    terminal.advance(&data);
-                    for reply in terminal.take_effects().pty_write {
-                        manager.write_raw(id, &reply).unwrap();
-                    }
+                    advance_terminal(manager, id, terminal, &data);
                     visible.extend(data);
                 }
                 SessionEvent::Error { .. } | SessionEvent::CleanupFailed { .. } => {
@@ -65,7 +74,8 @@ fn directory_round_trip(program: &str, args: &[&str], dialect: DirectoryShell) {
         .unwrap();
     assert_eq!(manager.local_directory_shell(&session.id), Some(dialect));
     assert_eq!(manager.local_cwd_hook_installed(&session.id), Some(true));
-    wait_for_cwd(&manager, &session.id, &initial);
+    let mut terminal = TerminalCore::new(240, 24);
+    wait_for_cwd(&manager, &session.id, &mut terminal, &initial);
     // CMD can enter this fixture through a relative name, but cannot safely
     // accept its full path as interactive input because it contains % and !.
     let command: String = if dialect == DirectoryShell::Cmd {
@@ -76,20 +86,40 @@ fn directory_round_trip(program: &str, args: &[&str], dialect: DirectoryShell) {
     manager
         .write_raw(&session.id, format!("{command}\r").as_bytes())
         .unwrap();
-    wait_for_cwd(&manager, &session.id, &next);
+    wait_for_cwd(&manager, &session.id, &mut terminal, &next);
     manager.write_raw(&session.id, b"cd ..\r").unwrap();
-    wait_for_cwd(&manager, &session.id, &initial);
+    wait_for_cwd(&manager, &session.id, &mut terminal, &initial);
     manager.write_raw(&session.id, b"exit\r").unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
-    let mut exited = false;
-    while Instant::now() < deadline && !exited {
-        exited = manager.drain_events(128).unwrap().events.into_iter().any(|event| {
-            matches!(event, SessionEvent::Exited { session_id, .. } if session_id == session.id)
-        });
+    let mut exit_status = None;
+    while Instant::now() < deadline && exit_status.is_none() {
+        for event in manager.drain_events(128).unwrap().events {
+            match event {
+                SessionEvent::Output { data, .. } => {
+                    advance_terminal(&manager, &session.id, &mut terminal, &data);
+                }
+                SessionEvent::Error { .. } | SessionEvent::CleanupFailed { .. } => {
+                    panic!("controlled native shell session failed");
+                }
+                _ => {}
+            }
+        }
+        // ConPTY can keep the output pipe open until the host closes the PTY.
+        // Check the shell process itself before close() can terminate it.
+        {
+            let mut sessions = manager.sessions.lock().unwrap();
+            let ManagedSession::Local(local) = sessions.get_mut(&session.id).unwrap() else {
+                panic!("expected local shell session");
+            };
+            exit_status = local.child.try_wait().unwrap();
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
     manager.close(&session.id).unwrap();
-    assert!(exited, "native shell did not exit normally");
+    assert!(
+        exit_status.is_some_and(|status| status.success()),
+        "native shell did not exit successfully"
+    );
     assert!(manager.list_sessions().unwrap().is_empty());
 }
 
