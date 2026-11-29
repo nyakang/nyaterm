@@ -4461,3 +4461,32 @@ fn zsh_injection_never_echoes_past_the_ready_marker() {
         );
     }
 }
+
+#[test]
+fn gm_algorithms_are_available_only_through_explicit_custom_preferences() {
+    let supported = crate::supported_ssh_algorithms();
+    for defaults in [&supported.compatible, &supported.secure] {
+        assert!(!defaults.kex.iter().any(|name| name == "sm2-sm3"));
+        assert!(!defaults.ciphers.iter().any(|name| name == "sm4-ctr"));
+        assert!(!defaults.macs.iter().any(|name| name == "hmac-sm3"));
+        assert!(!defaults.host_keys.iter().any(|name| name == "sm2"));
+    }
+    let config = SshSessionConfig {
+        ssh_algorithms: Some(SshAlgorithmPreferences {
+            mode: SshAlgorithmMode::Custom,
+            kex: supported.gm.kex.clone(),
+            ciphers: supported.gm.ciphers.clone(),
+            macs: supported.gm.macs.clone(),
+            host_keys: supported.gm.host_keys.clone(),
+        }),
+        ..Default::default()
+    };
+    let actual = ssh_client_config(&config).unwrap();
+    assert!(actual.preferred.kex.contains(&kex::SM2_SM3));
+    assert_eq!(actual.preferred.cipher.as_ref(), &[cipher::SM4_CTR]);
+    assert_eq!(actual.preferred.mac.as_ref(), &[mac::HMAC_SM3]);
+    assert_eq!(
+        actual.preferred.key.as_ref(),
+        &[russh::keys::Algorithm::Sm2]
+    );
+}

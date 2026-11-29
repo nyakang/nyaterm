@@ -26,7 +26,12 @@ impl SftpDuplicateResolver for OverwriteRootDirectory {
 }
 
 impl SshHostKeyVerifier for AcceptEphemeralHostKey {
-    fn verify(&self, _host_key: &SshHostKey) -> Result<SshHostKeyDecision, String> {
+    fn verify(&self, host_key: &SshHostKey) -> Result<SshHostKeyDecision, String> {
+        if let Ok(expected) = env::var("NYATERM_TEST_SFTP_KEY")
+            && host_key.key_base64 != expected
+        {
+            return Ok(SshHostKeyDecision::Reject("unexpected fixture key".into()));
+        }
         Ok(SshHostKeyDecision::Accept)
     }
 }
@@ -70,7 +75,16 @@ fn test_config() -> SshSessionConfig {
         x11_provider: None,
         x11_connection: None,
         encoding: "UTF-8".to_string(),
-        ssh_algorithms: None,
+        ssh_algorithms: env::var_os("NYATERM_TEST_SFTP_GM").map(|_| {
+            let gm = &nyaterm_transport::supported_ssh_algorithms().gm;
+            nyaterm_transport::SshAlgorithmPreferences {
+                mode: nyaterm_transport::SshAlgorithmMode::Custom,
+                kex: gm.kex.clone(),
+                ciphers: gm.ciphers.clone(),
+                macs: gm.macs.clone(),
+                host_keys: gm.host_keys.clone(),
+            }
+        }),
         sftp: SftpSettings::default(),
         deferred_pty: true,
         terminal_shell_integration: true,
@@ -127,6 +141,13 @@ fn sftp_service_round_trips_file_manager_operations() -> anyhow::Result<()> {
         service.upload_file(&local_source, &uploaded_file)?;
         service.download_file(&uploaded_file, &local_download)?;
         anyhow::ensure!(fs::read_to_string(&local_download)? == "uploaded through SFTP\n");
+
+        // Large enough to cross the fixture's 16 KiB rekey limit in both directions.
+        let binary: Vec<u8> = (0..1024 * 1024).map(|index| (index % 251) as u8).collect();
+        fs::write(&local_source, &binary)?;
+        service.upload_file(&local_source, &uploaded_file)?;
+        service.download_file(&uploaded_file, &local_download)?;
+        anyhow::ensure!(fs::read(&local_download)? == binary);
 
         let entries = service.list_dir(&remote_dir)?;
         anyhow::ensure!(entries.iter().any(|entry| entry.name == "file10.txt"));

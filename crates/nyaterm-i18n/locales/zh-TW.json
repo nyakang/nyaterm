@@ -1122,6 +1122,7 @@
     "algorithmMacs": "MAC",
     "algorithmMacsTab": "MAC",
     "algorithmMode": "模式",
+    "algorithmPresetGm": "套用國密預設（openEuler）",
     "algorithmModeCompatible": "相容",
     "algorithmModeCompatibleDesc": "適合大多數伺服器。優先使用較新的安全演算法，併為舊裝置保留必要相容項。",
     "algorithmModeCustom": "自訂",

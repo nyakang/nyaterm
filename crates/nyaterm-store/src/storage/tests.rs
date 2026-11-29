@@ -10595,3 +10595,42 @@ fn login_identity_policy_is_device_local_but_preserved_by_backup_for_ssh_and_mos
         std::fs::remove_dir_all(dir).ok();
     }
 }
+
+#[test]
+fn sm2_known_hosts_preserve_existing_format_and_detect_key_changes() {
+    let dir = unique_temp_dir("sm2-known-hosts");
+    let key = "AAAAA3NtMgAAAANzbTIAAABBBDLEriwfGYEZX5kERmo5yZSP4wu/8mYL4XFaRYkzTHTHvDc2ovT2d5xZvc7ja2khU9Cph3zGKkdAAt8y5SE58KA=";
+    let line = format!("gm.example sm2 {key} fixture");
+    {
+        let store = ConnectionStore::open(&dir).unwrap();
+        store
+            .replace_known_hosts_export("# existing format\nlegacy.example ssh-ed25519 AAAA\n")
+            .unwrap();
+        store.upsert_known_host(&line).unwrap();
+    }
+    let store = ConnectionStore::open(&dir).unwrap();
+    assert_eq!(
+        store.check_known_host("gm.example", "sm2", key).unwrap(),
+        KnownHostCheck::Match
+    );
+    assert_eq!(
+        store
+            .check_known_host("gm.example", "sm2", "changed")
+            .unwrap(),
+        KnownHostCheck::HostSeen
+    );
+    assert_eq!(
+        store
+            .check_known_host("legacy.example", "ssh-ed25519", "AAAA")
+            .unwrap(),
+        KnownHostCheck::Match
+    );
+    let entries = store.list_known_hosts().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert!(entries[0].fingerprint.starts_with("SHA256:"));
+    let exported = store.render_known_hosts_export().unwrap();
+    assert!(exported.contains(&line));
+    assert!(exported.contains("# existing format"));
+    drop(store);
+    std::fs::remove_dir_all(dir).unwrap();
+}

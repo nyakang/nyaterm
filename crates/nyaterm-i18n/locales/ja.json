@@ -1122,6 +1122,7 @@
     "algorithmMacs": "MAC",
     "algorithmMacsTab": "MAC",
     "algorithmMode": "モード",
+    "algorithmPresetGm": "国密プリセットを適用（openEuler）",
     "algorithmModeCompatible": "互換",
     "algorithmModeCompatibleDesc": "ほとんどのサーバーに最適です。新しい安全なアルゴリズムを優先的に試し、古い機器向けの互換フォールバックも用意します。",
     "algorithmModeCustom": "カスタム",

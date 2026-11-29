@@ -88,3 +88,25 @@ mod security_key_tests {
         assert_eq!(public, key.public_key().to_openssh().unwrap());
     }
 }
+
+#[cfg(test)]
+mod sm2_tests {
+    use super::derive_public_key_for_copy;
+    use ssh_key::{
+        LineEnding, PrivateKey,
+        private::{KeypairData, Sm2Keypair},
+    };
+
+    #[test]
+    fn imported_sm2_key_exposes_its_public_key() {
+        let key = PrivateKey::new(
+            KeypairData::Sm2(Sm2Keypair::from_bytes(&[1; 32]).unwrap()),
+            "fixture",
+        )
+        .unwrap();
+        let pem = key.to_openssh(LineEnding::LF).unwrap();
+        let public = derive_public_key_for_copy(&pem).unwrap();
+        assert!(public.starts_with("sm2 "));
+        assert_eq!(public, key.public_key().to_openssh().unwrap());
+    }
+}

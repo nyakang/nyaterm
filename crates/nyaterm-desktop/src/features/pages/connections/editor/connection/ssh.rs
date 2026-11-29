@@ -1463,6 +1463,19 @@ fn ssh_algorithms(
                         .text_color(rgb(palette.text_muted))
                         .child(mode_description),
                 )
+                .child(
+                    nyaterm_ui::NyaButton::new(
+                        "connection-editor-ssh-gm-preset",
+                        t!("dialog.algorithmPresetGm"),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.set_connection_editor_select_value(
+                            ConnectionEditorSelect::SshAlgorithmMode,
+                            Some("gm"),
+                            cx,
+                        );
+                    })),
+                )
                 .when(!editor.defaults_mode, |view| {
                     view.child(editor_switch_row(
                         palette,

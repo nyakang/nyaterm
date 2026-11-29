@@ -312,11 +312,8 @@ fn ssh_algorithm_lists_keep_rows_full_height_and_scroll_inside_the_viewport() {
         });
         draw_editor(&app, vcx);
         let after = vcx.debug_bounds("connection-ssh-algorithm-row-0").unwrap();
-        if tab == ConnectionEditorSshAlgorithmTab::Macs {
-            assert_eq!(after.top(), first.top(), "short lists should not scroll");
-        } else {
-            assert!(after.top() < first.top(), "{tab:?} must scroll its content");
-        }
+        // Including the explicit GM options, every catalog exceeds this viewport.
+        assert!(after.top() < first.top(), "{tab:?} must scroll its content");
         assert_eq!(
             vcx.debug_bounds("connection-ssh-algorithm-viewport")
                 .unwrap(),
