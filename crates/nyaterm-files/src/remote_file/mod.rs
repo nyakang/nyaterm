@@ -1242,6 +1242,33 @@ impl RemoteFileService {
         }
     }
 
+    /// Explicit SFTP upload; no shell fallback can weaken exclusive-creation semantics.
+    pub fn upload_sftp_file_with_overwrite_policy<F>(
+        &self,
+        local_path: impl Into<PathBuf>,
+        remote_path: impl AsRef<str>,
+        control: SftpTransferControl,
+        options: SftpTransferOptions,
+        overwrite: bool,
+        progress: F,
+    ) -> anyhow::Result<SftpTransferSummary>
+    where
+        F: FnMut(SftpTransferProgress) + Send + 'static,
+    {
+        anyhow::ensure!(
+            self.backend()? == RemoteFileBackendKind::Sftp,
+            "File upload requires an SFTP backend"
+        );
+        self.sftp()?.upload_file_with_overwrite_policy(
+            local_path,
+            remote_path,
+            control,
+            options,
+            overwrite,
+            progress,
+        )
+    }
+
     pub fn upload_file(
         &self,
         local_path: impl Into<PathBuf>,

@@ -1,0 +1,250 @@
+use super::state::{FileTransferState, Progress, UploadJob};
+use gpui::AppContext;
+use nyaterm_core::capabilities::{CapabilityScope, CapabilitySession};
+use nyaterm_mcp_protocol::ExecutionTarget;
+use nyaterm_mcp_protocol::transfers::TransferStatus;
+use tokio::sync::watch;
+
+fn job(target: ExecutionTarget) -> (UploadJob, watch::Sender<Option<Progress>>) {
+    let (sender, receiver) = watch::channel(None);
+    (
+        UploadJob::new(
+            "job".into(),
+            "owner".into(),
+            "window".into(),
+            target,
+            receiver,
+        ),
+        sender,
+    )
+}
+
+#[test]
+fn file_job_owner_and_current_window_are_checked_before_exposing_progress() {
+    let (job, _) = job(ExecutionTarget::Connection {
+        connection_id: "saved".into(),
+    });
+    let mut state = FileTransferState::default();
+    state.jobs.insert("job".into(), job);
+    assert!(
+        state
+            .authorize("job", "owner", &CapabilityScope::AllSessions, &[])
+            .is_ok()
+    );
+    assert!(
+        state
+            .authorize("job", "stranger", &CapabilityScope::AllSessions, &[])
+            .is_err()
+    );
+    assert!(
+        state
+            .authorize(
+                "job",
+                "owner",
+                &CapabilityScope::current_window("other"),
+                &[]
+            )
+            .is_err()
+    );
+    assert!(
+        state
+            .authorize(
+                "job",
+                "owner",
+                &CapabilityScope::explicit(["saved".into()], None),
+                &[]
+            )
+            .is_err()
+    );
+}
+
+#[test]
+fn cancellation_waits_for_worker_and_successful_close_wins_late_cancellation() {
+    for completed in [false, true] {
+        let (mut job, sender) = job(ExecutionTarget::Session {
+            session_id: "s".into(),
+        });
+        sender.send_replace(Some(Progress {
+            bytes: 100,
+            total: Some(100),
+        }));
+        job.refresh();
+        assert_eq!(job.result.status, TransferStatus::Running);
+        job.cancel();
+        assert_eq!(job.result.status, TransferStatus::Cancelling);
+        assert!(job.control.is_cancelled() && job.cancellation.is_cancelled());
+        job.finish(if completed {
+            Ok(100)
+        } else {
+            Err("transfer_failed")
+        });
+        assert_eq!(
+            job.result.status,
+            if completed {
+                TransferStatus::Completed
+            } else {
+                TransferStatus::Cancelled
+            }
+        );
+        job.cancel();
+        assert!(job.result.status.is_finished());
+    }
+}
+
+#[test]
+fn scope_moves_and_owner_revocation_cancel_only_affected_uploads() {
+    let (upload, _) = job(ExecutionTarget::Session {
+        session_id: "s".into(),
+    });
+    let control = upload.control.clone();
+    let mut state = FileTransferState::default();
+    state.jobs.insert("job".into(), upload);
+    let mut sessions = vec![CapabilitySession {
+        id: "s".into(),
+        owner_window_label: Some("window".into()),
+        live: true,
+    }];
+    state.refresh(&sessions);
+    state.cancel_owner("other");
+    assert!(!control.is_cancelled());
+    sessions[0].owner_window_label = Some("other".into());
+    state.refresh(&sessions);
+    assert!(control.is_cancelled());
+    assert!(
+        state
+            .authorize(
+                "job",
+                "owner",
+                &CapabilityScope::current_window("window"),
+                &sessions
+            )
+            .is_err()
+    );
+}
+
+#[test]
+fn bounded_admission_and_dropping_runtime_stop_background_file_work() {
+    let (upload, _) = job(ExecutionTarget::Connection {
+        connection_id: "saved".into(),
+    });
+    let control = upload.control.clone();
+    let mut state = FileTransferState::default();
+    state.jobs.insert("job".into(), upload);
+    assert!(state.check_capacity("owner", 1).is_err());
+    assert!(state.check_capacity("owner", 2).is_ok());
+    assert!(state.has_active());
+    drop(state);
+    assert!(control.is_cancelled());
+}
+
+#[gpui::test]
+fn upload_approval_shows_both_paths_cannot_grant_a_session_and_rechecks_scope(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::features::capability_runtime::{
+        CapabilityApprovalOutcome, CapabilityCaller, CapabilityRequest,
+    };
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_core::AiPermissionMode;
+    use nyaterm_core::capabilities::AgentApprovalDecision;
+    use nyaterm_mcp_protocol::tool;
+    use serde_json::json;
+    use tokio_util::sync::CancellationToken;
+
+    cx.executor().allow_parking();
+    let directory = TestConfigDir::new("nyaterm-mcp-upload-approval");
+    let app = app_with_visible_local_session(cx, directory.path(), "s");
+    let mut receiver = cx.update_entity(&app, |app, cx| {
+        let generation = app.mcp.enable_public_for_test();
+        let (reply, receiver) = tokio::sync::oneshot::channel();
+        let request = CapabilityRequest {
+            terminal_plan: None,
+            extended_results: true,
+            resolved_session_id: None,
+            connection_id: "owner".into(),
+            request_id: "upload".into(),
+            generation,
+            client: "fixture".into(),
+            permission_mode: AiPermissionMode::Auto,
+            scope: CapabilityScope::AllSessions,
+            tool: tool::SFTP_UPLOAD.into(),
+            arguments: json!({"sessionId":"s","localPath":"C:\\build\\app.jar","remotePath":"/srv/app.jar","overwrite":true}),
+            cancellation: CancellationToken::new(),
+            approved: false,
+            approval_decision: None,
+            caller: CapabilityCaller::Mcp,
+            reply,
+        };
+        app.dispatch_capability_request(request, cx);
+        let approvals = app.mcp.capabilities.pending_approval_requests();
+        assert_eq!(approvals.len(), 1);
+        assert!(!approvals[0].allow_session);
+        assert!(approvals[0].destructive);
+        assert!(approvals[0].parameter_summary.contains("C:\\build\\app.jar"));
+        assert!(approvals[0].parameter_summary.contains("/srv/app.jar"));
+        let CapabilityApprovalOutcome::Dispatch(mut approved) = app
+            .mcp
+            .capabilities
+            .decide_approval("upload", AgentApprovalDecision::AllowOnce)
+            .unwrap()
+        else {
+            panic!("approved upload");
+        };
+        // Even a fully permitted embedded Agent remains limited to its remote scope.
+        let credential = app
+            .create_ephemeral_mcp_credential(
+                vec!["s".into()],
+                Some("s".into()),
+                AiPermissionMode::FullAccess,
+                crate::features::capability_runtime::terminal_execution::TerminalExecutionPolicy {
+                    background: false,
+                    max_lines: 10,
+                },
+            )
+            .unwrap();
+        let generation = credential
+            .environment()
+            .remove("NYATERM_MCP_GENERATION")
+            .unwrap();
+        let (embedded_reply, mut embedded_result) = tokio::sync::oneshot::channel();
+        let original_reply = std::mem::replace(&mut approved.reply, embedded_reply);
+        let public_generation = std::mem::replace(&mut approved.generation, generation);
+        let arguments = approved.arguments.clone();
+        approved.permission_mode = AiPermissionMode::FullAccess;
+        app.dispatch_capability_request(approved, cx);
+        assert_eq!(
+            embedded_result.try_recv().unwrap().unwrap_err().code,
+            "scope_denied"
+        );
+        drop(credential);
+        let approved = CapabilityRequest {
+            terminal_plan: None,
+            extended_results: true,
+            resolved_session_id: None,
+            connection_id: "owner".into(),
+            request_id: "upload".into(),
+            generation: public_generation,
+            client: "fixture".into(),
+            permission_mode: AiPermissionMode::Auto,
+            scope: CapabilityScope::explicit(["outside".into()], None),
+            tool: tool::SFTP_UPLOAD.into(),
+            arguments,
+            cancellation: CancellationToken::new(),
+            approved: true,
+            approval_decision: Some("allow_once".into()),
+            caller: CapabilityCaller::Mcp,
+            reply: original_reply,
+        };
+        app.dispatch_capability_request(approved, cx);
+        assert!(!app.mcp.capabilities.file_transfers.has_jobs());
+        receiver
+    });
+    assert_eq!(
+        receiver.try_recv().unwrap().unwrap_err().code,
+        "scope_denied"
+    );
+    let cleanup = cx.update_entity(&app, |app, cx| app.shutdown_blocking_jobs(cx));
+    cx.foreground_executor().block_test(cleanup);
+    cx.run_until_parked();
+}

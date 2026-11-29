@@ -1222,6 +1222,7 @@ impl NyaTermApp {
                             .terminal_executions
                             .has_pending_inline_starts()
                         || this.mcp.capabilities.ledger.requires_cleanup()
+                        || this.mcp.capabilities.file_transfers.has_jobs()
                         || !this.mcp.capabilities.terminal_executions.jobs.is_empty();
                     this.mcp.capabilities.terminal_executions.clock_armed = running;
                     running
@@ -1237,6 +1238,7 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn poll_terminal_executions(&mut self, cx: &mut Context<Self>) {
+        self.poll_mcp_transfers();
         self.mcp.capabilities.terminal_executions.prune_waiters();
         self.poll_terminal_jobs(cx);
         self.poll_mcp_session_opens(cx);

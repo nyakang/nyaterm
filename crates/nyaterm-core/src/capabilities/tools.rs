@@ -8,6 +8,17 @@ use serde_json::Value;
 
 pub fn assess_tool_risk(tool_name: &str, arguments: &Value) -> Option<RiskAssessment> {
     match tool_name {
+        tool::SFTP_UPLOAD => Some(RiskAssessment {
+            level: RiskLevel::High,
+            reason: "upload reads a local Host file and sends its contents to the remote target"
+                .into(),
+            auto_executable: false,
+        }),
+        tool::SFTP_TRANSFER_CANCEL => Some(RiskAssessment {
+            level: RiskLevel::Medium,
+            reason: "cancel the client's own file upload without deleting remote files".into(),
+            auto_executable: true,
+        }),
         tool::SESSION_OPEN => Some(RiskAssessment {
             level: RiskLevel::Medium,
             reason: "opening a saved connection changes live session state".to_string(),
@@ -74,5 +85,31 @@ pub fn assess_tool_risk(tool_name: &str, arguments: &Value) -> Option<RiskAssess
                 )
             }),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::assess_tool_risk;
+    use crate::ai::AiPermissionMode;
+    use crate::capabilities::{PolicyDecision, decide_policy};
+    use nyaterm_mcp_protocol::{definition_for_tool, tool};
+    use serde_json::json;
+
+    #[test]
+    fn reading_a_local_file_for_upload_requires_approval_even_for_ordinary_remote_paths() {
+        let risk = assess_tool_risk(
+            tool::SFTP_UPLOAD,
+            &json!({"localPath":"/tmp/file","remotePath":"/tmp/file"}),
+        );
+        let access = definition_for_tool(tool::SFTP_UPLOAD).unwrap().access;
+        for (mode, expected) in [
+            (AiPermissionMode::Observer, PolicyDecision::Deny),
+            (AiPermissionMode::Auto, PolicyDecision::RequireApproval),
+            (AiPermissionMode::Confirm, PolicyDecision::RequireApproval),
+            (AiPermissionMode::FullAccess, PolicyDecision::Allow),
+        ] {
+            assert_eq!(decide_policy(&mode, access, risk.as_ref()), expected);
+        }
     }
 }

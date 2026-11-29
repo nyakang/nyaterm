@@ -49,7 +49,8 @@ pub use path_codec::SftpPathCodec;
 mod contracts;
 pub use contracts::{
     RemoteBinaryFile, RemoteFilePath, SftpAttributeUpdate, SftpFileEntry, SftpFileProperties,
-    SftpFileType, SftpRemoteTextFile, SftpTransferControl, SftpWriteTextResult,
+    SftpFileType, SftpRemoteTextFile, SftpTransferControl, SftpUploadDestinationExists,
+    SftpWriteTextResult,
 };
 mod remote_metadata;
 use remote_metadata::{
@@ -2326,6 +2327,29 @@ impl SftpService {
         remote_path: impl AsRef<str>,
         control: SftpTransferControl,
         options: SftpTransferOptions,
+        progress: F,
+    ) -> anyhow::Result<SftpTransferSummary>
+    where
+        F: FnMut(SftpTransferProgress) + Send + 'static,
+    {
+        self.upload_file_with_overwrite_policy(
+            local_path,
+            remote_path,
+            control,
+            options,
+            true,
+            progress,
+        )
+    }
+
+    /// Refusal is enforced before OPEN and by exclusive creation, not just a UI stat check.
+    pub fn upload_file_with_overwrite_policy<F>(
+        &self,
+        local_path: impl Into<PathBuf>,
+        remote_path: impl AsRef<str>,
+        control: SftpTransferControl,
+        options: SftpTransferOptions,
+        overwrite: bool,
         mut progress: F,
     ) -> anyhow::Result<SftpTransferSummary>
     where
@@ -2337,10 +2361,15 @@ impl SftpService {
         let config = self.config.clone();
         let factory = self.session_factory();
         self.run_operation("upload_file", async move {
+            anyhow::ensure!(
+                tokio::fs::metadata(&local_path).await?.is_file(),
+                "Upload source must be a regular file"
+            );
             let upload_state = UploadRuntime::default();
             let remote_path = resolve_remote_upload_target(&local_path, &remote_path)?;
             let codec = SftpPathCodec::from_ssh_config(&config)?;
             let raw_path = codec.encode_path(&remote_path)?;
+            let mut target_prepared = overwrite;
             let mut last_error = None;
             for _attempt in 0..=options.max_retries() {
                 control.check_cancelled()?;
@@ -2353,6 +2382,12 @@ impl SftpService {
                         .await?;
                     let bytes = async {
                         upload_state.validate(&session.sftp, &control).await?;
+                        if !target_prepared {
+                            upload_state
+                                .require_new_file(&session.sftp, &raw_path, &control)
+                                .await?;
+                            target_prepared = true;
+                        }
                         upload_local_file_bytes(
                             &session.sftp,
                             raw_path.clone(),
@@ -3054,6 +3089,8 @@ mod filename_tests;
 mod overwrite_tests;
 #[cfg(test)]
 mod upload_metadata_tests;
+#[cfg(test)]
+mod upload_policy_tests;
 #[cfg(test)]
 mod upload_retry_tests;
 
