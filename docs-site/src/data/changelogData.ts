@@ -10,7 +10,7 @@ export type ChangelogRelease = {
 
 const changelogReleasesEn: ChangelogRelease[] = [
   {
-    version: '[Unreleased]',
+    version: '[2.0.9] - 2026-11-29',
     sections: [
       {
         title: 'Added',
@@ -2934,7 +2934,7 @@ const changelogReleasesEn: ChangelogRelease[] = [
 
 const changelogReleasesZhCN: ChangelogRelease[] = [
   {
-    version: '[未发布]',
+    version: '[2.0.9] - 2026-11-29',
     sections: [
       {
         title: '新增',
