@@ -32,6 +32,7 @@ pub(super) fn docker_compose_project_action_menu(
         .id(SharedString::from(format!(
             "docker-compose-project-menu-{short}"
         )))
+        .debug_selector(|| "docker-compose-project-action-menu".into())
         .w(px(140.))
         .rounded_md()
         .border_1()

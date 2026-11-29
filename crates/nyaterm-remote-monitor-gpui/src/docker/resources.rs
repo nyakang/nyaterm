@@ -1,19 +1,17 @@
 use super::super::panels::RemoteMonitorPanel;
 use super::DockerLabels;
+use super::rows::{DOCKER_ROW_HEIGHT, docker_list_row, docker_row_action, docker_row_text};
 use crate::actions::RemoteMonitorAction;
 use crate::models::{DockerConfirmAction, DockerConfirmState};
 use gpui::{
-    Context, FontWeight, IntoElement, SharedString, UniformListScrollHandle, div, prelude::*, px,
-    rgb, uniform_list,
+    Context, IntoElement, SharedString, UniformListScrollHandle, div, prelude::*, px, uniform_list,
 };
 use nyaterm_remote_ops::docker::{DockerImage, DockerNetwork, DockerVolume};
+use nyaterm_ui::NyaScrollable;
 use nyaterm_ui::ThemePalette;
-use nyaterm_ui::presentation::{compact_id, gpui_code_font_family};
-use nyaterm_ui::{NyaScrollable, NyaTooltip};
-use nyaterm_ui::{empty_panel, svg_icon_button};
+use nyaterm_ui::empty_panel;
+use nyaterm_ui::presentation::compact_id;
 use std::sync::Arc;
-
-const DOCKER_RESOURCE_ROW_PX: f32 = 64.;
 
 pub(crate) fn docker_images_panel(
     palette: ThemePalette,
@@ -37,12 +35,13 @@ pub(crate) fn docker_images_panel(
                     let label = docker_image_label(&image);
                     let row_labels = labels.clone();
                     div()
-                        .h(px(DOCKER_RESOURCE_ROW_PX))
-                        .pb(px(6.))
+                        .h(px(DOCKER_ROW_HEIGHT))
                         .flex_none()
                         .child(
                             docker_resource_row(
                                 palette,
+                                format!("docker-image-{row_index}"),
+                                row_index + 1 < images.len(),
                                 label.clone(),
                                 format!(
                                     "{} · {} · {}",
@@ -51,15 +50,13 @@ pub(crate) fn docker_images_panel(
                                     image.size
                                 ),
                             )
-                            .child(svg_icon_button(
+                            .child(docker_row_action(
                                 format!(
                                     "docker-image-remove-{row_index}-{}",
                                     compact_id(&image_id)
                                 ),
                                 "icons/fe/delete.svg",
-                                14.,
                                 SharedString::from(row_labels.remove_image.to_string()),
-                                palette,
                                 cx.listener(move |panel, _, window, cx| {
                                     {
                                         panel.dispatch_in(
@@ -111,26 +108,25 @@ pub(crate) fn docker_volumes_panel(
         volumes.len(),
         cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
             range
-                .filter_map(|index| volumes.get(index).cloned())
-                .map(|volume| {
+                .filter_map(|index| volumes.get(index).cloned().map(|volume| (index, volume)))
+                .map(|(index, volume)| {
                     let volume_name = volume.name.clone();
                     let row_labels = labels.clone();
                     div()
-                        .h(px(DOCKER_RESOURCE_ROW_PX))
-                        .pb(px(6.))
+                        .h(px(DOCKER_ROW_HEIGHT))
                         .flex_none()
                         .child(
                             docker_resource_row(
                                 palette,
+                                format!("docker-volume-{}", volume.name),
+                                index + 1 < volumes.len(),
                                 volume.name,
                                 row_labels.volume_driver_label(&volume.driver),
                             )
-                            .child(svg_icon_button(
+                            .child(docker_row_action(
                                 format!("docker-volume-remove-{volume_name}"),
                                 "icons/fe/delete.svg",
-                                14.,
                                 SharedString::from(row_labels.remove_volume.to_string()),
-                                palette,
                                 cx.listener(move |panel, _, window, cx| {
                                     {
                                         panel.dispatch_in(
@@ -182,18 +178,19 @@ pub(crate) fn docker_networks_panel(
         networks.len(),
         cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
             range
-                .filter_map(|index| networks.get(index).cloned())
-                .map(|network| {
+                .filter_map(|index| networks.get(index).cloned().map(|network| (index, network)))
+                .map(|(index, network)| {
                     let network_id = network.id.clone();
                     let name = network.name.clone();
                     let row_labels = labels.clone();
                     div()
-                        .h(px(DOCKER_RESOURCE_ROW_PX))
-                        .pb(px(6.))
+                        .h(px(DOCKER_ROW_HEIGHT))
                         .flex_none()
                         .child(
                             docker_resource_row(
                                 palette,
+                                format!("docker-network-{}", network.id),
+                                index + 1 < networks.len(),
                                 network.name,
                                 format!(
                                     "{} · {} · {}",
@@ -202,12 +199,10 @@ pub(crate) fn docker_networks_panel(
                                     network.scope
                                 ),
                             )
-                            .child(svg_icon_button(
+                            .child(docker_row_action(
                                 format!("docker-network-remove-{}", compact_id(&network_id)),
                                 "icons/fe/delete.svg",
-                                14.,
                                 SharedString::from(row_labels.remove_network.to_string()),
-                                palette,
                                 cx.listener(move |panel, _, window, cx| {
                                     {
                                         panel.dispatch_in(
@@ -273,8 +268,6 @@ pub(crate) fn docker_resource_panel(
         .relative()
         .size_full()
         .overflow_hidden()
-        .px_2()
-        .pb_2()
         .child(rows)
         .vertical_scrollbar(scroll)
         .into_any_element()
@@ -292,68 +285,31 @@ pub(crate) fn docker_resource_static_panel(
             title.to_ascii_lowercase()
         )))
         .size_full()
-        .overflow_scrollbar()
+        .min_w_0()
+        .overflow_y_scrollbar()
         .flex()
         .flex_col()
-        .gap(px(6.))
         .child(rows)
 }
 
-pub(crate) fn docker_resource_row(
+fn docker_resource_row(
     palette: ThemePalette,
+    id: String,
+    has_next: bool,
     title: String,
     detail: String,
-) -> gpui::Div {
-    let title_tooltip = title.clone();
-    let detail_tooltip = detail.clone();
-    // ~64px Tauri SIMPLE_ROW_HEIGHT-ish dense resource row (slightly tighter chrome).
-    div()
-        .h(px(58.))
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .px_3()
+) -> gpui::Stateful<gpui::Div> {
+    docker_list_row(palette, has_next, 12.)
+        .id(SharedString::from(id.clone()))
+        .debug_selector({
+            let id = id.clone();
+            move || id.clone()
+        })
+        .px(px(12.))
         .flex()
         .items_center()
-        .justify_between()
         .gap_2()
-        .hover(|this| this.bg(rgb(palette.hover)))
-        .child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(
-                    div()
-                        .id(SharedString::from(format!(
-                            "resource-title-{title}-{detail}"
-                        )))
-                        .text_size(px(12.))
-                        .font_weight(FontWeight(600.))
-                        .text_color(rgb(palette.text))
-                        .truncate()
-                        .tooltip(move |window, cx| {
-                            NyaTooltip::new(title_tooltip.clone()).build(window, cx)
-                        })
-                        .child(title.clone()),
-                )
-                .child(
-                    div()
-                        .id(SharedString::from(format!(
-                            "resource-detail-{title}-{detail}"
-                        )))
-                        .font_family(gpui_code_font_family())
-                        .text_size(px(10.))
-                        .text_color(rgb(palette.text_dimmed))
-                        .truncate()
-                        .tooltip(move |window, cx| {
-                            NyaTooltip::new(detail_tooltip.clone()).build(window, cx)
-                        })
-                        .child(detail),
-                ),
-        )
+        .child(docker_row_text(palette, &id, title, detail))
 }
 
 pub(crate) fn docker_image_label(image: &DockerImage) -> String {
