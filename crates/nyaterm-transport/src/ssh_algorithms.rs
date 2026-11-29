@@ -128,6 +128,8 @@ pub struct SupportedSshAlgorithms {
     pub host_keys: Vec<SshAlgorithmOption>,
     pub compatible: SshAlgorithmDefaults,
     pub secure: SshAlgorithmDefaults,
+    /// Explicit openEuler SSH-2.0 GM preset; persisted as Custom.
+    pub gm: SshAlgorithmDefaults,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -267,6 +269,12 @@ fn host_key_risk(id: &str) -> SshAlgorithmRisk {
 fn build_supported_ssh_algorithms() -> SupportedSshAlgorithms {
     let compatible = defaults_from_preferred(compatible_algorithms());
     let secure = defaults_from_preferred(secure_algorithms());
+    let gm = SshAlgorithmDefaults {
+        kex: vec![kex::SM2_SM3.as_ref().into()],
+        ciphers: vec![cipher::SM4_CTR.as_ref().into()],
+        macs: vec![mac::HMAC_SM3.as_ref().into()],
+        host_keys: vec![Algorithm::Sm2.to_string()],
+    };
 
     fn merge(mut compatible: Vec<String>, secure: &[String]) -> Vec<String> {
         for id in secure {
@@ -278,24 +286,31 @@ fn build_supported_ssh_algorithms() -> SupportedSshAlgorithms {
     }
 
     SupportedSshAlgorithms {
-        kex: merge(compatible.kex.clone(), &secure.kex)
+        kex: merge(merge(compatible.kex.clone(), &secure.kex), &gm.kex)
             .into_iter()
             .map(|id| algorithm_option(id.clone(), kex_risk(&id)))
             .collect(),
-        ciphers: merge(compatible.ciphers.clone(), &secure.ciphers)
-            .into_iter()
-            .map(|id| algorithm_option(id.clone(), cipher_risk(&id)))
-            .collect(),
-        macs: merge(compatible.macs.clone(), &secure.macs)
+        ciphers: merge(
+            merge(compatible.ciphers.clone(), &secure.ciphers),
+            &gm.ciphers,
+        )
+        .into_iter()
+        .map(|id| algorithm_option(id.clone(), cipher_risk(&id)))
+        .collect(),
+        macs: merge(merge(compatible.macs.clone(), &secure.macs), &gm.macs)
             .into_iter()
             .map(|id| algorithm_option(id.clone(), mac_risk(&id)))
             .collect(),
-        host_keys: merge(compatible.host_keys.clone(), &secure.host_keys)
-            .into_iter()
-            .map(|id| algorithm_option(id.clone(), host_key_risk(&id)))
-            .collect(),
+        host_keys: merge(
+            merge(compatible.host_keys.clone(), &secure.host_keys),
+            &gm.host_keys,
+        )
+        .into_iter()
+        .map(|id| algorithm_option(id.clone(), host_key_risk(&id)))
+        .collect(),
         compatible,
         secure,
+        gm,
     }
 }
 

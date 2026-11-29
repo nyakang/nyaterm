@@ -1122,6 +1122,7 @@
     "algorithmMacs": "MAC",
     "algorithmMacsTab": "MAC",
     "algorithmMode": "Mode",
+    "algorithmPresetGm": "Appliquer le préréglage GM (openEuler)",
     "algorithmModeCompatible": "Compatible",
     "algorithmModeCompatibleDesc": "Idéal pour la plupart des serveurs. Les algorithmes sécurisés récents sont essayés en premier, avec des solutions de repli pour les anciens appareils.",
     "algorithmModeCustom": "Personnalisé",

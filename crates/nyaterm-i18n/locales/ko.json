@@ -1122,6 +1122,7 @@
     "algorithmMacs": "MAC",
     "algorithmMacsTab": "MAC",
     "algorithmMode": "모드",
+    "algorithmPresetGm": "국밀 프리셋 적용 (openEuler)",
     "algorithmModeCompatible": "호환성",
     "algorithmModeCompatibleDesc": "대부분의 서버에 적합합니다. 최신 보안 알고리즘을 먼저 시도하고, 구형 장치를 위한 호환성 대안을 제공합니다.",
     "algorithmModeCustom": "사용자 지정",

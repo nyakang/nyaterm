@@ -157,7 +157,7 @@ redb = "4.1.0"
 regex = "1.11.1"
 rmcp = "=3.1.4"
 rustls = { version = "0.23.43", default-features = false, features = ["aws_lc_rs", "std"] }
-russh = { git = "https://github.com/nyakang/russh", rev = "a5aed0488b9e9c88a79ebef3ce28e48a130e21b1", features = ["des", "dsa"] }
+russh = { git = "https://github.com/nyakang/russh", rev = "3d43008f171f95eab98942800be1b2e62569cd2e", features = ["des", "dsa"] }
 russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "2dc1ddef2365d4b77b2025586ce0cc2c72265b53" }
 rusty-leveldb = "4.0"
 rust-embed = { version = "8.11", features = ["include-exclude", "debug-embed"] }
@@ -173,7 +173,7 @@ semver = { version = "1", features = ["serde"] }
 sha1 = { version = "0.11", features = ["oid"] }
 sha2 = { version = "0.11", features = ["oid"] }
 signature = "3.0.0-rc.10"
-ssh-key = "=0.7.0-rc.12"
+ssh-key = { version = "=0.7.0-rc.12", features = ["sm2"] }
 thiserror = "2"
 time = { version = "0.3.47", features = ["formatting", "local-offset", "macros", "parsing"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "process", "io-util"] }
@@ -235,6 +235,7 @@ debug = "full"
 opt-level = 1
 
 [patch.crates-io]
+ssh-key = { git = "https://github.com/nyakang/ssh-key", rev = "247bb1c34740be552e98482c9eb33c7191718125" }
 suppaftp = { git = "https://github.com/nyakang/suppaftp", rev = "8a9882d1f591711cd83fad3ca370b14a44623025" }
 alacritty_terminal = { git = "https://github.com/nyakang/alacritty", rev = "9ea4d170099ccd27aa15edbfc51af461e432f701" }
 # gpui-kit takes zed-reqwest from git while this workspace uses the

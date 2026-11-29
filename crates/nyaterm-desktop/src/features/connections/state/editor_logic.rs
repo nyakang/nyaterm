@@ -235,7 +235,13 @@ pub(super) fn set_connection_editor_select_value(
         }
         ConnectionEditorSelect::SshAlgorithmMode => {
             let mode = value.unwrap_or_else(|| "compatible".to_string());
-            if mode == "custom" {
+            if mode == "gm" {
+                let preset = &nyaterm_transport::supported_ssh_algorithms().gm;
+                editor.ssh_algorithm_kex.clone_from(&preset.kex);
+                editor.ssh_algorithm_ciphers.clone_from(&preset.ciphers);
+                editor.ssh_algorithm_macs.clone_from(&preset.macs);
+                editor.ssh_algorithm_host_keys.clone_from(&preset.host_keys);
+            } else if mode == "custom" {
                 let defaults = &nyaterm_transport::supported_ssh_algorithms().compatible;
                 if editor.ssh_algorithm_kex.is_empty() {
                     editor.ssh_algorithm_kex.clone_from(&defaults.kex);
@@ -257,7 +263,8 @@ pub(super) fn set_connection_editor_select_value(
                 editor.ssh_algorithm_macs.clear();
                 editor.ssh_algorithm_host_keys.clear();
             }
-            editor.ssh_algorithm_mode = mode;
+            // "gm" is an editor action, never a persisted algorithm mode.
+            editor.ssh_algorithm_mode = if mode == "gm" { "custom".into() } else { mode };
         }
         ConnectionEditorSelect::SshProfile => {
             editor.ssh_profile = match value.as_deref() {

@@ -3508,3 +3508,25 @@ fn a_new_rate_preserves_a_new_serial_connection_name() {
     set_connection_editor_field_text(editor, ConnectionEditorField::BaudRate, "57600".into());
     assert_eq!(editor.name, "Stepper bench");
 }
+
+#[test]
+fn gm_preset_replaces_lists_and_uses_existing_custom_mode() {
+    let mut draft = Some(connection_editor_state_with_secret_draft());
+    assert!(set_connection_editor_select_value(
+        &mut draft,
+        ConnectionEditorSelect::SshAlgorithmMode,
+        Some("gm".into()),
+    ));
+    let editor = draft.as_ref().unwrap();
+    assert_eq!(editor.ssh_algorithm_mode, "custom");
+    assert_eq!(editor.ssh_algorithm_kex, ["sm2-sm3"]);
+    assert_eq!(editor.ssh_algorithm_ciphers, ["sm4-ctr"]);
+    assert_eq!(editor.ssh_algorithm_macs, ["hmac-sm3"]);
+    assert_eq!(editor.ssh_algorithm_host_keys, ["sm2"]);
+    assert!(set_connection_editor_select_value(
+        &mut draft,
+        ConnectionEditorSelect::SshAlgorithmMode,
+        Some("custom".into()),
+    ));
+    assert_eq!(draft.unwrap().ssh_algorithm_kex, ["sm2-sm3"]);
+}

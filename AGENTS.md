@@ -173,7 +173,8 @@ must include explicit conversion logic and tests.
   patch series on a fork under <https://github.com/nyakang> on branch
   `nyaterm`, consumed from a revision pinned in the root `Cargo.toml`:
   `alacritty` (`alacritty_terminal`), `gpui-kit`, `IronRDP`
-  (`ironrdp-client`, `ironrdp-connector`), `russh`, `russh-sftp`, `sspi-rs`,
+  (`ironrdp-client`, `ironrdp-connector`), `russh`, `russh-sftp`, `ssh-key`
+  (`RustCrypto/SSH`), `sspi-rs`,
   `picky-rs` (Picky and its ASN.1 crates),
   `suppaftp`, `vnc-rs`, `zed` (`gpui`, `gpui_platform`), and `zmodem2`. Each branch carries
   a `NYATERM.md` recording its base revision, its patches, and how they were

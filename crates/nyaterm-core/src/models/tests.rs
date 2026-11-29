@@ -1700,3 +1700,23 @@ fn ftp_ascii_and_tls_settings_default_and_round_trip() {
         );
     }
 }
+
+#[test]
+fn gm_preferences_round_trip_as_existing_custom_connection_format() {
+    let json = r#"{
+        "id":"gm-fixture","name":"GM","type":"ssh","host":"gm.example",
+        "port":22,"username":"fixture","ssh_algorithms":{
+            "mode":"custom","kex":["sm2-sm3"],"ciphers":["sm4-ctr"],
+            "macs":["hmac-sm3"],"host_keys":["sm2"]
+        }
+    }"#;
+    let connection: SavedConnection = serde_json::from_str(json).unwrap();
+    assert_eq!(
+        connection.ssh_algorithms.as_ref().unwrap().mode,
+        SshAlgorithmMode::Custom
+    );
+    let encoded = serde_json::to_string(&connection).unwrap();
+    let restored: SavedConnection = serde_json::from_str(&encoded).unwrap();
+    assert_eq!(restored, connection);
+    assert_eq!(restored.ssh_algorithms.unwrap().host_keys, ["sm2"]);
+}
