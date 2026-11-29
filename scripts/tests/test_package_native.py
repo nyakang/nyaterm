@@ -486,7 +486,7 @@ class PackageNativeTests(unittest.TestCase):
             package_native.write_desktop_file(path, "/opt/nyaterm/nyaterm")
             desktop = path.read_text(encoding="utf-8")
         self.assertIn("Exec=/opt/nyaterm/nyaterm %U\n", desktop)
-        self.assertIn("MimeType=x-scheme-handler/nyaterm;x-scheme-handler/ssh;x-scheme-handler/telnet;application/x-virt-viewer;\n", desktop)
+        self.assertIn("MimeType=x-scheme-handler/nyaterm;x-scheme-handler/ssh;x-scheme-handler/mosh;x-scheme-handler/telnet;application/x-virt-viewer;\n", desktop)
 
     def test_deb_dependencies_cover_helper_binaries(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
