@@ -1,6 +1,7 @@
 use super::{quick_command_delivery_status, quick_command_executes};
 use crate::features::NyaTermApp;
 use crate::features::file_manager::{FileManagerSeed, PaneEndpoint};
+use crate::features::panels::SendCommandTabId;
 use crate::features::test_support::{app_with_visible_local_session, editor_document};
 use crate::models::{SessionLaunchConfig, WorkspaceTabId};
 use crate::test_support::{TestAppCleanup, TestConfigDir};
@@ -255,6 +256,18 @@ impl WireFixture {
             self.cx.executor().advance_clock(Duration::from_millis(1));
         }
         panic!("command send did not reach {expected} completed units");
+    }
+
+    fn wait_for_send_command_tab_progress(&mut self, tab: SendCommandTabId, expected: u32) {
+        let previous = self.cx.update_entity(&self.app, |app, _| {
+            let previous = app.send_command.active_id();
+            assert!(app.send_command.switch_tab(tab));
+            previous
+        });
+        self.wait_for_send_command_progress(expected);
+        self.cx.update_entity(&self.app, |app, _| {
+            assert!(app.send_command.switch_tab(previous));
+        });
     }
 
     fn assert_wire(&mut self, index: usize, expected: &[u8]) {
@@ -1483,9 +1496,22 @@ fn command_send_concurrent_tabs_deliver_to_same_or_different_targets_and_clear_i
 
 #[test]
 fn command_send_concurrent_overlapping_targets_stop_only_the_selected_run() {
+    assert_concurrent_overlapping_targets_stop_only_the_selected_run(1);
+}
+
+#[test]
+fn command_send_concurrent_overlapping_targets_resume_after_yielding_between_targets() {
+    // Each line fills the per-poll byte budget, forcing the next target onto a
+    // continuation timer even on an otherwise idle machine.
+    assert_concurrent_overlapping_targets_stop_only_the_selected_run(16 * 1024 - 1);
+}
+
+fn assert_concurrent_overlapping_targets_stop_only_the_selected_run(payload_len: usize) {
     use crate::send_command::{SendCommandControlFocus, SendCommandSelection, SendCommandTarget};
     let mut fixture = WireFixture::new(3);
     let ids = fixture.ids.clone();
+    let first_command = "a".repeat(payload_len);
+    let second_command = "b".repeat(payload_len);
     let (first, second) = fixture.cx.update_entity(&fixture.app, |app, cx| {
         let first = app.send_command.active_id();
         for (index, targets) in [[0, 1], [1, 2]].into_iter().enumerate() {
@@ -1506,16 +1532,24 @@ fn command_send_concurrent_overlapping_targets_stop_only_the_selected_run() {
                 SendCommandControlFocus::Interval,
                 if index == 0 { "60" } else { "1" }.into(),
             );
-            app.send_command
-                .apply_draft(if index == 0 { "a" } else { "b" }.into());
+            app.send_command.apply_draft(if index == 0 {
+                first_command.clone()
+            } else {
+                second_command.clone()
+            });
             app.send_bottom_command(false, cx);
         }
         (first, app.send_command.active_id())
     });
-    fixture.cx.run_until_parked();
-    fixture.assert_wire(0, b"a\r");
-    fixture.assert_wire_lines(1, &["a", "b"]);
-    fixture.assert_wire(2, b"b\r");
+    // Either run can yield between targets after exhausting its UI time slice.
+    // Service continuation timers before placing END markers on the wire.
+    fixture.wait_for_send_command_tab_progress(first, 2);
+    fixture.wait_for_send_command_tab_progress(second, 2);
+    let first_wire = format!("{first_command}\r");
+    let second_wire = format!("{second_command}\r");
+    fixture.assert_wire(0, first_wire.as_bytes());
+    fixture.assert_wire_lines(1, &[&first_command, &second_command]);
+    fixture.assert_wire(2, second_wire.as_bytes());
     fixture.cx.update_entity(&fixture.app, |app, cx| {
         app.send_command.switch_tab(first);
         // Same shortcut as starting: it cancels only the current tab.
@@ -1529,9 +1563,10 @@ fn command_send_concurrent_overlapping_targets_stop_only_the_selected_run() {
         assert!(app.send_command.tab_is_sending(second));
     });
     fixture.advance();
+    fixture.wait_for_send_command_tab_progress(second, 4);
     fixture.assert_wire(0, b"");
-    fixture.assert_wire(1, b"b\r");
-    fixture.assert_wire(2, b"b\r");
+    fixture.assert_wire(1, second_wire.as_bytes());
+    fixture.assert_wire(2, second_wire.as_bytes());
     fixture.cx.update_entity(&fixture.app, |app, cx| {
         app.send_command.switch_tab(second);
         app.stop_send_command(cx);
