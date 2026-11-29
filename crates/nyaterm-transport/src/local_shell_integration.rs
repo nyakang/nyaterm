@@ -11,9 +11,15 @@ use std::path::{Path, PathBuf};
 mod lifecycle_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(any(windows, test))]
+mod windows;
+#[cfg(all(test, windows))]
+mod windows_directory_tests;
 
 pub(super) struct LocalShellIntegration {
     state: SshShellIntegrationState,
+    pub(super) command_events: bool,
+    cmd_prompt: bool,
     pub(super) path_style: LocalShellPathStyle,
     pub(super) completion_distro: Option<String>,
     pub(super) startup_files: Option<tempfile::TempDir>,
@@ -24,6 +30,12 @@ impl LocalShellIntegration {
         shell: &ResolvedLocalShell,
         session_id: &str,
     ) -> Option<(ResolvedLocalShell, Self)> {
+        #[cfg(windows)]
+        if let Some((launch, cmd_prompt)) = windows::prepare(shell) {
+            let mut integration = Self::passive(session_id);
+            integration.cmd_prompt = cmd_prompt;
+            return Some((launch, integration));
+        }
         let (launch, startup_files) = integrated_launch(shell, session_id)?;
         let path_style = if program_name(&shell.program) == "wsl" {
             LocalShellPathStyle::Wsl
@@ -33,6 +45,8 @@ impl LocalShellIntegration {
         Some((
             launch,
             Self {
+                command_events: true,
+                cmd_prompt: false,
                 path_style,
                 startup_files: Some(startup_files),
                 completion_distro: None,
@@ -45,6 +59,33 @@ impl LocalShellIntegration {
                 ),
             },
         ))
+    }
+
+    /// Observe user-installed directory reports without claiming command hooks.
+    pub(super) fn passive(session_id: &str) -> Self {
+        Self {
+            state: SshShellIntegrationState::new(None, build_ssh_ready_marker(session_id), None),
+            command_events: false,
+            cmd_prompt: false,
+            path_style: LocalShellPathStyle::Native,
+            completion_distro: None,
+            startup_files: None,
+        }
+    }
+
+    pub(super) fn configure_environment(&self, command: &mut portable_pty::CommandBuilder) {
+        if self.cmd_prompt {
+            let prompt = command
+                .get_env("PROMPT")
+                .and_then(|value| value.to_str())
+                .filter(|value| !value.is_empty())
+                .unwrap_or("$P$G");
+            let prefix = "$E]9;9;$P$E\\";
+            if !prompt.starts_with(prefix) {
+                let prompt = format!("{prefix}{prompt}");
+                command.env("PROMPT", prompt);
+            }
+        }
     }
 
     pub(super) fn completion_context(
@@ -62,11 +103,20 @@ impl LocalShellIntegration {
                 &format!("{dialect:?}"),
             ]),
             dialect,
-            command_events: true,
+            command_events: self.command_events,
         }
     }
     pub(super) fn filter(&mut self, bytes: &[u8]) -> SshIntegrationOutput {
-        self.state.filter_output(bytes)
+        let mut output = self.state.filter_output(bytes);
+        if !self.command_events {
+            output.accepted_commands.clear();
+            output.shell_identities.clear();
+        }
+        output
+    }
+
+    pub(super) fn finish(&mut self) -> Vec<u8> {
+        self.state.flush_output()
     }
 }
 

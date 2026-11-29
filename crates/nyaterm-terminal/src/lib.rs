@@ -20,6 +20,7 @@ mod cells;
 pub mod colors;
 pub mod command_blocks;
 pub mod command_navigation;
+pub mod cwd;
 pub mod display_rows;
 pub mod editing;
 mod encoding;
@@ -3823,7 +3824,12 @@ impl NyaTermSidecar {
                         self.escaped = false;
                     }
                     buffer.push(byte);
-                    if buffer.len() > 4096 {
+                    let limit = if buffer.starts_with(b"9;9;") {
+                        cwd::MAX_DIRECTORY_PAYLOAD + 4
+                    } else {
+                        4096
+                    };
+                    if buffer.len() > limit {
                         self.osc = None;
                         self.file_context = None;
                     }
@@ -3842,6 +3848,13 @@ impl NyaTermSidecar {
     }
 
     fn handle_osc(&mut self, payload: &[u8]) -> Option<ShellBoundaryKind> {
+        if let Some(payload) = payload.strip_prefix(b"9;9;") {
+            if let Some(path) = cwd::parse_windows_directory(payload) {
+                self.cwd = Some(path.clone());
+                self.pending_cwd = Some(path);
+            }
+            return None;
+        }
         let text = String::from_utf8_lossy(payload);
         if text.starts_with("7777;NyaTermFileContext;") {
             self.file_context =

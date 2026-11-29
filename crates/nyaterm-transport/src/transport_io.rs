@@ -37,6 +37,8 @@ use crate::{SessionEventConsumerId, SessionInfo, ssh_mailbox};
 pub struct LocalPtyTransport {
     pub(crate) info: SessionInfo,
     pub(crate) cwd_path_style: LocalShellPathStyle,
+    pub(crate) directory_shell: Option<crate::directory_command::DirectoryShell>,
+    pub(crate) cwd_hook_installed: bool,
     pub(crate) wsl_distro: Option<String>,
     pub(crate) startup_files: Option<tempfile::TempDir>,
     pub(crate) master: Option<Box<dyn MasterPty + Send>>,
@@ -730,7 +732,19 @@ pub(crate) fn spawn_reader_thread(
     nyaterm_core::runtime::worker::spawn(format!("transport-reader-{session_id}"), move || {
         let mut buffer = [0_u8; 8192];
         loop {
-            match reader.read(&mut buffer) {
+            let read = reader.read(&mut buffer);
+            if !matches!(&read, Ok(count) if *count > 0)
+                && let Some(integration) = &mut integration
+            {
+                let data = integration.finish();
+                if !data.is_empty() {
+                    event_queue.push(SessionEvent::Output {
+                        session_id: session_id.clone(),
+                        data,
+                    });
+                }
+            }
+            match read {
                 Ok(0) => {
                     event_queue.push(SessionEvent::Exited {
                         session_id: session_id.clone(),

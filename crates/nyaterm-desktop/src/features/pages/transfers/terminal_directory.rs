@@ -56,6 +56,9 @@ impl NyaTermApp {
                 ShellDialect::Unknown => {}
             }
         }
+        if let Some(shell) = self.session.manager().local_directory_shell(session_id) {
+            return Some(shell);
+        }
         let metadata = self.session.metadata(session_id)?;
         match &metadata.launch_config {
             SessionLaunchConfig::Local(config) => {
@@ -73,6 +76,27 @@ impl NyaTermApp {
             }
             _ => None,
         }
+    }
+
+    pub(in crate::features::pages::transfers) fn transfer_terminal_path_error(
+        &self,
+        path: &str,
+        change_directory: bool,
+    ) -> String {
+        if self
+            .session
+            .active_id()
+            .and_then(|id| self.transfer_terminal_shell(id))
+            == Some(DirectoryShell::Cmd)
+        {
+            if path.contains(['%', '!', '"']) {
+                return t!("fileExplorer.cmdPathExpansionUnsupported").to_string();
+            }
+            if change_directory && (path.starts_with(r"\\") || path.starts_with("//")) {
+                return t!("fileExplorer.cmdUncDirectoryUnsupported").to_string();
+            }
+        }
+        t!("fileExplorer.directoryTerminalInvalidPath").to_string()
     }
 
     fn transfer_path_in_terminal_namespace(&self, path: &str) -> Option<String> {
@@ -152,8 +176,8 @@ impl NyaTermApp {
         }
         let command = self.transfer_directory_command(path);
         let Some(command) = command else {
-            self.shell
-                .set_status(t!("fileExplorer.directoryTerminalInvalidPath").to_string());
+            let message = self.transfer_terminal_path_error(path, true);
+            self.shell.set_status(message);
             cx.notify();
             return;
         };

@@ -165,6 +165,10 @@ impl NyaTermApp {
             focus: browser.focus.clone(),
             rename,
             auto_sync_cwd_enabled,
+            cwd_tracking: active_session_id
+                .as_deref()
+                .map(|session| self.transfer_cwd_tracking(session))
+                .unwrap_or(crate::models::transfer_ui::TransferCwdTracking::Unavailable),
             connection_id,
             search_field,
             path_field,

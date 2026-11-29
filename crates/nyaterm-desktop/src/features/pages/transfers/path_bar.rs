@@ -584,8 +584,8 @@ impl NyaTermApp {
         }
         let path = self.transfer.browser_view().path.to_string();
         let Some(quoted) = self.quoted_transfer_terminal_path(&path, TransferPathPart::Full) else {
-            self.shell
-                .set_status(t!("fileExplorer.directoryTerminalInvalidPath").to_string());
+            let message = self.transfer_terminal_path_error(&path, false);
+            self.shell.set_status(message);
             cx.notify();
             return;
         };

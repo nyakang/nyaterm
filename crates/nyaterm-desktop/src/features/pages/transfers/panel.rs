@@ -75,6 +75,7 @@ pub(in crate::features) struct TransferBrowserPresentation {
     pub focus: FocusHandle,
     pub rename: Option<TransferRenameState>,
     pub auto_sync_cwd_enabled: bool,
+    pub cwd_tracking: crate::models::transfer_ui::TransferCwdTracking,
     pub connection_id: Option<String>,
     /// Built where the field is revealed, never in render.
     pub search_field: Option<Entity<NyaInputState>>,

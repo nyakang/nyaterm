@@ -312,6 +312,28 @@ impl SessionManager {
         }
     }
 
+    /// Resolved shell, including aliases; independent of completion dialect support.
+    pub fn local_directory_shell(
+        &self,
+        session_id: &str,
+    ) -> Option<crate::directory_command::DirectoryShell> {
+        let sessions = self.sessions.lock().ok()?;
+        match sessions.get(session_id)? {
+            ManagedSession::Local(session) => session.directory_shell,
+            _ => None,
+        }
+    }
+
+    /// Whether startup was prepared with an automatic directory hook.
+    /// Actual receipt of a directory remains the desktop session's authority.
+    pub fn local_cwd_hook_installed(&self, session_id: &str) -> Option<bool> {
+        let sessions = self.sessions.lock().ok()?;
+        match sessions.get(session_id)? {
+            ManagedSession::Local(session) => Some(session.cwd_hook_installed),
+            _ => None,
+        }
+    }
+
     /// The WSL distribution a local WSL session targets, used to map WSL-only
     /// working directories onto the `\\wsl.localhost` namespace.
     pub fn local_wsl_distro(&self, session_id: &str) -> Option<String> {
@@ -371,6 +393,9 @@ impl SessionManager {
             .as_ref()
             .map(|integration| integration.path_style)
             .unwrap_or_else(|| LocalShellPathStyle::from_program(&shell.program));
+        let cwd_hook_installed = integration.is_some();
+        let directory_shell =
+            crate::directory_command::local_directory_shell(Some(&shell.program), cfg!(windows));
         let wsl_distro = local_shell_integration::wsl_distro(&shell);
         let dialect = if shell.program.to_ascii_lowercase().contains("wsl") && integration.is_some()
         {
@@ -396,7 +421,9 @@ impl SessionManager {
         let command_context = nyaterm_core::completion::types::ShellCommandContext {
             scope,
             dialect,
-            command_events: integration.is_some(),
+            command_events: integration
+                .as_ref()
+                .is_some_and(|integration| integration.command_events),
         };
         if let Some(integration) = &mut integration {
             integration.completion_distro = wsl_distro.clone();
@@ -416,6 +443,14 @@ impl SessionManager {
             .flatten()
             .filter(|snapshot| shell.matches_environment(snapshot));
         configure_environment(&mut command, shell_snapshot.as_deref());
+        if let Some(integration) = &integration {
+            integration.configure_environment(&mut command);
+        }
+        if cfg!(windows) && integration.is_none() {
+            integration = Some(local_shell_integration::LocalShellIntegration::passive(
+                &session_id,
+            ));
+        }
 
         let reader = pair
             .master
@@ -486,6 +521,8 @@ impl SessionManager {
         let session = LocalPtyTransport {
             info: info.clone(),
             cwd_path_style,
+            directory_shell,
+            cwd_hook_installed,
             wsl_distro,
             startup_files,
             master: Some(pair.master),

@@ -543,6 +543,61 @@ fn unknown_cwd_preserves_a_loaded_directory_until_the_first_report() {
 }
 
 #[test]
+fn local_tracking_becomes_ready_from_external_reports_without_enabling_auto_follow() {
+    use crate::models::transfer_ui::TransferCwdTracking;
+
+    with_browser(|app, cx, root| {
+        let count = request_count(app, cx);
+        cx.update(|_, cx| {
+            app.update(cx, |app, cx| {
+                app.toggle_transfer_browser_auto_sync_cwd(cx);
+                app.session.clear_cwd(SESSION);
+                assert_eq!(
+                    app.transfer_cwd_tracking(SESSION),
+                    TransferCwdTracking::Unconfigured
+                );
+                app.toggle_transfer_browser_auto_sync_cwd(cx);
+                assert!(!app.transfer_browser_auto_sync_cwd_enabled());
+                app.apply_session_cwd(SESSION, path(root, "literal trailing "), cx);
+                assert_eq!(
+                    app.transfer_cwd_tracking(SESSION),
+                    TransferCwdTracking::Ready
+                );
+                assert_eq!(
+                    app.transfer_browser_cwd_for_session(SESSION),
+                    Some(path(root, "literal trailing "))
+                );
+                assert!(!app.transfer_browser_auto_sync_cwd_enabled());
+                app.flush_transfer_panel_snapshot(cx);
+            })
+        });
+        assert_eq!(request_count(app, cx), count);
+    });
+}
+
+#[test]
+fn disabled_remote_tracking_does_not_become_ready_from_a_cached_directory() {
+    use crate::models::transfer_ui::TransferCwdTracking;
+
+    with_browser(|app, cx, _| {
+        cx.update(|_, cx| {
+            app.update(cx, |app, _| {
+                let mut config = SshSessionConfig::default();
+                config.sftp.cwd_follow_mode = SftpCwdFollowMode::Off;
+                let metadata = app.session.metadata_mut(SESSION).unwrap();
+                metadata.ssh_config = Some(config.clone());
+                metadata.launch_config = SessionLaunchConfig::Ssh(Box::new(config));
+                app.session.update_cwd(SESSION, "/srv/cached".into());
+                assert_eq!(
+                    app.transfer_cwd_tracking(SESSION),
+                    TransferCwdTracking::Unavailable
+                );
+            })
+        });
+    });
+}
+
+#[test]
 fn rc_file_mode_uses_the_reported_session_cwd_without_an_exec_probe() {
     with_browser(|app, cx, _| {
         cx.update(|_, cx| {

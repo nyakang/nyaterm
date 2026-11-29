@@ -2,7 +2,11 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use nyaterm_terminal::cwd::parse_windows_directory;
 use russh::{ChannelMsg, client};
+
+#[cfg(test)]
+mod cwd_tests;
 
 use super::{SshClientHandler, SshShellHandle};
 
@@ -158,6 +162,10 @@ pub(super) struct SshShellIntegrationState {
 }
 
 impl SshShellIntegrationState {
+    pub(super) fn flush_output(&mut self) -> Vec<u8> {
+        self.stripper.flush()
+    }
+
     pub(super) fn new(
         pending_integration: Option<PreparedSshShellIntegration>,
         ready_marker: String,
@@ -1440,8 +1448,13 @@ impl OscStripper {
     pub(super) fn push(&mut self, chunk: &[u8]) -> OscResult {
         self.buf.extend_from_slice(chunk);
         if self.buf.len() > MAX_OSC_BUF && find_subsequence(&self.buf, b"\x1b]").is_none() {
+            let mut visible = std::mem::take(&mut self.buf);
+            if visible.last() == Some(&b'\x1b') {
+                visible.pop();
+                self.buf.push(b'\x1b');
+            }
             return OscResult {
-                visible: std::mem::take(&mut self.buf),
+                visible,
                 visible_after_ready: Vec::new(),
                 cwd_paths: Vec::new(),
                 ready: false,
@@ -1460,11 +1473,14 @@ impl OscStripper {
 
         loop {
             let Some(esc_pos) = find_subsequence(&self.buf, b"\x1b]") else {
+                // ESC may be the first byte of an OSC split across reads.
+                let keep = usize::from(self.buf.last() == Some(&b'\x1b'));
+                let end = self.buf.len() - keep;
                 if after_ready {
-                    visible_after_ready.extend_from_slice(&self.buf);
+                    visible_after_ready.extend_from_slice(&self.buf[..end]);
                 }
-                visible.extend_from_slice(&self.buf);
-                self.buf.clear();
+                visible.extend_from_slice(&self.buf[..end]);
+                self.buf.drain(..end);
                 break;
             };
 
@@ -1487,6 +1503,10 @@ impl OscStripper {
             let inner = &rest[2..end_idx];
             if let Some(payload) = inner.strip_prefix(b"7;") {
                 if let Some(path) = parse_osc7_payload(payload) {
+                    cwd_paths.push(path);
+                }
+            } else if let Some(payload) = inner.strip_prefix(b"9;9;") {
+                if let Some(path) = parse_windows_directory(payload) {
                     cwd_paths.push(path);
                 }
             } else if self.is_current_ready_marker(inner) {
@@ -1544,11 +1564,12 @@ fn marker_inner(marker: &str) -> String {
 }
 
 fn find_osc_terminator(bytes: &[u8]) -> Option<(usize, usize)> {
-    bytes
+    let bel = bytes
         .iter()
         .position(|byte| *byte == b'\x07')
-        .map(|index| (index, 1))
-        .or_else(|| find_subsequence(&bytes[2..], b"\x1b\\").map(|index| (index + 2, 2)))
+        .map(|index| (index, 1));
+    let st = find_subsequence(&bytes[2..], b"\x1b\\").map(|index| (index + 2, 2));
+    bel.into_iter().chain(st).min_by_key(|(index, _)| *index)
 }
 
 fn parse_shell_identity(payload: &[u8]) -> Option<ShellIdentity> {
