@@ -1,4 +1,4 @@
-use nyaterm_core::spice::settings::{SpiceEndpoint, SpiceSettings};
+use nyaterm_core::spice::settings::{SpiceEndpoint, SpiceSecuritySettings, SpiceSettings};
 
 /// Optional ports remain text while editing, so an empty value really disables
 /// that transport and invalid input is not silently replaced by a previous value.
@@ -23,7 +23,15 @@ impl Default for SpiceEditorDraft {
             ca_pem: String::new(),
             certificate_subject: String::new(),
             reconnect_attempts: "5".into(),
-            settings: SpiceSettings::default(),
+            // New-connection defaults must not change the compatibility defaults
+            // used when deserializing saved connections with missing fields.
+            settings: SpiceSettings {
+                security: SpiceSecuritySettings {
+                    require_tls: false,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
             endpoint_extra: Default::default(),
         }
     }
@@ -102,6 +110,43 @@ mod tests {
     use nyaterm_core::spice::settings::{SpiceEndpoint, SpiceSettings};
 
     #[test]
+    fn new_spice_connection_keeps_tls_optional_after_save_and_reload() {
+        let draft = SpiceEditorDraft::default();
+        assert!(!draft.settings.security.require_tls);
+        let (endpoint, settings) = draft.build("vm.example").unwrap();
+        let serialized = serde_json::to_string(&settings).unwrap();
+        let restored =
+            SpiceEditorDraft::from_saved(&endpoint, serde_json::from_str(&serialized).unwrap());
+        assert!(!restored.settings.security.require_tls);
+        assert_eq!(restored.build("vm.example").unwrap(), (endpoint, settings));
+    }
+
+    #[test]
+    fn editing_saved_spice_connections_preserves_explicit_and_legacy_tls_policies() {
+        let endpoint = SpiceEndpoint {
+            extra: Default::default(),
+            host: "vm.example".into(),
+            port: Some(5900),
+            tls_port: Some(5901),
+            proxy: None,
+        };
+        for (document, expected) in [
+            (r#"{}"#, true),
+            (r#"{"security":{}}"#, true),
+            (r#"{"security":{"require_tls":true}}"#, true),
+            (r#"{"security":{"require_tls":false}}"#, false),
+        ] {
+            let settings = serde_json::from_str(document).unwrap();
+            let draft = SpiceEditorDraft::from_saved(&endpoint, settings);
+            assert_eq!(draft.settings.security.require_tls, expected);
+            assert_eq!(
+                draft.build("vm.example").unwrap().1.security.require_tls,
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn spice_editor_keeps_optional_ports_and_unknown_security_preferences() {
         let endpoint = SpiceEndpoint {
             extra: std::collections::BTreeMap::from([(
@@ -149,6 +194,7 @@ mod tests {
         assert_eq!(draft.build("vm.example").unwrap_err(), "ports");
         draft.tls_port.clear();
         draft.tcp_port = "5900".into();
+        draft.settings.security.require_tls = true;
         assert_eq!(draft.build("vm.example").unwrap_err(), "security");
         draft.settings.security.require_tls = false;
         assert!(draft.build("vm.example").is_ok());
