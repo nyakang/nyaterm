@@ -506,7 +506,7 @@ class VerifyNativePackageTests(unittest.TestCase):
                 "Icon=nyaterm",
                 "StartupWMClass=NyaTerm",
                 "Exec=/opt/nyaterm/nyaterm %U",
-                "MimeType=x-scheme-handler/nyaterm;x-scheme-handler/ssh;x-scheme-handler/telnet;application/x-virt-viewer;",
+                "MimeType=x-scheme-handler/nyaterm;x-scheme-handler/ssh;x-scheme-handler/mosh;x-scheme-handler/telnet;application/x-virt-viewer;",
             )
         )
         verify_native_package.verify_linux_desktop(
@@ -596,7 +596,7 @@ class VerifyNativePackageTests(unittest.TestCase):
         files.update({prefix + name: b"helper" for name in verify_native_package.helper_filenames(target)})
         files["usr/share/applications/nyaterm.desktop"] = (
             b"[Desktop Entry]\nType=Application\nName=NyaTerm\nIcon=nyaterm\nStartupWMClass=NyaTerm\n"
-            b"Exec=/opt/nyaterm/nyaterm %U\nMimeType=x-scheme-handler/nyaterm;x-scheme-handler/ssh;x-scheme-handler/telnet;application/x-virt-viewer;\n"
+            b"Exec=/opt/nyaterm/nyaterm %U\nMimeType=x-scheme-handler/nyaterm;x-scheme-handler/ssh;x-scheme-handler/mosh;x-scheme-handler/telnet;application/x-virt-viewer;\n"
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

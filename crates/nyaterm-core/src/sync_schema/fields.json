@@ -43,6 +43,7 @@
       "ai_execution_profile": "portable:terminal",
       "x11_forwarding": "local",
       "auth_agent_endpoint": "local",
+      "auth_agent_policy": "local",
       "agent_forwarding_config": "local",
       "legacy_agent_forwarding": "local",
       "encoding": "portable:terminal",

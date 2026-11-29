@@ -150,7 +150,7 @@ fn failure_page_enter_retries_once_and_respects_other_focus_and_pending_state() 
 }
 
 #[test]
-fn failure_page_enter_retries_an_existing_session() {
+fn terminal_reconnect_failure_keeps_the_surface_and_enter_retries() {
     let root = TestConfigDir::new("nyaterm-reconnect-failure-keyboard");
     let mut cx = TestAppContext::single();
     cx.update(nyaterm_ui::init_components);
@@ -163,6 +163,7 @@ fn failure_page_enter_retries_an_existing_session() {
                 encoding: "invalid-test-encoding".into(),
                 ..LocalSessionConfig::default()
             });
+        app.session.mark_session_disconnected("source").unwrap();
         app.session
             .start
             .set_reconnect_failure("source".into(), "synthetic failure".into(), None);
@@ -176,6 +177,17 @@ fn failure_page_enter_retries_an_existing_session() {
         }
     });
     draw(cx);
+    assert!(
+        cx.debug_bounds("terminal-reconnect-status-source")
+            .is_some()
+    );
+    assert!(cx.debug_bounds("terminal-canvas-source").is_some());
+    assert!(cx.debug_bounds("failed-session-reconnect-target").is_none());
+    // A reconnect failure preserves the terminal surface and its input focus.
+    cx.update(|window, cx| {
+        let focus = app.read(cx).terminal.input_focus().clone();
+        window.focus(&focus, cx);
+    });
     press_enter(cx);
     draw(cx);
     app.read_with(cx, |app, _| {
