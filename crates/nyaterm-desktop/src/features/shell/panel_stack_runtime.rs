@@ -1378,12 +1378,13 @@ impl NyaTermApp {
                                     }),
                                 ))
                                 .when(self.remote_ops.docker_header_menu_open(), |this| {
-                                    this.child(
+                                    this.child(docker_header_menu_layer(
                                         div()
                                             .id("docker-header-more-menu")
-                                            .absolute()
-                                            .top(px(30.))
-                                            .right_0()
+                                            .occlude()
+                                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                                cx.stop_propagation()
+                                            })
                                             .w(px(160.))
                                             .rounded_md()
                                             .border_1()
@@ -1394,6 +1395,7 @@ impl NyaTermApp {
                                             .child(
                                                 div()
                                                     .id("docker-header-prune")
+                                                    .debug_selector(|| "docker-header-prune".into())
                                                     .h(px(30.))
                                                     .px_3()
                                                     .flex()
@@ -1421,7 +1423,7 @@ impl NyaTermApp {
                                                         },
                                                     )),
                                             ),
-                                    )
+                                    ))
                                 }),
                         )
                         .into_any_element(),
@@ -1536,6 +1538,18 @@ impl NyaTermApp {
     }
 }
 
+fn docker_header_menu_layer(content: impl IntoElement) -> gpui::Deferred {
+    // Escape the header's clip and paint above the panel body and resize handles.
+    nyaterm_ui::overlay::regional_overlay_layer(
+        "docker-header-menu-layer",
+        gpui::anchored()
+            .anchor(gpui::Anchor::TopRight)
+            .offset(point(px(28.), px(30.)))
+            .snap_to_window_with_margin(px(8.))
+            .child(content),
+    )
+}
+
 fn panel_meta_version_or_dash(value: &str) -> String {
     if value.trim().is_empty() {
         "-".to_string()
@@ -1608,6 +1622,7 @@ fn header_svg_icon_button_with_color(
 
 #[cfg(test)]
 mod tests {
+    mod docker_menu;
     mod floating;
 
     use gpui::{
