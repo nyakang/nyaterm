@@ -14,9 +14,7 @@ pub(super) fn tab_actions_menu_content_height(policy: TabActionPolicy) -> f32 {
         + usize::from(support.ssh_multiplex)
         + usize::from(support.reconnect)
         + usize::from(support.disconnect)
-        + usize::from(support.ai)
-        + usize::from(support.rdp_secure_attention)
-        + usize::from(support.rdp_fullscreen);
+        + usize::from(support.ai);
     // Tauri always exposes Merge All Panes for terminal sessions. Flattening an
     // already-flat workspace is a harmless no-op.
     let split_rows = if support.split { 3 } else { 0 };
@@ -69,8 +67,6 @@ mod tests {
             is_disconnected: false,
             reconnect_pending: false,
             terminal_available: true,
-            rdp_secure_attention_available: false,
-            rdp_fullscreen_available: false,
             locked: false,
             tab_count: 1,
             tab_index: Some(0),
@@ -89,7 +85,6 @@ mod tests {
     fn content_height_tracks_protocol_specific_rows() {
         let saved_ssh = policy(TabSessionCapability::Ssh, true);
         let local = policy(TabSessionCapability::Local, false);
-        let saved_vnc = policy(TabSessionCapability::Vnc, true);
 
         assert_eq!(tab_actions_menu_content_height(saved_ssh), 604.);
         assert_eq!(tab_actions_menu_content_height(local), 520.);
@@ -97,7 +92,13 @@ mod tests {
             tab_actions_menu_content_height(policy(TabSessionCapability::AdbShell, false)),
             tab_actions_menu_content_height(local),
         );
-        assert_eq!(tab_actions_menu_content_height(saved_vnc), 306.);
+        for session in [
+            TabSessionCapability::Rdp,
+            TabSessionCapability::Vnc,
+            TabSessionCapability::Spice,
+        ] {
+            assert_eq!(tab_actions_menu_content_height(policy(session, true)), 306.);
+        }
     }
 
     #[test]
