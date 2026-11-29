@@ -304,7 +304,8 @@ mod tests {
                 assert_eq!(result.external_session_id.as_deref(), Some("claude-resume"));
                 assert!(!format!("{result:?}").contains("claude-resume"));
             } else {
-                assert!(result.unwrap_err().contains("Claude Code exited with"));
+                let error = result.unwrap_err();
+                assert!(error.contains("Claude Code exited with"), "{error}");
             }
         }
     }
