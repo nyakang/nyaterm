@@ -1663,12 +1663,16 @@ mod tests {
             assert!(app.networktools.begin_window_open(kind));
             assert!(app.root_overlay_visibility(cx).modal_child_open);
 
-            app.security.activate_screen_lock(String::new());
+            app.networktools.suspend_config_windows();
             assert!(app.networktools.is_config_open(kind));
-            assert!(app.networktools.config_window_is_pending(kind));
-            app.security.deactivate_screen_lock();
+            assert!(
+                !app.root_overlay_visibility(cx).modal_child_open,
+                "a draft kept for unlocking has no modal window"
+            );
+
+            assert_eq!(app.networktools.take_reopen_kinds(), vec![kind]);
+            assert!(app.networktools.begin_window_open(kind));
             assert!(app.root_overlay_visibility(cx).modal_child_open);
-            assert!(!app.networktools.begin_window_open(kind));
 
             app.networktools.end_config_session(kind);
             assert!(!app.root_overlay_visibility(cx).modal_child_open);

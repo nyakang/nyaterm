@@ -141,9 +141,6 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.security.screen_locked() {
-            return;
-        }
         let Some(snapshot) = self.transfer.editor_tab_snapshot(tab_id) else {
             return;
         };

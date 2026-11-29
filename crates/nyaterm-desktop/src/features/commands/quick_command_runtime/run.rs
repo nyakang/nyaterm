@@ -222,9 +222,6 @@ impl NyaTermApp {
         send_to_all: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.security.screen_locked() {
-            return;
-        }
         if send_to_all {
             if self.session.live_session_count() == 0 {
                 self.shell.set_status(

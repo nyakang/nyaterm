@@ -32,10 +32,11 @@ pub(in crate::features) enum NetworkToolDraft {
     Tftp(TftpSettings),
 }
 
-/// One service's retained configuration window.
+/// One service's configuration window plus whether an unlock must reopen it.
 #[derive(Default)]
 struct ConfigWindowEntry {
     window: ChildWindowSlot,
+    reopen_on_unlock: bool,
 }
 
 pub(in crate::features) struct NetworkToolsFeatureState {
@@ -283,6 +284,7 @@ impl NetworkToolsFeatureState {
     ) {
         if let Some(entry) = self.config_windows.get_mut(&kind) {
             entry.window.finish_open(handle);
+            entry.reopen_on_unlock = false;
         }
     }
 
@@ -301,6 +303,34 @@ impl NetworkToolsFeatureState {
         self.config_windows
             .remove(&kind)
             .and_then(|entry| entry.window.handle())
+    }
+
+    /// Close every service's window for the lock screen, keeping the drafts and
+    /// the intent to reopen. Returns the windows that were actually open.
+    pub(in crate::features) fn suspend_config_windows(&mut self) -> Vec<NyaWindowHandle> {
+        let mut handles = Vec::new();
+        for entry in self.config_windows.values_mut() {
+            if !entry.window.is_open_or_pending() {
+                continue;
+            }
+            entry.reopen_on_unlock = true;
+            entry.window.cancel_open();
+            if let Some(handle) = entry.window.handle() {
+                entry.window.clear();
+                handles.push(handle);
+            }
+        }
+        handles
+    }
+
+    /// Consume the services whose windows must come back after unlocking.
+    pub(in crate::features) fn take_reopen_kinds(&mut self) -> Vec<NetworkToolKind> {
+        self.config_windows
+            .iter_mut()
+            .filter_map(|(kind, entry)| {
+                std::mem::take(&mut entry.reopen_on_unlock).then_some(*kind)
+            })
+            .collect()
     }
 
     /// Snapshot the saved settings into the draft before the window edits them.
@@ -437,8 +467,9 @@ mod tests {
         assert!(state.begin_window_open(kind));
         assert!(state.is_config_open(kind));
         assert!(!state.begin_window_open(kind));
-        state.end_config_session(kind);
+        state.suspend_config_windows();
         assert!(state.begin_window_open(kind));
+        assert_eq!(state.take_reopen_kinds(), vec![kind]);
     }
 
     #[test]
@@ -518,6 +549,16 @@ mod tests {
         state.set_status_message(kind, None);
         assert!(state.transfers(kind).is_empty());
         assert_eq!(state.status_message(kind), None);
+    }
+
+    #[test]
+    fn suspend_marks_every_open_window_for_reopen() {
+        let kind = NetworkToolKind::Tftp;
+        let mut state = state();
+        assert!(state.begin_window_open(kind));
+        assert!(state.suspend_config_windows().is_empty());
+        assert_eq!(state.take_reopen_kinds(), vec![kind]);
+        assert!(state.take_reopen_kinds().is_empty());
     }
 
     #[test]

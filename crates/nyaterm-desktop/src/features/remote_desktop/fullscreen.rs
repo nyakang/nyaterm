@@ -22,8 +22,8 @@ use gpui::{
     App, AppContext, Context, Entity, FocusHandle, IntoElement, KeyDownEvent, Render, Styled,
     Subscription, WeakEntity, Window, div, prelude::*, rgb,
 };
-use nyaterm_ui::NyaWindowHandle;
 use nyaterm_ui::child_window::shell::ChildWindowCloseHandler;
+use nyaterm_ui::{NyaWindowHandle, nya_root};
 
 mod toolbar;
 
@@ -452,15 +452,8 @@ fn open_fullscreen_window_now(app: Entity<NyaTermApp>, session_id: String, cx: &
     let window_app = app.downgrade();
     let view_session = session_id.clone();
     let close_session = session_id.clone();
-    let guard_app = app.clone();
     let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
-        let native_close_app = guard_app.clone();
         window.on_window_should_close(cx, move |window, cx| {
-            if native_close_app.read(cx).security.screen_locked()
-                || nyaterm_ui::root::replacement::active(window, cx)
-            {
-                return false;
-            }
             if let Some(app) = window_app.upgrade() {
                 app.update(cx, |app, cx| {
                     app.exit_remote_desktop_fullscreen_from_window(
@@ -475,7 +468,7 @@ fn open_fullscreen_window_now(app: Entity<NyaTermApp>, session_id: String, cx: &
         });
         let view =
             cx.new(|cx| RemoteDesktopFullscreenWindow::new(view_app, view_session, window, cx));
-        cx.new(|cx| crate::features::window_lock::window_root(view, guard_app, window, cx))
+        cx.new(|cx| nya_root(view, window, cx))
     });
 
     app.update(cx, |app, cx| match result {

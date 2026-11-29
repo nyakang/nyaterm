@@ -26,7 +26,7 @@ pub mod plot;
 mod popover;
 pub mod presentation;
 pub mod resize_handle;
-pub mod root;
+mod root;
 mod selectable_text;
 mod selection;
 mod settings;

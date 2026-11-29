@@ -15,6 +15,7 @@ use nyaterm_ui::text::{NyaTextFormat, NyaTextState};
 use nyaterm_ui::{
     NyaConfirmDialog, NyaDialogFooter, NyaDialogWindowExt as _, NyaDocumentEditorEvent,
     NyaDocumentEditorState, NyaInput, NyaInputEvent, NyaInputShell, NyaInputState, NyaWindowHandle,
+    nya_root,
 };
 use rust_i18n::t;
 
@@ -320,9 +321,6 @@ impl NoteEditorWindow {
     }
 
     fn request_close(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.app.read(cx).security.screen_locked() {
-            return false;
-        }
         if !self.dirty && !self.saving {
             return true;
         }
@@ -347,9 +345,6 @@ impl NoteEditorWindow {
     }
 
     fn discard_and_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.app.read(cx).security.screen_locked() {
-            return;
-        }
         let id = self.note.id.clone();
         self.app.update(cx, |app, cx| {
             app.notes.remove_editor_window(&id);
@@ -707,7 +702,6 @@ fn open_note_editor_window(app: Entity<NyaTermApp>, note: NoteDocument, cx: &mut
     let view_app = app.clone();
     let close_app = app.clone();
     let close_note_id = note_id.clone();
-    let guard_app = app.clone();
     let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
         let note_for_view = note.clone();
         let view_app_for_close = close_app.clone();
@@ -719,13 +713,7 @@ fn open_note_editor_window(app: Entity<NyaTermApp>, note: NoteDocument, cx: &mut
             app.notes
                 .register_editor_view(close_note_id.clone(), weak_view.clone());
         });
-        let native_close_app = guard_app.clone();
-        window.on_window_should_close(cx, move |window, cx| {
-            if native_close_app.read(cx).security.screen_locked()
-                || nyaterm_ui::root::replacement::active(window, cx)
-            {
-                return false;
-            }
+        window.on_window_should_close(cx, move |_, cx| {
             let should_close = weak_view
                 .update(cx, |editor, cx| editor.request_close(cx))
                 .unwrap_or(true);
@@ -737,7 +725,7 @@ fn open_note_editor_window(app: Entity<NyaTermApp>, note: NoteDocument, cx: &mut
             }
             should_close
         });
-        cx.new(|cx| crate::features::window_lock::window_root(view, guard_app, window, cx))
+        cx.new(|cx| nya_root(view, window, cx))
     });
     app.update(cx, |app, _cx| match result {
         Ok(handle) => app.notes.finish_editor_window(note_id, Some(handle)),
