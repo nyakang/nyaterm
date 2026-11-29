@@ -135,6 +135,25 @@ jobs:
 
       # Cold PowerShell startup must not compete with thousands of parallel UI
       # and worker tests. Keep real ConPTY execution covered in its own step.
+      - name: Test Windows native directory integration
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $nuVersion = '0.117.0'
+          $nuArchive = Join-Path $env:RUNNER_TEMP 'nyaterm-nushell.zip'
+          $nuDirectory = Join-Path $env:RUNNER_TEMP 'nyaterm-nushell'
+          Invoke-WebRequest "https://github.com/nushell/nushell/releases/download/$nuVersion/nu-$nuVersion-x86_64-pc-windows-msvc.zip" -OutFile $nuArchive
+          Expand-Archive -LiteralPath $nuArchive -DestinationPath $nuDirectory -Force
+          $env:NYATERM_TEST_NU = (Get-ChildItem $nuDirectory -Recurse -Filter nu.exe | Select-Object -First 1).FullName
+          if (!$env:NYATERM_TEST_NU) { throw 'Nushell fixture executable is missing' }
+          cargo test -p nyaterm-transport --lib local_shell_integration::windows_directory_tests --locked -- --ignored --test-threads=1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test -p nyaterm-transport --lib local_shell_integration::windows::tests --locked -- --ignored --test-threads=1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:NYATERM_TEST_PWSH = 'powershell.exe'
+          cargo test -p nyaterm-transport --lib powershell_script_preserves_custom_prompt_status_and_error_collection --locked -- --ignored --test-threads=1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Test Windows command replacement and submission
         if: runner.os == 'Windows'
         run: >-

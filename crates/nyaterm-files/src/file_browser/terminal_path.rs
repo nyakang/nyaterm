@@ -63,6 +63,21 @@ mod tests {
     use super::local_browser_path_to_shell_path;
 
     #[test]
+    fn native_paths_keep_unc_and_literal_characters_for_shell_specific_quoting() {
+        for path in [
+            r"D:\中文 空格;100% !\O'Brien ",
+            r"\\server\share\folder",
+            r"\\?\C:\long path",
+        ] {
+            assert_eq!(
+                local_browser_path_to_shell_path(LocalShellPathStyle::Native, path, None)
+                    .as_deref(),
+                Some(path)
+            );
+        }
+    }
+
+    #[test]
     fn drive_paths_use_the_target_shell_namespace() {
         for (style, expected) in [
             (LocalShellPathStyle::Wsl, "/mnt/e/Projects/Rust/nya term"),

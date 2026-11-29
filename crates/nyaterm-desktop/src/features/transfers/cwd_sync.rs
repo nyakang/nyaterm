@@ -2,6 +2,7 @@
 //! transfer browser owns only navigation requests and a deferred editing intent.
 
 use crate::features::NyaTermApp;
+use crate::models::transfer_ui::TransferCwdTracking;
 use crate::models::{SessionLaunchConfig, TransferCwdSyncReason};
 use gpui::Context;
 use nyaterm_files::file_browser::{
@@ -55,6 +56,38 @@ fn translate_local_browser_cwd(
 }
 
 impl NyaTermApp {
+    pub(in crate::features) fn transfer_cwd_tracking(
+        &self,
+        session_id: &str,
+    ) -> TransferCwdTracking {
+        if self.session.is_disconnected(session_id)
+            || self.session.start_reconnect_is_pending(session_id)
+            || self
+                .session
+                .file_browser_backend_for_session(session_id)
+                .is_none()
+        {
+            return TransferCwdTracking::Unavailable;
+        }
+        let Some(metadata) = self.session.metadata(session_id) else {
+            return TransferCwdTracking::Unavailable;
+        };
+        if matches!(&metadata.launch_config, SessionLaunchConfig::Ssh(config)
+            if config.sftp.cwd_follow_mode == SftpCwdFollowMode::Off)
+        {
+            return TransferCwdTracking::Unavailable;
+        }
+        if self.transfer_browser_cwd_for_session(session_id).is_some() {
+            return TransferCwdTracking::Ready;
+        }
+        if matches!(&metadata.launch_config, SessionLaunchConfig::Local(_))
+            && self.session.manager().local_cwd_hook_installed(session_id) != Some(true)
+        {
+            return TransferCwdTracking::Unconfigured;
+        }
+        TransferCwdTracking::Waiting
+    }
+
     pub(in crate::features) fn local_shell_path_style_for_session(
         &self,
         session_id: &str,
@@ -104,7 +137,7 @@ impl NyaTermApp {
         let style = self.local_shell_path_style_for_session(session_id);
         let wsl_distro = self.local_wsl_distro_for_session(session_id);
         let cwd = self.session.cwd(session_id)?;
-        let cwd = if backend == FileBrowserBackendKind::Local && style == LocalShellPathStyle::Wsl {
+        let cwd = if backend == FileBrowserBackendKind::Local {
             cwd
         } else {
             cwd.trim()
@@ -154,6 +187,11 @@ impl NyaTermApp {
                     }
                 });
         let changed = self.session.update_cwd(session_id, cwd);
+        if changed && self.session.active_id() == Some(session_id) {
+            // The first report enables manual sync even when automatic follow is off.
+            self.defer_transfer_panel_snapshot_flush(cx);
+            cx.notify();
+        }
         if !changed || equivalent || self.session.active_id() != Some(session_id) {
             return false;
         }
@@ -220,11 +258,9 @@ impl NyaTermApp {
             .filter(|_| !follow_disabled);
         let Some(cwd) = cwd else {
             if reason == TransferCwdSyncReason::Explicit {
-                self.transfer.set_browser_status(if follow_disabled {
-                    t!("fileExplorer.cwdTrackingUnavailable").to_string()
-                } else {
-                    t!("fileExplorer.cwdNotReported").to_string()
-                });
+                let tracking = self.transfer_cwd_tracking(&session_id);
+                self.transfer
+                    .set_browser_status(t!(tracking.hint_key()).to_string());
                 self.defer_transfer_panel_snapshot_flush(cx);
                 cx.notify();
             }

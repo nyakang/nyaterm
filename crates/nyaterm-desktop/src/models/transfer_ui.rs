@@ -5,6 +5,30 @@ use nyaterm_files::sftp::{SftpFileEntry, SftpFileProperties};
 use std::collections::HashSet;
 use std::path::PathBuf;
 
+/// A projection of session runtime capabilities and its last directory report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TransferCwdTracking {
+    Ready,
+    Waiting,
+    Unconfigured,
+    Unavailable,
+}
+
+impl TransferCwdTracking {
+    pub(crate) fn can_follow(self) -> bool {
+        matches!(self, Self::Ready | Self::Waiting)
+    }
+
+    pub(crate) fn hint_key(self) -> &'static str {
+        match self {
+            Self::Ready => "fileExplorer.syncTerminalPath",
+            Self::Waiting => "fileExplorer.cwdNotReported",
+            Self::Unconfigured => "fileExplorer.cwdIntegrationNotInstalled",
+            Self::Unavailable => "fileExplorer.cwdTrackingUnavailable",
+        }
+    }
+}
+
 pub(crate) fn browser_sort_column_label(column: FileBrowserSortColumn) -> &'static str {
     match column {
         FileBrowserSortColumn::Name => "Name",

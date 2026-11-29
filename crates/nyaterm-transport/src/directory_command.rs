@@ -3,6 +3,7 @@ pub enum DirectoryShell {
     Posix,
     PowerShell,
     Cmd,
+    Nushell,
 }
 
 pub fn local_directory_shell(shell_path: Option<&str>, windows: bool) -> Option<DirectoryShell> {
@@ -23,6 +24,7 @@ pub fn local_directory_shell(shell_path: Option<&str>, windows: bool) -> Option<
     match executable.as_str() {
         "powershell" | "powershell.exe" | "pwsh" | "pwsh.exe" => Some(DirectoryShell::PowerShell),
         "cmd" | "cmd.exe" => Some(DirectoryShell::Cmd),
+        "nu" | "nu.exe" => Some(DirectoryShell::Nushell),
         "bash" | "bash.exe" | "sh" | "sh.exe" | "zsh" | "zsh.exe" | "wsl" | "wsl.exe" => {
             Some(DirectoryShell::Posix)
         }
@@ -43,6 +45,10 @@ pub fn quote_path_for_shell(path: &str, shell: DirectoryShell) -> Option<String>
     match shell {
         DirectoryShell::Posix => Some(format!("'{}'", path.replace('\'', "'\\''"))),
         DirectoryShell::PowerShell => Some(format!("'{}'", path.replace('\'', "''"))),
+        DirectoryShell::Nushell => Some(format!(
+            "\"{}\"",
+            path.replace('\\', "\\\\").replace('"', "\\\"")
+        )),
         DirectoryShell::Cmd if !path.contains(['"', '%', '!']) => Some(format!("\"{path}\"")),
         DirectoryShell::Cmd => None,
     }
@@ -61,7 +67,11 @@ pub fn build_directory_change_command(
             "Set-Location -LiteralPath {}",
             quote_path_for_shell(path, shell)?
         )),
+        // CMD cannot use UNC paths as its current directory. Do not silently
+        // substitute pushd: it allocates a drive and changes the directory stack.
+        DirectoryShell::Cmd if path.starts_with(r"\\") || path.starts_with("//") => None,
         DirectoryShell::Cmd => Some(format!("cd /d {}", quote_path_for_shell(path, shell)?)),
+        DirectoryShell::Nushell => Some(format!("cd {}", quote_path_for_shell(path, shell)?)),
         DirectoryShell::Posix => {
             let path = if windows_posix {
                 let bytes = path.as_bytes();
@@ -108,6 +118,21 @@ mod tests {
             build_directory_change_command("C:\\My Files", DirectoryShell::Posix, true),
             Some("cd '/c/My Files'".into())
         );
+        assert_eq!(
+            build_directory_change_command(
+                r"D:\O'Brien $env.PWD;100%",
+                DirectoryShell::Nushell,
+                false
+            ),
+            Some(r#"cd "D:\\O'Brien $env.PWD;100%""#.into())
+        );
+        assert!(
+            build_directory_change_command(r"\\server\share", DirectoryShell::Cmd, false).is_none()
+        );
+        assert_eq!(
+            quote_path_for_shell(r"\\server\share", DirectoryShell::Cmd),
+            Some(r#""\\server\share""#.into())
+        );
     }
 
     #[test]
@@ -125,7 +150,10 @@ mod tests {
             build_directory_change_command("D:\\!TEMP!", DirectoryShell::Cmd, false),
             None
         );
-        assert_eq!(local_directory_shell(Some("nu.exe"), true), None);
+        assert_eq!(
+            local_directory_shell(Some("nu.exe"), true),
+            Some(DirectoryShell::Nushell)
+        );
         assert_eq!(
             local_directory_shell(Some("pwsh.exe"), true),
             Some(DirectoryShell::PowerShell)
@@ -150,6 +178,7 @@ mod tests {
             DirectoryShell::Posix,
             DirectoryShell::PowerShell,
             DirectoryShell::Cmd,
+            DirectoryShell::Nushell,
         ] {
             for path in ["", "x\nexit", "x\rexit", "x\0", "x\u{1b}"] {
                 assert!(quote_path_for_shell(path, shell).is_none());

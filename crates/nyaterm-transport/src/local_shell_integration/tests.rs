@@ -212,7 +212,7 @@ fn commands_scripts_and_unknown_options_are_never_rewritten() {
         ("wsl.exe", vec!["--distribution"]),
         ("wsl.exe", vec!["bash", "-c", "cat"]),
         ("mybash", vec![]),
-        ("cmd.exe", vec![]),
+        ("cmd.exe", vec!["/c", "echo hello"]),
     ] {
         assert!(
             LocalShellIntegration::prepare(&shell(program, &args), "test").is_none(),
