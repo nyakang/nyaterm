@@ -1,15 +1,16 @@
 use super::super::super::panels::RemoteMonitorPanel;
+use super::super::rows::{
+    docker_list_row, docker_row_action, docker_row_separator, docker_row_text, docker_status_dot,
+};
 use super::super::{DockerRenderContext, resources::docker_resource_static_panel};
 use super::menus::docker_compose_project_action_menu;
 use super::service::docker_compose_services_panel;
-use super::status::{compose_status_color, compose_status_label};
+use super::status::compose_status_label;
 use crate::actions::RemoteMonitorAction;
 use crate::formatting::docker_compose_project_key;
-use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, svg};
-use nyaterm_core::truncate_preview;
+use gpui::{Context, IntoElement, SharedString, div, prelude::*, px, rgb, svg};
 use nyaterm_remote_ops::docker::{DockerComposeProject, DockerComposeService};
-use nyaterm_ui::presentation::gpui_code_font_family;
-use nyaterm_ui::{empty_panel, status_pill, svg_icon_button};
+use nyaterm_ui::empty_panel;
 use rust_i18n::t;
 use std::collections::{HashMap, HashSet};
 
@@ -25,6 +26,7 @@ struct DockerComposeProjectRow<'a> {
     project: &'a DockerComposeProject,
     project_key: &'a str,
     expanded: bool,
+    has_next: bool,
     menu_open: bool,
     menu_id: String,
     services: Option<Vec<DockerComposeService>>,
@@ -49,12 +51,11 @@ pub(crate) fn docker_compose_panel(
         service_errors,
         open_menu_id,
     } = state;
-    // Tauri Compose tab: dense project rows (≈74px) + chevron + ⋮ overflow; services ≈58px.
-    let mut rows = div().flex().flex_col().gap_1();
+    let mut rows = div().w_full().min_w_0().flex_none().flex().flex_col();
     if projects.is_empty() {
         rows = rows.child(empty_panel(labels.no_matches.clone(), palette));
     } else {
-        for project in projects {
+        for (index, project) in projects.iter().enumerate() {
             let config_files = Some(project.config_files.clone()).filter(|value| {
                 !value.trim().is_empty() && !value.trim().eq_ignore_ascii_case("n/a")
             });
@@ -70,6 +71,7 @@ pub(crate) fn docker_compose_panel(
                     project,
                     project_key: &key,
                     expanded,
+                    has_next: index + 1 < projects.len(),
                     menu_open: project_menu_open,
                     menu_id: project_menu_id,
                     services,
@@ -98,6 +100,7 @@ fn docker_compose_project_row(
         project,
         project_key,
         expanded,
+        has_next,
         menu_open,
         menu_id,
         services,
@@ -108,53 +111,76 @@ fn docker_compose_project_row(
     let config_files = Some(project.config_files.clone())
         .filter(|value| !value.trim().is_empty() && !value.trim().eq_ignore_ascii_case("n/a"));
     let status_label = compose_status_label(&project.status);
-    let status_color = compose_status_color(palette, status_label);
-    let display_status = if project.status.trim().is_empty() {
-        "-"
+    let display_status = if status_label == "not created" {
+        labels.not_created.clone()
+    } else if project.status.trim().is_empty() {
+        "-".into()
     } else {
-        &labels.state_label(status_label)
+        labels.state_label(status_label)
     };
     let key_for_toggle = project_key.to_string();
 
+    let row_id = format!("docker-compose-project-{project_key}");
     div()
-        .id(SharedString::from(format!(
-            "docker-compose-project-{project_key}"
-        )))
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .bg(rgb(palette.section_header))
-        .hover(|this| this.bg(rgb(palette.hover)))
-        .overflow_hidden()
+        .id(SharedString::from(row_id.clone()))
+        .relative()
+        .w_full()
+        .min_w_0()
+        .flex_none()
         .flex()
         .flex_col()
         .child(
-            div()
-                .relative()
-                .h(px(74.))
-                .px_2()
+            docker_list_row(palette, expanded, 28.)
+                .id(SharedString::from(format!(
+                    "docker-compose-body-{project_key}"
+                )))
+                .debug_selector({
+                    let row_id = row_id.clone();
+                    move || row_id.clone()
+                })
+                .px(px(12.))
+                .pr(px(70.))
                 .flex()
-                .items_start()
-                .gap_2()
+                .items_center()
+                .gap(px(10.))
+                .cursor_pointer()
+                .on_click(cx.listener({
+                    let project_name = project_name.clone();
+                    let config_files = config_files.clone();
+                    move |panel, _, window, cx| {
+                        panel.dispatch(RemoteMonitorAction::CloseComposeMenu, cx);
+                        panel.dispatch_in(
+                            RemoteMonitorAction::ToggleComposeProject(
+                                project_name.clone(),
+                                config_files.clone(),
+                            ),
+                            window,
+                            cx,
+                        );
+                    }
+                }))
+                .child(docker_status_dot(palette, status_label, display_status))
+                .child(docker_row_text(
+                    palette,
+                    &row_id,
+                    project.name.clone(),
+                    project.config_files.clone(),
+                ))
                 .child(
                     div()
                         .id(SharedString::from(format!(
                             "docker-compose-chevron-{project_key}"
                         )))
-                        .mt(px(10.))
-                        .h(px(24.))
-                        .w(px(24.))
-                        .flex_none()
+                        .absolute()
+                        .top(px(16.))
+                        .right(px(36.))
+                        .size(px(24.))
                         .flex()
                         .items_center()
                         .justify_center()
                         .rounded_md()
                         .text_color(rgb(palette.text_muted))
-                        .cursor_pointer()
-                        .hover(|this| {
-                            this.bg(rgb(palette.surface_elevated))
-                                .text_color(rgb(palette.text))
-                        })
+                        .hover(|this| this.bg(rgb(palette.surface_elevated)))
                         .child(
                             svg()
                                 .size(px(14.))
@@ -164,91 +190,16 @@ fn docker_compose_project_row(
                                     "icons/fe/forward.svg"
                                 })
                                 .text_color(rgb(palette.text_muted)),
-                        )
-                        .on_click(cx.listener({
-                            let project_name = project_name.clone();
-                            let config_files = config_files.clone();
-                            move |panel, _, window, cx| {
-                                {
-                                    panel.dispatch(RemoteMonitorAction::CloseComposeMenu, cx);
-                                    panel.dispatch_in(
-                                        RemoteMonitorAction::ToggleComposeProject(
-                                            project_name.clone(),
-                                            config_files.clone(),
-                                        ),
-                                        window,
-                                        cx,
-                                    );
-                                };
-                            }
-                        })),
-                )
-                .child(
-                    div()
-                        .id(SharedString::from(format!(
-                            "docker-compose-body-{project_key}"
-                        )))
-                        .min_w_0()
-                        .flex_1()
-                        .pt(px(8.))
-                        .pr(px(34.))
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .cursor_pointer()
-                        .on_click(cx.listener({
-                            let project_name = project_name.clone();
-                            let config_files = config_files.clone();
-                            move |panel, _, window, cx| {
-                                {
-                                    panel.dispatch(RemoteMonitorAction::CloseComposeMenu, cx);
-                                    panel.dispatch_in(
-                                        RemoteMonitorAction::ToggleComposeProject(
-                                            project_name.clone(),
-                                            config_files.clone(),
-                                        ),
-                                        window,
-                                        cx,
-                                    );
-                                };
-                            }
-                        }))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .flex_1()
-                                        .text_size(px(12.))
-                                        .font_weight(FontWeight(700.))
-                                        .text_color(rgb(palette.text))
-                                        .overflow_hidden()
-                                        .child(truncate_preview(&project.name, 42)),
-                                )
-                                .child(status_pill(display_status, status_color, rgb(0x17233a))),
-                        )
-                        .child(
-                            div()
-                                .font_family(gpui_code_font_family())
-                                .text_size(px(10.))
-                                .text_color(rgb(palette.text_dimmed))
-                                .overflow_hidden()
-                                .child(truncate_preview(&project.config_files, 64)),
                         ),
                 )
                 .child(
-                    div().absolute().top(px(8.)).right(px(6.)).child(
+                    div().absolute().top(px(16.)).right(px(8.)).child(
                         div()
                             .relative()
-                            .child(svg_icon_button(
+                            .child(docker_row_action(
                                 format!("docker-compose-menu-{project_key}"),
                                 "icons/session/more.svg",
-                                14.,
                                 t!("dockerManager.moreActions").to_string(),
-                                palette,
                                 cx.listener({
                                     let menu_id = menu_id.clone();
                                     move |panel, _, _, cx| {
@@ -291,5 +242,8 @@ fn docker_compose_project_row(
                 },
                 cx,
             ))
+        })
+        .when(has_next, |this| {
+            this.child(docker_row_separator(palette, 28.))
         })
 }

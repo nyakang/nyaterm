@@ -1,17 +1,18 @@
 use super::super::panels::RemoteMonitorPanel;
+use super::rows::{docker_list_row, docker_row_action, docker_row_text, docker_status_dot};
 use super::{DockerRenderContext, docker_menu_layer};
 use crate::actions::RemoteMonitorAction;
-use crate::formatting::{docker_state_color, docker_state_rank};
+use crate::formatting::docker_state_rank;
 use crate::models::{DockerConfirmAction, DockerConfirmState};
 use gpui::{
-    Context, FontWeight, IntoElement, MouseButton, SharedString, UniformListScrollHandle, div,
-    prelude::*, px, rgb, rgba, uniform_list,
+    Context, IntoElement, MouseButton, SharedString, UniformListScrollHandle, div, prelude::*, px,
+    rgb, uniform_list,
 };
 use nyaterm_remote_ops::docker::DockerContainer;
+use nyaterm_ui::NyaScrollable;
 use nyaterm_ui::ThemePalette;
-use nyaterm_ui::presentation::{compact_id, gpui_code_font_family};
-use nyaterm_ui::{NyaScrollable, NyaTooltip};
-use nyaterm_ui::{empty_panel, status_pill, svg_icon_button};
+use nyaterm_ui::empty_panel;
+use nyaterm_ui::presentation::compact_id;
 use rust_i18n::t;
 use std::sync::Arc;
 
@@ -43,7 +44,6 @@ pub(crate) fn docker_containers_panel(
         query_empty,
         open_menu_id,
     } = state;
-    // Tauri Docker containers tab: dense ~66px rows, left accent, ⋮ action menu.
     if !has_snapshot {
         return div()
             .size_full()
@@ -101,20 +101,22 @@ pub(crate) fn docker_containers_panel(
         total,
         cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
             range
-                .filter_map(|index| containers.get(index).cloned())
-                .map(|container| {
+                .filter_map(|index| {
+                    containers
+                        .get(index)
+                        .cloned()
+                        .map(|container| (index, container))
+                })
+                .map(|(index, container)| {
                     let menu_open = open_menu_id.as_deref() == Some(container.id.as_str());
-                    div()
-                        .h(px(66.))
-                        .pb(px(6.))
-                        .flex_none()
-                        .child(docker_container_row(
-                            rows_context.clone(),
-                            container,
-                            menu_open,
-                            cx,
-                        ))
-                        .into_any_element()
+                    docker_container_row(
+                        rows_context.clone(),
+                        container,
+                        menu_open,
+                        index + 1 < total,
+                        cx,
+                    )
+                    .into_any_element()
                 })
                 .collect()
         }),
@@ -136,6 +138,7 @@ fn docker_container_row(
     context: DockerRenderContext,
     container: DockerContainer,
     menu_open: bool,
+    has_next: bool,
     cx: &mut Context<RemoteMonitorPanel>,
 ) -> impl IntoElement {
     let DockerRenderContext {
@@ -150,100 +153,32 @@ fn docker_container_row(
     let running = state.trim().eq_ignore_ascii_case("running");
     let can_start = can_start_docker_container(&state);
     let can_stop = can_stop_docker_container(&state);
-    let accent = docker_state_border_color(palette, &state);
     let short = compact_id(&container.id);
-    let name_tooltip = container.name.clone();
-    let image_tooltip = container.image.clone();
+    let row_id = format!("docker-container-{short}");
 
-    div()
-        .id(SharedString::from(format!("docker-container-{short}")))
-        .relative()
-        .h(px(60.))
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        // Left accent bar painted as absolute child.
-        .bg(rgba((palette.surface_elevated << 8) | 0x08))
-        .hover(move |this| this.bg(rgba((palette.link << 8) | 0x0f)))
+    docker_list_row(palette, has_next, 28.)
+        .id(SharedString::from(row_id.clone()))
+        .debug_selector({
+            let row_id = row_id.clone();
+            move || row_id.clone()
+        })
+        .px(px(12.))
+        .pr(px(42.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
         .cursor_pointer()
-        .overflow_hidden()
-        .child(
-            // Left state accent
-            div()
-                .absolute()
-                .left_0()
-                .top_0()
-                .bottom_0()
-                .w(px(3.))
-                .bg(accent),
-        )
-        .child(
-            div()
-                .size_full()
-                .px_3()
-                .py(px(6.))
-                .pl(px(12.))
-                .pr(px(36.))
-                .flex()
-                .flex_col()
-                .justify_center()
-                // Keep both single-line rows inside the fixed virtual-list item height.
-                .line_height(px(16.))
-                .gap(px(4.))
-                .child(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .id("container-name")
-                                .min_w_0()
-                                .flex_1()
-                                .text_size(px(12.))
-                                .font_weight(FontWeight(600.))
-                                .text_color(rgb(palette.text))
-                                .truncate()
-                                .tooltip(move |window, cx| {
-                                    NyaTooltip::new(name_tooltip.clone()).build(window, cx)
-                                })
-                                .child(container.name.clone()),
-                        )
-                        .child(div().flex_none().whitespace_nowrap().child(status_pill(
-                            labels.state_label(&container.state),
-                            docker_state_color(palette, &container.state),
-                            rgb(0x17233a),
-                        ))),
-                )
-                .child(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .font_family(gpui_code_font_family())
-                        .text_size(px(10.))
-                        .line_height(px(14.))
-                        .text_color(rgb(palette.text_dimmed))
-                        .child(
-                            div()
-                                .id("container-image")
-                                .min_w_0()
-                                .flex_1()
-                                .truncate()
-                                .tooltip(move |window, cx| {
-                                    NyaTooltip::new(image_tooltip.clone()).build(window, cx)
-                                })
-                                .child(container.image.clone()),
-                        )
-                        .child(div().flex_none().child(short.clone())),
-                ),
-        )
+        .child(docker_status_dot(
+            palette,
+            &state,
+            labels.state_label(&state),
+        ))
+        .child(docker_row_text(
+            palette,
+            &row_id,
+            container.name.clone(),
+            container.image.clone(),
+        ))
         .on_click(cx.listener(move |panel, _, window, cx| {
             {
                 panel.dispatch(RemoteMonitorAction::CloseContainerMenu, cx);
@@ -255,15 +190,13 @@ fn docker_container_row(
             };
         }))
         .child(
-            div().absolute().top(px(8.)).right(px(6.)).child(
+            div().absolute().top(px(16.)).right(px(8.)).child(
                 div()
                     .relative()
-                    .child(svg_icon_button(
+                    .child(docker_row_action(
                         format!("docker-menu-toggle-{short}"),
                         "icons/session/more.svg",
-                        14.,
                         t!("dockerManager.moreActions").to_string(),
-                        palette,
                         cx.listener(move |panel, _, _, cx| {
                             {
                                 cx.stop_propagation();
@@ -316,6 +249,7 @@ fn docker_container_action_menu(
 
     div()
         .id(SharedString::from(format!("docker-menu-{short}")))
+        .debug_selector(|| "docker-container-action-menu".into())
         .w(px(148.))
         .rounded_md()
         .border_1()
@@ -511,16 +445,6 @@ fn docker_menu_item(
 
 fn docker_menu_separator(palette: ThemePalette) -> impl IntoElement {
     div().h(px(1.)).mx_2().my_1().bg(rgb(palette.border))
-}
-
-fn docker_state_border_color(palette: ThemePalette, state: &str) -> gpui::Hsla {
-    match state.trim().to_ascii_lowercase().as_str() {
-        "running" => rgb(0x22c55e).into(),
-        "restarting" | "paused" => rgb(0xf59e0b).into(),
-        "exited" | "dead" => rgb(0xef4444).into(),
-        "created" => rgb(0x3b82f6).into(),
-        _ => rgb(palette.text_dimmed).into(),
-    }
 }
 
 #[cfg(test)]

@@ -8,7 +8,6 @@ use gpui::{
 };
 use nyaterm_remote_ops::docker::RemoteDockerOverview;
 use nyaterm_ui::ThemePalette;
-use nyaterm_ui::presentation::gpui_code_font_family;
 use nyaterm_ui::{NyaTabItem, NyaTabs};
 use std::collections::HashSet;
 
@@ -29,82 +28,6 @@ pub(crate) struct DockerTabBarState<'a> {
     pub active_tab: DockerTab,
     pub overview: &'a RemoteDockerOverview,
     pub loaded_resources: &'a HashSet<DockerTab>,
-}
-
-pub(crate) fn docker_overview_strip(
-    palette: ThemePalette,
-    overview: &RemoteDockerOverview,
-    images_loaded: bool,
-    labels: [String; 3],
-) -> impl IntoElement {
-    let [running_label, stopped_label, images_label] = labels;
-    let running = overview
-        .containers
-        .iter()
-        .filter(|container| container.state.eq_ignore_ascii_case("running"))
-        .count();
-    let stopped = overview.containers.len().saturating_sub(running);
-
-    div()
-        .h(px(30.))
-        .flex_none()
-        .rounded_sm()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .bg(rgb(palette.section_header))
-        .px_1()
-        .flex()
-        .items_center()
-        .gap(px(2.))
-        .child(docker_overview_stat(
-            palette,
-            running_label,
-            Some(running),
-            Some(0x86efac),
-        ))
-        .child(docker_overview_stat(
-            palette,
-            stopped_label,
-            Some(stopped),
-            Some(0xcbd5e1),
-        ))
-        .child(docker_overview_stat(
-            palette,
-            images_label,
-            images_loaded.then_some(overview.images.len()),
-            None,
-        ))
-}
-
-fn docker_overview_stat(
-    palette: ThemePalette,
-    label: String,
-    value: Option<usize>,
-    accent: Option<u32>,
-) -> impl IntoElement {
-    div()
-        .min_w_0()
-        .flex_1()
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap_1()
-        .text_size(px(10.))
-        .text_color(accent.map(rgb).unwrap_or_else(|| rgb(palette.text_muted)))
-        .child(
-            div()
-                .flex_none()
-                .text_color(rgb(palette.text_muted))
-                .child(label),
-        )
-        .child(
-            div()
-                .flex_none()
-                .font_family(gpui_code_font_family())
-                .text_size(px(11.))
-                .font_weight(FontWeight(600.))
-                .child(value.map_or_else(|| "-".to_string(), |value| value.to_string())),
-        )
 }
 
 pub(crate) fn docker_tab_bar(

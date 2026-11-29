@@ -14,8 +14,7 @@ use nyaterm_ui::empty_panel_with_icon;
 use super::docker::{
     DockerComposePanelState, DockerContainersPanelState, DockerRenderContext, DockerTabBarLabels,
     DockerTabBarState, docker_compose_panel, docker_containers_panel, docker_images_panel,
-    docker_labels, docker_networks_panel, docker_overview_strip, docker_tab_bar,
-    docker_volumes_panel,
+    docker_labels, docker_networks_panel, docker_tab_bar, docker_volumes_panel,
 };
 
 /// The Docker panel, rendered from a snapshot.
@@ -169,18 +168,6 @@ pub(crate) fn docker_panel(
         .p(px(8.))
         .gap(px(8.))
         .bg(chrome.transparent_surface)
-        .when(overview.available, |this| {
-            this.child(docker_overview_strip(
-                palette,
-                &overview,
-                docker.loaded_resources.contains(&DockerTab::Images),
-                [
-                    t!("dockerManager.running").to_string(),
-                    t!("dockerManager.stopped").to_string(),
-                    t!("dockerManager.images").to_string(),
-                ],
-            ))
-        })
         .child(
             div()
                 .h(px(32.))
