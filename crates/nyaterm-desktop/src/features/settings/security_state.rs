@@ -8,10 +8,10 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use gpui::{AnyWindowHandle, FocusHandle};
+use gpui::{AnyWindowHandle, Entity, FocusHandle};
 use nyaterm_core::{OtpEntry, SavedCredential, SavedPassword, SecretString, SshKey};
 use nyaterm_store::KnownHostEntry;
-use nyaterm_ui::NyaDialogHandle;
+use nyaterm_ui::{NyaDialogHandle, NyaInputState};
 
 use crate::models::{
     SecurityAuthTab, SecurityCredentialEditorState, SecurityDropTarget, SecurityKeyEditorState,
@@ -32,6 +32,17 @@ pub(in crate::features) struct SecurityFeatureState {
     known_hosts_generation: u64,
     known_hosts_loading: bool,
     known_hosts_pending: Option<(u64, Option<String>)>,
+    public_key_prompt: Option<PublicKeyCopyPrompt>,
+}
+
+pub(in crate::features) struct PublicKeyCopyPrompt {
+    pub request_id: u64,
+    pub key_id: String,
+    pub revision: u64,
+    pub input: Entity<NyaInputState>,
+    pub error: Option<String>,
+    pub busy: bool,
+    pub dialog: Option<NyaDialogHandle>,
 }
 
 #[derive(Default)]
@@ -172,6 +183,7 @@ impl SecurityFeatureState {
         focus: SecurityFeatureFocus,
     ) -> Self {
         Self {
+            public_key_prompt: None,
             catalog,
             catalog_refresh: SecurityCatalogRefresh::default(),
             auth_tab: SecurityAuthTab::Keys,
@@ -308,6 +320,7 @@ impl SecurityFeatureState {
     }
 
     pub(in crate::features) fn replace_catalog_state(&mut self, catalog: SecurityCatalogState) {
+        self.invalidate_public_key_copy();
         self.catalog = catalog;
         // A save or shared-state update supersedes snapshots still being loaded.
         self.catalog_refresh.generation = self.catalog_refresh.generation.wrapping_add(1);
@@ -354,6 +367,7 @@ impl SecurityFeatureState {
     }
 
     pub(in crate::features) fn set_auth_tab(&mut self, tab: SecurityAuthTab) {
+        self.invalidate_public_key_copy();
         self.auth_tab = tab;
         self.revealed.passwords.clear();
         self.revealed.credentials.clear();
@@ -760,6 +774,7 @@ impl SecurityFeatureState {
             return None;
         }
         self.editors.request_id = self.editors.request_id.wrapping_add(1).max(1);
+        self.invalidate_public_key_copy();
         self.editors.busy = true;
         Some(self.editors.request_id)
     }
@@ -851,6 +866,62 @@ impl SecurityFeatureState {
         self.begin_panel_request(SecurityPanelRequestKind::PublicKey, item_id)
     }
 
+    pub(in crate::features) fn public_key_request_matches(
+        &self,
+        request_id: u64,
+        item_id: &str,
+    ) -> bool {
+        self.secrets_unlocked()
+            && self.panel.pending_request.as_ref().is_some_and(|request| {
+                request.id == request_id
+                    && request.kind == SecurityPanelRequestKind::PublicKey
+                    && request.item_id == item_id
+            })
+    }
+
+    pub(in crate::features) fn invalidate_public_key_copy(&mut self) {
+        if self
+            .panel
+            .pending_request
+            .as_ref()
+            .is_some_and(|request| request.kind == SecurityPanelRequestKind::PublicKey)
+        {
+            self.panel.pending_request = None;
+        }
+        self.public_key_prompt = None;
+    }
+
+    pub(in crate::features) fn public_key_prompt(&self) -> Option<&PublicKeyCopyPrompt> {
+        self.public_key_prompt
+            .as_ref()
+            .filter(|prompt| self.public_key_request_matches(prompt.request_id, &prompt.key_id))
+    }
+
+    pub(in crate::features) fn public_key_prompt_mut(
+        &mut self,
+    ) -> Option<&mut PublicKeyCopyPrompt> {
+        self.public_key_prompt.as_mut()
+    }
+
+    pub(in crate::features) fn show_public_key_prompt(
+        &mut self,
+        request_id: u64,
+        key_id: String,
+        revision: u64,
+        input: Entity<NyaInputState>,
+        error: Option<String>,
+    ) {
+        self.public_key_prompt = Some(PublicKeyCopyPrompt {
+            request_id,
+            key_id,
+            revision,
+            input,
+            error,
+            busy: false,
+            dialog: None,
+        });
+    }
+
     pub(in crate::features) fn finish_public_key_request(
         &mut self,
         request_id: u64,
@@ -900,6 +971,7 @@ impl SecurityFeatureState {
     }
 
     fn begin_panel_request(&mut self, kind: SecurityPanelRequestKind, item_id: String) -> u64 {
+        self.public_key_prompt = None;
         self.panel.request_id = self.panel.request_id.wrapping_add(1).max(1);
         self.panel.pending_request = Some(SecurityPanelRequest {
             id: self.panel.request_id,
@@ -1051,6 +1123,7 @@ impl SecurityFeatureState {
         editor: SecurityKeyEditorState,
         status: String,
     ) {
+        self.invalidate_public_key_copy();
         self.clear_editors();
         self.editors.key = Some(editor);
         self.status = status;
@@ -1210,6 +1283,7 @@ impl SecurityFeatureState {
     }
 
     fn clear_editors(&mut self) {
+        self.public_key_prompt = None;
         self.editors.request_id = self.editors.request_id.wrapping_add(1).max(1);
         self.editors.key = None;
         self.editors.otp = None;
@@ -1276,6 +1350,7 @@ impl SecurityFeatureState {
     /// Drops every revealed secret and every editor holding one.
     ///
     pub(in crate::features) fn lock_secrets(&mut self) {
+        self.public_key_prompt = None;
         self.unlock.secrets_unlocked = false;
         self.revealed.passwords.clear();
         self.revealed.credentials.clear();

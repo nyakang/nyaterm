@@ -169,9 +169,15 @@ impl ConnectionStore {
             .map(str::trim)
             .filter(|path| !path.is_empty())
         {
-            let content = read_limited_ssh_key_file(path, "key material")?;
+            let bytes = read_limited_ssh_key_bytes(path, "key material")?;
+            let content = nyaterm_core::ssh_keys::normalize_private_key_import(&bytes)
+                .map_err(|error| StorageError::InvalidData(error.to_string()))?;
             let token = self.get_or_create_master_key_token(&crypto)?;
-            Some(crypto.encrypt_secret(&token, &content)?.into())
+            Some(
+                crypto
+                    .encrypt_secret(&token, content.expose_secret())?
+                    .into(),
+            )
         } else if let Some(plain) = key
             .key
             .as_ref()
@@ -682,20 +688,30 @@ fn apply_ssh_key_status_flags(key: &mut SshKey) {
 }
 
 fn read_limited_ssh_key_file(path: &str, label: &str) -> Result<String, StorageError> {
-    let metadata = std::fs::metadata(path).map_err(|source| {
+    let bytes = read_limited_ssh_key_bytes(path, label)?;
+    String::from_utf8(bytes.to_vec())
+        .map_err(|_| StorageError::InvalidData(format!("{label} must be a UTF-8 text file")))
+}
+
+fn read_limited_ssh_key_bytes(
+    path: &str,
+    label: &str,
+) -> Result<zeroize::Zeroizing<Vec<u8>>, StorageError> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).map_err(|source| {
         StorageError::InvalidData(format!("failed to read {label} from {path}: {source}"))
     })?;
-    if metadata.len() > SSH_KEY_FILE_IMPORT_MAX_BYTES {
+    let mut bytes = zeroize::Zeroizing::new(Vec::new());
+    file.take(SSH_KEY_FILE_IMPORT_MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|source| StorageError::InvalidData(format!("failed to read {label}: {source}")))?;
+    if bytes.len() as u64 > SSH_KEY_FILE_IMPORT_MAX_BYTES {
         return Err(StorageError::InvalidData(format!(
-            "{label} file is too large to import ({} bytes > {} bytes)",
-            metadata.len(),
+            "{label} file is too large to import (maximum {} bytes)",
             SSH_KEY_FILE_IMPORT_MAX_BYTES
         )));
     }
-
-    std::fs::read_to_string(path).map_err(|source| {
-        StorageError::InvalidData(format!("failed to read {label} from {path}: {source}"))
-    })
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -767,6 +783,85 @@ mod tests {
         assert_eq!(
             decrypted.passphrase.as_deref(),
             Some("synthetic-passphrase")
+        );
+    }
+
+    #[test]
+    fn pkcs8_der_import_survives_backup_and_rejects_invalid_replacement() {
+        use pkcs8::{AlgorithmIdentifierRef, ObjectIdentifier, PrivateKeyInfoRef, SecretDocument};
+        let dir = TestTempDir::new("nyaterm-pkcs8-import");
+        let store = ConnectionStore::open(&dir).unwrap();
+        let scalar = [9u8; 32];
+        let document = SecretDocument::try_from(PrivateKeyInfoRef::new(
+            AlgorithmIdentifierRef {
+                oid: ObjectIdentifier::new_unwrap("1.3.101.112"),
+                parameters: None,
+            },
+            pkcs8::der::asn1::OctetStringRef::new(&scalar).unwrap(),
+        ))
+        .unwrap();
+        let path = dir.join("fixture.der");
+        std::fs::write(&path, document.as_bytes()).unwrap();
+        let draft = || {
+            serde_json::from_value::<SshKey>(json!({
+                "id":"pkcs8", "name":"fixture", "key_file_path":path.to_str().unwrap(),
+            }))
+            .unwrap()
+        };
+        store.save_ssh_key(draft()).unwrap();
+        let expected =
+            nyaterm_core::ssh_keys::normalize_private_key_import(document.as_bytes()).unwrap();
+        assert_eq!(
+            store
+                .load_decrypted_ssh_key_by_id("pkcs8")
+                .unwrap()
+                .unwrap()
+                .key_data
+                .as_ref(),
+            Some(&expected)
+        );
+        let before = raw_entry(&store, SSH_KEY_PREFIX, "pkcs8");
+        assert!(!before.to_string().contains("BEGIN PRIVATE KEY"));
+        std::fs::write(&path, [0x30, 0x00]).unwrap();
+        assert!(store.save_ssh_key(draft()).is_err());
+        assert_eq!(raw_entry(&store, SSH_KEY_PREFIX, "pkcs8"), before);
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(super::SSH_KEY_FILE_IMPORT_MAX_BYTES + 1)
+            .unwrap();
+        assert!(store.save_ssh_key(draft()).is_err());
+        assert_eq!(raw_entry(&store, SSH_KEY_PREFIX, "pkcs8"), before);
+        for kind in [PortableSnapshotKind::Backup, PortableSnapshotKind::Sync] {
+            let target_dir = TestTempDir::new("nyaterm-pkcs8-restored");
+            let target = ConnectionStore::open(&target_dir).unwrap();
+            let mut snapshot = store
+                .build_raw_portable_snapshot(kind, "device", "test")
+                .unwrap();
+            snapshot.recalculate_hash().unwrap();
+            target.apply_raw_portable_snapshot(&snapshot).unwrap();
+            assert_eq!(
+                target
+                    .load_decrypted_ssh_key_by_id("pkcs8")
+                    .unwrap()
+                    .unwrap()
+                    .key_data
+                    .as_ref(),
+                Some(&expected)
+            );
+        }
+        drop(store);
+        let archive = dir.join("fixture.nya");
+        ConnectionStore::export_config_database(&dir, None, &archive).unwrap();
+        let target_dir = TestTempDir::new("nyaterm-pkcs8-nya");
+        ConnectionStore::import_config_database(&target_dir, None, &archive).unwrap();
+        let target = ConnectionStore::open(&target_dir).unwrap();
+        assert_eq!(
+            target
+                .load_decrypted_ssh_key_by_id("pkcs8")
+                .unwrap()
+                .unwrap()
+                .key_data
+                .as_ref(),
+            Some(&expected)
         );
     }
 

@@ -3074,10 +3074,14 @@
     "wrongPassword": "パスワードが違います。もう一度お試しください。"
   },
   "securityAuth": {
+    "publicKeyPassphraseTitle": "秘密鍵を解除して公開鍵をコピー",
+    "publicKeyPassphraseDescription": "秘密鍵のパスフレーズを入力してください。今回のコピーにのみ使用され、保存されません。",
+    "publicKeyPassphraseRejected": "鍵を復号できませんでした。パスフレーズを確認して再試行してください。",
+    "publicKeyCopyChanged": "保存された鍵が変更されました。公開鍵を再度コピーしてください。",
     "reorderSuccess": "鍵の順序を保存しました",
     "reorderFailed": "鍵の順序を保存できませんでした",
     "copyPublicKey": "公開鍵をコピー",
-    "publicKeyCopyFailed": "公開鍵を読み取れません: OpenSSH 秘密鍵が無効か、未対応の形式です。",
+    "publicKeyCopyFailed": "公開鍵を読み取れません: 秘密鍵が無効か、未対応の形式です。",
     "clearKnownHosts": "既知のホストを消去",
     "clearKnownHostsConfirm": "記憶した SSH ホスト鍵をすべて削除しますか？解析できない known_hosts の行も削除されます。",
     "deleteKnownHost": "既知のホストを削除",

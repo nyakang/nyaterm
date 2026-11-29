@@ -3074,10 +3074,14 @@
     "wrongPassword": "Senha errada. Tente novamente."
   },
   "securityAuth": {
+    "publicKeyPassphraseTitle": "Desbloquear a chave privada para copiar a chave pública",
+    "publicKeyPassphraseDescription": "Digite a frase secreta da chave privada. Ela será usada apenas nesta cópia e não será salva.",
+    "publicKeyPassphraseRejected": "Não foi possível descriptografar a chave. Verifique a frase secreta e tente novamente.",
+    "publicKeyCopyChanged": "A chave salva foi alterada. Copie a chave pública novamente.",
     "reorderSuccess": "Ordem de chave salva",
     "reorderFailed": "Falha ao salvar o pedido das chaves",
     "copyPublicKey": "Copiar chave pública",
-    "publicKeyCopyFailed": "Não é possível ler a chave pública: chave privada OpenSSH inválida ou não suportada.",
+    "publicKeyCopyFailed": "Não é possível ler a chave pública: chave privada inválida ou não suportada.",
     "addKey": "Adicionar chave",
     "browse": "Navegar",
     "certificate": "Certificado",

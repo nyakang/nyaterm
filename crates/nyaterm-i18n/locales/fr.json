@@ -3074,10 +3074,14 @@
     "wrongPassword": "Mot de passe incorrect. Réessayez."
   },
   "securityAuth": {
+    "publicKeyPassphraseTitle": "Déverrouiller la clé privée pour copier la clé publique",
+    "publicKeyPassphraseDescription": "Saisissez la phrase secrète de la clé privée. Elle ne sera utilisée que pour cette copie et ne sera pas enregistrée.",
+    "publicKeyPassphraseRejected": "Impossible de déchiffrer la clé. Vérifiez la phrase secrète et réessayez.",
+    "publicKeyCopyChanged": "La clé enregistrée a changé. Copiez à nouveau sa clé publique.",
     "reorderSuccess": "Ordre des clés enregistré",
     "reorderFailed": "Échec de l’enregistrement de l’ordre des clés",
     "copyPublicKey": "Copier la clé publique",
-    "publicKeyCopyFailed": "Impossible de lire la clé publique : clé privée OpenSSH invalide ou non prise en charge.",
+    "publicKeyCopyFailed": "Impossible de lire la clé publique : clé privée invalide ou non prise en charge.",
     "clearKnownHosts": "Effacer les hôtes connus",
     "clearKnownHostsConfirm": "Supprimer toutes les clés d’hôtes SSH mémorisées ? Les lignes known_hosts non analysées seront également supprimées.",
     "deleteKnownHost": "Supprimer l’hôte connu",

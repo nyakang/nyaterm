@@ -292,7 +292,10 @@ fn build_supported_ssh_algorithms() -> SupportedSshAlgorithms {
             .collect(),
         ciphers: merge(
             merge(compatible.ciphers.clone(), &secure.ciphers),
-            &gm.ciphers,
+            &[
+                cipher::SM4_CTR.as_ref().into(),
+                cipher::SM4_CBC.as_ref().into(),
+            ],
         )
         .into_iter()
         .map(|id| algorithm_option(id.clone(), cipher_risk(&id)))

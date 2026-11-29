@@ -3074,10 +3074,14 @@
     "wrongPassword": "主密码错误，请重试。"
   },
   "securityAuth": {
+    "publicKeyPassphraseTitle": "解锁私钥以复制公钥",
+    "publicKeyPassphraseDescription": "请输入私钥口令。口令仅用于本次复制，不会保存。",
+    "publicKeyPassphraseRejected": "无法解密私钥，请检查口令后重试。",
+    "publicKeyCopyChanged": "已保存的密钥已发生变化，请重新复制公钥。",
     "reorderSuccess": "密钥顺序已保存",
     "reorderFailed": "密钥排序保存失败",
     "copyPublicKey": "复制公钥",
-    "publicKeyCopyFailed": "无法读取公钥：OpenSSH 私钥无效或不受支持。",
+    "publicKeyCopyFailed": "无法读取公钥：私钥无效或不受支持。",
     "addKey": "添加密钥",
     "browse": "浏览",
     "certificate": "证书",
