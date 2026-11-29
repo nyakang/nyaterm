@@ -224,6 +224,9 @@ jobs:
         uses: ./.github/actions/install-linux-deps
       - name: Test workspace
         if: inputs.source_run_id == ''
+        # Match CI's stack allowance for debug tests and catalog initialization.
+        env:
+          RUST_MIN_STACK: '16777216'
         run: cargo test --workspace --locked --no-fail-fast
       - name: Test packaging and release helpers
         if: inputs.source_run_id == ''
