@@ -3,8 +3,8 @@
 //! Each service owns one child window, opened from the panel row for that
 //! service. The lifecycle mirrors the asset batch editor's contract: a per
 //! service slot, a deferred open, and a single teardown entry point per service
-//! that restores or discards its draft. Screen locking preserves these windows and
-//! replaces their complete roots until authentication succeeds.
+//! that restores or discards its draft. Locking closes every open window and
+//! remembers the set to reopen after unlocking.
 
 use std::rc::Rc;
 
@@ -14,7 +14,7 @@ use gpui::{
 };
 use nyaterm_transport::networktools::NetworkToolKind;
 use nyaterm_ui::notification::NyaNotificationKind;
-use nyaterm_ui::{NyaWindowHandle, activate_child_window};
+use nyaterm_ui::{NyaWindowHandle, activate_child_window, nya_root};
 use rust_i18n::t;
 
 use crate::features::NyaTermApp;
@@ -193,6 +193,39 @@ impl NyaTermApp {
         }
         cx.notify();
     }
+
+    /// Close every configuration window for the lock screen but keep the
+    /// drafts, the input registries and the intent to reopen them.
+    pub(in crate::features) fn networktools_suspend_for_lock(&mut self, cx: &mut Context<Self>) {
+        let handles = self.networktools.suspend_config_windows();
+        if handles.is_empty() {
+            return;
+        }
+        cx.defer(move |cx| {
+            for handle in handles {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            }
+        });
+        cx.notify();
+    }
+
+    pub(in crate::features) fn networktools_resume_after_unlock(&mut self, cx: &mut Context<Self>) {
+        let mut reopened = false;
+        for kind in self.networktools.take_reopen_kinds() {
+            if !self.networktools.is_config_open(kind) {
+                continue;
+            }
+            if !self.networktools.begin_window_open(kind) {
+                continue;
+            }
+            reopened = true;
+            let app = cx.entity();
+            cx.defer(move |cx| open_networktools_config_now(app, kind, cx));
+        }
+        if reopened {
+            cx.notify();
+        }
+    }
 }
 
 fn open_networktools_config_now(app: Entity<NyaTermApp>, kind: NetworkToolKind, cx: &mut App) {
@@ -214,22 +247,15 @@ fn open_networktools_config_now(app: Entity<NyaTermApp>, kind: NetworkToolKind, 
     let options = child_window_options(&spec, parent, cx);
     let close_app = app.clone();
     let view_app = app.clone();
-    let guard_app = app.clone();
     let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
-        let native_close_app = guard_app.clone();
-        window.on_window_should_close(cx, move |window, cx| {
-            if native_close_app.read(cx).security.screen_locked()
-                || nyaterm_ui::root::replacement::active(window, cx)
-            {
-                return false;
-            }
+        window.on_window_should_close(cx, move |_, cx| {
             close_app.update(cx, |app, cx| {
                 app.end_networktools_config_session(kind, true, cx);
             });
             true
         });
         let view = cx.new(|cx| NetworkToolsConfigWindow::new(kind, view_app, chrome, cx));
-        cx.new(|cx| crate::features::window_lock::window_root(view, guard_app, window, cx))
+        cx.new(|cx| nya_root(view, window, cx))
     });
 
     app.update(cx, |app, cx| match result {

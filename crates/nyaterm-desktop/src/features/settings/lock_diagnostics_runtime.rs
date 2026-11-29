@@ -40,8 +40,8 @@ impl NyaTermApp {
             let restore_focus = self.security.take_screen_lock_restore_focus();
             self.forget_text_inputs("lock-screen.password");
             self.shell.set_status("screen unlocked".to_string());
-
-            if let Some(focus) = restore_focus.filter(|_| window.is_window_active()) {
+            self.networktools_resume_after_unlock(cx);
+            if let Some(focus) = restore_focus {
                 window.focus(&focus, cx);
             }
             self.ensure_pending_focus_clock(cx);
@@ -49,26 +49,24 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
-        self.suspend_remote_desktop_for_lock(window, cx);
+        self.networktools_suspend_for_lock(cx);
         self.stop_mcp_background_operations(cx);
         self.cancel_file_sudo_prompt(cx);
         self.hide_secret_inputs(cx);
         self.security.remember_screen_lock_focus(window.focused(cx));
-        self.security.activate_screen_lock(String::new());
         if reason == ScreenLockReason::Idle {
-            self.security.mark_screen_lock_idle();
+            self.security.activate_idle_screen_lock();
+        } else {
+            self.security.activate_screen_lock(String::new());
         }
         self.reconcile_command_suggestion_availability(cx);
         self.forget_text_inputs("security.unlock.password");
         self.forget_text_inputs("security.editor.");
         self.connection_state.clear_editor_secrets(cx);
-        self.discard_asset_batch_passwords_for_lock(cx);
         window.close_all_nya_dialogs(cx);
         self.forget_text_inputs("lock-screen.password");
         self.shell.set_status("screen locked".to_string());
-        if nyaterm_ui::root::replacement::installed(window, cx) {
-            // The per-window form owns focus and the password input.
-        } else if self.settings.summary().has_master_password {
+        if self.settings.summary().has_master_password {
             let field = self.text_input("lock-screen.password", "", TextInputSetup::masked(), cx);
             window.focus(&field.read(cx).focus_handle(), cx);
         } else {
@@ -82,12 +80,12 @@ impl NyaTermApp {
         let restore_focus = self.security.take_screen_lock_restore_focus();
         self.forget_text_inputs("lock-screen.password");
         self.shell.set_status("screen unlocked".to_string());
-
+        self.networktools_resume_after_unlock(cx);
         self.broadcast_screen_lock(false, cx);
         cx.spawn(async move |this, cx| {
             let _ = NyaTermApp::update_in_main_window(&this, cx, |this, window, cx| {
                 if !this.security.screen_locked() {
-                    if let Some(focus) = restore_focus.filter(|_| window.is_window_active()) {
+                    if let Some(focus) = restore_focus {
                         window.focus(&focus, cx);
                     }
                     this.resume_startup_restore_if_unlocked(window, cx);

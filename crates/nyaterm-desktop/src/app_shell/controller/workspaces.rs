@@ -26,10 +26,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 impl DesktopController {
-    pub fn screen_lock_generation(&self) -> u64 {
-        self.screen_lock_generation
-    }
-
     pub fn screen_locked(&self) -> bool {
         self.screen_locked
     }
@@ -57,7 +53,6 @@ impl DesktopController {
         self.idle_lock.reason = reason;
         self.idle_lock.suspend();
         self.request_idle_lock_refresh(cx);
-        self.screen_lock_generation = self.screen_lock_generation.wrapping_add(1);
         cx.notify();
         let controller = cx.entity().downgrade();
         cx.defer(move |cx| {

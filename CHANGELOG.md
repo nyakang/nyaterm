@@ -41,7 +41,7 @@ in `docs-site/src/data/changelogData.ts`; update both locations when preparing a
 
 ### Fixed
 
-- **security:** Protect content windows while screen locked, count input across windows for idle locking, and require master-password unlock before editing SSH keys.
+- **security:** Count input across windows for idle locking and require master-password unlock before editing SSH keys.
 - **terminal:** Preserve output across reconnect failures and session closure, stabilize gutter width, apply wrap changes immediately, and correct alternate-screen scrolling and Kitty image lifecycle.
 - **input:** Recover Linux X11 input methods, track IME caret bounds, recognize localized and custom TUI credential prompts, and restore Free Type after readline history search.
 - **windows:** Synchronize local Shell directories for PowerShell, CMD, and Nushell, improve Shell-specific path quoting, and validate the native-architecture ConPTY host.

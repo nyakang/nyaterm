@@ -163,7 +163,6 @@ struct SecurityUnlockState {
 /// This is distinct from `SecurityUnlockState`, which gates access to stored
 /// secrets while the rest of the application remains usable.
 struct SecurityScreenLockState {
-    generation: u64,
     locked: bool,
     idle: bool,
     restore_focus: Option<FocusHandle>,
@@ -230,7 +229,6 @@ impl SecurityFeatureState {
                 dialog: None,
             },
             screen_lock: SecurityScreenLockState {
-                generation: 0,
                 locked: false,
                 idle: false,
                 restore_focus: None,
@@ -515,10 +513,6 @@ impl SecurityFeatureState {
         true
     }
 
-    pub(in crate::features) fn screen_lock_generation(&self) -> u64 {
-        self.screen_lock.generation
-    }
-
     pub(in crate::features) fn screen_locked(&self) -> bool {
         self.screen_lock.locked
     }
@@ -566,7 +560,6 @@ impl SecurityFeatureState {
 
     pub(in crate::features) fn activate_screen_lock(&mut self, status: String) {
         self.lock_secrets();
-        self.screen_lock.generation = self.screen_lock.generation.wrapping_add(1);
         self.screen_lock.locked = true;
         self.screen_lock.idle = false;
         self.screen_lock.unlock_busy = false;
@@ -574,11 +567,6 @@ impl SecurityFeatureState {
         self.screen_lock.status = status;
     }
 
-    pub(in crate::features) fn mark_screen_lock_idle(&mut self) {
-        self.screen_lock.idle = true;
-    }
-
-    #[cfg(test)]
     pub(in crate::features) fn activate_idle_screen_lock(&mut self) {
         self.activate_screen_lock(String::new());
         self.screen_lock.idle = true;

@@ -53,7 +53,6 @@ impl DesktopController {
             self.screen_locked = true;
             self.idle_lock.reason = super::idle_lock::ScreenLockReason::Startup;
             self.idle_lock.suspend();
-            self.screen_lock_generation = self.screen_lock_generation.wrapping_add(1);
         }
 
         if let Some(process_state) = self.process_state.clone() {

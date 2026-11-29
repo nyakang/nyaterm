@@ -15,7 +15,7 @@ impl NyaTermApp {
     }
 
     pub(in crate::features::remote_desktop) fn spice_input_enabled(&self, id: &str) -> bool {
-        !self.security.screen_locked() && self.session.metadata(id).is_some_and(|m| matches!(&m.launch_config, SessionLaunchConfig::Spice(c) if !c.session.settings.view_only))
+        self.session.metadata(id).is_some_and(|m| matches!(&m.launch_config, SessionLaunchConfig::Spice(c) if !c.session.settings.view_only))
             && self.remote_desktop.sessions.get(id).is_some_and(|s| s.state == RemoteDesktopViewState::Connected)
     }
 
@@ -24,9 +24,6 @@ impl NyaTermApp {
         id: &str,
         keys: Vec<RdpInputEvent>,
     ) -> bool {
-        if self.security.screen_locked() {
-            return false;
-        }
         if !self.is_spice_session(id) {
             return self.remote_desktop.manager.send_input(id, keys).is_ok();
         }

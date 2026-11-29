@@ -44,7 +44,7 @@ const changelogReleasesEn: ChangelogRelease[] = [
       {
         title: 'Fixed',
         items: [
-          '**security:** Protect content windows while screen locked, count input across windows for idle locking, and require master-password unlock before editing SSH keys.',
+          '**security:** Count input across windows for idle locking and require master-password unlock before editing SSH keys.',
           '**terminal:** Preserve output across reconnect failures and session closure, stabilize gutter width, apply wrap changes immediately, and correct alternate-screen scrolling and Kitty image lifecycle.',
           '**input:** Recover Linux X11 input methods, track IME caret bounds, recognize localized and custom TUI credential prompts, and restore Free Type after readline history search.',
           '**windows:** Synchronize local Shell directories for PowerShell, CMD, and Nushell, improve Shell-specific path quoting, and validate the native-architecture ConPTY host.',
@@ -2968,7 +2968,7 @@ const changelogReleasesZhCN: ChangelogRelease[] = [
       {
         title: '修复',
         items: [
-          '**安全:** 锁屏时保护内容窗口，自动锁定计时纳入跨窗口输入活动，并要求解锁主密码后才能编辑 SSH 密钥。',
+          '**安全:** 自动锁定计时纳入跨窗口输入活动，并要求解锁主密码后才能编辑 SSH 密钥。',
           '**终端:** 在重连失败和会话关闭时保留输出，稳定行号栏宽度，即时应用换行设置，并修复备用屏幕滚动及 Kitty 图像生命周期。',
           '**输入:** 恢复 Linux X11 输入法并跟踪 IME 光标位置，识别本地化和自定义 TUI 凭据提示，并修复 readline 历史搜索后的 Free Type 恢复。',
           '**Windows:** 同步 PowerShell、CMD 和 Nushell 本地 Shell 目录，完善各 Shell 的路径引用，并校验原生架构的 ConPTY 宿主。',

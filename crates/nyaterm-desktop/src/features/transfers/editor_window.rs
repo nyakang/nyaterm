@@ -6,7 +6,7 @@ use gpui::{
     App, AppContext, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window, div,
     prelude::*, px, rgb,
 };
-use nyaterm_ui::{NyaRoot, NyaWindowHandle};
+use nyaterm_ui::{NyaRoot, NyaWindowHandle, nya_root};
 
 use crate::features::{
     NyaTermApp,
@@ -171,15 +171,8 @@ fn open_remote_file_editor_window_now_from_app(app: Entity<NyaTermApp>, cx: &mut
     let options = child_window_options(&spec, parent, cx);
     let close_app = app.clone();
     let view_app = app.clone();
-    let guard_app = app.clone();
     let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
-        let native_close_app = guard_app.clone();
         window.on_window_should_close(cx, move |window, cx| {
-            if native_close_app.read(cx).security.screen_locked()
-                || nyaterm_ui::root::replacement::active(window, cx)
-            {
-                return false;
-            }
             let handle = window.window_handle().downcast::<NyaRoot>();
             close_app.update(cx, |app, cx| {
                 app.close_transfer_editor(cx);
@@ -191,7 +184,7 @@ fn open_remote_file_editor_window_now_from_app(app: Entity<NyaTermApp>, cx: &mut
             })
         });
         let view = cx.new(|cx| RemoteFileEditorWindow::new(view_app, chrome, cx));
-        cx.new(|cx| crate::features::window_lock::window_root(view, guard_app, window, cx))
+        cx.new(|cx| nya_root(view, window, cx))
     });
 
     app.update(cx, |app, cx| match result {

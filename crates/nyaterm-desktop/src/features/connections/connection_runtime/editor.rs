@@ -430,9 +430,6 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.security.screen_locked() {
-            return;
-        }
         self.refresh_connection_auth_catalog(cx);
         let connect_after_save =
             self.connection_editor_connect_after_save(connection_id.as_deref(), connect_after_save);
@@ -568,9 +565,6 @@ impl NyaTermApp {
     }
 
     fn save_default_session_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.security.screen_locked() {
-            return;
-        }
         if self.connection_state.editor_save_in_flight() {
             return;
         }
@@ -1645,9 +1639,6 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.security.screen_locked() {
-            return;
-        }
         let Some(mut editor) = self.connection_state.active_editor_draft() else {
             return;
         };
@@ -1719,7 +1710,6 @@ impl NyaTermApp {
         let invalid_password = t!("authForm.accountPasswordUnreadable").to_string();
         let missing_username = t!("dialog.usernameRequired").to_string();
         let connect_after_save = editor.connect_after_save;
-        let lock_generation = self.security.screen_lock_generation();
         self.shell.set_status("saving connection...".to_string());
         let submitted = self.submit_store_request(
             0,
@@ -1840,10 +1830,7 @@ impl NyaTermApp {
                         .finish_editor_save(saved.id.clone(), saved.group_id.clone());
                     this.shell
                         .set_status(t!("dialog.connectionSaved").to_string());
-                    if connect_after_save
-                        && !this.security.screen_locked()
-                        && this.security.screen_lock_generation() == lock_generation
-                    {
+                    if connect_after_save {
                         this.continue_saved_connection_start(saved, Default::default(), cx);
                     } else {
                         cx.notify();

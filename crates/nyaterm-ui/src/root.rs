@@ -1,7 +1,5 @@
 //! Window-root adapter for gpui-kit.
 
-pub mod replacement;
-
 use gpui::{
     AnyView, App, AppContext as _, Context, Font, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, Window, WindowHandle, div,
@@ -60,7 +58,6 @@ pub fn nya_root(
     window: &mut Window,
     cx: &mut Context<NyaRoot>,
 ) -> NyaRoot {
-    replacement::register(cx);
     let content = cx.new(|_| NyaRootContent::new(view));
     // The component plugin decorates this root once with the Linux CSD frame,
     // including resize hitboxes and overlays. Child content must not add a frame.

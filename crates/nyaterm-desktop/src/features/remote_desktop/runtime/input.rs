@@ -36,42 +36,6 @@ pub(super) fn remote_cursor_repaint_interval(software_renderer: bool) -> Duratio
 }
 
 impl NyaTermApp {
-    pub(in crate::features) fn suspend_remote_desktop_for_lock(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let sessions: Vec<_> = self.remote_desktop.sessions.keys().cloned().collect();
-        for session in sessions {
-            self.release_remote_keys(&session);
-            self.clear_remote_composition(&session, cx);
-        }
-        self.release_spice_pointer(window);
-        if let Some(fullscreen) = self.remote_desktop.fullscreen_window {
-            cx.defer(move |cx| {
-                let _ = fullscreen.update(cx, |_, window, _| {
-                    let _ = window.set_pointer_lock(false);
-                });
-            });
-        }
-        crate::features::remote_desktop::keyboard_capture::set_keyboard_capture(
-            self.remote_desktop.manager.clone(),
-            self.remote_desktop.vnc_manager.clone(),
-            self.remote_desktop.spice_manager.clone(),
-            None,
-        );
-        self.revoke_rdp_clipboard(None, cx);
-        #[cfg(windows)]
-        for session in self.remote_desktop.sessions.values_mut() {
-            if let Some(native) = session.native_rdp.as_mut() {
-                // These only stage commands; COM executes on the creating STA
-                // outside the current GPUI borrow.
-                native.set_local_input(true, false);
-                native.set_visible(false);
-            }
-        }
-    }
-
     pub(in crate::features) fn clear_remote_composition(
         &mut self,
         session_id: &str,
@@ -91,9 +55,6 @@ impl NyaTermApp {
             return;
         }
         let focus_in = cx.on_focus_in(&self.remote_desktop.focus, window, |this, window, _cx| {
-            if this.security.screen_locked() {
-                return;
-            }
             if let Some(session_id) = this.remote_desktop_input_session(window).map(str::to_owned)
                 && this.remote_desktop.is_session(&session_id)
             {
@@ -153,7 +114,6 @@ impl NyaTermApp {
                 session.keys = Default::default();
                 session.modifiers = Default::default();
                 session.last_pointer = None;
-                session.pending_pointer = None;
                 session.wheel_remainder_x = 0.0;
                 session.wheel_remainder_y = 0.0;
             }
@@ -174,7 +134,6 @@ impl NyaTermApp {
             if let Some(session) = self.remote_desktop.sessions.get_mut(session_id) {
                 session.modifiers = Default::default();
                 session.last_pointer = None;
-                session.pending_pointer = None;
                 session.wheel_remainder_x = 0.0;
                 session.wheel_remainder_y = 0.0;
             }
@@ -186,7 +145,6 @@ impl NyaTermApp {
         let _ = session.keys.release_all();
         session.modifiers = Default::default();
         session.last_pointer = None;
-        session.pending_pointer = None;
         session.wheel_remainder_x = 0.0;
         session.wheel_remainder_y = 0.0;
         let _ = self
@@ -213,8 +171,7 @@ impl NyaTermApp {
                         crate::models::SessionLaunchConfig::Vnc(_)
                     )
                 });
-                (!self.security.screen_locked()
-                    && window.is_window_active()
+                (window.is_window_active()
                     && self.remote_desktop.focus.is_focused(window)
                     && self
                         .remote_desktop
@@ -260,9 +217,6 @@ impl NyaTermApp {
         session_id: &str,
         text: &str,
     ) -> bool {
-        if self.security.screen_locked() {
-            return false;
-        }
         if text.is_empty() {
             return true;
         }
@@ -345,9 +299,6 @@ impl NyaTermApp {
         repeat: bool,
         modifiers: Modifiers,
     ) -> bool {
-        if self.security.screen_locked() {
-            return false;
-        }
         if !self
             .remote_desktop
             .sessions
@@ -392,9 +343,6 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn send_rdp_key_up(&mut self, session_id: &str, key: &str) -> bool {
-        if self.security.screen_locked() {
-            return false;
-        }
         if self.session.metadata(session_id).is_some_and(|metadata| {
             matches!(
                 metadata.launch_config,
@@ -420,9 +368,6 @@ impl NyaTermApp {
         mut modifiers: Modifiers,
         capslock: Option<bool>,
     ) -> bool {
-        if self.security.screen_locked() {
-            return false;
-        }
         if !self
             .remote_desktop
             .sessions
@@ -506,9 +451,6 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn send_rdp_secure_attention(&mut self, session_id: &str) -> bool {
-        if self.security.screen_locked() {
-            return false;
-        }
         if !self.rdp_secure_attention_available(session_id) {
             return false;
         }
@@ -537,9 +479,6 @@ impl NyaTermApp {
         pressed: bool,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.security.screen_locked() {
-            return false;
-        }
         if self.is_spice_session(session_id) {
             return self.send_spice_pointer(session_id, position, button, pressed);
         }
@@ -623,9 +562,6 @@ impl NyaTermApp {
         key_char: Option<&str>,
         pressed: bool,
     ) -> bool {
-        if self.security.screen_locked() {
-            return false;
-        }
         if !self.vnc_input_enabled(session_id) {
             return false;
         }
@@ -645,9 +581,6 @@ impl NyaTermApp {
         button: Option<RemotePointerButton>,
         pressed: bool,
     ) -> bool {
-        if self.security.screen_locked() {
-            return false;
-        }
         if !self.vnc_input_enabled(session_id) {
             return false;
         }
@@ -719,9 +652,6 @@ impl NyaTermApp {
         delta_lines_x: f32,
         delta_lines_y: f32,
     ) -> bool {
-        if self.security.screen_locked() {
-            return false;
-        }
         if self.is_spice_session(session_id) {
             return self.send_spice_wheel(session_id, delta_lines_x, delta_lines_y);
         }
@@ -913,9 +843,6 @@ impl NyaTermApp {
     }
 
     pub(super) fn drive_rdp_pointer_flush(&mut self) {
-        if self.security.screen_locked() {
-            return;
-        }
         // The local cursor moved when the event was deferred; this pass only
         // releases the protocol send and must not invalidate the whole root view.
         let now = Instant::now();

@@ -436,9 +436,6 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.security.screen_locked() {
-            return;
-        }
         let id = id.to_string();
         self.open_confirm_dialog_with_cancel(
             (

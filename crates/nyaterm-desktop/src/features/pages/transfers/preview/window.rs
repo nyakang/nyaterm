@@ -28,7 +28,7 @@ use gpui::{
     uniform_list,
 };
 use nyaterm_ui::text::{NyaTextFormat, NyaTextState};
-use nyaterm_ui::{NyaScrollable, NyaWindowHandle, activate_child_window};
+use nyaterm_ui::{NyaScrollable, NyaWindowHandle, activate_child_window, nya_root};
 
 use crate::features::transfers::RemoteTextEditor;
 use crate::features::{
@@ -697,15 +697,8 @@ fn open_remote_file_preview_window_now_from_app(app: Entity<NyaTermApp>, cx: &mu
     let options = child_window_options(&spec, parent, cx);
     let close_app = app.clone();
     let view_app = app.clone();
-    let guard_app = app.clone();
     let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
-        let native_close_app = guard_app.clone();
-        window.on_window_should_close(cx, move |window, cx| {
-            if native_close_app.read(cx).security.screen_locked()
-                || nyaterm_ui::root::replacement::active(window, cx)
-            {
-                return false;
-            }
+        window.on_window_should_close(cx, move |_, cx| {
             close_app.update(cx, |app, cx| {
                 app.close_transfer_preview(cx);
                 let should_close = !app.transfer.preview_has_workspace();
@@ -716,7 +709,7 @@ fn open_remote_file_preview_window_now_from_app(app: Entity<NyaTermApp>, cx: &mu
             })
         });
         let view = cx.new(|cx| RemoteFilePreviewWindow::new(view_app, chrome, cx));
-        cx.new(|cx| crate::features::window_lock::window_root(view, guard_app, window, cx))
+        cx.new(|cx| nya_root(view, window, cx))
     });
 
     app.update(cx, |app, cx| match result {

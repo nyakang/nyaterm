@@ -1397,18 +1397,6 @@ impl AssetBatchEditDraft {
     pub(in crate::features) fn undo_field(&mut self, field: BatchFieldKey) {
         self.set_mode(field, BatchEditMode::Keep);
     }
-    pub(in crate::features) fn discard_passwords_for_lock(&mut self) {
-        self.validation_cache.set(None);
-        self.summary_cache.set(None);
-        for scope in std::iter::once(&mut self.current).chain(self.scopes.values_mut()) {
-            scope.password = None;
-            // Dropping a replacement is not permission to clear saved passwords.
-            if scope.mode(BatchFieldKey::Password) == BatchEditMode::Set {
-                scope.modes.remove(&BatchFieldKey::Password);
-            }
-        }
-    }
-
     /// Restores the documented default by writing `Clear`.
     pub(in crate::features) fn reset_field(&mut self, field: BatchFieldKey) {
         self.set_mode(field, BatchEditMode::Clear);

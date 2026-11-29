@@ -375,7 +375,6 @@ impl AppShell {
                 app.apply_shared_screen_lock_for_reason(true, screen_lock_reason, window, cx);
             }
         });
-        crate::features::window_lock::install_main(app.clone(), window, cx);
         let shutdown_subscription = cx.subscribe(&app, |_, _, event: &AppLifecycleEvent, cx| {
             let shell = cx.weak_entity();
             let event = *event;
