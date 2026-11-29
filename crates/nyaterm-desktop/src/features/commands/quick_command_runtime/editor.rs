@@ -206,6 +206,9 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn save_quick_command_editor(&mut self, cx: &mut Context<Self>) {
+        if self.security.screen_locked() {
+            return;
+        }
         let label_required = t!("quickCommands.errorLabelRequired").to_string();
         let command_required = t!("quickCommands.errorCommandRequired").to_string();
         let categories = self.commands.quick_command_categories().to_vec();

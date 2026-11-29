@@ -4,7 +4,7 @@ use gpui::{
     App, AppContext as _, Context, Entity, IntoElement, KeyDownEvent, Render, Subscription, Window,
     div, prelude::*, px, rgb,
 };
-use nyaterm_ui::{NyaDialogWindowExt as _, NyaWindowHandle, activate_child_window, nya_root};
+use nyaterm_ui::{NyaDialogWindowExt as _, NyaWindowHandle, activate_child_window};
 use rust_i18n::t;
 
 use crate::features::NyaTermApp;
@@ -155,15 +155,22 @@ fn open_sync_groups_window(app: Entity<NyaTermApp>, cx: &mut App) {
     let options = child_window_options(&spec, app.read(cx).shell.main_window(), cx);
     let close_app = app.clone();
     let view_app = app.clone();
+    let guard_app = app.clone();
     let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
+        let native_close_app = guard_app.clone();
         window.on_window_should_close(cx, move |window, cx| {
+            if native_close_app.read(cx).security.screen_locked()
+                || nyaterm_ui::root::replacement::active(window, cx)
+            {
+                return false;
+            }
             close_sync_groups_window(&close_app, window, cx);
             true
         });
         let focus = view_app.read(cx).sync_input.focus().clone();
         window.focus(&focus, cx);
         let view = cx.new(|cx| SyncGroupsWindow::new(view_app, chrome, cx));
-        cx.new(|cx| nya_root(view, window, cx))
+        cx.new(|cx| crate::features::window_lock::window_root(view, guard_app, window, cx))
     });
     app.update(cx, |app, cx| {
         match result {

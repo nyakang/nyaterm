@@ -51,6 +51,7 @@ impl DesktopController {
             snapshot.settings.enable_startup_lock,
         ) {
             self.screen_locked = true;
+            self.screen_lock_generation = self.screen_lock_generation.wrapping_add(1);
         }
 
         if let Some(process_state) = self.process_state.clone() {

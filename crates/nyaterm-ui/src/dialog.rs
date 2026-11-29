@@ -22,7 +22,7 @@ pub struct NyaDialog {
 pub struct NyaDialogHandle {
     window: WindowId,
     marker: Weak<()>,
-    lifecycle: DialogHandle,
+    lifecycle: Option<DialogHandle>,
 }
 
 #[derive(Default)]
@@ -32,7 +32,8 @@ impl Global for DialogIdentities {}
 
 impl NyaDialogHandle {
     pub fn is_active(&self) -> bool {
-        self.lifecycle.is_active() && self.marker.strong_count() > 0
+        self.lifecycle.as_ref().is_some_and(DialogHandle::is_active)
+            && self.marker.strong_count() > 0
     }
 
     pub fn is_top(&self, window: &Window, cx: &mut App) -> bool {
@@ -339,6 +340,13 @@ impl NyaDialogWindowExt for Window {
     where
         F: Fn(NyaDialog, &mut Window, &mut App) -> NyaDialog + 'static,
     {
+        if crate::root::replacement::active(self, cx) {
+            return NyaDialogHandle {
+                window: self.window_handle().window_id(),
+                marker: Weak::new(),
+                lifecycle: None,
+            };
+        }
         let marker = Rc::new(());
         let weak = Rc::downgrade(&marker);
         let lifecycle = self.open_tracked_dialog(cx, move |dialog, window, cx| {
@@ -350,7 +358,7 @@ impl NyaDialogWindowExt for Window {
         let handle = NyaDialogHandle {
             window: self.window_handle().window_id(),
             marker: weak,
-            lifecycle,
+            lifecycle: Some(lifecycle.clone()),
         };
         let identities = cx.default_global::<DialogIdentities>();
         identities.0.retain(|_, stack| {
@@ -361,7 +369,7 @@ impl NyaDialogWindowExt for Window {
             .0
             .entry(handle.window)
             .or_default()
-            .push((handle.marker.clone(), handle.lifecycle.clone()));
+            .push((handle.marker.clone(), lifecycle));
         handle
     }
 

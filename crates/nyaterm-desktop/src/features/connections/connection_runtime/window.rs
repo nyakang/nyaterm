@@ -8,7 +8,7 @@ use gpui::{
     App, AppContext, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window, div,
     prelude::*, px, rgb,
 };
-use nyaterm_ui::{NyaWindowHandle, activate_child_window, nya_root};
+use nyaterm_ui::{NyaWindowHandle, activate_child_window};
 
 use crate::features::{
     NyaTermApp,
@@ -206,8 +206,15 @@ fn open_connection_editor_window_now_from_app(app: Entity<NyaTermApp>, cx: &mut 
     let options = child_window_options(&spec, parent, cx);
     let close_app = app.clone();
     let view_app = app.clone();
+    let guard_app = app.clone();
     let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
-        window.on_window_should_close(cx, move |_, cx| {
+        let native_close_app = guard_app.clone();
+        window.on_window_should_close(cx, move |window, cx| {
+            if native_close_app.read(cx).security.screen_locked()
+                || nyaterm_ui::root::replacement::active(window, cx)
+            {
+                return false;
+            }
             close_app.update(cx, |app, cx| {
                 app.connection_state.close_editor();
                 app.shell
@@ -219,7 +226,7 @@ fn open_connection_editor_window_now_from_app(app: Entity<NyaTermApp>, cx: &mut 
         let editor_focus = view_app.read(cx).connection_state.editor_focus_handle();
         window.focus(&editor_focus, cx);
         let view = cx.new(|cx| ConnectionEditorWindow::new(view_app, chrome, cx));
-        cx.new(|cx| nya_root(view, window, cx))
+        cx.new(|cx| crate::features::window_lock::window_root(view, guard_app, window, cx))
     });
 
     app.update(cx, |app, cx| match result {

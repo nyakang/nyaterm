@@ -313,6 +313,9 @@ impl NyaTermApp {
         + 'static,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.security.screen_locked() {
+            return false;
+        }
         if !matches!(connection.config, ConnectionType::LocalTerminal { .. })
             && self.remote_start_blocked_by_configuration_replacement(cx)
         {

@@ -624,6 +624,9 @@ impl NyaTermApp {
         paths: Vec<PathBuf>,
         cx: &mut Context<Self>,
     ) {
+        if self.security.screen_locked() {
+            return;
+        }
         let service = match self.file_browser_service_for_endpoint(&endpoint) {
             Ok(service) => service,
             Err(error) => {

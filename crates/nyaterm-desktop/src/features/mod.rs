@@ -30,6 +30,7 @@ pub(crate) mod session;
 mod settings;
 pub(crate) mod shell;
 pub(crate) mod sync;
+pub(crate) mod window_lock;
 
 pub(crate) fn cloud_sync_operation_lock() -> &'static std::sync::Mutex<()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

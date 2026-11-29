@@ -74,7 +74,7 @@ impl NyaTermApp {
         overlay: NativeRdpOverlayState,
         cx: &mut Context<Self>,
     ) {
-        if self.remote_desktop.native_shutting_down {
+        if self.security.screen_locked() || self.remote_desktop.native_shutting_down {
             return;
         }
         let Some(session) = self.remote_desktop.sessions.get_mut(session_id) else {
@@ -118,7 +118,9 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) -> NativeRdpOverlayState {
         NativeRdpOverlayState {
-            obscured: dialog_open || self.root_overlay_visibility(cx).obscures_native_surface(),
+            obscured: self.security.screen_locked()
+                || dialog_open
+                || self.root_overlay_visibility(cx).obscures_native_surface(),
             restore_focus: false,
         }
     }
@@ -268,11 +270,14 @@ impl NyaTermApp {
                 native.set_bounds(native_phys_rect(bounds, window.scale_factor()));
             }
             native.set_visible(native_rdp_surface_visible(
-                window.is_visible(),
+                window.is_visible() && !self.security.screen_locked(),
                 visible.contains(id),
                 session.state,
             ));
-            native.set_local_input(obscured, active_session.as_deref() == Some(id.as_str()));
+            native.set_local_input(
+                obscured || self.security.screen_locked(),
+                !self.security.screen_locked() && active_session.as_deref() == Some(id.as_str()),
+            );
             let events: Vec<_> = std::iter::from_fn(|| native.poll_connection()).collect();
             for event in events {
                 if matches!(event, NativeRdpConnectionEvent::ToggleFullscreen)

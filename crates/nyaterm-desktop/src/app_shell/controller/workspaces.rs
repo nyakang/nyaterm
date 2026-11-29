@@ -26,15 +26,25 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 impl DesktopController {
+    pub fn screen_lock_activity(&self) -> Rc<std::cell::Cell<std::time::Instant>> {
+        self.screen_lock_activity.clone()
+    }
+
+    pub fn screen_lock_generation(&self) -> u64 {
+        self.screen_lock_generation
+    }
+
     pub fn screen_locked(&self) -> bool {
         self.screen_locked
     }
 
     pub fn set_screen_locked(&mut self, locked: bool, source: WorkspaceId, cx: &mut Context<Self>) {
-        if self.screen_locked == locked {
+        if self.screen_locked == locked && !locked {
             return;
         }
         self.screen_locked = locked;
+        self.screen_lock_generation = self.screen_lock_generation.wrapping_add(1);
+        cx.notify();
         let controller = cx.entity().downgrade();
         cx.defer(move |cx| {
             let _ = controller.update(cx, |controller, cx| controller.http_mcp_lock_changed(cx));

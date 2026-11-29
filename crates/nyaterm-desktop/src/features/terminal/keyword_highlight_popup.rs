@@ -27,7 +27,6 @@ use nyaterm_ui::{
     ChildWindowSlot, ColorSelect, IconName, NyaButton, NyaButtonVariant, NyaColorPickerEvent,
     NyaColorPickerState, NyaIcon, NyaInputEvent, NyaInputShell, NyaInputState, NyaList,
     NyaListState as ListState, NyaScrollable, NyaTooltip, NyaWindowHandle, activate_child_window,
-    nya_root,
 };
 use rust_i18n::t;
 use std::collections::{HashMap, HashSet};
@@ -293,6 +292,7 @@ fn open_editor(app: Entity<NyaTermApp>, session_id: String, prefill: String, cx:
     let chrome = spec.chrome();
     let options = child_window_options(&spec, app.read(cx).shell.main_window(), cx);
     let view_app = app.clone();
+    let guard_app = app.clone();
     let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
         let editor = cx.new(|cx| {
             KeywordHighlightWindow::new(
@@ -308,11 +308,17 @@ fn open_editor(app: Entity<NyaTermApp>, session_id: String, prefill: String, cx:
             app.terminal.keyword_popup.editor = Some(editor.clone())
         });
         let weak = editor.downgrade();
-        window.on_window_should_close(cx, move |_, cx| {
+        let native_close_app = guard_app.clone();
+        window.on_window_should_close(cx, move |window, cx| {
+            if native_close_app.read(cx).security.screen_locked()
+                || nyaterm_ui::root::replacement::active(window, cx)
+            {
+                return false;
+            }
             weak.update(cx, |editor, cx| editor.request_close(cx))
                 .unwrap_or(true)
         });
-        cx.new(|cx| nya_root(editor, window, cx))
+        cx.new(|cx| crate::features::window_lock::window_root(editor, guard_app, window, cx))
     });
     app.update(cx, |app, _| match result {
         Ok(handle) => app.terminal.keyword_popup.window.finish_open(handle),
@@ -1023,6 +1029,9 @@ impl KeywordHighlightWindow {
     }
 
     fn request_close(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.app.read(cx).security.screen_locked() {
+            return false;
+        }
         if self.saving {
             return false;
         }
@@ -1075,6 +1084,9 @@ impl KeywordHighlightWindow {
     /// `close_after` tells the editor whether the window closes once the store
     /// accepted the change.
     fn persist_global(&mut self, close_after: bool, cx: &mut Context<Self>) {
+        if self.app.read(cx).security.screen_locked() {
+            return;
+        }
         if self.saving || self.closed {
             return;
         }

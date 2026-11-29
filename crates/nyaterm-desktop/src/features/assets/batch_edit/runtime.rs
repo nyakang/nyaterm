@@ -238,6 +238,21 @@ impl NyaTermApp {
         }
         cx.notify();
     }
+    pub(in crate::features) fn discard_asset_batch_passwords_for_lock(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) {
+        self.start_workspace
+            .asset_batch_mut()
+            .discard_passwords_for_lock();
+        if let Some(input) = self.existing_text_input(BatchFieldKey::Password.text_input_id()) {
+            input.update(cx, |input, cx| {
+                input.discard_content(cx);
+                input.set_content_silent("", cx);
+            });
+        }
+    }
+
     pub(in crate::features) fn clear_asset_batch_password(&mut self, cx: &mut Context<Self>) {
         self.reset_asset_batch_field(BatchFieldKey::Password, cx);
     }
@@ -879,6 +894,9 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn save_asset_batch_edit(&mut self, cx: &mut Context<Self>) {
+        if self.security.screen_locked() {
+            return;
+        }
         if self.start_workspace.asset_batch_saving() {
             return;
         }

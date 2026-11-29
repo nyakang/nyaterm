@@ -361,9 +361,11 @@ impl AppShell {
             (!cfg!(target_os = "macos")).then(|| build_title_menu_bar(app.downgrade(), cx));
         let update_menu_bar = title_menu_bar.clone();
         let screen_locked = self.controller.read(cx).screen_locked();
+        let screen_lock_activity = self.controller.read(cx).screen_lock_activity();
         app.update(cx, |app, cx| {
             app.set_workspace_identity(self.workspace_id, workspace_revision);
             app.set_desktop_controller(self.controller.downgrade());
+            app.set_screen_lock_activity(screen_lock_activity);
             if let Some(bar) = title_menu_bar {
                 app.set_title_menu_bar(bar);
             }
@@ -372,6 +374,7 @@ impl AppShell {
                 app.apply_shared_screen_lock(true, window, cx);
             }
         });
+        crate::features::window_lock::install_main(app.clone(), window, cx);
         let shutdown_subscription = cx.subscribe(&app, |_, _, event: &AppLifecycleEvent, cx| {
             let shell = cx.weak_entity();
             let event = *event;
