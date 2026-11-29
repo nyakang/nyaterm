@@ -100,6 +100,9 @@ impl NyaTermApp {
         always: bool,
         cx: &mut Context<Self>,
     ) {
+        if self.security.screen_locked() {
+            return;
+        }
         if self
             .transfer
             .external_sync_prompt(prompt_id)
@@ -143,6 +146,9 @@ impl NyaTermApp {
         prompt_id: &str,
         cx: &mut Context<Self>,
     ) {
+        if self.security.screen_locked() {
+            return;
+        }
         self.transfer.dismiss_external_sync_prompt(prompt_id);
         self.shell
             .set_status("external edit sync skipped".to_string());

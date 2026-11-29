@@ -13,6 +13,13 @@ use crate::models::DiagnosticsPathPromptResult;
 use crate::models::TransferJobStatus;
 
 impl NyaTermApp {
+    pub(crate) fn set_screen_lock_activity(
+        &mut self,
+        activity: std::rc::Rc<std::cell::Cell<std::time::Instant>>,
+    ) {
+        self.security.set_screen_lock_activity(activity);
+    }
+
     pub(in crate::features) fn lock_app(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.apply_shared_screen_lock(true, window, cx);
         self.broadcast_screen_lock(true, cx);
@@ -30,8 +37,8 @@ impl NyaTermApp {
             self.ensure_idle_lock_clock(cx);
             self.forget_text_inputs("lock-screen.password");
             self.shell.set_status("screen unlocked".to_string());
-            self.networktools_resume_after_unlock(cx);
-            if let Some(focus) = restore_focus {
+
+            if let Some(focus) = restore_focus.filter(|_| window.is_window_active()) {
                 window.focus(&focus, cx);
             }
             self.ensure_pending_focus_clock(cx);
@@ -39,7 +46,7 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
-        self.networktools_suspend_for_lock(cx);
+        self.suspend_remote_desktop_for_lock(window, cx);
         self.stop_mcp_background_operations(cx);
         self.cancel_file_sudo_prompt(cx);
         self.hide_secret_inputs(cx);
@@ -49,10 +56,13 @@ impl NyaTermApp {
         self.forget_text_inputs("security.unlock.password");
         self.forget_text_inputs("security.editor.");
         self.connection_state.clear_editor_secrets(cx);
+        self.discard_asset_batch_passwords_for_lock(cx);
         window.close_all_nya_dialogs(cx);
         self.forget_text_inputs("lock-screen.password");
         self.shell.set_status("screen locked".to_string());
-        if self.settings.summary().has_master_password {
+        if nyaterm_ui::root::replacement::installed(window, cx) {
+            // The per-window form owns focus and the password input.
+        } else if self.settings.summary().has_master_password {
             let field = self.text_input("lock-screen.password", "", TextInputSetup::masked(), cx);
             window.focus(&field.read(cx).focus_handle(), cx);
         } else {
@@ -68,12 +78,12 @@ impl NyaTermApp {
         self.ensure_idle_lock_clock(cx);
         self.forget_text_inputs("lock-screen.password");
         self.shell.set_status("screen unlocked".to_string());
-        self.networktools_resume_after_unlock(cx);
+
         self.broadcast_screen_lock(false, cx);
         cx.spawn(async move |this, cx| {
             let _ = NyaTermApp::update_in_main_window(&this, cx, |this, window, cx| {
                 if !this.security.screen_locked() {
-                    if let Some(focus) = restore_focus {
+                    if let Some(focus) = restore_focus.filter(|_| window.is_window_active()) {
                         window.focus(&focus, cx);
                     }
                     this.resume_startup_restore_if_unlocked(window, cx);

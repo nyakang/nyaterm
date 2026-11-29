@@ -279,6 +279,9 @@ impl NyaTermApp {
         kind: NetworkToolKind,
         cx: &mut Context<Self>,
     ) {
+        if self.security.screen_locked() {
+            return;
+        }
         match kind {
             NetworkToolKind::Tftp => self.save_tftp_config(cx),
         }

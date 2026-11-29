@@ -9,7 +9,7 @@ use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window,
     div, prelude::*, px, rgb,
 };
-use nyaterm_ui::{NyaWindowHandle, activate_child_window, nya_root};
+use nyaterm_ui::{NyaWindowHandle, activate_child_window};
 use rust_i18n::t;
 
 use crate::features::NyaTermApp;
@@ -180,8 +180,15 @@ fn open_asset_batch_edit_window_now_from_app(app: Entity<NyaTermApp>, cx: &mut A
     let generation = app.read(cx).start_workspace.asset_batch().generation();
     let close_app = app.clone();
     let view_app = app.clone();
+    let guard_app = app.clone();
     let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
-        window.on_window_should_close(cx, move |_, cx| {
+        let native_close_app = guard_app.clone();
+        window.on_window_should_close(cx, move |window, cx| {
+            if native_close_app.read(cx).security.screen_locked()
+                || nyaterm_ui::root::replacement::active(window, cx)
+            {
+                return false;
+            }
             close_app.update(cx, |app, cx| {
                 if app
                     .start_workspace
@@ -194,7 +201,7 @@ fn open_asset_batch_edit_window_now_from_app(app: Entity<NyaTermApp>, cx: &mut A
             true
         });
         let view = cx.new(|cx| AssetBatchEditWindow::new(view_app, chrome, cx));
-        cx.new(|cx| nya_root(view, window, cx))
+        cx.new(|cx| crate::features::window_lock::window_root(view, guard_app, window, cx))
     });
 
     app.update(cx, |app, cx| match result {

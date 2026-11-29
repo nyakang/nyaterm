@@ -1459,7 +1459,13 @@ impl ConnectionFeatureState {
 
     pub fn clear_editor_secrets(&mut self, cx: &mut App) {
         self.invalidate_editor_password_request();
-        if let Some(editor) = self.editor.draft.as_mut() {
+        for editor in self
+            .editor
+            .draft
+            .iter_mut()
+            .chain(self.editor.kind_drafts.values_mut())
+            .chain(self.editor.kind_baselines.values_mut())
+        {
             editor.password.expose_secret_mut().clear();
             // Ciphertext may remain so saving unrelated metadata cannot remove it.
             if !editor.existing_password_locked {

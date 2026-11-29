@@ -757,3 +757,43 @@ fn regression_inactive_batch_scopes_prepare_once_without_losing_common_edits() {
     assert_eq!(draft.value(BatchFieldKey::Port), "3390");
     assert_eq!(draft.summary(), (2, 2));
 }
+
+#[test]
+fn screen_lock_discards_passwords_in_all_scopes_without_clearing_saved_credentials() {
+    // The debug patch builder needs the same stack headroom as the other
+    // password-draft regression above.
+    std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(screen_lock_discards_passwords_case)
+        .expect("spawn test thread")
+        .join()
+        .expect("test thread should not panic");
+}
+
+fn screen_lock_discards_passwords_case() {
+    let connections = [connection("ssh", "ssh"), connection("rdp", "rdp")];
+    let mut draft = started(&connections);
+    for scope in [
+        None,
+        Some(ConnectionBatchKind::Ssh),
+        Some(ConnectionBatchKind::Rdp),
+    ] {
+        draft.set_scope(scope);
+        draft.set_value(BatchFieldKey::Password, "replacement secret".into());
+        draft.set_value(BatchFieldKey::Description, "retain this edit".into());
+    }
+    draft.discard_passwords_for_lock();
+    for scope in [
+        None,
+        Some(ConnectionBatchKind::Ssh),
+        Some(ConnectionBatchKind::Rdp),
+    ] {
+        draft.set_scope(scope);
+        assert!(draft.replacement_password().is_empty());
+        assert_eq!(draft.mode(BatchFieldKey::Password), BatchEditMode::Keep);
+        assert_eq!(draft.value(BatchFieldKey::Description), "retain this edit");
+    }
+    for edit in draft.build_edits().unwrap().values() {
+        assert!(matches!(edit.password, BatchField::Unchanged));
+    }
+}

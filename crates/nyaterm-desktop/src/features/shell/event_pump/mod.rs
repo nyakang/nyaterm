@@ -17,7 +17,6 @@ use crate::features::shell::event_pump::helpers::{
 };
 use crate::features::{
     NyaTermApp, session::credential_prompt_target, session::keyboard_interactive_prompt_target,
-    text_inputs::TextInputSetup,
 };
 use crate::models::HeaderStatusMode;
 
@@ -472,26 +471,12 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.cancel_file_sudo_prompt(cx);
-        self.hide_secret_inputs(cx);
-        self.security.remember_screen_lock_focus(window.focused(cx));
-        self.security.activate_idle_screen_lock();
-        self.revoke_rdp_clipboard(None, cx);
-        self.forget_text_inputs("security.unlock.password");
-        self.forget_text_inputs("security.editor.");
-        self.connection_state.clear_editor_secrets(cx);
-        nyaterm_ui::NyaDialogWindowExt::close_all_nya_dialogs(window, cx);
-        self.forget_text_inputs("lock-screen.password");
+        self.lock_app(window, cx);
+        self.security.mark_screen_lock_idle();
         self.shell.set_status(format!(
             "screen locked after {} minute(s) idle",
             self.settings.summary().idle_lock_minutes
         ));
-        if self.settings.summary().has_master_password {
-            let field = self.text_input("lock-screen.password", "", TextInputSetup::masked(), cx);
-            window.focus(&field.read(cx).focus_handle(), cx);
-        } else {
-            window.focus(self.security.screen_lock_focus(), cx);
-        }
         true
     }
 
