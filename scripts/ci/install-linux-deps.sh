@@ -56,5 +56,7 @@ if [[ -n "${EXTRA_PACKAGES:-}" ]]; then
   packages+=(${EXTRA_PACKAGES})
 fi
 
-sudo apt-get "${apt_options[@]}" install -y "${packages[@]}"
+# Build dependencies do not need recommended documentation/runtime packages.
+# Avoid those extra downloads becoming additional mirror failure points.
+sudo apt-get "${apt_options[@]}" install -y --no-install-recommends "${packages[@]}"
 echo "::endgroup::"
