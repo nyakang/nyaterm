@@ -1,7 +1,7 @@
 # Changelog
 
 Notable changes are grouped by release tag. Unreleased entries, when present,
-cover changes after the latest tag, v2.0.6. Dates follow tagged commits;
+cover changes after the latest tag, v2.0.8. Dates follow tagged commits;
 a tag may exist before its GitHub Release is published.
 
 Version 2.x is the native GPUI desktop application. Version 1.x entries describe
@@ -16,20 +16,100 @@ in `docs-site/src/data/changelogData.ts`; update both locations when preparing a
 
 ### Added
 
-- **connections:** Add an "Open new connections after saving" preference so a newly created connection starts as soon as it is saved; editing an existing connection is unaffected.
-- **terminal:** Add an action-link option that inserts command actions into the terminal input line instead of running them. Opening links, copy and paste actions keep their behavior.
-- **credentials:** Suggest OTP entries whose prompt pattern matches and generate the code when picked.
+- **mosh:** Add native Mosh connections with SSH bootstrap, UDP recovery, local prediction, and auxiliary SSH/SFTP services.
+- **remote-desktop:** Add SPICE connections with TCP/TLS, virt-viewer imports, multiple displays, clipboard, file sending, and playback audio.
+- **rdp:** Add local-resource redirection controls and fullscreen sessions, with resource availability depending on the selected backend and platform.
+- **ssh:** Support imported OpenSSH ED25519-SK and ECDSA-SK hardware-key references with FIDO2 PIN and touch prompts.
+- **ssh:** Add an explicit openEuler GM preset for SM2/SM3 and SM4-CTR, optional custom SM4-CBC selection, and SM2 OpenSSH/PKCS#8 key imports.
+- **ssh:** Select allowed SSH Agent login identities separately for each SSH or Mosh connection.
+- **x11:** Add managed Windows X11 components and system XQuartz/Xorg discovery; start the shared managed server on authenticated use and stop it after idle.
+- **ai:** Integrate Codex, Claude Code, Gemini CLI, OpenCode, and custom ACP agents, with setup feedback and approval controls.
+- **mcp:** Add authenticated loopback Streamable HTTP alongside stdio, client configuration helpers, and an activity viewer.
+- **terminal:** Support streamed and cropped Kitty images, system sounds for BEL, and a Free Type setting for mouse cursor positioning and selection-based Shell editing.
+- **commands:** Add a command send bar with independent tabs, selectable target sessions, and clearer synchronized-input controls.
+- **files:** Add path completion, multiple text encodings in editors and previews, FTP external editing, upload restart, and a global external-editor auto-upload preference.
+- **settings:** Configure connection-type visibility and order, test translation-provider connections, and use Brazilian Portuguese UI and AI prompt catalogs.
+- **updates:** Install signed Linux deb/rpm updates through Polkit or sudo authorization and offer restart after successful installation.
 
 ### Changed
 
-- **credentials:** Offer only credentials whose prompt regex matches the prompt; an unmatched password prompt now shows no suggestion instead of every saved credential, and password autofill no longer offers the session's connection password.
+- **plugins:** Move extensions to the v2 manifest and SDK with signed catalog installs and scoped capabilities. Existing v1 directories are retained, but extensions require migration; application credentials, backups, and sync formats remain compatible.
+- **plugins:** Install independently released RDP, VNC, SPICE, and Android components from Plugins, with manual updates, rollback, and compatible versions retained across application upgrades.
+- **ui:** Add a contextual session toolbar, refresh plugin details and resource monitoring, use compact Docker lists, and share Markdown previews between notes and files.
+- **ai:** Streamline agent settings and the composer, separate reasoning controls, and improve selector feedback and theme focus styling.
+- **highlighting:** Add per-rule match options, session-rule priority, theme-specific foreground/background colors, and explicit apply controls while retaining drafts.
 
 ### Fixed
 
-- **credentials:** Keep manual password input out of command tracking when autofill is enabled and the credential vault is empty.
+- **security:** Protect content windows while screen locked, count input across windows for idle locking, and require master-password unlock before editing SSH keys.
+- **terminal:** Preserve output across reconnect failures and session closure, stabilize gutter width, apply wrap changes immediately, and correct alternate-screen scrolling and Kitty image lifecycle.
+- **input:** Recover Linux X11 input methods, track IME caret bounds, recognize localized and custom TUI credential prompts, and restore Free Type after readline history search.
+- **windows:** Synchronize local Shell directories for PowerShell, CMD, and Nushell, improve Shell-specific path quoting, and validate the native-architecture ConPTY host.
+- **files:** Prevent corrupt downloads by resuming only from task-owned checkpoints, improve FTP retry and conflict handling, resolve local/WSL parent paths, and preserve input focus around floating menus.
+- **remote-desktop:** Coordinate RDP redirect trust and target routes, keep clipboard publication session-owned, add mouse-accessible fullscreen exit controls, and make SPICE TLS optional.
+- **ai:** Restore embedded Codex MCP approvals and execution, handle interactive SQL commands, and improve Kimi tool-schema compatibility.
+- **settings:** Preserve workspace layout when applying settings and keep newly shipped UI languages when saving; serialize Android discovery and run the managed ADB server only while needed.
+- **linux:** Restore native package builds and bundle the OpenSSL runtime in AppImages.
 
-- **android:** Restart a stopped ADB server when the device tracker or a shell handshake finds it gone, instead of failing with a generic I/O error until something else starts ADB.
-- **terminal:** Select the first and last visible rows without autoscrolling the view; edge scrolling now starts only outside the text grid.
+### Performance
+
+- **transport:** Accelerate ZMODEM transfers and bound SSH/SFTP worker pools.
+- **remote-desktop:** Compose RDP frame submissions in the background to reduce UI-thread work.
+
+## [2.0.8] - 2026-11-22
+
+### Added
+
+- **ftp:** Add FTP connections with FTPS, ASCII transfer mode, and file browsing.
+- **terminal:** Add a read-only Local Mode with keyboard/mouse selection and frozen output following, toggled with Ctrl+Enter or macOS Command+Enter.
+- **terminal:** Add session keyword-highlight rules and a popup editor, command-block rail visibility, and an option to disable wheel-to-arrow emulation on the alternate screen.
+- **connections:** Add an "Open new connections after saving" preference; editing existing connections does not trigger auto-open.
+- **terminal:** Allow action-link commands to be inserted into the input line instead of executed immediately.
+- **credentials:** Suggest OTP entries whose prompt pattern matches and generate the code when selected.
+- **commands:** Add segmented quick-command sending while preserving literal line feeds and cancellation behavior.
+- **desktop:** Follow system appearance, add mouse-driven two-finger Android gestures, and show AI message copy buttons and timestamps.
+
+### Changed
+
+- **credentials:** Offer only credentials whose prompt regex matches; unmatched prompts show no suggestions, and password autofill no longer offers the session connection password.
+- **connections:** Organize batch editing by protocol, add missing ADB/FTP/SSH fields, and show longer connection descriptions.
+- **architecture:** Extract the bounded blocking executor and host-tools presentation into focused crates.
+
+### Fixed
+
+- **credentials:** Keep manual passwords out of command tracking with an empty vault, reject stale credential fills, and refresh expired OTP codes.
+- **terminal:** Correct Local Mode caret navigation, selection and session highlighting; refresh wheel routing after settings changes and allow Enter to reconnect from failure pages.
+- **ai:** Repair legacy chat snapshots, deduplicate saved assistant messages, and restore keyboard copying.
+- **files:** Harden FTP transfer and session handling; shut down application-owned ADB servers on exit with bounded cleanup.
+- **ui:** Correct floating-panel layering and pointer isolation, center child windows near snapped Windows parents, and allow plain keys in shortcut search.
+
+## [2.0.7] - 2026-11-20
+
+### Added
+
+- **network-tools:** Add a configurable TFTP service with a dedicated service panel.
+- **files:** Open the file manager directly from saved SSH connections, add upload/download shortcuts, and reveal local transfer paths in the system file manager.
+- **terminal:** Infer revocable command blocks from confirmed command echoes and returning prompts when explicit Shell markers are absent.
+- **ssh:** Add an explicit per-connection opt-in for short legacy RSA host keys used by some network devices; keep it disabled by default.
+- **import:** Complete WindTerm session, account, and optional quickbar imports.
+
+### Changed
+
+- **files:** Align file-manager navigation and dual-pane context menus with the file browser, and improve path scrolling and creation-dialog focus.
+- **terminal:** Group display controls in one menu, align search navigation with VS Code, and improve dark-theme highlight colors.
+
+### Fixed
+
+- **storage:** Require confirmation before rebuilding missing or damaged databases in the configured data directory, and preserve network-tool settings.
+- **serial:** Preserve reconnect settings without asking again, report actual disconnects, make wake input opt-in, and keep connect-time prompts in cloud snapshots.
+- **android:** Restart a stopped ADB server on connection failures instead of leaving device discovery or Shell sessions blocked.
+- **terminal:** Keep the first and last visible rows selectable without autoscrolling and retain command suggestions during synchronized input.
+- **ui:** Correct favorites and tab submenu placement, dim the parent for network-tool dialogs, and keep AI inline code readable in dark themes.
+- **network-tools:** Harden TFTP transfers and service shutdown; update TLS dependencies for RustSec advisories.
+
+### Performance
+
+- **remote-desktop:** Compose VNC framebuffer updates off the UI thread.
 
 ## [2.0.6] - 2026-11-17
 

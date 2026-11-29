@@ -10,6 +10,136 @@ export type ChangelogRelease = {
 
 const changelogReleasesEn: ChangelogRelease[] = [
   {
+    version: '[Unreleased]',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          '**mosh:** Add native Mosh connections with SSH bootstrap, UDP recovery, local prediction, and auxiliary SSH/SFTP services.',
+          '**remote-desktop:** Add SPICE connections with TCP/TLS, virt-viewer imports, multiple displays, clipboard, file sending, and playback audio.',
+          '**rdp:** Add local-resource redirection controls and fullscreen sessions, with resource availability depending on the selected backend and platform.',
+          '**ssh:** Support imported OpenSSH ED25519-SK and ECDSA-SK hardware-key references with FIDO2 PIN and touch prompts.',
+          '**ssh:** Add an explicit openEuler GM preset for SM2/SM3 and SM4-CTR, optional custom SM4-CBC selection, and SM2 OpenSSH/PKCS#8 key imports.',
+          '**ssh:** Select allowed SSH Agent login identities separately for each SSH or Mosh connection.',
+          '**x11:** Add managed Windows X11 components and system XQuartz/Xorg discovery; start the shared managed server on authenticated use and stop it after idle.',
+          '**ai:** Integrate Codex, Claude Code, Gemini CLI, OpenCode, and custom ACP agents, with setup feedback and approval controls.',
+          '**mcp:** Add authenticated loopback Streamable HTTP alongside stdio, client configuration helpers, and an activity viewer.',
+          '**terminal:** Support streamed and cropped Kitty images, system sounds for BEL, and a Free Type setting for mouse cursor positioning and selection-based Shell editing.',
+          '**commands:** Add a command send bar with independent tabs, selectable target sessions, and clearer synchronized-input controls.',
+          '**files:** Add path completion, multiple text encodings in editors and previews, FTP external editing, upload restart, and a global external-editor auto-upload preference.',
+          '**settings:** Configure connection-type visibility and order, test translation-provider connections, and use Brazilian Portuguese UI and AI prompt catalogs.',
+          '**updates:** Install signed Linux deb/rpm updates through Polkit or sudo authorization and offer restart after successful installation.',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          '**plugins:** Move extensions to the v2 manifest and SDK with signed catalog installs and scoped capabilities. Existing v1 directories are retained, but extensions require migration; application credentials, backups, and sync formats remain compatible.',
+          '**plugins:** Install independently released RDP, VNC, SPICE, and Android components from Plugins, with manual updates, rollback, and compatible versions retained across application upgrades.',
+          '**ui:** Add a contextual session toolbar, refresh plugin details and resource monitoring, use compact Docker lists, and share Markdown previews between notes and files.',
+          '**ai:** Streamline agent settings and the composer, separate reasoning controls, and improve selector feedback and theme focus styling.',
+          '**highlighting:** Add per-rule match options, session-rule priority, theme-specific foreground/background colors, and explicit apply controls while retaining drafts.',
+        ],
+      },
+      {
+        title: 'Fixed',
+        items: [
+          '**security:** Protect content windows while screen locked, count input across windows for idle locking, and require master-password unlock before editing SSH keys.',
+          '**terminal:** Preserve output across reconnect failures and session closure, stabilize gutter width, apply wrap changes immediately, and correct alternate-screen scrolling and Kitty image lifecycle.',
+          '**input:** Recover Linux X11 input methods, track IME caret bounds, recognize localized and custom TUI credential prompts, and restore Free Type after readline history search.',
+          '**windows:** Synchronize local Shell directories for PowerShell, CMD, and Nushell, improve Shell-specific path quoting, and validate the native-architecture ConPTY host.',
+          '**files:** Prevent corrupt downloads by resuming only from task-owned checkpoints, improve FTP retry and conflict handling, resolve local/WSL parent paths, and preserve input focus around floating menus.',
+          '**remote-desktop:** Coordinate RDP redirect trust and target routes, keep clipboard publication session-owned, add mouse-accessible fullscreen exit controls, and make SPICE TLS optional.',
+          '**ai:** Restore embedded Codex MCP approvals and execution, handle interactive SQL commands, and improve Kimi tool-schema compatibility.',
+          '**settings:** Preserve workspace layout when applying settings and keep newly shipped UI languages when saving; serialize Android discovery and run the managed ADB server only while needed.',
+          '**linux:** Restore native package builds and bundle the OpenSSL runtime in AppImages.',
+        ],
+      },
+      {
+        title: 'Performance',
+        items: [
+          '**transport:** Accelerate ZMODEM transfers and bound SSH/SFTP worker pools.',
+          '**remote-desktop:** Compose RDP frame submissions in the background to reduce UI-thread work.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '[2.0.8] - 2026-11-22',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          '**ftp:** Add FTP connections with FTPS, ASCII transfer mode, and file browsing.',
+          '**terminal:** Add a read-only Local Mode with keyboard/mouse selection and frozen output following, toggled with Ctrl+Enter or macOS Command+Enter.',
+          '**terminal:** Add session keyword-highlight rules and a popup editor, command-block rail visibility, and an option to disable wheel-to-arrow emulation on the alternate screen.',
+          '**connections:** Add an "Open new connections after saving" preference; editing existing connections does not trigger auto-open.',
+          '**terminal:** Allow action-link commands to be inserted into the input line instead of executed immediately.',
+          '**credentials:** Suggest OTP entries whose prompt pattern matches and generate the code when selected.',
+          '**commands:** Add segmented quick-command sending while preserving literal line feeds and cancellation behavior.',
+          '**desktop:** Follow system appearance, add mouse-driven two-finger Android gestures, and show AI message copy buttons and timestamps.',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          '**credentials:** Offer only credentials whose prompt regex matches; unmatched prompts show no suggestions, and password autofill no longer offers the session connection password.',
+          '**connections:** Organize batch editing by protocol, add missing ADB/FTP/SSH fields, and show longer connection descriptions.',
+          '**architecture:** Extract the bounded blocking executor and host-tools presentation into focused crates.',
+        ],
+      },
+      {
+        title: 'Fixed',
+        items: [
+          '**credentials:** Keep manual passwords out of command tracking with an empty vault, reject stale credential fills, and refresh expired OTP codes.',
+          '**terminal:** Correct Local Mode caret navigation, selection and session highlighting; refresh wheel routing after settings changes and allow Enter to reconnect from failure pages.',
+          '**ai:** Repair legacy chat snapshots, deduplicate saved assistant messages, and restore keyboard copying.',
+          '**files:** Harden FTP transfer and session handling; shut down application-owned ADB servers on exit with bounded cleanup.',
+          '**ui:** Correct floating-panel layering and pointer isolation, center child windows near snapped Windows parents, and allow plain keys in shortcut search.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '[2.0.7] - 2026-11-20',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          '**network-tools:** Add a configurable TFTP service with a dedicated service panel.',
+          '**files:** Open the file manager directly from saved SSH connections, add upload/download shortcuts, and reveal local transfer paths in the system file manager.',
+          '**terminal:** Infer revocable command blocks from confirmed command echoes and returning prompts when explicit Shell markers are absent.',
+          '**ssh:** Add an explicit per-connection opt-in for short legacy RSA host keys used by some network devices; keep it disabled by default.',
+          '**import:** Complete WindTerm session, account, and optional quickbar imports.',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          '**files:** Align file-manager navigation and dual-pane context menus with the file browser, and improve path scrolling and creation-dialog focus.',
+          '**terminal:** Group display controls in one menu, align search navigation with VS Code, and improve dark-theme highlight colors.',
+        ],
+      },
+      {
+        title: 'Fixed',
+        items: [
+          '**storage:** Require confirmation before rebuilding missing or damaged databases in the configured data directory, and preserve network-tool settings.',
+          '**serial:** Preserve reconnect settings without asking again, report actual disconnects, make wake input opt-in, and keep connect-time prompts in cloud snapshots.',
+          '**android:** Restart a stopped ADB server on connection failures instead of leaving device discovery or Shell sessions blocked.',
+          '**terminal:** Keep the first and last visible rows selectable without autoscrolling and retain command suggestions during synchronized input.',
+          '**ui:** Correct favorites and tab submenu placement, dim the parent for network-tool dialogs, and keep AI inline code readable in dark themes.',
+          '**network-tools:** Harden TFTP transfers and service shutdown; update TLS dependencies for RustSec advisories.',
+        ],
+      },
+      {
+        title: 'Performance',
+        items: [
+          '**remote-desktop:** Compose VNC framebuffer updates off the UI thread.',
+        ],
+      },
+    ],
+  },
+  {
     version: '[2.0.6] - 2026-11-17',
     sections: [
       {
@@ -2803,6 +2933,136 @@ const changelogReleasesEn: ChangelogRelease[] = [
 ];
 
 const changelogReleasesZhCN: ChangelogRelease[] = [
+  {
+    version: '[未发布]',
+    sections: [
+      {
+        title: '新增',
+        items: [
+          '**Mosh:** 新增原生 Mosh 连接，支持 SSH 引导、UDP 恢复、本地输入预测及辅助 SSH/SFTP 服务。',
+          '**远程桌面:** 新增 SPICE 连接，支持 TCP/TLS、virt-viewer 导入、多显示器、剪贴板、文件发送和音频播放。',
+          '**RDP:** 新增本地资源重定向设置和会话全屏，具体资源支持取决于所选后端和平台。',
+          '**SSH:** 支持导入 OpenSSH ED25519-SK 和 ECDSA-SK 硬件密钥引用，并提供 FIDO2 PIN 和触摸提示。',
+          '**SSH:** 新增需主动选择的 openEuler 国密预设，支持 SM2/SM3、SM4-CTR、自定义选择 SM4-CBC，以及 SM2 OpenSSH/PKCS#8 密钥导入。',
+          '**SSH:** 可为每个 SSH 或 Mosh 连接单独选择允许用于登录的 SSH Agent 身份。',
+          '**X11:** 新增 Windows 托管 X11 组件及系统 XQuartz/Xorg 发现；共享托管服务在认证使用时启动，空闲后自动停止。',
+          '**AI:** 集成 Codex、Claude Code、Gemini CLI、OpenCode 及自定义 ACP Agent，提供配置反馈和审批控制。',
+          '**MCP:** 在 stdio 之外新增带认证的本机回环 Streamable HTTP，提供客户端配置辅助和活动查看器。',
+          '**终端:** 支持 Kitty 图像流和裁剪显示、BEL 系统提示音，并新增 Free Type 设置以控制鼠标定位光标和基于选区的 Shell 编辑。',
+          '**命令:** 新增命令发送栏，支持独立标签页、选择目标会话，并改进同步输入控制。',
+          '**文件:** 新增路径补全、编辑器及预览的多编码支持、FTP 外部编辑、重新上传，以及外部编辑器自动上传的全局偏好。',
+          '**设置:** 支持配置连接类型的显示与顺序、测试翻译服务连接，并新增巴西葡萄牙语界面和 AI 提示词。',
+          '**更新:** 支持通过 Polkit 或 sudo 授权安装已签名的 Linux deb/rpm 更新，并在安装成功后提供重启选项。',
+        ],
+      },
+      {
+        title: '变更',
+        items: [
+          '**插件:** 扩展升级为 v2 清单和 SDK，支持签名目录安装及限定范围的能力授权。保留旧 v1 目录，但扩展需要迁移；应用凭据、备份和同步格式保持兼容。',
+          '**插件:** 从插件面板安装独立发布的 RDP、VNC、SPICE 和 Android 组件，支持手动更新、回滚，并在应用升级后保留兼容版本。',
+          '**界面:** 新增会话上下文工具栏，更新插件详情和资源监控，Docker 改用紧凑列表，并统一笔记与文件的 Markdown 预览。',
+          '**AI:** 精简 Agent 设置和输入区，分离推理控制，并改进选择器反馈及主题焦点样式。',
+          '**高亮:** 新增逐规则匹配选项、会话规则优先级、按主题配置的文字和背景颜色，以及保留草稿的显式应用操作。',
+        ],
+      },
+      {
+        title: '修复',
+        items: [
+          '**安全:** 锁屏时保护内容窗口，自动锁定计时纳入跨窗口输入活动，并要求解锁主密码后才能编辑 SSH 密钥。',
+          '**终端:** 在重连失败和会话关闭时保留输出，稳定行号栏宽度，即时应用换行设置，并修复备用屏幕滚动及 Kitty 图像生命周期。',
+          '**输入:** 恢复 Linux X11 输入法并跟踪 IME 光标位置，识别本地化和自定义 TUI 凭据提示，并修复 readline 历史搜索后的 Free Type 恢复。',
+          '**Windows:** 同步 PowerShell、CMD 和 Nushell 本地 Shell 目录，完善各 Shell 的路径引用，并校验原生架构的 ConPTY 宿主。',
+          '**文件:** 仅从任务自身的检查点续传以防止下载损坏，改进 FTP 重试和冲突处理，修复本地/WSL 父路径解析及浮动菜单附近的输入焦点。',
+          '**远程桌面:** 协调 RDP 重定向信任与目标路由，确保剪贴板发布归属于对应会话，提供鼠标可操作的退出全屏控件，并将 SPICE TLS 改为可选。',
+          '**AI:** 修复内嵌 Codex 的 MCP 审批和执行、交互式 SQL 命令处理，以及 Kimi 工具结构兼容性。',
+          '**设置:** 应用设置时保留工作区布局，保存时保留新增界面语言；串行协调 Android 设备发现，仅在需要时运行托管 ADB 服务。',
+          '**Linux:** 修复原生安装包构建，并在 AppImage 中包含 OpenSSL 运行库。',
+        ],
+      },
+      {
+        title: '性能',
+        items: [
+          '**传输:** 加速 ZMODEM 传输，并限制 SSH/SFTP 工作线程池规模。',
+          '**远程桌面:** 在后台合成 RDP 帧提交，减少 UI 线程工作量。',
+        ],
+      },
+    ],
+  },
+  {
+    version: '[2.0.8] - 2026-11-22',
+    sections: [
+      {
+        title: '新增',
+        items: [
+          '**FTP:** 新增 FTP 连接，支持 FTPS、ASCII 传输模式和文件浏览。',
+          '**终端:** 新增只读本地模式，支持键鼠选区并暂停跟随输出，可用 Ctrl+Enter 或 macOS Command+Enter 切换。',
+          '**终端:** 新增会话关键字高亮规则及弹出编辑器、命令块标记栏显示开关，以及禁用备用屏幕滚轮模拟方向键的选项。',
+          '**连接:** 新增“保存后打开新建连接”偏好；编辑已有连接不会触发自动打开。',
+          '**终端:** 支持将操作链接中的命令插入输入行，而非立即执行。',
+          '**凭据:** 推荐提示模式匹配的 OTP 条目，并在选中时生成验证码。',
+          '**命令:** 新增快捷命令分段发送，保留字面换行和取消行为。',
+          '**桌面:** 支持跟随系统外观、鼠标模拟 Android 双指手势，以及 AI 消息复制按钮和时间戳。',
+        ],
+      },
+      {
+        title: '变更',
+        items: [
+          '**凭据:** 仅推荐提示正则匹配的凭据；未匹配的提示不再显示建议，密码自动填充也不再推荐会话连接密码。',
+          '**连接:** 按协议组织批量编辑，补齐 ADB/FTP/SSH 字段，并显示更长的连接说明。',
+          '**架构:** 将有界阻塞执行器和主机工具界面拆分到专用 crate。',
+        ],
+      },
+      {
+        title: '修复',
+        items: [
+          '**凭据:** 凭据库为空时避免将手动输入的密码记入命令跟踪，拒绝过期的填充请求，并刷新已失效的 OTP 验证码。',
+          '**终端:** 修复本地模式光标导航、选区及会话高亮，设置变更后刷新滚轮路由，并支持在连接失败页按 Enter 重连。',
+          '**AI:** 修复旧聊天快照、已保存助手消息重复及键盘复制。',
+          '**文件:** 加固 FTP 传输和会话处理；退出时在限定时间内清理应用启动的 ADB 服务。',
+          '**界面:** 修复浮动面板层级与指针隔离、Windows 分屏吸附父窗口附近的子窗口居中，以及快捷键搜索中的普通按键输入。',
+        ],
+      },
+    ],
+  },
+  {
+    version: '[2.0.7] - 2026-11-20',
+    sections: [
+      {
+        title: '新增',
+        items: [
+          '**网络工具:** 新增可配置的 TFTP 服务及独立服务面板。',
+          '**文件:** 可从已保存的 SSH 连接直接打开文件管理器，新增上传/下载快捷键，并可在系统文件管理器中定位本地传输路径。',
+          '**终端:** 缺少显式 Shell 标记时，根据已确认的命令回显和返回提示符推断可撤销的命令块。',
+          '**SSH:** 新增逐连接启用旧式短 RSA 主机密钥的选项，以兼容部分网络设备，默认保持关闭。',
+          '**导入:** 完善 WindTerm 会话、账户及可选快捷栏导入。',
+        ],
+      },
+      {
+        title: '变更',
+        items: [
+          '**文件:** 统一文件管理器与文件浏览器的导航及双栏右键菜单，改进路径滚动和新建对话框焦点。',
+          '**终端:** 集中显示控制菜单，对齐 VS Code 的搜索导航，并优化深色主题高亮颜色。',
+        ],
+      },
+      {
+        title: '修复',
+        items: [
+          '**存储:** 在配置的数据目录中重建缺失或损坏的数据库前要求确认，并保留网络工具设置。',
+          '**串口:** 重连时保留设置且不重复询问，报告真实断开，将唤醒输入改为主动启用，并在云快照中保留连接时询问选项。',
+          '**Android:** 连接失败时重启已停止的 ADB 服务，避免设备发现或 Shell 会话持续受阻。',
+          '**终端:** 选择首尾可见行时不再意外滚动，并在同步输入时保留命令建议。',
+          '**界面:** 修复收藏菜单及标签子菜单定位，为网络工具对话框调暗父窗口，并确保深色主题下 AI 行内代码清晰可读。',
+          '**网络工具:** 加固 TFTP 传输和服务关闭，并针对 RustSec 安全公告更新 TLS 依赖。',
+        ],
+      },
+      {
+        title: '性能',
+        items: [
+          '**远程桌面:** 将 VNC 帧缓冲更新合成移至 UI 线程之外。',
+        ],
+      },
+    ],
+  },
   {
     version: '[2.0.6] - 2026-11-17',
     sections: [
