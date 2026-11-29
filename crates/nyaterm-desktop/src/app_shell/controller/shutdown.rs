@@ -463,7 +463,7 @@ impl DesktopController {
                         }
                         Err(error) => {
                             store_runtime.resume_after_failed_shutdown();
-                            controller.cancel_process_quit();
+                            controller.cancel_process_quit(cx);
                             if let Some(id) = workspace_id {
                                 controller.report_workspace_close_failure(
                                     id,
@@ -478,7 +478,7 @@ impl DesktopController {
             }
             Err(error) => {
                 store_runtime.resume_after_failed_shutdown();
-                self.cancel_process_quit();
+                self.cancel_process_quit(cx);
                 if let Some(id) = workspace_id {
                     self.report_workspace_close_failure(id, error.to_string(), cx);
                 }

@@ -6,8 +6,6 @@
 //! same paths as before.
 
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
-use std::{cell::Cell, rc::Rc};
 
 use gpui::{AnyWindowHandle, Entity, FocusHandle};
 use nyaterm_core::{OtpEntry, SavedCredential, SavedPassword, SecretString, SshKey};
@@ -174,7 +172,6 @@ struct SecurityScreenLockState {
     unlock_request_id: u64,
     unlock_busy: bool,
     focus: FocusHandle,
-    last_user_activity_at: Rc<Cell<Instant>>,
 }
 
 impl SecurityFeatureState {
@@ -242,7 +239,6 @@ impl SecurityFeatureState {
                 unlock_request_id: 0,
                 unlock_busy: false,
                 focus: focus.screen_lock,
-                last_user_activity_at: Rc::new(Cell::new(Instant::now())),
             },
             known_hosts: Vec::new(),
             known_hosts_generation: 0,
@@ -568,14 +564,6 @@ impl SecurityFeatureState {
         &self.screen_lock.focus
     }
 
-    pub(crate) fn set_screen_lock_activity(&mut self, activity: Rc<Cell<Instant>>) {
-        self.screen_lock.last_user_activity_at = activity;
-    }
-
-    pub(in crate::features) fn screen_lock_idle_for(&self) -> Duration {
-        self.screen_lock.last_user_activity_at.get().elapsed()
-    }
-
     pub(in crate::features) fn activate_screen_lock(&mut self, status: String) {
         self.lock_secrets();
         self.screen_lock.generation = self.screen_lock.generation.wrapping_add(1);
@@ -612,17 +600,6 @@ impl SecurityFeatureState {
         self.screen_lock.unlock_busy = false;
         self.screen_lock.password_draft.expose_secret_mut().clear();
         self.screen_lock.status.clear();
-        self.screen_lock.last_user_activity_at.set(Instant::now());
-    }
-
-    pub(in crate::features) fn record_screen_lock_user_activity(&mut self) {
-        if !self.screen_lock.locked {
-            self.reset_screen_lock_idle_timer();
-        }
-    }
-
-    pub(in crate::features) fn reset_screen_lock_idle_timer(&mut self) {
-        self.screen_lock.last_user_activity_at.set(Instant::now());
     }
 
     pub(in crate::features) fn set_screen_lock_password_draft(
@@ -1414,7 +1391,6 @@ fn reordered_ids(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
 
     use gpui::TestAppContext;
     use nyaterm_core::{OtpEntry, SavedCredential, SavedPassword, SshKey};
@@ -2095,18 +2071,13 @@ mod tests {
     }
 
     #[test]
-    fn screen_lock_lifecycle_clears_password_and_resets_activity() {
+    fn screen_lock_lifecycle_clears_password_and_restores_focus() {
         let mut security = security_state();
         let cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let previous_focus = cx.update(|cx| cx.focus_handle());
         security.remember_screen_lock_focus(Some(previous_focus.clone()));
         security.set_screen_lock_password_draft("secret".to_string(), "ready".to_string());
-        security
-            .screen_lock
-            .last_user_activity_at
-            .set(std::time::Instant::now() - Duration::from_secs(60));
-        let stale_activity = security.screen_lock.last_user_activity_at.get();
 
         security.activate_screen_lock("locked".to_string());
         security.remember_screen_lock_focus(None);
@@ -2120,17 +2091,5 @@ mod tests {
         assert!(!security.screen_locked());
         assert!(security.screen_lock_password_draft().is_empty());
         assert!(security.screen_lock_status().is_empty());
-        assert!(security.screen_lock.last_user_activity_at.get() > stale_activity);
-    }
-
-    #[test]
-    fn locked_screen_does_not_record_background_activity() {
-        let mut security = security_state();
-        security.activate_screen_lock("locked".to_string());
-        let locked_at = security.screen_lock.last_user_activity_at.get();
-
-        security.record_screen_lock_user_activity();
-
-        assert_eq!(security.screen_lock.last_user_activity_at.get(), locked_at);
     }
 }

@@ -26,10 +26,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 impl DesktopController {
-    pub fn screen_lock_activity(&self) -> Rc<std::cell::Cell<std::time::Instant>> {
-        self.screen_lock_activity.clone()
-    }
-
     pub fn screen_lock_generation(&self) -> u64 {
         self.screen_lock_generation
     }
@@ -39,10 +35,28 @@ impl DesktopController {
     }
 
     pub fn set_screen_locked(&mut self, locked: bool, source: WorkspaceId, cx: &mut Context<Self>) {
+        self.set_screen_locked_for_reason(
+            locked,
+            Some(source),
+            super::idle_lock::ScreenLockReason::Manual,
+            cx,
+        );
+    }
+
+    pub(crate) fn set_screen_locked_for_reason(
+        &mut self,
+        locked: bool,
+        source: Option<WorkspaceId>,
+        reason: super::idle_lock::ScreenLockReason,
+        cx: &mut Context<Self>,
+    ) {
         if self.screen_locked == locked && !locked {
             return;
         }
         self.screen_locked = locked;
+        self.idle_lock.reason = reason;
+        self.idle_lock.suspend();
+        self.request_idle_lock_refresh(cx);
         self.screen_lock_generation = self.screen_lock_generation.wrapping_add(1);
         cx.notify();
         let controller = cx.entity().downgrade();
@@ -51,7 +65,7 @@ impl DesktopController {
         });
         self.request_native_menu_refresh(cx);
         for (id, entry) in &self.windows {
-            if *id == source {
+            if Some(*id) == source {
                 continue;
             }
             let app = entry
@@ -62,7 +76,7 @@ impl DesktopController {
             if let Some(app) = app {
                 let _ = entry.handle.update(cx, |_, window, cx| {
                     app.update(cx, |app, cx| {
-                        app.apply_shared_screen_lock(locked, window, cx)
+                        app.apply_shared_screen_lock_for_reason(locked, reason, window, cx)
                     });
                 });
             }
@@ -369,10 +383,11 @@ impl DesktopController {
     pub fn activate_or_claim_settings(
         &mut self,
         requester: WorkspaceId,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> bool {
         self.settings_owners.retain(|id| *id != requester);
         self.settings_owners.push(requester);
+        self.request_idle_lock_refresh(cx);
         false
     }
 
@@ -380,6 +395,7 @@ impl DesktopController {
         let previous_len = self.settings_owners.len();
         self.settings_owners.retain(|id| *id != workspace_id);
         if self.settings_owners.len() != previous_len {
+            self.request_idle_lock_refresh(cx);
             crate::window_chrome::request_window_decoration_refresh(cx);
         }
     }
@@ -400,13 +416,15 @@ impl DesktopController {
             return false;
         }
         self.process_quitting = true;
+        self.idle_lock.suspend();
         self.auto_sync.operations.pause_and_cancel();
         true
     }
 
-    pub fn cancel_process_quit(&mut self) {
+    pub fn cancel_process_quit(&mut self, cx: &mut Context<Self>) {
         self.restart.cancel();
         self.process_quitting = false;
+        self.request_idle_lock_refresh(cx);
         self.auto_sync.operations.resume();
     }
 

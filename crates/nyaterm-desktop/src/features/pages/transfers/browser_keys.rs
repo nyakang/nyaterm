@@ -48,7 +48,6 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.mark_user_activity();
         if event.keystroke.key == "escape" && self.close_open_transfer_browser_menu(cx) {
             cx.stop_propagation();
             return;

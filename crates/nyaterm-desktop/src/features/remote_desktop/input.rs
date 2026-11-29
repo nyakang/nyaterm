@@ -32,7 +32,6 @@ impl NyaTermApp {
             event.keystroke.modifiers,
         ) {
             cx.stop_propagation();
-            self.mark_user_activity();
         }
     }
 
@@ -214,7 +213,6 @@ impl EntityInputHandler for RemoteDesktopInput {
                 let _ = app.update(cx, |app, _| {
                     if app.session.active_id() == Some(session_id.as_str()) {
                         app.send_remote_committed_text(&session_id, &text);
-                        app.mark_user_activity();
                     }
                 });
             });

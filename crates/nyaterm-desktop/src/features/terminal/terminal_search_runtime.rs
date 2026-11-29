@@ -204,7 +204,6 @@ impl NyaTermApp {
         text: String,
         cx: &mut Context<Self>,
     ) {
-        self.mark_user_activity();
         self.terminal.search.query = text;
         self.terminal.search.active_index = 0;
         self.refresh_terminal_search_state(cx);
@@ -709,7 +708,6 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.mark_user_activity();
         let keystroke = &event.keystroke;
         if keystroke.modifiers.platform || keystroke.modifiers.alt || keystroke.modifiers.control {
             return false;

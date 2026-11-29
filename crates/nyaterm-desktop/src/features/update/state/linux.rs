@@ -209,7 +209,7 @@ mod tests {
                 store.apply_install_event(7, InstallOutcome::Installed);
             });
             assert!(controller.begin_process_quit(cx));
-            controller.cancel_process_quit();
+            controller.cancel_process_quit(cx);
         });
     }
 }

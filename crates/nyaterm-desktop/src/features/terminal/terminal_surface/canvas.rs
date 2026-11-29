@@ -77,7 +77,7 @@ impl NyaTermApp {
         if !self.terminal.input.focus.is_focused(window) {
             return;
         }
-        self.mark_user_activity();
+
         if self.handle_terminal_local_mode_key(event, cx) {
             cx.stop_propagation();
             return;
@@ -766,7 +766,6 @@ impl NyaTermApp {
                             && this.send_terminal_key_release_event(event, cx)
                         {
                             cx.stop_propagation();
-                            this.mark_user_activity();
                         }
                     }))
                     // Empty-workspace bootstrap actions stay available when no session is selected.

@@ -317,10 +317,6 @@ impl NyaTermApp {
         }
     }
 
-    pub(in crate::features) fn mark_user_activity(&mut self) {
-        self.security.record_screen_lock_user_activity();
-    }
-
     pub(in crate::features) fn arm_terminal_input_wake(&mut self, cx: &mut Context<Self>) {
         self.mark_terminal_input_latency_activity(cx);
         self.shell.runtime.terminal_input_wake_generation = self
@@ -466,13 +462,19 @@ impl NyaTermApp {
             .should_log(key, now, SLOW_DIAGNOSTIC_THROTTLE)
     }
 
+    #[cfg(test)]
     pub(in crate::features) fn lock_screen_for_idle(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.lock_app(window, cx);
-        self.security.mark_screen_lock_idle();
+        self.apply_shared_screen_lock_for_reason(
+            true,
+            crate::app_shell::idle_lock::ScreenLockReason::Idle,
+            window,
+            cx,
+        );
+        self.broadcast_screen_lock(true, cx);
         self.shell.set_status(format!(
             "screen locked after {} minute(s) idle",
             self.settings.summary().idle_lock_minutes

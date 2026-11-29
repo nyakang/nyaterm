@@ -330,7 +330,6 @@ impl NyaTermApp {
         self.flush_remote_panel_snapshots(cx);
         self.ensure_cursor_blink_clock(cx);
         self.ensure_header_status_clock(cx);
-        self.ensure_idle_lock_clock(cx);
         // A focus request can only be honoured once its element exists, which is a
         // result of this paint; arming here is both cheap and the earliest correct
         // point.
@@ -366,9 +365,6 @@ impl NyaTermApp {
                         this.defer_floating_panel_outside_click(event.position, window, cx);
                     }
                 }
-            }))
-            .on_click(cx.listener(|this, _, _, _| {
-                this.mark_user_activity();
             }))
             .on_mouse_down(
                 MouseButton::Right,
@@ -1410,12 +1406,6 @@ impl Render for NyaTermApp {
         // whatever the last tick recorded. Nothing here notifies *this* entity, so it
         // cannot loop: surfaces are separate entities.
         self.refresh_window_render_inputs(window, cx);
-        // Safety net for the idle screen-lock deadline. Every unlock and every
-        // settings change arms the clock directly; this catches a path added later
-        // that forgets to, because a clock that failed to arm means the screen never
-        // locks. Costs one bool compare when it is already running, and arming
-        // redundantly is harmless -- the clock just re-checks and defers.
-        self.ensure_idle_lock_clock(cx);
         // Each polling panel owns its own refresh clock; this starts the ones that are
         // wanted and stops the rest. `render` because every input it reads -- which
         // panels are on screen, what the header is showing, which panels settings

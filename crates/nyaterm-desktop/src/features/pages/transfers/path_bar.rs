@@ -688,7 +688,7 @@ impl NyaTermApp {
         if !self.transfer.browser_view().path_editing {
             return;
         }
-        self.mark_user_activity();
+
         self.transfer.update_browser_path_draft(text.clone());
         if let Some(field) = self.existing_text_input("transfer.browser.path")
             && field.read(cx).value(cx) != text

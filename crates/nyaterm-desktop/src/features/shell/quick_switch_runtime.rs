@@ -365,7 +365,7 @@ impl NyaTermApp {
     ) {
         let command_focus = window.focused(cx);
         self.close_quick_switch(cx);
-        self.mark_user_activity();
+
         match item {
             QuickSwitchItem::Extension { contribution, .. } => {
                 self.open_panel(crate::models::NavItem::Plugins, cx);

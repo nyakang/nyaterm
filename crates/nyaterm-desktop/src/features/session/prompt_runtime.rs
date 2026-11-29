@@ -332,7 +332,6 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.mark_user_activity();
         if window.has_active_nya_dialog(cx) || !self.session.prompts.has_active_credential() {
             return false;
         }
@@ -365,7 +364,6 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.mark_user_activity();
         if window.has_active_nya_dialog(cx)
             || !self.session.prompts.has_active_keyboard_interactive()
         {
@@ -406,7 +404,7 @@ impl NyaTermApp {
         if !self.session.prompts.apply_credential_input(prompt_id, text) {
             return;
         }
-        self.mark_user_activity();
+
         cx.notify();
     }
 
@@ -426,7 +424,7 @@ impl NyaTermApp {
         {
             return;
         }
-        self.mark_user_activity();
+
         cx.notify();
     }
 

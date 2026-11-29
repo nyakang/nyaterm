@@ -169,8 +169,7 @@ impl NyaTermApp {
                     .child(empty_message.clone())
             })
             .on_query(move |_, _, cx| {
-                let _ = query_owner.update(cx, |this, cx| {
-                    this.mark_user_activity();
+                let _ = query_owner.update(cx, |_, cx| {
                     cx.notify();
                 });
             })
@@ -178,8 +177,7 @@ impl NyaTermApp {
                 // The wash is captured when this overlay renders. Arrow keys and
                 // hover move the command selection without otherwise notifying
                 // the shell, so rebuild once that selection has changed.
-                let _ = select_owner.update(cx, |this, cx| {
-                    this.mark_user_activity();
+                let _ = select_owner.update(cx, |_, cx| {
                     cx.notify();
                 });
             })
