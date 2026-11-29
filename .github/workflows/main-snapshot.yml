@@ -71,6 +71,9 @@ jobs:
       - name: Install Linux system dependencies
         uses: ./.github/actions/install-linux-deps
       - name: Test workspace
+        # Match CI's stack allowance for debug tests and catalog initialization.
+        env:
+          RUST_MIN_STACK: '16777216'
         run: cargo test --workspace --locked --no-fail-fast
       - name: Test packaging and release helpers
         run: python scripts/ci/test_scripts.py
