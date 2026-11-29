@@ -68,6 +68,7 @@ struct Connection {
     client_resume: bool,
     lifecycle: bool,
     connection_targets: bool,
+    file_upload: bool,
     reader: BufReader<tokio::net::tcp::OwnedReadHalf>,
     writer: tokio::net::tcp::OwnedWriteHalf,
     next_id: u64,
@@ -87,6 +88,7 @@ pub struct BridgeClient {
     negotiated: Arc<AtomicBool>,
     lifecycle: Arc<AtomicBool>,
     connection_targets: Arc<AtomicBool>,
+    file_upload: Arc<AtomicBool>,
 }
 
 impl BridgeClient {
@@ -102,6 +104,7 @@ impl BridgeClient {
             negotiated: Arc::new(AtomicBool::new(false)),
             lifecycle: Arc::new(AtomicBool::new(false)),
             connection_targets: Arc::new(AtomicBool::new(false)),
+            file_upload: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -129,6 +132,10 @@ impl BridgeClient {
 
     pub fn supports_lifecycle(&self) -> bool {
         self.lifecycle.load(Ordering::Acquire)
+    }
+
+    pub fn supports_file_upload(&self) -> bool {
+        self.file_upload.load(Ordering::Acquire)
     }
 
     /// Ensure the bridge connection exists so negotiated features are reflected
@@ -303,6 +310,8 @@ impl BridgeClient {
             .store(connection.lifecycle, Ordering::Release);
         self.connection_targets
             .store(connection.connection_targets, Ordering::Release);
+        self.file_upload
+            .store(connection.file_upload, Ordering::Release);
         guard.connection = Some(connection);
         self.negotiated.store(true, Ordering::Release);
         Ok(())
@@ -395,6 +404,7 @@ async fn connect(endpoint: &BridgeEndpoint) -> std::io::Result<Connection> {
         client_resume: false,
         lifecycle: false,
         connection_targets: false,
+        file_upload: false,
         reader: BufReader::new(read),
         writer: write,
         next_id: 1,
@@ -417,6 +427,10 @@ async fn connect(endpoint: &BridgeEndpoint) -> std::io::Result<Connection> {
     connection.lifecycle = authenticated["features"]
         .as_array()
         .is_some_and(|f| f.iter().any(|v| v == "mcp_lifecycle"));
+    connection.file_upload = authenticated["features"].as_array().is_some_and(|f| {
+        f.iter()
+            .any(|v| v == nyaterm_mcp_protocol::transfers::FEATURE)
+    });
     connection.connection_targets = authenticated["features"]
         .as_array()
         .is_some_and(|features| {
@@ -764,7 +778,7 @@ mod tests {
                     auth.id,
                     json!({
                         "authenticated": true,
-                        "features": ["client_resume", "mcp_lifecycle", "connection_targets"]
+                        "features": ["client_resume", "mcp_lifecycle", "connection_targets", "file_upload"]
                     }),
                 )
                 .await;
@@ -776,11 +790,13 @@ mod tests {
         });
         client.ensure_connected().await;
         assert!(!client.negotiated.load(Ordering::Acquire));
+        assert!(!client.supports_file_upload());
         assert!(!client.supports_lifecycle());
         assert!(!client.supports_connection_targets());
         assert!(client.state.lock().await.connection.is_none());
         client.ensure_connected().await;
         assert!(client.negotiated.load(Ordering::Acquire));
+        assert!(client.supports_file_upload());
         assert!(client.supports_lifecycle());
         assert!(client.supports_connection_targets());
         assert!(client.state.lock().await.connection.is_some());

@@ -59,6 +59,9 @@ mod tests {
         assert!(server.get_tool(tool::TERMINAL_START).is_none());
         assert!(server.get_tool(tool::TERMINAL_POLL).is_none());
         assert!(server.get_tool(tool::TERMINAL_STOP).is_none());
+        assert!(server.get_tool(tool::SFTP_UPLOAD).is_none());
+        assert!(server.get_tool(tool::SFTP_TRANSFER_STATUS).is_none());
+        assert!(server.get_tool(tool::SFTP_TRANSFER_CANCEL).is_none());
         let open = server.get_tool(tool::SESSION_OPEN).unwrap();
         let props = open.input_schema["properties"].as_object().unwrap();
         assert!(props.contains_key("connectionId"));
@@ -407,7 +410,7 @@ mod tests {
                 let result = match request.method.as_str() {
                     "auth" => json!({
                         "authenticated": true,
-                        "features": ["client_resume", "mcp_lifecycle", "connection_targets"]
+                        "features": ["client_resume", "mcp_lifecycle", "connection_targets", "file_upload"]
                     }),
                     "client.attach" => {
                         assert!(request.params["resumeToken"].is_null());

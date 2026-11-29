@@ -89,6 +89,21 @@ impl RemoteSnapshot {
 }
 
 impl UploadRuntime {
+    pub(super) async fn require_new_file(
+        &self,
+        session: &SftpSession,
+        path: &[u8],
+        control: &SftpTransferControl,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            read_snapshot(session, path, control).await?.is_none(),
+            super::SftpUploadDestinationExists
+        );
+        // Remember absence so a file appearing before OPEN cannot become an overwrite.
+        self.remember_target(session, path.to_vec(), false, true, control)
+            .await
+    }
+
     pub(super) fn selected(&self, key: &SftpDuplicateCacheKey) -> Option<Option<String>> {
         self.state
             .lock()
