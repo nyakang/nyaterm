@@ -1,6 +1,6 @@
 use gpui::prelude::{InteractiveElement, ParentElement, Styled};
 use gpui::{Context, Div, IntoElement, SharedString, div, px, rgb};
-use nyaterm_ui::NyaSwitch;
+use nyaterm_ui::{NyaInputShell, NyaSwitch};
 use rust_i18n::t;
 
 use super::super::super::list::{
@@ -96,6 +96,7 @@ pub(super) fn section(
         ConnectionEditorSection::Security => {
             content = content
                 .debug_selector(|| "connection-editor-spice-security".to_owned())
+                .gap_4()
                 .child(switch(
                     "spice-tls",
                     t!("spice.requireTls").into(),
@@ -107,20 +108,34 @@ pub(super) fn section(
                     t!("spice.certificateSubject").into(),
                     ConnectionEditorField::SpiceCertificateSubject,
                     cx,
-                ))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("spice.caPem")),
-                );
+                ));
             if let Some(input) = fields.get(&ConnectionEditorField::SpiceCaPem) {
+                let app = cx.weak_entity();
                 content = content.child(
                     div()
                         .w_full()
-                        .h(px(140.))
+                        .min_w_0()
                         .flex_none()
-                        .child(nyaterm_ui::NyaInput::new(input)),
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(palette.text_muted))
+                                .child(t!("spice.caPemLabel")),
+                        )
+                        .child(
+                            NyaInputShell::new("connection-editor-spice-ca-pem", input)
+                                .multi_line()
+                                .height(px(168.))
+                                .tab_navigation()
+                                .on_secondary_enter(move |window, cx| {
+                                    let _ = app.update(cx, |app, cx| {
+                                        app.save_connection_editor(window, cx)
+                                    });
+                                }),
+                        ),
                 );
             }
         }

@@ -1450,13 +1450,13 @@ pub(super) fn editor_field_seeds(
             ConnectionEditorField::SpiceCaPem,
             draft.spice.ca_pem.clone(),
             false,
-            Empty,
+            I18n("spice.caPemPlaceholder"),
         ),
         (
             ConnectionEditorField::SpiceCertificateSubject,
             draft.spice.certificate_subject.clone(),
             false,
-            Empty,
+            I18n("spice.certificateSubjectPlaceholder"),
         ),
         (
             ConnectionEditorField::SpiceReconnectAttempts,
