@@ -392,7 +392,6 @@ impl NyaTermApp {
         event: &KeyDownEvent,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.mark_user_activity();
         let keystroke = &event.keystroke;
         let primary = keystroke.modifiers.platform || keystroke.modifiers.control;
         if primary && !keystroke.modifiers.alt && matches!(keystroke.key.as_str(), "s" | "S") {

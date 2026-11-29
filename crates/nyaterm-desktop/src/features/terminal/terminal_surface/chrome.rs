@@ -272,7 +272,6 @@ impl NyaTermApp {
                     .child(div().min_w_0().flex_1().h_full().child(
                         NyaInput::new(&search_input).on_enter(move |shift, _, cx| {
                             search_app.update(cx, |this, cx| {
-                                this.mark_user_activity();
                                 this.navigate_terminal_search(if shift { -1 } else { 1 }, cx);
                             });
                         }),

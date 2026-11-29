@@ -754,11 +754,9 @@ impl NyaTermApp {
                                             cx,
                                         );
                                         this.close_tab_actions(cx);
-                                        if this
-                                            .send_rdp_secure_attention(&secure_attention_session_id)
-                                        {
-                                            this.mark_user_activity();
-                                        }
+                                        this.send_rdp_secure_attention(
+                                            &secure_attention_session_id,
+                                        );
                                         cx.notify();
                                     }),
                                 ))

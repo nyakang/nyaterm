@@ -162,8 +162,8 @@ impl NyaTermApp {
                                 else {
                                     return;
                                 };
-                                if let Some((dx, dy)) = capture.motion(*delta) {
-                                    if app
+                                if let Some((dx, dy)) = capture.motion(*delta)
+                                    && app
                                         .remote_desktop
                                         .spice_manager
                                         .send(
@@ -173,12 +173,9 @@ impl NyaTermApp {
                                             },
                                         )
                                         .is_err()
-                                    {
-                                        app.release_spice_pointer(window);
-                                        cx.notify();
-                                    } else {
-                                        app.mark_user_activity();
-                                    }
+                                {
+                                    app.release_spice_pointer(window);
+                                    cx.notify();
                                 }
                                 cx.stop_propagation();
                             }

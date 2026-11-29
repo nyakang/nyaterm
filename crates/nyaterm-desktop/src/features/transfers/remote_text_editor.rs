@@ -41,7 +41,7 @@ impl RemoteTextEditor {
                     this.synced_content = content.clone();
                     let _ = app_for_events.update(cx, |app, cx| {
                         app.transfer.sync_editor_content(&tab_id, content.clone());
-                        app.mark_user_activity();
+
                         cx.notify();
                     });
                 }
@@ -169,16 +169,12 @@ impl Render for RemoteTextEditor {
             document.set_font_size(font_size, cx);
             document.set_font(font.clone(), cx);
         });
-        let activity_app = self.app.clone();
         let save_app = self.app.clone();
         let tab_id = self.tab_id.clone();
         nyaterm_file_browser_gpui::editor::editor_surface(
             &self.document,
             font,
             font_size,
-            std::rc::Rc::new(move |cx| {
-                let _ = activity_app.update(cx, |app, _| app.mark_user_activity());
-            }),
             move |window, cx| {
                 let _ = save_app.update(cx, |app, cx| {
                     app.save_transfer_editor_tab(&tab_id, false, window, cx)

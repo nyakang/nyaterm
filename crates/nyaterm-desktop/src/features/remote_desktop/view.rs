@@ -501,7 +501,6 @@ impl NyaTermApp {
                         Some(event.capslock.on),
                     ) {
                         cx.stop_propagation();
-                        this.mark_user_activity();
                     }
                 }),
             )
@@ -514,13 +513,12 @@ impl NyaTermApp {
 
                 if this.send_rdp_key_up(&key_up_id, &event.keystroke.key) {
                     cx.stop_propagation();
-                    this.mark_user_activity();
                 }
             }))
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 if this.send_rdp_pointer(&move_id, event.position, None, false, cx) {
                     cx.stop_propagation();
-                    this.mark_user_activity();
+
                     if remote_cursor_texture_visible {
                         this.request_remote_cursor_repaint(&move_id, cx);
                     }
@@ -532,15 +530,13 @@ impl NyaTermApp {
                     window.focus(this.remote_desktop.focus(), cx);
                     this.activate_workspace_pane(left_down_id.clone(), cx);
                     this.capture_spice_pointer(&left_down_id, window, cx);
-                    if this.send_rdp_pointer(
+                    this.send_rdp_pointer(
                         &left_down_id,
                         event.position,
                         Some(RdpPointerButton::Left),
                         true,
                         cx,
-                    ) {
-                        this.mark_user_activity();
-                    }
+                    );
                     cx.stop_propagation();
                 }),
             )
@@ -550,15 +546,13 @@ impl NyaTermApp {
                     window.focus(this.remote_desktop.focus(), cx);
                     this.activate_workspace_pane(right_down_id.clone(), cx);
                     this.capture_spice_pointer(&right_down_id, window, cx);
-                    if this.send_rdp_pointer(
+                    this.send_rdp_pointer(
                         &right_down_id,
                         event.position,
                         Some(RdpPointerButton::Right),
                         true,
                         cx,
-                    ) {
-                        this.mark_user_activity();
-                    }
+                    );
                     cx.stop_propagation();
                 }),
             )
@@ -568,60 +562,52 @@ impl NyaTermApp {
                     window.focus(this.remote_desktop.focus(), cx);
                     this.activate_workspace_pane(middle_down_id.clone(), cx);
                     this.capture_spice_pointer(&middle_down_id, window, cx);
-                    if this.send_rdp_pointer(
+                    this.send_rdp_pointer(
                         &middle_down_id,
                         event.position,
                         Some(RdpPointerButton::Middle),
                         true,
                         cx,
-                    ) {
-                        this.mark_user_activity();
-                    }
+                    );
                     cx.stop_propagation();
                 }),
             )
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseUpEvent, _, cx| {
-                    if this.send_rdp_pointer(
+                    this.send_rdp_pointer(
                         &left_up_id,
                         event.position,
                         Some(RdpPointerButton::Left),
                         false,
                         cx,
-                    ) {
-                        this.mark_user_activity();
-                    }
+                    );
                     cx.stop_propagation();
                 }),
             )
             .on_mouse_up(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseUpEvent, _, cx| {
-                    if this.send_rdp_pointer(
+                    this.send_rdp_pointer(
                         &right_up_id,
                         event.position,
                         Some(RdpPointerButton::Right),
                         false,
                         cx,
-                    ) {
-                        this.mark_user_activity();
-                    }
+                    );
                     cx.stop_propagation();
                 }),
             )
             .on_mouse_up(
                 MouseButton::Middle,
                 cx.listener(move |this, event: &MouseUpEvent, _, cx| {
-                    if this.send_rdp_pointer(
+                    this.send_rdp_pointer(
                         &middle_up_id,
                         event.position,
                         Some(RdpPointerButton::Middle),
                         false,
                         cx,
-                    ) {
-                        this.mark_user_activity();
-                    }
+                    );
                     cx.stop_propagation();
                 }),
             )
@@ -634,15 +620,13 @@ impl NyaTermApp {
                     if local_overlay.is_some_and(|bounds| bounds.contains(&event.position)) {
                         return;
                     }
-                    if this.send_rdp_pointer(
+                    this.send_rdp_pointer(
                         &left_up_out_id,
                         event.position,
                         Some(RdpPointerButton::Left),
                         false,
                         cx,
-                    ) {
-                        this.mark_user_activity();
-                    }
+                    );
                 }),
             )
             .on_mouse_up_out(
@@ -651,15 +635,13 @@ impl NyaTermApp {
                     if local_overlay.is_some_and(|bounds| bounds.contains(&event.position)) {
                         return;
                     }
-                    if this.send_rdp_pointer(
+                    this.send_rdp_pointer(
                         &right_up_out_id,
                         event.position,
                         Some(RdpPointerButton::Right),
                         false,
                         cx,
-                    ) {
-                        this.mark_user_activity();
-                    }
+                    );
                 }),
             )
             .on_mouse_up_out(
@@ -668,15 +650,13 @@ impl NyaTermApp {
                     if local_overlay.is_some_and(|bounds| bounds.contains(&event.position)) {
                         return;
                     }
-                    if this.send_rdp_pointer(
+                    this.send_rdp_pointer(
                         &middle_up_out_id,
                         event.position,
                         Some(RdpPointerButton::Middle),
                         false,
                         cx,
-                    ) {
-                        this.mark_user_activity();
-                    }
+                    );
                 }),
             )
             .on_mouse_down(
@@ -690,7 +670,6 @@ impl NyaTermApp {
                         cx,
                     ) {
                         cx.stop_propagation();
-                        this.mark_user_activity();
                     }
                 }),
             )
@@ -705,7 +684,6 @@ impl NyaTermApp {
                         cx,
                     ) {
                         cx.stop_propagation();
-                        this.mark_user_activity();
                     }
                 }),
             )
@@ -720,7 +698,6 @@ impl NyaTermApp {
                         cx,
                     ) {
                         cx.stop_propagation();
-                        this.mark_user_activity();
                     }
                 }),
             )
@@ -735,7 +712,6 @@ impl NyaTermApp {
                         cx,
                     ) {
                         cx.stop_propagation();
-                        this.mark_user_activity();
                     }
                 }),
             )
@@ -752,7 +728,6 @@ impl NyaTermApp {
                     && this.send_remote_wheel(&scroll_id, event.position, delta_x, delta_y)
                 {
                     cx.stop_propagation();
-                    this.mark_user_activity();
                 }
             }))
             .child(canvas)

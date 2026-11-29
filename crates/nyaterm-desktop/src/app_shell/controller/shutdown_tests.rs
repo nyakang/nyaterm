@@ -284,7 +284,7 @@ fn cancelled_exit_reopens_process_admission_without_closing_the_scheduler() {
     controller.update(&mut cx, |controller, cx| {
         assert!(controller.begin_process_quit(cx));
         assert!(!controller.begin_process_quit(cx));
-        controller.cancel_process_quit();
+        controller.cancel_process_quit(cx);
         assert!(controller.sync_operations().accepting());
         assert!(
             controller
@@ -295,6 +295,6 @@ fn cancelled_exit_reopens_process_admission_without_closing_the_scheduler() {
                 .is_ok()
         );
         assert!(controller.begin_process_quit(cx));
-        controller.cancel_process_quit();
+        controller.cancel_process_quit(cx);
     });
 }

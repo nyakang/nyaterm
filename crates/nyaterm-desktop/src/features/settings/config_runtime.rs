@@ -198,7 +198,6 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.mark_user_activity();
         if !self.settings.snapshot_password_prompt_active() {
             return false;
         }
@@ -230,7 +229,7 @@ impl NyaTermApp {
         if !self.settings.apply_snapshot_password_input(text) {
             return;
         }
-        self.mark_user_activity();
+
         cx.notify();
     }
 

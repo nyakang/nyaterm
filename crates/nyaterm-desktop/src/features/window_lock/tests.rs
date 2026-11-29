@@ -335,11 +335,9 @@ fn idle_lock_broadcasts_to_other_workspaces_and_relock_invalidates_the_process_e
         (first_id, &first_app, first_window),
         (second_id, &second_app, second_window),
     ] {
-        let activity = controller.read_with(cx, |controller, _| controller.screen_lock_activity());
         app.update(cx, |app, _| {
             app.set_workspace_identity(id, 0);
             app.set_desktop_controller(controller.downgrade());
-            app.set_screen_lock_activity(activity);
         });
         shells.push(controller.update(cx, |controller, cx| {
             controller.register_tab_drag_test_workspace(id, app.clone(), window, cx)

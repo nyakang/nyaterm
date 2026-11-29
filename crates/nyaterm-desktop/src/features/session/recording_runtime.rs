@@ -289,7 +289,6 @@ impl NyaTermApp {
         text: String,
         cx: &mut Context<Self>,
     ) {
-        self.mark_user_activity();
         self.recording.set_search_draft(text);
         cx.notify();
     }

@@ -63,7 +63,6 @@ impl NyaTermApp {
         event: &KeyDownEvent,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.mark_user_activity();
         let keystroke = &event.keystroke;
         if keystroke.modifiers.alt || keystroke.modifiers.function {
             return false;

@@ -30,6 +30,7 @@ impl NyaTermApp {
         settings: AppSettingsSummary,
         cx: &mut Context<Self>,
     ) {
+        self.request_idle_lock_refresh(cx);
         let command_blocks_changed = self.settings.summary().terminal_show_command_blocks
             != settings.terminal_show_command_blocks;
         let users_changed = self.settings.summary().ui_remote_stats_show_users

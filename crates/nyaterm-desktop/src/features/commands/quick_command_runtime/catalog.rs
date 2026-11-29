@@ -357,7 +357,6 @@ impl NyaTermApp {
         text: String,
         cx: &mut Context<Self>,
     ) {
-        self.mark_user_activity();
         self.commands.set_quick_search_draft(text);
         cx.notify();
     }
@@ -386,7 +385,6 @@ impl NyaTermApp {
         text: String,
         cx: &mut Context<Self>,
     ) {
-        self.mark_user_activity();
         self.commands.set_quick_ai_prompt_draft(text);
         cx.notify();
     }

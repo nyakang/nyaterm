@@ -2,10 +2,7 @@
 
 mod view;
 
-use gpui::{
-    AnyView, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, div,
-};
+use gpui::{AnyView, App, AppContext as _, Context, Entity, FocusHandle, Subscription, Window};
 use nyaterm_core::SecretString;
 use nyaterm_store::{StoreDomain, store_request};
 use nyaterm_ui::root::replacement::{self, RootReplacement};
@@ -256,11 +253,7 @@ pub(crate) fn window_root(
     window: &mut Window,
     cx: &mut Context<NyaRoot>,
 ) -> NyaRoot {
-    let content = cx.new(|_| WindowContent {
-        app: app.clone(),
-        view: view.into(),
-    });
-    let root = nyaterm_ui::nya_root(content, window, cx);
+    let root = nyaterm_ui::nya_root(view, window, cx);
     let guard = cx.new(|cx| WindowLock::new(app, window, cx));
     guard.update(cx, |guard, cx| guard.sync(window, cx));
     replacement::install(&root, guard, cx);
@@ -276,27 +269,6 @@ pub(crate) fn install_main(app: Entity<NyaTermApp>, window: &mut Window, cx: &mu
     };
     let guard = cx.new(|cx| WindowLock::new(app, window, cx));
     root.update(cx, |root, cx| replacement::install(root, guard, cx));
-}
-
-struct WindowContent {
-    app: Entity<NyaTermApp>,
-    view: AnyView,
-}
-impl Render for WindowContent {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .capture_key_down(cx.listener(|this, _, _, cx| this.activity(cx)))
-            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.activity(cx)))
-            .on_mouse_move(cx.listener(|this, _, _, cx| this.activity(cx)))
-            .on_scroll(cx.listener(|this, _, _, cx| this.activity(cx)))
-            .child(self.view.clone())
-    }
-}
-impl WindowContent {
-    fn activity(&self, cx: &mut Context<Self>) {
-        self.app.update(cx, |app, _| app.mark_user_activity());
-    }
 }
 
 #[cfg(test)]

@@ -59,7 +59,7 @@ impl NyaTermApp {
             .filter(|session_id| self.remote_desktop.is_session(session_id))
         {
             let _ = self.send_remote_committed_text(&session_id, &text);
-            self.mark_user_activity();
+
             cx.notify();
             return;
         }
@@ -119,9 +119,8 @@ impl NyaTermApp {
                 t!("terminal.multiLinePasteTextPlaceholder").to_string(),
             )
         });
-        let subscription = cx.subscribe(&editor, |this, _, event: &NyaDocumentEditorEvent, cx| {
+        let subscription = cx.subscribe(&editor, |_, _, event: &NyaDocumentEditorEvent, cx| {
             if matches!(event, NyaDocumentEditorEvent::Changed(_)) {
-                this.mark_user_activity();
                 cx.notify();
             }
         });
@@ -542,7 +541,6 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.mark_user_activity();
         match multi_line_paste_shortcut(&event.keystroke) {
             Some(MultiLinePasteShortcut::Cancel) => self.close_multi_line_paste(window, cx),
             Some(MultiLinePasteShortcut::Direct) => self.direct_multi_line_paste(window, cx),
