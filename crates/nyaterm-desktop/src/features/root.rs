@@ -1112,11 +1112,15 @@ impl NyaTermApp {
                 // presses can reach the native window procedure and start a drag.
                 this.child(modal_overlay_layer(self.lock_screen_overlay(window, cx)))
             })
-            // Authentication follows app overlays, but component dialogs opened
-            // from it (key editing and unlocking) must retain pointer ownership.
-            .when(overlay.ssh_auth_open, |this| {
-                this.child(self.ssh_auth_prompt_layer(cx))
-            })
+            // Background SSH operations can request credentials while another
+            // overlay is open, so authentication must be the topmost overlay.
+            // A native connection editor is a separate OS window and paints the
+            // same prompt itself; keeping the main-window copy would show two
+            // cards when the editor does not fully cover this window.
+            .when(
+                overlay.ssh_auth_open && !self.connection_state.editor_window_is_open_or_pending(),
+                |this| this.child(self.ssh_auth_prompt_layer(cx)),
+            )
     }
 
     fn ai_full_access_confirmation_overlay(

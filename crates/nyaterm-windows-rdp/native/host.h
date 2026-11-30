@@ -15,6 +15,11 @@ struct NyaRdpConfig {
     uint32_t redirect_smartcards, redirect_microphone, redirect_webauthn;
     uint32_t audio_mode;
     uint32_t admin, reconnect, max_attempts, performance;
+    /// `AuthenticationLevel`: 0 accepts without validating, 1 requires a
+    /// trusted certificate, 2 prompts when validation fails.
+    uint32_t certificate_policy;
+    /// 1 = never show a system dialog (connection tests own no user).
+    uint32_t unattended;
 };
 struct NyaRdpEvent { uint64_t generation; uint32_t kind; int32_t code; uint32_t extended; };
 struct NyaRdpRect { int32_t x, y, width, height; uint32_t scale; };
