@@ -4,7 +4,6 @@ use crate::theme::ThemePalette;
 
 pub(in crate::features) use nyaterm_ui::presentation::{
     action_button as tab_action_button, menu_item as tab_menu_item_enabled_with_icon,
-    menu_item_with_shortcut as tab_menu_item_enabled_with_shortcut_icon,
     menu_separator as tab_menu_separator, shortcut_action as empty_workspace_action,
 };
 
@@ -20,9 +19,6 @@ fn tab_menu_icon(id: &str) -> Option<&'static str> {
         "tab-ctx-multiplex" | "tab-ctx-smart-split" => Some("icons/menu/call-split.svg"),
         "tab-ctx-reconnect" => Some("icons/session/reconnect.svg"),
         "tab-ctx-disconnect" => Some("icons/session/disconnect.svg"),
-        "tab-ctx-rdp-secure-attention" => Some("icons/security.svg"),
-        "tab-ctx-rdp-fullscreen" => Some("icons/session/fullscreen.svg"),
-        "tab-ctx-rdp-exit-fullscreen" => Some("icons/session/exit-fullscreen.svg"),
         "tab-ctx-split-h" | "tab-ctx-window-below" | "tab-ctx-tile-h" => {
             Some("icons/menu/horizontal.svg")
         }
@@ -47,20 +43,6 @@ pub(in crate::features) fn tab_menu_item(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     tab_menu_item_enabled(palette, id, label, true, on_click)
-}
-
-pub(in crate::features) fn tab_menu_item_with_shortcut(
-    palette: ThemePalette,
-    id: impl Into<String>,
-    label: impl Into<String>,
-    shortcut: impl Into<String>,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    let id = id.into();
-    let icon_path = tab_menu_icon(&id);
-    tab_menu_item_enabled_with_shortcut_icon(
-        palette, id, label, shortcut, icon_path, true, on_click,
-    )
 }
 
 pub(in crate::features) fn tab_menu_item_enabled(
