@@ -1,7 +1,9 @@
 //! Direct uploads retain one verified handle through writing and metadata restoration.
 
 use super::upload_metadata::finish_upload_metadata;
-use super::upload_runtime::{UploadRetryUnsafe, UploadRuntime, confirmed_failure};
+use super::upload_runtime::{
+    UploadRetryUnsafe, UploadRuntime, classify_create_failure, confirmed_failure,
+};
 use super::upload_source::UploadReader;
 use super::{
     SftpPathCodec, SftpTransferControl, await_sftp_request, sftp_timestamp_secs,
@@ -102,8 +104,18 @@ where
     } else {
         OpenFlags::WRITE
     };
-    let mut remote =
-        await_sftp_request(control, sftp.open_with_flags_bytes(raw_path.clone(), flags)).await?;
+    let mut remote = match await_sftp_request(
+        control,
+        sftp.open_with_flags_bytes(raw_path.clone(), flags),
+    )
+    .await
+    {
+        Ok(remote) => remote,
+        Err(error) if before.is_none() => {
+            return Err(classify_create_failure(sftp, &raw_path, control, error).await);
+        }
+        Err(error) => return Err(error),
+    };
     let opened = runtime
         .verify_handle(sftp, &remote, &raw_path, before.as_ref(), control)
         .await?;

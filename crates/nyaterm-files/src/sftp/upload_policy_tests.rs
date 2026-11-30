@@ -64,18 +64,17 @@ fn destination_appearing_at_exclusive_open_is_never_overwritten_or_retried_as_ow
     let source = directory.path().join("source");
     std::fs::write(&source, b"new")?;
     files.lock().unwrap().replace_on_open = Some(b"other writer".to_vec());
-    assert!(
-        service
-            .upload_file_with_overwrite_policy(
-                &source,
-                "/raced",
-                SftpTransferControl::new(),
-                SftpTransferOptions::default().with_max_retries(3),
-                false,
-                |_| {}
-            )
-            .is_err()
-    );
+    let error = service
+        .upload_file_with_overwrite_policy(
+            &source,
+            "/raced",
+            SftpTransferControl::new(),
+            SftpTransferOptions::default().with_max_retries(3),
+            false,
+            |_| {},
+        )
+        .unwrap_err();
+    assert!(error.is::<SftpUploadDestinationExists>());
     let peer = files.lock().unwrap();
     assert_eq!(peer.contents[b"/raced".as_slice()], b"other writer");
     assert_eq!(peer.open_flags.len(), 1);
@@ -251,5 +250,124 @@ fn legacy_path_upload_still_accepts_source_symlinks() -> anyhow::Result<()> {
         files.lock().unwrap().contents[b"/legacy".as_slice()],
         b"contents"
     );
+    Ok(())
+}
+
+#[test]
+fn create_failure_requires_confirmed_existence_and_preserves_other_errors() -> anyhow::Result<()> {
+    // generic failure + absence; permission failure + occupied target;
+    // generic failure + failed existence probe; lost OPEN reply + occupied target.
+    for (open_error, occupied, probe_error, disconnect) in [
+        (Some(4), false, None, false),
+        (Some(3), true, None, false),
+        (Some(4), true, Some(3), false),
+        (None, true, None, true),
+    ] {
+        let (service, files) = service("UTF-8");
+        let directory = tempfile::tempdir()?;
+        let source = directory.path().join("source");
+        std::fs::write(&source, b"new")?;
+        {
+            let mut peer = files.lock().unwrap();
+            peer.open_error = open_error;
+            peer.replace_on_open = occupied.then(|| b"other writer".to_vec());
+            peer.stat_error_after_open = probe_error;
+            peer.disconnect_on_request = disconnect.then_some(3);
+        }
+        let error = service
+            .upload_file_with_overwrite_policy(
+                source,
+                "/target",
+                SftpTransferControl::new(),
+                SftpTransferOptions::default().with_max_retries(3),
+                false,
+                |_| {},
+            )
+            .unwrap_err();
+        assert!(!error.is::<SftpUploadDestinationExists>());
+        let peer = files.lock().unwrap();
+        assert_eq!(peer.open_flags.len(), 1);
+        assert!(peer.writes.is_empty());
+        if occupied {
+            assert_eq!(peer.contents[b"/target".as_slice()], b"other writer");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn existing_dangling_symlinks_are_destination_conflicts_without_opening() -> anyhow::Result<()> {
+    let (service, files) = service("UTF-8");
+    let directory = tempfile::tempdir()?;
+    let source = directory.path().join("source");
+    std::fs::write(&source, b"new")?;
+    files
+        .lock()
+        .unwrap()
+        .links
+        .insert(b"/target".to_vec(), b"/missing".to_vec());
+    let error = service
+        .upload_file_with_overwrite_policy(
+            source,
+            "/target",
+            SftpTransferControl::new(),
+            SftpTransferOptions::default().with_max_retries(3),
+            false,
+            |_| {},
+        )
+        .unwrap_err();
+    assert!(error.is::<SftpUploadDestinationExists>());
+    let peer = files.lock().unwrap();
+    assert!(peer.open_flags.is_empty());
+    assert!(peer.contents.is_empty());
+    assert_eq!(peer.links[b"/target".as_slice()], b"/missing");
+    Ok(())
+}
+
+#[test]
+fn an_unacknowledged_create_is_not_reclassified_as_a_destination_conflict() -> anyhow::Result<()> {
+    let (service, files) = service("UTF-8");
+    service
+        .compatibility
+        .as_ref()
+        .unwrap()
+        .cache
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .sftp
+        .set_timeout(1);
+    {
+        let mut peer = files.lock().unwrap();
+        peer.replace_on_open = Some(b"other writer".to_vec());
+        peer.request_delay
+            .insert(3, std::time::Duration::from_secs(2));
+    }
+    let directory = tempfile::tempdir()?;
+    let source = directory.path().join("source");
+    std::fs::write(&source, b"new")?;
+    let error = service
+        .upload_file_with_overwrite_policy(
+            source,
+            "/target",
+            SftpTransferControl::new(),
+            SftpTransferOptions::default().with_max_retries(3),
+            false,
+            |_| {},
+        )
+        .unwrap_err();
+    assert!(!error.is::<SftpUploadDestinationExists>());
+    let peer = files.lock().unwrap();
+    assert_eq!(peer.open_flags.len(), 1);
+    assert!(peer.writes.is_empty());
+    assert_eq!(peer.contents[b"/target".as_slice()], b"other writer");
+    // An uncertain OPEN is not followed by a probe that could bless its effects.
+    let open = peer
+        .request_kinds
+        .iter()
+        .position(|kind| *kind == 3)
+        .unwrap();
+    assert!(!peer.request_kinds[open + 1..].contains(&7));
     Ok(())
 }
