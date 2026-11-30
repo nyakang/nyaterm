@@ -181,28 +181,6 @@ impl NyaTermApp {
         self.sync_host_tools(cx);
     }
 
-    pub(in crate::features) fn reveal_transfer_panel(
-        &mut self,
-        session_id: &str,
-        job_id: &str,
-        cx: &mut Context<Self>,
-    ) {
-        if self.session.metadata(session_id).is_none()
-            || !self
-                .transfer
-                .transfer_jobs()
-                .iter()
-                .any(|job| job.id == job_id && job.session_id.as_deref() == Some(session_id))
-        {
-            return;
-        }
-        self.activate_workspace_pane(session_id.to_owned(), cx);
-        self.transfer.select_transfer_job_id(job_id);
-        self.ensure_panel_open(NavItem::Transfers, cx);
-        self.defer_transfer_panel_snapshot_flush(cx);
-        cx.notify();
-    }
-
     pub(in crate::features) fn toggle_left_sidebar(&mut self, cx: &mut Context<Self>) {
         let browser_was_visible = self.transfer_browser_is_visible();
         if self.shell.panels.multi_open {

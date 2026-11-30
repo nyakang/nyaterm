@@ -291,6 +291,30 @@ impl NyaTermApp {
         );
     }
 
+    pub(in crate::features) fn submit_terminal_local_progress(
+        &self,
+        session_id: &str,
+        command: nyaterm_terminal::local_progress::LocalProgressCommand,
+    ) {
+        if self.terminal.session_id_is_retired(session_id) {
+            return;
+        }
+        if matches!(
+            command,
+            nyaterm_terminal::local_progress::LocalProgressCommand::Begin { .. }
+        ) {
+            self.terminal.view.frame_pipeline.ensure_session(
+                session_id.to_owned(),
+                self.effective_session_encoding(session_id),
+                self.terminal_scrollback_line_limit(),
+            );
+        }
+        self.terminal
+            .view
+            .frame_pipeline
+            .submit_local_progress(session_id.to_owned(), command);
+    }
+
     pub(in crate::features) fn submit_terminal_frame_outputs(
         &self,
         outputs: Vec<(String, Vec<u8>)>,

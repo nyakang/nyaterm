@@ -26,16 +26,27 @@ pub(in crate::features) enum StagedQuickCommandWriteError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::features) enum TerminalInputBlockReason {
     ReadingMode,
+    ProtocolTransfer,
 }
 
 impl From<TerminalInputBlockReason> for String {
-    fn from(_: TerminalInputBlockReason) -> Self {
-        rust_i18n::t!("terminalCtx.localModeStatus").to_string()
+    fn from(reason: TerminalInputBlockReason) -> Self {
+        match reason {
+            TerminalInputBlockReason::ReadingMode => {
+                rust_i18n::t!("terminalCtx.localModeStatus").to_string()
+            }
+            TerminalInputBlockReason::ProtocolTransfer => {
+                rust_i18n::t!("zmodem.inputBlocked").to_string()
+            }
+        }
     }
 }
 impl From<TerminalInputBlockReason> for StagedQuickCommandWriteError {
-    fn from(_: TerminalInputBlockReason) -> Self {
-        Self::ReadingMode
+    fn from(reason: TerminalInputBlockReason) -> Self {
+        match reason {
+            TerminalInputBlockReason::ReadingMode => Self::ReadingMode,
+            TerminalInputBlockReason::ProtocolTransfer => Self::Failed(String::from(reason)),
+        }
     }
 }
 
@@ -144,6 +155,9 @@ impl NyaTermApp {
     ) -> Result<(), TerminalInputBlockReason> {
         if self.terminal.local_mode.is_active_for(Some(session_id)) {
             return Err(TerminalInputBlockReason::ReadingMode);
+        }
+        if self.zmodem_owns_terminal_input(session_id) {
+            return Err(TerminalInputBlockReason::ProtocolTransfer);
         }
         Ok(())
     }

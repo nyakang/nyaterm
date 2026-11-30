@@ -4972,6 +4972,9 @@
     "viewRelease": "查看發布頁"
   },
   "zmodem": {
+    "sendingFile": "正在傳送：%{fileName}",
+    "receivingFile": "正在接收：%{fileName}",
+    "inputBlocked": "ZMODEM 正在傳輸；按 Ctrl+C 取消",
     "cancel": "取消",
     "cancelled": "ZMODEM 傳輸已取消",
     "cancelling": "正在取消…",

@@ -19,6 +19,10 @@ pub(super) struct TerminalFrameScrollTarget {
 
 #[derive(Debug)]
 pub(super) enum TerminalFrameCommand {
+    LocalProgress {
+        session_id: String,
+        command: Box<nyaterm_terminal::local_progress::LocalProgressCommand>,
+    },
     MoshFrame {
         session_id: String,
         frame: nyaterm_transport::mosh::MoshFrame,
@@ -337,6 +341,27 @@ pub(super) fn push_terminal_frame_command(
     command: TerminalFrameCommand,
 ) {
     match command {
+        TerminalFrameCommand::LocalProgress {
+            session_id,
+            command,
+        } => {
+            if let nyaterm_terminal::local_progress::LocalProgressCommand::Update { id, .. } =
+                command.as_ref()
+                && let Some(TerminalFrameCommand::LocalProgress {
+                    session_id: previous_session,
+                    command: previous,
+                }) = commands.back_mut()
+                && previous_session == &session_id
+                && matches!(previous.as_ref(), nyaterm_terminal::local_progress::LocalProgressCommand::Update { id: previous_id, .. } if previous_id == id)
+            {
+                *previous = command;
+                return;
+            }
+            commands.push_back(TerminalFrameCommand::LocalProgress {
+                session_id,
+                command,
+            });
+        }
         TerminalFrameCommand::Output {
             session_id,
             data,
@@ -537,6 +562,7 @@ pub(super) fn terminal_frame_command_is_fence(_command: &TerminalFrameCommand) -
     if matches!(
         _command,
         TerminalFrameCommand::RekeySession { .. }
+            | TerminalFrameCommand::LocalProgress { .. }
             | TerminalFrameCommand::SetColorPalette { .. }
             | TerminalFrameCommand::SetCollapsedCommands { .. }
             | TerminalFrameCommand::SetLogicalLineSnapshots { .. }
