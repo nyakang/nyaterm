@@ -30,6 +30,7 @@ pub(super) struct TerminalAssistState {
     pub(super) credential_prompt_classifier: CredentialAutofillMatcher,
     pub(super) credential_prompt_awaiting_output: bool,
     pub(super) credential_autofill_generation: u64,
+    pub(super) credential_access_stamp: Option<(u64, u64)>,
     pub(super) credential_autofill_pending: Option<PendingCredentialAutofill>,
     pub(super) credential_autofill_detection_pending: bool,
     pub(super) credential_autofill_next_request_id: u64,
@@ -50,6 +51,7 @@ impl TerminalAssistState {
             credential_prompt_classifier: CredentialAutofillMatcher::default(),
             credential_prompt_awaiting_output: false,
             credential_autofill_generation: 0,
+            credential_access_stamp: None,
             credential_autofill_pending: None,
             credential_autofill_detection_pending: false,
             credential_autofill_next_request_id: 0,
@@ -199,7 +201,7 @@ mod tests {
         let mut state = TerminalAssistState::new();
         state.credential_autofill_pending = Some(PendingCredentialAutofill {
             session_id: "session".into(),
-            credential_id: "credential".into(),
+            candidate: "credential".into(),
             expires_at_ms: u64::MAX,
         });
         state.credential_autofill_pending_request = Some(CredentialAutofillMatchRequestKey {

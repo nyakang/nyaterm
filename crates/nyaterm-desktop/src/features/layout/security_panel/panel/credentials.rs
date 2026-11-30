@@ -1,3 +1,5 @@
+mod group;
+
 use rust_i18n::t;
 
 use gpui::{Context, FontWeight, div, prelude::*, px, rgb};
@@ -43,18 +45,34 @@ impl NyaTermApp {
                 .border_color(rgb(palette.border))
                 .overflow_hidden();
             for (index, entry) in entries.into_iter().enumerate() {
+                if entry.auth_source
+                    == nyaterm_core::models::credentials::CredentialAuthSource::AccountGroup
+                {
+                    let row = self.security_credential_group_row(&entry, palette, cx);
+                    rows = rows.child(security_sortable_row(
+                        row,
+                        SecurityAuthTab::Credentials,
+                        entry.id.clone(),
+                        palette,
+                        self,
+                        cx,
+                    ));
+                    continue;
+                }
+                let metadata = entry.prompt_metadata(self.security.passwords());
+                let key = metadata.candidate_key();
                 let id = entry.id.clone();
                 let edit_id = entry.id.clone();
                 let delete_id = entry.id.clone();
-                let reveal_id = entry.id.clone();
-                let is_revealed = self.security.revealed_credential(&entry.id).is_some();
+                let reveal_id = key.clone();
+                let is_revealed = self.security.revealed_credential(&key).is_some();
                 let secret = self
                     .security
-                    .revealed_credential(&entry.id)
+                    .revealed_credential(&key)
                     .map(str::to_string)
                     .unwrap_or_default();
-                let username_copy_id = entry.id.clone();
-                let password_copy_id = entry.id.clone();
+                let username_copy_id = key.clone();
+                let password_copy_id = key.clone();
                 rows = rows.child(security_sortable_row(
                     div()
                         .min_h(px(48.))
@@ -126,9 +144,9 @@ impl NyaTermApp {
                                                         .text_size(px(10.))
                                                         .text_color(rgb(palette.text_dimmed))
                                                         .overflow_hidden()
-                                                        .child(truncate_preview(&entry.username, 28)),
+                                                        .child(truncate_preview(&metadata.username, 28)),
                                                 )
-                                                .when(!entry.username.is_empty(), |this| {
+                                                .when(!metadata.username.is_empty(), |this| {
                                                     this.child(
                                                         nyaterm_ui::NyaIconButton::new(
                                                             format!(
@@ -151,6 +169,15 @@ impl NyaTermApp {
                                                     )
                                                 }),
                                         )
+                                        .when(entry.auth_source == nyaterm_core::models::credentials::CredentialAuthSource::Account, |this| {
+                                            let account = self.security.passwords().iter().find(|account| Some(&account.id) == entry.account_id.as_ref());
+                                            let label = match account {
+                                                Some(account) => format!("{}: {}{}", t!("credentialManager.linkedAccount"), account.name,
+                                                    if account.has_password { String::new() } else { format!(" · {}", t!("credentialManager.accountNoPassword")) }),
+                                                None => t!("credentialManager.accountMissing").to_string(),
+                                            };
+                                            this.child(div().text_xs().text_color(rgb(palette.text_muted)).child(label))
+                                        })
                                         .when(is_revealed, |this| {
                                             this.child(
                                                 div()
@@ -180,9 +207,10 @@ impl NyaTermApp {
                                                                 t!("common.copyToClipboard"),
                                                             )
                                                             .on_click(cx.listener(
-                                                                move |this, _, _, cx| {
+                                                                move |this, _, window, cx| {
                                                                     this.copy_security_credential_password(
                                                                         password_copy_id.clone(),
+                                                                        window,
                                                                         cx,
                                                                     );
                                                                 },

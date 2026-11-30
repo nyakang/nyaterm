@@ -1,6 +1,6 @@
 //! Metadata-only matching. The caller owns expiry, authorization and secret resolution.
-use super::{CredentialPromptKind, compile_prompt_regex, get_credential_prompt_pattern};
-use crate::models::SavedCredential;
+use super::{CredentialPromptKind, compile_prompt_regex};
+use crate::models::credentials::{CredentialCandidateKey, CredentialPromptMetadata};
 use std::collections::HashMap;
 
 const CREDENTIAL_AUTOFILL_MATCH_REGEX_CACHE_LIMIT: usize = 512;
@@ -57,7 +57,7 @@ impl CredentialAutofillMatcher {
 /// center's credential vault, or an OTP entry whose prompt pattern matches.
 #[derive(Clone, PartialEq, Eq)]
 pub enum CredentialAutofillTarget {
-    Vault(SavedCredential),
+    Vault(CredentialPromptMetadata),
     Otp(OtpPromptTarget),
 }
 
@@ -87,7 +87,7 @@ impl CredentialAutofillTarget {
 #[derive(Clone, PartialEq, Eq)]
 pub struct PendingCredentialAutofill {
     pub session_id: String,
-    pub credential_id: String,
+    pub candidate: CredentialCandidateKey,
     pub expires_at_ms: u64,
 }
 
@@ -222,7 +222,7 @@ fn credential_autofill_match_outcome(
     {
         let pending_credential = request.credentials.iter().find_map(|target| match target {
             CredentialAutofillTarget::Vault(credential)
-                if credential.id == pending.credential_id =>
+                if credential.candidate_key() == pending.candidate =>
             {
                 Some(credential)
             }
@@ -348,7 +348,7 @@ fn otp_matches_prompt_cached(
 }
 
 fn credential_matches_prompt_cached(
-    credential: &SavedCredential,
+    credential: &CredentialPromptMetadata,
     kind: CredentialPromptKind,
     output: &str,
     regex_cache: &mut HashMap<String, regex::Regex>,
@@ -363,7 +363,12 @@ fn credential_matches_prompt_cached(
         return false;
     }
 
-    let pattern = get_credential_prompt_pattern(credential, kind);
+    let pattern = match kind {
+        CredentialPromptKind::Username => credential.username_prompt_regex.as_deref(),
+        CredentialPromptKind::Password => credential.password_prompt_regex.as_deref(),
+    }
+    .unwrap_or_default()
+    .trim();
     if pattern.is_empty() {
         return false;
     }
@@ -372,7 +377,7 @@ fn credential_matches_prompt_cached(
         if regex_cache.len() >= CREDENTIAL_AUTOFILL_MATCH_REGEX_CACHE_LIMIT {
             regex_cache.clear();
         }
-        let Some(regex) = compile_prompt_regex(&pattern) else {
+        let Some(regex) = compile_prompt_regex(pattern) else {
             return false;
         };
         regex_cache.insert(cache_key.clone(), regex);
@@ -390,13 +395,13 @@ pub fn detect_live_prompt_kind(prompt: &str) -> Option<CredentialPromptKind> {
 
 #[cfg(test)]
 mod tests {
+    use crate::models::SavedCredential;
     use std::collections::HashMap;
 
     use super::{
         CredentialAutofillMatchOutcome, CredentialAutofillMatchRequest,
         CredentialAutofillMatchRequestKey, CredentialAutofillTarget, CredentialPromptKind,
-        PendingCredentialAutofill, SavedCredential, credential_autofill_action,
-        credential_autofill_match_outcome,
+        PendingCredentialAutofill, credential_autofill_action, credential_autofill_match_outcome,
     };
 
     fn credential(
@@ -407,6 +412,9 @@ mod tests {
         has_password: bool,
     ) -> SavedCredential {
         SavedCredential {
+            auth_source: Default::default(),
+            account_id: None,
+            account_ids: Vec::new(),
             id: id.to_string(),
             sort_order: 0,
             name: id.to_string(),
@@ -422,7 +430,7 @@ mod tests {
     fn vault_credentials(credentials: Vec<SavedCredential>) -> Vec<CredentialAutofillTarget> {
         credentials
             .into_iter()
-            .map(CredentialAutofillTarget::Vault)
+            .map(|entry| CredentialAutofillTarget::Vault(entry.prompt_metadata(&[])))
             .collect()
     }
 
@@ -624,7 +632,7 @@ mod tests {
                 targets.clone(),
                 Some(PendingCredentialAutofill {
                     session_id: session.into(),
-                    credential_id: "gate".into(),
+                    candidate: "gate".into(),
                     expires_at_ms: u64::MAX,
                 }),
             ));
@@ -654,7 +662,7 @@ mod tests {
             targets,
             Some(PendingCredentialAutofill {
                 session_id: "s1".into(),
-                credential_id: "selected".into(),
+                candidate: "selected".into(),
                 expires_at_ms: u64::MAX,
             }),
         ));
@@ -774,7 +782,7 @@ mod tests {
                 )]),
                 Some(PendingCredentialAutofill {
                     session_id: "s1".to_string(),
-                    credential_id: "c1".to_string(),
+                    candidate: "c1".into(),
                     expires_at_ms: u64::MAX,
                 }),
             ),
@@ -798,7 +806,9 @@ mod tests {
         // The pending flow is entered by selecting a username suggestion, so
         // its auto-fill keeps the vault path working.
         let outcome = CredentialAutofillMatchOutcome::AutoFill {
-            credential: CredentialAutofillTarget::Vault(credential("c1", "root", None, None, true)),
+            credential: CredentialAutofillTarget::Vault(
+                credential("c1", "root", None, None, true).prompt_metadata(&[]),
+            ),
             kind: CredentialPromptKind::Password,
         };
 

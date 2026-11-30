@@ -151,12 +151,28 @@ impl SecurityStoreProxy {
         self.mutate(move |store| store.save_credential(entry))
     }
 
+    pub(super) fn save_credential_with_update(
+        &self,
+        entry: SavedCredential,
+        update: nyaterm_core::models::credentials::PasswordUpdate,
+    ) -> Result<String, StoreClientError> {
+        self.mutate(move |store| store.save_credential_with_update(entry, update))
+    }
+
     pub(super) fn load_decrypted_credential_by_id(
         &self,
         credential_id: &str,
     ) -> Result<Option<DecryptedSavedCredential>, StoreClientError> {
         let credential_id = credential_id.to_string();
         self.request(move |store| store.load_decrypted_credential_by_id(&credential_id))
+    }
+
+    pub(super) fn load_decrypted_credential_candidate(
+        &self,
+        key: &nyaterm_core::models::credentials::CredentialCandidateKey,
+    ) -> Result<Option<DecryptedSavedCredential>, StoreClientError> {
+        let key = key.clone();
+        self.request(move |store| store.load_decrypted_credential_candidate(&key))
     }
 
     pub(super) fn reorder_credentials(

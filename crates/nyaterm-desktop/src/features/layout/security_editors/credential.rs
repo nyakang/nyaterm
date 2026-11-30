@@ -1,9 +1,13 @@
+mod account_picker;
+
 use rust_i18n::t;
 
 use std::borrow::Cow;
 
 use gpui::{Context, IntoElement, KeyDownEvent, div, prelude::*, px, rgb};
+use nyaterm_core::models::credentials::CredentialAuthSource;
 use nyaterm_core::validate_prompt_regex;
+use nyaterm_ui::NyaSelectOption;
 
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
 use crate::models::SecurityCredentialEditorState;
@@ -28,6 +32,46 @@ impl NyaTermApp {
             || validate_prompt_regex(&editor.username_prompt_regex);
         let password_regex_valid = editor.password_prompt_regex.trim().is_empty()
             || validate_prompt_regex(&editor.password_prompt_regex);
+        let source_options = vec![
+            NyaSelectOption::new("direct", t!("credentialManager.sourceDirect").to_string()),
+            NyaSelectOption::new("account", t!("credentialManager.sourceAccount").to_string()),
+        ];
+        let source_value = match &editor.auth_source {
+            CredentialAuthSource::Direct => "direct",
+            CredentialAuthSource::Account | CredentialAuthSource::AccountGroup => "account",
+            CredentialAuthSource::Unsupported(_) => "unsupported",
+        };
+        let auth_fields = if editor.auth_source.is_direct() {
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(security_editor_field(
+                    self,
+                    "cred-user",
+                    t!("credentialManager.usernameLabel"),
+                    editor.username.clone(),
+                    TextInputSetup::default(),
+                    cx,
+                ))
+                .child(security_editor_field(
+                    self,
+                    "cred-pass",
+                    t!("credentialManager.passwordLabel"),
+                    editor.password.expose_secret().to_owned(),
+                    TextInputSetup {
+                        placeholder: password_placeholder.into(),
+                        masked: true,
+                        kind: nyaterm_ui::NyaInputKind::NewPassword,
+                        multi_line: false,
+                        submit_on_enter: false,
+                        code: false,
+                    },
+                    cx,
+                ))
+        } else {
+            self.credential_account_picker(&editor, cx)
+        };
         div()
             .flex()
             .flex_col()
@@ -61,35 +105,15 @@ impl NyaTermApp {
                 TextInputSetup::default(),
                 cx,
             ))
-            .child(security_editor_field(
-                self,
-                "cred-user",
-                t!("credentialManager.usernameLabel"),
-                editor.username.clone(),
-                TextInputSetup::default(),
+            .child(div().text_xs().child(t!("credentialManager.authSource")))
+            .child(div().w_full().child(self.form_select_control(
+                "security-credential-source",
+                source_options,
+                Some(source_value.to_string()),
+                self.security.editor_busy(),
                 cx,
-            ))
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .gap_1()
-                    .child(div().min_w_0().flex_1().child(security_editor_field(
-                        self,
-                        "cred-pass",
-                        t!("credentialManager.passwordLabel"),
-                        editor.password.expose_secret().to_owned(),
-                        TextInputSetup {
-                            placeholder: password_placeholder.into(),
-                            masked: true,
-                            kind: nyaterm_ui::NyaInputKind::NewPassword,
-                            multi_line: false,
-                            submit_on_enter: false,
-                            code: false,
-                        },
-                        cx,
-                    ))),
-            )
+            )))
+            .child(auth_fields)
             .child(security_editor_field(
                 self,
                 "cred-user-re",

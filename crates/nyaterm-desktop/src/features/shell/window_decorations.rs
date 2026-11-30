@@ -52,7 +52,7 @@ mod tests {
     }
 
     #[test]
-    fn all_windows_resolve_the_settings_owners_preview_and_cancel_restores_committed_state() {
+    fn one_settings_owner_drives_the_preview_and_blocks_a_second_draft() {
         let root = TestTempDir::new("nyaterm-window-decoration-controller");
         let app_root = TestTempDir::new("nyaterm-window-decoration-app");
         let second_root = TestTempDir::new("nyaterm-window-decoration-second");
@@ -74,10 +74,8 @@ mod tests {
         let mut shells = Vec::new();
         let mut handles = Vec::new();
         let owner_id = WorkspaceId::new();
-        for (id, app) in [
-            (owner_id, owner.clone()),
-            (WorkspaceId::new(), other.clone()),
-        ] {
+        let other_id = WorkspaceId::new();
+        for (id, app) in [(owner_id, owner.clone()), (other_id, other.clone())] {
             let handle = cx.open_window(size(px(800.), px(600.)), |_, _| EmptyWindow);
             let shell = controller.update(&mut cx, |controller, cx| {
                 controller.register_tab_drag_test_workspace(id, app, handle.into(), cx)
@@ -87,12 +85,41 @@ mod tests {
         }
         controller.update(&mut cx, |controller, cx| {
             controller.set_decoration_test_process_state(process_state.clone());
-            assert!(!controller.activate_or_claim_settings(owner_id, cx));
+            assert!(!controller.activate_or_claim_settings(owner_id, None, cx));
+            // A second window is brought to the existing editor instead of
+            // claiming a draft of its own.
+            assert!(controller.activate_or_claim_settings(other_id, None, cx));
+            assert!(!controller.activate_or_claim_settings(owner_id, None, cx));
         });
         cx.update(|cx| cx.set_global(DesktopControllerGlobal(controller.clone())));
+        owner.update(&mut cx, |app, _| {
+            app.set_workspace_identity(owner_id, 0);
+            app.set_desktop_controller(controller.downgrade())
+        });
+        other.update(&mut cx, |app, _| {
+            app.set_workspace_identity(other_id, 0);
+            app.set_desktop_controller(controller.downgrade())
+        });
         owner.update(&mut cx, |app, cx| {
-            app.begin_settings_draft(cx);
+            app.open_page(crate::models::NavItem::Settings, cx);
+            assert!(app.shell.has_settings_draft());
+            assert!(app.settings_tab_is_open());
             app.set_window_decorations(WindowDecoration::Server, cx);
+        });
+        other.update(&mut cx, |app, cx| {
+            app.open_page(crate::models::NavItem::Settings, cx);
+            assert!(
+                !app.shell.has_settings_draft(),
+                "a second window must not start another draft"
+            );
+            assert!(
+                !app.settings_tab_is_open(),
+                "a second window must not add a settings tab"
+            );
+            assert_eq!(
+                app.shell.status(),
+                rust_i18n::t!("settings.alreadyOpenInAnotherWindow").to_string()
+            );
         });
         // Opening a child during the preview reads the same process preference.
         let child = cx.update(|cx| {
@@ -168,7 +195,9 @@ mod tests {
             assert_eq!(requested_window_decorations(cx), WindowDecorations::Client);
         });
         controller.update(&mut cx, |controller, cx| {
-            controller.release_settings_owner(owner_id, cx)
+            controller.release_settings_owner(owner_id, cx);
+            // Releasing the editor allows the next window to claim it.
+            assert!(!controller.activate_or_claim_settings(other_id, None, cx));
         });
         drop(shells);
         cx.run_until_parked();

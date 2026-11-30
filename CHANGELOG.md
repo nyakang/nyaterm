@@ -12,6 +12,18 @@ are preserved from the original changelog and may retain historical release date
 The documentation site publishes the same releases in English and Simplified Chinese
 in `docs-site/src/data/changelogData.ts`; update both locations when preparing a release.
 
+## [Unreleased]
+
+### Added
+
+- **credentials:** Select multiple saved accounts in one credential group to share prompt rules and enabled state. Terminal suggestions and protected password actions remain bound to each selected account.
+- **credentials:** Reference a saved account's current username and password from an explicitly configured terminal credential, or create a linked credential from an account's context menu. Prompt rules and enabled state remain independent; accounts are never automatically offered as credentials.
+
+### Compatibility
+
+- Multi-account credentials use an explicit group source. Existing single-account credentials keep their original format; earlier account-reference versions treat groups as unsupported rather than choosing a member.
+- Existing independent credentials and encrypted backups remain readable. Linked credentials require a version that supports account references; older applications must not be used to edit them. References survive backups and missing accounts remain repairable. The fixed cloud-sync scope continues to exclude accounts and credentials.
+
 ## [2.0.9] - 2026-11-29
 
 ### Added

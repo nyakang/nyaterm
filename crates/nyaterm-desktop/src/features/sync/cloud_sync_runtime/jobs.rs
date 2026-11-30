@@ -923,8 +923,7 @@ impl NyaTermApp {
                 nyaterm_core::PortableSnapshotError::MissingMasterPassword
             )
         ) {
-            self.focus_settings_tab(crate::models::SettingsTab::Security, cx);
-            self.open_page(crate::models::NavItem::Settings, cx);
+            self.open_settings_page(Some(crate::models::SettingsTab::Security), cx);
             self.cloud_sync
                 .set_status(t!("settings.syncMasterPasswordRequired"));
             self.shell.set_status(self.cloud_sync.status().to_string());

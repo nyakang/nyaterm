@@ -1,52 +1,73 @@
 use gpui::Context;
 
 use crate::features::NyaTermApp;
-use crate::models::{NavItem, PanelSide, RightFocus};
+use crate::models::{NavItem, PanelSide, RightFocus, SettingsTab};
+use rust_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn open_page(&mut self, item: NavItem, cx: &mut Context<Self>) {
-        let browser_was_visible = self.transfer_browser_is_visible();
-        self.hide_secret_inputs(cx);
         if item == NavItem::Settings || item.opens_settings() {
-            if let Some(controller) = self
-                .desktop_controller
-                .as_ref()
-                .and_then(|controller| controller.upgrade())
-            {
-                let workspace_id = self.workspace_id;
-                controller.update(cx, |controller, cx| {
-                    controller.activate_or_claim_settings(workspace_id, cx)
-                });
-            }
-            self.begin_settings_draft(cx);
-            // Inputs are built where a tab is revealed, never in its render.
-            let tab = self.shell.navigation.settings.active_tab;
-            self.ensure_settings_tab_inputs(tab, cx);
-            if let Some(group) = self
-                .shell
-                .navigation
-                .settings
-                .active_tab
-                .expandable_group_id()
-            {
-                self.shell
-                    .navigation
-                    .settings
-                    .expanded_groups
-                    .insert(group.to_string());
-            }
-            // Settings is an ordinary workspace tab. Ending the draft (apply
-            // and close, cancel, or the tab close button) removes the tab;
-            // every session keeps running exactly as before it was opened.
-            self.shell.navigation.selected_nav = NavItem::Settings;
-            self.transfer_browser_visibility_changed(browser_was_visible, cx);
-            self.sync_host_tools(cx);
-            self.shell.set_status("settings opened".to_string());
-            self.open_settings_workspace_tab(cx);
+            self.open_settings_page(None, cx);
             return;
         }
-
         self.open_panel(item, cx);
+    }
+
+    pub(in crate::features) fn open_settings_page(
+        &mut self,
+        target: Option<SettingsTab>,
+        cx: &mut Context<Self>,
+    ) {
+        self.hide_secret_inputs(cx);
+        if let Some(controller) = self
+            .desktop_controller
+            .as_ref()
+            .and_then(|controller| controller.upgrade())
+        {
+            let workspace_id = self.workspace_id;
+            let handled = controller.update(cx, |controller, cx| {
+                controller.activate_or_claim_settings(workspace_id, target, cx)
+            });
+            if handled {
+                self.shell
+                    .set_status(t!("settings.alreadyOpenInAnotherWindow").to_string());
+                cx.notify();
+                return;
+            }
+        }
+        self.begin_settings_draft(cx);
+        self.reveal_settings_editor(target, cx);
+    }
+
+    /// Reveal an existing editor without claiming ownership or recreating a closed draft.
+    pub(crate) fn reveal_settings_editor(
+        &mut self,
+        target: Option<SettingsTab>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.shell.has_settings_draft() {
+            return;
+        }
+        let browser_was_visible = self.transfer_browser_is_visible();
+        self.hide_secret_inputs(cx);
+        if let Some(tab) = target {
+            self.focus_settings_tab(tab, cx);
+        }
+        // Inputs are built where a tab is revealed, never in its render.
+        let tab = self.shell.navigation.settings.active_tab;
+        self.ensure_settings_tab_inputs(tab, cx);
+        if let Some(group) = tab.expandable_group_id() {
+            self.shell
+                .navigation
+                .settings
+                .expanded_groups
+                .insert(group.to_string());
+        }
+        self.shell.navigation.selected_nav = NavItem::Settings;
+        self.transfer_browser_visibility_changed(browser_was_visible, cx);
+        self.sync_host_tools(cx);
+        self.shell.set_status("settings opened".to_string());
+        self.open_settings_workspace_tab(cx);
     }
 
     pub(in crate::features) fn open_panel(&mut self, item: NavItem, cx: &mut Context<Self>) {
@@ -337,3 +358,6 @@ impl NyaTermApp {
                 && !self.side_open_panel_ids(PanelSide::Right).is_empty())
     }
 }
+
+#[cfg(test)]
+mod tests;

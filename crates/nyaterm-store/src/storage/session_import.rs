@@ -167,6 +167,9 @@ impl ConnectionStore {
             save_connection_in_txn(&txn, connection)?;
         }
         txn.commit()?;
+        if !passwords.is_empty() {
+            self.invalidate_credential_inputs();
+        }
         if !ssh_keys.is_empty() {
             bump_ssh_key_revision();
         }

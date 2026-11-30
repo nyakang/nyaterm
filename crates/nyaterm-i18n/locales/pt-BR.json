@@ -1028,6 +1028,22 @@
     "usernameTitle": "Nome de usuário"
   },
   "credentialManager": {
+    "linkedAccounts": "Contas vinculadas (seleção múltipla)",
+    "searchAccounts": "Buscar nome da conta ou usuário",
+    "selectedAccounts": "%{count} contas selecionadas",
+    "selectAccountRequired": "Selecione pelo menos uma conta.",
+    "noMatchingAccounts": "Nenhuma conta correspondente.",
+    "groupFollows": "As contas selecionadas compartilham as regras de prompt e o estado de ativação. Cada usuário e senha acompanha sua conta.",
+    "authSource": "Origem da autenticação",
+    "sourceDirect": "Preencher separadamente",
+    "sourceAccount": "Usar conta salva",
+    "linkedAccount": "Conta vinculada",
+    "accountFollows": "O nome de usuário e a senha acompanham as atualizações da conta.",
+    "accountMissing": "A conta vinculada não existe. Selecione outra conta.",
+    "accountNoPassword": "A conta vinculada não tem senha salva.",
+    "sourceUnsupported": "Esta origem de autenticação não é compatível.",
+    "createLinked": "Criar credencial vinculada",
+    "linkedCredential": "Credencial vinculada",
     "add": "Adicionar",
     "dragToSort": "Arraste para reordenar",
     "deleteConfirm": "Excluir a credencial '%{name}'?",
@@ -2539,7 +2555,7 @@
     "newTitle": "Nova conta",
     "title": "Contas",
     "usernameLabel": "Nome de usuário",
-    "referencedBy": "Conexões referenciadas (as referências serão mantidas):\n%{names}"
+    "referencedBy": "Conexões e credenciais referenciadas (as referências serão mantidas):\\n%{names}"
   },
   "processManager": {
     "applyNice": "Aplicar legal",
@@ -3385,6 +3401,7 @@
     "applyFailed": "Falha na aplicação das configurações: %{error}",
     "applied": "Configurações aplicadas.",
     "applying": "Aplicando configurações...",
+    "alreadyOpenInAnotherWindow": "As configurações já estão abertas em outra janela.",
     "changedInAnotherWindow": "Configurações alteradas em outra janela; recarregue antes de aplicar.",
     "draftChanged": "Rascunho de configurações alterado; aplicar para persistir.",
     "ascendNpuMonitorInterval": "Intervalo(s) de NPU ascendente(s)",
@@ -4867,7 +4884,7 @@
     "secureAttention": "Ctrl+Alt+Excluir",
     "trustAndRemember": "Confie e lembre-se",
     "trustOnce": "Confie uma vez",
-    "waitingFrame": "Esperando pelo primeiro frame da área de trabalho..."
+    "waitingFrame": "Preparando a imagem da área de trabalho..."
   },
   "updater": {
     "packageAuthorizing": "Aguardando autorização do sistema ou instalando a atualização…",
@@ -5209,7 +5226,7 @@
     "undoPasswordChange": "Desfazer alteração de senha",
     "viewOriginalPassword": "Ver senha original",
     "copyOriginalPassword": "Copiar senha original",
-    "references": "Usado por %{count} conexões",
+    "references": "Usado por %{count} conexões ou credenciais",
     "nextAuthentication": "As alterações serão aplicadas na próxima vez que essas conexões forem autenticadas.",
     "loginIdentity": "Identidade de login",
     "manualIdentity": "Insira manualmente",

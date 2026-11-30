@@ -172,6 +172,10 @@ pub enum SftpWriteTextResult {
     Conflict { modified_at: u64, size: u64 },
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("The upload destination already exists")]
+pub struct SftpUploadDestinationExists;
+
 #[derive(Debug, Clone, Default)]
 pub struct SftpTransferControl {
     cancelled: Arc<AtomicBool>,

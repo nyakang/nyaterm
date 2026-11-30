@@ -1028,6 +1028,22 @@
     "usernameTitle": "ユーザー名"
   },
   "credentialManager": {
+    "linkedAccounts": "関連付けるアカウント（複数選択）",
+    "searchAccounts": "アカウント名またはユーザー名を検索",
+    "selectedAccounts": "%{count} 個のアカウントを選択中",
+    "selectAccountRequired": "アカウントを1つ以上選択してください。",
+    "noMatchingAccounts": "一致するアカウントがありません。",
+    "groupFollows": "選択したアカウントはプロンプトの一致ルールと有効状態を共有します。ユーザー名とパスワードは各アカウントの更新に追従します。",
+    "authSource": "認証情報の取得元",
+    "sourceDirect": "個別に入力",
+    "sourceAccount": "保存済みアカウントを使用",
+    "linkedAccount": "関連付けたアカウント",
+    "accountFollows": "ユーザー名とパスワードはアカウントの更新に追従します。",
+    "accountMissing": "関連付けたアカウントがありません。別のアカウントを選択してください。",
+    "accountNoPassword": "関連付けたアカウントにパスワードが保存されていません。",
+    "sourceUnsupported": "この認証情報の取得元はサポートされていません。",
+    "createLinked": "関連付けた認証情報を作成",
+    "linkedCredential": "関連付けた認証情報",
     "add": "追加",
     "dragToSort": "ドラッグで並べ替え",
     "deleteConfirm": "認証情報「%{name}」を削除しますか？",
@@ -2539,7 +2555,7 @@
     "newTitle": "新規アカウント",
     "title": "アカウント",
     "usernameLabel": "ユーザー名",
-    "referencedBy": "参照する接続（削除後も参照を保持）：\n%{names}"
+    "referencedBy": "参照する接続と認証情報（削除後も参照を保持）：\\n%{names}"
   },
   "processManager": {
     "applyNice": "nice を適用",
@@ -3385,6 +3401,7 @@
     "applyFailed": "設定の適用に失敗しました：%{error}",
     "applied": "設定を適用しました。",
     "applying": "設定を適用しています…",
+    "alreadyOpenInAnotherWindow": "設定は別のウィンドウで既に開いています。",
     "changedInAnotherWindow": "設定が別のウィンドウで変更されました。適用前に再読み込みしてください。",
     "draftChanged": "設定ドラフトが変更されました。適用すると保存されます。",
     "ascendNpuMonitorInterval": "Ascend NPU 間隔 (秒)",
@@ -4867,7 +4884,7 @@
     "secureAttention": "Ctrl+Alt+Delete",
     "trustAndRemember": "信頼して記憶",
     "trustOnce": "今回のみ信頼",
-    "waitingFrame": "最初のデスクトップフレームを待機中..."
+    "waitingFrame": "デスクトップ画面を準備中..."
   },
   "updater": {
     "packageAuthorizing": "システムの認証を待機中、または更新をインストール中…",
@@ -5209,7 +5226,7 @@
     "undoPasswordChange": "パスワードの変更を取り消す",
     "viewOriginalPassword": "元のパスワードを表示",
     "copyOriginalPassword": "元のパスワードをコピー",
-    "references": "%{count} 件の接続で使用",
+    "references": "%{count} 件の接続または認証情報が使用",
     "nextAuthentication": "変更は次回の接続認証から適用されます。",
     "loginIdentity": "ログイン情報",
     "manualIdentity": "手動入力",

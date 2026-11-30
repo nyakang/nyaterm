@@ -208,6 +208,12 @@ pub struct SavedCredential {
     pub sort_order: i32,
     pub name: String,
     pub username: String,
+    #[serde(default, skip_serializing_if = "CredentialAuthSource::is_direct")]
+    pub auth_source: CredentialAuthSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub account_ids: Vec<String>,
     #[serde(default)]
     pub password: Option<SecretString>,
     #[serde(default)]
@@ -218,6 +224,227 @@ pub struct SavedCredential {
     pub enabled: bool,
     #[serde(default, skip_serializing)]
     pub has_password: bool,
+}
+
+/// Unknown sources round-trip without becoming an authorization to use a secret.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub enum CredentialAuthSource {
+    #[default]
+    Direct,
+    Account,
+    AccountGroup,
+    Unsupported(String),
+}
+
+impl CredentialAuthSource {
+    pub fn is_direct(&self) -> bool {
+        matches!(self, Self::Direct)
+    }
+}
+
+impl std::fmt::Debug for CredentialAuthSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Direct => "Direct",
+            Self::Account => "Account",
+            Self::AccountGroup => "AccountGroup",
+            Self::Unsupported(_) => "Unsupported([REDACTED])",
+        })
+    }
+}
+
+impl Serialize for CredentialAuthSource {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(match self {
+            Self::Direct => "direct",
+            Self::Account => "account",
+            Self::AccountGroup => "account_group",
+            Self::Unsupported(value) => value,
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for CredentialAuthSource {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(
+            match Option::<String>::deserialize(deserializer)?
+                .as_deref()
+                .unwrap_or("direct")
+            {
+                "direct" => Self::Direct,
+                "account" => Self::Account,
+                "account_group" => Self::AccountGroup,
+                value => Self::Unsupported(value.to_owned()),
+            },
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CredentialAccountStatus {
+    Direct,
+    Available,
+    Missing,
+    Unsupported,
+}
+
+/// Identifies one identity within a credential; never a secret or a persistence key.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct CredentialCandidateKey {
+    pub credential_id: String,
+    pub account_id: Option<String>,
+}
+
+impl CredentialCandidateKey {
+    pub fn direct(id: impl Into<String>) -> Self {
+        Self {
+            credential_id: id.into(),
+            account_id: None,
+        }
+    }
+
+    /// A collision-free identity for generic UI request/element registries.
+    pub fn ui_key(&self) -> String {
+        serde_json::to_string(&(&self.credential_id, &self.account_id)).expect("string tuple")
+    }
+}
+
+impl std::fmt::Debug for CredentialCandidateKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CredentialCandidateKey([REDACTED])")
+    }
+}
+
+impl From<String> for CredentialCandidateKey {
+    fn from(id: String) -> Self {
+        Self::direct(id)
+    }
+}
+
+impl From<&str> for CredentialCandidateKey {
+    fn from(id: &str) -> Self {
+        Self::direct(id)
+    }
+}
+
+/// A disposable presentation/matching projection, never a persistence record.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CredentialPromptMetadata {
+    pub auth_source: CredentialAuthSource,
+    pub account_id: Option<String>,
+    pub id: String,
+    pub name: String,
+    pub username: String,
+    pub username_prompt_regex: Option<String>,
+    pub password_prompt_regex: Option<String>,
+    pub enabled: bool,
+    pub has_password: bool,
+    pub account_status: CredentialAccountStatus,
+    pub account_name: Option<String>,
+}
+
+impl CredentialPromptMetadata {
+    pub fn candidate_key(&self) -> CredentialCandidateKey {
+        CredentialCandidateKey {
+            credential_id: self.id.clone(),
+            account_id: self.account_id.clone(),
+        }
+    }
+}
+
+impl SavedCredential {
+    pub fn referenced_account_ids(&self) -> Vec<&str> {
+        let ids: Vec<&str> = match self.auth_source {
+            CredentialAuthSource::Account => self.account_id.as_deref().into_iter().collect(),
+            CredentialAuthSource::AccountGroup => {
+                self.account_ids.iter().map(String::as_str).collect()
+            }
+            _ => Vec::new(),
+        };
+        let mut seen = std::collections::HashSet::new();
+        ids.into_iter()
+            .filter(|id| !id.is_empty() && seen.insert(*id))
+            .collect()
+    }
+
+    pub fn references_account(&self, id: &str) -> bool {
+        self.referenced_account_ids().contains(&id)
+    }
+
+    /// Resolve only non-secret metadata. Each member remains a separate choice.
+    pub fn prompt_candidates(&self, accounts: &[SavedPassword]) -> Vec<CredentialPromptMetadata> {
+        if self.auth_source == CredentialAuthSource::AccountGroup {
+            self.referenced_account_ids()
+                .into_iter()
+                .map(|id| self.metadata_for_account(Some(id), accounts))
+                .collect()
+        } else {
+            vec![self.prompt_metadata(accounts)]
+        }
+    }
+
+    /// Legacy single-identity projection. Groups deliberately have no default member.
+    pub fn prompt_metadata(&self, accounts: &[SavedPassword]) -> CredentialPromptMetadata {
+        self.metadata_for_account(
+            (self.auth_source == CredentialAuthSource::Account)
+                .then_some(self.account_id.as_deref())
+                .flatten(),
+            accounts,
+        )
+    }
+
+    fn metadata_for_account(
+        &self,
+        account_id: Option<&str>,
+        accounts: &[SavedPassword],
+    ) -> CredentialPromptMetadata {
+        let account = account_id.and_then(|id| accounts.iter().find(|account| account.id == id));
+        let (username, has_password, account_status) = match &self.auth_source {
+            CredentialAuthSource::Direct => (
+                self.username.clone(),
+                self.has_password,
+                CredentialAccountStatus::Direct,
+            ),
+            CredentialAuthSource::Account | CredentialAuthSource::AccountGroup => match account {
+                Some(account) => (
+                    account.username.clone(),
+                    account.has_password,
+                    CredentialAccountStatus::Available,
+                ),
+                None => (String::new(), false, CredentialAccountStatus::Missing),
+            },
+            CredentialAuthSource::Unsupported(_) => {
+                (String::new(), false, CredentialAccountStatus::Unsupported)
+            }
+        };
+        CredentialPromptMetadata {
+            auth_source: self.auth_source.clone(),
+            account_id: account_id.map(str::to_owned),
+            account_name: account.map(|account| account.name.clone()),
+            id: self.id.clone(),
+            name: self.name.clone(),
+            username,
+            username_prompt_regex: self.username_prompt_regex.clone(),
+            password_prompt_regex: self.password_prompt_regex.clone(),
+            enabled: self.enabled && account_status != CredentialAccountStatus::Unsupported,
+            has_password,
+            account_status,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum CredentialResolveError {
+    #[error("credential changed after it was selected")]
+    Changed,
+    #[error("referenced account is missing")]
+    MissingAccount,
+    #[error("credential password is unavailable")]
+    MissingPassword,
+    #[error("an account must be selected for this credential group")]
+    AccountSelectionRequired,
+    #[error("credential authentication source is unsupported")]
+    UnsupportedSource,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -456,3 +683,9 @@ mod connection_password_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod reference_tests;
+
+#[cfg(test)]
+mod group_tests;

@@ -193,8 +193,6 @@ impl NyaTermApp {
             TitleMenuCommand::ManageSyncGroups => self.open_sync_groups(window, cx),
             TitleMenuCommand::OpenSettings => {
                 self.open_page(NavItem::Settings, cx);
-                self.shell.set_status("settings opened".to_string());
-                cx.notify();
             }
             TitleMenuCommand::ToggleLeftSidebar => self.toggle_left_sidebar(cx),
             TitleMenuCommand::ToggleRightSidebar => self.toggle_right_inspector(cx),

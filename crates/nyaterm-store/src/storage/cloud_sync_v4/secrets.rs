@@ -75,6 +75,14 @@ fn normalize(kind: &str, value: &Value) -> Result<Value, StorageError> {
     Ok(normalized)
 }
 
+// Keep the legacy direct-credential payload byte shape (and its keyed identity).
+// Optional reference fields are emitted only when the credential uses them.
+fn absent_credential_reference_field(kind: &str, field: &str, value: &Value) -> bool {
+    kind == "credential"
+        && matches!(field, "auth_source" | "account_id" | "account_ids")
+        && value.get(field).is_none_or(Value::is_null)
+}
+
 fn plaintext(
     kind: &str,
     source: &Value,
@@ -83,6 +91,9 @@ fn plaintext(
 ) -> Result<SecretJson, StorageError> {
     let mut payload = SecretJson(json!({}));
     for field in payload_fields(kind) {
+        if absent_credential_reference_field(kind, field, source) {
+            continue;
+        }
         payload.0[*field] = source.get(*field).cloned().unwrap_or(Value::Null);
     }
     for field in secret_fields(kind) {
@@ -240,6 +251,9 @@ fn attach_source(
                 .map_err(|_| invalid())?;
             let mut encrypted_payload = json!({});
             for field in payload_fields(kind) {
+                if absent_credential_reference_field(kind, field, &source) {
+                    continue;
+                }
                 encrypted_payload[*field] = source.get(*field).cloned().unwrap_or(Value::Null);
             }
             materializations[&reference.version] = encrypted_payload;
@@ -288,6 +302,9 @@ fn attach_source(
             .iter()
             .filter(|field| !secret_fields(kind).contains(field))
         {
+            if absent_credential_reference_field(kind, field, &payload.0) {
+                continue;
+            }
             encrypted[*field] = payload.0.get(*field).cloned().unwrap_or(Value::Null);
         }
         for field in secret_fields(kind) {
@@ -338,6 +355,10 @@ pub(super) fn reconstruct(
                 .cloned()
                 .unwrap_or_else(|| json!({"id":id}));
             for field in payload_fields(kind) {
+                if absent_credential_reference_field(kind, field, encrypted) {
+                    next.as_object_mut().ok_or_else(invalid)?.remove(*field);
+                    continue;
+                }
                 next[*field] = encrypted.get(*field).cloned().unwrap_or(Value::Null);
             }
             for field in ["name", "sort_order"] {
@@ -543,4 +564,46 @@ pub(super) fn validate_excluded_bindings(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod credential_reference_tests {
+    use super::{normalize, plaintext};
+    use nyaterm_core::CredentialCrypto;
+    use serde_json::json;
+
+    #[test]
+    fn credential_reference_preserves_legacy_direct_sync_payload_and_reference_only_links() {
+        let crypto = CredentialCrypto::new(None, None);
+        let mut raw = json!({"id":"c", "name":"Login", "username":"alice", "enabled":true});
+        let normalized = normalize("credential", &raw).unwrap();
+        let payload = plaintext("credential", &normalized, &crypto, None).unwrap();
+        assert_eq!(
+            payload.0,
+            json!({"username":"alice", "password":null, "username_prompt_regex":null, "password_prompt_regex":null, "enabled":true})
+        );
+        raw["auth_source"] = json!("account");
+        raw["account_id"] = json!("a");
+        raw["username"] = json!("");
+        let normalized = normalize("credential", &raw).unwrap();
+        let payload = plaintext("credential", &normalized, &crypto, None).unwrap();
+        assert_eq!(payload.0["auth_source"], "account");
+        assert_eq!(payload.0["account_id"], "a");
+        assert_eq!(payload.0["username"], "");
+        assert!(payload.0["password"].is_null());
+        assert!(payload.0.get("account_ids").is_none());
+        raw["auth_source"] = json!("account_group");
+        raw.as_object_mut().unwrap().remove("account_id");
+        raw["account_ids"] = json!(["a", "b"]);
+        let normalized = normalize("credential", &raw).unwrap();
+        let payload = plaintext("credential", &normalized, &crypto, None).unwrap();
+        assert_eq!(payload.0["account_ids"], json!(["a", "b"]));
+        assert_eq!(payload.0["auth_source"], "account_group");
+        assert!(payload.0.get("account_id").is_none());
+        assert!(payload.0["password"].is_null());
+        let old_materialized = json!({"id":"c", "name":"Login", "username":"alice", "auth_source":null, "account_id":null});
+        let normalized = normalize("credential", &old_materialized).unwrap();
+        assert!(normalized.get("auth_source").is_none());
+        assert!(normalized.get("account_id").is_none());
+    }
 }

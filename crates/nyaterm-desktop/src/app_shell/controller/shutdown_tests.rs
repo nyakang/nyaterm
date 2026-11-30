@@ -13,7 +13,7 @@ use crate::blocking_jobs::JobRejected;
 use crate::test_support::{TestAppCleanup, TestConfigDir};
 
 #[test]
-fn workspace_close_updates_restore_lists_only_after_successful_persistence() {
+fn workspace_close_releases_settings_and_updates_restore_lists_only_after_successful_persistence() {
     use super::WorkspaceWindow;
     use crate::app_shell::{AppShell, AppShellLifecycle};
     use gpui::{EmptyView, px, size};
@@ -112,6 +112,7 @@ fn workspace_close_updates_restore_lists_only_after_successful_persistence() {
             shells.push(shell);
         }
         let closing_shell = controller.update(&mut cx, |controller, cx| {
+            assert!(!controller.activate_or_claim_settings(ids[1], None, cx));
             let closing_shell = controller.windows[&ids[1]].shell.upgrade().unwrap();
             let task = store
                 .ui_client()
@@ -131,6 +132,8 @@ fn workspace_close_updates_restore_lists_only_after_successful_persistence() {
             controller
                 .request_close_workspace(ids[1], task, cx)
                 .unwrap();
+            assert!(controller.activate_or_claim_settings(ids[0], None, cx));
+            assert_eq!(controller.settings_owner, Some(ids[1]));
             closing_shell
         });
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -154,6 +157,17 @@ fn workspace_close_updates_restore_lists_only_after_successful_persistence() {
             .unwrap()
             .outcome
             .unwrap();
+        controller.update(&mut cx, |controller, cx| {
+            if fail_save {
+                assert_eq!(controller.settings_owner, Some(ids[1]));
+                assert!(controller.activate_or_claim_settings(ids[0], None, cx));
+                assert_eq!(controller.settings_owner, Some(ids[1]));
+            } else {
+                assert_eq!(controller.settings_owner, None);
+                assert!(!controller.activate_or_claim_settings(ids[0], None, cx));
+                assert_eq!(controller.settings_owner, Some(ids[0]));
+            }
+        });
         if fail_save {
             assert_eq!(loaded, manifest);
             assert_eq!(windows, device);
