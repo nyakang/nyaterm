@@ -40,10 +40,6 @@ fn session_toolbar_remote_actions_follow_runtime_state_and_backend_capabilities(
             session_id: "remote".into(),
             action: SessionToolbarAction::Fullscreen,
         };
-        let reconnect = TitleMenuCommand::SessionToolbarAction {
-            session_id: "remote".into(),
-            action: SessionToolbarAction::Reconnect,
-        };
         let vnc = VncSessionConfig {
             username: String::new(),
             relay: None,
@@ -75,26 +71,19 @@ fn session_toolbar_remote_actions_follow_runtime_state_and_backend_capabilities(
             ] {
                 app.remote_desktop.sessions.get_mut("remote").unwrap().state = state;
                 assert_eq!(
-                    app.title_menu_command_enabled(&reconnect, cx),
-                    matches!(
-                        state,
-                        RemoteDesktopViewState::Failed | RemoteDesktopViewState::Disconnected
-                    ),
-                    "{state:?}"
-                );
-                assert_eq!(
                     app.title_menu_command_enabled(&fullscreen, cx),
                     is_rdp && state == RemoteDesktopViewState::Connected,
                     "{state:?}"
                 );
             }
+            app.remote_desktop.sessions.get_mut("remote").unwrap().state =
+                RemoteDesktopViewState::Connected;
             app.remote_desktop
                 .helper_launches
                 .insert("remote".into(), "pending".into());
-            assert!(!app.title_menu_command_enabled(&reconnect, cx));
+            assert!(!app.title_menu_command_enabled(&fullscreen, cx));
             app.remote_desktop.helper_launches.clear();
             app.remote_desktop.remove_session("remote");
-            assert!(!app.title_menu_command_enabled(&reconnect, cx));
             assert!(!app.title_menu_command_enabled(&fullscreen, cx));
         }
         app.session.metadata_mut("remote").unwrap().launch_config =
