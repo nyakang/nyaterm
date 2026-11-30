@@ -18,6 +18,8 @@ pub fn payload_fields(kind: &str) -> &'static [&'static str] {
         "key" => &["key", "cert", "passphrase"],
         "password" => &["username", "password"],
         "credential" => &[
+            "auth_source",
+            "account_id",
             "username",
             "password",
             "username_prompt_regex",

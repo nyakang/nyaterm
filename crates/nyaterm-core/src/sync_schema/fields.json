@@ -632,6 +632,8 @@
       "sort_order": "secret",
       "name": "secret",
       "username": "secret",
+      "auth_source": "secret",
+      "account_id": "secret",
       "password": "secret",
       "username_prompt_regex": "secret",
       "password_prompt_regex": "secret",

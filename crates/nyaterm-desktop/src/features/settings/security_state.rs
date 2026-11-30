@@ -20,6 +20,7 @@ use crate::models::{
 pub(in crate::features) struct SecurityFeatureState {
     catalog: SecurityCatalogState,
     catalog_refresh: SecurityCatalogRefresh,
+    credential_access_generation: u64,
     auth_tab: SecurityAuthTab,
     editors: SecurityEditorState,
     revealed: SecurityRevealedState,
@@ -184,6 +185,7 @@ impl SecurityFeatureState {
             public_key_prompt: None,
             catalog,
             catalog_refresh: SecurityCatalogRefresh::default(),
+            credential_access_generation: 0,
             auth_tab: SecurityAuthTab::Keys,
             editors: SecurityEditorState {
                 key: None,
@@ -316,7 +318,26 @@ impl SecurityFeatureState {
         ));
     }
 
+    pub(in crate::features) fn credential_access_generation(&self) -> u64 {
+        self.credential_access_generation
+    }
+
     pub(in crate::features) fn replace_catalog_state(&mut self, catalog: SecurityCatalogState) {
+        if self.catalog.passwords != catalog.passwords
+            || self.catalog.credentials != catalog.credentials
+        {
+            self.credential_access_generation = self.credential_access_generation.wrapping_add(1);
+        }
+        self.revealed.credentials.clear();
+        self.revealed.passwords.clear();
+        if self.panel.pending_request.as_ref().is_some_and(|request| {
+            matches!(
+                request.kind,
+                SecurityPanelRequestKind::Credential | SecurityPanelRequestKind::Password
+            )
+        }) {
+            self.panel.pending_request = None;
+        }
         self.invalidate_public_key_copy();
         self.catalog = catalog;
         // A save or shared-state update supersedes snapshots still being loaded.
@@ -1332,6 +1353,7 @@ impl SecurityFeatureState {
     /// Drops every revealed secret and every editor holding one.
     ///
     pub(in crate::features) fn lock_secrets(&mut self) {
+        self.credential_access_generation = self.credential_access_generation.wrapping_add(1);
         self.public_key_prompt = None;
         self.unlock.secrets_unlocked = false;
         self.revealed.passwords.clear();
@@ -1441,6 +1463,18 @@ mod tests {
     }
 
     #[test]
+    fn credential_reference_catalog_refresh_clears_revealed_secrets_and_read_requests() {
+        let mut security = security_state();
+        security.reveal_credential("c".into(), "fixture-old-password".into());
+        let request = security.begin_credential_request("c".into());
+        let generation = security.credential_access_generation();
+        security.replace_catalog(vec![], vec![], vec![], vec![]);
+        assert!(security.revealed_credential("c").is_none());
+        assert!(!security.finish_credential_request(request, "c"));
+        assert_eq!(security.credential_access_generation(), generation);
+    }
+
+    #[test]
     fn catalog_refresh_rejects_stale_results_and_recovers_from_failure() {
         let mut security = security_state();
         let first = security.begin_catalog_refresh();
@@ -1537,6 +1571,8 @@ mod tests {
                 has_password: false,
             }],
             vec![SavedCredential {
+                auth_source: Default::default(),
+                account_id: None,
                 id: "credential-id".to_string(),
                 sort_order: 0,
                 name: "credential".to_string(),
@@ -1729,6 +1765,8 @@ mod tests {
     fn credential_reorder_reindexes_entries_without_mutating_catalog() {
         let mut security = security_state();
         let credential = |id: &str, sort_order| SavedCredential {
+            auth_source: Default::default(),
+            account_id: None,
             id: id.to_string(),
             sort_order,
             name: id.to_string(),

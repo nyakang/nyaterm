@@ -442,11 +442,17 @@ pub struct StoreBlockingClient {
     next_request_id: Arc<AtomicU64>,
     accepting: Arc<AtomicBool>,
     submission_gate: Arc<Mutex<()>>,
+    credential_generation: Arc<AtomicU64>,
     sync_mutation_generation: Arc<AtomicU64>,
     mutation_sender: futures_mpsc::UnboundedSender<StoreMutationEvent>,
 }
 
 impl StoreBlockingClient {
+    /// Account/credential mutations only: HOTP counter consumption must not revoke itself.
+    pub fn credential_generation(&self) -> u64 {
+        self.credential_generation.load(Ordering::Acquire)
+    }
+
     pub fn request_fn<F, T>(&self, domain: StoreDomain, operation: F) -> Result<T, StoreClientError>
     where
         F: FnOnce(&ConnectionStore) -> Result<T, StorageError> + Send + 'static,
@@ -633,9 +639,18 @@ impl StoreRuntime {
         let sync_mutation_generation = Arc::new(AtomicU64::new(0));
         let (mutation_sender, mutation_receiver) = futures_mpsc::unbounded();
         let worker_accepting = accepting.clone();
+        let credential_generation = Arc::new(AtomicU64::new(0));
+        let worker_credential_generation = credential_generation.clone();
         std::thread::Builder::new()
             .name("nyaterm-store".to_string())
-            .spawn(move || store_worker(input, receiver, worker_accepting))?;
+            .spawn(move || {
+                store_worker(
+                    input,
+                    receiver,
+                    worker_accepting,
+                    worker_credential_generation,
+                )
+            })?;
         Ok(Self {
             ui_client: StoreUiClient {
                 sender: sender.clone(),
@@ -646,6 +661,7 @@ impl StoreRuntime {
                 mutation_sender: mutation_sender.clone(),
             },
             blocking_client: StoreBlockingClient {
+                credential_generation,
                 sender: sender.clone(),
                 next_request_id,
                 accepting,
@@ -930,6 +946,7 @@ fn store_worker(
     input: StoreInput,
     receiver: mpsc::Receiver<WorkerMessage>,
     accepting: Arc<AtomicBool>,
+    credential_generation: Arc<AtomicU64>,
 ) {
     let mut store = match input {
         StoreInput::Config(config) => ConnectionStore::open_with_portable_key_path(
@@ -939,6 +956,13 @@ fn store_worker(
         .map_err(StoreOperationError::from),
         StoreInput::Opened(store) => Ok(store),
     };
+    if let Ok(database) = store.as_mut() {
+        credential_generation.store(
+            database.credential_generation.load(Ordering::Acquire),
+            Ordering::Release,
+        );
+        database.credential_generation = credential_generation;
+    }
     let mut barrier_failures = Vec::new();
     let mut maintenance = MaintenanceSchedule::new(Instant::now());
     let mut waiters = Vec::new();
@@ -1752,6 +1776,79 @@ mod tests {
                 .is_err()
         );
         assert_eq!(runtime.sync_mutation_generation(), 1);
+    }
+
+    #[test]
+    fn credential_generation_tracks_vault_writes_but_not_hotp_consumption() {
+        use nyaterm_core::models::credentials::{OtpEntry, SavedCredential, SavedPassword};
+        use serde_json::json;
+
+        let dir = temp_dir("credential-generation");
+        let runtime = StoreRuntime::spawn(StoreConfig {
+            config_dir: dir.path().into(),
+            portable_key_path: None,
+        })
+        .unwrap();
+        let client = runtime.blocking_client();
+        client.request(0, FlushBarrier).unwrap();
+        let initial = client.credential_generation();
+        client
+            .request_mutation_fn(StoreDomain::Security, |store| {
+                store.save_otp_entry(
+                    serde_json::from_value::<OtpEntry>(json!({
+                        "id": "otp", "name": "Fixture", "otp_type": "hotp",
+                        "secret": "JBSWY3DPEHPK3PXP"
+                    }))
+                    .unwrap(),
+                )?;
+                store.increment_otp_counter("otp")
+            })
+            .unwrap();
+        assert_eq!(client.credential_generation(), initial);
+        client
+            .request_mutation_fn(StoreDomain::Security, |store| {
+                store.save_password(
+                    serde_json::from_value::<SavedPassword>(json!({
+                        "id": "account", "name": "Fixture", "username": "alice",
+                        "password": "fixture"
+                    }))
+                    .unwrap(),
+                )
+            })
+            .unwrap();
+        assert!(client.credential_generation() > initial);
+        let saved = client.credential_generation();
+        let pending = runtime
+            .ui_client()
+            .try_submit(
+                0,
+                store_request(StoreDomain::Security, |store| {
+                    store.save_credential(
+                        serde_json::from_value::<SavedCredential>(json!({
+                            "id": "credential", "name": "Fixture", "username": "",
+                            "auth_source": "account", "account_id": "account"
+                        }))
+                        .unwrap(),
+                    )
+                }),
+            )
+            .unwrap();
+        futures::executor::block_on(pending).outcome.unwrap();
+        assert!(client.credential_generation() > saved);
+        let saved = client.credential_generation();
+        client
+            .request_mutation_fn(StoreDomain::Security, |store| {
+                store.delete_password("account")
+            })
+            .unwrap();
+        assert!(client.credential_generation() > saved);
+        let saved = client.credential_generation();
+        client
+            .request_mutation_fn(StoreDomain::Security, |store| {
+                store.delete_credential("credential")
+            })
+            .unwrap();
+        assert!(client.credential_generation() > saved);
     }
 
     #[test]

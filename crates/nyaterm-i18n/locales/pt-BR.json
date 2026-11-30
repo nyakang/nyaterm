@@ -1028,6 +1028,16 @@
     "usernameTitle": "Nome de usuário"
   },
   "credentialManager": {
+    "authSource": "Origem da autenticação",
+    "sourceDirect": "Preencher separadamente",
+    "sourceAccount": "Usar conta salva",
+    "linkedAccount": "Conta vinculada",
+    "accountFollows": "O nome de usuário e a senha acompanham as atualizações da conta.",
+    "accountMissing": "A conta vinculada não existe. Selecione outra conta.",
+    "accountNoPassword": "A conta vinculada não tem senha salva.",
+    "sourceUnsupported": "Esta origem de autenticação não é compatível.",
+    "createLinked": "Criar credencial vinculada",
+    "linkedCredential": "Credencial vinculada",
     "add": "Adicionar",
     "dragToSort": "Arraste para reordenar",
     "deleteConfirm": "Excluir a credencial '%{name}'?",
@@ -2539,7 +2549,7 @@
     "newTitle": "Nova conta",
     "title": "Contas",
     "usernameLabel": "Nome de usuário",
-    "referencedBy": "Conexões referenciadas (as referências serão mantidas):\n%{names}"
+    "referencedBy": "Conexões e credenciais referenciadas (as referências serão mantidas):\\n%{names}"
   },
   "processManager": {
     "applyNice": "Aplicar legal",
@@ -5209,7 +5219,7 @@
     "undoPasswordChange": "Desfazer alteração de senha",
     "viewOriginalPassword": "Ver senha original",
     "copyOriginalPassword": "Copiar senha original",
-    "references": "Usado por %{count} conexões",
+    "references": "Usado por %{count} conexões ou credenciais",
     "nextAuthentication": "As alterações serão aplicadas na próxima vez que essas conexões forem autenticadas.",
     "loginIdentity": "Identidade de login",
     "manualIdentity": "Insira manualmente",

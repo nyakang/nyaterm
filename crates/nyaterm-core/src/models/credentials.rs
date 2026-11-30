@@ -208,6 +208,10 @@ pub struct SavedCredential {
     pub sort_order: i32,
     pub name: String,
     pub username: String,
+    #[serde(default, skip_serializing_if = "CredentialAuthSource::is_direct")]
+    pub auth_source: CredentialAuthSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
     #[serde(default)]
     pub password: Option<SecretString>,
     #[serde(default)]
@@ -218,6 +222,131 @@ pub struct SavedCredential {
     pub enabled: bool,
     #[serde(default, skip_serializing)]
     pub has_password: bool,
+}
+
+/// Unknown sources round-trip without becoming an authorization to use a secret.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub enum CredentialAuthSource {
+    #[default]
+    Direct,
+    Account,
+    Unsupported(String),
+}
+
+impl CredentialAuthSource {
+    pub fn is_direct(&self) -> bool {
+        matches!(self, Self::Direct)
+    }
+}
+
+impl std::fmt::Debug for CredentialAuthSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Direct => "Direct",
+            Self::Account => "Account",
+            Self::Unsupported(_) => "Unsupported([REDACTED])",
+        })
+    }
+}
+
+impl Serialize for CredentialAuthSource {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(match self {
+            Self::Direct => "direct",
+            Self::Account => "account",
+            Self::Unsupported(value) => value,
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for CredentialAuthSource {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(
+            match Option::<String>::deserialize(deserializer)?
+                .as_deref()
+                .unwrap_or("direct")
+            {
+                "direct" => Self::Direct,
+                "account" => Self::Account,
+                value => Self::Unsupported(value.to_owned()),
+            },
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CredentialAccountStatus {
+    Direct,
+    Available,
+    Missing,
+    Unsupported,
+}
+
+/// A disposable presentation/matching projection, never a persistence record.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CredentialPromptMetadata {
+    pub auth_source: CredentialAuthSource,
+    pub account_id: Option<String>,
+    pub id: String,
+    pub name: String,
+    pub username: String,
+    pub username_prompt_regex: Option<String>,
+    pub password_prompt_regex: Option<String>,
+    pub enabled: bool,
+    pub has_password: bool,
+    pub account_status: CredentialAccountStatus,
+}
+
+impl SavedCredential {
+    pub fn prompt_metadata(&self, accounts: &[SavedPassword]) -> CredentialPromptMetadata {
+        let (username, has_password, account_status) = match &self.auth_source {
+            CredentialAuthSource::Direct => (
+                self.username.clone(),
+                self.has_password,
+                CredentialAccountStatus::Direct,
+            ),
+            CredentialAuthSource::Account => {
+                match accounts
+                    .iter()
+                    .find(|account| Some(&account.id) == self.account_id.as_ref())
+                {
+                    Some(account) => (
+                        account.username.clone(),
+                        account.has_password,
+                        CredentialAccountStatus::Available,
+                    ),
+                    None => (String::new(), false, CredentialAccountStatus::Missing),
+                }
+            }
+            CredentialAuthSource::Unsupported(_) => {
+                (String::new(), false, CredentialAccountStatus::Unsupported)
+            }
+        };
+        CredentialPromptMetadata {
+            auth_source: self.auth_source.clone(),
+            account_id: self.account_id.clone(),
+            id: self.id.clone(),
+            name: self.name.clone(),
+            username,
+            username_prompt_regex: self.username_prompt_regex.clone(),
+            password_prompt_regex: self.password_prompt_regex.clone(),
+            enabled: self.enabled && account_status != CredentialAccountStatus::Unsupported,
+            has_password,
+            account_status,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum CredentialResolveError {
+    #[error("credential changed after it was selected")]
+    Changed,
+    #[error("referenced account is missing")]
+    MissingAccount,
+    #[error("credential password is unavailable")]
+    MissingPassword,
+    #[error("credential authentication source is unsupported")]
+    UnsupportedSource,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -456,3 +585,6 @@ mod connection_password_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod reference_tests;

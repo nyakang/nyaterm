@@ -1028,6 +1028,16 @@
     "usernameTitle": "使用者名稱認證資訊"
   },
   "credentialManager": {
+    "authSource": "驗證資訊來源",
+    "sourceDirect": "獨立填寫",
+    "sourceAccount": "引用已儲存帳戶",
+    "linkedAccount": "關聯帳戶",
+    "accountFollows": "使用者名稱和密碼隨帳戶更新。",
+    "accountMissing": "關聯帳戶不存在，請重新選擇。",
+    "accountNoPassword": "關聯帳戶未儲存密碼。",
+    "sourceUnsupported": "不支援此驗證資訊來源。",
+    "createLinked": "建立關聯憑證",
+    "linkedCredential": "關聯憑證",
     "add": "新增認證資訊",
     "dragToSort": "拖曳排序",
     "deleteConfirm": "確定要刪除認證資訊「%{name}」嗎？",
@@ -2539,7 +2549,7 @@
     "newTitle": "新建帳戶",
     "title": "帳戶",
     "usernameLabel": "使用者名稱",
-    "referencedBy": "參照此帳戶的連線（刪除後保留參照）：\n%{names}"
+    "referencedBy": "參照此帳戶的連線和憑證（刪除後保留參照）：\\n%{names}"
   },
   "processManager": {
     "applyNice": "應用 nice",
@@ -5209,7 +5219,7 @@
     "undoPasswordChange": "復原密碼修改",
     "viewOriginalPassword": "檢視原密碼",
     "copyOriginalPassword": "複製原密碼",
-    "references": "由 %{count} 個連線使用",
+    "references": "被 %{count} 個連線或憑證使用",
     "nextAuthentication": "修改將於這些連線下次驗證時生效。",
     "loginIdentity": "登入身分",
     "manualIdentity": "手動填寫",

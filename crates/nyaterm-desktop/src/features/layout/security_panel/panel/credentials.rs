@@ -43,6 +43,7 @@ impl NyaTermApp {
                 .border_color(rgb(palette.border))
                 .overflow_hidden();
             for (index, entry) in entries.into_iter().enumerate() {
+                let metadata = entry.prompt_metadata(self.security.passwords());
                 let id = entry.id.clone();
                 let edit_id = entry.id.clone();
                 let delete_id = entry.id.clone();
@@ -126,9 +127,9 @@ impl NyaTermApp {
                                                         .text_size(px(10.))
                                                         .text_color(rgb(palette.text_dimmed))
                                                         .overflow_hidden()
-                                                        .child(truncate_preview(&entry.username, 28)),
+                                                        .child(truncate_preview(&metadata.username, 28)),
                                                 )
-                                                .when(!entry.username.is_empty(), |this| {
+                                                .when(!metadata.username.is_empty(), |this| {
                                                     this.child(
                                                         nyaterm_ui::NyaIconButton::new(
                                                             format!(
@@ -151,6 +152,15 @@ impl NyaTermApp {
                                                     )
                                                 }),
                                         )
+                                        .when(entry.auth_source == nyaterm_core::models::credentials::CredentialAuthSource::Account, |this| {
+                                            let account = self.security.passwords().iter().find(|account| Some(&account.id) == entry.account_id.as_ref());
+                                            let label = match account {
+                                                Some(account) => format!("{}: {}{}", t!("credentialManager.linkedAccount"), account.name,
+                                                    if account.has_password { String::new() } else { format!(" · {}", t!("credentialManager.accountNoPassword")) }),
+                                                None => t!("credentialManager.accountMissing").to_string(),
+                                            };
+                                            this.child(div().text_xs().text_color(rgb(palette.text_muted)).child(label))
+                                        })
                                         .when(is_revealed, |this| {
                                             this.child(
                                                 div()
@@ -180,9 +190,10 @@ impl NyaTermApp {
                                                                 t!("common.copyToClipboard"),
                                                             )
                                                             .on_click(cx.listener(
-                                                                move |this, _, _, cx| {
+                                                                move |this, _, window, cx| {
                                                                     this.copy_security_credential_password(
                                                                         password_copy_id.clone(),
+                                                                        window,
                                                                         cx,
                                                                     );
                                                                 },

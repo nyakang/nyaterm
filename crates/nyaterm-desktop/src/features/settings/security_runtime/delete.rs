@@ -38,7 +38,7 @@ impl NyaTermApp {
         };
         let mut message = t!(description_key, name = label).to_string();
         if kind == SecurityAuthTab::Passwords {
-            let references = self
+            let mut references = self
                 .connection_state
                 .connections()
                 .iter()
@@ -50,6 +50,18 @@ impl NyaTermApp {
                 })
                 .map(|connection| connection.name.as_str())
                 .collect::<Vec<_>>();
+            references.extend(
+                self.security
+                    .credentials()
+                    .iter()
+                    .filter(|credential| {
+                        credential.auth_source
+                            == nyaterm_core::models::credentials::CredentialAuthSource::Account
+                            && credential.account_id.as_deref() == Some(id.as_str())
+                    })
+                    .map(|credential| credential.name.as_str()),
+            );
+
             if !references.is_empty() {
                 message.push_str("\n\n");
                 message.push_str(&t!(
