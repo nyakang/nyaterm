@@ -734,6 +734,13 @@ impl KeywordHighlightWindow {
             })
     }
 
+    /// The validation message for the rule being edited. The pattern box shows
+    /// a single flattened line and keeps the original multiline text in a
+    /// tooltip, so a long regex diagnostic never pushes the form around.
+    fn editor_error(&self) -> Option<String> {
+        self.session_error().or_else(|| self.error.clone())
+    }
+
     fn start_session_validation(
         &mut self,
         id: String,
@@ -946,10 +953,7 @@ impl KeywordHighlightWindow {
         if self.saving {
             return;
         }
-        if from_scope != to_scope {
-            return;
-        }
-        if Some(&from_id) == to_id.as_ref() {
+        if from_scope == to_scope && Some(&from_id) == to_id.as_ref() {
             return;
         }
         let source = self
@@ -1497,7 +1501,7 @@ impl KeywordHighlightWindow {
                 )
                 .child({
                     let editor = cx.entity().downgrade();
-                    NyaInputShell::new("keyword-field-1", &self.inputs[1])
+                    let mut patterns = NyaInputShell::new("keyword-field-1", &self.inputs[1])
                         .multi_line()
                         .height(px(104.))
                         .bottom_right(keyword_match_option_toggles(
@@ -1516,7 +1520,15 @@ impl KeywordHighlightWindow {
                                         .ok();
                                 },
                             ),
-                        ))
+                        ));
+                    if let Some(error) = self.editor_error() {
+                        patterns = patterns.bottom_left(pattern_error_notice(
+                            palette,
+                            "keyword-pattern-error-inline",
+                            error,
+                        ));
+                    }
+                    patterns
                 }),
         );
         let mut palettes = div().flex().flex_shrink_0().items_stretch().gap_3();
@@ -1760,8 +1772,10 @@ impl Render for KeywordHighlightWindow {
             .border_t_1()
             .border_color(rgb(palette.border))
             .items_center()
-            .justify_between()
             .flex_none()
+            // The help icon is a fixed-width sibling of the flexible leading
+            // area, so a narrow window can never squeeze it out of view.
+            .child(rule_hints_help(palette))
             .child(footer_leading)
             .child(actions);
         let title = t!("terminalCtx.keywordHighlightTitle").to_string();
@@ -1790,21 +1804,15 @@ impl Render for KeywordHighlightWindow {
                     .when(!self.session_alive, |d| {
                         d.child(t!("terminalCtx.ruleSessionClosed"))
                     })
-                    .when_some(
-                        self.session_error().or_else(|| self.error.clone()),
-                        |d, error| {
-                            d.child(
-                                div()
-                                    .w_full()
-                                    .min_w_0()
-                                    .max_h(px(96.))
-                                    .flex_shrink_0()
-                                    .overflow_y_scrollbar()
-                                    .text_color(rgb(palette.danger))
-                                    .child(error),
-                            )
-                        },
-                    )
+                    .when(!(wide || self.detail), |d| {
+                        d.when_some(self.editor_error(), |d, error| {
+                            d.child(pattern_error_notice(
+                                palette,
+                                "keyword-pattern-error-banner",
+                                error,
+                            ))
+                        })
+                    })
                     .child(body)
                     .child(footer),
             )
@@ -1936,6 +1944,37 @@ fn popup_footer_button(
         .on_click(on_click)
 }
 
+/// A single-line validation notice. The full diagnostic stays in a tooltip so
+/// a long regex error neither wraps nor pushes the form layout around.
+///
+/// The caller passes the id because the notice appears either inside the
+/// pattern box or above the list, and tooltip hover state is tracked per id.
+fn pattern_error_notice(
+    palette: ThemePalette,
+    id: &'static str,
+    error: String,
+) -> impl IntoElement {
+    let flat = error.split_whitespace().collect::<Vec<_>>().join(" ");
+    div()
+        .id(id)
+        .w_full()
+        .min_w_0()
+        .text_xs()
+        .truncate()
+        .text_color(rgb(palette.danger))
+        .tooltip(move |window, cx| {
+            let text = error.clone();
+            NyaTooltip::element(move |_, _| {
+                div()
+                    .max_w(px(320.))
+                    .whitespace_normal()
+                    .child(text.clone())
+            })
+            .build(window, cx)
+        })
+        .child(flat)
+}
+
 /// Warning notice shown next to the cancel button when a close attempt would
 /// drop unsaved edits. Clicking it discards the draft and closes the window.
 fn unsaved_changes_notice(
@@ -2011,6 +2050,43 @@ fn popup_icon_button(
         .when(!enabled, |this| this.opacity(0.4))
 }
 
+/// Lower-left help icon. Hovering reveals the fixed rule-list hints without
+/// spending footer width on three always-visible lines.
+fn rule_hints_help(palette: ThemePalette) -> impl IntoElement {
+    let idle = palette.text;
+    let hover_bg = rgba((palette.hover << 8) | 0x40);
+    div()
+        .id("keyword-rule-hints")
+        .size(px(24.))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_sm()
+        .text_color(rgb(idle))
+        .cursor_pointer()
+        .hover(move |this| this.bg(hover_bg))
+        .tooltip(move |window, cx| {
+            NyaTooltip::element(move |_, _| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .max_w(px(320.))
+                    .whitespace_normal()
+                    .child(div().child(t!("terminalCtx.ruleHintPriority").to_string()))
+                    .child(div().child(t!("terminalCtx.ruleHintShortcuts").to_string()))
+                    .child(div().child(t!("terminalCtx.ruleHintDrag").to_string()))
+            })
+            .build(window, cx)
+        })
+        .child(
+            NyaIcon::new(IconName::CircleQuestionMark)
+                .size(px(16.))
+                .text_color(rgb(idle)),
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -2051,6 +2127,21 @@ mod tests {
         });
         settle_session(cx);
         editor
+    }
+
+    /// Build an editor over a fresh app whose global rules are `global` and
+    /// whose session starts empty.
+    fn editor_with_global_rules(
+        cx: &mut TestAppContext,
+        dir: &TestConfigDir,
+        prefill: &str,
+        global: Vec<super::KeywordHighlightRule>,
+    ) -> gpui::Entity<KeywordHighlightWindow> {
+        let app = app_with_visible_local_session(cx, dir.path(), "local");
+        app.update(cx, |app, _| {
+            app.settings.replace_keyword_highlight_rules(global)
+        });
+        editor_for(cx, app, "local", prefill)
     }
 
     fn settle_session(cx: &mut TestAppContext) {
@@ -2420,53 +2511,69 @@ mod tests {
     }
 
     #[test]
-    fn cross_group_moves_leave_both_draft_and_applied_rules_unchanged() {
+    fn dragging_a_global_rule_into_the_session_group_moves_it_across() {
         preload_catalog();
-        for prefill in ["", "ERROR"] {
-            let dir = TestConfigDir::new("nyaterm-highlight-reject-cross-group");
-            let mut cx = TestAppContext::single();
-            let _cleanup = TestAppCleanup::new(&cx);
-            let app = app_with_visible_local_session(&mut cx, dir.path(), "local");
-            let mut global = new_popup_rule();
-            global.id = "global-a".into();
-            app.update(&mut cx, |app, _| {
-                app.settings
-                    .replace_keyword_highlight_rules(vec![global.clone()])
-            });
-            let editor = editor_for(&mut cx, app.clone(), "local", prefill);
-            editor.update(&mut cx, |editor, cx| {
-                let before = editor.session.clone();
-                editor.move_rule(
-                    RuleScope::Global,
-                    global.id.clone(),
-                    RuleScope::Session,
-                    before.first().map(|rule| rule.id.clone()),
-                    super::list::DropPosition::After,
-                    cx,
-                );
-                if let Some(rule) = before.first() {
-                    editor.move_rule(
-                        RuleScope::Session,
-                        rule.id.clone(),
-                        RuleScope::Global,
-                        Some(global.id.clone()),
-                        super::list::DropPosition::Before,
-                        cx,
-                    );
-                }
-                assert_eq!(editor.global, vec![global]);
-                assert_eq!(editor.session, before);
-                assert!(!editor.dirty());
-                assert_eq!(
-                    editor
-                        .app
-                        .read(cx)
-                        .session_keyword_rules("local")
-                        .unwrap_or_default(),
-                    before
-                );
-            });
-        }
+        let dir = TestConfigDir::new("nyaterm-highlight-global-to-session");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let mut global = new_popup_rule();
+        global.id = "global-a".into();
+        global.name = "Moved rule".into();
+        let editor = editor_with_global_rules(&mut cx, &dir, "", vec![global.clone()]);
+        editor.update(&mut cx, |editor, cx| {
+            assert!(editor.session.is_empty());
+            editor.move_rule(
+                RuleScope::Global,
+                global.id.clone(),
+                RuleScope::Session,
+                None,
+                super::list::DropPosition::After,
+                cx,
+            );
+            assert!(editor.global.is_empty(), "the rule left the global group");
+            assert_eq!(editor.session, vec![global.clone()]);
+            assert_eq!(
+                editor
+                    .app
+                    .read(cx)
+                    .session_keyword_rules("local")
+                    .unwrap_or_default(),
+                vec![global],
+                "the session group got the rule right away"
+            );
+        });
+    }
+
+    #[test]
+    fn dragging_a_session_rule_into_the_global_group_moves_it_across() {
+        preload_catalog();
+        let dir = TestConfigDir::new("nyaterm-highlight-session-to-global");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let editor = editor_with_global_rules(&mut cx, &dir, "ERROR", Vec::new());
+        editor.update(&mut cx, |editor, cx| {
+            let moved = editor.session[0].clone();
+            let id = moved.id.clone();
+            editor.move_rule(
+                RuleScope::Session,
+                id.clone(),
+                RuleScope::Global,
+                None,
+                super::list::DropPosition::After,
+                cx,
+            );
+            assert!(editor.session.is_empty(), "the rule left the session group");
+            assert_eq!(editor.global.last(), Some(&moved));
+            assert!(
+                editor
+                    .app
+                    .read(cx)
+                    .session_keyword_rules("local")
+                    .unwrap_or_default()
+                    .is_empty(),
+                "the session group no longer has the rule"
+            );
+        });
     }
 
     #[test]

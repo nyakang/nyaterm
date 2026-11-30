@@ -786,7 +786,6 @@ impl KeywordListDelegate {
                         (dragging.scope, dragging.id.clone())
                     };
                     let position = if state.delegate().controls_enabled
-                        && event.drag(cx).scope == scope
                         && bounds.contains(&event.event.position)
                     {
                         let position = if event.event.position.y < bounds.center().y {
@@ -795,7 +794,9 @@ impl KeywordListDelegate {
                             DropPosition::After
                         };
                         // The gaps right before and right after the dragged row
-                        // would not move it at all.
+                        // would not move it at all, but only within its own
+                        // group. A cross-group drop onto an adjacent row still
+                        // changes the rule's scope, so it is never a no-op.
                         let gap = position.gap(ix.row);
                         let noop = from_scope == scope
                             && state
@@ -816,7 +817,7 @@ impl KeywordListDelegate {
                 }),
             )
             .on_drop(cx.listener(move |state, drag: &KeywordDrag, _, cx| {
-                if !state.delegate().controls_enabled || drag.scope != scope {
+                if !state.delegate().controls_enabled {
                     return;
                 }
                 let target = state.delegate().pending_drop(ix);
@@ -828,6 +829,8 @@ impl KeywordListDelegate {
                 } else {
                     RuleScope::Global
                 };
+                // A drop onto this row moves the rule into this row's group,
+                // even when it came from the other group.
                 state.delegate_mut().drop_target = None;
                 cx.notify();
                 window
@@ -872,7 +875,6 @@ impl KeywordListDelegate {
                     // The group holds no rule, so every position inside the
                     // placeholder means the same thing: the rule joins the group.
                     let position = if state.delegate().controls_enabled
-                        && event.drag(cx).scope == scope
                         && bounds.contains(&event.event.position)
                     {
                         Some(DropPosition::After)
@@ -885,7 +887,7 @@ impl KeywordListDelegate {
                 }),
             )
             .on_drop(cx.listener(move |state, drag: &KeywordDrag, _, cx| {
-                if !state.delegate().controls_enabled || drag.scope != scope {
+                if !state.delegate().controls_enabled {
                     return;
                 }
                 let target = state.delegate().pending_drop(ix);
