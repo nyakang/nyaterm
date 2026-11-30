@@ -21,8 +21,9 @@ pub(crate) enum SecurityUnlockAction {
     CopyPassword(String),
     DeletePassword(String),
     OpenCredentialEditor(Option<String>),
+    CreateAccountCredential(String),
     ToggleCredentialEnabled(String),
-    RevealCredential(String),
+    RevealCredential(nyaterm_core::models::credentials::CredentialCandidateKey),
     DeleteCredential(String),
 }
 
@@ -119,6 +120,10 @@ pub(crate) struct SecurityCredentialEditorState {
     pub(crate) id: Option<String>,
     pub(crate) name: String,
     pub(crate) username: String,
+    pub(crate) auth_source: nyaterm_core::models::credentials::CredentialAuthSource,
+    pub(crate) account_ids: Vec<String>,
+    pub(crate) account_search: String,
+    pub(crate) account_picker_open: bool,
     pub(crate) password: nyaterm_core::SecretString,
     pub(crate) username_prompt_regex: String,
     pub(crate) password_prompt_regex: String,

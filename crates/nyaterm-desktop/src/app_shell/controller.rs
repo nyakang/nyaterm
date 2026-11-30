@@ -108,9 +108,9 @@ pub struct DesktopController {
     windows: HashMap<WorkspaceId, WorkspaceWindow>,
     pending_tab_moves: HashMap<WorkspaceId, MoveTabTreeRequest>,
     tab_drag: TabDragCoordinator,
-    /// Workspaces whose settings tab is open, oldest first. The last entry owns
-    /// the process-wide settings preview.
-    settings_owners: Vec<WorkspaceId>,
+    /// The workspace that owns the process-wide settings editor. Settings are
+    /// global, so only one window may hold a draft at a time.
+    settings_owner: Option<WorkspaceId>,
     tray: Option<SystemTray>,
     screen_locked: bool,
     idle_lock: idle_lock::IdleLockCoordinator,
@@ -164,7 +164,7 @@ impl DesktopController {
             windows: HashMap::new(),
             pending_tab_moves: HashMap::new(),
             tab_drag: TabDragCoordinator::default(),
-            settings_owners: Vec::new(),
+            settings_owner: None,
             http_mcp: Default::default(),
             tray: None,
             screen_locked: false,

@@ -166,6 +166,7 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn stop_mcp_background_operations(&mut self, cx: &mut Context<Self>) {
+        self.mcp.capabilities.file_transfers.cancel_all();
         self.mcp
             .capabilities
             .terminal_executions

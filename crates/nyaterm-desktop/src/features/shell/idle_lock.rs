@@ -75,7 +75,7 @@ mod tests {
             app.begin_settings_draft(cx);
         });
         controller.update(&mut cx, |controller, cx| {
-            controller.activate_or_claim_settings(workspace, cx);
+            controller.activate_or_claim_settings(workspace, None, cx);
         });
         cx.run_until_parked();
         app.update(&mut cx, |app, cx| app.set_idle_lock_minutes(1, cx));

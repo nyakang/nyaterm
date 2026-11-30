@@ -151,7 +151,7 @@ impl NyaTermApp {
                 body = body.child(div().text_xs().whitespace_normal().child(value.to_owned()));
             }
             let mut seen = std::collections::HashSet::new();
-            let names = self
+            let mut names = self
                 .connection_state
                 .connections()
                 .iter()
@@ -163,6 +163,20 @@ impl NyaTermApp {
                 })
                 .map(|connection| connection.name.clone())
                 .collect::<Vec<_>>();
+            names.extend(
+                self.security
+                    .credentials()
+                    .iter()
+                    .filter(|credential| credential.references_account(id.as_str()))
+                    .map(|credential| {
+                        format!(
+                            "{} · {}",
+                            t!("credentialManager.linkedCredential"),
+                            credential.name
+                        )
+                    }),
+            );
+
             body = body.child(
                 NyaButton::new(
                     "account-references",

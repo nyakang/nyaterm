@@ -278,6 +278,12 @@ impl ConnectionStore {
         txn.commit()?;
         if matches!(
             prepared.intent,
+            SshCredentialSaveIntent::AccountPassword { .. }
+        ) {
+            self.invalidate_credential_inputs();
+        }
+        if matches!(
+            prepared.intent,
             SshCredentialSaveIntent::KeyPassphrase { .. }
         ) {
             super::vault::bump_ssh_key_revision();

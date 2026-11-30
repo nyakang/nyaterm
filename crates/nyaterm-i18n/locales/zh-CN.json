@@ -1028,6 +1028,22 @@
     "usernameTitle": "用户名凭据"
   },
   "credentialManager": {
+    "linkedAccounts": "关联账户（可多选）",
+    "searchAccounts": "搜索账户名称或用户名",
+    "selectedAccounts": "已选择 %{count} 个账户",
+    "selectAccountRequired": "请至少选择一个账户。",
+    "noMatchingAccounts": "没有匹配的账户。",
+    "groupFollows": "所选账户共用提示匹配规则和启用状态，各自的用户名和密码跟随对应账户更新。",
+    "authSource": "认证信息来源",
+    "sourceDirect": "独立填写",
+    "sourceAccount": "引用已保存账户",
+    "linkedAccount": "关联账户",
+    "accountFollows": "用户名和密码跟随账户更新。",
+    "accountMissing": "关联账户不存在，请重新选择。",
+    "accountNoPassword": "关联账户未保存密码。",
+    "sourceUnsupported": "不支持此认证信息来源。",
+    "createLinked": "创建关联凭据",
+    "linkedCredential": "关联凭据",
     "add": "添加凭据",
     "dragToSort": "拖拽排序",
     "deleteConfirm": "确定要删除凭据「%{name}」吗？",
@@ -2539,7 +2555,7 @@
     "newTitle": "新建账户",
     "title": "账户",
     "usernameLabel": "用户名",
-    "referencedBy": "引用此账户的连接（删除后保留引用）：\n%{names}"
+    "referencedBy": "引用此账户的连接和凭据（删除后保留引用）：\\n%{names}"
   },
   "processManager": {
     "applyNice": "应用 nice",
@@ -3385,6 +3401,7 @@
     "applyFailed": "应用设置失败：%{error}",
     "applied": "设置已应用。",
     "applying": "正在应用设置…",
+    "alreadyOpenInAnotherWindow": "设置已在另一个窗口中打开。",
     "changedInAnotherWindow": "设置已在其他窗口修改；应用前请先重新加载。",
     "draftChanged": "设置草稿已修改；应用后才会保存。",
     "ascendNpuMonitorInterval": "Ascend NPU 采集间隔（秒）",
@@ -4867,7 +4884,7 @@
     "secureAttention": "Ctrl+Alt+Delete",
     "trustAndRemember": "信任并记住",
     "trustOnce": "仅本次信任",
-    "waitingFrame": "正在等待首个桌面画面…"
+    "waitingFrame": "正在准备桌面画面…"
   },
   "updater": {
     "packageAuthorizing": "正在等待系统授权或安装更新…",
@@ -5209,7 +5226,7 @@
     "undoPasswordChange": "撤销密码修改",
     "viewOriginalPassword": "查看原密码",
     "copyOriginalPassword": "复制原密码",
-    "references": "被 %{count} 个连接使用",
+    "references": "被 %{count} 个连接或凭据使用",
     "nextAuthentication": "修改将在这些连接下次认证时生效。",
     "loginIdentity": "登录身份",
     "manualIdentity": "手动填写",

@@ -8,6 +8,7 @@
 use std::collections::{HashMap, HashSet};
 
 use gpui::{AnyWindowHandle, Entity, FocusHandle};
+use nyaterm_core::models::credentials::CredentialCandidateKey;
 use nyaterm_core::{OtpEntry, SavedCredential, SavedPassword, SecretString, SshKey};
 use nyaterm_store::KnownHostEntry;
 use nyaterm_ui::{NyaDialogHandle, NyaInputState};
@@ -20,6 +21,7 @@ use crate::models::{
 pub(in crate::features) struct SecurityFeatureState {
     catalog: SecurityCatalogState,
     catalog_refresh: SecurityCatalogRefresh,
+    credential_access_generation: u64,
     auth_tab: SecurityAuthTab,
     editors: SecurityEditorState,
     revealed: SecurityRevealedState,
@@ -84,6 +86,7 @@ pub(in crate::features) struct SecurityFeatureFocus {
     pub otp_editor: FocusHandle,
     pub password_editor: FocusHandle,
     pub credential_editor: FocusHandle,
+    pub credential_account_trigger: FocusHandle,
     pub screen_lock: FocusHandle,
 }
 
@@ -99,6 +102,7 @@ struct SecurityEditorState {
     password_focus: FocusHandle,
     credential: Option<SecurityCredentialEditorState>,
     credential_focus: FocusHandle,
+    credential_account_trigger: FocusHandle,
     request_id: u64,
     busy: bool,
 }
@@ -107,7 +111,7 @@ struct SecurityEditorState {
 struct SecurityRevealedState {
     otp_codes: HashMap<String, SecretString>,
     passwords: HashMap<String, SecretString>,
-    credentials: HashMap<String, SecretString>,
+    credentials: HashMap<CredentialCandidateKey, SecretString>,
     private_key: Option<SecurityPrivateKeyViewState>,
     private_key_request_id: u64,
 }
@@ -120,6 +124,7 @@ struct SecurityPrivateKeyViewState {
 }
 
 struct SecurityPanelInteractionState {
+    expanded_credential_groups: HashSet<String>,
     visible_otp_ids: HashSet<String>,
     otp_refresh_armed: bool,
     drop_target: Option<SecurityDropTarget>,
@@ -184,6 +189,7 @@ impl SecurityFeatureState {
             public_key_prompt: None,
             catalog,
             catalog_refresh: SecurityCatalogRefresh::default(),
+            credential_access_generation: 0,
             auth_tab: SecurityAuthTab::Keys,
             editors: SecurityEditorState {
                 key: None,
@@ -196,6 +202,7 @@ impl SecurityFeatureState {
                 password_focus: focus.password_editor,
                 credential: None,
                 credential_focus: focus.credential_editor,
+                credential_account_trigger: focus.credential_account_trigger,
                 request_id: 0,
                 busy: false,
             },
@@ -207,6 +214,7 @@ impl SecurityFeatureState {
                 private_key_request_id: 0,
             },
             panel: SecurityPanelInteractionState {
+                expanded_credential_groups: HashSet::new(),
                 visible_otp_ids: HashSet::new(),
                 otp_refresh_armed: false,
                 drop_target: None,
@@ -316,7 +324,26 @@ impl SecurityFeatureState {
         ));
     }
 
+    pub(in crate::features) fn credential_access_generation(&self) -> u64 {
+        self.credential_access_generation
+    }
+
     pub(in crate::features) fn replace_catalog_state(&mut self, catalog: SecurityCatalogState) {
+        if self.catalog.passwords != catalog.passwords
+            || self.catalog.credentials != catalog.credentials
+        {
+            self.credential_access_generation = self.credential_access_generation.wrapping_add(1);
+        }
+        self.revealed.credentials.clear();
+        self.revealed.passwords.clear();
+        if self.panel.pending_request.as_ref().is_some_and(|request| {
+            matches!(
+                request.kind,
+                SecurityPanelRequestKind::Credential | SecurityPanelRequestKind::Password
+            )
+        }) {
+            self.panel.pending_request = None;
+        }
         self.invalidate_public_key_copy();
         self.catalog = catalog;
         // A save or shared-state update supersedes snapshots still being loaded.
@@ -619,18 +646,28 @@ impl SecurityFeatureState {
         self.revealed.passwords.insert(id, value.into());
     }
 
-    pub(in crate::features) fn revealed_credential(&self, id: &str) -> Option<&str> {
+    pub(in crate::features) fn revealed_credential(
+        &self,
+        id: &CredentialCandidateKey,
+    ) -> Option<&str> {
         self.revealed
             .credentials
             .get(id)
             .map(SecretString::expose_secret)
     }
 
-    pub(in crate::features) fn hide_revealed_credential(&mut self, id: &str) -> bool {
+    pub(in crate::features) fn hide_revealed_credential(
+        &mut self,
+        id: &CredentialCandidateKey,
+    ) -> bool {
         self.revealed.credentials.remove(id).is_some()
     }
 
-    pub(in crate::features) fn reveal_credential(&mut self, id: String, value: String) {
+    pub(in crate::features) fn reveal_credential(
+        &mut self,
+        id: CredentialCandidateKey,
+        value: String,
+    ) {
         self.revealed.credentials.insert(id, value.into());
     }
 
@@ -777,8 +814,11 @@ impl SecurityFeatureState {
         self.begin_panel_request(SecurityPanelRequestKind::Otp, item_id)
     }
 
-    pub(in crate::features) fn begin_credential_request(&mut self, item_id: String) -> u64 {
-        self.begin_panel_request(SecurityPanelRequestKind::Credential, item_id)
+    pub(in crate::features) fn begin_credential_request(
+        &mut self,
+        key: CredentialCandidateKey,
+    ) -> u64 {
+        self.begin_panel_request(SecurityPanelRequestKind::Credential, key.ui_key())
     }
 
     pub(in crate::features) fn begin_delete_request(&mut self, item_id: String) -> u64 {
@@ -931,9 +971,29 @@ impl SecurityFeatureState {
     pub(in crate::features) fn finish_credential_request(
         &mut self,
         request_id: u64,
-        item_id: &str,
+        key: &CredentialCandidateKey,
     ) -> bool {
-        self.finish_panel_request(request_id, SecurityPanelRequestKind::Credential, item_id)
+        self.finish_panel_request(
+            request_id,
+            SecurityPanelRequestKind::Credential,
+            &key.ui_key(),
+        )
+    }
+
+    pub(in crate::features) fn hide_revealed_credential_group(&mut self, id: &str) {
+        self.revealed
+            .credentials
+            .retain(|key, _| key.credential_id != id);
+    }
+
+    pub(in crate::features) fn credential_group_expanded(&self, id: &str) -> bool {
+        self.panel.expanded_credential_groups.contains(id)
+    }
+
+    pub(in crate::features) fn toggle_credential_group_expanded(&mut self, id: &str) {
+        if !self.panel.expanded_credential_groups.remove(id) {
+            self.panel.expanded_credential_groups.insert(id.to_owned());
+        }
     }
 
     pub(in crate::features) fn finish_delete_request(
@@ -1031,7 +1091,8 @@ impl SecurityFeatureState {
                 self.revealed.passwords.remove(id);
             }
             SecurityAuthTab::Credentials => {
-                self.revealed.credentials.remove(id);
+                self.hide_revealed_credential_group(id);
+                self.panel.expanded_credential_groups.remove(id);
             }
             SecurityAuthTab::Keys | SecurityAuthTab::KnownHosts => {}
         }
@@ -1094,6 +1155,25 @@ impl SecurityFeatureState {
         &mut self,
     ) -> Option<&mut SecurityCredentialEditorState> {
         self.editors.credential.as_mut()
+    }
+
+    pub(in crate::features) fn credential_account_trigger_focus(&self) -> &FocusHandle {
+        &self.editors.credential_account_trigger
+    }
+
+    pub(in crate::features) fn toggle_credential_account(&mut self, id: &str) {
+        if self.editor_busy() {
+            return;
+        }
+        let available = self.passwords().iter().any(|account| account.id == id);
+        if let Some(editor) = self.credential_editor_mut() {
+            if editor.account_ids.iter().any(|selected| selected == id) {
+                editor.account_ids.retain(|selected| selected != id);
+            } else if available {
+                editor.account_ids.push(id.to_owned());
+            }
+            editor.error = None;
+        }
     }
 
     pub(in crate::features) fn credential_editor_focus(&self) -> &FocusHandle {
@@ -1247,11 +1327,17 @@ impl SecurityFeatureState {
                     _ => editor.counter = digits_only(&text),
                 }
             }
-            "cred-name" | "cred-user" | "cred-pass" | "cred-user-re" | "cred-pass-re" => {
+            "cred-name"
+            | "cred-user"
+            | "cred-pass"
+            | "cred-user-re"
+            | "cred-pass-re"
+            | "cred-account-search" => {
                 let Some(editor) = self.credential_editor_mut() else {
                     return false;
                 };
                 match id {
+                    "cred-account-search" => editor.account_search = text,
                     "cred-name" => editor.name = text,
                     "cred-user" => editor.username = text,
                     "cred-pass" => editor.password = text.into(),
@@ -1332,6 +1418,7 @@ impl SecurityFeatureState {
     /// Drops every revealed secret and every editor holding one.
     ///
     pub(in crate::features) fn lock_secrets(&mut self) {
+        self.credential_access_generation = self.credential_access_generation.wrapping_add(1);
         self.public_key_prompt = None;
         self.unlock.secrets_unlocked = false;
         self.revealed.passwords.clear();
@@ -1381,6 +1468,7 @@ fn reordered_ids(
 mod tests {
 
     use gpui::TestAppContext;
+    use nyaterm_core::models::credentials::CredentialCandidateKey;
     use nyaterm_core::{OtpEntry, SavedCredential, SavedPassword, SshKey};
 
     use super::{SecurityCatalogState, SecurityFeatureFocus, SecurityFeatureState, reordered_ids};
@@ -1401,6 +1489,7 @@ mod tests {
                 otp_editor: focus(),
                 password_editor: focus(),
                 credential_editor: focus(),
+                credential_account_trigger: focus(),
                 screen_lock: focus(),
             },
         )
@@ -1438,6 +1527,18 @@ mod tests {
         security.begin_editor_request().unwrap();
         security.set_otp_algorithm("SHA256");
         assert_eq!(security.otp_editor().unwrap().algorithm, "SHA512");
+    }
+
+    #[test]
+    fn credential_reference_catalog_refresh_clears_revealed_secrets_and_read_requests() {
+        let mut security = security_state();
+        security.reveal_credential("c".into(), "fixture-old-password".into());
+        let request = security.begin_credential_request("c".into());
+        let generation = security.credential_access_generation();
+        security.replace_catalog(vec![], vec![], vec![], vec![]);
+        assert!(security.revealed_credential(&"c".into()).is_none());
+        assert!(!security.finish_credential_request(request, &"c".into()));
+        assert_eq!(security.credential_access_generation(), generation);
     }
 
     #[test]
@@ -1537,6 +1638,9 @@ mod tests {
                 has_password: false,
             }],
             vec![SavedCredential {
+                auth_source: Default::default(),
+                account_id: None,
+                account_ids: Vec::new(),
                 id: "credential-id".to_string(),
                 sort_order: 0,
                 name: "credential".to_string(),
@@ -1729,6 +1833,9 @@ mod tests {
     fn credential_reorder_reindexes_entries_without_mutating_catalog() {
         let mut security = security_state();
         let credential = |id: &str, sort_order| SavedCredential {
+            auth_source: Default::default(),
+            account_id: None,
+            account_ids: Vec::new(),
             id: id.to_string(),
             sort_order,
             name: id.to_string(),
@@ -1958,7 +2065,7 @@ mod tests {
         assert!(security.unlock_error().is_none());
 
         security.set_pending_unlock_action(Some(SecurityUnlockAction::RevealCredential(
-            "credential-id".to_string(),
+            "credential-id".into(),
         )));
         security.show_master_required_prompt();
         assert!(security.master_required_prompt_open());
@@ -1969,15 +2076,47 @@ mod tests {
     fn locking_secrets_clears_all_revealed_secrets_and_otp_codes() {
         let mut security = security_state();
         security.reveal_password("password-id".to_string(), "value".to_string());
-        security.reveal_credential("credential-id".to_string(), "value".to_string());
+        security.reveal_credential("credential-id".to_string().into(), "value".to_string());
         security.reveal_otp_code("otp-id".to_string(), "123456".to_string());
 
         security.lock_secrets();
 
         assert!(!security.secrets_unlocked());
         assert!(security.revealed_password("password-id").is_none());
-        assert!(security.revealed_credential("credential-id").is_none());
+        assert!(
+            security
+                .revealed_credential(&"credential-id".into())
+                .is_none()
+        );
         assert!(security.revealed_otp_code("otp-id").is_none());
+    }
+
+    #[test]
+    fn credential_group_reveals_and_requests_keep_member_identities_separate() {
+        let mut security = security_state();
+        let first = CredentialCandidateKey {
+            credential_id: "group".into(),
+            account_id: Some("a".into()),
+        };
+        let second = CredentialCandidateKey {
+            credential_id: "group".into(),
+            account_id: Some("b".into()),
+        };
+        security.reveal_credential(first.clone(), "first-fixture".into());
+        security.reveal_credential(second.clone(), "second-fixture".into());
+        assert_eq!(security.revealed_credential(&first), Some("first-fixture"));
+        assert_eq!(
+            security.revealed_credential(&second),
+            Some("second-fixture")
+        );
+        let request = security.begin_credential_request(first.clone());
+        assert!(!security.finish_credential_request(request, &second));
+        assert!(security.finish_credential_request(request, &first));
+        security.hide_revealed_credential(&first);
+        assert!(security.revealed_credential(&first).is_none());
+        assert!(security.revealed_credential(&second).is_some());
+        security.hide_revealed_credential_group("group");
+        assert!(security.revealed_credential(&second).is_none());
     }
 
     #[test]
@@ -1985,16 +2124,16 @@ mod tests {
         let mut security = security_state();
         security.reveal_password("saved".to_string(), "old value".to_string());
         security.reveal_password("other".to_string(), "keep".to_string());
-        security.reveal_credential("saved".to_string(), "old credential".to_string());
-        security.reveal_credential("other".to_string(), "keep credential".to_string());
+        security.reveal_credential("saved".to_string().into(), "old credential".to_string());
+        security.reveal_credential("other".to_string().into(), "keep credential".to_string());
 
         assert!(security.hide_revealed_password("saved"));
-        assert!(security.hide_revealed_credential("saved"));
+        assert!(security.hide_revealed_credential(&"saved".into()));
         assert!(security.revealed_password("saved").is_none());
-        assert!(security.revealed_credential("saved").is_none());
+        assert!(security.revealed_credential(&"saved".into()).is_none());
         assert_eq!(security.revealed_password("other"), Some("keep"));
         assert_eq!(
-            security.revealed_credential("other"),
+            security.revealed_credential(&"other".into()),
             Some("keep credential")
         );
     }

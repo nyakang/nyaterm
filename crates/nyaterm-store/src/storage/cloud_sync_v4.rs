@@ -1034,6 +1034,7 @@ impl ConnectionStore {
         observe(ApplyPoint::Committed);
         if prepared.local.scope.secrets {
             super::vault::bump_ssh_key_revision();
+            self.invalidate_credential_inputs();
         }
         Ok(prepared.local)
     }

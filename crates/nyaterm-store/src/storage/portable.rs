@@ -891,6 +891,7 @@ impl ConnectionStore {
             self.invalidate_completion();
         }
         bump_ssh_key_revision();
+        self.invalidate_credential_inputs();
         Ok(())
     }
 

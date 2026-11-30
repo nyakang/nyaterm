@@ -40,10 +40,6 @@ fn session_toolbar_remote_actions_follow_runtime_state_and_backend_capabilities(
             session_id: "remote".into(),
             action: SessionToolbarAction::Fullscreen,
         };
-        let reconnect = TitleMenuCommand::SessionToolbarAction {
-            session_id: "remote".into(),
-            action: SessionToolbarAction::Reconnect,
-        };
         let vnc = VncSessionConfig {
             username: String::new(),
             relay: None,
@@ -75,26 +71,19 @@ fn session_toolbar_remote_actions_follow_runtime_state_and_backend_capabilities(
             ] {
                 app.remote_desktop.sessions.get_mut("remote").unwrap().state = state;
                 assert_eq!(
-                    app.title_menu_command_enabled(&reconnect, cx),
-                    matches!(
-                        state,
-                        RemoteDesktopViewState::Failed | RemoteDesktopViewState::Disconnected
-                    ),
-                    "{state:?}"
-                );
-                assert_eq!(
                     app.title_menu_command_enabled(&fullscreen, cx),
                     is_rdp && state == RemoteDesktopViewState::Connected,
                     "{state:?}"
                 );
             }
+            app.remote_desktop.sessions.get_mut("remote").unwrap().state =
+                RemoteDesktopViewState::Connected;
             app.remote_desktop
                 .helper_launches
                 .insert("remote".into(), "pending".into());
-            assert!(!app.title_menu_command_enabled(&reconnect, cx));
+            assert!(!app.title_menu_command_enabled(&fullscreen, cx));
             app.remote_desktop.helper_launches.clear();
             app.remote_desktop.remove_session("remote");
-            assert!(!app.title_menu_command_enabled(&reconnect, cx));
             assert!(!app.title_menu_command_enabled(&fullscreen, cx));
         }
         app.session.metadata_mut("remote").unwrap().launch_config =
@@ -1399,6 +1388,68 @@ fn delayed_reset_keeps_an_already_uploaded_remote_surface() {
                     assert!(!session.texture_dirty);
                 }
             }
+        });
+    });
+}
+
+#[test]
+fn returning_from_ssh_to_vnc_wakes_restoration_without_protocol_events() {
+    use crate::features::test_support::app_with_visible_ssh_session;
+    use crate::models::SessionLaunchConfig;
+    use gpui::TestAppContext;
+    use nyaterm_core::test_support::TestTempDir;
+
+    let root = TestTempDir::new("nyaterm-vnc-tab-restoration");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app_with_visible_ssh_session(&mut cx, root.path(), "ssh");
+    let (_, cx) = cx.add_window_view(|_, _| gpui::EmptyView);
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            let mut metadata = app.session.metadata("ssh").unwrap().clone();
+            metadata.ssh_config = None;
+            metadata.launch_config = SessionLaunchConfig::Vnc(VncSessionConfig {
+                name: "VNC fixture".into(),
+                host: "127.0.0.1".into(),
+                port: 1,
+                username: String::new(),
+                password: None,
+                relay: None,
+                security: Default::default(),
+                display: Default::default(),
+                clipboard: Default::default(),
+                reconnect: Default::default(),
+                shared: true,
+                view_only: true,
+            });
+            app.session.register_session_metadata("vnc", metadata);
+            app.remote_desktop.insert_connecting("vnc".into());
+            let mut wake = app.remote_desktop.take_wake_receiver().unwrap();
+            app.activate_session_id("vnc", cx);
+            app.apply_vnc_presentation("vnc", rdp_presentation(1, 1, 7), window);
+            assert!(app.remote_desktop.sessions["vnc"].texture.is_some());
+
+            app.remote_desktop.arm_event_wake();
+            app.activate_session_id("ssh", cx);
+            assert!(
+                wake.try_recv().is_ok(),
+                "switching away wakes texture disposal"
+            );
+            assert!(app.remote_desktop.sessions["vnc"].texture.is_none());
+            assert!(app.remote_desktop.sessions["vnc"].texture_dirty);
+            // Model the event drain finishing while SSH remains active. No
+            // disposal or protocol event is left to incidentally wake the UI.
+            app.drain_remote_desktop_queues(window, cx);
+            assert!(app.remote_desktop.pending_texture_removals.is_empty());
+            assert!(wake.try_recv().is_err());
+
+            app.remote_desktop.arm_event_wake();
+            app.activate_session_id("vnc", cx);
+            assert_eq!(app.session.active_id(), Some("vnc"));
+            assert!(
+                wake.try_recv().is_ok(),
+                "returning to VNC must wake visibility sync without a server event"
+            );
         });
     });
 }

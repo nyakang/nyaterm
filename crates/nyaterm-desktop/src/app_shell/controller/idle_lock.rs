@@ -99,9 +99,8 @@ impl DesktopController {
 
     fn effective_idle_lock_policy(&self, cx: &App) -> IdleLockPolicy {
         let preview = self
-            .settings_owners
-            .last()
-            .and_then(|id| self.windows.get(id))
+            .settings_owner
+            .and_then(|id| self.windows.get(&id))
             .and_then(|entry| entry.shell.upgrade())
             .and_then(|shell| shell.read(cx).app.clone())
             .and_then(|app| app.read(cx).idle_lock_preview());

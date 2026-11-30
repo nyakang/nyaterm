@@ -7,7 +7,7 @@ use crate::app_shell::AppShellStartup;
 use crate::app_shell::GlobalStateMutation;
 use crate::app_shell::window_state::MainWindowPlacement;
 use crate::features::shell::tray::show_window;
-use crate::models::NavItem;
+use crate::models::{NavItem, SettingsTab};
 use gpui::AppContext as _;
 use gpui::Context;
 use gpui::TitlebarOptions;
@@ -369,27 +369,73 @@ impl DesktopController {
         self.broadcast_shared_state_except(event, exclude_source.then_some(source), cx);
     }
 
-    /// Point the process-wide settings preview at the workspace that opened a
-    /// settings tab.
+    /// Claim the process-wide settings editor for `requester`.
     ///
-    /// Settings is now a per-window tab, so two windows can each hold a draft.
-    /// The window-decorations/material preview has to resolve to one of them;
-    /// the most recently opened settings tab owns it until it closes.
-    pub fn activate_or_claim_settings(
+    /// Settings is a single global surface. When another live window already
+    /// owns it, reveal that window's settings tab and optional target page. The
+    /// caller must not create a second draft or settings tab. Returns true when
+    /// handled by an existing owner, including one still awaiting close persistence.
+    pub(crate) fn activate_or_claim_settings(
         &mut self,
         requester: WorkspaceId,
+        target: Option<SettingsTab>,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.settings_owners.retain(|id| *id != requester);
-        self.settings_owners.push(requester);
-        self.request_idle_lock_refresh(cx);
-        false
+        match self.settings_owner {
+            Some(owner) if owner == requester => false,
+            Some(owner) if self.windows.contains_key(&owner) => {
+                // Persistence can fail and return this window to its unchanged
+                // editor. Only a successful close may release its ownership.
+                if self.closing_workspaces.contains(&owner) {
+                    return true;
+                }
+                let shown = self.windows.get(&owner).is_some_and(|entry| {
+                    entry
+                        .handle
+                        .update(cx, |_, window, cx| show_window(window, cx))
+                        .is_ok()
+                });
+                if shown {
+                    self.most_recent_workspace_id = Some(owner);
+                    // Opening a tab can call back into the controller. Leave both
+                    // the controller and requesting app borrows before revealing it.
+                    let controller = cx.weak_entity();
+                    cx.defer(move |cx| {
+                        let Some(controller) = controller.upgrade() else {
+                            return;
+                        };
+                        let controller = controller.read(cx);
+                        if controller.settings_owner != Some(owner)
+                            || controller.closing_workspaces.contains(&owner)
+                        {
+                            return;
+                        }
+                        let app = controller
+                            .windows
+                            .get(&owner)
+                            .and_then(|entry| entry.shell.upgrade())
+                            .and_then(|shell| shell.read(cx).app.clone());
+                        if let Some(app) = app {
+                            app.update(cx, |app, cx| app.reveal_settings_editor(target, cx));
+                        }
+                    });
+                    return true;
+                }
+                self.settings_owner = Some(requester);
+                self.request_idle_lock_refresh(cx);
+                false
+            }
+            _ => {
+                self.settings_owner = Some(requester);
+                self.request_idle_lock_refresh(cx);
+                false
+            }
+        }
     }
 
     pub fn release_settings_owner(&mut self, workspace_id: WorkspaceId, cx: &mut Context<Self>) {
-        let previous_len = self.settings_owners.len();
-        self.settings_owners.retain(|id| *id != workspace_id);
-        if self.settings_owners.len() != previous_len {
+        if self.settings_owner == Some(workspace_id) {
+            self.settings_owner = None;
             self.request_idle_lock_refresh(cx);
             crate::window_chrome::request_window_decoration_refresh(cx);
         }

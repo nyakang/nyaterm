@@ -1,6 +1,9 @@
 use rust_i18n::t;
 
 use gpui::{Context, IntoElement as _, KeyDownEvent, Window};
+use nyaterm_core::models::credentials::{
+    CredentialAuthSource, CredentialCandidateKey, PasswordUpdate,
+};
 use nyaterm_core::{SavedCredential, validate_prompt_regex};
 use nyaterm_ui::NyaDialogWindowExt as _;
 
@@ -42,9 +45,21 @@ impl NyaTermApp {
                 return;
             };
             SecurityCredentialEditorState {
+                account_ids: entry
+                    .referenced_account_ids()
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+                account_search: String::new(),
+                account_picker_open: false,
                 id: Some(entry.id),
                 name: entry.name,
                 username: entry.username,
+                auth_source: match entry.auth_source {
+                    CredentialAuthSource::AccountGroup => CredentialAuthSource::Account,
+                    source => source,
+                },
+
                 password: nyaterm_core::SecretString::default(),
                 username_prompt_regex: entry.username_prompt_regex.unwrap_or_default(),
                 password_prompt_regex: entry.password_prompt_regex.unwrap_or_default(),
@@ -57,6 +72,10 @@ impl NyaTermApp {
                 id: None,
                 name: String::new(),
                 username: String::new(),
+                auth_source: CredentialAuthSource::Direct,
+                account_ids: Vec::new(),
+                account_search: String::new(),
+                account_picker_open: false,
                 password: nyaterm_core::SecretString::default(),
                 username_prompt_regex: String::new(),
                 password_prompt_regex: String::new(),
@@ -106,11 +125,81 @@ impl NyaTermApp {
         if let Some(credential_id) = self
             .security
             .credential_editor()
+            .filter(|editor| editor.auth_source.is_direct())
             .and_then(|editor| editor.id.clone())
         {
             self.load_security_credential_editor_secret(credential_id, cx);
         }
         cx.notify();
+    }
+
+    pub(in crate::features) fn create_account_credential(
+        &mut self,
+        account_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.require_security_secrets_unlocked(
+            window,
+            cx,
+            Some(SecurityUnlockAction::CreateAccountCredential(
+                account_id.clone(),
+            )),
+        ) {
+            return;
+        }
+        let Some(account) = self
+            .security
+            .passwords()
+            .iter()
+            .find(|account| account.id == account_id)
+            .cloned()
+        else {
+            return;
+        };
+        self.open_security_credential_editor(None, window, cx);
+        if let Some(editor) = self.security.credential_editor_mut() {
+            editor.auth_source = CredentialAuthSource::Account;
+            editor.account_ids = vec![account_id];
+            editor.name = account.name;
+        }
+        self.forget_text_inputs("security.editor.cred-");
+        cx.notify();
+    }
+
+    pub(in crate::features) fn change_credential_auth_select(
+        &mut self,
+        id: &str,
+        value: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if id != "security-credential-source" {
+            return false;
+        }
+        if self.security.editor_busy() {
+            return true;
+        }
+        if let Some(editor) = self.security.credential_editor_mut() {
+            let source = match value {
+                "direct" => CredentialAuthSource::Direct,
+                "account" => CredentialAuthSource::Account,
+                _ => return true,
+            };
+            if source != editor.auth_source {
+                editor.auth_source = source;
+                editor.account_ids.clear();
+                editor.account_search.clear();
+                editor.account_picker_open = false;
+                editor.username.clear();
+                editor.password = Default::default();
+                editor.has_password = false;
+            }
+            editor.error = None;
+        }
+        self.forget_text_inputs("security.editor.cred-user");
+        self.forget_text_inputs("security.editor.cred-pass");
+        cx.notify();
+        true
     }
 
     pub(in crate::features) fn close_security_credential_editor(&mut self, cx: &mut Context<Self>) {
@@ -166,7 +255,7 @@ impl NyaTermApp {
         let location = SecurityStoreLocation::new(self.store_blocking_client());
         let request_id = self
             .security
-            .begin_credential_request(credential_id.clone());
+            .begin_credential_request(credential_id.clone().into());
         let scheduler = self.blocking_jobs.clone();
         cx.spawn(async move |this, cx| {
             let task = scheduler.submit_task("credential-toggle", move |_| {
@@ -179,10 +268,10 @@ impl NyaTermApp {
             });
             let result = await_blocking_job(task).await.and_then(|result| result);
             let _ = this.update(cx, |this, cx| {
-                if !this
-                    .security
-                    .finish_credential_request(request_id, &credential_id)
-                {
+                if !this.security.finish_credential_request(
+                    request_id,
+                    &CredentialCandidateKey::direct(&credential_id),
+                ) {
                     return;
                 }
                 match result {
@@ -212,6 +301,36 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self
+            .security
+            .credential_editor()
+            .is_some_and(|editor| editor.account_picker_open)
+        {
+            if event.keystroke.key == "escape" {
+                self.security
+                    .credential_editor_mut()
+                    .unwrap()
+                    .account_picker_open = false;
+                window.focus(self.security.credential_account_trigger_focus(), cx);
+                cx.stop_propagation();
+                cx.notify();
+            }
+            return;
+        }
+        if self
+            .security
+            .credential_account_trigger_focus()
+            .is_focused(window)
+            && matches!(event.keystroke.key.as_str(), "enter" | "space")
+        {
+            return;
+        }
+        let source_id = "security-credential-source";
+        if self.select_menu_is_focused(source_id, window, cx)
+            || (event.keystroke.key == "enter" && self.select_is_focused(source_id, window, cx))
+        {
+            return;
+        }
         let keystroke = &event.keystroke;
         if keystroke.modifiers.platform || keystroke.modifiers.alt || keystroke.modifiers.control {
             return;
@@ -259,7 +378,23 @@ impl NyaTermApp {
                 return;
             }
         }
+        if !editor.auth_source.is_direct() && editor.account_ids.is_empty() {
+            if let Some(editor) = self.security.credential_editor_mut() {
+                editor.error = Some(t!("credentialManager.selectAccountRequired").to_string());
+            }
+            cx.notify();
+            return;
+        }
         let entry = SavedCredential {
+            auth_source: if editor.auth_source.is_direct() {
+                CredentialAuthSource::Direct
+            } else if matches!(editor.auth_source, CredentialAuthSource::Unsupported(_)) {
+                editor.auth_source.clone()
+            } else {
+                CredentialAuthSource::AccountGroup
+            },
+            account_id: None,
+            account_ids: editor.account_ids.clone(),
             id: editor.id.clone().unwrap_or_default(),
             sort_order: editor
                 .id
@@ -274,7 +409,7 @@ impl NyaTermApp {
                 .unwrap_or_default(),
             name,
             username: editor.username.trim().to_string(),
-            password: if editor.password.trim().is_empty() {
+            password: if editor.password.is_empty() {
                 None
             } else {
                 Some(editor.password.clone())
@@ -292,8 +427,13 @@ impl NyaTermApp {
         cx.spawn_in(window, async move |this, cx| {
             let task = scheduler.submit_task("credential-save", move |_| {
                 let store = location.open()?;
+                let mut entry = entry;
+                let update = match entry.password.take() {
+                    Some(password) => PasswordUpdate::Replace(password),
+                    None => PasswordUpdate::Keep,
+                };
                 let id = store
-                    .save_credential(entry)
+                    .save_credential_with_update(entry, update)
                     .map_err(|error| error.to_string())?;
                 let catalog = load_security_catalog(&store)?;
                 Ok::<_, String>((id, catalog))
@@ -306,7 +446,7 @@ impl NyaTermApp {
                 }
                 match result {
                     Ok((id, catalog)) => {
-                        this.security.hide_revealed_credential(&id);
+                        this.security.hide_revealed_credential_group(&id);
                         this.security.replace_catalog_state(catalog);
                         this.request_shared_state_refresh(
                             crate::app_shell::SharedStateDomain::Security,
@@ -369,7 +509,7 @@ impl NyaTermApp {
 
     pub(in crate::features) fn reveal_security_credential_password(
         &mut self,
-        credential_id: String,
+        credential_id: CredentialCandidateKey,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -387,6 +527,16 @@ impl NyaTermApp {
         ) {
             return;
         }
+        self.load_security_credential_password(credential_id, window, cx);
+    }
+
+    fn load_security_credential_password(
+        &mut self,
+        credential_id: CredentialCandidateKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let access_stamp = self.credential_access_stamp();
         let request_credential_id = credential_id.clone();
         let request_id = self
             .security
@@ -398,7 +548,7 @@ impl NyaTermApp {
             let task = scheduler.submit_task("credential-reveal", move |_| {
                 let store = location.open()?;
                 store
-                    .load_decrypted_credential_by_id(&credential_id)
+                    .load_decrypted_credential_candidate(&credential_id)
                     .map_err(|error| error.to_string())
             });
             let result = await_blocking_job(task).await.and_then(|result| result);
@@ -406,7 +556,9 @@ impl NyaTermApp {
                 if !this
                     .security
                     .finish_credential_request(request_id, &request_credential_id)
+                    || this.credential_access_stamp() != access_stamp
                 {
+                    cx.notify();
                     return;
                 }
                 match result {
@@ -464,15 +616,21 @@ impl NyaTermApp {
 
     pub(in crate::features) fn copy_security_credential_username(
         &mut self,
-        credential_id: String,
+        credential_id: CredentialCandidateKey,
         cx: &mut Context<Self>,
     ) {
         if let Some(username) = self
             .security
             .credentials()
             .iter()
-            .find(|entry| entry.id == credential_id)
-            .map(|entry| entry.username.clone())
+            .find(|entry| entry.id == credential_id.credential_id)
+            .and_then(|entry| {
+                entry
+                    .prompt_candidates(self.security.passwords())
+                    .into_iter()
+                    .find(|candidate| candidate.candidate_key() == credential_id)
+            })
+            .map(|candidate| candidate.username)
             && !username.is_empty()
         {
             self.copy_text_with_feedback("copy-credential-username", username, cx);
@@ -485,18 +643,21 @@ impl NyaTermApp {
 
     pub(in crate::features) fn copy_security_credential_password(
         &mut self,
-        credential_id: String,
+        credential_id: CredentialCandidateKey,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(value) = self.security.revealed_credential(&credential_id)
-            && !value.is_empty()
-        {
-            self.copy_text_with_feedback("copy-credential-password", value.to_string(), cx);
-            self.security.set_status(t!("common.copied").to_string());
-            cx.notify();
-        } else {
-            self.copy_text_with_feedback("copy-credential-password", String::new(), cx);
+        if !self.require_security_secrets_unlocked(
+            window,
+            cx,
+            Some(SecurityUnlockAction::RevealCredential(
+                credential_id.clone(),
+            )),
+        ) {
+            return;
         }
+        // Resolve again: an account may have changed before its catalog refresh arrives.
+        self.load_security_credential_password(credential_id, window, cx);
     }
 
     fn load_security_credential_editor_secret(
@@ -504,6 +665,7 @@ impl NyaTermApp {
         credential_id: String,
         cx: &mut Context<Self>,
     ) {
+        let access_stamp = self.credential_access_stamp();
         let Some(request_id) = self.security.begin_editor_request() else {
             return;
         };
@@ -521,11 +683,18 @@ impl NyaTermApp {
                 if !this.security.finish_editor_request(request_id) {
                     return;
                 }
+                if this.credential_access_stamp() != access_stamp {
+                    cx.notify();
+                    return;
+                }
                 let Some(editor) = this.security.credential_editor_mut() else {
                     return;
                 };
                 match result {
-                    Ok(Some(entry)) => editor.password = entry.password.unwrap_or_default(),
+                    Ok(Some(entry)) if editor.auth_source.is_direct() => {
+                        editor.password = entry.password.unwrap_or_default()
+                    }
+                    Ok(Some(_)) => {}
                     Ok(None) => editor.error = Some("credential not found".to_string()),
                     Err(error) => editor.error = Some(error),
                 }
@@ -535,3 +704,6 @@ impl NyaTermApp {
         .detach();
     }
 }
+
+#[cfg(test)]
+mod tests;

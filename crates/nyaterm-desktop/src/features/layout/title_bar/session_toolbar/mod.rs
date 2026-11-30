@@ -57,35 +57,15 @@ impl NyaTermApp {
         context.capabilities.host = host;
         context.capabilities.accelerators = host && !(local && cfg!(windows));
         context.capabilities.host_available = host && !metadata.disconnected && !pending;
-        context.capabilities.disconnected = metadata.disconnected;
-        match &metadata.launch_config {
-            SessionLaunchConfig::Local(_)
-            | SessionLaunchConfig::Mosh(_)
-            | SessionLaunchConfig::Ssh(_)
-            | SessionLaunchConfig::Telnet(_)
-            | SessionLaunchConfig::Serial(_) => {
-                context.capabilities.reconnect = Some(!pending);
-            }
-            SessionLaunchConfig::Rdp(_) | SessionLaunchConfig::Vnc(_) => {
-                context.capabilities.reconnect_requires_disconnect = true;
-                let state = self.remote_desktop.session_view_state(id);
-                let retryable = matches!(
-                    state,
-                    Some(RemoteDesktopViewState::Failed | RemoteDesktopViewState::Disconnected)
-                );
-                context.capabilities.disconnected = retryable;
-                context.capabilities.reconnect = Some(retryable && !pending);
-                if matches!(metadata.launch_config, SessionLaunchConfig::Rdp(_)) {
-                    context.fullscreen_active = self.is_remote_desktop_fullscreen(id);
-                    context.capabilities.fullscreen = Some(
-                        context.fullscreen_active
-                            || (self.remote_desktop_fullscreen_supported(id)
-                                && state == Some(RemoteDesktopViewState::Connected)
-                                && !pending),
-                    );
-                }
-            }
-            _ => {}
+        if matches!(metadata.launch_config, SessionLaunchConfig::Rdp(_)) {
+            let state = self.remote_desktop.session_view_state(id);
+            context.fullscreen_active = self.is_remote_desktop_fullscreen(id);
+            context.capabilities.fullscreen = Some(
+                context.fullscreen_active
+                    || (self.remote_desktop_fullscreen_supported(id)
+                        && state == Some(RemoteDesktopViewState::Connected)
+                        && !pending),
+            );
         }
         context
     }
@@ -111,9 +91,6 @@ impl NyaTermApp {
         match action {
             SessionToolbarAction::Fullscreen => {
                 self.toggle_remote_desktop_fullscreen(session_id, window, cx);
-            }
-            SessionToolbarAction::Reconnect => {
-                self.reconnect_session(session_id.to_string(), window, cx);
             }
         }
     }

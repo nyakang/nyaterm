@@ -13,6 +13,9 @@ fn cred(
     enabled: bool,
 ) -> SavedCredential {
     SavedCredential {
+        auth_source: Default::default(),
+        account_id: None,
+        account_ids: Vec::new(),
         id: id.to_string(),
         sort_order: 0,
         name: id.to_string(),

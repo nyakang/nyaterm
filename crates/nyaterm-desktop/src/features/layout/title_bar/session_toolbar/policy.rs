@@ -3,7 +3,6 @@ use crate::models::HeaderStatusMode;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SessionToolbarAction {
     Fullscreen,
-    Reconnect,
 }
 
 /// Support is independent of connection readiness and of probe results.
@@ -13,9 +12,6 @@ pub(super) struct ToolbarCapabilities {
     pub accelerators: bool,
     pub host_available: bool,
     pub fullscreen: Option<bool>,
-    pub reconnect: Option<bool>,
-    pub disconnected: bool,
-    pub reconnect_requires_disconnect: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,7 +53,6 @@ impl SessionToolbarContext {
     pub(super) fn action_enabled(&self, action: SessionToolbarAction) -> Option<bool> {
         match action {
             SessionToolbarAction::Fullscreen => self.capabilities.fullscreen,
-            SessionToolbarAction::Reconnect => self.capabilities.reconnect,
         }
     }
 
@@ -69,17 +64,9 @@ impl SessionToolbarContext {
         if width < 1024. {
             return Vec::new();
         }
-        [
-            SessionToolbarAction::Fullscreen,
-            SessionToolbarAction::Reconnect,
-        ]
-        .into_iter()
-        .filter(|action| {
-            self.action_enabled(*action).is_some()
-                && (*action == SessionToolbarAction::Fullscreen
-                    || (self.capabilities.disconnected
-                        && self.action_enabled(*action) == Some(true)))
-        })
-        .collect()
+        [SessionToolbarAction::Fullscreen]
+            .into_iter()
+            .filter(|action| self.action_enabled(*action).is_some())
+            .collect()
     }
 }

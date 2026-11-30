@@ -676,7 +676,10 @@ pub(crate) use nyaterm_core::credential_autofill::matching::{
 
 pub(crate) fn credential_autofill_target_display_name(target: &CredentialAutofillTarget) -> String {
     match target {
-        CredentialAutofillTarget::Vault(credential) => credential.name.clone(),
+        CredentialAutofillTarget::Vault(credential) => match &credential.account_name {
+            Some(account) => format!("{} · {}", credential.name, account),
+            None => credential.name.clone(),
+        },
         CredentialAutofillTarget::Otp(otp) => {
             if otp.issuer.trim().is_empty() {
                 otp.username.clone()

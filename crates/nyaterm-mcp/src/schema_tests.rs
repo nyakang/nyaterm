@@ -14,6 +14,19 @@ fn all_advertised_tool_inputs_are_valid_json_schemas() {
 }
 
 #[test]
+fn upload_schema_requires_source_and_destination_without_inline_payloads() {
+    let schema = input_schema(tool::SFTP_UPLOAD, true).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let mut args = json!({"target":{"type":"connection","connectionId":"c"},"localPath":"C:\\build\\app.jar","remotePath":"/srv/app.jar"});
+    assert!(validator.is_valid(&args));
+    args["content"] = json!("not allowed");
+    assert!(!validator.is_valid(&args));
+    args.as_object_mut().unwrap().remove("content");
+    args.as_object_mut().unwrap().remove("localPath");
+    assert!(!validator.is_valid(&args));
+}
+
+#[test]
 fn inline_targets_preserve_required_fields_variants_and_exclusivity() {
     for targets in [false, true] {
         let schema = input_schema(tool::SFTP_LIST, targets).unwrap();
