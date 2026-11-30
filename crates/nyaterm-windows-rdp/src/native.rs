@@ -70,8 +70,7 @@ struct Config {
 ///
 /// The Windows control has no trust-on-first-use state of its own, so prompt and
 /// trust-on-first-use both stay interactive. `Insecure` accepts without a
-/// dialog; the connection test uses that value for prompt and trust policies,
-/// but keeps `Strict` so a real certificate problem still fails.
+/// dialog. Connection tests preserve this mapping and decline interactive prompts.
 fn mstsc_authentication_level(policy: RdpCertificatePolicy) -> u32 {
     match policy {
         RdpCertificatePolicy::Strict | RdpCertificatePolicy::RejectChanged => 1,
