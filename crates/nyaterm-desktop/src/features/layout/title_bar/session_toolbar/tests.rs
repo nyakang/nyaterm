@@ -71,11 +71,10 @@ fn unsupported_modes_are_hidden_and_accelerators_can_be_restricted_separately() 
 }
 
 #[test]
-fn narrow_layout_folds_actions_and_live_reconnect_never_gets_a_shortcut() {
+fn narrow_layout_folds_fullscreen_action() {
     let mut context = context(
         ToolbarCapabilities {
             fullscreen: Some(true),
-            reconnect: Some(false),
             ..Default::default()
         },
         HeaderStatusMode::Session,
@@ -85,19 +84,13 @@ fn narrow_layout_folds_actions_and_live_reconnect_never_gets_a_shortcut() {
         context.shortcut_actions(1024.),
         vec![SessionToolbarAction::Fullscreen]
     );
-    context.capabilities.reconnect = Some(true);
+    context.capabilities.fullscreen = Some(false);
     assert_eq!(
         context.shortcut_actions(1200.),
         vec![SessionToolbarAction::Fullscreen]
     );
-    context.capabilities.disconnected = true;
-    assert_eq!(
-        context.shortcut_actions(1200.),
-        vec![
-            SessionToolbarAction::Fullscreen,
-            SessionToolbarAction::Reconnect
-        ]
-    );
+    context.capabilities.fullscreen = None;
+    assert!(context.shortcut_actions(1200.).is_empty());
 }
 
 fn rdp_config() -> RdpSessionConfig {
@@ -140,11 +133,11 @@ fn ssh_rdp_switch_restores_monitor_preference_and_demand() {
         let context = app.session_toolbar_context();
         assert_eq!(context.effective_mode(), HeaderStatusMode::Session);
         assert_eq!(
-            context.action_enabled(SessionToolbarAction::Reconnect),
-            Some(true)
+            context.action_enabled(SessionToolbarAction::Fullscreen),
+            Some(false)
         );
         assert!(!app.header_status_needs_stats());
-        assert!(!context.accepts_action("ssh", SessionToolbarAction::Reconnect));
+        assert!(!context.accepts_action("ssh", SessionToolbarAction::Fullscreen));
         assert_eq!(app.settings.summary().ui_header_status_mode, "resources");
         app.session.select_active_session("ssh");
         assert!(app.header_status_needs_stats());
@@ -227,7 +220,7 @@ fn dates_survive_context_changes_and_hidden_toolbar_has_no_clock_demand() {
 }
 
 #[test]
-fn menu_and_dispatch_reject_old_targets_and_busy_sessions() {
+fn menu_and_dispatch_reject_unsupported_targets_and_unavailable_fullscreen() {
     let root = TestConfigDir::new("nyaterm-session-toolbar-stale-action");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
@@ -237,35 +230,38 @@ fn menu_and_dispatch_reject_old_targets_and_busy_sessions() {
         app.update(cx, |app, cx| {
             let command = TitleMenuCommand::SessionToolbarAction {
                 session_id: "ssh".into(),
-                action: SessionToolbarAction::Reconnect,
+                action: SessionToolbarAction::Fullscreen,
             };
-            assert!(app.title_menu_command_enabled(&command, cx));
-            let other = app.session.metadata("ssh").unwrap().clone();
+            assert!(!app.title_menu_command_enabled(&command, cx));
+            let mut other = app.session.metadata("ssh").unwrap().clone();
+            other.ssh_config = None;
+            other.launch_config = SessionLaunchConfig::Rdp(rdp_config());
             app.session.register_session_metadata("other", other);
+            app.remote_desktop.insert_disconnected("other".into());
             app.session.select_active_session("other");
             assert!(!app.title_menu_command_enabled(&command, cx));
-            app.execute_session_toolbar_action("ssh", SessionToolbarAction::Reconnect, window, cx);
-            assert!(!app.session.start_reconnect_is_pending("ssh"));
+            app.execute_session_toolbar_action("ssh", SessionToolbarAction::Fullscreen, window, cx);
+            assert!(!app.is_remote_desktop_fullscreen("ssh"));
             assert_eq!(app.session.active_id(), Some("other"));
             app.session.begin_reconnect_action("other".into());
             let context = app.session_toolbar_context();
-            assert!(!context.accepts_action("other", SessionToolbarAction::Reconnect));
+            assert!(!context.accepts_action("other", SessionToolbarAction::Fullscreen));
             let menu = app.session_toolbar_menu_definitions();
             assert!(menu.iter().any(|item| item.disabled
                 && matches!(
                     &item.kind,
                     TitleMenuKind::Action(Some(TitleMenuCommand::SessionToolbarAction {
-                        action: SessionToolbarAction::Reconnect,
+                        action: SessionToolbarAction::Fullscreen,
                         ..
                     }))
                 )));
             app.execute_session_toolbar_action(
                 "other",
-                SessionToolbarAction::Reconnect,
+                SessionToolbarAction::Fullscreen,
                 window,
                 cx,
             );
-            assert!(!app.session.start_reconnect_is_pending("other"));
+            assert!(!app.is_remote_desktop_fullscreen("other"));
         });
     });
 }
@@ -329,8 +325,11 @@ fn split_pane_focus_and_settings_tab_cannot_inherit_another_panes_actions() {
         assert_eq!(app.tab_root_for_session("rdp"), "ssh");
         let context = app.session_toolbar_context();
         assert_eq!(context.session_id.as_deref(), Some("rdp"));
-        assert!(context.accepts_action("rdp", SessionToolbarAction::Reconnect));
-        assert!(!context.accepts_action("ssh", SessionToolbarAction::Reconnect));
+        assert_eq!(
+            context.action_enabled(SessionToolbarAction::Fullscreen),
+            Some(false)
+        );
+        assert!(!context.accepts_action("ssh", SessionToolbarAction::Fullscreen));
         assert!(!app.header_status_needs_stats());
         app.activate_workspace_pane("ssh".into(), cx);
         assert!(app.header_status_needs_stats());

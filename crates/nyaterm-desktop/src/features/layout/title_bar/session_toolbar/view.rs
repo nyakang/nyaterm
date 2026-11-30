@@ -32,10 +32,7 @@ impl NyaTermApp {
             .collect::<Vec<_>>();
         if let Some(id) = context.session_id.as_deref() {
             let mut actions = Vec::new();
-            for action in [
-                SessionToolbarAction::Fullscreen,
-                SessionToolbarAction::Reconnect,
-            ] {
+            for action in [SessionToolbarAction::Fullscreen] {
                 let Some(enabled) = context.action_enabled(action) else {
                     continue;
                 };
@@ -44,7 +41,6 @@ impl NyaTermApp {
                         t!("remoteDesktop.exitFullscreen")
                     }
                     SessionToolbarAction::Fullscreen => t!("remoteDesktop.fullscreen"),
-                    SessionToolbarAction::Reconnect => t!("tabCtx.reconnect"),
                 };
                 let mut item = TitleMenuDefinition::action(label)
                     .icon(action.icon(context.fullscreen_active))
@@ -53,21 +49,14 @@ impl NyaTermApp {
                         session_id: id.to_string(),
                         action,
                     });
-                if action == SessionToolbarAction::Fullscreen {
-                    item = item.shortcut(
-                        self.display_shortcut_for("view.toggleRdpFullscreen", "Ctrl+Shift+Alt+F11"),
-                    );
-                }
+                item = item.shortcut(
+                    self.display_shortcut_for("view.toggleRdpFullscreen", "Ctrl+Shift+Alt+F11"),
+                );
                 if !enabled {
-                    let reason = if action == SessionToolbarAction::Reconnect
-                        && context.capabilities.reconnect_requires_disconnect
-                        && !context.capabilities.disconnected
-                    {
-                        "headerStatus.retryAfterDisconnect"
-                    } else {
-                        "headerStatus.temporarilyUnavailable"
-                    };
-                    item = item.status(t!(reason), self.theme_palette().text_muted);
+                    item = item.status(
+                        t!("headerStatus.temporarilyUnavailable"),
+                        self.theme_palette().text_muted,
+                    );
                 }
                 actions.push(item);
             }
@@ -101,7 +90,6 @@ impl NyaTermApp {
                         },
                         self.display_shortcut_for("view.toggleRdpFullscreen", "Ctrl+Shift+Alt+F11")
                     ),
-                    SessionToolbarAction::Reconnect => t!("tabCtx.reconnect").to_string(),
                 };
                 let enabled = context.action_enabled(action) == Some(true);
                 let tooltip = if enabled {
@@ -135,7 +123,6 @@ impl SessionToolbarAction {
         match self {
             Self::Fullscreen if fullscreen_active => "icons/session/exit-fullscreen.svg",
             Self::Fullscreen => "icons/session/fullscreen.svg",
-            Self::Reconnect => "icons/fe/refresh.svg",
         }
     }
 }
