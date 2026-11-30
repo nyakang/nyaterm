@@ -454,9 +454,13 @@ class WorkflowWiringTests(unittest.TestCase):
             jobs["test"],
         )
         self.assertIn("          - label: windows-desktop", jobs["test"])
+        self.assertIn("          - label: macos-desktop", jobs["test"])
+        self.assertIn("            suite: full", jobs["test"])
+        self.assertIn("            suite: rest", jobs["test"])
+        self.assertIn("            suite: desktop", jobs["test"])
         self.assertIn(
             "      - name: Test SSH detached close lifecycle\n"
-            "        if: matrix.label != 'windows-desktop'\n"
+            "        if: matrix.suite != 'desktop'\n"
             "        run:",
             jobs["test"],
         )
