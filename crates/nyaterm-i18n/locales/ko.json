@@ -3385,6 +3385,7 @@
     "applyFailed": "설정 적용 실패: %{error}",
     "applied": "설정이 적용되었습니다.",
     "applying": "설정을 적용하는 중…",
+    "alreadyOpenInAnotherWindow": "설정이 다른 창에서 이미 열려 있습니다.",
     "changedInAnotherWindow": "설정이 다른 창에서 변경되었습니다. 적용 전에 다시 불러오세요.",
     "draftChanged": "설정 초안이 변경되었습니다. 적용해야 저장됩니다.",
     "ascendNpuMonitorInterval": "Ascend NPU 간격(초)",

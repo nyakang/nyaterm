@@ -3385,6 +3385,7 @@
     "applyFailed": "应用设置失败：%{error}",
     "applied": "设置已应用。",
     "applying": "正在应用设置…",
+    "alreadyOpenInAnotherWindow": "设置已在另一个窗口中打开。",
     "changedInAnotherWindow": "设置已在其他窗口修改；应用前请先重新加载。",
     "draftChanged": "设置草稿已修改；应用后才会保存。",
     "ascendNpuMonitorInterval": "Ascend NPU 采集间隔（秒）",
