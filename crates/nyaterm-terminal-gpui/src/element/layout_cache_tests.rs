@@ -3,7 +3,7 @@ use std::hash::Hasher;
 use std::sync::Arc;
 
 use gpui::{Bounds, ShapedLine, SharedString, font, point, px, rgb, size};
-use nyaterm_core::ResolvedKeywordHighlightRule;
+use nyaterm_core::{KeywordHighlightScope, ResolvedKeywordHighlightRule};
 use nyaterm_terminal::selection::{
     TerminalBufferCellPos, TerminalCellSide, TerminalSelection, TerminalSelectionEndpoint,
     selected_row_text,
@@ -391,6 +391,7 @@ fn keyword_rules_key_reuses_equal_rule_sets() {
         case_sensitive: false,
         whole_word: false,
         use_regex: true,
+        scope: KeywordHighlightScope::Global,
     }]);
     let second = Arc::new(vec![ResolvedKeywordHighlightRule {
         id: "error".to_string(),
@@ -402,6 +403,7 @@ fn keyword_rules_key_reuses_equal_rule_sets() {
         case_sensitive: false,
         whole_word: false,
         use_regex: true,
+        scope: KeywordHighlightScope::Global,
     }]);
 
     let key = cache.keyword_rules_key(&first);
@@ -1506,6 +1508,7 @@ fn row_layout_key_ignores_link_ranges_when_keyword_rules_can_paint() {
         case_sensitive: false,
         whole_word: false,
         use_regex: true,
+        scope: KeywordHighlightScope::Global,
     };
     let keyword_rules = Arc::new(vec![keyword_rule]);
     let make_element = |decorations: Vec<TerminalLineDecorations>| {
@@ -1561,6 +1564,7 @@ fn row_layout_key_tracks_precomputed_keyword_presence() {
         case_sensitive: false,
         whole_word: false,
         use_regex: true,
+        scope: KeywordHighlightScope::Global,
     };
     let element = NyaTerminalElement::new(
         Arc::new(snapshot),
@@ -1625,6 +1629,7 @@ fn precomputed_keyword_match_does_not_reuse_plain_pending_row() {
         case_sensitive: false,
         whole_word: false,
         use_regex: true,
+        scope: KeywordHighlightScope::Global,
     }];
     let highlighter = compile_terminal_keyword_highlighter(
         &rules,
@@ -1684,6 +1689,7 @@ fn stale_keyword_prefix_is_painted_and_not_reused_as_the_final_parse() {
         case_sensitive: false,
         whole_word: false,
         use_regex: true,
+        scope: KeywordHighlightScope::Global,
     }];
     let highlighter = compile_terminal_keyword_highlighter(
         &rules,
@@ -1942,6 +1948,7 @@ fn no_wrap_does_not_reuse_output_colors_after_its_wrapped_context_changes() {
         case_sensitive: false,
         whole_word: false,
         use_regex: true,
+        scope: KeywordHighlightScope::Global,
     }];
     let highlighter = compile_terminal_keyword_highlighter(
         &rules,
@@ -2169,6 +2176,7 @@ fn plain_row_fast_path_rejects_enhanced_rows() {
         case_sensitive: false,
         whole_word: false,
         use_regex: true,
+        scope: KeywordHighlightScope::Global,
     };
     let active_search = TerminalLineDecorations {
         active_search_ranges: vec![(0, 2)],

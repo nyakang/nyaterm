@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use nyaterm_core::KeywordHighlightScope;
 use nyaterm_core::keyword_highlight_presets::{
     builtin_keyword_rule_swatch, get_builtin_keyword_rules,
 };
@@ -880,9 +881,11 @@ fn signed_numbers_preserve_whole_token_conflicts_with_specialized_and_user_rules
         highlighter.ranges("-12", &context, &[(0, 3, 0x123456)]),
         vec![(0, 3, 0x123456)]
     );
+    // The user layer wins on the bytes it covers, so the number keeps its own
+    // colour on the sign and the mark only owns the digits.
     assert_eq!(
         highlighter.ranges("-12", &context, &[(1, 3, 0x123456)]),
-        vec![(0, 3, swatch("builtin-number"))]
+        vec![(0, 1, swatch("builtin-number")), (1, 3, 0x123456)]
     );
     assert_eq!(
         highlighter.ranges("value=-12", &context, &[(0, 9, 0x123456)]),
@@ -1328,7 +1331,7 @@ fn semantic_foreground_respects_ansi_color_and_hidden_text() {
 }
 
 #[test]
-fn whole_match_ties_are_deterministic_and_user_marks_do_not_split_strings() {
+fn whole_match_ties_are_deterministic_and_user_marks_cut_builtin_ranges() {
     let mut rules = get_builtin_keyword_rules(true);
     let expected = SemanticHighlighter::compile(
         &rules,
@@ -1364,6 +1367,7 @@ fn whole_match_ties_are_deterministic_and_user_marks_do_not_split_strings() {
             case_sensitive: false,
             whole_word: false,
             use_regex: true,
+            scope: KeywordHighlightScope::Global,
         },
     );
     let highlighter = compile_terminal_keyword_highlighter(
@@ -1388,12 +1392,23 @@ fn whole_match_ties_are_deterministic_and_user_marks_do_not_split_strings() {
         .ranges()
         .unwrap()
         .to_vec();
+    // The user layer wins on the bytes it covers, so the built-in string keeps
+    // its colour on the quotes around the mark.
     assert!(
         ranges
             .iter()
-            .any(|r| r.start_col == 5 && r.end_col == 12 && r.color == swatch("builtin-string"))
+            .any(|r| r.start_col == 5 && r.end_col == 6 && r.color == swatch("builtin-string"))
     );
-    assert!(ranges.iter().all(|r| r.color != 0x123456));
+    assert!(
+        ranges
+            .iter()
+            .any(|r| r.start_col == 6 && r.end_col == 11 && r.color == 0x123456)
+    );
+    assert!(
+        ranges
+            .iter()
+            .any(|r| r.start_col == 11 && r.end_col == 12 && r.color == swatch("builtin-string"))
+    );
 
     // An exact whole-token tie still honors a user rule.
     let mut screen = TerminalScreen::new(40, 1);
