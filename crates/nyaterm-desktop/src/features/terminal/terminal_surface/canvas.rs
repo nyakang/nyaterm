@@ -35,6 +35,9 @@ use nyaterm_terminal_gpui::decorations::{
     terminal_line_decorations_needed, terminal_snapshot_absolute_range,
 };
 
+#[cfg(test)]
+mod character_input_tests;
+
 fn terminal_shell_placeholder_snapshot() -> std::sync::Arc<TerminalSnapshot> {
     static SNAPSHOT: std::sync::OnceLock<std::sync::Arc<TerminalSnapshot>> =
         std::sync::OnceLock::new();
@@ -80,6 +83,35 @@ impl NyaTermApp {
 
         if self.handle_terminal_local_mode_key(event, cx) {
             cx.stop_propagation();
+            return;
+        }
+        if event.prefer_character_input
+            && event
+                .keystroke
+                .key_char
+                .as_ref()
+                .is_some_and(|text| !text.is_empty())
+        {
+            if self
+                .terminal
+                .local_mode
+                .is_active_for(self.session.active_id())
+            {
+                cx.stop_propagation();
+                return;
+            }
+            // Windows must translate this key into text (including AltGr/dead keys).
+            // Consuming it here prevents WM_CHAR; encoding key_char here would
+            // bypass composition. Text commits have no physical Kitty key release.
+            if let Some(id) = self.session.active_id_owned() {
+                let mut targets = self.sync_peer_session_ids(&id);
+                targets.push(id);
+                for id in targets {
+                    if let Some(view) = self.terminal.view.views.get_mut(&id) {
+                        view.pressed_keys.remove(&event.keystroke.key);
+                    }
+                }
+            }
             return;
         }
         let smart_input_selection = self
