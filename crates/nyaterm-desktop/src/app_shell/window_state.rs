@@ -364,7 +364,7 @@ impl AppShellStartup {
             })
             .collect::<Vec<_>>();
         let primary_id = cx.primary_display().map(|display| display.id());
-        resolve_main_window_placement(self.main_window_state.as_ref(), &displays, primary_id, cx)
+        resolve_main_window_placement(self.main_window_state.as_ref(), &displays, primary_id)
     }
 }
 
@@ -372,20 +372,68 @@ fn resolve_main_window_placement(
     state: Option<&MainWindowState>,
     displays: &[DisplayGeometry],
     primary_id: Option<DisplayId>,
-    cx: &App,
 ) -> MainWindowPlacement {
-    let default = || MainWindowPlacement {
-        display_id: None,
-        window_bounds: WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(
-                px(DEFAULT_MAIN_WINDOW_WIDTH),
-                px(DEFAULT_MAIN_WINDOW_HEIGHT),
-            ),
-            cx,
-        )),
+    if displays.iter().any(|display| !display.has_usable_bounds()) {
+        tracing::warn!(
+            category = "invalid_display_geometry",
+            "ignoring unusable display geometry during window placement"
+        );
+    }
+    if let Some(placement) = resolve_saved_window_placement(state, displays, primary_id) {
+        return placement;
+    }
+    if state.is_some() {
+        tracing::warn!(
+            category = "window_restore_fallback",
+            "saved window placement unavailable; using default window bounds"
+        );
+    }
+    let default_bounds = Bounds {
+        origin: point(px(0.), px(0.)),
+        size: size(
+            px(DEFAULT_MAIN_WINDOW_WIDTH),
+            px(DEFAULT_MAIN_WINDOW_HEIGHT),
+        ),
     };
-    resolve_saved_window_placement(state, displays, primary_id).unwrap_or_else(default)
+    if let Some(display) = primary_usable_display(displays, primary_id)
+        && let Some(bounds) = clamp_window_bounds(default_bounds, display.visible_bounds, false)
+    {
+        return MainWindowPlacement {
+            display_id: Some(display.id),
+            window_bounds: WindowBounds::Windowed(bounds),
+        };
+    }
+    // Do not query GPUI's centering helper here: it would reuse the same invalid
+    // display geometry that prevented restoration.
+    tracing::warn!(
+        category = "no_usable_display",
+        "using fixed window bounds because no usable display is available"
+    );
+    MainWindowPlacement {
+        display_id: None,
+        window_bounds: WindowBounds::Windowed(default_bounds),
+    }
+}
+
+impl DisplayGeometry {
+    fn has_usable_bounds(&self) -> bool {
+        valid_window_geometry(self.visible_bounds)
+            && f32::from(self.visible_bounds.size.width) >= 1.
+            && f32::from(self.visible_bounds.size.height) >= 1.
+    }
+}
+
+fn primary_usable_display(
+    displays: &[DisplayGeometry],
+    primary_id: Option<DisplayId>,
+) -> Option<&DisplayGeometry> {
+    primary_id
+        .and_then(|id| {
+            displays
+                .iter()
+                .find(|display| display.id == id && display.has_usable_bounds())
+        })
+        .or_else(|| displays.iter().find(|display| display.has_usable_bounds()))
 }
 
 fn resolve_saved_window_placement(
@@ -405,20 +453,18 @@ fn resolve_saved_window_placement(
         ),
     };
 
-    let primary = primary_id
-        .and_then(|id| displays.iter().find(|display| display.id == id))
-        .or_else(|| displays.first());
+    let primary = primary_usable_display(displays, primary_id);
     let (target, preserve_origin) = if let Some(uuid) = state.display_uuid {
         let uuid = uuid.to_string();
-        match displays
-            .iter()
-            .find(|display| display.uuid.as_deref() == Some(uuid.as_str()))
-        {
+        match displays.iter().find(|display| {
+            display.has_usable_bounds() && display.uuid.as_deref() == Some(uuid.as_str())
+        }) {
             Some(display) => (Some(display), true),
             None => (primary, false),
         }
     } else if let Some(display) = displays
         .iter()
+        .filter(|display| display.has_usable_bounds())
         .filter_map(|display| {
             let area = intersection_area(saved, display.visible_bounds);
             (area > 0.).then_some((display, area))
@@ -432,7 +478,7 @@ fn resolve_saved_window_placement(
     };
     let target = target?;
 
-    let bounds = clamp_window_bounds(saved, target.visible_bounds, preserve_origin);
+    let bounds = clamp_window_bounds(saved, target.visible_bounds, preserve_origin)?;
     let window_bounds = if state.maximized {
         WindowBounds::Maximized(bounds)
     } else {
@@ -458,28 +504,51 @@ pub(super) fn clamp_window_bounds(
     saved: Bounds<Pixels>,
     visible: Bounds<Pixels>,
     preserve_origin: bool,
-) -> Bounds<Pixels> {
-    let visible_width = f32::from(visible.size.width).max(1.);
-    let visible_height = f32::from(visible.size.height).max(1.);
+) -> Option<Bounds<Pixels>> {
+    if !valid_window_geometry(saved) || !valid_window_geometry(visible) {
+        return None;
+    }
+    let visible_width = f32::from(visible.size.width);
+    let visible_height = f32::from(visible.size.height);
+    if visible_width < 1. || visible_height < 1. {
+        return None;
+    }
     let width = f32::from(saved.size.width).clamp(1., visible_width);
     let height = f32::from(saved.size.height).clamp(1., visible_height);
     let visible_x = f32::from(visible.origin.x);
     let visible_y = f32::from(visible.origin.y);
+    // Subtract sizes before adding the origin. (origin + extent) - extent can
+    // round below origin on mixed-DPI displays, making f32::clamp panic.
+    let remaining_width = (visible_width - width).max(0.);
+    let remaining_height = (visible_height - height).max(0.);
     let (x, y) = if preserve_origin {
         (
-            f32::from(saved.origin.x).clamp(visible_x, visible_x + visible_width - width),
-            f32::from(saved.origin.y).clamp(visible_y, visible_y + visible_height - height),
+            f32::from(saved.origin.x).clamp(visible_x, visible_x + remaining_width),
+            f32::from(saved.origin.y).clamp(visible_y, visible_y + remaining_height),
         )
     } else {
         (
-            visible_x + (visible_width - width) / 2.,
-            visible_y + (visible_height - height) / 2.,
+            visible_x + remaining_width / 2.,
+            visible_y + remaining_height / 2.,
         )
     };
-    Bounds {
+    let bounds = Bounds {
         origin: point(px(x), px(y)),
         size: size(px(width), px(height)),
-    }
+    };
+    valid_window_geometry(bounds).then_some(bounds)
+}
+
+fn valid_window_geometry(bounds: Bounds<Pixels>) -> bool {
+    let x = f32::from(bounds.origin.x);
+    let y = f32::from(bounds.origin.y);
+    let width = f32::from(bounds.size.width);
+    let height = f32::from(bounds.size.height);
+    [x, y, width, height, x + width, y + height]
+        .into_iter()
+        .all(f32::is_finite)
+        && width > 0.
+        && height > 0.
 }
 
 pub(super) const MAIN_WINDOW_STATE_SAVE_DEBOUNCE: std::time::Duration =
@@ -551,6 +620,11 @@ fn main_window_state_from_bounds(
         WindowBounds::Maximized(bounds) => (bounds, true),
         WindowBounds::Fullscreen(bounds) => (bounds, false),
     };
+    // Validate before float-to-integer casts can turn NaN into zero or saturate
+    // infinity, otherwise an invalid platform snapshot can look persistable.
+    if !valid_window_geometry(bounds) {
+        return None;
+    }
     let state = MainWindowState::new(
         display_uuid,
         nyaterm_core::MainWindowBounds {
@@ -574,7 +648,8 @@ mod tests {
 
     use super::{
         AppShellStartup, DisplayGeometry, MainWindowStateController, clamp_window_bounds,
-        intersection_area, main_window_state_from_bounds, resolve_saved_window_placement,
+        intersection_area, main_window_state_from_bounds, resolve_main_window_placement,
+        resolve_saved_window_placement,
     };
 
     fn display(id: u64, x: f32, y: f32, width: f32, height: f32) -> DisplayGeometry {
@@ -680,7 +755,7 @@ mod tests {
             size: size(px(1200.), px(800.)),
         };
         let visible = display(1, -1920., 0., 1920., 1080.).visible_bounds;
-        assert_eq!(clamp_window_bounds(saved, visible, true), saved);
+        assert_eq!(clamp_window_bounds(saved, visible, true), Some(saved));
     }
 
     #[test]
@@ -692,10 +767,10 @@ mod tests {
         let visible = display(1, 0., 0., 1920., 1040.).visible_bounds;
         assert_eq!(
             clamp_window_bounds(saved, visible, true),
-            Bounds {
+            Some(Bounds {
                 origin: point(px(0.), px(0.)),
                 size: size(px(1920.), px(1040.)),
-            }
+            })
         );
     }
 
@@ -707,9 +782,195 @@ mod tests {
         };
         let visible = display(1, 0., 0., 1920., 1040.).visible_bounds;
         assert_eq!(
-            clamp_window_bounds(saved, visible, false).origin,
+            clamp_window_bounds(saved, visible, false).unwrap().origin,
             point(px(360.), px(120.))
         );
+    }
+
+    #[test]
+    fn full_size_windows_restore_at_fractional_work_area_origins_without_panicking() {
+        let saved = Bounds::new(point(px(2100.), px(100.)), size(px(4000.), px(3000.)));
+        for visible in [
+            display(1, 1920.4, 1920.4, 1920., 1920.),
+            display(1, 1920. / 1.5, 0., 2560. / 1.5, 1440. / 1.5),
+            display(1, 1920. / 1.75, 0., 2880. / 1.75, 1800. / 1.75),
+            display(1, -1920.4, -1080.4, 1920., 1080.),
+        ] {
+            for preserve_origin in [true, false] {
+                let restored =
+                    clamp_window_bounds(saved, visible.visible_bounds, preserve_origin).unwrap();
+                assert_eq!(restored, visible.visible_bounds);
+                // Equality, not just oversize windows, must also be safe.
+                assert_eq!(
+                    clamp_window_bounds(restored, visible.visible_bounds, preserve_origin),
+                    Some(restored)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_geometry_is_rejected_before_clamping_or_persisting() {
+        let valid = display(1, 0., 0., 1920., 1080.).visible_bounds;
+        for invalid in [
+            display(1, f32::NAN, 0., 800., 600.),
+            display(1, 0., f32::INFINITY, 800., 600.),
+            display(1, f32::NEG_INFINITY, 0., 800., 600.),
+            display(1, 0., 0., f32::NAN, 600.),
+            display(1, 0., 0., 800., f32::INFINITY),
+            display(1, 0., 0., 0., 600.),
+            display(1, 0., 0., 800., -1.),
+            display(1, f32::MAX, 0., f32::MAX, 600.),
+        ] {
+            for preserve_origin in [true, false] {
+                assert!(
+                    clamp_window_bounds(valid, invalid.visible_bounds, preserve_origin).is_none()
+                );
+                assert!(
+                    clamp_window_bounds(invalid.visible_bounds, valid, preserve_origin).is_none()
+                );
+            }
+            for bounds in [
+                WindowBounds::Windowed(invalid.visible_bounds),
+                WindowBounds::Maximized(invalid.visible_bounds),
+                WindowBounds::Fullscreen(invalid.visible_bounds),
+            ] {
+                assert!(main_window_state_from_bounds(bounds, None).is_none());
+            }
+        }
+        let subpixel_display = display(1, 0., 0., 0.5, 600.);
+        assert!(clamp_window_bounds(valid, subpixel_display.visible_bounds, true).is_none());
+    }
+
+    #[test]
+    fn mixed_dpi_restore_preserves_maximization_and_can_be_saved_and_restored_again() {
+        let uuid = uuid::Uuid::from_u128(1);
+        let mut monitor = display(1, 1920. / 1.5, 0., 2560. / 1.5, 1440. / 1.5);
+        monitor.uuid = Some(uuid.to_string());
+        for display_uuid in [Some(uuid), None] {
+            for maximized in [true, false] {
+                let state = MainWindowState::new(
+                    display_uuid,
+                    MainWindowBounds {
+                        x: 1300,
+                        y: 100,
+                        width: 1800,
+                        height: 900,
+                    },
+                    maximized,
+                );
+                let placement = resolve_main_window_placement(
+                    Some(&state),
+                    std::slice::from_ref(&monitor),
+                    Some(monitor.id),
+                );
+                assert_eq!(placement.display_id, Some(monitor.id));
+                assert_eq!(
+                    matches!(placement.window_bounds, WindowBounds::Maximized(_)),
+                    maximized
+                );
+                assert_eq!(
+                    placement.window_bounds.get_bounds(),
+                    Bounds::new(point(px(1280.), px(60.)), size(px(2560. / 1.5), px(900.)),)
+                );
+                let captured =
+                    main_window_state_from_bounds(placement.window_bounds, Some(uuid)).unwrap();
+                assert!(captured.validate().is_ok());
+                let next = resolve_main_window_placement(
+                    Some(&captured),
+                    std::slice::from_ref(&monitor),
+                    Some(monitor.id),
+                );
+                assert_eq!(next.window_bounds, placement.window_bounds);
+            }
+        }
+    }
+
+    #[test]
+    fn unusable_saved_display_falls_back_to_a_usable_display_and_centers() {
+        let uuid = uuid::Uuid::from_u128(1);
+        let mut invalid = display(1, f32::NAN, 0., 1920., 1080.);
+        invalid.uuid = Some(uuid.to_string());
+        let valid = display(2, -1920., 0., 1920., 1080.);
+        let state = MainWindowState::new(
+            Some(uuid),
+            MainWindowBounds {
+                x: 2200,
+                y: 100,
+                width: 1200,
+                height: 800,
+            },
+            true,
+        );
+        let placement =
+            resolve_main_window_placement(Some(&state), &[invalid, valid], Some(DisplayId::new(1)));
+        assert_eq!(placement.display_id, Some(DisplayId::new(2)));
+        assert_eq!(
+            placement.window_bounds,
+            WindowBounds::Maximized(Bounds::new(
+                point(px(-1560.), px(140.)),
+                size(px(1200.), px(800.)),
+            ))
+        );
+    }
+
+    #[test]
+    fn invalid_saved_state_uses_a_default_window_fitted_to_the_usable_display() {
+        let state = MainWindowState::new(
+            None,
+            MainWindowBounds {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 800,
+            },
+            true,
+        );
+        let displays = [
+            display(1, f32::NAN, 0., 1920., 1080.),
+            display(2, -960.4, 10.5, 960., 600.),
+        ];
+        for state in [Some(&state), None] {
+            let placement =
+                resolve_main_window_placement(state, &displays, Some(DisplayId::new(1)));
+            assert_eq!(placement.display_id, Some(DisplayId::new(2)));
+            assert_eq!(
+                placement.window_bounds,
+                WindowBounds::Windowed(displays[1].visible_bounds)
+            );
+        }
+    }
+
+    #[test]
+    fn missing_or_invalid_displays_use_finite_default_bounds_without_a_display_id() {
+        let state = MainWindowState::new(
+            None,
+            MainWindowBounds {
+                x: 0,
+                y: 0,
+                width: 1200,
+                height: 800,
+            },
+            true,
+        );
+        for displays in [
+            vec![],
+            vec![display(1, f32::NAN, 0., 1920., 1080.)],
+            vec![display(1, 0., 0., 0.5, 1080.)],
+        ] {
+            for state in [Some(&state), None] {
+                let placement =
+                    resolve_main_window_placement(state, &displays, Some(DisplayId::new(1)));
+                assert_eq!(placement.display_id, None);
+                assert_eq!(
+                    placement.window_bounds,
+                    WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(1280.), px(800.)),
+                    ))
+                );
+            }
+        }
     }
 
     #[test]
