@@ -167,6 +167,14 @@ impl SecurityStoreProxy {
         self.request(move |store| store.load_decrypted_credential_by_id(&credential_id))
     }
 
+    pub(super) fn load_decrypted_credential_candidate(
+        &self,
+        key: &nyaterm_core::models::credentials::CredentialCandidateKey,
+    ) -> Result<Option<DecryptedSavedCredential>, StoreClientError> {
+        let key = key.clone();
+        self.request(move |store| store.load_decrypted_credential_candidate(&key))
+    }
+
     pub(super) fn reorder_credentials(
         &self,
         updates: &[(String, i32)],

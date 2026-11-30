@@ -54,9 +54,8 @@ impl NyaTermApp {
         self.security
             .credentials()
             .iter()
-            .map(|entry| {
-                CredentialAutofillTarget::Vault(entry.prompt_metadata(self.security.passwords()))
-            })
+            .flat_map(|entry| entry.prompt_candidates(self.security.passwords()))
+            .map(CredentialAutofillTarget::Vault)
             .chain(
                 self.security
                     .otp_entries()
@@ -613,7 +612,7 @@ impl NyaTermApp {
             (CredentialPromptKind::Username, CredentialAutofillTarget::Otp(_)) => {}
             (kind, CredentialAutofillTarget::Vault(credential)) => {
                 let expected = credential.clone();
-                let credential_id = credential.id.clone();
+                let candidate = credential.candidate_key();
                 let closure_name = credential_name.clone();
                 let session_id = session_id.to_string();
                 let submitted = self.submit_store_request(
@@ -660,7 +659,7 @@ impl NyaTermApp {
                                         this.terminal.assist.credential_autofill_pending =
                                             Some(PendingCredentialAutofill {
                                                 session_id: session_id.clone(),
-                                                credential_id: credential_id.clone(),
+                                                candidate: candidate.clone(),
                                                 expires_at_ms: Self::now_unix_ms()
                                                     .saturating_add(PENDING_PASSWORD_TTL_MS),
                                             });
@@ -953,9 +952,18 @@ impl NyaTermApp {
 
         for (index, credential) in state.matches.iter().enumerate() {
             let selected = state.selected_index == Some(index);
+            let clicked_candidate = credential.clone();
+            let row_key = match credential {
+                CredentialAutofillTarget::Vault(candidate) => {
+                    format!("vault:{}", candidate.candidate_key().ui_key())
+                }
+                CredentialAutofillTarget::Otp(otp) => format!("otp:{}", otp.id),
+            };
             list = list.child(
                 div()
-                    .id(SharedString::from(format!("credential-suggestion-{index}")))
+                    .id(SharedString::from(format!(
+                        "credential-suggestion-{row_key}"
+                    )))
                     .h(px(36.))
                     .flex_none()
                     .px_3()
@@ -975,19 +983,7 @@ impl NyaTermApp {
                     }))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(state) = this.terminal.assist.credential_suggestions.as_mut() {
-                            state.selected_index = Some(index);
-                        }
-                        let Some(selected) = this
-                            .terminal
-                            .assist
-                            .credential_suggestions
-                            .as_ref()
-                            .and_then(|state| state.matches.get(index).cloned())
-                        else {
-                            return;
-                        };
-                        this.select_credential_suggestion(selected, cx);
+                        this.select_credential_suggestion(clicked_candidate.clone(), cx);
                     }))
                     .child(svg().size(px(14.)).flex_none().path(kind_icon).text_color(
                         if selected {
@@ -1355,7 +1351,7 @@ mod tests {
                 app.terminal.assist.credential_autofill_pending =
                     Some(crate::models::PendingCredentialAutofill {
                         session_id: session.into(),
-                        credential_id: "fixture".into(),
+                        candidate: "fixture".into(),
                         expires_at_ms: expiry,
                     });
                 app.sync_credential_autofill_prompt_text("s1", String::new(), cx);
@@ -1738,6 +1734,7 @@ mod tests {
         SavedCredential {
             auth_source: Default::default(),
             account_id: None,
+            account_ids: Vec::new(),
             id: id.into(),
             name: id.into(),
             sort_order: 0,
@@ -1826,7 +1823,7 @@ mod tests {
                     credentials: app.credential_prompt_targets(),
                     pending: Some(PendingCredentialAutofill {
                         session_id: session.into(),
-                        credential_id: "selected".into(),
+                        candidate: "selected".into(),
                         expires_at_ms: u64::MAX,
                     }),
                 });
@@ -2003,7 +2000,7 @@ mod tests {
             app.terminal.assist.credential_autofill_pending = Some(
                 nyaterm_core::credential_autofill::matching::PendingCredentialAutofill {
                     session_id: SESSION_ID.into(),
-                    credential_id: "c1".into(),
+                    candidate: "c1".into(),
                     expires_at_ms: u64::MAX,
                 },
             );
@@ -2051,7 +2048,7 @@ mod tests {
             };
             app.terminal.assist.credential_autofill_pending = Some(PendingCredentialAutofill {
                 session_id: SESSION_ID.into(),
-                credential_id: "c1".into(),
+                candidate: "c1".into(),
                 expires_at_ms: u64::MAX,
             });
             app.terminal.assist.credential_autofill_pending_request = Some(key.clone());
@@ -2148,6 +2145,18 @@ mod tests {
         let linked_target = CredentialAutofillTarget::Vault(
             linked.prompt_metadata(&store.list_passwords().unwrap()),
         );
+        store.save_password(serde_json::from_value(serde_json::json!({
+            "id":"group-second", "name":"Second account", "username":"second-user", "password":"second-secret"
+        })).unwrap()).unwrap();
+        let mut group = test_saved_credential("group");
+        group.auth_source = nyaterm_core::models::credentials::CredentialAuthSource::AccountGroup;
+        group.account_ids = vec!["linked-account".into(), "group-second".into()];
+        store.save_credential(group.clone()).unwrap();
+        let group_targets = group
+            .prompt_candidates(&store.list_passwords().unwrap())
+            .into_iter()
+            .map(CredentialAutofillTarget::Vault)
+            .collect::<Vec<_>>();
         drop(store);
 
         let mut cx = TestAppContext::single();
@@ -2228,6 +2237,9 @@ mod tests {
             (CredentialPromptKind::Password, &otp_target),
             (CredentialPromptKind::Username, &linked_target),
             (CredentialPromptKind::Password, &linked_target),
+            (CredentialPromptKind::Username, &group_targets[1]),
+            (CredentialPromptKind::Password, &group_targets[1]),
+            (CredentialPromptKind::Password, &group_targets[0]),
         ] {
             let expected_status = format!(
                 "filled {} from '{}'",
@@ -2262,6 +2274,19 @@ mod tests {
             }
             cx.update_entity(&app, |app, _| {
                 assert!(app.terminal.assist.credential_prompt_awaiting_output);
+                if kind == CredentialPromptKind::Username
+                    && let CredentialAutofillTarget::Vault(candidate) = target
+                {
+                    assert_eq!(
+                        app.terminal
+                            .assist
+                            .credential_autofill_pending
+                            .as_ref()
+                            .unwrap()
+                            .candidate,
+                        candidate.candidate_key()
+                    );
+                }
                 app.terminal.assist.observe_credential_prompt_output();
                 assert!(!app.terminal.assist.credential_prompt_awaiting_output);
             });
@@ -2383,7 +2408,7 @@ mod tests {
                 .is_empty()
         );
         for (stream, expected) in streams.iter_mut().zip([
-            b"fixture-user\rvault-fixture\r755224\rlinked-user\rlinked-secret\rEND".as_slice(),
+            b"fixture-user\rvault-fixture\r755224\rlinked-user\rlinked-secret\rsecond-user\rsecond-secret\rlinked-secret\rEND".as_slice(),
             b"END".as_slice(),
         ]) {
             let mut received = vec![0; expected.len()];
@@ -2424,7 +2449,7 @@ mod tests {
                 let generation = app.terminal.assist.credential_autofill_generation;
                 app.terminal.assist.credential_autofill_pending = Some(PendingCredentialAutofill {
                     session_id: SESSION_ID.into(),
-                    credential_id: "c1".into(),
+                    candidate: "c1".into(),
                     expires_at_ms: u64::MAX,
                 });
                 let key = CredentialAutofillMatchRequestKey {

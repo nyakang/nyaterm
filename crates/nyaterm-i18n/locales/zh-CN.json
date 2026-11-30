@@ -1028,6 +1028,12 @@
     "usernameTitle": "用户名凭据"
   },
   "credentialManager": {
+    "linkedAccounts": "关联账户（可多选）",
+    "searchAccounts": "搜索账户名称或用户名",
+    "selectedAccounts": "已选择 %{count} 个账户",
+    "selectAccountRequired": "请至少选择一个账户。",
+    "noMatchingAccounts": "没有匹配的账户。",
+    "groupFollows": "所选账户共用提示匹配规则和启用状态，各自的用户名和密码跟随对应账户更新。",
     "authSource": "认证信息来源",
     "sourceDirect": "独立填写",
     "sourceAccount": "引用已保存账户",

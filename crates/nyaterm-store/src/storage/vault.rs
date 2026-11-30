@@ -5,7 +5,7 @@
 //! Table name, key prefixes and record layout are unchanged.
 
 use nyaterm_core::models::credentials::{
-    CredentialAuthSource, CredentialResolveError, PasswordUpdate,
+    CredentialAuthSource, CredentialCandidateKey, CredentialResolveError, PasswordUpdate,
 };
 use redb::ReadableTable;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -576,19 +576,20 @@ impl ConnectionStore {
         let Some(entry) = self.load_credential_by_id(&expected.id)? else {
             return Ok(None);
         };
-        let accounts = if entry.auth_source == CredentialAuthSource::Account {
-            entry
-                .account_id
-                .as_deref()
-                .map(|id| self.load_password_by_id(id))
-                .transpose()?
-                .flatten()
-                .into_iter()
-                .collect::<Vec<_>>()
-        } else {
-            Vec::new()
-        };
-        let metadata = entry.prompt_metadata(&accounts);
+        let accounts = expected
+            .account_id
+            .as_deref()
+            .filter(|id| entry.references_account(id))
+            .map(|id| self.load_password_by_id(id))
+            .transpose()?
+            .flatten()
+            .into_iter()
+            .collect::<Vec<_>>();
+        let metadata = entry
+            .prompt_candidates(&accounts)
+            .into_iter()
+            .find(|candidate| candidate.candidate_key() == expected.candidate_key())
+            .ok_or(CredentialResolveError::Changed)?;
         if &metadata != expected || !metadata.enabled {
             return Err(CredentialResolveError::Changed.into());
         }
@@ -598,7 +599,7 @@ impl ConnectionStore {
             }
             nyaterm_core::CredentialPromptKind::Password => {
                 let password = self
-                    .load_decrypted_credential_by_id(&expected.id)?
+                    .load_decrypted_credential_candidate(&expected.candidate_key())?
                     .and_then(|entry| entry.password)
                     .filter(|value| !value.is_empty())
                     .ok_or(CredentialResolveError::MissingPassword)?;
@@ -614,15 +615,37 @@ impl ConnectionStore {
         let Some(entry) = self.load_credential_by_id(credential_id)? else {
             return Ok(None);
         };
+        if entry.auth_source == CredentialAuthSource::AccountGroup {
+            return Err(CredentialResolveError::AccountSelectionRequired.into());
+        }
+        self.load_decrypted_credential_candidate(&entry.prompt_metadata(&[]).candidate_key())
+    }
+
+    /// Resolve exactly one selected member. No group-wide decryption or fallback.
+    pub fn load_decrypted_credential_candidate(
+        &self,
+        candidate: &CredentialCandidateKey,
+    ) -> Result<Option<DecryptedSavedCredential>, StorageError> {
+        let Some(entry) = self.load_credential_by_id(&candidate.credential_id)? else {
+            return Ok(None);
+        };
         let (username, password) = match &entry.auth_source {
-            CredentialAuthSource::Direct => (entry.username.clone(), entry.password.clone()),
-            CredentialAuthSource::Account => {
-                let account = entry
+            CredentialAuthSource::Direct => {
+                if candidate.account_id.is_some() {
+                    return Err(CredentialResolveError::Changed.into());
+                }
+                (entry.username.clone(), entry.password.clone())
+            }
+            CredentialAuthSource::Account | CredentialAuthSource::AccountGroup => {
+                let id = candidate
                     .account_id
                     .as_deref()
-                    .map(|id| self.load_password_by_id(id))
-                    .transpose()?
-                    .flatten()
+                    .ok_or(CredentialResolveError::AccountSelectionRequired)?;
+                if !entry.references_account(id) {
+                    return Err(CredentialResolveError::Changed.into());
+                }
+                let account = self
+                    .load_password_by_id(id)?
                     .ok_or(CredentialResolveError::MissingAccount)?;
                 (account.username, account.password)
             }
@@ -721,23 +744,42 @@ impl ConnectionStore {
             .as_ref()
             .map(|entry| entry.sort_order)
             .unwrap_or(next_order);
-        if entry.auth_source == CredentialAuthSource::Account {
-            let id = entry
-                .account_id
-                .as_deref()
-                .filter(|id| !id.is_empty())
-                .ok_or(CredentialResolveError::MissingAccount)?;
-            let preserved_reference = existing.as_ref().is_some_and(|old| {
-                old.auth_source == CredentialAuthSource::Account
-                    && old.account_id == entry.account_id
-            });
-            if !preserved_reference
-                && txn
-                    .open_table(CREDENTIALS_TABLE)?
-                    .get(entity_key(PASSWORD_PREFIX, id).as_str())?
-                    .is_none()
+        if entry.auth_source == CredentialAuthSource::AccountGroup {
+            if entry.account_ids.is_empty()
+                || entry.account_ids.iter().any(|id| id.trim().is_empty())
             {
                 return Err(CredentialResolveError::MissingAccount.into());
+            }
+            let mut seen = std::collections::HashSet::new();
+            entry.account_ids.retain(|id| seen.insert(id.clone()));
+            entry.account_id = None;
+            if entry.account_ids.len() == 1 {
+                entry.auth_source = CredentialAuthSource::Account;
+                entry.account_id = entry.account_ids.pop();
+            }
+        } else {
+            entry.account_ids.clear();
+        }
+        if matches!(
+            entry.auth_source,
+            CredentialAuthSource::Account | CredentialAuthSource::AccountGroup
+        ) {
+            let ids = entry.referenced_account_ids();
+            if ids.is_empty() {
+                return Err(CredentialResolveError::MissingAccount.into());
+            }
+            for id in ids {
+                let preserved_reference = existing
+                    .as_ref()
+                    .is_some_and(|old| old.references_account(id));
+                if !preserved_reference
+                    && txn
+                        .open_table(CREDENTIALS_TABLE)?
+                        .get(entity_key(PASSWORD_PREFIX, id).as_str())?
+                        .is_none()
+                {
+                    return Err(CredentialResolveError::MissingAccount.into());
+                }
             }
             entry.username.clear();
             entry.password = None;
@@ -758,6 +800,7 @@ impl ConnectionStore {
             .ok_or_else(|| StorageError::InvalidData("invalid credential record".into()))?;
         fields.remove("auth_source");
         fields.remove("account_id");
+        fields.remove("account_ids");
         fields.remove("has_password");
         fields.extend(serde_json::to_value(&entry)?.as_object().unwrap().clone());
         write_json_in_txn(&txn, CREDENTIALS_TABLE, &key, &raw)?;
