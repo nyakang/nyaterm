@@ -241,13 +241,13 @@ pub(crate) fn detach_placement(
             .or_else(|| displays.first())?;
         (display, screen)
     };
-    Some(placement_near_release(
+    placement_near_release(
         display.id(),
         display.visible_bounds(),
         logical_position,
         source.grab_offset,
         source.normal_size,
-    ))
+    )
 }
 
 #[cfg(any(windows, test))]
@@ -261,15 +261,15 @@ fn placement_near_release(
     position: Point<Pixels>,
     offset: Point<Pixels>,
     normal_size: Size<Pixels>,
-) -> MainWindowPlacement {
-    MainWindowPlacement {
+) -> Option<MainWindowPlacement> {
+    Some(MainWindowPlacement {
         display_id: Some(display_id),
         window_bounds: WindowBounds::Windowed(clamp_window_bounds(
             Bounds::new(position - offset, normal_size),
             visible,
             true,
-        )),
-    }
+        )?),
+    })
 }
 
 #[cfg(test)]
@@ -365,7 +365,8 @@ mod tests {
             point(px(-1500.), px(200.)),
             point(px(40.), px(16.)),
             size(px(800.), px(600.)),
-        );
+        )
+        .expect("valid placement");
         assert_eq!(
             placement.window_bounds,
             WindowBounds::Windowed(Bounds::new(
@@ -379,11 +380,28 @@ mod tests {
             point(px(-1.), px(1079.)),
             point(px(40.), px(16.)),
             size(px(800.), px(600.)),
-        );
+        )
+        .expect("valid edge placement");
         assert_eq!(
             edge.window_bounds.get_bounds().origin,
             point(px(-800.), px(480.))
         );
+    }
+
+    #[test]
+    fn invalid_release_geometry_does_not_produce_a_window_placement() {
+        for (origin, position) in [(0., f32::NAN), (f32::INFINITY, 200.)] {
+            assert!(
+                placement_near_release(
+                    DisplayId::new(1),
+                    Bounds::new(point(px(origin), px(0.)), size(px(1920.), px(1080.))),
+                    point(px(position), px(200.)),
+                    point(px(40.), px(16.)),
+                    size(px(800.), px(600.)),
+                )
+                .is_none()
+            );
+        }
     }
 
     #[test]
