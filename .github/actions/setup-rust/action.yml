@@ -18,6 +18,10 @@ inputs:
     description: Save the cache even when the job fails
     required: false
     default: 'false'
+  sccache:
+    description: Install sccache and route rustc through the GitHub Actions cache
+    required: false
+    default: 'false'
   save-cache:
     description: >-
       "auto" saves only from the trunk branches, so pull requests read the cache
@@ -51,6 +55,17 @@ runs:
         toolchain: ${{ steps.toolchain.outputs.version }}
         components: ${{ inputs.components }}
         targets: ${{ inputs.targets }}
+
+    - name: Install sccache
+      if: inputs.sccache == 'true'
+      uses: mozilla-actions/sccache-action@v0.0.11
+
+    - name: Route rustc through sccache
+      if: inputs.sccache == 'true'
+      shell: bash
+      run: |
+        echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+        echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
 
     # The workspace pins a dozen git dependencies, so ~/.cargo/git matters as much
     # as the registry here.
