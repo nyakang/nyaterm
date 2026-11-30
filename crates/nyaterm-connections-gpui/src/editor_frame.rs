@@ -264,28 +264,28 @@ pub fn connection_editor_frame<H: EditorFrameHost>(
                 .py_3()
                 .flex()
                 .items_center()
-                .justify_end()
+                .justify_between()
                 .gap_3()
+                .child(connection_editor_footer_button(
+                    palette,
+                    "connection-editor-test",
+                    test_label,
+                    FooterButtonOptions {
+                        primary: false,
+                        enabled: chrome.test_enabled,
+                        disabled_tooltip: test_disabled_reason,
+                        loading: chrome.test_running,
+                    },
+                    cx.listener(|this, _, window, cx| {
+                        this.editor_frame_test_connection(window, cx);
+                    }),
+                ))
                 .child(
                     div()
                         .flex_none()
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(connection_editor_footer_button(
-                            palette,
-                            "connection-editor-test",
-                            test_label,
-                            FooterButtonOptions {
-                                primary: false,
-                                enabled: chrome.test_enabled,
-                                disabled_tooltip: test_disabled_reason,
-                                loading: chrome.test_running,
-                            },
-                            cx.listener(|this, _, window, cx| {
-                                this.editor_frame_test_connection(window, cx);
-                            }),
-                        ))
                         .child(connection_editor_footer_button(
                             palette,
                             "connection-editor-close",
