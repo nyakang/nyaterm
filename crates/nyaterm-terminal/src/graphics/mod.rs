@@ -58,9 +58,9 @@ pub enum GraphicsEvent {
         more: bool,
         /// Whether to place on the grid now (`a=T` / `a=p`). `a=t` is store-only.
         place: bool,
-        /// Kitty z-index (`z`); `z>0` paints above text.
+        /// Kitty z-index (`z`); `z>=0` paints above text.
         z_index: i32,
-        /// Kitty `z>0` paints above text; otherwise under text.
+        /// Kitty `z>=0` paints above text; negative values paint under text.
         above_text: bool,
         /// Whether to move the cursor after placing (Kitty `C` defaults to 0).
         cursor_motion: bool,
@@ -547,7 +547,7 @@ fn parse_kitty_body(body: &[u8]) -> Option<GraphicsEvent> {
             let height_cells = params.get("r").and_then(|v| v.parse().ok());
             let more = params.get("m").map(|v| *v == "1").unwrap_or(false);
             let z_index: i32 = params.get("z").and_then(|v| v.parse().ok()).unwrap_or(0);
-            let above_text = z_index > 0;
+            let above_text = z_index >= 0;
             let cursor_motion = params.get("C").is_none_or(|&value| value != "1");
             let place = matches!(action, "T" | "p" | "P");
             let Some(data) = decode_kitty_base64(payload) else {
@@ -854,7 +854,7 @@ pub struct GraphicsPlacement {
     pub placement_id: Option<u32>,
     /// Kitty z-index (`z`).
     pub z_index: i32,
-    /// When true, paint above terminal text (Kitty `z>0`).
+    /// When true, paint above terminal text (Kitty `z>=0`).
     pub above_text: bool,
 }
 
@@ -912,19 +912,22 @@ pub struct GraphicsCursorMotion {
 }
 
 impl GraphicsCursorMotion {
-    /// CSI sequences that move from the placement top-left to just after
-    /// the bottom-right cell (`CUD` + `CHA`).
-    pub fn to_ansi(self) -> Vec<u8> {
+    /// Move past the bottom-right cell, scrolling if the viewport lacks rows.
+    pub fn to_ansi(self, screen_cols: usize, rows_before_scroll: Option<usize>) -> Vec<u8> {
+        let end_col = self.start_col.saturating_add(self.width_cells);
+        let wrap = end_col >= screen_cols;
+        let down = self.height_cells.saturating_sub(1) + usize::from(wrap);
+        let move_rows = rows_before_scroll.map_or(down, |available| down.min(available));
         let mut out = Vec::new();
-        if self.height_cells > 1 {
-            out.extend(format!("[{}B", self.height_cells - 1).bytes());
+        if move_rows > 0 {
+            out.extend(format!("\x1b[{move_rows}B").bytes());
         }
-        // 1-based column after the image's right edge.
-        let col = self
-            .start_col
-            .saturating_add(self.width_cells)
-            .saturating_add(1);
-        out.extend(format!("[{}G", col.max(1)).bytes());
+        // CUD stops at the bottom. IND advances the grid and its scrollback.
+        for _ in move_rows..down {
+            out.extend_from_slice(b"\x1bD");
+        }
+        let col = if wrap { 1 } else { end_col + 1 };
+        out.extend(format!("\x1b[{col}G").bytes());
         out
     }
 }
