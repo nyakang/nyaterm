@@ -4281,6 +4281,8 @@
     "keywordHighlightNoBackground": "배경 없음(터미널 설정 상속)",
     "keywordHighlightClearBackground": "배경색 지우기",
     "keywordHighlightPreview": "결합 미리보기",
+    "keywordHighlightPreviewLight": "라이트 테마",
+    "keywordHighlightPreviewDark": "다크 테마",
     "keywordHighlightPreviewSample": "Aa 예시 텍스트 ERROR: disk full",
     "keywordHighlightMatchCaseSensitive": "대소문자 구분",
     "keywordHighlightMatchWholeWord": "단어 단위 일치",

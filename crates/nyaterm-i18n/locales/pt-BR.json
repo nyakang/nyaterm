@@ -4281,6 +4281,8 @@
     "keywordHighlightNoBackground": "Sem fundo (herdar do terminal)",
     "keywordHighlightClearBackground": "Limpar cor de fundo",
     "keywordHighlightPreview": "Prévia combinada",
+    "keywordHighlightPreviewLight": "Tema claro",
+    "keywordHighlightPreviewDark": "Tema escuro",
     "keywordHighlightPreviewSample": "Aa texto de exemplo ERROR: disco cheio",
     "keywordHighlightMatchCaseSensitive": "Diferenciar maiúsculas de minúsculas",
     "keywordHighlightMatchWholeWord": "Palavra inteira",

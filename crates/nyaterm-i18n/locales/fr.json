@@ -4281,6 +4281,8 @@
     "keywordHighlightNoBackground": "Aucun arrière-plan (hériter du terminal)",
     "keywordHighlightClearBackground": "Effacer la couleur d'arrière-plan",
     "keywordHighlightPreview": "Aperçu combiné",
+    "keywordHighlightPreviewLight": "Thème clair",
+    "keywordHighlightPreviewDark": "Thème sombre",
     "keywordHighlightPreviewSample": "Aa texte d'exemple ERROR: disk full",
     "keywordHighlightMatchCaseSensitive": "Sensible à la casse",
     "keywordHighlightMatchWholeWord": "Mot entier",
