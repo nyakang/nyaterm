@@ -4281,6 +4281,8 @@
     "keywordHighlightNoBackground": "No background (inherit terminal)",
     "keywordHighlightClearBackground": "Clear background color",
     "keywordHighlightPreview": "Combined preview",
+    "keywordHighlightPreviewLight": "Light theme",
+    "keywordHighlightPreviewDark": "Dark theme",
     "keywordHighlightPreviewSample": "Aa sample text ERROR: disk full",
     "keywordHighlightMatchCaseSensitive": "Case sensitive",
     "keywordHighlightMatchWholeWord": "Whole word",

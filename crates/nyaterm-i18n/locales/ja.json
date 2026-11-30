@@ -4281,6 +4281,8 @@
     "keywordHighlightNoBackground": "背景なし（端末の設定を継承）",
     "keywordHighlightClearBackground": "背景色をクリア",
     "keywordHighlightPreview": "組み合わせプレビュー",
+    "keywordHighlightPreviewLight": "ライトテーマ",
+    "keywordHighlightPreviewDark": "ダークテーマ",
     "keywordHighlightPreviewSample": "Aa サンプルテキスト ERROR: disk full",
     "keywordHighlightMatchCaseSensitive": "大文字と小文字を区別",
     "keywordHighlightMatchWholeWord": "単語単位で一致",

@@ -4281,6 +4281,8 @@
     "keywordHighlightNoBackground": "無背景（繼承終端）",
     "keywordHighlightClearBackground": "清除背景色",
     "keywordHighlightPreview": "組合預覽",
+    "keywordHighlightPreviewLight": "日間主題",
+    "keywordHighlightPreviewDark": "夜間主題",
     "keywordHighlightPreviewSample": "Aa 範例文字 ERROR: disk full",
     "keywordHighlightMatchCaseSensitive": "區分大小寫",
     "keywordHighlightMatchWholeWord": "全詞匹配",
