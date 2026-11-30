@@ -7,7 +7,7 @@ use gpui::{
 use nyaterm_ui::NyaDialogWindowExt as _;
 
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job, text_inputs::TextInputSetup};
-use crate::models::{NavItem, SecurityAuthTab, SecurityUnlockAction, SettingsTab};
+use crate::models::{SecurityAuthTab, SecurityUnlockAction, SettingsTab};
 
 use super::jobs::{SecurityStoreLocation, load_security_catalog};
 
@@ -125,8 +125,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         self.security.close_master_required_prompt();
-        self.shell.set_settings_active_tab(SettingsTab::Security);
-        self.open_page(NavItem::Settings, cx);
+        self.open_settings_page(Some(SettingsTab::Security), cx);
     }
 
     pub(in crate::features) fn lock_security_secrets(

@@ -85,11 +85,11 @@ mod tests {
         }
         controller.update(&mut cx, |controller, cx| {
             controller.set_decoration_test_process_state(process_state.clone());
-            assert!(!controller.activate_or_claim_settings(owner_id, cx));
+            assert!(!controller.activate_or_claim_settings(owner_id, None, cx));
             // A second window is brought to the existing editor instead of
             // claiming a draft of its own.
-            assert!(controller.activate_or_claim_settings(other_id, cx));
-            assert!(!controller.activate_or_claim_settings(owner_id, cx));
+            assert!(controller.activate_or_claim_settings(other_id, None, cx));
+            assert!(!controller.activate_or_claim_settings(owner_id, None, cx));
         });
         cx.update(|cx| cx.set_global(DesktopControllerGlobal(controller.clone())));
         owner.update(&mut cx, |app, _| {
@@ -197,7 +197,7 @@ mod tests {
         controller.update(&mut cx, |controller, cx| {
             controller.release_settings_owner(owner_id, cx);
             // Releasing the editor allows the next window to claim it.
-            assert!(!controller.activate_or_claim_settings(other_id, cx));
+            assert!(!controller.activate_or_claim_settings(other_id, None, cx));
         });
         drop(shells);
         cx.run_until_parked();

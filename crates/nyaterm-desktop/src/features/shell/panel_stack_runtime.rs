@@ -1216,8 +1216,7 @@ impl NyaTermApp {
                             true,
                             cx.listener(|this, _, _, cx| {
                                 this.ai.close_transient_menus();
-                                this.shell.navigation.settings.active_tab = SettingsTab::AiGeneral;
-                                this.open_page(NavItem::Settings, cx);
+                                this.open_settings_page(Some(SettingsTab::AiGeneral), cx);
                             }),
                         ))
                         .child(header_svg_icon_button(
