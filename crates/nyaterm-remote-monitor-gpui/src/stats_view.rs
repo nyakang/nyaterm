@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 mod network;
 pub(crate) use network::NetworkCardPresentation;
-use network::{network_updated_text, resource_network_card};
+use network::resource_network_card;
 
 #[derive(Clone, Copy)]
 struct ResourceRowPosition {
@@ -92,12 +92,6 @@ pub(crate) fn stats_panel(
             .into_any_element();
     };
 
-    let stale = stats_state.stale(network_presentation.now, network_presentation.interval);
-    let stale_message = network_updated_text(
-        &stats_state,
-        network_presentation.now,
-        network_presentation.interval,
-    );
     let memory_total = stats.memory.used.saturating_add(stats.memory.available);
     let memory_percent = if memory_total > 0 {
         stats.memory.used as f64 / memory_total as f64 * 100.
@@ -155,7 +149,7 @@ pub(crate) fn stats_panel(
                 .flex()
                 .flex_col()
                 .gap_2()
-                .when(stale, |body| body.child(div().text_size(px(11.)).text_color(rgb(palette.text_muted)).child(stale_message)))
+                .when(stats_state.error, |body| body.child(div().text_size(px(11.)).text_color(rgb(palette.text_muted)).child(t!("resourceMonitor.networkRefreshFailed"))))
                     .child(resource_section_card_with_action(
                         palette,
                         "icons/conn/server.svg",
