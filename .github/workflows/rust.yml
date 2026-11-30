@@ -107,14 +107,22 @@ jobs:
         include:
           - label: linux-x64
             os: ubuntu-24.04
+            suite: full
           - label: macos-arm64
             os: macos-15
+            suite: rest
+          - label: macos-desktop
+            os: macos-15
+            suite: desktop
           - label: windows-x64
             os: windows-2025
-          # The desktop test binary is the Windows long pole. Run it in its own
-          # matrix entry so the remaining crates can proceed in parallel.
+            suite: rest
+          # The desktop test binary is the long pole on both Windows and macOS.
+          # Run it in its own matrix entry so the remaining crates can proceed
+          # in parallel.
           - label: windows-desktop
             os: windows-2025
+            suite: desktop
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -136,7 +144,7 @@ jobs:
           extra_packages: zsh fish
 
       - name: Test Windows local shell lifecycle
-        if: runner.os == 'Windows' && matrix.label != 'windows-desktop'
+        if: runner.os == 'Windows' && matrix.suite == 'rest'
         shell: pwsh
         run: |
           $gitRoot = Split-Path (Split-Path (Get-Command git.exe).Source)
@@ -149,7 +157,7 @@ jobs:
       # Cold PowerShell startup must not compete with thousands of parallel UI
       # and worker tests. Keep real ConPTY execution covered in its own step.
       - name: Test Windows native directory integration
-        if: runner.os == 'Windows' && matrix.label != 'windows-desktop'
+        if: runner.os == 'Windows' && matrix.suite == 'rest'
         shell: pwsh
         run: |
           $nuVersion = '0.117.0'
@@ -168,13 +176,13 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Test Windows command replacement and submission
-        if: runner.os == 'Windows' && matrix.label != 'windows-desktop'
+        if: runner.os == 'Windows' && matrix.suite == 'rest'
         run: >-
           cargo test -p nyaterm-transport --lib windows_command_input_tests
           --locked -- --ignored --test-threads=1
 
       - name: Test Windows shared terminal execution
-        if: matrix.label == 'windows-desktop'
+        if: runner.os == 'Windows' && matrix.suite == 'desktop'
         run: >-
           cargo test -p nyaterm-desktop --lib
           shared_entry_routes_native_codex_claude_and_external_calls_on_a_hidden_terminal
@@ -183,7 +191,7 @@ jobs:
       # This stress test repeatedly creates SSH runtimes and receives large
       # server payloads. Run it on every OS without competing transport tests.
       - name: Test SSH detached close lifecycle
-        if: matrix.label != 'windows-desktop'
+        if: matrix.suite != 'desktop'
         run: >-
           cargo test -p nyaterm-transport --lib
           repeated_detached_close_releases_shared_and_independent_ssh_owners
@@ -191,25 +199,25 @@ jobs:
 
       # --no-fail-fast so one crate's failure stops masking every crate after it.
       - name: Test desktop workspace
-        if: matrix.label == 'windows-desktop'
+        if: matrix.suite == 'desktop'
         run: cargo test -p nyaterm-desktop --lib --locked --no-fail-fast
 
       - name: Test workspace excluding desktop
-        if: matrix.label == 'windows-x64'
+        if: matrix.suite == 'rest'
         run: cargo test --workspace --locked --no-fail-fast --exclude nyaterm-desktop
 
       - name: Test workspace
-        if: matrix.label != 'windows-desktop' && matrix.label != 'windows-x64'
+        if: matrix.suite == 'full'
         run: cargo test --workspace --locked --no-fail-fast
 
       - name: Install Python for Windows resource tests
-        if: runner.os == 'Windows' && matrix.label != 'windows-desktop'
+        if: runner.os == 'Windows' && matrix.suite == 'rest'
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
       - name: Test Windows executable resources
-        if: runner.os == 'Windows' && matrix.label != 'windows-desktop'
+        if: runner.os == 'Windows' && matrix.suite == 'rest'
         run: python scripts/ci/test_scripts.py --suite windows-resources
 
   tmux-compatibility:
