@@ -411,8 +411,7 @@ impl SemanticHighlighter {
         // derived from the line shape as well as from the shell anchors. Anchors
         // only describe the live input line: once the row scrolls back, or the
         // cursor leaves it, they disappear and the very same prompt would flip to
-        // plain output. Classifying the text keeps the prompt identical in every
-        // state, which is what OxideTerm does.
+        // plain output. 
         let fallback = (!context.continuation && !context.output)
             .then(|| fallback_prompt(line))
             .flatten();

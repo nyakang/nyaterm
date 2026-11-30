@@ -270,13 +270,39 @@ impl WireFixture {
         });
     }
 
+    fn read_wire(&mut self, index: usize, actual: &mut [u8]) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let mut filled = 0;
+        while filled < actual.len() {
+            match self.streams[index].read(&mut actual[filled..]) {
+                Ok(0) => panic!("wire peer closed before the expected bytes arrived"),
+                Ok(read) => filled += read,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock
+                            | std::io::ErrorKind::TimedOut
+                            | std::io::ErrorKind::Interrupted
+                    ) =>
+                {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "wire read did not complete before the test deadline: {error}"
+                    );
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("wire read failed: {error}"),
+            }
+        }
+    }
+
     fn assert_wire(&mut self, index: usize, expected: &[u8]) {
         self.cx.update_entity(&self.app, |app, _| {
             app.write_session_protocol_response(&self.ids[index], b"END")
                 .unwrap();
         });
         let mut actual = vec![0; expected.len() + 3];
-        self.streams[index].read_exact(&mut actual).unwrap();
+        self.read_wire(index, &mut actual);
         let mut expected = expected.to_vec();
         expected.extend_from_slice(b"END");
         assert_eq!(actual, expected);
@@ -289,7 +315,7 @@ impl WireFixture {
         });
         let length: usize = lines.iter().map(|line| line.len() + 1).sum();
         let mut actual = vec![0; length + 3];
-        self.streams[index].read_exact(&mut actual).unwrap();
+        self.read_wire(index, &mut actual);
         assert_eq!(&actual[length..], b"END");
         let text = std::str::from_utf8(&actual[..length]).unwrap();
         let mut actual_lines: Vec<_> = text.split_terminator('\r').collect();
