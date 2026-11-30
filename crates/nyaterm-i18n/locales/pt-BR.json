@@ -3401,6 +3401,7 @@
     "applyFailed": "Falha na aplicação das configurações: %{error}",
     "applied": "Configurações aplicadas.",
     "applying": "Aplicando configurações...",
+    "alreadyOpenInAnotherWindow": "As configurações já estão abertas em outra janela.",
     "changedInAnotherWindow": "Configurações alteradas em outra janela; recarregue antes de aplicar.",
     "draftChanged": "Rascunho de configurações alterado; aplicar para persistir.",
     "ascendNpuMonitorInterval": "Intervalo(s) de NPU ascendente(s)",

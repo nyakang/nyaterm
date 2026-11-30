@@ -3401,6 +3401,7 @@
     "applyFailed": "設定の適用に失敗しました：%{error}",
     "applied": "設定を適用しました。",
     "applying": "設定を適用しています…",
+    "alreadyOpenInAnotherWindow": "設定は別のウィンドウで既に開いています。",
     "changedInAnotherWindow": "設定が別のウィンドウで変更されました。適用前に再読み込みしてください。",
     "draftChanged": "設定ドラフトが変更されました。適用すると保存されます。",
     "ascendNpuMonitorInterval": "Ascend NPU 間隔 (秒)",

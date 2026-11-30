@@ -3401,6 +3401,7 @@
     "applyFailed": "Échec de l'application des paramètres : %{error}",
     "applied": "Paramètres appliqués.",
     "applying": "Application des paramètres…",
+    "alreadyOpenInAnotherWindow": "Les paramètres sont déjà ouverts dans une autre fenêtre.",
     "changedInAnotherWindow": "Paramètres modifiés dans une autre fenêtre ; rechargez avant d'appliquer.",
     "draftChanged": "Brouillon des paramètres modifié ; appliquer pour enregistrer.",
     "ascendNpuMonitorInterval": "Intervalle NPU Ascend (s)",

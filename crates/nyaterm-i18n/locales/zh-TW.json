@@ -3401,6 +3401,7 @@
     "applyFailed": "套用設定失敗：%{error}",
     "applied": "設定已套用。",
     "applying": "正在套用設定…",
+    "alreadyOpenInAnotherWindow": "設定已在另一個視窗中開啟。",
     "changedInAnotherWindow": "設定已在其他視窗修改；套用前請先重新載入。",
     "draftChanged": "設定草稿已修改；套用後才會儲存。",
     "ascendNpuMonitorInterval": "Ascend NPU 採集間隔（秒）",
