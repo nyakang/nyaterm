@@ -1,7 +1,7 @@
 # Changelog
 
 Notable changes are grouped by release tag. Unreleased entries, when present,
-cover changes after the latest tag, v2.0.8. Dates follow tagged commits;
+cover changes after the latest tag, v2.0.9. Dates follow tagged commits;
 a tag may exist before its GitHub Release is published.
 
 Version 2.x is the native GPUI desktop application. Version 1.x entries describe
@@ -12,7 +12,7 @@ are preserved from the original changelog and may retain historical release date
 The documentation site publishes the same releases in English and Simplified Chinese
 in `docs-site/src/data/changelogData.ts`; update both locations when preparing a release.
 
-## [Unreleased]
+## [2.0.9] - 2026-11-29
 
 ### Added
 

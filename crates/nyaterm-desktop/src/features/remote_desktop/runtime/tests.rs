@@ -17,7 +17,7 @@ use super::{
     record_remote_cursor_position_if_sent, remote_committed_text_supported,
     remote_cursor_repaint_interval, remote_desktop_authentication_disabled,
     remote_desktop_frame_interval, remote_desktop_password_id, remote_desktop_periodic_delay,
-    remote_modifier_transitions, remote_state_clears_input, secure_attention_available,
+    remote_modifier_transitions, remote_state_clears_input,
     vnc_auth_failure_accepts_password_prompt, vnc_capabilities_for_state, vnc_input_allowed,
     vnc_keysym_for_key, vnc_retry_requires_password,
 };
@@ -1193,42 +1193,6 @@ fn physical_vnc_key_mapping_preserves_shortcut_and_navigation_keys() {
 fn vnc_view_only_is_rejected_before_manager_dispatch() {
     assert!(vnc_input_allowed(false));
     assert!(!vnc_input_allowed(true));
-}
-
-#[test]
-fn secure_attention_requires_rdp_connected_state_and_confirmed_capability() {
-    let supported = Some(RdpServerCapabilities {
-        managed_clipboard: true,
-        committed_unicode_text: true,
-        secure_attention: true,
-        frame_update_complete: false,
-        server_redirection: false,
-    });
-    assert!(secure_attention_available(
-        true,
-        &RemoteDesktopViewState::Connected,
-        supported,
-    ));
-    assert!(!secure_attention_available(
-        false,
-        &RemoteDesktopViewState::Connected,
-        supported,
-    ));
-    assert!(!secure_attention_available(
-        true,
-        &RemoteDesktopViewState::Connecting,
-        supported,
-    ));
-    assert!(!secure_attention_available(
-        true,
-        &RemoteDesktopViewState::Connected,
-        None,
-    ));
-    assert!(!secure_attention_available(
-        true,
-        &RemoteDesktopViewState::Connected,
-        Some(RdpServerCapabilities::default()),
-    ));
 }
 
 #[test]

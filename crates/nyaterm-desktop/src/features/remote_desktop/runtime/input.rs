@@ -435,42 +435,6 @@ impl NyaTermApp {
         !events.is_empty() && self.send_remote_scancodes(session_id, events)
     }
 
-    pub(in crate::features) fn rdp_secure_attention_available(&self, session_id: &str) -> bool {
-        let is_rdp = self.session.metadata(session_id).is_some_and(|metadata| {
-            matches!(
-                metadata.launch_config,
-                crate::models::SessionLaunchConfig::Rdp(_)
-            )
-        });
-        self.remote_desktop
-            .sessions
-            .get(session_id)
-            .is_some_and(|session| {
-                secure_attention_available(is_rdp, &session.state, session.server_capabilities)
-            })
-    }
-
-    pub(in crate::features) fn send_rdp_secure_attention(&mut self, session_id: &str) -> bool {
-        if !self.rdp_secure_attention_available(session_id) {
-            return false;
-        }
-        match self
-            .remote_desktop
-            .manager
-            .send_secure_attention(session_id)
-        {
-            Ok(()) => {
-                self.shell
-                    .set_status("RDP Secure Attention sent".to_string());
-                true
-            }
-            Err(error) => {
-                self.shell.set_status(format_rdp_error(&error));
-                false
-            }
-        }
-    }
-
     pub(in crate::features) fn send_rdp_pointer(
         &mut self,
         session_id: &str,
@@ -1041,16 +1005,6 @@ pub(super) fn remote_committed_text_supported(
     } else {
         rdp_capabilities.is_some_and(|capabilities| capabilities.committed_unicode_text)
     }
-}
-
-pub(in crate::features::remote_desktop) fn secure_attention_available(
-    is_rdp: bool,
-    state: &RemoteDesktopViewState,
-    capabilities: Option<RdpServerCapabilities>,
-) -> bool {
-    is_rdp
-        && matches!(state, RemoteDesktopViewState::Connected)
-        && capabilities.is_some_and(|capabilities| capabilities.secure_attention)
 }
 
 pub(super) fn vnc_keysym_for_key(key: &str, key_char: Option<&str>) -> Option<u32> {
