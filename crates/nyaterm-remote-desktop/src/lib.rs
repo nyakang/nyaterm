@@ -8,10 +8,13 @@ mod input;
 mod ipc;
 pub mod pixel_memory;
 pub mod presentation;
+pub mod probe;
 mod protocol;
+pub mod rdp_probe;
 mod session;
 pub mod spice;
 mod vnc;
+pub mod vnc_helper_probe;
 pub mod vnc_trust;
 
 pub use certificate::{
@@ -55,4 +58,5 @@ pub use protocol::{
     validate_committed_text,
 };
 pub use session::{RdpSessionManager, resolve_helper_path};
-pub use vnc::{VncSessionManager, validate_vnc_config};
+pub use spice::probe::probe_spice_connection;
+pub use vnc::{VncSessionManager, resolve_vnc_helper_path, validate_vnc_config};
