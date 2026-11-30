@@ -180,7 +180,7 @@ impl NyaTermApp {
             let selected_for_quick_command = selected.clone();
             items.push(
                 NyaMenuItem::action(t!("terminalCtx.saveAsQuickCommand"))
-                    .icon("icons/save.svg")
+                    .icon("icons/commands.svg")
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_quick_command_editor_with_command(
                             selected_for_quick_command.clone(),
