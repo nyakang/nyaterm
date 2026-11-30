@@ -41,6 +41,7 @@ pub mod selection;
 mod signature;
 mod sixel;
 pub mod snapshot_window;
+mod synchronized_output;
 pub use cell_string::CellText;
 pub use cells::{
     TerminalTextCell, terminal_byte_index_for_cell_col, terminal_cell_col_for_byte_index,
@@ -850,6 +851,7 @@ pub struct TerminalCore {
     #[cfg(feature = "benchmark")]
     benchmark_counts: (u64, u64),
     parser: ansi::Processor,
+    synchronized_output: synchronized_output::SynchronizedOutput,
     file_context_filter: nyaterm_core::terminal::file_context::filter::FileContextFilter,
     scroll_region_tracker: scroll_region::ScrollRegionTracker,
     term: Term<NyaTermEventProxy>,
@@ -1042,6 +1044,7 @@ impl TerminalCore {
         let consumed_reset_generation = term.reset_generation();
         Self {
             parser: ansi::Processor::new(),
+            synchronized_output: Default::default(),
             file_context_filter: Default::default(),
             #[cfg(feature = "benchmark")]
             benchmark_counts: (0, 0),
@@ -1185,6 +1188,7 @@ impl TerminalCore {
         if next_cols == old_cols && next_rows == old_rows {
             return;
         }
+        self.finish_synchronized_output();
         let cols_changed = old_cols != next_cols;
         // Growing the viewport moves retained rows *down* in Alacritty grid
         // coordinates (`grow_lines` pulls history rows into the taller view)
@@ -1607,6 +1611,7 @@ impl TerminalCore {
     /// a skipped UTF-8/charset, ANSI, OSC, or graphics payload.
     pub fn reset_stream_state(&mut self) {
         self.cancel_command_inference();
+        self.synchronized_output = Default::default();
         self.parser = ansi::Processor::new();
         self.scroll_region_tracker.reset_stream();
         self.graphics_ingress = GraphicsIngress::new();
@@ -1764,6 +1769,7 @@ impl TerminalCore {
         if self.session_encoding.label() == next.label() {
             return Ok(());
         }
+        self.finish_synchronized_output();
         self.session_encoding = next;
         self.graphics_ingress = GraphicsIngress::new();
         Ok(())
@@ -1797,75 +1803,83 @@ impl TerminalCore {
 
     pub fn advance(&mut self, bytes: &[u8]) {
         let mut graphics_ingress = std::mem::take(&mut self.graphics_ingress);
-        let mut placed_image_moved_cursor = false;
-        graphics_ingress.advance_segments(bytes, |segment| {
-            match segment {
-                GraphicsSegmentRef::Terminal(data) => {
-                    if data.is_empty() {
-                        return;
-                    }
-                    // Charset conversion after graphics split, before ANSI/grid.
-                    // Borrows straight through for valid UTF-8, which is the
-                    // default charset and so the overwhelming majority.
-                    let data = self.session_encoding.decode_output_bytes(data);
-                    if data.is_empty() {
-                        return;
-                    }
-                    let boundaries = self.sidecar.advance(&data);
-                    self.advance_terminal_data_with_boundaries(&data, &boundaries);
-                }
-                GraphicsSegmentRef::Event(event) => {
-                    // The graphics pre-parser bypasses VTE's synchronized output
-                    // buffer. Apply earlier grid changes before using its cursor
-                    // or screen to handle this graphics command.
-                    if self.parser.sync_timeout().sync_timeout().is_some() {
-                        self.parser.stop_sync(&mut self.term);
-                        self.scroll_region_tracker.stop_sync();
-                        self.sync_after_parser_advance();
-                    }
-                    if event == GraphicsEvent::ClearScrollback {
-                        self.clear_scrollback();
-                        return;
-                    }
-                    let point = self.term.grid().cursor.point;
-                    let screen = self.active_graphics_screen();
-                    let logical_origin = self.active_line_state().logical_origin;
-                    let result = self.graphics.handle_on_screen(
-                        event,
-                        screen,
-                        logical_origin,
-                        point.line.0,
-                        point.column.0,
-                        self.cols,
-                        self.cell_width_px,
-                        self.cell_height_px,
-                    );
-                    if let Some(motion) = result.cursor_motion {
-                        let last_row = self.rows - 1;
-                        // Logical image rows track full-screen scrolls. A partial
-                        // scroll region keeps the usual bounded cursor motion.
-                        let rows_before_scroll = (self.scroll_region() == (0, last_row))
-                            .then(|| last_row.saturating_sub(point.line.0 as usize));
-                        let ansi = motion.to_ansi(self.cols, rows_before_scroll);
-                        self.sidecar.advance(&ansi);
-                        self.parser.advance(&mut self.term, &ansi);
-                        self.drain_alacritty_events();
-                        self.sync_presentation_state();
-                        placed_image_moved_cursor = true;
-                    }
-                    for reply in result.pty_writes {
-                        self.pending_effects.pty_write.push(reply);
-                    }
-                }
+        let mut synchronized_output = std::mem::take(&mut self.synchronized_output);
+        graphics_ingress.advance_segments(bytes, |segment| match segment {
+            GraphicsSegmentRef::Terminal(data) => {
+                // Graphics retain their original bytes; the frame coordinator
+                // observes only decoded text and already parsed graphics events.
+                let data = self.session_encoding.decode_output_bytes(data);
+                synchronized_output.advance(GraphicsSegmentRef::Terminal(&data), |output| {
+                    self.apply_synchronized_output(output);
+                });
+            }
+            GraphicsSegmentRef::Event(event) => {
+                synchronized_output.advance(GraphicsSegmentRef::Event(event), |output| {
+                    self.apply_synchronized_output(output);
+                });
             }
         });
         self.graphics_ingress = graphics_ingress;
-        // Terminal slices stamp the rows they produced themselves. The kitty
-        // placement path is the only grid write outside a slice, so only it
-        // still needs a trailing stamp.
-        if placed_image_moved_cursor {
-            self.stamp_changed_lines();
+        self.synchronized_output = synchronized_output;
+    }
+
+    fn apply_synchronized_output(&mut self, output: synchronized_output::Output<'_>) {
+        match output {
+            synchronized_output::Output::Finish => self.flush_synchronized_parser(),
+            synchronized_output::Output::Segment(GraphicsSegmentRef::Terminal(data)) => {
+                let boundaries = self.sidecar.advance(data);
+                self.advance_terminal_data_with_boundaries(data, &boundaries);
+            }
+            synchronized_output::Output::Segment(GraphicsSegmentRef::Event(event)) => {
+                // The coordinator releases a synchronized frame only at commit.
+                // Flush VTE's preceding text now so placement uses the cursor at
+                // this point in the frame, without exposing an unfinished frame.
+                self.flush_synchronized_parser();
+                if event == GraphicsEvent::ClearScrollback {
+                    self.clear_scrollback();
+                    return;
+                }
+                let point = self.term.grid().cursor.point;
+                let screen = self.active_graphics_screen();
+                let logical_origin = self.active_line_state().logical_origin;
+                let result = self.graphics.handle_on_screen(
+                    event,
+                    screen,
+                    logical_origin,
+                    point.line.0,
+                    point.column.0,
+                    self.cols,
+                    self.cell_width_px,
+                    self.cell_height_px,
+                );
+                if let Some(motion) = result.cursor_motion {
+                    let last_row = self.rows - 1;
+                    // Logical image rows track full-screen scrolls. A partial
+                    // scroll region keeps the usual bounded cursor motion.
+                    let rows_before_scroll = (self.scroll_region() == (0, last_row))
+                        .then(|| last_row.saturating_sub(point.line.0 as usize));
+                    let ansi = motion.to_ansi(self.cols, rows_before_scroll);
+                    self.sidecar.advance(&ansi);
+                    self.parser.advance(&mut self.term, &ansi);
+                    self.sync_after_parser_advance();
+                }
+                self.pending_effects.pty_write.extend(result.pty_writes);
+            }
         }
+    }
+
+    fn flush_synchronized_parser(&mut self) {
+        if self.parser.sync_timeout().sync_timeout().is_some() {
+            self.parser.stop_sync(&mut self.term);
+            self.scroll_region_tracker.stop_sync();
+            self.sync_after_parser_advance();
+        }
+    }
+
+    fn finish_synchronized_output(&mut self) {
+        let mut synchronized_output = std::mem::take(&mut self.synchronized_output);
+        synchronized_output.finish(|output| self.apply_synchronized_output(output));
+        self.synchronized_output = synchronized_output;
     }
 
     /// Advance already-decoded UTF-8 terminal text.
@@ -1874,13 +1888,11 @@ impl TerminalCore {
     /// session bytes must use [`Self::advance`] so graphics protocols and the
     /// configured session charset are honored.
     pub fn advance_decoded_text(&mut self, text: &str) {
-        if text.is_empty() {
-            return;
-        }
-        let data = text.as_bytes();
-        let boundaries = self.sidecar.advance(data);
-        // Slices stamp their own rows inside `advance_terminal_data_with_boundaries`.
-        self.advance_terminal_data_with_boundaries(data, &boundaries);
+        let mut synchronized_output = std::mem::take(&mut self.synchronized_output);
+        synchronized_output.advance(GraphicsSegmentRef::Terminal(text.as_bytes()), |output| {
+            self.apply_synchronized_output(output);
+        });
+        self.synchronized_output = synchronized_output;
     }
 
     fn advance_terminal_data_with_boundaries(&mut self, data: &[u8], boundaries: &[ShellBoundary]) {

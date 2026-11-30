@@ -63,6 +63,33 @@ fn frame_color_query_replies(pipeline: &TerminalFramePipeline, session_id: &str)
 }
 
 #[test]
+fn graphics_synchronized_frame_keeps_worker_snapshots_unchanged_until_end() {
+    let pipeline = TerminalFramePipeline::default();
+    let snapshot_after = |bytes: &[u8]| {
+        pipeline.submit_output("sync", bytes.to_vec(), "UTF-8", 1000);
+        pipeline.finish_pending_output().unwrap();
+        pipeline
+            .take_events_for_transfer(&["sync".into()])
+            .into_iter()
+            .filter_map(|event| match event {
+                TerminalFrameEvent::Output(frame) => frame.snapshot,
+                _ => None,
+            })
+            .next_back()
+            .unwrap()
+    };
+    let old = snapshot_after(b"old");
+    let pending =
+        snapshot_after(b"\x1b[?2026h\rnew\x1b_Ga=T,f=24,s=1,v=1,c=2,r=2,C=1,q=2;/wAA\x1b\\");
+    assert_eq!(pending, old);
+    assert_eq!(snapshot_after(b" later"), old);
+    let committed = snapshot_after(b"\x1b[?2026l");
+    assert_eq!(committed.rows()[0].text, "new later");
+    assert_eq!(committed.images.len(), 1);
+    assert_eq!((committed.images[0].row, committed.images[0].col), (0, 3));
+}
+
+#[test]
 fn fallback_submission_publishes_background_without_navigation_and_preserves_output_order() {
     use nyaterm_core::terminal::input_tracker::TerminalInputState;
     use nyaterm_terminal::command_navigation::command_submission_evidence;
