@@ -38,6 +38,12 @@ pub(super) fn spice_error(error: SpiceErrorKind) -> RemoteDesktopError {
     }
 }
 
+/// Localized message for a SPICE error kind, shared with callers that are not
+/// starting a session (for example the connection test).
+pub(in crate::features) fn spice_error_message(error: SpiceErrorKind) -> String {
+    spice_error(error).message
+}
+
 impl NyaTermApp {
     pub(in crate::features) fn start_temporary_spice(
         &mut self,

@@ -30,6 +30,8 @@ impl NativeRdpRect {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NativeRdpConnectionEvent {
+    /// The control completed authentication; the desktop may not be ready yet.
+    Authenticated,
     Connected,
     Reconnecting,
     Disconnected(NativeRdpDisconnectInfo),

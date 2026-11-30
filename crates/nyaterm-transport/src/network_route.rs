@@ -85,6 +85,15 @@ impl NetworkRoute {
         Self::spawn(config, ConnectionAttempt::default(), None, Vec::new())
     }
 
+    /// Like [`Self::start`], but proxy or jump establishment observes the
+    /// caller's cancellation instead of running to the transport timeout.
+    pub fn start_with_attempt(
+        config: NetworkRouteConfig,
+        attempt: ConnectionAttempt,
+    ) -> anyhow::Result<Arc<Self>> {
+        Self::spawn(config, attempt, None, Vec::new())
+    }
+
     /// Establish one authenticated relay AND its remote stream before handing
     /// the socket to the synchronous Telnet workers. The readiness result stays
     /// in process, so the existing RDP/VNC relay wire contract is unchanged.
