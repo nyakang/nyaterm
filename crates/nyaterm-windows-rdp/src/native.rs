@@ -5,7 +5,9 @@ use std::ptr::NonNull;
 use std::rc::Rc;
 use std::time::Instant;
 
-use nyaterm_remote_desktop::{RdpAudioMode, RdpDisplayConfig, RdpSessionConfig};
+use nyaterm_remote_desktop::{
+    RdpAudioMode, RdpCertificatePolicy, RdpDisplayConfig, RdpSessionConfig,
+};
 use zeroize::Zeroizing;
 
 use crate::cleanup::{Cleanup, CleanupAction};
@@ -57,6 +59,24 @@ struct Config {
     reconnect: u32,
     max_attempts: u32,
     performance: u32,
+    /// `AuthenticationLevel`: 0 skips validation, 1 requires a trusted
+    /// certificate, 2 prompts. See the mapping below.
+    certificate_policy: u32,
+    /// Non-zero suppresses every optional system dialog.
+    unattended: u32,
+}
+
+/// Map the editor's certificate policy to Agent's `AuthenticationLevel`.
+///
+/// The Windows control has no trust-on-first-use state of its own, so prompt and
+/// trust-on-first-use both stay interactive. `Insecure` accepts without a
+/// dialog. Connection tests preserve this mapping and decline interactive prompts.
+fn mstsc_authentication_level(policy: RdpCertificatePolicy) -> u32 {
+    match policy {
+        RdpCertificatePolicy::Strict | RdpCertificatePolicy::RejectChanged => 1,
+        RdpCertificatePolicy::Insecure => 0,
+        RdpCertificatePolicy::Prompt | RdpCertificatePolicy::TrustOnFirstUse => 2,
+    }
 }
 
 /// Map the editor's audio choice to the documented `AudioRedirectionMode`
@@ -203,6 +223,29 @@ impl NativeRdpHost {
         generation: u64,
         config: &RdpSessionConfig,
     ) -> Result<Self, HostCreateError> {
+        unsafe { Self::create_with_dialogs(parent, generation, config, false) }
+    }
+
+    /// Like [`Self::create`], but suppresses every optional system dialog. Only
+    /// an unattended connection test uses this.
+    ///
+    /// # Safety
+    ///
+    /// Same requirements as [`Self::create`].
+    pub unsafe fn create_unattended(
+        parent: usize,
+        generation: u64,
+        config: &RdpSessionConfig,
+    ) -> Result<Self, HostCreateError> {
+        unsafe { Self::create_with_dialogs(parent, generation, config, true) }
+    }
+
+    unsafe fn create_with_dialogs(
+        parent: usize,
+        generation: u64,
+        config: &RdpSessionConfig,
+        unattended: bool,
+    ) -> Result<Self, HostCreateError> {
         config
             .backend
             .validate_config(config)
@@ -229,7 +272,7 @@ impl NativeRdpHost {
         let audio_mode = mstsc_audio_mode(redirection.audio);
         let ffi = Config {
             size: size_of::<Config>() as u32,
-            version: 2,
+            version: 4,
             parent,
             generation,
             server: Text::new(&server),
@@ -254,6 +297,8 @@ impl NativeRdpHost {
             reconnect: config.reconnect.enabled.into(),
             max_attempts: config.reconnect.max_attempts,
             performance: performance_flags(&config.display),
+            certificate_policy: mstsc_authentication_level(config.certificate_policy),
+            unattended: unattended.into(),
         };
         let mut owner = std::ptr::null_mut();
         let mut stage = 0;
@@ -582,7 +627,31 @@ mod tests {
     use windows::core::w;
 
     use crate::NativeRdpEventKind;
-    use crate::native::{NativeRdpHost, Viewport, maintain_retired, mstsc_audio_mode};
+    use crate::native::{
+        NativeRdpHost, Viewport, maintain_retired, mstsc_audio_mode, mstsc_authentication_level,
+    };
+
+    #[test]
+    fn certificate_policies_map_to_system_authentication_levels() {
+        use nyaterm_remote_desktop::RdpCertificatePolicy;
+
+        // 0 = no validation, 1 = required, 2 = interactive. These are the
+        // values host.cpp passes to AuthenticationLevel unchanged.
+        assert_eq!(
+            mstsc_authentication_level(RdpCertificatePolicy::Insecure),
+            0
+        );
+        assert_eq!(mstsc_authentication_level(RdpCertificatePolicy::Prompt), 2);
+        assert_eq!(
+            mstsc_authentication_level(RdpCertificatePolicy::TrustOnFirstUse),
+            2
+        );
+        assert_eq!(mstsc_authentication_level(RdpCertificatePolicy::Strict), 1);
+        assert_eq!(
+            mstsc_authentication_level(RdpCertificatePolicy::RejectChanged),
+            1
+        );
+    }
 
     unsafe extern "C" {
         fn nya_rdp_verify_connection_policy(owner: *mut std::ffi::c_void) -> i32;
