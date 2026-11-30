@@ -4972,7 +4972,9 @@
     "viewRelease": "View release"
   },
   "zmodem": {
+    "cancel": "Cancel",
     "cancelled": "ZMODEM transfer cancelled",
+    "cancelling": "Cancelling…",
     "complete": "ZMODEM transfer complete",
     "downloading": "Receiving: %{fileName} (%{percent}%)",
     "dragFilesHint": "Alternatively, drag files onto the terminal to upload",
@@ -4981,7 +4983,9 @@
     "selectFiles": "Select files to upload via ZMODEM",
     "selectSaveDir": "Select folder to save ZMODEM downloads",
     "sftpProbeSkipped": "SFTP channel busy, skipping conflict detection; uploading via ZMODEM",
-    "uploading": "Sending: %{fileName} (%{percent}%)"
+    "unknownSize": "Unknown size",
+    "uploading": "Sending: %{fileName} (%{percent}%)",
+    "viewTransfers": "View transfers"
   },
   "plugins": {
     "processing": "In progress",

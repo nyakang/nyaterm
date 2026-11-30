@@ -4972,7 +4972,9 @@
     "viewRelease": "查看發布頁"
   },
   "zmodem": {
+    "cancel": "取消",
     "cancelled": "ZMODEM 傳輸已取消",
+    "cancelling": "正在取消…",
     "complete": "ZMODEM 傳輸完成",
     "downloading": "接收中: %{fileName} (%{percent}%)",
     "dragFilesHint": "或將檔案拖曳到終端，以透過 ZMODEM 上傳",
@@ -4981,7 +4983,9 @@
     "selectFiles": "選擇要透過 ZMODEM 上傳的檔案",
     "selectSaveDir": "選擇 ZMODEM 下載儲存資料夾",
     "sftpProbeSkipped": "SFTP 通道繁忙，跳過同名檔案偵測，直接上傳",
-    "uploading": "傳送中: %{fileName} (%{percent}%)"
+    "unknownSize": "大小未知",
+    "uploading": "傳送中: %{fileName} (%{percent}%)",
+    "viewTransfers": "檢視傳輸"
   },
   "plugins": {
     "processing": "處理中",

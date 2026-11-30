@@ -32,6 +32,7 @@ mod trzsz_runtime;
 mod xymodem_runtime;
 pub(in crate::features) use xymodem_runtime::SerialUploadProtocol;
 mod zmodem_runtime;
+pub(in crate::features) use zmodem_runtime::ZmodemProgressPresentation;
 
 #[derive(Default)]
 struct SessionProtocolRuntimeState {

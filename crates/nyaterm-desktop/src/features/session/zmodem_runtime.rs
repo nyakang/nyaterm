@@ -25,8 +25,20 @@ pub(super) struct ZmodemSessionState {
     pending_upload: Option<Vec<PathBuf>>,
     /// Download waiting for user to pick a save directory.
     pending_download: bool,
+    cancel_requested: bool,
     download_directory: Option<PathBuf>,
     last_download_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::features) struct ZmodemProgressPresentation {
+    pub(in crate::features) session_id: String,
+    pub(in crate::features) direction: ZmodemDirection,
+    pub(in crate::features) file_name: String,
+    pub(in crate::features) bytes_transferred: u64,
+    pub(in crate::features) total_bytes: Option<u64>,
+    pub(in crate::features) speed_bytes_per_sec: f64,
+    pub(in crate::features) cancelling: bool,
 }
 
 impl Default for ZmodemSessionState {
@@ -36,6 +48,7 @@ impl Default for ZmodemSessionState {
             worker: None,
             pending_upload: None,
             pending_download: false,
+            cancel_requested: false,
             download_directory: None,
             last_download_path: None,
         }
@@ -73,6 +86,7 @@ impl ZmodemSessionState {
         self.detector = ZmodemDetector::new();
         self.pending_download = false;
         self.pending_upload = None;
+        self.cancel_requested = false;
         self.clear_download_target();
     }
 
@@ -110,6 +124,41 @@ impl Drop for ZmodemSessionState {
 }
 
 impl NyaTermApp {
+    pub(in crate::features) fn zmodem_progress_presentation(
+        &self,
+        session_id: &str,
+    ) -> Option<ZmodemProgressPresentation> {
+        self.transfer.transfer_jobs().iter().rev().find_map(|job| {
+            if job.session_id.as_deref() != Some(session_id)
+                || !matches!(
+                    job.status,
+                    TransferJobStatus::Running | TransferJobStatus::Cancelling
+                )
+            {
+                return None;
+            }
+            let (direction, file_name) = match &job.kind {
+                TransferJobKind::ZmodemUpload { file_name, .. } => {
+                    (ZmodemDirection::Upload, file_name)
+                }
+                TransferJobKind::ZmodemDownload { file_name, .. } => {
+                    (ZmodemDirection::Download, file_name)
+                }
+                _ => return None,
+            };
+            let progress = job.progress.as_ref()?;
+            Some(ZmodemProgressPresentation {
+                session_id: session_id.to_string(),
+                direction,
+                file_name: file_name.clone(),
+                bytes_transferred: progress.bytes_transferred,
+                total_bytes: progress.total_bytes,
+                speed_bytes_per_sec: job.speed.bytes_per_second(),
+                cancelling: job.status == TransferJobStatus::Cancelling,
+            })
+        })
+    }
+
     pub(in crate::features) fn modem_transfer_disabled_message(&self, session_id: &str) -> String {
         if self.tmux.is_control_session(session_id)
             || self.tmux.pane_for_session(session_id).is_some()
@@ -342,20 +391,41 @@ impl NyaTermApp {
         session_id: &str,
         cx: &mut Context<Self>,
     ) {
-        let Some(state) = self.session.zmodem_state_mut(session_id) else {
-            return;
+        let has_worker = {
+            let Some(state) = self.session.zmodem_state_mut(session_id) else {
+                return;
+            };
+            state.pending_upload = None;
+            state.pending_download = false;
+            state.clear_download_target();
+            if state.worker.is_some() {
+                state.cancel_requested = true;
+                state.worker.as_ref().unwrap().cancel("cancelled");
+                true
+            } else {
+                state.finish_transfer();
+                false
+            }
         };
-        state.pending_upload = None;
-        state.pending_download = false;
-        state.clear_download_target();
-        if let Some(worker) = state.worker.as_ref() {
-            worker.cancel("cancelled");
+        if has_worker {
+            self.transfer.visit_transfer_jobs_mut(|job| {
+                let matches_session = matches!(
+                    &job.kind,
+                    TransferJobKind::ZmodemUpload { session_id: sid, .. }
+                        | TransferJobKind::ZmodemDownload { session_id: sid, .. }
+                        if sid == session_id
+                );
+                if matches_session && job.status == TransferJobStatus::Running {
+                    job.status = TransferJobStatus::Cancelling;
+                    job.detail = rust_i18n::t!("fileTransfer.cancelling").to_string();
+                }
+            });
+            self.defer_transfer_panel_snapshot_flush(cx);
             self.shell
                 .set_status("ZMODEM transfer cancelling".to_string());
             cx.notify();
             return;
         }
-        state.finish_transfer();
         self.shell
             .set_status("ZMODEM transfer cancelled".to_string());
         cx.notify();
@@ -700,8 +770,24 @@ impl NyaTermApp {
                 }
             }
             ZmodemEvent::Failed { reason } => {
-                self.shell.set_status(format!("ZMODEM failed: {reason}"));
-                self.finish_zmodem_transfer_jobs(session_id, false, Some(reason.as_str()), cx);
+                let cancelled = self
+                    .session
+                    .zmodem_state(session_id)
+                    .is_some_and(|state| state.cancel_requested);
+                if cancelled {
+                    self.shell
+                        .set_status(rust_i18n::t!("zmodem.cancelled").to_string());
+                    self.cancel_zmodem_transfer_jobs(session_id, cx);
+                } else {
+                    self.shell.set_status(format!("ZMODEM failed: {reason}"));
+                    self.notify_background_operation(
+                        "zmodem-transfer-failed",
+                        nyaterm_ui::notification::NyaNotificationKind::Error,
+                        rust_i18n::t!("zmodem.failed", reason = reason.as_str()).to_string(),
+                        cx,
+                    );
+                    self.finish_zmodem_transfer_jobs(session_id, false, Some(reason.as_str()), cx);
+                }
                 if let Some(state) = self.session.zmodem_state_mut(session_id) {
                     state.finish_transfer();
                 }
@@ -773,15 +859,36 @@ impl NyaTermApp {
                 )
             })
             .map(|job| job.id.clone());
+        if existing_job_id.is_none() {
+            self.transfer.visit_transfer_jobs_mut(|job| {
+                let previous_file = match &job.kind {
+                    TransferJobKind::ZmodemUpload {
+                        session_id: sid,
+                        file_name,
+                    }
+                    | TransferJobKind::ZmodemDownload {
+                        session_id: sid,
+                        file_name,
+                    } if sid == session_id => Some(file_name),
+                    _ => None,
+                };
+                if previous_file.is_some_and(|name| name != file_name)
+                    && job.status == TransferJobStatus::Running
+                {
+                    job.status = TransferJobStatus::Completed;
+                    job.detail = rust_i18n::t!("fileTransfer.completed").to_string();
+                }
+            });
+        }
         if let Some(job) = existing_job_id
             .as_deref()
             .and_then(|job_id| self.transfer.transfer_job_mut(job_id))
         {
             job.update_progress(progress);
             job.detail = if completed {
-                "Complete".to_string()
+                rust_i18n::t!("fileTransfer.completed").to_string()
             } else if let Some(reason) = fail_reason {
-                format!("Failed: {reason}")
+                rust_i18n::t!("zmodem.failed", reason = reason).to_string()
             } else if total_size > 0 {
                 format!(
                     "{:.0}%",
@@ -811,7 +918,7 @@ impl NyaTermApp {
             .map(|reason| format!("Failed: {reason}"))
             .unwrap_or_else(|| {
                 if completed {
-                    "Complete".to_string()
+                    rust_i18n::t!("fileTransfer.completed").to_string()
                 } else {
                     format!("Transferring {file_name}")
                 }
@@ -865,14 +972,39 @@ impl NyaTermApp {
             }
             if success {
                 job.status = TransferJobStatus::Completed;
-                job.detail = "Complete".to_string();
+                job.detail = rust_i18n::t!("fileTransfer.completed").to_string();
             } else {
                 job.status = TransferJobStatus::Failed;
                 job.detail = fail_reason
-                    .map(|r| format!("Failed: {r}"))
-                    .unwrap_or_else(|| "Failed".to_string());
+                    .map(|reason| rust_i18n::t!("zmodem.failed", reason = reason).to_string())
+                    .unwrap_or_else(|| rust_i18n::t!("fileTransfer.failed").to_string());
             }
             changed = true;
+        });
+        if changed {
+            self.defer_transfer_panel_snapshot_flush(cx);
+        }
+    }
+
+    fn cancel_zmodem_transfer_jobs(&mut self, session_id: &str, cx: &mut Context<Self>) {
+        let mut changed = false;
+        self.transfer.visit_transfer_jobs_mut(|job| {
+            let is_zmodem = matches!(
+                &job.kind,
+                TransferJobKind::ZmodemUpload { session_id: sid, .. }
+                    | TransferJobKind::ZmodemDownload { session_id: sid, .. }
+                    if sid == session_id
+            );
+            if is_zmodem
+                && matches!(
+                    job.status,
+                    TransferJobStatus::Running | TransferJobStatus::Cancelling
+                )
+            {
+                job.status = TransferJobStatus::Cancelled;
+                job.detail = rust_i18n::t!("fileTransfer.cancelled").to_string();
+                changed = true;
+            }
         });
         if changed {
             self.defer_transfer_panel_snapshot_flush(cx);
@@ -1289,6 +1421,115 @@ mod tests {
             0,
             "transfer progress should not rely on a root app notification"
         );
+    }
+
+    #[test]
+    fn zmodem_progress_presentation_is_scoped_to_the_current_session() {
+        let mut cx = TestAppContext::single();
+        let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app(&mut cx);
+
+        cx.update_entity(&app, |app, cx| {
+            app.upsert_zmodem_transfer_job(
+                ZmodemTransferJobUpdate {
+                    session_id: SESSION_ID,
+                    direction: ZmodemDirection::Download,
+                    file_name: "archive.bin",
+                    bytes_transferred: 7,
+                    total_size: 0,
+                    completed: false,
+                    fail_reason: None,
+                },
+                cx,
+            );
+
+            let progress = app.zmodem_progress_presentation(SESSION_ID).unwrap();
+            assert_eq!(progress.direction, ZmodemDirection::Download);
+            assert_eq!(progress.file_name, "archive.bin");
+            assert_eq!(progress.bytes_transferred, 7);
+            assert_eq!(progress.total_bytes, None);
+            assert!(!progress.cancelling);
+            assert!(app.zmodem_progress_presentation("other-session").is_none());
+        });
+    }
+
+    #[test]
+    fn next_zmodem_file_completes_the_previous_queue_row() {
+        let mut cx = TestAppContext::single();
+        let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app(&mut cx);
+
+        cx.update_entity(&app, |app, cx| {
+            for file_name in ["first.bin", "second.bin"] {
+                app.upsert_zmodem_transfer_job(
+                    ZmodemTransferJobUpdate {
+                        session_id: SESSION_ID,
+                        direction: ZmodemDirection::Upload,
+                        file_name,
+                        bytes_transferred: 1,
+                        total_size: 10,
+                        completed: false,
+                        fail_reason: None,
+                    },
+                    cx,
+                );
+            }
+
+            let jobs = app
+                .transfer
+                .transfer_jobs()
+                .iter()
+                .filter(|job| job.session_id.as_deref() == Some(SESSION_ID))
+                .collect::<Vec<_>>();
+            assert_eq!(jobs.len(), 2);
+            assert_eq!(jobs[0].status, TransferJobStatus::Completed);
+            assert_eq!(jobs[1].status, TransferJobStatus::Running);
+            assert_eq!(
+                app.zmodem_progress_presentation(SESSION_ID)
+                    .unwrap()
+                    .file_name,
+                "second.bin"
+            );
+        });
+    }
+
+    #[test]
+    fn requested_cancellation_is_not_reported_as_a_failed_transfer() {
+        let mut cx = TestAppContext::single();
+        let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app(&mut cx);
+
+        cx.update_entity(&app, |app, cx| {
+            app.upsert_zmodem_transfer_job(
+                ZmodemTransferJobUpdate {
+                    session_id: SESSION_ID,
+                    direction: ZmodemDirection::Upload,
+                    file_name: "archive.bin",
+                    bytes_transferred: 7,
+                    total_size: 10,
+                    completed: false,
+                    fail_reason: None,
+                },
+                cx,
+            );
+            app.zmodem_state_mut(SESSION_ID).cancel_requested = true;
+            app.handle_zmodem_event(
+                SESSION_ID,
+                ZmodemEvent::Failed {
+                    reason: "cancelled".to_string(),
+                },
+                cx,
+            );
+
+            let job = app
+                .transfer
+                .transfer_jobs()
+                .iter()
+                .find(|job| job.session_id.as_deref() == Some(SESSION_ID))
+                .unwrap();
+            assert_eq!(job.status, TransferJobStatus::Cancelled);
+            assert!(app.zmodem_progress_presentation(SESSION_ID).is_none());
+        });
     }
 
     #[test]
