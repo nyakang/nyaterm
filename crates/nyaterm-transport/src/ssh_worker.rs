@@ -1186,7 +1186,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
     }
     tracing::debug!(
         stage = "interactive-channel",
-        elapsed_ms = started.elapsed().as_millis(),
+        total_elapsed_ms = started.elapsed().as_millis(),
         host = %config.host,
         port = config.port,
         profile = ?config.profile,
@@ -1252,7 +1252,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
     }
     tracing::debug!(
         stage = "pty",
-        elapsed_ms = started.elapsed().as_millis(),
+        total_elapsed_ms = started.elapsed().as_millis(),
         host = %config.host,
         port = config.port,
         profile = ?config.profile,
@@ -1289,7 +1289,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
     drop(primary_claim);
     tracing::debug!(
         stage = "shell",
-        elapsed_ms = started.elapsed().as_millis(),
+        total_elapsed_ms = started.elapsed().as_millis(),
         host = %config.host,
         port = config.port,
         profile = ?config.profile,
@@ -1323,7 +1323,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
     };
     tracing::debug!(
         stage = "integration",
-        elapsed_ms = started.elapsed().as_millis(),
+        total_elapsed_ms = started.elapsed().as_millis(),
         host = %config.host,
         port = config.port,
         profile = ?config.profile,

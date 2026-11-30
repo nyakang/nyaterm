@@ -149,33 +149,6 @@ pub fn validate_ssh_algorithm_preferences(
     resolve_preferred_algorithms(preferences).map(|_| ())
 }
 
-/// Resolve a "fast path" algorithm set for legacy appliances that only offer
-/// `diffie-hellman-group-exchange-sha1`.
-///
-/// Group exchange makes the appliance generate a fresh DH prime. On embedded
-/// CPUs this costs ~1s, while the fixed 1024-bit `diffie-hellman-group1-sha1`
-/// finishes in ~0.5s. Removing GEX from the client list makes the appliance
-/// select the fixed group instead. If an appliance does not support any fixed
-/// group, the handshake fails with `NoCommonAlgo(Kex)` and the caller retries
-/// with the full list, so no device loses connectivity.
-///
-/// Only the compatibility preset is filtered. Secure / Custom modes are an
-/// explicit user choice and must not be silently rewritten.
-pub(super) fn resolve_fast_preferred_algorithms(
-    preferences: Option<&SshAlgorithmPreferences>,
-) -> Result<Option<Preferred>, SshAlgorithmValidationError> {
-    let mode = preferences.map(|value| value.mode);
-    if !matches!(mode, None | Some(SshAlgorithmMode::Compatible)) {
-        return Ok(None);
-    }
-    let mut preferred = compatible_algorithms();
-    preferred
-        .kex
-        .to_mut()
-        .retain(|name| *name != kex::DH_GEX_SHA1 && *name != kex::DH_GEX_SHA256);
-    Ok(Some(preferred))
-}
-
 pub(super) fn resolve_preferred_algorithms(
     preferences: Option<&SshAlgorithmPreferences>,
 ) -> Result<Preferred, SshAlgorithmValidationError> {

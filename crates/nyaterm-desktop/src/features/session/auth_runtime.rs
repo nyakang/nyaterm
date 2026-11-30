@@ -51,7 +51,7 @@ impl SshHostKeyVerifier for NativeHostKeyVerifier {
             elapsed_ms = started.elapsed().as_millis(),
             host = %host_key.host_identifier,
             accepted = matches!(decision, Ok(SshHostKeyDecision::Accept)),
-            "SSH known_hosts check completed"
+            "SSH known_hosts verification completed (including prompt wait)"
         );
         decision
     }

@@ -1,5 +1,5 @@
 //! SSH authentication, connection routing, and channel ownership.
-use crate::ssh_algorithms::{resolve_fast_preferred_algorithms, resolve_preferred_algorithms};
+use crate::ssh_algorithms::resolve_preferred_algorithms;
 use crate::ssh_auth::{authenticate_ssh, is_agent_retry};
 use crate::x11::X11ChannelOpen;
 use crate::{
@@ -431,13 +431,6 @@ impl std::fmt::Debug for SshTunnelConfig {
 pub(crate) fn ssh_client_config(
     config: &SshSessionConfig,
 ) -> anyhow::Result<Arc<russh::client::Config>> {
-    ssh_client_config_with_preferred(config, None)
-}
-
-fn ssh_client_config_with_preferred(
-    config: &SshSessionConfig,
-    preferred_override: Option<russh::Preferred>,
-) -> anyhow::Result<Arc<russh::client::Config>> {
     let keepalive_interval = if config.keep_alive_interval_secs == 0
         || config.keep_alive_mode
             == nyaterm_core::terminal::connection_input::KeepaliveMode::Disabled
@@ -448,23 +441,7 @@ fn ssh_client_config_with_preferred(
             config.keep_alive_interval_secs,
         )))
     };
-    let preferred = match preferred_override {
-        Some(preferred) => preferred,
-        None => resolve_preferred_algorithms(config.ssh_algorithms.as_ref())?,
-    };
-    // russh's default GEX range is 3072–8192 bits. Legacy appliances (e.g.
-    // Huawei VRP) answer a group-exchange request with a 4096-bit prime that
-    // they must generate on-device, which adds ~3s to the handshake. For
-    // compatibility mode / network-device profiles, restrict the requested
-    // group to 2048 bits: still above the 1024-bit group1-sha1 fallback, but
-    // cheap enough for an embedded CPU. Normal connections keep the strong
-    // default.
-    let gex = if config.ssh_compatibility_mode || config.is_network_device() {
-        russh::client::GexParams::new(2048, 2048, 2048)
-            .map_err(|error| anyhow::anyhow!("invalid DH group parameters: {error}"))?
-    } else {
-        russh::client::GexParams::default()
-    };
+    let preferred = resolve_preferred_algorithms(config.ssh_algorithms.as_ref())?;
     Ok(Arc::new(russh::client::Config {
         window_size: 32 * 1024 * 1024,
         maximum_packet_size: 32 * 1024,
@@ -480,56 +457,8 @@ fn ssh_client_config_with_preferred(
         },
         preferred,
         allow_short_rsa_host_keys: config.allow_short_rsa_host_keys,
-        gex,
         ..Default::default()
     }))
-}
-
-/// Whether this connection should try the fast (GEX-free) KEX list first.
-/// Only compatibility mode / network-device profiles are legacy appliances;
-/// Custom algorithm lists are an explicit user choice and are never rewritten.
-pub(crate) fn should_try_fast_kex(config: &SshSessionConfig) -> bool {
-    config.ssh_compatibility_mode || config.is_network_device()
-}
-
-/// Configs to try in order: fast KEX list first for legacy appliances, then
-/// the full list as a compatibility fallback. A normal connection only gets
-/// the full list.
-fn ssh_client_configs(config: &SshSessionConfig) -> anyhow::Result<Vec<Arc<russh::client::Config>>> {
-    let full = ssh_client_config(config)?;
-    if !should_try_fast_kex(config) {
-        return Ok(vec![full]);
-    }
-    let Some(fast_preferred) =
-        resolve_fast_preferred_algorithms(config.ssh_algorithms.as_ref())?
-    else {
-        return Ok(vec![full]);
-    };
-    let fast = ssh_client_config_with_preferred(config, Some(fast_preferred))?;
-    Ok(vec![fast, full])
-}
-
-/// True only for the KEX negotiation failure that the fast path can cause.
-/// Network errors, timeouts, host-key rejections and auth failures must not
-/// trigger a retry.
-fn is_kex_no_common_algo(error: &russh::Error) -> bool {
-    matches!(
-        error,
-        russh::Error::NoCommonAlgo {
-            kind: russh::AlgorithmKind::Kex,
-            ..
-        }
-    )
-}
-
-/// Error from a single transport attempt, keeping the russh handshake error
-/// distinct from proxy/setup errors so only KEX mismatches trigger a retry.
-enum TransportAttemptError {
-    Handshake {
-        error: russh::Error,
-        context: &'static str,
-    },
-    Setup(anyhow::Error),
 }
 
 pub(crate) fn open_authenticated_ssh_handle(
@@ -644,6 +573,7 @@ pub(crate) async fn open_authenticated_ssh_handle_once(
         )
         .await
         .map_err(|_| anyhow::anyhow!("SSH ProxyJump direct-tcpip open timed out"))??;
+        let transport_started = Instant::now();
         let mut handle = tokio::time::timeout(
             Duration::from_secs(30),
             client::connect_stream(
@@ -670,6 +600,7 @@ pub(crate) async fn open_authenticated_ssh_handle_once(
             port = config.port,
             profile = ?config.profile,
             via_jump = true,
+            elapsed_ms = transport_started.elapsed().as_millis(),
             "SSH ProxyJump transport established"
         );
         let auth_started = Instant::now();
@@ -735,76 +666,28 @@ pub(crate) async fn connect_ssh_transport(
     x11: Option<X11Registry>,
     shell_environment: Arc<ShellEnvironmentCache>,
 ) -> anyhow::Result<client::Handle<SshClientHandler>> {
-    let configs = ssh_client_configs(config)?;
-    let last_index = configs.len().saturating_sub(1);
-    let mut first_kex_error: Option<russh::Error> = None;
-
-    for (index, client_config) in configs.into_iter().enumerate() {
-        let handler = SshClientHandler {
-            host: config.host.clone(),
-            port: config.port,
-            host_key_alias: config.host_key_alias.clone(),
-            verifier: config.host_key_verifier.clone(),
-            forwarded_tcpip: forwarded_tcpip.clone(),
-            x11: x11.clone(),
-            agent_forwarding_config: effective_agent_forwarding_config(config),
-            agent_stored_key_provider: config.agent_stored_key_provider.clone(),
-            shell_environment: Arc::clone(&shell_environment),
-        };
-
-        match connect_ssh_transport_attempt(config, client_config, handler).await {
-            Ok(handle) => return Ok(handle),
-            Err(TransportAttemptError::Handshake { error, .. })
-                if is_kex_no_common_algo(&error) && index < last_index =>
-            {
-                tracing::debug!(
-                    stage = "transport",
-                    kex_fallback = true,
-                    attempted = index + 1,
-                    "no common KEX algorithm on fast list, retrying with full list"
-                );
-                if first_kex_error.is_none() {
-                    first_kex_error = Some(error);
-                }
-            }
-            Err(TransportAttemptError::Handshake { error, context }) => {
-                return Err(match first_kex_error {
-                    Some(first) => anyhow::anyhow!(
-                        "SSH connection failed: {first}; retry also failed: {error}"
-                    ),
-                    None => anyhow::anyhow!("{context}: {error}"),
-                });
-            }
-            Err(TransportAttemptError::Setup(error)) => {
-                return Err(match first_kex_error {
-                    Some(first) => anyhow::anyhow!(
-                        "SSH connection failed: {first}; retry also failed: {error}"
-                    ),
-                    None => error,
-                });
-            }
-        }
-    }
-    Err(anyhow::anyhow!("SSH connection failed: no client configuration tried"))
-}
-
-/// One transport handshake attempt with a specific client config. Proxy setup
-/// is repeated per attempt so a KEX fallback also works through proxies.
-async fn connect_ssh_transport_attempt(
-    config: &SshSessionConfig,
-    client_config: Arc<russh::client::Config>,
-    handler: SshClientHandler,
-) -> Result<client::Handle<SshClientHandler>, TransportAttemptError> {
+    let handler = SshClientHandler {
+        host: config.host.clone(),
+        port: config.port,
+        host_key_alias: config.host_key_alias.clone(),
+        verifier: config.host_key_verifier.clone(),
+        forwarded_tcpip,
+        x11,
+        agent_forwarding_config: effective_agent_forwarding_config(config),
+        agent_stored_key_provider: config.agent_stored_key_provider.clone(),
+        shell_environment,
+    };
     let Some(proxy) = config.proxy.as_ref() else {
-        return client::connect(client_config, (config.host.as_str(), config.port), handler)
-            .await
-            .map_err(|error| TransportAttemptError::Handshake {
-                error,
-                context: "SSH connection failed",
-            });
+        return client::connect(
+            ssh_client_config(config)?,
+            (config.host.as_str(), config.port),
+            handler,
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("SSH connection failed: {error}"));
     };
 
-    let result = match proxy.protocol.as_str() {
+    match proxy.protocol.as_str() {
         "socks5" => {
             let proxy_addr = format!("{}:{}", proxy.host, proxy.port);
             let target = (config.host.as_str(), config.port);
@@ -823,27 +706,16 @@ async fn connect_ssh_transport_attempt(
                 }
                 _ => tokio_socks::tcp::Socks5Stream::connect(proxy_addr.as_str(), target).await,
             }
-            .map_err(|error| {
-                TransportAttemptError::Setup(anyhow::anyhow!(
-                    "SOCKS5 proxy connection failed: {error}"
-                ))
-            })?;
-            client::connect_stream(client_config, stream.into_inner(), handler)
+            .map_err(|error| anyhow::anyhow!("SOCKS5 proxy connection failed: {error}"))?;
+            client::connect_stream(ssh_client_config(config)?, stream.into_inner(), handler)
                 .await
-                .map_err(|error| TransportAttemptError::Handshake {
-                    error,
-                    context: "SSH connection via SOCKS5 proxy failed",
-                })?
+                .map_err(|error| anyhow::anyhow!("SSH connection via SOCKS5 proxy failed: {error}"))
         }
         "http" => {
             let proxy_addr = format!("{}:{}", proxy.host, proxy.port);
             let mut stream = tokio::net::TcpStream::connect(&proxy_addr)
                 .await
-                .map_err(|error| {
-                    TransportAttemptError::Setup(anyhow::anyhow!(
-                        "HTTP proxy connection failed: {error}"
-                    ))
-                })?;
+                .map_err(|error| anyhow::anyhow!("HTTP proxy connection failed: {error}"))?;
             crate::http_proxy::connect(
                 &mut stream,
                 &config.host,
@@ -855,15 +727,10 @@ async fn connect_ssh_transport_attempt(
                     .zip(proxy.password.as_deref().filter(|value| !value.is_empty())),
             )
             .await
-            .map_err(|error| {
-                TransportAttemptError::Setup(anyhow::anyhow!("HTTP proxy tunnel failed: {error}"))
-            })?;
-            client::connect_stream(client_config, stream, handler)
+            .map_err(|error| anyhow::anyhow!("HTTP proxy tunnel failed: {error}"))?;
+            client::connect_stream(ssh_client_config(config)?, stream, handler)
                 .await
-                .map_err(|error| TransportAttemptError::Handshake {
-                    error,
-                    context: "SSH connection via HTTP proxy failed",
-                })?
+                .map_err(|error| anyhow::anyhow!("SSH connection via HTTP proxy failed: {error}"))
         }
         "proxycommand" => {
             let stream = open_proxy_command_stream(
@@ -872,22 +739,13 @@ async fn connect_ssh_transport_attempt(
                 config.port,
                 &config.username,
             )
-            .await
-            .map_err(TransportAttemptError::Setup)?;
-            client::connect_stream(client_config, stream, handler)
+            .await?;
+            client::connect_stream(ssh_client_config(config)?, stream, handler)
                 .await
-                .map_err(|error| TransportAttemptError::Handshake {
-                    error,
-                    context: "SSH connection via ProxyCommand failed",
-                })?
+                .map_err(|error| anyhow::anyhow!("SSH connection via ProxyCommand failed: {error}"))
         }
-        other => {
-            return Err(TransportAttemptError::Setup(anyhow::anyhow!(
-                "unsupported SSH proxy protocol '{other}'"
-            )));
-        }
-    };
-    Ok(result)
+        other => anyhow::bail!("unsupported SSH proxy protocol '{other}'"),
+    }
 }
 
 pub(crate) use crate::proxy_command::open_proxy_command_stream;
@@ -1021,13 +879,13 @@ impl client::Handler for SshClientHandler {
         // visible in logs instead of being silently attributed to the KEX.
         let verifier = Arc::clone(verifier);
         let verify_started = Instant::now();
-        let decision = match tokio::task::spawn_blocking(move || verifier.verify(&host_key)).await
-        {
+        let decision = match tokio::task::spawn_blocking(move || verifier.verify(&host_key)).await {
             Ok(decision) => decision,
             Err(error) => {
                 tracing::warn!(
                     host = %self.host,
-                    %error,
+                    panicked = error.is_panic(),
+                    cancelled = error.is_cancelled(),
                     "SSH host key verification task failed"
                 );
                 return Ok(false);
@@ -1038,7 +896,7 @@ impl client::Handler for SshClientHandler {
             elapsed_ms = verify_started.elapsed().as_millis(),
             host = %self.host,
             port = self.port,
-            "SSH host key verification finished"
+            "SSH host key verification finished (including prompt wait)"
         );
         match decision {
             Ok(SshHostKeyDecision::Accept) => Ok(true),
@@ -1246,104 +1104,4 @@ pub(crate) fn ssh_host_identifier(host: &str, port: u16) -> String {
 }
 
 #[cfg(test)]
-mod gex_tests {
-    use super::*;
-    use crate::session_config::SshSessionProfile;
-
-    fn gex_bits(config: &SshSessionConfig) -> (usize, usize, usize) {
-        let cfg = ssh_client_config(config).expect("client config");
-        (
-            cfg.gex.min_group_size(),
-            cfg.gex.preferred_group_size(),
-            cfg.gex.max_group_size(),
-        )
-    }
-
-    #[test]
-    fn compatible_and_network_device_use_small_dh_group() {
-        let mut config = SshSessionConfig::default();
-        config.ssh_compatibility_mode = true;
-        assert_eq!(gex_bits(&config), (2048, 2048, 2048));
-
-        let mut config = SshSessionConfig::default();
-        config.profile = SshSessionProfile::NetworkDevice;
-        assert_eq!(gex_bits(&config), (2048, 2048, 2048));
-    }
-
-    #[test]
-    fn standard_connections_keep_the_strong_default_dh_group() {
-        let config = SshSessionConfig::default();
-        assert_eq!(gex_bits(&config), (3072, 8192, 8192));
-    }
-
-    fn has_gex(config: &Arc<russh::client::Config>) -> bool {
-        config
-            .preferred
-            .kex
-            .iter()
-            .any(|name| *name == russh::kex::DH_GEX_SHA1 || *name == russh::kex::DH_GEX_SHA256)
-    }
-
-    #[test]
-    fn legacy_connections_try_fast_kex_then_fall_back_to_full_list() {
-        for legacy in [true, false] {
-            let mut config = SshSessionConfig::default();
-            config.ssh_compatibility_mode = legacy;
-            config.profile = if legacy {
-                crate::session_config::SshSessionProfile::Standard
-            } else {
-                SshSessionProfile::NetworkDevice
-            };
-
-            let configs = ssh_client_configs(&config).expect("client configs");
-            assert_eq!(configs.len(), 2, "legacy connections get two attempts");
-            assert!(!has_gex(&configs[0]), "fast list must omit GEX");
-            assert!(has_gex(&configs[1]), "fallback list keeps GEX");
-            assert!(configs[0].allow_short_rsa_host_keys == config.allow_short_rsa_host_keys);
-            assert_eq!(gex_bits(&config), (2048, 2048, 2048));
-        }
-    }
-
-    #[test]
-    fn standard_connections_do_not_get_a_fast_kex_attempt() {
-        let config = SshSessionConfig::default();
-        let configs = ssh_client_configs(&config).expect("client configs");
-        assert_eq!(configs.len(), 1);
-        assert!(has_gex(&configs[0]));
-    }
-
-    #[test]
-    fn custom_algorithms_are_never_rewritten_for_fast_path() {
-        use crate::session_config::{SshAlgorithmMode, SshAlgorithmPreferences};
-        let mut config = SshSessionConfig::default();
-        config.profile = SshSessionProfile::NetworkDevice;
-        config.ssh_algorithms = Some(SshAlgorithmPreferences {
-            mode: SshAlgorithmMode::Custom,
-            kex: vec![russh::kex::DH_GEX_SHA1.as_ref().to_string()],
-            ciphers: vec![russh::cipher::AES_128_CBC.as_ref().to_string()],
-            macs: vec![russh::mac::HMAC_SHA1.as_ref().to_string()],
-            host_keys: vec!["ssh-rsa".to_string()],
-        });
-        let configs = ssh_client_configs(&config).expect("client configs");
-        assert_eq!(configs.len(), 1, "custom list gets no fast-path rewrite");
-        assert!(has_gex(&configs[0]));
-    }
-
-    #[test]
-    fn only_kex_no_common_algo_triggers_fallback() {
-        let kex_error = russh::Error::NoCommonAlgo {
-            kind: russh::AlgorithmKind::Kex,
-            ours: vec!["group1".to_string()],
-            theirs: vec!["gex".to_string()],
-        };
-        assert!(is_kex_no_common_algo(&kex_error));
-
-        let cipher_error = russh::Error::NoCommonAlgo {
-            kind: russh::AlgorithmKind::Cipher,
-            ours: vec!["aes".to_string()],
-            theirs: vec!["3des".to_string()],
-        };
-        assert!(!is_kex_no_common_algo(&cipher_error));
-        assert!(!is_kex_no_common_algo(&russh::Error::KexInit));
-    }
-}
+mod tests;
