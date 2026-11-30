@@ -3369,6 +3369,42 @@ fn graphics_kitty_multi_chunk_via_advance() {
 }
 
 #[test]
+fn graphics_kitty_uses_cursor_position_inside_synchronized_frames() {
+    let mut screen = TerminalScreen::new(60, 12);
+    screen.advance(b"\x1b[?1049h\x1b[12;31H");
+
+    // A sidebar frame saves the cursor, moves it, and uploads a fixed placement.
+    screen.advance(b"\x1b[?2026h\x1b7\x1b[3;24H\x1b_Ga=T,t=d,f=100,i=42,c=4,r=3,C=1,q=2,m=1;iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB\x1b\\");
+    assert!(screen.snapshot().images.is_empty());
+    screen.advance(b"\x1b_Gm=0;CAYAAAAfFcSJAAAADUlEQVR4nGP4z8DQAAAEgQGALFXOsAAAAABJRU5ErkJggg==\x1b\\\x1b8\x1b[?2026l");
+    let snap = screen.snapshot();
+    let [image] = snap.images.as_slice() else {
+        panic!("expected one image in the sidebar");
+    };
+    assert_eq!((image.row, image.col, image.height_cells), (2, 23, 3));
+    assert_eq!((snap.cursor.row, snap.cursor.col), (11, 30));
+
+    // A redraw can move the stored image without uploading the pixels again.
+    screen.advance(b"\x1b[?2026h\x1b7\x1b[5;28H\x1b_Ga=d,d=i,i=42,q=2;\x1b\\\x1b_Ga=p,i=42,c=4,r=3,C=1,q=2;\x1b\\\x1b8\x1b[?2026l");
+    let snap = screen.snapshot();
+    let [image] = snap.images.as_slice() else {
+        panic!("expected one repositioned image");
+    };
+    assert_eq!((image.row, image.col, image.height_cells), (4, 27, 3));
+    assert_eq!((snap.cursor.row, snap.cursor.col), (11, 30));
+}
+
+#[test]
+fn text_only_synchronized_frames_stay_buffered_until_they_end() {
+    let mut screen = TerminalScreen::new(20, 5);
+    screen.advance(b"\x1b[?2026hcontent");
+    assert_eq!(screen.snapshot().rows()[0].text, "");
+
+    screen.advance(b"\x1b[?2026l");
+    assert_eq!(screen.snapshot().rows()[0].text, "content");
+}
+
+#[test]
 fn graphics_kitty_tiled_preview_keeps_each_crop_and_erases_by_placement_id() {
     use base64::Engine;
 
@@ -3466,6 +3502,45 @@ fn graphics_kitty_cursor_motion_via_advance() {
     // After CUD1 + CHA4: row=1, col=3 (0-based).
     assert_eq!(snap.cursor.row, 1);
     assert_eq!(snap.cursor.col, 3);
+}
+
+#[test]
+fn graphics_kitty_inline_preview_scrolls_to_leave_the_prompt_below_the_image() {
+    let mut screen = TerminalScreen::new(20, 5);
+    // Chafa sends an empty transmit header, pixel chunks, and an empty terminator.
+    screen.advance(b"\x1b[5;1H\x1b_Ga=T,f=32,s=1,v=1,c=4,r=3,m=1,q=2\x1b\\");
+    screen.advance(b"\x1b_Gm=1;/wAA/w==\x1b\\");
+    assert!(screen.snapshot().images.is_empty());
+    screen.advance(b"\x1b_Gm=0\x1b\\\r\nprompt$");
+
+    let snap = screen.snapshot();
+    let [image] = snap.images.as_slice() else {
+        panic!("expected one inline image");
+    };
+    assert!(image.above_text);
+    assert_eq!((image.row, image.col, image.height_cells), (1, 0, 3));
+    assert_eq!(snap.rows()[4].text, "prompt$");
+    assert_eq!(snap.cursor.row, 4);
+    assert_eq!(screen.scrollback_len(), 3);
+
+    screen.advance(b"\r\nprompt$");
+    assert_eq!(screen.snapshot().images[0].row, 0);
+    assert_eq!(screen.viewport_snapshot(1).images[0].row, 1);
+}
+
+#[test]
+fn graphics_kitty_no_cursor_motion_leaves_bottom_placement_clipped() {
+    let mut screen = TerminalScreen::new(20, 5);
+    screen.advance(b"\x1b[5;3H\x1b_Ga=T,f=24,s=1,v=1,c=4,r=3,C=1,z=-1;/wAA\x1b\\");
+
+    let snap = screen.snapshot();
+    let [image] = snap.images.as_slice() else {
+        panic!("expected one fixed placement");
+    };
+    assert!(!image.above_text);
+    assert_eq!((image.row, image.col, image.height_cells), (4, 2, 1));
+    assert_eq!((snap.cursor.row, snap.cursor.col), (4, 2));
+    assert_eq!(screen.scrollback_len(), 0);
 }
 
 #[test]

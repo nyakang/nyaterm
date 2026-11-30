@@ -2407,7 +2407,7 @@ impl Element for NyaTerminalElement {
         }
 
         // Graphics protocol placements (Kitty / iTerm2 / Sixel).
-        // Kitty z>0 places above text; everything else stays under the glyph layer.
+        // Kitty z>=0 places above text; other placements stay under the glyph layer.
         let mut decoded_images = HashMap::new();
         for image in &self.snapshot.images {
             if image.width_cells == 0 || image.height_cells == 0 {
