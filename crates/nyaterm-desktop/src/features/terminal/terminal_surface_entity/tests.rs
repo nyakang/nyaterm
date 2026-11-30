@@ -16,7 +16,7 @@ use gpui::{
     AppContext, Context, Entity, Render, ScrollDelta, ScrollEvent, TestAppContext, Window, bounds,
     div, point, px, size,
 };
-use nyaterm_core::{AppRuntime, RuntimeMode, uuid};
+use nyaterm_core::{AppRuntime, KeywordHighlightScope, RuntimeMode, uuid};
 use nyaterm_terminal::{TerminalScreen, TerminalSnapshot};
 use nyaterm_terminal_gpui::{
     NyaTerminalLayoutCache, precompute_terminal_keyword_highlights, terminal_keyword_rules_key,
@@ -1385,6 +1385,7 @@ fn keyword_highlight_request_key_tracks_snapshot_and_rules() {
         case_sensitive: false,
         whole_word: false,
         use_regex: true,
+        scope: KeywordHighlightScope::Global,
     }];
     let rules_key = terminal_keyword_rules_key(&rules);
     let rows = 0..snapshot.row_count();
@@ -1677,6 +1678,7 @@ fn keyword_highlight_deferred_task_coalesces_latest_snapshot_under_pressure() {
         case_sensitive: false,
         whole_word: false,
         use_regex: true,
+        scope: KeywordHighlightScope::Global,
     }]);
 
     cx.update_entity(&surface, |surface, cx| {
@@ -1758,6 +1760,7 @@ fn cancelling_pending_keyword_highlights_keeps_published_highlights() {
         case_sensitive: false,
         whole_word: false,
         use_regex: true,
+        scope: KeywordHighlightScope::Global,
     }];
     let rules = Arc::new(rules);
     let highlighter = Arc::new(compile_terminal_keyword_highlighter(
@@ -1883,6 +1886,7 @@ fn cached_keyword_highlighter_reuses_equal_rule_sets() {
         case_sensitive: false,
         whole_word: false,
         use_regex: true,
+        scope: KeywordHighlightScope::Global,
     }]);
     let equivalent_rules = Arc::new(cached_rules.as_ref().clone());
     assert!(!Arc::ptr_eq(&cached_rules, &equivalent_rules));
@@ -1973,6 +1977,7 @@ fn scroll_without_target_snapshot_preserves_stale_paint_state() {
         case_sensitive: false,
         whole_word: false,
         use_regex: true,
+        scope: KeywordHighlightScope::Global,
     }]);
     surface.set_decorations_and_keywords(
         vec![TerminalLineDecorations {
@@ -2113,6 +2118,7 @@ fn restored_keyword_rules_report_paint_detail_change_without_new_frame() {
         case_sensitive: false,
         whole_word: false,
         use_regex: true,
+        scope: KeywordHighlightScope::Global,
     }]);
     let decorations = vec![TerminalLineDecorations {
         search_ranges: vec![(1, 5)],
@@ -5016,6 +5022,7 @@ fn session_keyword_rules_overlay_global_without_mutating_global() {
         case_sensitive: false,
         whole_word: false,
         use_regex: true,
+        scope: KeywordHighlightScope::Global,
     }]);
     let session = vec![
         KeywordHighlightRule {
@@ -5078,6 +5085,7 @@ fn regression_deleting_session_rule_removes_effective_rule_immediately() {
             case_sensitive: false,
             whole_word: false,
             use_regex: true,
+            scope: KeywordHighlightScope::Global,
         };
         surface.set_decorations_and_keywords(Vec::new(), Arc::new(vec![global]), false, "block");
         surface.set_session_keyword_rules(
@@ -5121,6 +5129,7 @@ fn regression_session_rules_reuse_effective_cache_and_restore_global_override() 
             case_sensitive: false,
             whole_word: false,
             use_regex: true,
+            scope: KeywordHighlightScope::Global,
         }]);
         surface.set_decorations_and_keywords(Vec::new(), global.clone(), false, "block");
         surface.set_session_keyword_rules(
@@ -5168,6 +5177,7 @@ fn keyword_rule_cache_cost_probe() {
                     case_sensitive: false,
                     whole_word: false,
                     use_regex: true,
+                    scope: KeywordHighlightScope::Global,
                 })
                 .collect::<Vec<_>>(),
         );
@@ -5216,6 +5226,7 @@ fn keyword_rule_cache_cost_probe() {
                             case_sensitive: false,
                             whole_word: false,
                             use_regex: true,
+                            scope: KeywordHighlightScope::Global,
                         };
                         if let Some(existing) = old.iter_mut().find(|r| r.id == rule.id) {
                             *existing = resolved;
