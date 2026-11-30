@@ -38,6 +38,65 @@ The same `target` works with `sftp_home`, `sftp_list`, `sftp_stat`,
 and `sftp_chmod`. Existing text limits and write conflict checks still apply.
 Failed writes are never automatically replayed.
 
+## Uploading local files
+
+Hosts advertising `file_upload` expose `sftp_upload`, `sftp_transfer_status`,
+and `sftp_transfer_cancel`. Use these for JARs, archives, images, and large text
+files instead of encoding data into `sftp_write_text` or terminal commands:
+
+```json
+{
+  "target": {"type": "connection", "connectionId": "saved-id"},
+  "localPath": "C:\\build\\application.jar",
+  "remotePath": "/srv/releases/application.jar.new",
+  "idempotencyKey": "application-release-1"
+}
+```
+
+`localPath` is an absolute regular-file path on the machine running the NyaTerm
+Host, including when the MCP client connects over HTTP from another machine.
+Directories and source symlinks are rejected. The Host opens and validates the
+source before connecting and keeps that file handle through automatic retries;
+replacing the source path cannot redirect the upload. This is not a content
+snapshot: keep the opened file unchanged until the job finishes. `remotePath` is an absolute SFTP
+filename, not a directory; its parent must already exist. This operation requires
+SFTP and does not fall back to shell commands. It streams the file on the bulk
+transfer executor using the configured transfer buffer, retry, timestamp and
+file-permission settings. File bytes do not pass through JSON or the model.
+
+The start response immediately supplies a `jobId`. Pass `{"jobId":"..."}` to
+`sftp_transfer_status` for `queued`, `running`, `cancelling`, `completed`, `failed`
+or `cancelled`, byte counts, and a bounded `errorCode`. Poll at a reasonable
+interval, such as once per second. Only `completed` confirms successful transfer
+completion; progress reaching the file size is not sufficient. Keep the source
+unchanged during upload. Completion is not a remote checksum verification.
+
+Existing destinations are refused with `destination_exists` unless explicitly
+setting `overwrite: true`. Refusal uses exclusive creation, including when a
+destination appears concurrently. Overwrites use the ordinary upload semantics
+and preserve existing permissions. Failure or cancellation can leave a partial
+file; cancellation neither removes it nor restores overwritten contents. Upload
+deployments to a staging filename, verify them, and then perform the desired
+rename or replacement explicitly.
+
+Uploads require an external MCP credential. Embedded Agent credentials cannot
+read Host files through this interface. Observer mode denies uploads; Confirm
+and Auto require a single approval showing both paths and the overwrite choice.
+Full Access retains its explicit permission semantics. Polling and cancellation
+are limited to the initiating client and its current scope. Cancel requests
+return `cancelling` until the worker actually finishes.
+
+Use the same `idempotencyKey` and arguments after an uncertain start response to
+retrieve the original job. A different payload with that key is rejected. RPC
+cancellation or a transient client disconnect does not replay or stop a registered
+upload; use `sftp_transfer_cancel`. Credential revocation, owner recovery expiry,
+locking or closing the Host cancels affected work. Session uploads also stop if
+their session closes or moves out of the owning window. Completed job snapshots
+expire after ten minutes; expired idempotency keys never start another upload.
+Admission respects the configured upload concurrency, with at most 128 retained
+jobs per window and 32 per client. Capacity failures return `resource_limit`.
+Older Hosts omit these three tools while retaining the existing text interfaces.
+
 Session operations accept `{"type":"session","sessionId":"session-id"}`
 or the legacy `sessionId` argument. Do not pass both. Session calls retain their
 existing result shape and default to `inline_pty`. Older Hosts advertise only
