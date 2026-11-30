@@ -62,7 +62,9 @@ use remote_metadata::{
 mod transfer_paths;
 mod tuning;
 mod upload;
-use upload::{upload_local_file, upload_local_file_bytes};
+use upload::{upload_local_file, upload_local_file_bytes, upload_reader_bytes};
+pub mod upload_source;
+use upload_source::{SftpUploadSource, UploadInput};
 mod upload_metadata;
 pub(crate) mod upload_runtime;
 use transfer_paths::{
@@ -2350,21 +2352,68 @@ impl SftpService {
         control: SftpTransferControl,
         options: SftpTransferOptions,
         overwrite: bool,
+        progress: F,
+    ) -> anyhow::Result<SftpTransferSummary>
+    where
+        F: FnMut(SftpTransferProgress) + Send + 'static,
+    {
+        self.upload_input_with_overwrite_policy(
+            UploadInput::Path(local_path.into()),
+            remote_path,
+            control,
+            options,
+            overwrite,
+            progress,
+        )
+    }
+
+    /// Upload a previously validated handle without reopening its path on retries.
+    pub fn upload_source_with_overwrite_policy<F>(
+        &self,
+        source: SftpUploadSource,
+        remote_path: impl AsRef<str>,
+        control: SftpTransferControl,
+        options: SftpTransferOptions,
+        overwrite: bool,
+        progress: F,
+    ) -> anyhow::Result<SftpTransferSummary>
+    where
+        F: FnMut(SftpTransferProgress) + Send + 'static,
+    {
+        self.upload_input_with_overwrite_policy(
+            UploadInput::Opened(Box::new(source)),
+            remote_path,
+            control,
+            options,
+            overwrite,
+            progress,
+        )
+    }
+
+    fn upload_input_with_overwrite_policy<F>(
+        &self,
+        mut input: UploadInput,
+        remote_path: impl AsRef<str>,
+        control: SftpTransferControl,
+        options: SftpTransferOptions,
+        overwrite: bool,
         mut progress: F,
     ) -> anyhow::Result<SftpTransferSummary>
     where
         F: FnMut(SftpTransferProgress) + Send + 'static,
     {
         let options = self.effective_transfer_options(options);
-        let local_path = local_path.into();
+        let local_path = input.path().to_owned();
         let remote_path = remote_path.as_ref().to_string();
         let config = self.config.clone();
         let factory = self.session_factory();
         self.run_operation("upload_file", async move {
-            anyhow::ensure!(
-                tokio::fs::metadata(&local_path).await?.is_file(),
-                "Upload source must be a regular file"
-            );
+            if matches!(input, UploadInput::Path(_)) {
+                anyhow::ensure!(
+                    tokio::fs::metadata(&local_path).await?.is_file(),
+                    "Upload source must be a regular file"
+                );
+            }
             let upload_state = UploadRuntime::default();
             let remote_path = resolve_remote_upload_target(&local_path, &remote_path)?;
             let codec = SftpPathCodec::from_ssh_config(&config)?;
@@ -2388,17 +2437,35 @@ impl SftpService {
                                 .await?;
                             target_prepared = true;
                         }
-                        upload_local_file_bytes(
-                            &session.sftp,
-                            raw_path.clone(),
-                            &local_path,
-                            &remote_path,
-                            &control,
-                            &options,
-                            &upload_state,
-                            &mut progress,
-                        )
-                        .await
+                        match &mut input {
+                            UploadInput::Path(_) => {
+                                upload_local_file_bytes(
+                                    &session.sftp,
+                                    raw_path.clone(),
+                                    &local_path,
+                                    &remote_path,
+                                    &control,
+                                    &options,
+                                    &upload_state,
+                                    &mut progress,
+                                )
+                                .await
+                            }
+                            UploadInput::Opened(source) => {
+                                upload_reader_bytes(
+                                    &session.sftp,
+                                    raw_path.clone(),
+                                    &local_path,
+                                    &remote_path,
+                                    &control,
+                                    &options,
+                                    &upload_state,
+                                    &mut source.reader,
+                                    &mut progress,
+                                )
+                                .await
+                            }
+                        }
                     }
                     .await;
                     close_upload_session(session, &upload_state).await;

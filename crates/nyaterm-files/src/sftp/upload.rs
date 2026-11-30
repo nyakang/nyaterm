@@ -2,6 +2,7 @@
 
 use super::upload_metadata::finish_upload_metadata;
 use super::upload_runtime::{UploadRetryUnsafe, UploadRuntime, confirmed_failure};
+use super::upload_source::UploadReader;
 use super::{
     SftpPathCodec, SftpTransferControl, await_sftp_request, sftp_timestamp_secs,
     sftp_upload_buffer_size,
@@ -10,7 +11,7 @@ use crate::sftp_transfer_types::{SftpTransferOptions, SftpTransferProgress};
 use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::{FileAttributes, OpenFlags};
 use std::path::Path;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 #[expect(clippy::too_many_arguments)]
 pub(super) async fn upload_local_file<F>(
@@ -54,8 +55,46 @@ where
     F: FnMut(SftpTransferProgress) + Send,
 {
     control.wait_if_paused().await?;
-    let mut local = tokio::fs::File::open(local_path).await?;
-    let local_metadata = local.metadata().await.ok();
+    let local = tokio::fs::File::open(local_path).await?;
+    let metadata = local.metadata().await.ok();
+    let mut reader = UploadReader {
+        file: local,
+        metadata,
+    };
+    upload_reader_bytes(
+        sftp,
+        raw_path,
+        local_path,
+        remote_path,
+        control,
+        options,
+        runtime,
+        &mut reader,
+        progress,
+    )
+    .await
+}
+
+#[expect(clippy::too_many_arguments)]
+pub(super) async fn upload_reader_bytes<F>(
+    sftp: &SftpSession,
+    raw_path: Vec<u8>,
+    local_path: &Path,
+    remote_path: &str,
+    control: &SftpTransferControl,
+    options: &SftpTransferOptions,
+    runtime: &UploadRuntime,
+    reader: &mut UploadReader,
+    progress: &mut F,
+) -> anyhow::Result<u64>
+where
+    F: FnMut(SftpTransferProgress) + Send,
+{
+    control.wait_if_paused().await?;
+    // A retry rewinds the original handle, never reopens the source pathname.
+    reader.file.rewind().await?;
+    let local = &mut reader.file;
+    let local_metadata = &reader.metadata;
     let total_bytes = local_metadata.as_ref().map(|metadata| metadata.len());
     let (original, before) = runtime.begin_file(sftp, &raw_path, control).await?;
     let flags = if before.is_none() {

@@ -55,7 +55,10 @@ files instead of encoding data into `sftp_write_text` or terminal commands:
 
 `localPath` is an absolute regular-file path on the machine running the NyaTerm
 Host, including when the MCP client connects over HTTP from another machine.
-Directories and source symlinks are rejected. `remotePath` is an absolute SFTP
+Directories and source symlinks are rejected. The Host opens and validates the
+source before connecting and keeps that file handle through automatic retries;
+replacing the source path cannot redirect the upload. This is not a content
+snapshot: keep the opened file unchanged until the job finishes. `remotePath` is an absolute SFTP
 filename, not a directory; its parent must already exist. This operation requires
 SFTP and does not fall back to shell commands. It streams the file on the bulk
 transfer executor using the configured transfer buffer, retry, timestamp and

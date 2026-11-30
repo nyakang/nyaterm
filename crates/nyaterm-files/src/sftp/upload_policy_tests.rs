@@ -158,3 +158,98 @@ fn exclusive_upload_retries_only_its_confirmed_partial_file_and_honors_midstream
     }
     Ok(())
 }
+
+#[test]
+fn opened_source_survives_path_replacement_before_upload_and_during_retry() -> anyhow::Result<()> {
+    use super::upload_source::SftpUploadSource;
+    for retry in [false, true] {
+        let (service, files) = service("UTF-8");
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("source");
+        let original = vec![0xa5; 256 * 1024];
+        std::fs::write(&path, &original)?;
+        let source = SftpUploadSource::open(&path)?;
+        assert_eq!(source.size(), original.len() as u64);
+        let moved = directory.path().join("original");
+        let replace = move || {
+            std::fs::rename(&path, &moved).unwrap();
+            std::fs::write(&path, vec![0x5a; 256 * 1024]).unwrap();
+        };
+        let mut replace = Some(replace);
+        if retry {
+            files.lock().unwrap().fail_write_once_at = Some(32768);
+        } else {
+            replace.take().unwrap()();
+        }
+        let result = service.upload_source_with_overwrite_policy(
+            source,
+            "/pinned",
+            SftpTransferControl::new(),
+            SftpTransferOptions::default().with_max_retries(1),
+            false,
+            move |event| {
+                if event.bytes_transferred > 0
+                    && let Some(replace) = replace.take()
+                {
+                    replace();
+                }
+            },
+        )?;
+        let peer = files.lock().unwrap();
+        assert_eq!(result.bytes, original.len() as u64);
+        assert_eq!(peer.contents[b"/pinned".as_slice()], original);
+        assert_eq!(peer.open_flags.len(), if retry { 2 } else { 1 });
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn opened_source_does_not_follow_a_substituted_symlink() -> anyhow::Result<()> {
+    use super::upload_source::SftpUploadSource;
+    let (service, files) = service("UTF-8");
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("approved");
+    let replacement = directory.path().join("other");
+    std::fs::write(&path, b"approved")?;
+    std::fs::write(&replacement, b"secret!!")?;
+    let source = SftpUploadSource::open(&path)?;
+    std::fs::remove_file(&path)?;
+    std::os::unix::fs::symlink(&replacement, &path)?;
+    service.upload_source_with_overwrite_policy(
+        source,
+        "/pinned",
+        SftpTransferControl::new(),
+        SftpTransferOptions::default(),
+        false,
+        |_| {},
+    )?;
+    assert_eq!(
+        files.lock().unwrap().contents[b"/pinned".as_slice()],
+        b"approved"
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn legacy_path_upload_still_accepts_source_symlinks() -> anyhow::Result<()> {
+    let (service, files) = service("UTF-8");
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("source");
+    let link = directory.path().join("link");
+    std::fs::write(&path, b"contents")?;
+    std::os::unix::fs::symlink(&path, &link)?;
+    service.upload_file_with_progress_and_control_options(
+        link,
+        "/legacy",
+        SftpTransferControl::new(),
+        SftpTransferOptions::default(),
+        |_| {},
+    )?;
+    assert_eq!(
+        files.lock().unwrap().contents[b"/legacy".as_slice()],
+        b"contents"
+    );
+    Ok(())
+}
