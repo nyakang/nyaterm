@@ -4883,7 +4883,7 @@
     "secureAttention": "Ctrl+Alt+Delete",
     "trustAndRemember": "Trust And Remember",
     "trustOnce": "Trust Once",
-    "waitingFrame": "Waiting for the first desktop frame..."
+    "waitingFrame": "Preparing the desktop image..."
   },
   "updater": {
     "packageAuthorizing": "Waiting for system authorization or installing the update…",

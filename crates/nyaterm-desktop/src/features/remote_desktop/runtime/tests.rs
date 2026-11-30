@@ -1393,6 +1393,68 @@ fn delayed_reset_keeps_an_already_uploaded_remote_surface() {
 }
 
 #[test]
+fn returning_from_ssh_to_vnc_wakes_restoration_without_protocol_events() {
+    use crate::features::test_support::app_with_visible_ssh_session;
+    use crate::models::SessionLaunchConfig;
+    use gpui::TestAppContext;
+    use nyaterm_core::test_support::TestTempDir;
+
+    let root = TestTempDir::new("nyaterm-vnc-tab-restoration");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app_with_visible_ssh_session(&mut cx, root.path(), "ssh");
+    let (_, cx) = cx.add_window_view(|_, _| gpui::EmptyView);
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            let mut metadata = app.session.metadata("ssh").unwrap().clone();
+            metadata.ssh_config = None;
+            metadata.launch_config = SessionLaunchConfig::Vnc(VncSessionConfig {
+                name: "VNC fixture".into(),
+                host: "127.0.0.1".into(),
+                port: 1,
+                username: String::new(),
+                password: None,
+                relay: None,
+                security: Default::default(),
+                display: Default::default(),
+                clipboard: Default::default(),
+                reconnect: Default::default(),
+                shared: true,
+                view_only: true,
+            });
+            app.session.register_session_metadata("vnc", metadata);
+            app.remote_desktop.insert_connecting("vnc".into());
+            let mut wake = app.remote_desktop.take_wake_receiver().unwrap();
+            app.activate_session_id("vnc", cx);
+            app.apply_vnc_presentation("vnc", rdp_presentation(1, 1, 7), window);
+            assert!(app.remote_desktop.sessions["vnc"].texture.is_some());
+
+            app.remote_desktop.arm_event_wake();
+            app.activate_session_id("ssh", cx);
+            assert!(
+                wake.try_recv().is_ok(),
+                "switching away wakes texture disposal"
+            );
+            assert!(app.remote_desktop.sessions["vnc"].texture.is_none());
+            assert!(app.remote_desktop.sessions["vnc"].texture_dirty);
+            // Model the event drain finishing while SSH remains active. No
+            // disposal or protocol event is left to incidentally wake the UI.
+            app.drain_remote_desktop_queues(window, cx);
+            assert!(app.remote_desktop.pending_texture_removals.is_empty());
+            assert!(wake.try_recv().is_err());
+
+            app.remote_desktop.arm_event_wake();
+            app.activate_session_id("vnc", cx);
+            assert_eq!(app.session.active_id(), Some("vnc"));
+            assert!(
+                wake.try_recv().is_ok(),
+                "returning to VNC must wake visibility sync without a server event"
+            );
+        });
+    });
+}
+
+#[test]
 fn texture_failure_isolated_and_inactive_framebuffer_can_rebuild() {
     use crate::features::test_support::app_with_visible_local_session;
     use gpui::TestAppContext;

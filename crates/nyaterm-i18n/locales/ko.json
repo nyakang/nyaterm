@@ -4883,7 +4883,7 @@
     "secureAttention": "Ctrl+Alt+Delete",
     "trustAndRemember": "신뢰하고 기억",
     "trustOnce": "한 번만 신뢰",
-    "waitingFrame": "첫 데스크톱 프레임을 기다리는 중..."
+    "waitingFrame": "데스크톱 화면을 준비하는 중..."
   },
   "updater": {
     "packageAuthorizing": "시스템 인증 대기 또는 업데이트 설치 중…",

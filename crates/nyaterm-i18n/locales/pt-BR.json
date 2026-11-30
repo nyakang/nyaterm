@@ -4883,7 +4883,7 @@
     "secureAttention": "Ctrl+Alt+Excluir",
     "trustAndRemember": "Confie e lembre-se",
     "trustOnce": "Confie uma vez",
-    "waitingFrame": "Esperando pelo primeiro frame da área de trabalho..."
+    "waitingFrame": "Preparando a imagem da área de trabalho..."
   },
   "updater": {
     "packageAuthorizing": "Aguardando autorização do sistema ou instalando a atualização…",

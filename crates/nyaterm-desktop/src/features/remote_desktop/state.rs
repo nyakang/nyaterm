@@ -290,7 +290,10 @@ impl RemoteDesktopFeatureState {
             self.vnc_manager
                 .set_presentation_visible(id, false, VncPresentationConfig::default());
         }
-        if !self.pending_texture_removals.is_empty() {
+        // Returning to a remote tab must resume presentation even after its
+        // textures were disposed. Hidden compositors do not wake the UI for
+        // pixel updates, so waiting for a protocol event can leave it blank.
+        if !self.pending_texture_removals.is_empty() || self.sessions.contains_key(active) {
             self.wake.signal(ANY_INTEREST);
         }
     }
@@ -662,6 +665,42 @@ mod tests {
         state.sessions.get_mut("failed").unwrap().state = RemoteDesktopViewState::Failed;
         state.restore_pending = Some("failed".into());
         assert!(state.blocks_configuration_replacement());
+    }
+
+    #[test]
+    fn remote_activation_without_a_texture_wakes_once_per_drain() {
+        let cx = gpui::TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let focus = cx.update(|cx| cx.focus_handle());
+        let mut state = RemoteDesktopFeatureState::new(focus);
+        let mut wake = state.take_wake_receiver().unwrap();
+        state.insert_connecting("remote".into());
+        state.arm_event_wake();
+        for _ in 0..3 {
+            state.release_inactive_textures("remote");
+            state.release_inactive_textures("local");
+        }
+        state.release_inactive_textures("remote");
+        assert!(state.pending_texture_removals.is_empty());
+        assert!(wake.try_recv().is_ok());
+        assert!(wake.try_recv().is_err(), "activation bursts must coalesce");
+
+        state.arm_event_wake();
+        state.release_inactive_textures("remote");
+        assert!(wake.try_recv().is_ok(), "the next drain can be woken again");
+    }
+
+    #[test]
+    fn terminal_activation_without_remote_sessions_does_not_wake() {
+        let cx = gpui::TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let focus = cx.update(|cx| cx.focus_handle());
+        let mut state = RemoteDesktopFeatureState::new(focus);
+        let mut wake = state.take_wake_receiver().unwrap();
+        state.arm_event_wake();
+        state.release_inactive_textures("local");
+        state.release_inactive_textures("ssh");
+        assert!(wake.try_recv().is_err());
     }
 
     #[test]
