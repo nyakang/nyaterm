@@ -89,6 +89,26 @@ impl RemoteSnapshot {
 }
 
 impl UploadRuntime {
+    pub(super) async fn require_new_file(
+        &self,
+        session: &SftpSession,
+        path: &[u8],
+        control: &SftpTransferControl,
+    ) -> anyhow::Result<()> {
+        require_absent_file(session, path, control).await?;
+        // Capture absence once. A second snapshot must not adopt a concurrent file.
+        let mut state = self.state.lock().expect("upload state lock");
+        anyhow::ensure!(!state.blocked, UploadRetryUnsafe);
+        state.entries.entry(path.to_vec()).or_insert(UploadEntry {
+            original: None,
+            directory: false,
+            planned: true,
+            directory_identity: None,
+            checkpoint: None,
+        });
+        Ok(())
+    }
+
     pub(super) fn selected(&self, key: &SftpDuplicateCacheKey) -> Option<Option<String>> {
         self.state
             .lock()
@@ -195,7 +215,21 @@ impl UploadRuntime {
         path: &[u8],
         control: &SftpTransferControl,
     ) -> anyhow::Result<(Option<FileAttributes>, Option<RemoteSnapshot>)> {
-        let current = read_snapshot(session, path, control).await?;
+        let planned_creation = self
+            .state
+            .lock()
+            .expect("upload state lock")
+            .entries
+            .get(path)
+            .is_some_and(|entry| entry.planned && entry.checkpoint.is_none());
+        let current = if planned_creation {
+            require_absent_file(session, path, control).await?;
+            // OPEN must remain exclusive after observing absence, regardless of
+            // a concurrent namespace change. Do not resolve a new referent here.
+            None
+        } else {
+            read_snapshot(session, path, control).await?
+        };
         if let Some(current) = &current {
             anyhow::ensure!(
                 current.attrs.permissions.is_some(),
@@ -388,6 +422,48 @@ impl UploadRuntime {
         }
         Ok(())
     }
+}
+
+async fn target_exists(
+    session: &SftpSession,
+    path: &[u8],
+    control: &SftpTransferControl,
+) -> anyhow::Result<bool> {
+    match await_sftp_request(control, session.symlink_metadata_bytes(path.to_vec())).await {
+        Ok(_) => Ok(true),
+        Err(error) if matches!(error.downcast_ref::<russh_sftp::client::error::Error>(), Some(russh_sftp::client::error::Error::Status(status)) if status.status_code == StatusCode::NoSuchFile) => {
+            Ok(false)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+async fn require_absent_file(
+    session: &SftpSession,
+    path: &[u8],
+    control: &SftpTransferControl,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !target_exists(session, path, control).await?,
+        super::SftpUploadDestinationExists
+    );
+    Ok(())
+}
+
+pub(super) async fn classify_create_failure(
+    session: &SftpSession,
+    path: &[u8],
+    control: &SftpTransferControl,
+    error: anyhow::Error,
+) -> anyhow::Error {
+    // SFTP v3 reports EEXIST as generic Failure. Never reinterpret an uncertain
+    // OPEN, a permission failure, or a failed probe as an occupied destination.
+    if matches!(error.downcast_ref::<russh_sftp::client::error::Error>(), Some(russh_sftp::client::error::Error::Status(status)) if status.status_code == StatusCode::Failure)
+        && matches!(target_exists(session, path, control).await, Ok(true))
+    {
+        return error.context(super::SftpUploadDestinationExists);
+    }
+    error
 }
 
 async fn read_snapshot(

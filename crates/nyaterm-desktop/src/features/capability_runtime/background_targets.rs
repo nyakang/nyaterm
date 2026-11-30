@@ -142,7 +142,10 @@ impl NyaTermApp {
         }
         if matches!(
             request.tool.as_str(),
-            nyaterm_mcp_protocol::tool::TERMINAL_POLL | nyaterm_mcp_protocol::tool::TERMINAL_STOP
+            nyaterm_mcp_protocol::tool::TERMINAL_POLL
+                | nyaterm_mcp_protocol::tool::TERMINAL_STOP
+                | nyaterm_mcp_protocol::tool::SFTP_TRANSFER_STATUS
+                | nyaterm_mcp_protocol::tool::SFTP_TRANSFER_CANCEL
         ) {
             return Ok(());
         }
