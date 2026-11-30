@@ -44,6 +44,21 @@ impl SshHostKeyVerifier for NativeHostKeyVerifier {
     }
 
     fn verify(&self, host_key: &SshHostKey) -> Result<SshHostKeyDecision, String> {
+        let started = std::time::Instant::now();
+        let decision = self.verify_inner(host_key);
+        tracing::debug!(
+            stage = "known_hosts_check",
+            elapsed_ms = started.elapsed().as_millis(),
+            host = %host_key.host_identifier,
+            accepted = matches!(decision, Ok(SshHostKeyDecision::Accept)),
+            "SSH known_hosts verification completed (including prompt wait)"
+        );
+        decision
+    }
+}
+
+impl NativeHostKeyVerifier {
+    fn verify_inner(&self, host_key: &SshHostKey) -> Result<SshHostKeyDecision, String> {
         let line = format!(
             "{} {} {}",
             host_key.host_identifier, host_key.key_type, host_key.key_base64

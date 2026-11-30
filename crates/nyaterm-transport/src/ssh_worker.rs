@@ -27,7 +27,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc as tokio_mpsc;
 
 #[derive(Debug, thiserror::Error)]
@@ -337,9 +337,16 @@ pub(crate) async fn run_deferred_ssh_worker(
     tmux_active: Arc<AtomicBool>,
     sessions: Arc<Mutex<HashMap<String, ManagedSession>>>,
 ) {
+    let started = Instant::now();
     let pending_session =
         match open_pending_ssh_shell(&config, multiplex.as_ref(), shell_environment).await {
             Ok(session) => {
+                tracing::debug!(
+                    stage = "pending_shell_ready",
+                    elapsed_ms = started.elapsed().as_millis(),
+                    host = %config.host,
+                    "SSH transport + auth done, notifying readiness"
+                );
                 if !confirm_ssh_registration(&ready_tx, registered_rx, None).await {
                     disconnect_pending_ssh_shell(session).await;
                     return;
@@ -354,6 +361,7 @@ pub(crate) async fn run_deferred_ssh_worker(
     let mut pending_session = Some(pending_session);
     let mut dimensions = SshPtyDimensions::from_config(&config);
     let mut pending_writes = VecDeque::new();
+    let deferred_wait_started = Instant::now();
     let mut fallback = Box::pin(tokio::time::sleep(Duration::from_millis(750)));
 
     loop {
@@ -400,6 +408,11 @@ pub(crate) async fn run_deferred_ssh_worker(
         disconnect_pending_ssh_shell(pending_session).await;
         return;
     }
+    tracing::debug!(
+        stage = "deferred_pty_wait",
+        elapsed_ms = deferred_wait_started.elapsed().as_millis(),
+        "SSH deferred PTY wait finished, opening shell channel"
+    );
     match open_ssh_shell_from_pending(&session_id, &config, pending_session, dimensions).await {
         Ok(open_session) => {
             event_queue
@@ -1039,6 +1052,7 @@ pub(crate) async fn open_pending_ssh_shell(
     multiplex: Option<&SshMultiplexHandle>,
     shell_environment: Arc<ShellEnvironmentCache>,
 ) -> anyhow::Result<PendingOpenSshShellSession> {
+    let started = Instant::now();
     tracing::debug!(
         stage = "connection",
         host = %config.host,
@@ -1066,6 +1080,7 @@ pub(crate) async fn open_pending_ssh_shell(
     };
     let mut pending_multiplex = None;
     let mut primary_claim = None;
+    let after_x11_ms = started.elapsed().as_millis();
     let (handle, jump_handles, disconnect_on_close) = if let Some(multiplex) = multiplex {
         multiplex.ensure_matches_config(config)?;
         pending_multiplex = Some(multiplex.clone());
@@ -1083,6 +1098,14 @@ pub(crate) async fn open_pending_ssh_shell(
             shell_environment,
         )
         .await?;
+        tracing::debug!(
+            stage = "transport_ready",
+            elapsed_ms = started.elapsed().as_millis(),
+            x11_prepare_ms = after_x11_ms,
+            host = %config.host,
+            port = config.port,
+            "SSH transport and authentication ready"
+        );
         (SshShellHandle::Dedicated(handle), jump_handles, true)
     };
 
@@ -1132,6 +1155,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
     pending: PendingOpenSshShellSession,
     dimensions: SshPtyDimensions,
 ) -> anyhow::Result<OpenSshShellSession> {
+    let started = Instant::now();
     let PendingOpenSshShellSession {
         mut handle,
         jump_handles,
@@ -1162,6 +1186,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
     }
     tracing::debug!(
         stage = "interactive-channel",
+        total_elapsed_ms = started.elapsed().as_millis(),
         host = %config.host,
         port = config.port,
         profile = ?config.profile,
@@ -1227,6 +1252,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
     }
     tracing::debug!(
         stage = "pty",
+        total_elapsed_ms = started.elapsed().as_millis(),
         host = %config.host,
         port = config.port,
         profile = ?config.profile,
@@ -1263,6 +1289,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
     drop(primary_claim);
     tracing::debug!(
         stage = "shell",
+        total_elapsed_ms = started.elapsed().as_millis(),
         host = %config.host,
         port = config.port,
         profile = ?config.profile,
@@ -1296,6 +1323,7 @@ pub(crate) async fn open_ssh_shell_from_pending(
     };
     tracing::debug!(
         stage = "integration",
+        total_elapsed_ms = started.elapsed().as_millis(),
         host = %config.host,
         port = config.port,
         profile = ?config.profile,
