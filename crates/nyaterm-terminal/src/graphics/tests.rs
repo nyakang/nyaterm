@@ -1236,13 +1236,15 @@ fn cursor_motion_ansi_targets_after_image() {
         height_cells: 3,
     };
     // CUD 2 then CHA 7 (1-based col after image: 2+4+1)
-    assert_eq!(motion.to_ansi(), b"\x1b[2B\x1b[7G");
+    assert_eq!(motion.to_ansi(80, Some(20)), b"\x1b[2B\x1b[7G");
+    assert_eq!(motion.to_ansi(80, Some(1)), b"\x1b[1B\x1bD\x1b[7G");
+    assert_eq!(motion.to_ansi(6, Some(2)), b"\x1b[2B\x1bD\x1b[1G");
     let flat = GraphicsCursorMotion {
         start_col: 0,
         width_cells: 5,
         height_cells: 1,
     };
-    assert_eq!(flat.to_ansi(), b"\x1b[6G");
+    assert_eq!(flat.to_ansi(80, Some(0)), b"\x1b[6G");
 }
 
 #[test]
