@@ -624,7 +624,7 @@ impl NyaTermApp {
         }
         self.clear_trzsz_session(&session_id);
         self.clear_xymodem_session(&session_id);
-        self.clear_zmodem_session(&session_id);
+        self.clear_zmodem_session(&session_id, cx);
         self.session.clear_event_bridge_session(&session_id);
         self.disconnect_recording_for_session(&session_id);
         let _ = self.session.manager().close(&session_id);
