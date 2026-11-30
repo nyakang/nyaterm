@@ -494,7 +494,6 @@ impl Render for RemoteMonitorPanel {
                     network_select.clone(),
                     NetworkCardPresentation {
                         now: self.network_clock,
-                        interval: Duration::from_secs(u64::from(snapshot.key.stats_interval)),
                         scroll: self.network_scroll.clone(),
                     },
                     cx,

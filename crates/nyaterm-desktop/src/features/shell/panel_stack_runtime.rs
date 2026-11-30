@@ -1258,6 +1258,7 @@ impl NyaTermApp {
                 let manual_refreshing = self.remote_ops.stats_manual_refreshing();
                 let can_refresh = self.session.active_has_inspectable_host()
                     && !self.remote_ops.stats_is_pending();
+                let app = cx.entity().downgrade();
                 Some(
                     header_svg_icon_button(
                         palette,
@@ -1267,13 +1268,31 @@ impl NyaTermApp {
                         } else {
                             "icons/fe/refresh.svg"
                         },
-                        t!("resourceMonitor.refresh"),
+                        "",
                         can_refresh,
                         cx.listener(|this, _, _window, cx| {
                             this.refresh_stats(cx);
                             this.defer_remote_panel_snapshot_flush(cx);
                         }),
                     )
+                    .tooltip(move |window, cx| {
+                        let mut tooltip = t!("resourceMonitor.refresh").to_string();
+                        if let Some(app) = app.upgrade()
+                            && let Some(at) =
+                                app.read(cx).remote_ops.stats_presentation().last_success_at
+                        {
+                            let seconds = at.elapsed().as_secs();
+                            let updated = if seconds == 0 {
+                                t!("resourceMonitor.networkUpdatedNow").to_string()
+                            } else {
+                                t!("resourceMonitor.networkUpdatedSeconds", count = seconds)
+                                    .to_string()
+                            };
+                            tooltip.push_str(" · ");
+                            tooltip.push_str(&updated);
+                        }
+                        NyaTooltip::new(tooltip).build(window, cx)
+                    })
                     .into_any_element(),
                 )
             }
@@ -1564,7 +1583,7 @@ fn header_svg_icon_button(
     tooltip: impl Into<String>,
     enabled: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
+) -> gpui::Stateful<gpui::Div> {
     header_svg_icon_button_with_color(palette, id, icon_path, tooltip, None, enabled, on_click)
 }
 
@@ -1576,7 +1595,7 @@ fn header_svg_icon_button_with_color(
     icon_color: Option<u32>,
     enabled: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
+) -> gpui::Stateful<gpui::Div> {
     let tooltip = tooltip.into();
     let id = id.into();
     div()
@@ -1600,7 +1619,9 @@ fn header_svg_icon_button_with_color(
             })
         })
         .when(!enabled, |this| this.opacity(0.45))
-        .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
+        .when(!tooltip.is_empty(), |this| {
+            this.tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
+        })
         .child(
             svg()
                 .size(px(16.))
