@@ -4883,7 +4883,7 @@
     "secureAttention": "Séquence de sécurité (Ctrl+Alt+Suppr)",
     "trustAndRemember": "Approuver et se souvenir",
     "trustOnce": "Approuver une fois",
-    "waitingFrame": "En attente de la première trame du bureau…"
+    "waitingFrame": "Préparation de l’image du bureau…"
   },
   "updater": {
     "packageAuthorizing": "En attente de l’authentification système ou installation de la mise à jour…",
