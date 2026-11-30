@@ -26,3 +26,4 @@ pub(in crate::features) use scrollbar::{
 
 mod canvas;
 mod chrome;
+mod transfer_progress;

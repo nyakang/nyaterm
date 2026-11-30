@@ -12,8 +12,6 @@ use gpui::{
     SharedString, div, prelude::*, px, rgb, rgba,
 };
 use nyaterm_terminal::{TerminalScreen, TerminalSnapshot};
-use nyaterm_transport::ZmodemDirection;
-use nyaterm_ui::presentation::progress_bar;
 use nyaterm_ui::{NyaContextMenu, NyaCopy, NyaPaste, NyaSelectAll};
 
 use crate::features::NyaTermApp;
@@ -31,8 +29,6 @@ use crate::widgets::small_button;
 
 use super::decorations::terminal_action_links_for_paint_snapshot;
 use super::helpers::terminal_plain_text_input_event;
-use crate::features::pages::transfers::format_browser_file_size;
-use crate::features::session::ZmodemProgressPresentation;
 use nyaterm_terminal_gpui::decorations::{
     TerminalDecorationSources, build_terminal_line_decorations,
     terminal_action_links_have_ranges_for_snapshot, terminal_line_decorations_cache_key,
@@ -49,143 +45,6 @@ fn terminal_shell_placeholder_snapshot() -> std::sync::Arc<TerminalSnapshot> {
 }
 
 impl NyaTermApp {
-    fn zmodem_progress_overlay(
-        &mut self,
-        progress: ZmodemProgressPresentation,
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
-        let palette = self.theme_palette();
-        let direction = match progress.direction {
-            ZmodemDirection::Upload => "↑",
-            ZmodemDirection::Download => "↓",
-        };
-        let transferred = if progress.bytes_transferred == 0 {
-            "0 B".to_string()
-        } else {
-            format_browser_file_size(Some(progress.bytes_transferred))
-        };
-        let (ratio, amount) = progress
-            .total_bytes
-            .map_or((None, transferred.clone()), |total| {
-                let ratio = progress.bytes_transferred.min(total) as f64 / total.max(1) as f64;
-                (
-                    Some(ratio),
-                    format!(
-                        "{transferred} / {} · {:.0}%",
-                        format_browser_file_size(Some(total)),
-                        ratio * 100.
-                    ),
-                )
-            });
-        let speed = (progress.speed_bytes_per_sec > 0.).then(|| {
-            format!(
-                "{}/s",
-                format_browser_file_size(Some(progress.speed_bytes_per_sec as u64))
-            )
-        });
-        let cancel_session_id = progress.session_id.clone();
-
-        div()
-            .id(SharedString::from(format!(
-                "terminal-zmodem-progress-{}",
-                progress.session_id
-            )))
-            .absolute()
-            .right(px(12.))
-            .bottom(px(12.))
-            .w(px(320.))
-            .max_w(gpui::relative(0.8))
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(palette.border))
-            .bg(rgba((palette.surface << 8) | 0xf2))
-            .shadow_lg()
-            .px_3()
-            .py_2()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(|_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .font_weight(FontWeight(700.))
-                            .text_color(rgb(palette.text))
-                            .child(format!("{direction} {}", progress.file_name)),
-                    )
-                    .child(div().text_xs().text_color(rgb(palette.text_dimmed)).child(
-                        if progress.cancelling {
-                            t!("zmodem.cancelling").to_string()
-                        } else {
-                            amount
-                        },
-                    )),
-            )
-            .when_some(ratio, |this, ratio| {
-                this.child(div().mt_2().child(progress_bar(palette, ratio)))
-            })
-            .child(
-                div()
-                    .mt_2()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(div().text_xs().text_color(rgb(palette.text_muted)).child(
-                        speed.unwrap_or_else(|| {
-                            if ratio.is_none() {
-                                t!("zmodem.unknownSize").to_string()
-                            } else {
-                                String::new()
-                            }
-                        }),
-                    ))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .rounded_sm()
-                                    .px_2()
-                                    .py(px(2.))
-                                    .cursor_pointer()
-                                    .text_xs()
-                                    .text_color(rgb(palette.link))
-                                    .hover(|style| style.bg(rgb(palette.hover)))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.reveal_transfer_panel(cx);
-                                        cx.stop_propagation();
-                                    }))
-                                    .child(t!("zmodem.viewTransfers")),
-                            )
-                            .when(!progress.cancelling, |this| {
-                                this.child(
-                                    div()
-                                        .rounded_sm()
-                                        .px_2()
-                                        .py(px(2.))
-                                        .cursor_pointer()
-                                        .text_xs()
-                                        .text_color(rgb(palette.danger))
-                                        .hover(|style| style.bg(rgba((palette.danger << 8) | 0x1a)))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.cancel_zmodem_transfer(&cancel_session_id, cx);
-                                            cx.stop_propagation();
-                                        }))
-                                        .child(t!("zmodem.cancel")),
-                                )
-                            }),
-                    ),
-            )
-    }
-
     pub(in crate::features::terminal) fn terminal_tab_key_event(
         &mut self,
         shift: bool,
@@ -802,7 +661,6 @@ impl NyaTermApp {
             .views
             .get(&session_id)
             .and_then(|view| view.performance_overlay);
-        let zmodem_progress = self.zmodem_progress_presentation(&session_id);
         let performance_overlay_copy = performance_overlay.map(|overlay| match overlay {
             TerminalPerformanceOverlay::Overloaded => (
                 t!("terminal.largeOutputProtectionActive").to_string(),
@@ -1439,9 +1297,7 @@ impl NyaTermApp {
                                             ),
                                     )
                                 })
-                                .when_some(zmodem_progress, |this, progress| {
-                                    this.child(self.zmodem_progress_overlay(progress, cx))
-                                }),
+                                .child(self.terminal_transfer_progress(&session_id, cx)),
                             move |_, cx| {
                                 context_menu_app
                                     .update(cx, |this, cx| {
