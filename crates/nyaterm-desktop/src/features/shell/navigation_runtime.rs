@@ -2,6 +2,7 @@ use gpui::Context;
 
 use crate::features::NyaTermApp;
 use crate::models::{NavItem, PanelSide, RightFocus};
+use rust_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn open_page(&mut self, item: NavItem, cx: &mut Context<Self>) {
@@ -14,9 +15,15 @@ impl NyaTermApp {
                 .and_then(|controller| controller.upgrade())
             {
                 let workspace_id = self.workspace_id;
-                controller.update(cx, |controller, cx| {
+                let handled = controller.update(cx, |controller, cx| {
                     controller.activate_or_claim_settings(workspace_id, cx)
                 });
+                if handled {
+                    self.shell
+                        .set_status(t!("settings.alreadyOpenInAnotherWindow").to_string());
+                    cx.notify();
+                    return;
+                }
             }
             self.begin_settings_draft(cx);
             // Inputs are built where a tab is revealed, never in its render.

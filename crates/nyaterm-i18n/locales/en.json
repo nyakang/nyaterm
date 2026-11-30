@@ -3385,6 +3385,7 @@
     "applyFailed": "Settings apply failed: %{error}",
     "applied": "Settings applied.",
     "applying": "Applying settings...",
+    "alreadyOpenInAnotherWindow": "Settings is already open in another window.",
     "changedInAnotherWindow": "Settings changed in another window; reload before applying.",
     "draftChanged": "Settings draft changed; apply to persist.",
     "ascendNpuMonitorInterval": "Ascend NPU Interval (s)",
