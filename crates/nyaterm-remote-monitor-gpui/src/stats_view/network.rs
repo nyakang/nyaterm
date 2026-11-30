@@ -1,5 +1,5 @@
 use crate::actions::RemoteMonitorAction;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use gpui::{
     Context, Entity, FontWeight, Hsla, IntoElement, ScrollHandle, div, prelude::*, px, rgb,
@@ -25,7 +25,6 @@ const NETWORK_INTERFACE_VISIBLE_ROWS: usize = 5;
 
 pub(crate) struct NetworkCardPresentation {
     pub now: Instant,
-    pub interval: Duration,
     pub scroll: ScrollHandle,
 }
 
@@ -528,34 +527,6 @@ fn network_interface_row(
                     traffic.as_ref().map(|rate| rate.tx_bytes_per_sec),
                 )),
         )
-}
-
-pub(super) fn network_updated_text(
-    state: &StatsPresentationState,
-    now: Instant,
-    interval: Duration,
-) -> String {
-    let Some(at) = state.last_success_at else {
-        return if state.error {
-            t!("resourceMonitor.networkRefreshFailed")
-        } else {
-            t!("resourceMonitor.sampling")
-        }
-        .to_string();
-    };
-    let seconds = now.saturating_duration_since(at).as_secs();
-    let updated = if seconds == 0 {
-        t!("resourceMonitor.networkUpdatedNow").to_string()
-    } else {
-        t!("resourceMonitor.networkUpdatedSeconds", count = seconds).to_string()
-    };
-    if state.error {
-        t!("resourceMonitor.networkFailedUpdate", updated = updated).to_string()
-    } else if state.stale(now, interval) {
-        t!("resourceMonitor.networkStaleUpdate", updated = updated).to_string()
-    } else {
-        updated
-    }
 }
 
 fn network_legend(label: &'static str, arrow: &'static str, color: Hsla) -> gpui::Div {
