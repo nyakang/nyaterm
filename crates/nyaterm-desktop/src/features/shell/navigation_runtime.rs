@@ -181,6 +181,12 @@ impl NyaTermApp {
         self.sync_host_tools(cx);
     }
 
+    pub(in crate::features) fn reveal_transfer_panel(&mut self, cx: &mut Context<Self>) {
+        self.ensure_panel_open(NavItem::Transfers, cx);
+        self.flush_transfer_panel_snapshot(cx);
+        cx.notify();
+    }
+
     pub(in crate::features) fn toggle_left_sidebar(&mut self, cx: &mut Context<Self>) {
         let browser_was_visible = self.transfer_browser_is_visible();
         if self.shell.panels.multi_open {

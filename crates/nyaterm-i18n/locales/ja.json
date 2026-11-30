@@ -4972,7 +4972,9 @@
     "viewRelease": "リリースを見る"
   },
   "zmodem": {
+    "cancel": "キャンセル",
     "cancelled": "ZMODEM 転送をキャンセルしました",
+    "cancelling": "キャンセル中…",
     "complete": "ZMODEM 転送が完了しました",
     "downloading": "受信中: %{fileName} (%{percent}%)",
     "dragFilesHint": "または、ファイルをターミナルにドラッグしてアップロードできます",
@@ -4981,7 +4983,9 @@
     "selectFiles": "ZMODEM でアップロードするファイルを選択",
     "selectSaveDir": "ZMODEM ダウンロードの保存先フォルダーを選択",
     "sftpProbeSkipped": "SFTP チャネルがビジーのため競合検出をスキップし、ZMODEM でアップロードします",
-    "uploading": "送信中: %{fileName} (%{percent}%)"
+    "unknownSize": "サイズ不明",
+    "uploading": "送信中: %{fileName} (%{percent}%)",
+    "viewTransfers": "転送を表示"
   },
   "plugins": {
     "processing": "処理中",

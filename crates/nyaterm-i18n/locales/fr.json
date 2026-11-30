@@ -4972,7 +4972,9 @@
     "viewRelease": "Voir la version"
   },
   "zmodem": {
+    "cancel": "Annuler",
     "cancelled": "Transfert ZMODEM annulé",
+    "cancelling": "Annulation…",
     "complete": "Transfert ZMODEM terminé",
     "downloading": "Réception : %{fileName} (%{percent} %)",
     "dragFilesHint": "Vous pouvez aussi glisser des fichiers sur le terminal pour les téléverser",
@@ -4981,7 +4983,9 @@
     "selectFiles": "Sélectionner les fichiers à téléverser via ZMODEM",
     "selectSaveDir": "Sélectionner le dossier où enregistrer les téléchargements ZMODEM",
     "sftpProbeSkipped": "Canal SFTP occupé, détection de conflit ignorée ; téléversement via ZMODEM",
-    "uploading": "Envoi : %{fileName} (%{percent} %)"
+    "unknownSize": "Taille inconnue",
+    "uploading": "Envoi : %{fileName} (%{percent} %)",
+    "viewTransfers": "Voir les transferts"
   },
   "plugins": {
     "processing": "En cours",
