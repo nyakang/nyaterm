@@ -309,6 +309,7 @@ pub(super) fn apply_native_connection_event(
     event: NativeRdpConnectionEvent,
 ) {
     match event {
+        NativeRdpConnectionEvent::Authenticated => {}
         NativeRdpConnectionEvent::Connected => {
             session.state = RemoteDesktopViewState::Connected;
             session.error = None;

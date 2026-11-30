@@ -34,4 +34,5 @@ impl NyaTermApp {
     }
 }
 
+pub(in crate::features) use runtime::spice_error_message;
 pub(in crate::features) use state::RemoteDesktopFeatureState;

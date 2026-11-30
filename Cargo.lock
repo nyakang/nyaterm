@@ -7844,6 +7844,7 @@ name = "nyaterm-remote-desktop"
 version = "2.0.9"
 dependencies = [
  "anyhow",
+ "des",
  "nyaterm-core",
  "nyaterm-native-protocol",
  "serde",
