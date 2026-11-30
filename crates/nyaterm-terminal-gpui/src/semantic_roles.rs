@@ -511,7 +511,6 @@ fn file_listing_fields(line: &str) -> Vec<RoleField> {
 fn file_listing_body_fields(line: &str) -> Vec<RoleField> {
     let mut out = Vec::new();
     // Mode string: the type byte, then r/w/x/s/t each get their own colour so a
-    // listing reads like `ls -l --color` (OxideTerm does the same).
     if line.len() >= 10 {
         out.push(RoleField {
             range: 0..1,
@@ -1422,7 +1421,6 @@ fn network_config_fields(line: &str) -> Vec<RoleField> {
     if let Some(rest) = body.strip_prefix("interface ") {
         let start = trimmed_start + "interface ".len();
         let name = rest.trim_end();
-        // OxideTerm keeps the port name in the command colour.
         push(start, start + name.len(), "builtin-net-port", 95);
     }
 
@@ -1443,8 +1441,6 @@ fn network_config_fields(line: &str) -> Vec<RoleField> {
             push(
                 trimmed_start + cursor,
                 trimmed_start + cursor + digits,
-                // OxideTerm paints VLAN ids green; they read as "this is the
-                // identifier being acted on", the same role UP plays for links.
                 "builtin-net-vlan",
                 94,
             );
@@ -1511,7 +1507,6 @@ fn network_config_fields(line: &str) -> Vec<RoleField> {
     if let Some(rest) = body.strip_prefix("description ") {
         let start = trimmed_start + "description ".len();
         let text = rest.trim_end();
-        // The description body stays in the command colour, matching OxideTerm.
         push(start, start + text.len(), "builtin-net-secondary", 92);
     }
 
