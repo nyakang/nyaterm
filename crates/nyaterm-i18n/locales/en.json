@@ -1028,6 +1028,16 @@
     "usernameTitle": "Username"
   },
   "credentialManager": {
+    "authSource": "Authentication source",
+    "sourceDirect": "Enter independently",
+    "sourceAccount": "Use saved account",
+    "linkedAccount": "Linked account",
+    "accountFollows": "Username and password follow account updates.",
+    "accountMissing": "Linked account is missing. Select another account.",
+    "accountNoPassword": "The linked account has no saved password.",
+    "sourceUnsupported": "This authentication source is not supported.",
+    "createLinked": "Create linked credential",
+    "linkedCredential": "Linked credential",
     "add": "Add",
     "dragToSort": "Drag to reorder",
     "deleteConfirm": "Delete credential '%{name}'?",
@@ -2539,7 +2549,7 @@
     "newTitle": "New Account",
     "title": "Accounts",
     "usernameLabel": "Username",
-    "referencedBy": "Referenced connections (references will be retained):\n%{names}"
+    "referencedBy": "Referenced connections and credentials (references will be retained):\\n%{names}"
   },
   "processManager": {
     "applyNice": "Apply nice",
@@ -5209,7 +5219,7 @@
     "undoPasswordChange": "Undo password change",
     "viewOriginalPassword": "View original password",
     "copyOriginalPassword": "Copy original password",
-    "references": "Used by %{count} connections",
+    "references": "Used by %{count} connections or credentials",
     "nextAuthentication": "Changes apply the next time these connections authenticate.",
     "loginIdentity": "Login identity",
     "manualIdentity": "Enter manually",

@@ -269,6 +269,9 @@ impl NyaTermApp {
             }
             return;
         }
+        if self.change_credential_auth_select(id, value, cx) {
+            return;
+        }
         if id == "security-otp-algorithm" {
             self.security.set_otp_algorithm(value);
             cx.notify();

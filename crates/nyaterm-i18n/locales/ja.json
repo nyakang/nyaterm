@@ -1028,6 +1028,16 @@
     "usernameTitle": "ユーザー名"
   },
   "credentialManager": {
+    "authSource": "認証情報の取得元",
+    "sourceDirect": "個別に入力",
+    "sourceAccount": "保存済みアカウントを使用",
+    "linkedAccount": "関連付けたアカウント",
+    "accountFollows": "ユーザー名とパスワードはアカウントの更新に追従します。",
+    "accountMissing": "関連付けたアカウントがありません。別のアカウントを選択してください。",
+    "accountNoPassword": "関連付けたアカウントにパスワードが保存されていません。",
+    "sourceUnsupported": "この認証情報の取得元はサポートされていません。",
+    "createLinked": "関連付けた認証情報を作成",
+    "linkedCredential": "関連付けた認証情報",
     "add": "追加",
     "dragToSort": "ドラッグで並べ替え",
     "deleteConfirm": "認証情報「%{name}」を削除しますか？",
@@ -2539,7 +2549,7 @@
     "newTitle": "新規アカウント",
     "title": "アカウント",
     "usernameLabel": "ユーザー名",
-    "referencedBy": "参照する接続（削除後も参照を保持）：\n%{names}"
+    "referencedBy": "参照する接続と認証情報（削除後も参照を保持）：\\n%{names}"
   },
   "processManager": {
     "applyNice": "nice を適用",
@@ -5209,7 +5219,7 @@
     "undoPasswordChange": "パスワードの変更を取り消す",
     "viewOriginalPassword": "元のパスワードを表示",
     "copyOriginalPassword": "元のパスワードをコピー",
-    "references": "%{count} 件の接続で使用",
+    "references": "%{count} 件の接続または認証情報が使用",
     "nextAuthentication": "変更は次回の接続認証から適用されます。",
     "loginIdentity": "ログイン情報",
     "manualIdentity": "手動入力",

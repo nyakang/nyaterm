@@ -134,6 +134,8 @@ const PROXY_SECRET_PREFIX: &str = "nyaterm-proxy-secret-v4:";
 
 #[derive(Debug, Error)]
 pub enum StorageError {
+    #[error(transparent)]
+    CredentialResolution(#[from] nyaterm_core::models::credentials::CredentialResolveError),
     #[error("database is missing: {0}")]
     MissingDatabase(PathBuf),
     #[error("database is empty: {0}")]
@@ -223,6 +225,7 @@ pub struct ConnectionStore {
     db_path: PathBuf,
     portable_key_path: Option<PathBuf>,
     completion_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    pub(crate) credential_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
     history_retention: std::sync::Mutex<history_retention::RetentionState>,
     repaired_on_open: bool,
 }
@@ -270,6 +273,7 @@ impl ConnectionStore {
             db_path,
             portable_key_path,
             completion_generation: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            credential_generation: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             history_retention: std::sync::Mutex::new(history_retention::RetentionState::default()),
             repaired_on_open: false,
         };

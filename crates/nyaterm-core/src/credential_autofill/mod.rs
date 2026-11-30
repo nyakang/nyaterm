@@ -158,7 +158,7 @@ pub fn credential_matches_prompt(
     kind: CredentialPromptKind,
     output: &str,
 ) -> bool {
-    if !credential.enabled {
+    if !credential.enabled || !credential.auth_source.is_direct() {
         return false;
     }
     if kind == CredentialPromptKind::Username && credential.username.trim().is_empty() {

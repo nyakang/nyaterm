@@ -1028,6 +1028,16 @@
     "usernameTitle": "Nom d'utilisateur"
   },
   "credentialManager": {
+    "authSource": "Source d’authentification",
+    "sourceDirect": "Saisie indépendante",
+    "sourceAccount": "Utiliser un compte enregistré",
+    "linkedAccount": "Compte associé",
+    "accountFollows": "Le nom d’utilisateur et le mot de passe suivent les modifications du compte.",
+    "accountMissing": "Le compte associé est introuvable. Sélectionnez un autre compte.",
+    "accountNoPassword": "Le compte associé n’a pas de mot de passe enregistré.",
+    "sourceUnsupported": "Cette source d’authentification n’est pas prise en charge.",
+    "createLinked": "Créer un identifiant associé",
+    "linkedCredential": "Identifiant associé",
     "add": "Ajouter",
     "dragToSort": "Glisser pour réorganiser",
     "deleteConfirm": "Supprimer l'identifiant « %{name} » ?",
@@ -2539,7 +2549,7 @@
     "newTitle": "Nouveau compte",
     "title": "Comptes",
     "usernameLabel": "Nom d’utilisateur",
-    "referencedBy": "Connexions liées (références conservées après suppression) :\n%{names}"
+    "referencedBy": "Connexions et identifiants liés (références conservées après suppression) :\\n%{names}"
   },
   "processManager": {
     "applyNice": "Appliquer nice",
@@ -5209,7 +5219,7 @@
     "undoPasswordChange": "Annuler la modification du mot de passe",
     "viewOriginalPassword": "Afficher le mot de passe actuel",
     "copyOriginalPassword": "Copier le mot de passe actuel",
-    "references": "Utilisé par %{count} connexions",
+    "references": "Utilisé par %{count} connexions ou identifiants",
     "nextAuthentication": "Les modifications s’appliquent à la prochaine authentification de ces connexions.",
     "loginIdentity": "Identité de connexion",
     "manualIdentity": "Saisie manuelle",

@@ -136,6 +136,7 @@ impl NyaTermApp {
     ) {
         self.hide_secret_inputs(cx);
         self.security.lock_secrets();
+        self.cancel_credential_autofill(cx);
         self.cancel_file_sudo_prompt(cx);
         self.forget_text_inputs("security.editor.");
         self.connection_state.clear_editor_secrets(cx);
@@ -306,6 +307,9 @@ impl NyaTermApp {
             }
             SecurityUnlockAction::DeletePassword(id) => {
                 self.request_delete_security_password(id, window, cx);
+            }
+            SecurityUnlockAction::CreateAccountCredential(id) => {
+                self.create_account_credential(id, window, cx);
             }
             SecurityUnlockAction::OpenCredentialEditor(id) => {
                 self.open_security_credential_editor(id, window, cx);
