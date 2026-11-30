@@ -41,6 +41,9 @@ impl ScrollRegionTracker {
     pub(crate) fn advance(&mut self, bytes: &[u8]) {
         self.parser.advance(&mut self.region, bytes);
     }
+    pub(crate) fn stop_sync(&mut self) {
+        self.parser.stop_sync(&mut self.region);
+    }
     pub(crate) fn resize(&mut self, rows: usize) {
         self.region.rows = rows;
         self.region.reset_state();
