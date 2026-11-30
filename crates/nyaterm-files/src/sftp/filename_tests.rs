@@ -54,6 +54,8 @@ pub(super) struct Files {
     pub(super) disconnect_on_request: Option<u8>,
     pub(super) open_flags: Vec<(Vec<u8>, u32)>,
     pub(super) replace_on_open: Option<Vec<u8>>,
+    pub(super) open_error: Option<u32>,
+    pub(super) stat_error_after_open: Option<u32>,
     pub(super) change_before_fstat: bool,
 }
 
@@ -162,6 +164,12 @@ fn reply(
                     files
                         .attributes
                         .insert(path.clone(), default_attributes(0, false, Some(42)));
+                }
+                if let Some(error) = files.stat_error_after_open.take() {
+                    files.stat_error = Some(error);
+                }
+                if let Some(error) = files.open_error {
+                    return status(id, error);
                 }
                 if flags & 32 != 0
                     && (files.contents.contains_key(&path) || files.links.contains_key(&path))
