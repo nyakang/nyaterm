@@ -278,7 +278,7 @@ HRESULT configure(NyaRdpHost& host, const NyaRdpConfig& config, uint32_t* stage)
         // prompt: an unattended connection test has no user to answer it.
         if (FAILED(hr)) return hr;
         CComQIPtr<IMsRdpClientNonScriptable3> credentials(host.control);
-        if (credentials) {
+        if (config.unattended && credentials) {
             *stage = 136;
             if (FAILED(hr = credentials->put_PromptForCredentials(VARIANT_FALSE))) return hr;
         }

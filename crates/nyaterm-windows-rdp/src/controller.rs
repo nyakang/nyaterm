@@ -341,47 +341,8 @@ impl Runtime {
             if !self.lifecycle.apply(event) {
                 continue;
             }
-            match event.kind {
-                NativeRdpEventKind::Connected => {
-                    focus_surface = true;
-                    // Authentication is complete even when the shell surface
-                    // is not ready yet; a test only needs this much.
-                    self.events
-                        .push_back(NativeRdpConnectionEvent::Authenticated);
-                }
-                NativeRdpEventKind::LoginComplete | NativeRdpEventKind::Reconnected => {
-                    self.display.login_complete(now);
-                    focus_surface = true;
-                    self.events.push_back(NativeRdpConnectionEvent::Connected);
-                }
-                NativeRdpEventKind::Reconnecting => {
-                    self.display.reconnecting();
-                    self.events
-                        .push_back(NativeRdpConnectionEvent::Reconnecting);
-                }
-                NativeRdpEventKind::Disconnected { basic, extended } => {
-                    self.events
-                        .push_back(NativeRdpConnectionEvent::Disconnected(
-                            NativeRdpDisconnectInfo {
-                                basic_reason: Some(basic),
-                                extended_reason: Some(extended),
-                                description: None,
-                            },
-                        ));
-                }
-                NativeRdpEventKind::Fatal { code } => {
-                    self.events
-                        .push_back(NativeRdpConnectionEvent::Failed(RdpError::new(
-                            RdpErrorKind::Session,
-                            format!("Windows RDP control failed (0x{:08X})", code as u32),
-                        )));
-                }
-                NativeRdpEventKind::FullscreenToggle => {
-                    self.events
-                        .push_back(NativeRdpConnectionEvent::ToggleFullscreen);
-                }
-                _ => {}
-            }
+            focus_surface |=
+                apply_connection_event(event.kind, now, &mut self.display, &mut self.events);
         }
         if presentation.closing {
             let wait = host.request_close()?;
@@ -473,6 +434,53 @@ impl Runtime {
     }
 }
 
+// OnConnected only makes the remote logon surface available. Session observers,
+// including probes, must wait for OnLoginComplete before treating it as a login.
+fn apply_connection_event(
+    kind: NativeRdpEventKind,
+    now: Instant,
+    display: &mut DisplayUpdates,
+    events: &mut VecDeque<NativeRdpConnectionEvent>,
+) -> bool {
+    let mut focus_surface = false;
+    match kind {
+        NativeRdpEventKind::Connected => {
+            focus_surface = true;
+            // OnConnected can expose a logon screen before authentication.
+            // Only OnLoginComplete below reports a successful session.
+        }
+        NativeRdpEventKind::LoginComplete | NativeRdpEventKind::Reconnected => {
+            display.login_complete(now);
+            focus_surface = true;
+            events.push_back(NativeRdpConnectionEvent::Connected);
+        }
+        NativeRdpEventKind::Reconnecting => {
+            display.reconnecting();
+            events.push_back(NativeRdpConnectionEvent::Reconnecting);
+        }
+        NativeRdpEventKind::Disconnected { basic, extended } => {
+            events.push_back(NativeRdpConnectionEvent::Disconnected(
+                NativeRdpDisconnectInfo {
+                    basic_reason: Some(basic),
+                    extended_reason: Some(extended),
+                    description: None,
+                },
+            ));
+        }
+        NativeRdpEventKind::Fatal { code } => {
+            events.push_back(NativeRdpConnectionEvent::Failed(RdpError::new(
+                RdpErrorKind::Session,
+                format!("Windows RDP control failed (0x{:08X})", code as u32),
+            )));
+        }
+        NativeRdpEventKind::FullscreenToggle => {
+            events.push_back(NativeRdpConnectionEvent::ToggleFullscreen);
+        }
+        _ => {}
+    }
+    focus_surface
+}
+
 #[cfg(test)]
 mod tests {
     use crate::NativeRdpControl;
@@ -496,6 +504,47 @@ mod tests {
             &config,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn transport_connection_does_not_report_login_success() {
+        use crate::NativeRdpEventKind;
+        use nyaterm_remote_desktop::activex::NativeRdpConnectionEvent;
+        use std::time::Instant;
+        let mut control = control();
+        let runtime = control.runtime.as_mut().unwrap();
+        let now = Instant::now();
+        super::apply_connection_event(
+            NativeRdpEventKind::Connected,
+            now,
+            &mut runtime.display,
+            &mut runtime.events,
+        );
+        assert!(runtime.events.is_empty());
+        super::apply_connection_event(
+            NativeRdpEventKind::Disconnected {
+                basic: 1,
+                extended: 0,
+            },
+            now,
+            &mut runtime.display,
+            &mut runtime.events,
+        );
+        assert!(matches!(
+            runtime.events.pop_front(),
+            Some(NativeRdpConnectionEvent::Disconnected(_))
+        ));
+        assert!(runtime.events.is_empty());
+        super::apply_connection_event(
+            NativeRdpEventKind::LoginComplete,
+            now,
+            &mut runtime.display,
+            &mut runtime.events,
+        );
+        assert_eq!(
+            runtime.events.pop_front(),
+            Some(NativeRdpConnectionEvent::Connected)
+        );
     }
 
     #[test]

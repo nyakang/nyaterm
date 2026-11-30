@@ -8,11 +8,8 @@
 //! application does, and reports the first terminal outcome. It never creates a
 //! tab and never presents a window.
 //!
-//! Certificate handling matches the other probes: `Prompt`, `TrustOnFirstUse`
-//! and `Insecure` are narrowed to [`RdpCertificatePolicy::Insecure`] for this
-//! single attempt, so a system prompt can never block an unattended test.
-//! `Strict` and `RejectChanged` are preserved. The real session path keeps the
-//! configured policy.
+//! The configured certificate policy is preserved. A system dialog is declined
+//! and reported as requiring a regular interactive connection.
 
 use std::time::{Duration, Instant};
 
@@ -31,12 +28,26 @@ const PROBE_HEIGHT: i32 = 768;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeRdpProbeError {
+    pub kind: NativeRdpProbeErrorKind,
     message: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeRdpProbeErrorKind {
+    Cancelled,
+    TimedOut,
+    InteractionRequired,
+    Connection,
 }
 
 impl NativeRdpProbeError {
     fn new(message: impl Into<String>) -> Self {
+        Self::with_kind(NativeRdpProbeErrorKind::Connection, message)
+    }
+
+    fn with_kind(kind: NativeRdpProbeErrorKind, message: impl Into<String>) -> Self {
         Self {
+            kind,
             message: message.into(),
         }
     }
@@ -61,24 +72,16 @@ impl std::error::Error for NativeRdpProbeError {}
 pub fn probe_native_rdp(
     config: &RdpSessionConfig,
     timeout: Duration,
-    is_cancelled: impl Fn() -> bool + Send + 'static,
+    is_cancelled: impl Fn() -> bool + Send + Sync + 'static,
 ) -> Result<(), NativeRdpProbeError> {
-    probe_native_rdp_inner(config, timeout, is_cancelled, true)
-}
-
-fn probe_native_rdp_inner(
-    config: &RdpSessionConfig,
-    timeout: Duration,
-    is_cancelled: impl Fn() -> bool + Send + 'static,
-    narrow_policy: bool,
-) -> Result<(), NativeRdpProbeError> {
-    let mut config = config.clone();
+    let config = probe_config(config);
     let requested_policy = config.certificate_policy;
-    if narrow_policy {
-        config.certificate_policy = test_certificate_policy(config.certificate_policy);
+    if is_cancelled() {
+        return Err(NativeRdpProbeError::with_kind(
+            NativeRdpProbeErrorKind::Cancelled,
+            "RDP connection test cancelled",
+        ));
     }
-    config.reconnect.enabled = false;
-    config.reconnect.max_attempts = 0;
     let rect = NativeRdpRect {
         x: 0,
         y: 0,
@@ -88,6 +91,9 @@ fn probe_native_rdp_inner(
     };
     validate_start(&config, rect).map_err(|error| NativeRdpProbeError::new(error.message))?;
 
+    let is_cancelled = std::sync::Arc::new(is_cancelled);
+    let worker_cancelled = is_cancelled.clone();
+    let deadline = Instant::now() + timeout;
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("nyaterm-rdp-probe".into())
@@ -96,7 +102,7 @@ fn probe_native_rdp_inner(
                 &config,
                 rect,
                 timeout,
-                &is_cancelled,
+                &*worker_cancelled,
                 sender,
                 requested_policy,
             )
@@ -104,21 +110,37 @@ fn probe_native_rdp_inner(
         .map_err(|error| NativeRdpProbeError::new(format!("RDP probe thread failed: {error}")))?;
     // The probe reports before it closes the control: a native close can block
     // inside COM, and that must never delay the result.
-    match receiver.recv_timeout(timeout + Duration::from_secs(5)) {
-        Ok(result) => result,
-        Err(_) => Err(NativeRdpProbeError::new(
-            "RDP authentication did not finish; Windows may be waiting for interactive input",
-        )),
+    loop {
+        if is_cancelled() {
+            return Err(NativeRdpProbeError::with_kind(
+                NativeRdpProbeErrorKind::Cancelled,
+                "RDP connection test cancelled",
+            ));
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(NativeRdpProbeError::with_kind(
+                NativeRdpProbeErrorKind::TimedOut,
+                "RDP authentication did not finish before the deadline",
+            ));
+        }
+        match receiver.recv_timeout(remaining.min(TICK)) {
+            Ok(result) => return result,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(NativeRdpProbeError::new(
+                    "RDP probe thread ended without a result",
+                ));
+            }
+        }
     }
 }
 
-fn test_certificate_policy(policy: RdpCertificatePolicy) -> RdpCertificatePolicy {
-    match policy {
-        RdpCertificatePolicy::Strict | RdpCertificatePolicy::RejectChanged => policy,
-        RdpCertificatePolicy::Prompt
-        | RdpCertificatePolicy::TrustOnFirstUse
-        | RdpCertificatePolicy::Insecure => RdpCertificatePolicy::Insecure,
-    }
+fn probe_config(config: &RdpSessionConfig) -> RdpSessionConfig {
+    let mut config = config.clone();
+    config.reconnect.enabled = false;
+    config.reconnect.max_attempts = 0;
+    config
 }
 
 fn run_probe(
@@ -181,7 +203,8 @@ fn drive_probe(
     while outcome.is_none() && Instant::now() < deadline {
         unsafe { probe_window::pump() };
         if is_cancelled() {
-            outcome = Some(Err(NativeRdpProbeError::new(
+            outcome = Some(Err(NativeRdpProbeError::with_kind(
+                NativeRdpProbeErrorKind::Cancelled,
                 "RDP test connection was cancelled",
             )));
             break;
@@ -192,9 +215,7 @@ fn drive_probe(
         }
         while let Some(event) = control.poll_connection() {
             match event {
-                NativeRdpConnectionEvent::Authenticated | NativeRdpConnectionEvent::Connected => {
-                    outcome = Some(Ok(()))
-                }
+                NativeRdpConnectionEvent::Connected => outcome = Some(Ok(())),
                 NativeRdpConnectionEvent::Disconnected(info) => {
                     outcome = Some(Err(NativeRdpProbeError::new(disconnect_message(
                         info.basic_reason,
@@ -221,16 +242,19 @@ fn drive_probe(
     }
     let declined_dialog = guard.finish();
     let outcome = outcome.unwrap_or_else(|| {
-        Err(NativeRdpProbeError::new(format!(
-            "RDP authentication timed out after {}s",
-            timeout.as_secs()
-        )))
+        Err(NativeRdpProbeError::with_kind(
+            NativeRdpProbeErrorKind::TimedOut,
+            format!("RDP authentication timed out after {}s", timeout.as_secs()),
+        ))
     });
     let outcome = match outcome {
-        Err(error) if declined_dialog => Err(NativeRdpProbeError::new(format!(
-            "{} (the remote certificate needs interactive approval, which a test never grants)",
-            error.message()
-        ))),
+        Err(error) if declined_dialog => Err(NativeRdpProbeError::with_kind(
+            NativeRdpProbeErrorKind::InteractionRequired,
+            format!(
+                "{} (the remote certificate needs interactive approval, which a test never grants)",
+                error.message()
+            ),
+        )),
         other => other,
     };
     // Report first, then close: the close can block inside COM and must not
@@ -280,7 +304,7 @@ mod native_dialogs {
     use std::thread::{self, JoinHandle};
     use std::time::Duration;
 
-    use super::NativeRdpProbeError;
+    use super::{NativeRdpProbeError, NativeRdpProbeErrorKind};
 
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -327,7 +351,10 @@ mod native_dialogs {
                         if unsafe { close_dialogs(thread_id) } {
                             worker_declined.store(true, Ordering::Relaxed);
                             if !worker_reported.swap(true, Ordering::Relaxed) {
-                                let _ = report.send(Err(NativeRdpProbeError::new(message)));
+                                let _ = report.send(Err(NativeRdpProbeError::with_kind(
+                                    NativeRdpProbeErrorKind::InteractionRequired,
+                                    message,
+                                )));
                             }
                         }
                         thread::sleep(POLL);
@@ -478,7 +505,7 @@ mod tests {
 
     use nyaterm_remote_desktop::{RdpCertificatePolicy, RdpSessionConfig};
 
-    use super::{probe_native_rdp, test_certificate_policy};
+    use super::{NativeRdpProbeErrorKind, probe_native_rdp};
 
     fn config(backend: &str) -> RdpSessionConfig {
         serde_json::from_value(serde_json::json!({
@@ -500,23 +527,29 @@ mod tests {
     }
 
     #[test]
-    fn a_test_never_prompts_for_a_certificate() {
+    fn probe_preserves_every_certificate_policy_and_disables_reconnect() {
         for policy in [
             RdpCertificatePolicy::Prompt,
             RdpCertificatePolicy::TrustOnFirstUse,
             RdpCertificatePolicy::Insecure,
-        ] {
-            assert_eq!(
-                test_certificate_policy(policy),
-                RdpCertificatePolicy::Insecure
-            );
-        }
-        for policy in [
             RdpCertificatePolicy::Strict,
             RdpCertificatePolicy::RejectChanged,
         ] {
-            assert_eq!(test_certificate_policy(policy), policy);
+            let mut saved = config("windows");
+            saved.certificate_policy = policy;
+            let probe = super::probe_config(&saved);
+            assert_eq!(probe.certificate_policy, policy);
+            assert!(!probe.reconnect.enabled);
+            assert_eq!(probe.reconnect.max_attempts, 0);
+            assert!(saved.reconnect.enabled);
         }
+    }
+
+    #[test]
+    fn cancelled_probe_never_starts_a_system_control() {
+        let error = probe_native_rdp(&config("windows"), Duration::from_secs(5), || true)
+            .expect_err("cancelled");
+        assert_eq!(error.kind, NativeRdpProbeErrorKind::Cancelled);
     }
 
     #[test]
@@ -530,8 +563,7 @@ mod tests {
     }
 
     /// Manual check that an interactive policy still asks Windows for a
-    /// certificate decision. The public probe narrows `Prompt`, so call the
-    /// inner path with narrowing disabled. Provide the same environment as
+    /// certificate decision and the probe refuses it. Provide the same environment as
     /// `live_probe` and run
     /// `cargo test -p nyaterm-windows-rdp --lib live_prompt_dialog -- --ignored --nocapture`.
     #[test]
@@ -547,7 +579,7 @@ mod tests {
         live.password = Some(password.into());
         live.use_nla = true;
         live.certificate_policy = RdpCertificatePolicy::Prompt;
-        let result = super::probe_native_rdp_inner(&live, Duration::from_secs(15), || false, false);
+        let result = probe_native_rdp(&live, Duration::from_secs(15), || false);
         println!("live prompt: {result:?}");
         let error = result.expect_err("Prompt must ask for a certificate decision");
         assert!(

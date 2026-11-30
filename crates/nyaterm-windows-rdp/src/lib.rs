@@ -17,7 +17,7 @@ pub use native::{
     retired_count,
 };
 #[cfg(windows)]
-pub use probe::{NativeRdpProbeError, probe_native_rdp};
+pub use probe::{NativeRdpProbeError, NativeRdpProbeErrorKind, probe_native_rdp};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeRdpError {
