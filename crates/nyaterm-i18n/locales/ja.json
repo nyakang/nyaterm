@@ -4972,6 +4972,9 @@
     "viewRelease": "リリースを見る"
   },
   "zmodem": {
+    "sendingFile": "送信中: %{fileName}",
+    "receivingFile": "受信中: %{fileName}",
+    "inputBlocked": "ZMODEM 転送中です。Ctrl+C でキャンセルできます",
     "cancel": "キャンセル",
     "cancelled": "ZMODEM 転送をキャンセルしました",
     "cancelling": "キャンセル中…",

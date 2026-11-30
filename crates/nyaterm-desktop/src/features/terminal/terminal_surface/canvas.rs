@@ -146,6 +146,15 @@ impl NyaTermApp {
             cx.stop_propagation();
             return;
         }
+        if event.keystroke.modifiers.control
+            && !event.keystroke.modifiers.alt
+            && !event.keystroke.modifiers.platform
+            && event.keystroke.key.eq_ignore_ascii_case("c")
+            && self.cancel_active_terminal_zmodem(cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
         if self
             .terminal
             .local_mode
@@ -1328,8 +1337,7 @@ impl NyaTermApp {
                                                     ),
                                             ),
                                     )
-                                })
-                                .child(self.terminal_transfer_progress(&session_id, cx)),
+                                }),
                             move |_, cx| {
                                 context_menu_app
                                     .update(cx, |this, cx| {

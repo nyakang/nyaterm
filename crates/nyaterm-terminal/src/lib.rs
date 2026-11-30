@@ -28,6 +28,7 @@ mod graphics;
 mod kitty_payload;
 mod line_numbers;
 pub mod local_mode;
+pub mod local_progress;
 pub mod logical_lines;
 pub mod navigation;
 pub mod output;
@@ -848,6 +849,7 @@ impl ScreenLineState {
 }
 
 pub struct TerminalCore {
+    local_progress: local_progress::LocalProgressState,
     #[cfg(feature = "benchmark")]
     benchmark_counts: (u64, u64),
     parser: ansi::Processor,
@@ -1044,6 +1046,7 @@ impl TerminalCore {
         let consumed_reset_generation = term.reset_generation();
         Self {
             parser: ansi::Processor::new(),
+            local_progress: Default::default(),
             synchronized_output: Default::default(),
             file_context_filter: Default::default(),
             #[cfg(feature = "benchmark")]
@@ -1180,7 +1183,7 @@ impl TerminalCore {
         }
     }
 
-    pub fn resize(&mut self, cols: u16, rows: u16) {
+    fn resize_grid(&mut self, cols: u16, rows: u16) {
         let old_cols = self.cols;
         let old_rows = self.rows;
         let next_cols = usize::from(cols).max(1);
@@ -1682,6 +1685,7 @@ impl TerminalCore {
 
     /// Discard history and completed output while retaining the editable input rows.
     pub fn clear_except_input(&mut self) {
+        self.suspend_local_progress();
         self.cancel_command_inference();
         self.active_line_state_mut().command_blocks = Default::default();
         self.collapsed_commands.clear();
@@ -1802,6 +1806,9 @@ impl TerminalCore {
     }
 
     pub fn advance(&mut self, bytes: &[u8]) {
+        if !bytes.is_empty() {
+            self.suspend_local_progress();
+        }
         let mut graphics_ingress = std::mem::take(&mut self.graphics_ingress);
         let mut synchronized_output = std::mem::take(&mut self.synchronized_output);
         graphics_ingress.advance_segments(bytes, |segment| match segment {
@@ -1888,6 +1895,9 @@ impl TerminalCore {
     /// session bytes must use [`Self::advance`] so graphics protocols and the
     /// configured session charset are honored.
     pub fn advance_decoded_text(&mut self, text: &str) {
+        if !text.is_empty() {
+            self.suspend_local_progress();
+        }
         let mut synchronized_output = std::mem::take(&mut self.synchronized_output);
         synchronized_output.advance(GraphicsSegmentRef::Terminal(text.as_bytes()), |output| {
             self.apply_synchronized_output(output);

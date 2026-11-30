@@ -4972,6 +4972,9 @@
     "viewRelease": "Voir la version"
   },
   "zmodem": {
+    "sendingFile": "Envoi : %{fileName}",
+    "receivingFile": "Réception : %{fileName}",
+    "inputBlocked": "Transfert ZMODEM en cours ; Ctrl+C pour annuler",
     "cancel": "Annuler",
     "cancelled": "Transfert ZMODEM annulé",
     "cancelling": "Annulation…",

@@ -20,6 +20,7 @@ use nyaterm_transport::{
 use std::{collections::HashSet, path::PathBuf, time::Instant};
 
 pub(super) struct ZmodemSessionState {
+    pub(super) terminal_progress: Option<super::zmodem_progress::ZmodemTerminalProgressState>,
     detector: ZmodemDetector,
     worker: Option<ZmodemWorker>,
     pending_upload: Option<Vec<PathBuf>>,
@@ -45,6 +46,7 @@ pub(in crate::features) struct ZmodemProgressPresentation {
 impl Default for ZmodemSessionState {
     fn default() -> Self {
         Self {
+            terminal_progress: None,
             detector: ZmodemDetector::new(),
             worker: None,
             pending_upload: None,
@@ -197,6 +199,11 @@ impl NyaTermApp {
         session_id: &str,
         cx: &mut Context<Self>,
     ) {
+        self.finish_zmodem_progress(
+            session_id,
+            &rust_i18n::t!("sessionNotice.disconnected"),
+            false,
+        );
         if self.session.remove_zmodem_session_runtime(session_id) {
             self.session
                 .finish_zmodem_runtime(session_id, Default::default());
@@ -458,12 +465,14 @@ impl NyaTermApp {
                 }
             });
             self.defer_transfer_panel_snapshot_flush(cx);
+            self.present_zmodem_progress(session_id, true);
             self.shell
                 .set_status(rust_i18n::t!("zmodem.cancelling").to_string());
             cx.notify();
             return;
         }
         self.cancel_zmodem_transfer_jobs(session_id, cx);
+        self.finish_zmodem_progress(session_id, &rust_i18n::t!("fileTransfer.cancelled"), false);
         self.shell
             .set_status(rust_i18n::t!("zmodem.cancelled").to_string());
         cx.notify();
@@ -541,19 +550,31 @@ impl NyaTermApp {
         event: ZmodemWorkerEvent,
         cx: &mut Context<Self>,
     ) -> bool {
+        // Completion handlers reset feature state. Keep the worker lease alive
+        // until the bridge owns input again, so its Drop cannot unassign a live
+        // consumer between publishing the final line and handing back output.
+        let finished_worker = if event.done {
+            self.session
+                .zmodem_state_mut(session_id)
+                .and_then(|state| state.worker.take())
+        } else {
+            None
+        };
+        let dirty = self.apply_zmodem_actions(session_id, event.actions, cx);
+        // Commit the final local line before the bridge can resume remote output.
         if event.done {
             self.session
                 .finish_zmodem_runtime(session_id, event.pending_events);
         } else {
             self.session.extend_pending_events(event.pending_events);
         }
-        let dirty = self.apply_zmodem_actions(session_id, event.actions, cx);
         if event.done {
             if let Some(state) = self.session.zmodem_state_mut(session_id) {
                 state.finish_transfer();
             }
             self.sync_session_event_bridge_session_policy(session_id);
         }
+        drop(finished_worker);
         dirty
     }
 
@@ -774,6 +795,7 @@ impl NyaTermApp {
                     },
                     cx,
                 );
+                self.present_zmodem_progress(session_id, false);
             }
             ZmodemEvent::Complete {
                 direction,
@@ -799,6 +821,11 @@ impl NyaTermApp {
                     cx,
                 );
                 self.finish_zmodem_transfer_jobs(session_id, true, None, cx);
+                self.finish_zmodem_progress(
+                    session_id,
+                    &rust_i18n::t!("fileTransfer.completed"),
+                    true,
+                );
                 if let Some(target) = self
                     .session
                     .zmodem_state_mut(session_id)
@@ -816,6 +843,11 @@ impl NyaTermApp {
                     self.shell
                         .set_status(rust_i18n::t!("zmodem.cancelled").to_string());
                     self.cancel_zmodem_transfer_jobs(session_id, cx);
+                    self.finish_zmodem_progress(
+                        session_id,
+                        &rust_i18n::t!("fileTransfer.cancelled"),
+                        false,
+                    );
                 } else {
                     self.shell.set_status(format!("ZMODEM failed: {reason}"));
                     self.notify_background_operation(
@@ -825,6 +857,11 @@ impl NyaTermApp {
                         cx,
                     );
                     self.finish_zmodem_transfer_jobs(session_id, false, Some(reason.as_str()), cx);
+                    self.finish_zmodem_progress(
+                        session_id,
+                        &rust_i18n::t!("zmodem.failed", reason = reason.as_str()),
+                        false,
+                    );
                 }
                 if let Some(state) = self.session.zmodem_state_mut(session_id) {
                     state.finish_transfer();
@@ -1234,7 +1271,7 @@ mod tests {
     }
 
     #[test]
-    fn zmodem_cancel_from_both_entry_points_waits_for_worker_and_preserves_progress() {
+    fn zmodem_cancel_from_terminal_and_queue_waits_for_worker_and_preserves_progress() {
         for from_queue in [false, true] {
             let mut cx = TestAppContext::single();
             let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
@@ -1248,11 +1285,13 @@ mod tests {
                     )
                     .unwrap();
                 app.zmodem_state_mut(SESSION_ID).worker = Some(worker);
+                assert!(app.ensure_terminal_input_allowed(SESSION_ID).is_err());
+                assert!(app.ensure_terminal_input_allowed("other-session").is_ok());
                 let id = seed_progress(app, "first.bin", cx);
                 if from_queue {
                     app.cancel_transfer_job(&id, cx);
                 } else {
-                    app.cancel_zmodem_job(SESSION_ID, &id, cx);
+                    assert!(app.cancel_active_terminal_zmodem(cx));
                 }
                 app.cancel_zmodem_job(SESSION_ID, &id, cx);
                 let progress = app.zmodem_progress_presentation(SESSION_ID).unwrap();
@@ -1283,6 +1322,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
             cx.update_entity(&app, |app, _| {
+                assert!(app.ensure_terminal_input_allowed(SESSION_ID).is_ok());
                 assert!(app.zmodem_progress_presentation(SESSION_ID).is_none());
                 assert_eq!(
                     app.transfer.transfer_jobs().last().unwrap().status,
@@ -1290,6 +1330,85 @@ mod tests {
                 );
             });
         }
+    }
+
+    #[test]
+    fn zmodem_inline_files_finish_in_order_and_do_not_overwrite_the_prompt() {
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app(&mut cx);
+        cx.update_entity(&app, |app, cx| {
+            app.submit_terminal_frame_output(SESSION_ID, b"$ rz\r\n".to_vec());
+            seed_progress(app, "first.bin", cx);
+            seed_progress(app, "second.bin", cx);
+            app.handle_zmodem_event(
+                SESSION_ID,
+                ZmodemEvent::Complete {
+                    direction: ZmodemDirection::Upload,
+                    file_count: 2,
+                },
+                cx,
+            );
+            app.submit_terminal_frame_output(SESSION_ID, b"$ echo finished\r\n".to_vec());
+            let text =
+                futures::executor::block_on(app.terminal.request_frame_text_for_test(SESSION_ID))
+                    .unwrap()
+                    .unwrap();
+            assert!(text.find("$ rz").unwrap() < text.find("first.bin").unwrap());
+            assert!(text.find("first.bin").unwrap() < text.find("second.bin").unwrap());
+            assert!(text.find("second.bin").unwrap() < text.find("$ echo finished").unwrap());
+            assert_eq!(text.matches("100%").count(), 2);
+        });
+    }
+
+    #[test]
+    fn zmodem_ctrl_c_on_the_terminal_requests_cancellation() {
+        use gpui::{IntoElement, Render, Window};
+        struct Host(gpui::Entity<NyaTermApp>);
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                self.0.update(cx, |app, cx| {
+                    app.terminal_canvas_for(SESSION_ID.into(), cx)
+                        .into_any_element()
+                })
+            }
+        }
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        cx.update(nyaterm_ui::init_components);
+        let app = app(&mut cx);
+        app.update(&mut cx, |app, cx| {
+            app.terminal
+                .seed_session_view(SESSION_ID.into(), String::new(), "UTF-8");
+            let worker = app
+                .session
+                .start_zmodem_runtime(
+                    SESSION_ID,
+                    nyaterm_transport::ZmodemTransfer::new(ZmodemDirection::Upload, &[]),
+                )
+                .unwrap();
+            app.zmodem_state_mut(SESSION_ID).worker = Some(worker);
+            seed_progress(app, "file.bin", cx);
+        });
+        let (_, vcx) = cx.add_window_view(|window, cx| {
+            let focus = app.read(cx).terminal.input_focus().clone();
+            window.focus(&focus, cx);
+            Host(app.clone())
+        });
+        vcx.simulate_keystrokes("ctrl-c");
+        app.read_with(vcx, |app, _| {
+            assert!(
+                app.session
+                    .zmodem_state(SESSION_ID)
+                    .unwrap()
+                    .cancel_requested
+            );
+            assert!(
+                app.zmodem_progress_presentation(SESSION_ID)
+                    .unwrap()
+                    .cancelling
+            );
+        });
     }
 
     #[test]

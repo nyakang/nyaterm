@@ -58,3 +58,6 @@ mod selection_text_tests;
 
 #[cfg(test)]
 mod wrapping_tests;
+
+#[cfg(test)]
+mod local_progress_tests;
