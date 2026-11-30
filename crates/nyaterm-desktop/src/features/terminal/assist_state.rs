@@ -201,7 +201,7 @@ mod tests {
         let mut state = TerminalAssistState::new();
         state.credential_autofill_pending = Some(PendingCredentialAutofill {
             session_id: "session".into(),
-            credential_id: "credential".into(),
+            candidate: "credential".into(),
             expires_at_ms: u64::MAX,
         });
         state.credential_autofill_pending_request = Some(CredentialAutofillMatchRequestKey {

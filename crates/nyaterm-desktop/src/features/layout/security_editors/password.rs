@@ -167,11 +167,7 @@ impl NyaTermApp {
                 self.security
                     .credentials()
                     .iter()
-                    .filter(|credential| {
-                        credential.auth_source
-                            == nyaterm_core::models::credentials::CredentialAuthSource::Account
-                            && credential.account_id.as_deref() == Some(id.as_str())
-                    })
+                    .filter(|credential| credential.references_account(id.as_str()))
                     .map(|credential| {
                         format!(
                             "{} · {}",

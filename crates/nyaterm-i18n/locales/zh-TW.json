@@ -1028,6 +1028,12 @@
     "usernameTitle": "使用者名稱認證資訊"
   },
   "credentialManager": {
+    "linkedAccounts": "關聯帳戶（可多選）",
+    "searchAccounts": "搜尋帳戶名稱或使用者名稱",
+    "selectedAccounts": "已選擇 %{count} 個帳戶",
+    "selectAccountRequired": "請至少選擇一個帳戶。",
+    "noMatchingAccounts": "沒有相符的帳戶。",
+    "groupFollows": "所選帳戶共用提示比對規則和啟用狀態，各自的使用者名稱和密碼隨對應帳戶更新。",
     "authSource": "驗證資訊來源",
     "sourceDirect": "獨立填寫",
     "sourceAccount": "引用已儲存帳戶",

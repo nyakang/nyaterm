@@ -1028,6 +1028,12 @@
     "usernameTitle": "Nom d'utilisateur"
   },
   "credentialManager": {
+    "linkedAccounts": "Comptes liés (sélection multiple)",
+    "searchAccounts": "Rechercher un compte ou un nom d’utilisateur",
+    "selectedAccounts": "%{count} comptes sélectionnés",
+    "selectAccountRequired": "Sélectionnez au moins un compte.",
+    "noMatchingAccounts": "Aucun compte correspondant.",
+    "groupFollows": "Les comptes sélectionnés partagent les règles d’invite et l’activation. Chaque identifiant et mot de passe suit son compte.",
     "authSource": "Source d’authentification",
     "sourceDirect": "Saisie indépendante",
     "sourceAccount": "Utiliser un compte enregistré",

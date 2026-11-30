@@ -1028,6 +1028,12 @@
     "usernameTitle": "Username"
   },
   "credentialManager": {
+    "linkedAccounts": "Linked accounts (multiple selection)",
+    "searchAccounts": "Search account name or username",
+    "selectedAccounts": "%{count} accounts selected",
+    "selectAccountRequired": "Select at least one account.",
+    "noMatchingAccounts": "No matching accounts.",
+    "groupFollows": "All selected accounts share these prompt rules and enabled state. Each username and password follows its account.",
     "authSource": "Authentication source",
     "sourceDirect": "Enter independently",
     "sourceAccount": "Use saved account",

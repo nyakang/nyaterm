@@ -1060,6 +1060,7 @@ fn exports_and_imports_portable_snapshot() {
         .save_credential(SavedCredential {
             auth_source: Default::default(),
             account_id: None,
+            account_ids: Vec::new(),
             id: "credential-1".to_string(),
             sort_order: 7,
             name: "Production login".to_string(),
@@ -2863,6 +2864,7 @@ fn credential_order_appends_and_reorders_without_exposing_passwords() {
             .save_credential(SavedCredential {
                 auth_source: Default::default(),
                 account_id: None,
+                account_ids: Vec::new(),
                 id: id.to_string(),
                 sort_order,
                 name: name.to_string(),
@@ -5551,6 +5553,7 @@ fn fresh_portable_store_reopens_master_password_and_credential() {
         .save_credential(SavedCredential {
             auth_source: Default::default(),
             account_id: None,
+            account_ids: Vec::new(),
             id: "portable-credential".to_string(),
             sort_order: 0,
             name: "Portable login".to_string(),
@@ -5691,6 +5694,7 @@ fn missing_portable_key_with_master_key_is_not_regenerated() {
         .save_credential(SavedCredential {
             auth_source: Default::default(),
             account_id: None,
+            account_ids: Vec::new(),
             id: "portable-credential".to_string(),
             sort_order: 0,
             name: "Portable login".to_string(),

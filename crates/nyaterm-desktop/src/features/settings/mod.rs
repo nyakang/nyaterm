@@ -20,3 +20,15 @@ pub(in crate::features) use state::{
     SearchEnginePresentationState, SettingsFeatureFocus, SettingsFeatureInit, SettingsFeatureState,
     SettingsPersistenceDomain, UiLayoutSettingsUpdate,
 };
+pub(super) fn init_key_bindings(cx: &mut gpui::App) {
+    // Let the picker controls receive raw keys instead of the enclosing dialog's
+    // Confirm/Cancel actions. Escape outside the open menu still closes the form.
+    cx.bind_keys([
+        gpui::KeyBinding::new("enter", gpui::NoAction, Some("CredentialAccountPicker")),
+        gpui::KeyBinding::new(
+            "escape",
+            gpui::NoAction,
+            Some("CredentialAccountPickerMenu"),
+        ),
+    ]);
+}

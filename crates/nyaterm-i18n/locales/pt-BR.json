@@ -1028,6 +1028,12 @@
     "usernameTitle": "Nome de usuário"
   },
   "credentialManager": {
+    "linkedAccounts": "Contas vinculadas (seleção múltipla)",
+    "searchAccounts": "Buscar nome da conta ou usuário",
+    "selectedAccounts": "%{count} contas selecionadas",
+    "selectAccountRequired": "Selecione pelo menos uma conta.",
+    "noMatchingAccounts": "Nenhuma conta correspondente.",
+    "groupFollows": "As contas selecionadas compartilham as regras de prompt e o estado de ativação. Cada usuário e senha acompanha sua conta.",
     "authSource": "Origem da autenticação",
     "sourceDirect": "Preencher separadamente",
     "sourceAccount": "Usar conta salva",

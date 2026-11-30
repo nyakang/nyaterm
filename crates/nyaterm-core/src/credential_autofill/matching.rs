@@ -1,6 +1,6 @@
 //! Metadata-only matching. The caller owns expiry, authorization and secret resolution.
 use super::{CredentialPromptKind, compile_prompt_regex};
-use crate::models::credentials::CredentialPromptMetadata;
+use crate::models::credentials::{CredentialCandidateKey, CredentialPromptMetadata};
 use std::collections::HashMap;
 
 const CREDENTIAL_AUTOFILL_MATCH_REGEX_CACHE_LIMIT: usize = 512;
@@ -87,7 +87,7 @@ impl CredentialAutofillTarget {
 #[derive(Clone, PartialEq, Eq)]
 pub struct PendingCredentialAutofill {
     pub session_id: String,
-    pub credential_id: String,
+    pub candidate: CredentialCandidateKey,
     pub expires_at_ms: u64,
 }
 
@@ -222,7 +222,7 @@ fn credential_autofill_match_outcome(
     {
         let pending_credential = request.credentials.iter().find_map(|target| match target {
             CredentialAutofillTarget::Vault(credential)
-                if credential.id == pending.credential_id =>
+                if credential.candidate_key() == pending.candidate =>
             {
                 Some(credential)
             }
@@ -414,6 +414,7 @@ mod tests {
         SavedCredential {
             auth_source: Default::default(),
             account_id: None,
+            account_ids: Vec::new(),
             id: id.to_string(),
             sort_order: 0,
             name: id.to_string(),
@@ -631,7 +632,7 @@ mod tests {
                 targets.clone(),
                 Some(PendingCredentialAutofill {
                     session_id: session.into(),
-                    credential_id: "gate".into(),
+                    candidate: "gate".into(),
                     expires_at_ms: u64::MAX,
                 }),
             ));
@@ -661,7 +662,7 @@ mod tests {
             targets,
             Some(PendingCredentialAutofill {
                 session_id: "s1".into(),
-                credential_id: "selected".into(),
+                candidate: "selected".into(),
                 expires_at_ms: u64::MAX,
             }),
         ));
@@ -781,7 +782,7 @@ mod tests {
                 )]),
                 Some(PendingCredentialAutofill {
                     session_id: "s1".to_string(),
-                    credential_id: "c1".to_string(),
+                    candidate: "c1".into(),
                     expires_at_ms: u64::MAX,
                 }),
             ),

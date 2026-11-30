@@ -1,3 +1,5 @@
+mod group;
+
 use rust_i18n::t;
 
 use gpui::{Context, FontWeight, div, prelude::*, px, rgb};
@@ -43,19 +45,34 @@ impl NyaTermApp {
                 .border_color(rgb(palette.border))
                 .overflow_hidden();
             for (index, entry) in entries.into_iter().enumerate() {
+                if entry.auth_source
+                    == nyaterm_core::models::credentials::CredentialAuthSource::AccountGroup
+                {
+                    let row = self.security_credential_group_row(&entry, palette, cx);
+                    rows = rows.child(security_sortable_row(
+                        row,
+                        SecurityAuthTab::Credentials,
+                        entry.id.clone(),
+                        palette,
+                        self,
+                        cx,
+                    ));
+                    continue;
+                }
                 let metadata = entry.prompt_metadata(self.security.passwords());
+                let key = metadata.candidate_key();
                 let id = entry.id.clone();
                 let edit_id = entry.id.clone();
                 let delete_id = entry.id.clone();
-                let reveal_id = entry.id.clone();
-                let is_revealed = self.security.revealed_credential(&entry.id).is_some();
+                let reveal_id = key.clone();
+                let is_revealed = self.security.revealed_credential(&key).is_some();
                 let secret = self
                     .security
-                    .revealed_credential(&entry.id)
+                    .revealed_credential(&key)
                     .map(str::to_string)
                     .unwrap_or_default();
-                let username_copy_id = entry.id.clone();
-                let password_copy_id = entry.id.clone();
+                let username_copy_id = key.clone();
+                let password_copy_id = key.clone();
                 rows = rows.child(security_sortable_row(
                     div()
                         .min_h(px(48.))

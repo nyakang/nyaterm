@@ -1028,6 +1028,12 @@
     "usernameTitle": "ユーザー名"
   },
   "credentialManager": {
+    "linkedAccounts": "関連付けるアカウント（複数選択）",
+    "searchAccounts": "アカウント名またはユーザー名を検索",
+    "selectedAccounts": "%{count} 個のアカウントを選択中",
+    "selectAccountRequired": "アカウントを1つ以上選択してください。",
+    "noMatchingAccounts": "一致するアカウントがありません。",
+    "groupFollows": "選択したアカウントはプロンプトの一致ルールと有効状態を共有します。ユーザー名とパスワードは各アカウントの更新に追従します。",
     "authSource": "認証情報の取得元",
     "sourceDirect": "個別に入力",
     "sourceAccount": "保存済みアカウントを使用",

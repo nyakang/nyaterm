@@ -79,7 +79,7 @@ fn normalize(kind: &str, value: &Value) -> Result<Value, StorageError> {
 // Optional reference fields are emitted only when the credential uses them.
 fn absent_credential_reference_field(kind: &str, field: &str, value: &Value) -> bool {
     kind == "credential"
-        && matches!(field, "auth_source" | "account_id")
+        && matches!(field, "auth_source" | "account_id" | "account_ids")
         && value.get(field).is_none_or(Value::is_null)
 }
 
@@ -590,6 +590,16 @@ mod credential_reference_tests {
         assert_eq!(payload.0["auth_source"], "account");
         assert_eq!(payload.0["account_id"], "a");
         assert_eq!(payload.0["username"], "");
+        assert!(payload.0["password"].is_null());
+        assert!(payload.0.get("account_ids").is_none());
+        raw["auth_source"] = json!("account_group");
+        raw.as_object_mut().unwrap().remove("account_id");
+        raw["account_ids"] = json!(["a", "b"]);
+        let normalized = normalize("credential", &raw).unwrap();
+        let payload = plaintext("credential", &normalized, &crypto, None).unwrap();
+        assert_eq!(payload.0["account_ids"], json!(["a", "b"]));
+        assert_eq!(payload.0["auth_source"], "account_group");
+        assert!(payload.0.get("account_id").is_none());
         assert!(payload.0["password"].is_null());
         let old_materialized = json!({"id":"c", "name":"Login", "username":"alice", "auth_source":null, "account_id":null});
         let normalized = normalize("credential", &old_materialized).unwrap();

@@ -1028,6 +1028,12 @@
     "usernameTitle": "사용자 이름"
   },
   "credentialManager": {
+    "linkedAccounts": "연결된 계정 (다중 선택)",
+    "searchAccounts": "계정 이름 또는 사용자 이름 검색",
+    "selectedAccounts": "계정 %{count}개 선택됨",
+    "selectAccountRequired": "계정을 하나 이상 선택하세요.",
+    "noMatchingAccounts": "일치하는 계정이 없습니다.",
+    "groupFollows": "선택한 계정은 프롬프트 규칙과 활성화 상태를 공유합니다. 사용자 이름과 비밀번호는 각 계정의 변경 사항을 따릅니다.",
     "authSource": "인증 정보 출처",
     "sourceDirect": "직접 입력",
     "sourceAccount": "저장된 계정 사용",

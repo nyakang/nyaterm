@@ -444,6 +444,7 @@ impl NyaTermApp {
                     otp_editor: cx.focus_handle(),
                     password_editor: cx.focus_handle(),
                     credential_editor: cx.focus_handle(),
+                    credential_account_trigger: cx.focus_handle(),
                     screen_lock: cx.focus_handle(),
                 },
             ),
