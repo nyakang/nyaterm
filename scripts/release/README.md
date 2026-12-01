@@ -1,5 +1,34 @@
 # Release tooling
 
+## Release size and diagnostics
+
+Ordinary release builds use Thin LTO, one codegen unit, optimization level 3,
+and symbol stripping for the application and MCP on all desktop platforms.
+The `nyaterm-i18n` optimization-level override remains in place for the known
+macOS x64 compiler issue. Linux Focal builds inherit the same release profile.
+Development builds and separately released native components are unaffected.
+See [the size comparison](size-optimization.md) for the measured Linux results,
+benchmark method and platform validation limits.
+
+Panic unwinding remains enabled: executor and plugin workers rely on catching
+panics. A stripped release still records the panic message and source location,
+but its backtrace can contain addresses without function names. For a local
+diagnostic build, override the release profile before building:
+
+```sh
+CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=2 \
+  cargo build --release --locked -p nyaterm-app --bin nyaterm
+```
+
+In PowerShell, set `$env:CARGO_PROFILE_RELEASE_STRIP = 'none'` and
+`$env:CARGO_PROFILE_RELEASE_DEBUG = '2'` before running the same Cargo command.
+Keep matching debug files alongside the diagnostic executable where applicable.
+On Windows, prefer the diagnostic builder below, which validates the packaged
+PDBs. Diagnostic overrides increase binary or symbol-file sizes and must not be
+set in ordinary release jobs. This does not add a release-symbol archive; a
+separately rebuilt diagnostic executable cannot symbolize an older release's
+addresses reliably.
+
 ## Windows crash diagnostic builds (#1065)
 
 Run from an x64 MSVC developer shell on Windows, with Python 3.11+, Git, and
