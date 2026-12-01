@@ -11,7 +11,8 @@ unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR L
 export CARGO_TARGET_DIR="$PWD/target/linux-focal"
 export CARGO_HOME="${NYATERM_FOCAL_CARGO_HOME:-$CARGO_TARGET_DIR/cargo}"
 export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
-export CARGO_PROFILE_RELEASE_STRIP=debuginfo
+# Use the workspace release profile, including symbol stripping. Explicit Cargo
+# profile environment overrides remain available for diagnostic builds.
 # The updater selects the signed glibc231 deb only when this binary is owned by
 # nyaterm-compat. Keep data isolation baked in for direct launches and MCP too.
 unset NYATERM_PACKAGE_MANAGER

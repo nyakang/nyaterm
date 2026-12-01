@@ -229,6 +229,15 @@ debug = false
 inherits = "dev"
 debug = "full"
 
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+# Keep unwind support for executor and plugin panic isolation. Diagnostic builds
+# override stripping and debuginfo explicitly when named stack frames are needed.
+panic = "unwind"
+strip = "symbols"
+
 # Work around the Rust 1.99.1 / LLVM SIGBUS in clearKillsForDef on macOS x64
 # while optimizing rust-i18n's large generated catalog initializer at level 3.
 # Revalidate on macOS x64 before removing this override (Actions job 134067038748).
