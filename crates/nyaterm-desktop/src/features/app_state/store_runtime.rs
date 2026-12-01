@@ -147,6 +147,7 @@ impl NyaTermApp {
     }
 
     pub(crate) fn shutdown_blocking_jobs(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        self.close_note_hosts_for_shutdown(cx);
         let networktools_worker = self.networktools.take_shutdown();
         self.stop_mcp_background_operations(cx);
         let mcp_shutdown = self

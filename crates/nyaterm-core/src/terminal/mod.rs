@@ -15,6 +15,7 @@ pub mod input_tracker;
 pub mod mouse;
 pub mod prompt;
 pub mod resize;
+pub mod script;
 pub mod shell_prompt;
 pub mod windows_terminal;
 pub mod wire_write;

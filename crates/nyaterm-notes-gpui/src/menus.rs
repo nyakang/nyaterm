@@ -16,6 +16,7 @@ pub enum MenuAction {
     Expand(bool),
     Refresh,
     Open(String),
+    OpenWindow(String),
     Rename { id: String, name: String },
     Move { id: String, parent: Option<String> },
     Delete(String),
@@ -156,6 +157,14 @@ pub fn context_menu_items(
             item(
                 t!("notes.open").to_string(),
                 MenuAction::Open(target.id.clone()),
+                &handler,
+            )
+            .icon("icons/menu/external.svg"),
+        );
+        items.push(
+            item(
+                t!("notes.openWindow").to_string(),
+                MenuAction::OpenWindow(target.id.clone()),
                 &handler,
             )
             .icon("icons/menu/external.svg"),

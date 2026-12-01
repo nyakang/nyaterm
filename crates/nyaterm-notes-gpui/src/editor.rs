@@ -291,6 +291,16 @@ pub fn body(
     mode: NoteViewMode,
     palette: ThemePalette,
 ) -> gpui::AnyElement {
+    body_with_actions(editor, markdown, mode, palette, None)
+}
+
+pub fn body_with_actions(
+    editor: &Entity<NyaDocumentEditorState>,
+    markdown: &NyaTextState,
+    mode: NoteViewMode,
+    palette: ThemePalette,
+    actions: Option<nyaterm_ui::text::NyaCodeBlockActions>,
+) -> gpui::AnyElement {
     let mut body = div().flex_1().min_h_0().min_w_0().flex();
     if matches!(mode, NoteViewMode::Source | NoteViewMode::Split) {
         body = body.child(
@@ -316,7 +326,12 @@ pub fn body(
                 .child(
                     NyaMarkdown::from_state(markdown)
                         .style(NyaTextStyle::document_preview(palette))
-                        .image_policy(NyaMarkdownImagePolicy::HttpsOnly),
+                        .image_policy(NyaMarkdownImagePolicy::HttpsOnly)
+                        .when_some(actions, |view, actions| {
+                            view.code_block_actions(move |block, window, cx| {
+                                actions(block, window, cx)
+                            })
+                        }),
                 ),
         );
     }

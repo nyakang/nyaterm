@@ -498,7 +498,7 @@ impl DesktopController {
                 .update(cx, |shell, cx| {
                     shell.app.as_ref().is_some_and(|app| {
                         let app = app.read(cx);
-                        app.has_unconfirmed_editor_changes()
+                        app.has_unconfirmed_editor_changes(cx)
                             || app.has_unconfirmed_settings_changes()
                     })
                 })
@@ -536,7 +536,7 @@ impl DesktopController {
                 let _ = shell.update(cx, |shell, cx| {
                     shell.quit_requested = false;
                     if let Some(app) = &shell.app {
-                        app.update(cx, |app, _| app.cancel_editor_exit_approval());
+                        app.update(cx, |app, cx| app.cancel_editor_exit_approval(cx));
                     }
                 });
             }
