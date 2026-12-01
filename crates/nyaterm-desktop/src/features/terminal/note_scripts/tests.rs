@@ -1,4 +1,6 @@
-use super::{NoteInputCheckpoint, NoteTerminalTarget};
+use super::{
+    NoteInputCheckpoint, NoteTerminalTarget, compact_target_name, distinguish_target_labels,
+};
 use crate::features::NyaTermApp;
 use crate::features::test_support::app_with_visible_local_session;
 use crate::models::{
@@ -11,6 +13,40 @@ use std::io::Read;
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
+
+#[test]
+fn note_target_labels_stay_compact_and_distinct_without_exposing_session_ids() {
+    let name = "生产服务器".repeat(10);
+    let mut targets = vec![
+        NoteTerminalTarget {
+            session_id: "first-full-session-id".into(),
+            instance: 7,
+            label: compact_target_name(&name),
+            details: name.clone(),
+        },
+        NoteTerminalTarget {
+            session_id: "second-full-session-id".into(),
+            instance: 8,
+            label: compact_target_name(&name),
+            details: name,
+        },
+        NoteTerminalTarget {
+            session_id: "third-full-session-id".into(),
+            instance: 9,
+            label: compact_target_name("172.16.0.100"),
+            details: "root@172.16.0.100:22".into(),
+        },
+    ];
+    distinguish_target_labels(&mut targets);
+    assert_ne!(targets[0].label, targets[1].label);
+    assert!(targets[0].label.ends_with(" · #7"));
+    assert!(targets[1].label.ends_with(" · #8"));
+    assert_eq!(targets[2].label, "172.16.0.100");
+    for target in targets {
+        assert!(!target.label.contains(&target.session_id));
+        assert!(target.label.chars().count() <= 30);
+    }
+}
 
 struct Fixture {
     cx: TestAppContext,
@@ -51,6 +87,7 @@ impl Fixture {
                 instance: app.session.input_instance(&info.id).unwrap(),
                 session_id: info.id,
                 label: "test".into(),
+                details: "test connection".into(),
             };
             (manager, target)
         });

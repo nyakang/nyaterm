@@ -58,14 +58,22 @@ impl NoteEditor {
             return RunbookView::default();
         };
         let app = app.read(cx);
+        let targets = app.note_terminal_targets();
+        let selected = self.run.target.as_ref().map(|selected| {
+            targets
+                .iter()
+                .find(|target| {
+                    target.session_id == selected.session_id && target.instance == selected.instance
+                })
+                .unwrap_or(selected)
+        });
         let checkpoint = self
             .run
             .target
             .as_ref()
             .and_then(|target| app.note_input_checkpoint(target).ok());
         RunbookView {
-            targets: app
-                .note_terminal_targets()
+            targets: targets
                 .iter()
                 .map(|target| {
                     let checkpoint = app.note_input_checkpoint(target).ok();
@@ -80,7 +88,8 @@ impl NoteEditor {
                     }
                 })
                 .collect(),
-            selected_label: self.run.target.as_ref().map(|target| target.label.clone()),
+            selected_label: selected.map(|target| target.label.clone()),
+            selected_details: selected.map(|target| target.details.clone()),
             selected_key: self.run.target.as_ref().map(target_key),
             selected_available: checkpoint.is_some(),
             insert_available: checkpoint.as_ref().is_some_and(|check| check.ready),
@@ -92,6 +101,7 @@ impl NoteEditor {
                 .and_then(|target| app.note_input_checkpoint(target).err()),
             pending: self.run.pending.as_ref().map(|pending| Review {
                 target: pending.target.label.clone(),
+                target_details: pending.target.details.clone(),
                 source: pending.source.clone(),
                 environment: pending.environment,
                 interpreter: pending
@@ -111,6 +121,11 @@ impl NoteEditor {
                 ),
             }),
             feedback: self.run.feedback.clone(),
+            feedback_details: self
+                .run
+                .last_target
+                .as_ref()
+                .map(|target| target.details.clone()),
             can_visit: self
                 .run
                 .last_target
