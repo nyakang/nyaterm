@@ -57,7 +57,7 @@ impl NyaDialog {
         Self { inner }
     }
 
-    pub fn title(mut self, title: impl IntoElement) -> Self {
+    pub fn title(mut self, title: impl IntoElement + 'static) -> Self {
         self.inner = self.inner.title(title);
         self
     }
@@ -283,17 +283,11 @@ impl NyaDialogFooter {
             .disabled(self.disabled || self.action_disabled)
             .debug_selector(|| "nya-dialog-action-button".to_string());
 
+        // Keep the buttons' keyed focus state mounted while a save disables them.
+        // Disabled buttons block pointer activation before it reaches the wrappers.
         DialogFooter::new()
-            .child(if self.disabled {
-                cancel.into_any_element()
-            } else {
-                DialogClose::new().child(cancel).into_any_element()
-            })
-            .child(if self.disabled || self.action_disabled {
-                action.into_any_element()
-            } else {
-                DialogAction::new().child(action).into_any_element()
-            })
+            .child(DialogClose::new().child(cancel))
+            .child(DialogAction::new().child(action))
     }
 }
 

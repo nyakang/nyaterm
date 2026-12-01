@@ -63,6 +63,10 @@ fn async_form_waits_for_save_rejects_duplicates_and_closes_on_success() {
     cx.simulate_keystrokes("enter");
     cx.simulate_keystrokes("enter");
     cx.simulate_keystrokes("escape");
+    for selector in ["nya-dialog-action-button", "nya-dialog-cancel-button"] {
+        let button = cx.debug_bounds(selector).expect("mounted footer button");
+        cx.simulate_click(button.center(), gpui::Modifiers::default());
+    }
     assert_eq!(calls.get(), 2, "pending saves must not be submitted twice");
     cx.update(|window, cx| assert!(window.has_active_nya_dialog(cx)));
     let failed = completion.borrow_mut().take().unwrap();
