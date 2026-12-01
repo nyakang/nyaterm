@@ -65,7 +65,7 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn fallback_terminal_cell_size(&self) -> (f32, f32) {
-        let font_size = self.settings.summary().terminal_font_size.max(8) as f32;
+        let font_size = self.effective_terminal_font_size().max(8) as f32;
         // Prefer painted fixed 18px when font is near default; scale with font otherwise.
         let cell_h = if (font_size - 14.).abs() < 0.5 {
             18.
@@ -80,7 +80,8 @@ impl NyaTermApp {
     /// Refreshes fixed-width cell metrics for the configured terminal font through GPUI TextSystem.
     pub(in crate::features) fn refresh_terminal_cell_metrics(&mut self, cx: &App) {
         let settings = self.settings.summary();
-        let font_size = settings.terminal_font_size.max(8) as f32;
+        let effective_font_size = self.effective_terminal_font_size();
+        let font_size = effective_font_size.max(8) as f32;
         let text_system = cx.text_system();
         let size = px(font_size);
         let configured_font = self.gpui_configured_terminal_font();
@@ -92,7 +93,7 @@ impl NyaTermApp {
             .as_ref()
             .filter(|cache| {
                 cache.configured_family == settings.terminal_font_family
-                    && cache.font_size == settings.terminal_font_size
+                    && cache.font_size == effective_font_size
                     && cache.font_weight == settings.terminal_font_weight
                     && cache.catalog_generation == self.settings.font_catalog_generation()
             })
@@ -114,7 +115,7 @@ impl NyaTermApp {
                 self.resolve_terminal_font_metrics(text_system, configured_font, size, weight);
             self.terminal.layout.font_metrics_cache = Some(TerminalFontMetricsCache {
                 configured_family: settings.terminal_font_family.clone(),
-                font_size: settings.terminal_font_size,
+                font_size: effective_font_size,
                 font_weight: settings.terminal_font_weight,
                 catalog_generation: self.settings.font_catalog_generation(),
                 configured_font_valid: result.configured_font_valid,
