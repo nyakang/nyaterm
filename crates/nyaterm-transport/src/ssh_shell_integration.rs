@@ -860,7 +860,7 @@ __nyaterm_file_context(){
   printf '\033]7777;NyaTermFileContext;1;%s;%s;%s;%s;%s;%s\007' "$__nyaterm_file_binding" "$pid" "$EUID" "$__nyaterm_file_seq" "$home" "$cwd"
   return "$ret"
 }
-__nyaterm_host(){ hostname 2>/dev/null || printf localhost; }
+__nyaterm_host(){ command hostname 2>/dev/null || printf localhost; }
 __nyaterm_prune_history(){
   [ -n "${NYATERM_PRUNE_HISTORY:-}" ] || return 0
   unset NYATERM_PRUNE_HISTORY
@@ -879,7 +879,7 @@ __nyaterm_emit_command(){
   local cmd="$1"
   [ -n "$cmd" ] || return 0
   if command -v base64 >/dev/null 2>&1; then
-    local b64; b64="$(printf '%s' "$cmd" | base64 | tr -d '\r\n')"
+    local b64; b64="$(printf '%s' "$cmd" | command base64 | command tr -d '\r\n')"
     [ -n "$b64" ] && printf '\033]7777;NyaTermCommand:%s\007' "$b64"
   fi
 }
@@ -1151,10 +1151,10 @@ __nyaterm_file_context(){
   printf '\033]7777;NyaTermFileContext;1;%s;%s;%s;%s;%s;%s\007' "$__nyaterm_file_binding" "$pid" "$EUID" "$__nyaterm_file_seq" "$home" "$cwd"
   return "$ret"
 }
-__nyaterm_host(){ hostname 2>/dev/null || printf localhost; }
+__nyaterm_host(){ command hostname 2>/dev/null || printf localhost; }
 __nyaterm_emit_command(){
   if [ -n "$1" ] && command -v base64 >/dev/null 2>&1; then
-    local b64; b64="$(printf '%s' "$1" | base64 | tr -d '\r\n')"
+    local b64; b64="$(printf '%s' "$1" | command base64 | command tr -d '\r\n')"
     [ -n "$b64" ] && printf '\033]7777;NyaTermCommand:%s\007' "$b64"
   fi
 }
@@ -1237,13 +1237,13 @@ function __nyaterm_file_context
 end
 function __nyaterm_emit_command
   if test -n "$argv[1]"; and command -sq base64
-    set -l b64 (printf '%s' "$argv[1]" | base64 | tr -d '\r\n')
+    set -l b64 (printf '%s' "$argv[1]" | command base64 | command tr -d '\r\n')
     test -n "$b64"; and printf '\033]7777;NyaTermCommand:%s\007' "$b64"
   end
 end
 function __nyaterm_cwd_prompt
   set -q NYATERM_FISH_CWD_READY; or return 0
-  printf '\033]7;file://%s%s\007' (hostname) (string replace -a -- '%' '%25' $PWD)
+  printf '\033]7;file://%s%s\007' (command hostname) (string replace -a -- '%' '%25' $PWD)
 end
 function __nyaterm_cwd_preexec
   set -q NYATERM_FISH_CWD_READY; or return 0
@@ -1269,7 +1269,7 @@ function __nyaterm_precmd
     printf '\033]133;D;%s\007' "$ret"
     set -e __nyaterm_cmd_active
   end
-  printf '\033]7;file://%s%s\007' (hostname) (string replace -a -- '%' '%25' $PWD)
+  printf '\033]7;file://%s%s\007' (command hostname) (string replace -a -- '%' '%25' $PWD)
   printf '\033]133;A\007'
   __nyaterm_file_context
   __nyaterm_ensure_prompt_wrapper
@@ -1315,7 +1315,7 @@ end
 "#;
 
 const BASH_CWD_ONLY_SCRIPT: &str = r#"# nyaterm cwd integration v2
-__nyaterm_host(){ hostname 2>/dev/null || printf localhost; }
+__nyaterm_host(){ command hostname 2>/dev/null || printf localhost; }
 __nyaterm_prune_history(){
   [ -n "${NYATERM_PRUNE_HISTORY:-}" ] || return 0
   unset NYATERM_PRUNE_HISTORY
@@ -1332,7 +1332,7 @@ __nyaterm_prune_history(){
 __nyaterm_emit_command(){
   local cmd="$1"
   [ -n "$cmd" ] && command -v base64 >/dev/null 2>&1 || return 0
-  local b64; b64="$(printf '%s' "$cmd" | base64 | tr -d '\r\n')"
+  local b64; b64="$(printf '%s' "$cmd" | command base64 | command tr -d '\r\n')"
   [ -n "$b64" ] && printf '\033]7777;NyaTermCommand:%s\007' "$b64"
 }
 __nyaterm_cwd_prompt(){
@@ -1375,10 +1375,10 @@ __nyaterm_install_prompt(){
 "#;
 
 const ZSH_CWD_ONLY_SCRIPT: &str = r#"# nyaterm cwd integration v2
-__nyaterm_host(){ hostname 2>/dev/null || printf localhost; }
+__nyaterm_host(){ command hostname 2>/dev/null || printf localhost; }
 __nyaterm_emit_command(){
   [ -n "$1" ] && command -v base64 >/dev/null 2>&1 || return 0
-  local b64; b64="$(printf '%s' "$1" | base64 | tr -d '\r\n')"
+  local b64; b64="$(printf '%s' "$1" | command base64 | command tr -d '\r\n')"
   [ -n "$b64" ] && printf '\033]7777;NyaTermCommand:%s\007' "$b64"
 }
 __nyaterm_cwd_prompt(){
@@ -1404,13 +1404,13 @@ __nyaterm_install_prompt(){
 const FISH_CWD_ONLY_SCRIPT: &str = r#"# nyaterm cwd integration v2
 function __nyaterm_emit_command
   if test -n "$argv[1]"; and command -sq base64
-    set -l b64 (printf '%s' "$argv[1]" | base64 | tr -d '\r\n')
+    set -l b64 (printf '%s' "$argv[1]" | command base64 | command tr -d '\r\n')
     test -n "$b64"; and printf '\033]7777;NyaTermCommand:%s\007' "$b64"
   end
 end
 function __nyaterm_cwd_prompt
   set -q NYATERM_FISH_CWD_READY; or return 0
-  printf '\033]7;file://%s%s\007' (hostname) (string replace -a -- '%' '%25' $PWD)
+  printf '\033]7;file://%s%s\007' (command hostname) (string replace -a -- '%' '%25' $PWD)
 end
 function __nyaterm_cwd_preexec
   set -q NYATERM_FISH_CWD_READY; or return 0
@@ -2052,6 +2052,29 @@ mod tests {
         assert!(state.is_normal());
     }
 
+    #[test]
+    fn injected_scripts_qualify_external_helpers_with_command() {
+        for kind in [ShellKind::Bash, ShellKind::Zsh, ShellKind::Fish] {
+            for script in [
+                super::persistent_script(kind).unwrap(),
+                super::cwd_only_script(kind).unwrap(),
+            ] {
+                assert!(
+                    script.contains("command base64 | command tr -d '\\r\\n'"),
+                    "{kind:?} script missing `command base64 | command tr`"
+                );
+                assert!(
+                    !script.contains("| base64 |") && !script.contains("| tr -d"),
+                    "{kind:?} script invokes unqualified base64 or tr"
+                );
+                assert!(
+                    script.contains("command hostname"),
+                    "{kind:?} script invokes unqualified hostname"
+                );
+            }
+        }
+    }
+
     fn count_subsequence(haystack: &[u8], needle: &[u8]) -> usize {
         haystack
             .windows(needle.len())
@@ -2062,7 +2085,7 @@ mod tests {
 
 #[cfg(all(test, unix))]
 mod file_context_tests {
-    use super::{OscStripper, ShellKind, bind_file_context, persistent_script};
+    use super::{OscStripper, ShellKind, bind_file_context, cwd_only_script, persistent_script};
     use nyaterm_core::terminal::file_context::ShellFileContext;
     #[test]
     fn real_shells_emit_fresh_context_and_keep_their_identity() {
@@ -2098,6 +2121,59 @@ mod file_context_tests {
             assert_eq!(contexts[0].home, "/tmp/nyaterm-test-home");
             let mut stripper = OscStripper::new("\x1b]7777;NyaTermReady:test\x07", None);
             assert_eq!(stripper.push(text.as_bytes()).visible, text.as_bytes());
+        }
+    }
+
+    #[test]
+    fn real_shells_emit_command_ignores_user_aliases_and_functions() {
+        for (program, kind) in [
+            ("bash", ShellKind::Bash),
+            ("zsh", ShellKind::Zsh),
+            ("fish", ShellKind::Fish),
+        ] {
+            let prefix = match kind {
+                ShellKind::Bash => {
+                    "shopt -s expand_aliases\ntr(){ echo FN_TR >&2; return 1; }\nbase64(){ echo FN_B64 >&2; return 1; }\nhostname(){ echo FN_HOST >&2; return 1; }\nalias tr='echo ALIAS_TR >&2; false'\nalias base64='echo ALIAS_B64 >&2; false'\nalias hostname='echo ALIAS_HOST >&2; false'\n"
+                }
+                ShellKind::Zsh => {
+                    "setopt aliases\nfunction tr { echo FN_TR >&2; return 1; }\nfunction base64 { echo FN_B64 >&2; return 1; }\nfunction hostname { echo FN_HOST >&2; return 1; }\nalias tr='echo ALIAS_TR >&2; false'\nalias base64='echo ALIAS_B64 >&2; false'\nalias hostname='echo ALIAS_HOST >&2; false'\n"
+                }
+                ShellKind::Fish => {
+                    "function tr; echo FN_TR >&2; return 1; end\nfunction base64; echo FN_B64 >&2; return 1; end\nfunction hostname; echo FN_HOST >&2; return 1; end\n"
+                }
+                _ => continue,
+            };
+            for base in [
+                persistent_script(kind).unwrap(),
+                cwd_only_script(kind).unwrap(),
+            ] {
+                let script = format!("{prefix}{base}\n__nyaterm_emit_command 'ls -la'\n");
+                let output = match std::process::Command::new(program)
+                    .args(["-c", &script])
+                    .output()
+                {
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        eprintln!("{program} unavailable: alias probe skipped");
+                        continue;
+                    }
+                    output => output.unwrap(),
+                };
+                assert!(
+                    output.status.success(),
+                    "{program} emit_command probe failed: stderr={}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                assert!(
+                    output.stderr.is_empty(),
+                    "{program} leaked stderr when invoking aliases: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                assert!(
+                    stdout.contains("\x1b]7777;NyaTermCommand:bHMgLWxh\x07"),
+                    "{program} missing encoded command marker in stdout={stdout:?}"
+                );
+            }
         }
     }
 }
