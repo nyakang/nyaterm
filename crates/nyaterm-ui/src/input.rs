@@ -604,7 +604,13 @@ impl NyaInputState {
             }
             return;
         }
-        if self.value(cx) == text {
+        // A mounted component still exposes its old text until the next render.
+        // Compare queued writes first so a model revert supersedes a stale write.
+        let matches = match &self.pending_value {
+            Some(pending) => pending.as_ref() == text,
+            None => self.value(cx) == text,
+        };
+        if matches {
             self.pending_external = None;
             return;
         }
@@ -1932,6 +1938,29 @@ mod tests {
                 _ => self.field.clone().into_any_element(),
             };
             div().w(px(320.)).h(px(36.)).child(input)
+        }
+    }
+
+    #[gpui::test]
+    fn unfocused_external_sync_keeps_latest_value_before_render(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (fixture, cx) = cx.add_window_view(|_, cx| SecretInputFixture::new(0, cx));
+        let field = fixture.read_with(cx, |fixture, _| fixture.field.clone());
+        for latest in ["fixture secret", "external C"] {
+            cx.update(|window, cx| {
+                _ = window.draw(cx);
+                assert!(!field.read(cx).has_focus());
+                field.update(cx, |field, cx| {
+                    field.sync_external_content("external B", cx);
+                    field.sync_external_content(latest, cx);
+                });
+            });
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                _ = window.draw(cx);
+                assert_eq!(field.read(cx).value(cx), latest);
+                assert_eq!(fixture.read(cx).changes.get(), 0);
+            });
         }
     }
 
