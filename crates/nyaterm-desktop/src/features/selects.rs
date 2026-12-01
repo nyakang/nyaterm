@@ -517,6 +517,7 @@ impl NyaTermApp {
                 let protocol = match value {
                     "telnet" => TemporaryLinkProtocol::Telnet,
                     "serial" => TemporaryLinkProtocol::Serial,
+                    "et" => TemporaryLinkProtocol::Et,
                     "mosh" => TemporaryLinkProtocol::Mosh,
                     _ => TemporaryLinkProtocol::Ssh,
                 };

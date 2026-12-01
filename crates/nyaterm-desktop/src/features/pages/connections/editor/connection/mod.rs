@@ -18,6 +18,7 @@ pub(in crate::features::pages::connections) use groups::ordered_connection_group
 use crate::models::ConnectionEditorFocusTarget;
 mod android;
 mod authentication;
+mod et;
 mod ftp;
 mod layout;
 mod local;
@@ -262,7 +263,10 @@ impl NyaTermApp {
             .filter(|_| {
                 matches!(
                     editor.kind,
-                    ConnectionKindTab::Mosh | ConnectionKindTab::Ssh | ConnectionKindTab::Telnet
+                    ConnectionKindTab::Et
+                        | ConnectionKindTab::Mosh
+                        | ConnectionKindTab::Ssh
+                        | ConnectionKindTab::Telnet
                 )
             })
             .or(editor.password_id.as_ref())
@@ -342,7 +346,10 @@ impl NyaTermApp {
             options::ssh_key_choices(self.security.ssh_keys(), editor.key_id.as_deref());
         let password_selected = if matches!(
             editor.kind,
-            ConnectionKindTab::Mosh | ConnectionKindTab::Ssh | ConnectionKindTab::Telnet
+            ConnectionKindTab::Et
+                | ConnectionKindTab::Mosh
+                | ConnectionKindTab::Ssh
+                | ConnectionKindTab::Telnet
         ) {
             editor.account_id.as_deref()
         } else {
@@ -350,7 +357,10 @@ impl NyaTermApp {
         };
         let password_reference = if matches!(
             editor.kind,
-            ConnectionKindTab::Mosh | ConnectionKindTab::Ssh | ConnectionKindTab::Telnet
+            ConnectionKindTab::Et
+                | ConnectionKindTab::Mosh
+                | ConnectionKindTab::Ssh
+                | ConnectionKindTab::Telnet
         ) {
             editor.account_id.as_ref()
         } else {
@@ -707,7 +717,10 @@ impl NyaTermApp {
             .editor_anchor(ConnectionEditorFocusTarget::Heading);
         let account_id = if matches!(
             editor.kind,
-            ConnectionKindTab::Mosh | ConnectionKindTab::Ssh | ConnectionKindTab::Telnet
+            ConnectionKindTab::Et
+                | ConnectionKindTab::Mosh
+                | ConnectionKindTab::Ssh
+                | ConnectionKindTab::Telnet
         ) {
             editor.account_id.as_deref()
         } else {

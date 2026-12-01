@@ -3,6 +3,9 @@ use std::fmt;
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum SessionNotice {
+    EtNetwork { online: bool },
+    EtHistoryReset,
+    EtInputRejected,
     MoshNetwork { online: bool, seconds: u64 },
     X11ForwardingDenied,
     X11PreparationFailed { error: nyaterm_core::x11::X11Error },
@@ -16,6 +19,9 @@ pub enum SessionNotice {
 impl SessionNotice {
     pub fn category(&self) -> &'static str {
         match self {
+            Self::EtNetwork { .. } => "et-network",
+            Self::EtHistoryReset => "et-history-reset",
+            Self::EtInputRejected => "et-input-rejected",
             Self::MoshNetwork { .. } => "mosh-network",
             Self::X11PreparationFailed { .. } => "x11-preparation-failed",
             Self::X11ForwardingDenied => "x11-forwarding-denied",

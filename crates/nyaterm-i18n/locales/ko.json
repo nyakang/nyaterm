@@ -1,4 +1,18 @@
 {
+  "et": {
+    "serverPath": "etterminal 경로",
+    "tcpHost": "ET 호스트 (비워 두면 SSH 호스트)",
+    "tcpPort": "ET TCP 포트",
+    "routing": "SSH로 인증하고 터미널을 시작합니다. ET는 송신 프록시 또는 직접 연결을 사용하며 SSH 점프 호스트를 통하지 않습니다.",
+    "terminal": "ET는 스크롤 기록을 유지하고 네트워크 복구 시 다시 연결합니다. 파일 전송에는 파일 패널을 사용하세요.",
+    "network": "ET 연결",
+    "online": "연결됨",
+    "waiting": "네트워크 복구를 기다리는 중입니다. 터미널 세션은 유지됩니다.",
+    "historyReset": "ET 기록 초기화",
+    "historyResetHelp": "서버의 재전송 기록이 손실되어 출력이 누락될 수 있습니다. 확인되지 않은 입력은 실행되지 않았을 수 있으며 자동 재전송 없이 삭제되었습니다. 명령 결과를 확인하세요.",
+    "inputRejected": "ET가 로그인 명령을 대기열에 추가하지 못했습니다",
+    "testOk": "SSH 인증 및 ET 연결에 성공했습니다."
+  },
   "fileEncoding": {
     "choose": "인코딩",
     "auto": "자동 (BOM / UTF-8)",

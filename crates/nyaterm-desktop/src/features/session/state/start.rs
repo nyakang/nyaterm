@@ -288,6 +288,10 @@ impl SessionStartFeatureState {
             return id.clone();
         }
         let (kind, ai_execution_profile) = match &connection.config {
+            ConnectionType::Et {
+                ai_execution_profile,
+                ..
+            } => (SessionKind::Et, *ai_execution_profile),
             ConnectionType::Mosh {
                 ai_execution_profile,
                 ..

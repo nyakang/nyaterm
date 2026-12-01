@@ -39,6 +39,7 @@ fn session_start_focus_target(config: &ConnectionType) -> SessionStartFocusTarge
             SessionStartFocusTarget::RemoteDesktop
         }
         ConnectionType::Adb { .. }
+        | ConnectionType::Et { .. }
         | ConnectionType::Mosh { .. }
         | ConnectionType::Ssh { .. }
         | ConnectionType::LocalTerminal { .. }
@@ -843,7 +844,11 @@ impl NyaTermApp {
                     cx,
                 );
             }
-            ConnectionType::Mosh {
+            ConnectionType::Et {
+                ai_execution_profile,
+                ..
+            }
+            | ConnectionType::Mosh {
                 ai_execution_profile,
                 ..
             }
@@ -1217,8 +1222,11 @@ impl NyaTermApp {
             suppress_serial_prompt: _,
             request_id,
         } = options;
+        let is_et = matches!(connection.config, ConnectionType::Et { .. });
         let is_mosh = matches!(connection.config, ConnectionType::Mosh { .. });
-        let kind = if is_mosh {
+        let kind = if is_et {
+            SessionKind::Et
+        } else if is_mosh {
             SessionKind::Mosh
         } else {
             SessionKind::Ssh
@@ -1283,6 +1291,21 @@ impl NyaTermApp {
             kind,
             session_start_tx,
             move || {
+                let et_settings = if is_et {
+                    let id = connection.id.clone();
+                    let fresh = build_context
+                        .store
+                        .request_fn(nyaterm_store::StoreDomain::Connections, move |store| {
+                            store.get_connection(&id)
+                        })
+                        .map_err(|error| error.to_string())?;
+                    match fresh.as_ref().unwrap_or(&connection).config.clone() {
+                        ConnectionType::Et { et, .. } => Some(et),
+                        _ => return Err("saved connection protocol changed".into()),
+                    }
+                } else {
+                    None
+                };
                 let mosh_settings = if is_mosh {
                     let id = connection.id.clone();
                     let fresh = build_context
@@ -1303,10 +1326,10 @@ impl NyaTermApp {
                     &mut Vec::new(),
                     &build_context,
                 )?;
-                if let Some(mode) = ssh_runtime_mode.filter(|_| !is_mosh) {
+                if let Some(mode) = ssh_runtime_mode.filter(|_| !is_mosh && !is_et) {
                     config.runtime_mode = mode;
                 }
-                if is_mosh {
+                if is_mosh || is_et {
                     config.runtime_mode =
                         nyaterm_core::models::ssh_runtime::SshRuntimeMode::Standard;
                 }
@@ -1319,15 +1342,32 @@ impl NyaTermApp {
                     config.pixel_width = geometry.pixel_width;
                     config.pixel_height = geometry.pixel_height;
                 }
-                if is_mosh {
+                if is_mosh || is_et {
                     config.deferred_pty = false;
                     config.terminal_shell_integration = false;
                     config.sftp.cwd_follow_mode = nyaterm_transport::SftpCwdFollowMode::Off;
-                    config.encoding = "UTF-8".into();
+                    if is_mosh {
+                        config.encoding = "UTF-8".into();
+                    }
                 }
                 let multiplex =
                     open_ssh_multiplex_handle(config.clone()).map_err(|error| error.to_string())?;
                 let connection = ssh_connections.register(multiplex_key, multiplex);
+                if let Some(settings) = et_settings {
+                    let et = nyaterm_transport::et::EtSessionConfig {
+                        ssh: config,
+                        settings,
+                    };
+                    let info = session_manager
+                        .create_et_session(et.clone(), connection.handle())
+                        .map_err(|error| error.to_string())?;
+                    return Ok(SessionStartSuccess::ssh(
+                        Arc::clone(&session_manager),
+                        info,
+                        connection,
+                        Some(SessionLaunchConfig::Et(Box::new(et))),
+                    ));
+                }
                 if let Some(settings) = mosh_settings {
                     let mosh = nyaterm_transport::mosh::MoshSessionConfig {
                         ssh: config,
@@ -2545,7 +2585,7 @@ mod tests {
                 store.save_connection(&jump)
             })
             .unwrap();
-        for kind in ["ssh", "mosh"] {
+        for kind in ["ssh", "mosh", "et"] {
             let saved: SavedConnection = serde_json::from_value(serde_json::json!({
                 "id":"target-policy", "name":"Target", "type":kind, "host":"target.example.test", "username":"test",
                 "auth":{"mode":"agent"}, "auth_agent_policy":target_policy,
@@ -2561,6 +2601,9 @@ mod tests {
             let mut stale = saved;
             match &mut stale.config {
                 ConnectionType::Ssh {
+                    auth_agent_policy, ..
+                }
+                | ConnectionType::Et {
                     auth_agent_policy, ..
                 }
                 | ConnectionType::Mosh {

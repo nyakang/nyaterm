@@ -33,6 +33,7 @@
     "source": "models/connection.rs",
     "fields": {
       "mosh": "portable:mosh",
+      "et": "portable:et",
       "host": "portable:endpoint",
       "endpoint": "portable:endpoint",
       "settings": "local",

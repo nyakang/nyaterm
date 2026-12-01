@@ -157,6 +157,7 @@ impl SavedConnection {
             ConnectionType::Adb { ref device, .. } if device.is_mtp() => "Android MTP",
             ConnectionType::Adb { .. } => "ADB",
             ConnectionType::Ssh { .. } => "SSH",
+            ConnectionType::Et { .. } => "ET",
             ConnectionType::Mosh { .. } => "Mosh",
             ConnectionType::LocalTerminal { .. } => "Local",
             ConnectionType::Telnet { .. } => "Telnet",
@@ -171,7 +172,13 @@ impl SavedConnection {
     pub fn endpoint(&self) -> String {
         match &self.config {
             ConnectionType::Adb { device, .. } => device.serial(),
-            ConnectionType::Mosh {
+            ConnectionType::Et {
+                host,
+                port,
+                username,
+                ..
+            }
+            | ConnectionType::Mosh {
                 host,
                 port,
                 username,

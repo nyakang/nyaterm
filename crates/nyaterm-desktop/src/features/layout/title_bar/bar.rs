@@ -978,7 +978,10 @@ impl NyaTermApp {
                     .session
                     .session_info(session_id)
                     .is_some_and(|session| {
-                        matches!(session.kind, SessionKind::Ssh | SessionKind::Mosh)
+                        matches!(
+                            session.kind,
+                            SessionKind::Ssh | SessionKind::Mosh | SessionKind::Et
+                        )
                     })
                 && let Some(endpoint) = self.session.endpoint(session_id)
             {
@@ -1176,6 +1179,7 @@ fn session_kind_label(kind: SessionKind) -> &'static str {
     match kind {
         SessionKind::LocalPty => "Local",
         SessionKind::Ssh | SessionKind::RawTcp => "SSH",
+        SessionKind::Et => "ET",
         SessionKind::Mosh => "Mosh",
         SessionKind::Telnet => "Telnet",
         SessionKind::Serial => "Serial",

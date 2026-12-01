@@ -1,4 +1,5 @@
 pub mod basis;
+pub mod et;
 pub mod mosh;
 pub mod spice;
 
@@ -45,6 +46,7 @@ impl<T> BatchField<T> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ConnectionBatchKind {
     Mosh,
+    Et,
     Adb,
     Ssh,
     LocalTerminal,
@@ -60,6 +62,7 @@ impl ConnectionBatchKind {
     pub fn from_config(config: &ConnectionType) -> Self {
         match config {
             ConnectionType::Adb { .. } => Self::Adb,
+            ConnectionType::Et { .. } => Self::Et,
             ConnectionType::Mosh { .. } => Self::Mosh,
             ConnectionType::Ssh { .. } => Self::Ssh,
             ConnectionType::LocalTerminal { .. } => Self::LocalTerminal,
@@ -74,7 +77,7 @@ impl ConnectionBatchKind {
 
     pub fn default_port(self) -> u16 {
         match self {
-            Self::Ssh | Self::Mosh => default_ssh_port(),
+            Self::Ssh | Self::Mosh | Self::Et => default_ssh_port(),
             Self::Telnet => super::default_telnet_port(),
             Self::Rdp => super::default_rdp_port(),
             Self::Vnc => super::default_vnc_port(),
@@ -93,6 +96,7 @@ impl ConnectionBatchKind {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConnectionBatchEdit {
     pub mosh: mosh::MoshBatchEdit,
+    pub et: et::EtBatchEdit,
     pub spice: spice::SpiceBatchEdit,
     pub group_id: BatchField<String>,
     pub description: BatchField<String>,
@@ -241,7 +245,8 @@ pub struct ConnectionBatchEdit {
 impl ConnectionBatchEdit {
     /// Whether every field is still `Unchanged`.
     pub fn is_empty(&self) -> bool {
-        self.mosh.is_empty()
+        self.et.is_empty()
+            && self.mosh.is_empty()
             && self.spice.is_empty()
             && self.group_id.is_unchanged()
             && self.description.is_unchanged()
@@ -505,7 +510,9 @@ impl ConnectionBatchApplyReport {
 
 fn endpoint_user_default(config: &ConnectionType) -> String {
     match config {
-        ConnectionType::Mosh { .. } | ConnectionType::Ssh { .. } => default_ssh_user(),
+        ConnectionType::Et { .. } | ConnectionType::Mosh { .. } | ConnectionType::Ssh { .. } => {
+            default_ssh_user()
+        }
         _ => String::new(),
     }
 }
@@ -513,7 +520,9 @@ fn endpoint_user_default(config: &ConnectionType) -> String {
 fn endpoint_port_default(config: &ConnectionType) -> u16 {
     match config {
         ConnectionType::Adb { .. } => 0,
-        ConnectionType::Ssh { .. } | ConnectionType::Mosh { .. } => default_ssh_port(),
+        ConnectionType::Ssh { .. } | ConnectionType::Et { .. } | ConnectionType::Mosh { .. } => {
+            default_ssh_port()
+        }
         ConnectionType::Telnet { .. } => super::default_telnet_port(),
         ConnectionType::Rdp { .. } => super::default_rdp_port(),
         ConnectionType::Vnc { .. } => super::default_vnc_port(),
@@ -531,7 +540,7 @@ fn endpoint_port_default(config: &ConnectionType) -> u16 {
 
 fn backspace_default(config: &ConnectionType) -> String {
     match config {
-        ConnectionType::Mosh { .. } | ConnectionType::Ssh { .. } => {
+        ConnectionType::Et { .. } | ConnectionType::Mosh { .. } | ConnectionType::Ssh { .. } => {
             super::default_backspace_mode_ssh()
         }
         ConnectionType::Telnet { .. } => super::default_backspace_mode_telnet(),
@@ -543,7 +552,8 @@ fn backspace_default(config: &ConnectionType) -> String {
 fn supports_endpoint(config: &ConnectionType) -> bool {
     matches!(
         config,
-        ConnectionType::Mosh { .. }
+        ConnectionType::Et { .. }
+            | ConnectionType::Mosh { .. }
             | ConnectionType::Ssh { .. }
             | ConnectionType::Telnet { .. }
             | ConnectionType::Rdp { .. }
@@ -555,7 +565,8 @@ fn supports_endpoint(config: &ConnectionType) -> bool {
 fn supports_terminal_encoding(config: &ConnectionType) -> bool {
     matches!(
         config,
-        ConnectionType::Ssh { .. }
+        ConnectionType::Et { .. }
+            | ConnectionType::Ssh { .. }
             | ConnectionType::LocalTerminal { .. }
             | ConnectionType::Telnet { .. }
             | ConnectionType::Serial { .. }
@@ -565,7 +576,8 @@ fn supports_terminal_encoding(config: &ConnectionType) -> bool {
 fn supports_backspace(config: &ConnectionType) -> bool {
     matches!(
         config,
-        ConnectionType::Mosh { .. }
+        ConnectionType::Et { .. }
+            | ConnectionType::Mosh { .. }
             | ConnectionType::Ssh { .. }
             | ConnectionType::Telnet { .. }
             | ConnectionType::Serial { .. }
@@ -582,6 +594,7 @@ pub fn apply_connection_batch_edit(
 ) -> ConnectionBatchApplyReport {
     let mut report = ConnectionBatchApplyReport::default();
     edit.spice.apply(&mut connection.config, &mut report);
+    edit.et.apply(&mut connection.config, &mut report);
     edit.mosh.apply(&mut connection.config, &mut report);
 
     let apply = |condition: bool, touched: bool, report: &mut ConnectionBatchApplyReport| {
@@ -655,7 +668,8 @@ pub fn apply_connection_batch_edit(
                 BatchField::Unchanged => unreachable!(),
             };
             match &mut connection.config {
-                ConnectionType::Mosh { port: slot, .. }
+                ConnectionType::Et { port: slot, .. }
+                | ConnectionType::Mosh { port: slot, .. }
                 | ConnectionType::Ssh { port: slot, .. }
                 | ConnectionType::Telnet { port: slot, .. }
                 | ConnectionType::Rdp { port: slot, .. }
@@ -683,7 +697,8 @@ pub fn apply_connection_batch_edit(
                 BatchField::Unchanged => unreachable!(),
             };
             match &mut connection.config {
-                ConnectionType::Mosh { username: slot, .. }
+                ConnectionType::Et { username: slot, .. }
+                | ConnectionType::Mosh { username: slot, .. }
                 | ConnectionType::Ssh { username: slot, .. }
                 | ConnectionType::Telnet { username: slot, .. }
                 | ConnectionType::Rdp { username: slot, .. }
@@ -727,7 +742,8 @@ pub fn apply_connection_batch_edit(
                 BatchField::Unchanged => unreachable!(),
             };
             match &mut connection.config {
-                ConnectionType::Ssh { encoding, .. }
+                ConnectionType::Et { encoding, .. }
+                | ConnectionType::Ssh { encoding, .. }
                 | ConnectionType::LocalTerminal { encoding, .. }
                 | ConnectionType::Telnet { encoding, .. }
                 | ConnectionType::Serial { encoding, .. } => *encoding = value,
@@ -746,7 +762,8 @@ pub fn apply_connection_batch_edit(
                 BatchField::Unchanged => unreachable!(),
             };
             match &mut connection.config {
-                ConnectionType::Mosh { backspace_mode, .. }
+                ConnectionType::Et { backspace_mode, .. }
+                | ConnectionType::Mosh { backspace_mode, .. }
                 | ConnectionType::Ssh { backspace_mode, .. }
                 | ConnectionType::Telnet { backspace_mode, .. }
                 | ConnectionType::Serial { backspace_mode, .. } => *backspace_mode = value,
@@ -777,7 +794,8 @@ pub fn apply_connection_batch_edit(
     }
     let dynamic_title_ok = matches!(
         connection.config,
-        ConnectionType::Mosh { .. }
+        ConnectionType::Et { .. }
+            | ConnectionType::Mosh { .. }
             | ConnectionType::Ssh { .. }
             | ConnectionType::LocalTerminal { .. }
     );
@@ -786,7 +804,10 @@ pub fn apply_connection_batch_edit(
         if dynamic_title_ok {
             let value = flag_value(&edit.dynamic_tab_title, false);
             match &mut connection.config {
-                ConnectionType::Mosh {
+                ConnectionType::Et {
+                    dynamic_tab_title, ..
+                }
+                | ConnectionType::Mosh {
                     dynamic_tab_title, ..
                 }
                 | ConnectionType::Ssh {
@@ -1138,7 +1159,11 @@ pub fn apply_connection_batch_edit(
     }
     if !edit.auth_agent_endpoint.is_unchanged() {
         apply(is_ssh, true, &mut report);
-        if let ConnectionType::Mosh {
+        if let ConnectionType::Et {
+            auth_agent_endpoint,
+            ..
+        }
+        | ConnectionType::Mosh {
             auth_agent_endpoint,
             ..
         }
@@ -1954,6 +1979,17 @@ fn list_value(field: &BatchField<Vec<String>>) -> Vec<String> {
 /// Validation shared by the desktop form and the store job.
 pub fn validate_connection_batch_edit(edit: &ConnectionBatchEdit) -> Result<(), String> {
     edit.spice.validate()?;
+    let mut et = crate::et::EtSettings::default();
+    if let BatchField::Set(value) = &edit.et.server_path {
+        et.server_path = value.clone();
+    }
+    if let BatchField::Set(value) = &edit.et.tcp_host {
+        et.tcp_host = value.clone();
+    }
+    if let BatchField::Set(value) = edit.et.tcp_port {
+        et.tcp_port = value;
+    }
+    et.validate().map_err(str::to_owned)?;
     if !edit.has_changes() {
         return Err("no fields selected".to_string());
     }

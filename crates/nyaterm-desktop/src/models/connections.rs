@@ -1,3 +1,4 @@
+pub(crate) mod et;
 pub(crate) mod mosh;
 pub(crate) mod spice;
 
@@ -113,6 +114,9 @@ pub(crate) enum ConnectionEditorCredentialOverlay {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ConnectionEditorField {
+    EtServerPath,
+    EtTcpHost,
+    EtTcpPort,
     MoshServerPath,
     MoshUdpHost,
     MoshPortStart,
@@ -181,7 +185,10 @@ impl ConnectionEditorField {
             Self::AndroidMaxSize | Self::AndroidFps | Self::AndroidBitRate => {
                 ConnectionEditorSection::AndroidScreen
             }
-            Self::MoshServerPath
+            Self::EtServerPath
+            | Self::EtTcpHost
+            | Self::EtTcpPort
+            | Self::MoshServerPath
             | Self::MoshUdpHost
             | Self::MoshPortStart
             | Self::MoshPortEnd
@@ -316,6 +323,7 @@ pub(crate) fn serial_session_title(
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct ConnectionEditorState {
     pub(crate) mosh: mosh::MoshEditorDraft,
+    pub(crate) et: et::EtEditorDraft,
     /// "Default session settings" mode: the same editor surface minus the
     /// basic-info tab, saving reusable parameters instead of a connection.
     pub(crate) defaults_mode: bool,
@@ -491,7 +499,7 @@ impl ConnectionEditorState {
         self.host = source.host.clone();
         self.username = source.username.clone();
         let standard_port = match source.kind {
-            ConnectionKindTab::Mosh | ConnectionKindTab::Ssh => "22",
+            ConnectionKindTab::Et | ConnectionKindTab::Mosh | ConnectionKindTab::Ssh => "22",
             ConnectionKindTab::Telnet => "23",
             ConnectionKindTab::Rdp => "3389",
             ConnectionKindTab::Vnc => "5900",

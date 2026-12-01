@@ -408,7 +408,7 @@ impl NyaTermApp {
             .then(|| reconnect_session_id.clone().unwrap_or_else(uuid));
         let multiplex_key = matches!(
             launch_config,
-            SessionLaunchConfig::Ssh(_) | SessionLaunchConfig::Mosh(_)
+            SessionLaunchConfig::Ssh(_) | SessionLaunchConfig::Mosh(_) | SessionLaunchConfig::Et(_)
         )
         .then(|| format!("ssh-session:{}", uuid()));
         let request_id = self.register_pending_session_start(
@@ -443,6 +443,9 @@ impl NyaTermApp {
         );
 
         let attempt = self.session.start.attempt(&request_id);
+        if let SessionLaunchConfig::Et(config) = &mut launch_config {
+            config.ssh.bind_attempt(attempt.clone());
+        }
         if let SessionLaunchConfig::Mosh(config) = &mut launch_config {
             config.ssh.bind_attempt(attempt.clone());
         }
@@ -1009,6 +1012,7 @@ impl NyaTermApp {
                     })
                     .unwrap_or_else(|| launch_config_for_session_info(&session_info));
                 let ssh_config = match &launch_config {
+                    SessionLaunchConfig::Et(config) => Some(config.ssh.clone()),
                     SessionLaunchConfig::Mosh(config) => Some(config.ssh.clone()),
                     SessionLaunchConfig::Ssh(config) => Some(config.as_ref().clone()),
                     _ => None,
@@ -1414,6 +1418,7 @@ fn session_kind_for_launch_config(config: &SessionLaunchConfig) -> SessionKind {
         SessionLaunchConfig::AdbFiles(_) => SessionKind::AdbFiles,
         SessionLaunchConfig::AdbScreen(_) => SessionKind::AdbScreen,
         SessionLaunchConfig::Local(_) => SessionKind::LocalPty,
+        SessionLaunchConfig::Et(_) => SessionKind::Et,
         SessionLaunchConfig::Mosh(_) => SessionKind::Mosh,
         SessionLaunchConfig::Ssh(_) => SessionKind::Ssh,
         SessionLaunchConfig::Telnet(config) if config.raw_tcp => SessionKind::RawTcp,
@@ -1463,6 +1468,21 @@ fn create_session_from_launch_config(
                 ftp_service: None,
             })
             .map_err(|error| error.to_string()),
+        SessionLaunchConfig::Et(config) => {
+            let handle =
+                open_ssh_multiplex_handle(config.ssh.clone()).map_err(|error| error.to_string())?;
+            let connection =
+                ssh_connections.register(multiplex_key.expect("Et SSH connection key"), handle);
+            let info = session_manager
+                .create_et_session(*config, connection.handle())
+                .map_err(|error| error.to_string())?;
+            Ok(SessionStartSuccess::ssh(
+                Arc::clone(session_manager),
+                info,
+                connection,
+                None,
+            ))
+        }
         SessionLaunchConfig::Mosh(config) => {
             let handle =
                 open_ssh_multiplex_handle(config.ssh.clone()).map_err(|error| error.to_string())?;
@@ -1537,6 +1557,7 @@ fn launch_config_for_session_info(info: &SessionInfo) -> SessionLaunchConfig {
             pixel_width: 0,
             pixel_height: 0,
         }),
+        SessionKind::Et => SessionLaunchConfig::Et(Box::default()),
         SessionKind::Mosh => SessionLaunchConfig::Mosh(Box::default()),
         SessionKind::Ssh => SessionLaunchConfig::Ssh(Box::default()),
         SessionKind::Telnet | SessionKind::RawTcp => {

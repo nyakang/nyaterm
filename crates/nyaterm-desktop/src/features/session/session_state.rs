@@ -83,6 +83,21 @@ impl NyaTermApp {
                     details.push((t!("sessionInfo.workingDir"), dir.display().to_string()));
                 }
             }
+            SessionLaunchConfig::Et(config) => {
+                details.push((t!("sessionInfo.launch"), "ET".into()));
+                details.push((t!("sessionInfo.host"), config.ssh.host.clone()));
+                details.push((t!("sessionInfo.port"), config.ssh.port.to_string()));
+                details.push((t!("sessionInfo.username"), config.ssh.username.clone()));
+                details.push((
+                    t!("et.tcpHost"),
+                    if config.settings.tcp_host.is_empty() {
+                        config.ssh.host.clone()
+                    } else {
+                        config.settings.tcp_host.clone()
+                    },
+                ));
+                details.push((t!("et.tcpPort"), config.settings.tcp_port.to_string()));
+            }
             SessionLaunchConfig::Mosh(config) => {
                 details.push((t!("sessionInfo.launch"), "Mosh".into()));
                 details.push((t!("sessionInfo.host"), config.ssh.host.clone()));

@@ -64,6 +64,26 @@ pub fn connection_detail_rows(
             copyable_value_detail_row("Android".into(), device.serial()),
             copyable_text_detail_row(t!("android.directory").into_owned(), directory),
         ],
+        nyaterm_core::ConnectionType::Et {
+            host,
+            port,
+            username,
+            et,
+            ..
+        } => vec![
+            copyable_text_detail_row(t!("savedConnections.host").to_string(), host),
+            copyable_value_detail_row("SSH".into(), port.to_string()),
+            copyable_text_detail_row(t!("savedConnections.user").to_string(), username),
+            copyable_text_detail_row(
+                t!("et.tcpHost").to_string(),
+                if et.tcp_host.is_empty() {
+                    host
+                } else {
+                    &et.tcp_host
+                },
+            ),
+            copyable_value_detail_row(t!("et.tcpPort").to_string(), et.tcp_port.to_string()),
+        ],
         nyaterm_core::ConnectionType::Mosh {
             host,
             port,

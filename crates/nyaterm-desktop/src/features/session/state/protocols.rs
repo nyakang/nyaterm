@@ -12,7 +12,7 @@ use nyaterm_transport::{SessionEvent, SshMultiplexHandle, SshSessionConfig};
 use std::collections::VecDeque;
 
 impl SessionFeatureState {
-    pub(in crate::features::session) fn mosh_auxiliary_candidates(&self) -> Vec<String> {
+    pub(in crate::features::session) fn resilient_auxiliary_candidates(&self) -> Vec<String> {
         self.metadata
             .iter()
             .filter(|(id, meta)| {
@@ -20,18 +20,19 @@ impl SessionFeatureState {
                     && matches!(
                         meta.launch_config,
                         crate::models::SessionLaunchConfig::Mosh(_)
+                            | crate::models::SessionLaunchConfig::Et(_)
                     )
-                    && !self.protocols.mosh_auxiliary.contains_key(*id)
+                    && !self.protocols.resilient_auxiliary.contains_key(*id)
             })
             .map(|(id, _)| id.clone())
             .collect()
     }
-    pub(in crate::features::session) fn register_mosh_auxiliary(
+    pub(in crate::features::session) fn register_resilient_auxiliary(
         &mut self,
         id: String,
-        job: crate::features::session::mosh_auxiliary::AuxiliaryJob,
+        job: crate::features::session::resilient_auxiliary::AuxiliaryJob,
     ) {
-        self.protocols.mosh_auxiliary.insert(id, job);
+        self.protocols.resilient_auxiliary.insert(id, job);
     }
 
     pub(in crate::features::session) fn start_zmodem_runtime(
@@ -367,7 +368,7 @@ impl SessionFeatureState {
         }
         self.clear_pending_command_submissions(session_id);
         self.protocols.remote_files.remove(session_id);
-        self.protocols.mosh_auxiliary.remove(session_id);
+        self.protocols.resilient_auxiliary.remove(session_id);
         self.protocols.ssh_connections.remove(session_id);
         Some(SessionDisconnectUpdate {
             already_disconnected,
@@ -383,7 +384,7 @@ impl SessionFeatureState {
         self.remove_zmodem_session_runtime(session_id);
         self.remove_trzsz_session_runtime(session_id);
         self.remove_remote_file_service(session_id);
-        self.protocols.mosh_auxiliary.remove(session_id);
+        self.protocols.resilient_auxiliary.remove(session_id);
         self.protocols.ssh_connections.remove(session_id);
         self.order.retain(|id| id != session_id);
         self.active.history.retain(|id| id != session_id);

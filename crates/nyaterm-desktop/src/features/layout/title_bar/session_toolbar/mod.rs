@@ -48,7 +48,9 @@ impl NyaTermApp {
         let host = local
             || (matches!(
                 metadata.launch_config,
-                SessionLaunchConfig::Ssh(_) | SessionLaunchConfig::Mosh(_)
+                SessionLaunchConfig::Ssh(_)
+                    | SessionLaunchConfig::Mosh(_)
+                    | SessionLaunchConfig::Et(_)
             ) && metadata.ssh_runtime_mode() == Some(SshRuntimeMode::Standard)
                 && metadata
                     .ssh_config

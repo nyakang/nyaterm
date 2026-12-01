@@ -2,6 +2,7 @@
 pub enum TemporaryLinkProtocol {
     Ssh,
     Mosh,
+    Et,
     Telnet,
     Serial,
 }
@@ -11,6 +12,7 @@ impl TemporaryLinkProtocol {
         match self {
             Self::Ssh => "ssh",
             Self::Mosh => "mosh",
+            Self::Et => "et",
             Self::Telnet => "telnet",
             Self::Serial => "serial",
         }
@@ -85,6 +87,16 @@ const UNSUPPORTED_LONG_OPTIONS: [&str; 7] = [
     "identityfile",
     "controlpath",
 ];
+
+pub fn parse_temporary_et_link(input: &str) -> Result<TemporarySshLinkConfig, TemporaryLinkError> {
+    let input = input.trim();
+    let target = if input.to_ascii_lowercase().starts_with("et://") {
+        format!("ssh://{}", &input[5..])
+    } else {
+        input.to_owned()
+    };
+    parse_temporary_ssh_link(&target)
+}
 
 pub fn parse_temporary_mosh_link(
     input: &str,

@@ -329,7 +329,7 @@ fn protocol_selectors(kind: ConnectionKindTab) -> (&'static str, &'static str) {
             "connection-editor-adb-section",
             "connection-editor-adb-advanced",
         ),
-        ConnectionKindTab::Mosh | ConnectionKindTab::Ssh => (
+        ConnectionKindTab::Et | ConnectionKindTab::Mosh | ConnectionKindTab::Ssh => (
             "connection-editor-ssh-section",
             "connection-editor-ssh-advanced",
         ),
@@ -378,6 +378,7 @@ fn group(id: &str, name: &str, parent_id: Option<&str>, sort_order: i32) -> Grou
 
 fn editor(group_id: Option<&str>, pending_group_name: Option<&str>) -> ConnectionEditorState {
     ConnectionEditorState {
+        et: Default::default(),
         mosh: Default::default(),
         defaults_mode: false,
         android_usb: false,
@@ -2562,5 +2563,50 @@ fn login_identity_picker_keeps_policies_separate_and_discards_stale_previews(
             state.set_editor_agent_identity_picker_open(false);
             assert!(!state.set_editor_agent_preview(old, Default::default()));
         })
+    });
+}
+
+#[gpui::test]
+fn et_editor_displays_distinct_ssh_and_et_endpoints(cx: &mut TestAppContext) {
+    let root = TestConfigDir::new("nyaterm-et-editor-endpoints");
+    let (app, vcx) = hosted_editor(cx, root.path(), 760., 1000., 12.);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let mut draft = editor(None, None);
+            draft.kind = ConnectionKindTab::Et;
+            draft.host = "ssh.example.test".into();
+            draft.port = "2222".into();
+            draft.et.tcp_host = "et.example.test".into();
+            draft.et.tcp_port = "2023".into();
+            app.connection_state.begin_editor(draft);
+            app.connection_state.build_editor_fields(cx);
+            cx.notify();
+        });
+    });
+    draw_editor(&app, vcx);
+    for selector in [
+        "connection-editor-field-Port",
+        "connection-editor-field-EtTcpHost",
+        "connection-editor-field-EtTcpPort",
+    ] {
+        let bounds = vcx
+            .debug_bounds(selector)
+            .expect("ET endpoint field is rendered");
+        assert!(bounds.size.width > px(0.) && bounds.size.height > px(0.));
+    }
+    vcx.update(|_, cx| {
+        let state = &app.read(cx).connection_state;
+        assert_eq!(
+            state.editor_number_fields()[&ConnectionEditorField::Port]
+                .read(cx)
+                .value(cx),
+            "2222"
+        );
+        assert_eq!(
+            state.editor_fields()[&ConnectionEditorField::EtTcpPort]
+                .read(cx)
+                .value(cx),
+            "2023"
+        );
     });
 }

@@ -1,4 +1,18 @@
 {
+  "et": {
+    "serverPath": "etterminal 路径",
+    "tcpHost": "ET 主机（留空使用 SSH 主机）",
+    "tcpPort": "ET TCP 端口",
+    "routing": "SSH 用于认证和启动终端。ET 单独直连或使用出站代理；SSH 跳板不承载 ET 流量。",
+    "terminal": "ET 保留终端滚屏并在网络恢复后续接。请使用文件面板传输文件。",
+    "network": "ET 连接",
+    "online": "已连接",
+    "waiting": "正在等待网络恢复，终端会话已保留。",
+    "historyReset": "ET 历史已重置",
+    "historyResetHelp": "服务端丢失了重放历史，输出可能缺失。未确认输入可能尚未执行，已丢弃且不会自动重发。请先检查命令执行结果。",
+    "inputRejected": "ET 无法将登录后命令加入队列",
+    "testOk": "SSH 认证及 ET 连接成功。"
+  },
   "fileEncoding": {
     "choose": "编码",
     "auto": "自动识别（BOM / UTF-8）",

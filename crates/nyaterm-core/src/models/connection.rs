@@ -533,6 +533,27 @@ impl Default for TelnetAutoLoginConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ConnectionType {
+    Et {
+        host: String,
+        #[serde(default = "default_ssh_port")]
+        port: u16,
+        #[serde(default = "default_ssh_user")]
+        username: String,
+        #[serde(default = "default_backspace_mode_ssh")]
+        backspace_mode: String,
+        #[serde(default)]
+        ai_execution_profile: AiExecutionProfile,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auth_agent_endpoint: Option<SshAgentEndpoint>,
+        #[serde(default, skip_serializing_if = "SshAgentAuthPolicy::is_all")]
+        auth_agent_policy: SshAgentAuthPolicy,
+        #[serde(default, skip_serializing_if = "is_false")]
+        dynamic_tab_title: bool,
+        #[serde(default)]
+        et: crate::et::EtSettings,
+        #[serde(default)]
+        encoding: String,
+    },
     Mosh {
         host: String,
         #[serde(default = "default_ssh_port")]
@@ -1009,11 +1030,39 @@ pub enum AssetDeviceType {
 
 impl ConnectionType {
     pub fn is_ssh_backed(&self) -> bool {
-        matches!(self, Self::Ssh { .. } | Self::Mosh { .. })
+        matches!(self, Self::Ssh { .. } | Self::Mosh { .. } | Self::Et { .. })
     }
 
     /// Authentication view only; never serialize this in place of the saved protocol.
     pub fn ssh_bootstrap_config(&self) -> Self {
+        if let Self::Et {
+            host,
+            port,
+            username,
+            backspace_mode,
+            ai_execution_profile,
+            auth_agent_endpoint,
+            auth_agent_policy,
+            dynamic_tab_title,
+            encoding,
+            ..
+        } = self
+        {
+            return Self::Ssh {
+                host: host.clone(),
+                port: *port,
+                username: username.clone(),
+                backspace_mode: backspace_mode.clone(),
+                ai_execution_profile: *ai_execution_profile,
+                auth_agent_endpoint: auth_agent_endpoint.clone(),
+                auth_agent_policy: auth_agent_policy.clone(),
+                dynamic_tab_title: *dynamic_tab_title,
+                encoding: encoding.clone(),
+                x11_forwarding: false,
+                agent_forwarding_config: None,
+                legacy_agent_forwarding: None,
+            };
+        }
         if let Self::Mosh {
             host,
             port,
@@ -1047,7 +1096,10 @@ impl ConnectionType {
 
     pub fn dynamic_tab_title_enabled(&self) -> bool {
         match self {
-            Self::Mosh {
+            Self::Et {
+                dynamic_tab_title, ..
+            }
+            | Self::Mosh {
                 dynamic_tab_title, ..
             }
             | Self::Ssh {

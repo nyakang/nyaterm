@@ -1,4 +1,18 @@
 {
+  "et": {
+    "serverPath": "Chemin de etterminal",
+    "tcpHost": "Hôte ET (vide : hôte SSH)",
+    "tcpPort": "Port TCP ET",
+    "routing": "SSH authentifie et démarre le terminal. ET se connecte séparément, directement ou via le proxy sortant ; les bastions SSH ne transportent pas ET.",
+    "terminal": "ET conserve le défilement et se reconnecte après une coupure réseau. Utilisez le navigateur de fichiers pour les transferts.",
+    "network": "Connexion ET",
+    "online": "Connecté",
+    "waiting": "En attente du réseau ; la session du terminal est conservée.",
+    "historyReset": "Historique ET réinitialisé",
+    "historyResetHelp": "Le serveur a perdu son historique de retransmission. Des sorties peuvent manquer. Les entrées non confirmées, peut-être non exécutées, ont été abandonnées sans renvoi automatique. Vérifiez les résultats des commandes.",
+    "inputRejected": "ET n’a pas pu mettre la commande de connexion en file d’attente",
+    "testOk": "Authentification SSH et connexion ET réussies."
+  },
   "fileEncoding": {
     "choose": "Encodage",
     "auto": "Automatique (BOM / UTF-8)",

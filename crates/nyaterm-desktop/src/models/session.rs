@@ -99,6 +99,7 @@ impl StartupCommandAction {
 #[derive(Clone)]
 pub(crate) enum SessionLaunchConfig {
     Mosh(Box<nyaterm_transport::mosh::MoshSessionConfig>),
+    Et(Box<nyaterm_transport::et::EtSessionConfig>),
     AdbShell(AndroidSessionConfig),
     AdbFiles(AndroidSessionConfig),
     AdbScreen(AndroidSessionConfig),
@@ -213,6 +214,8 @@ impl SessionLaunchConfig {
             (self, config),
             (Self::Local(_), ConnectionType::LocalTerminal { .. })
                 | (Self::Ssh(_), ConnectionType::Ssh { .. })
+                | (Self::Et(_), ConnectionType::Et { .. })
+                | (Self::Mosh(_), ConnectionType::Mosh { .. })
                 | (Self::Telnet(_), ConnectionType::Telnet { .. })
                 | (Self::Serial(_), ConnectionType::Serial { .. })
                 | (Self::Rdp(_), ConnectionType::Rdp { .. })
@@ -261,6 +264,7 @@ impl SessionLaunchConfig {
 
     pub(crate) fn encoding(&self) -> Option<&str> {
         match self {
+            Self::Et(config) => Some(&config.ssh.encoding),
             Self::Mosh(_) | Self::AdbShell(_) => Some("UTF-8"),
             Self::AdbFiles(_) | Self::AdbScreen(_) => None,
             Self::Local(config) => Some(&config.encoding),

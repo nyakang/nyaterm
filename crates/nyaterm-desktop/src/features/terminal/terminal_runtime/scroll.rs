@@ -1012,6 +1012,10 @@ impl NyaTermApp {
                     .collect();
                 self.open_serial_upload_protocol_dialog(session_id, files, window, cx);
             }
+            Some(SessionKind::Et) => {
+                self.shell.set_status(t!("et.terminal").to_string());
+                cx.notify();
+            }
             Some(SessionKind::Mosh) => {
                 self.shell.set_status(t!("mosh.terminal").to_string());
                 cx.notify();

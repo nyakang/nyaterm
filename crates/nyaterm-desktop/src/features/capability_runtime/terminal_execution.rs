@@ -692,7 +692,12 @@ impl NyaTermApp {
             && !self
                 .session
                 .session_info(&session_id)
-                .is_some_and(|session| matches!(session.kind, SessionKind::Ssh | SessionKind::Mosh))
+                .is_some_and(|session| {
+                    matches!(
+                        session.kind,
+                        SessionKind::Ssh | SessionKind::Mosh | SessionKind::Et
+                    )
+                })
         {
             let result = Err(rpc_failure(
                 "invalid_argument",
@@ -851,6 +856,9 @@ impl NyaTermApp {
                     .session
                     .metadata(&request.session_id)
                     .and_then(|metadata| match &metadata.launch_config {
+                        SessionLaunchConfig::Et(config) => {
+                            Some(BackgroundTerminalTarget::Ssh(Box::new(config.ssh.clone())))
+                        }
                         SessionLaunchConfig::Mosh(config) => {
                             Some(BackgroundTerminalTarget::Ssh(Box::new(config.ssh.clone())))
                         }

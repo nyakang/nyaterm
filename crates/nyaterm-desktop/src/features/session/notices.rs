@@ -82,7 +82,10 @@ impl SessionNotices {
     fn push(&mut self, kind: SessionNoticeKind) -> bool {
         if matches!(
             kind,
-            SessionNoticeKind::Transport(SessionNotice::MoshNetwork { online: true, .. })
+            SessionNoticeKind::Transport(
+                SessionNotice::MoshNetwork { online: true, .. }
+                    | SessionNotice::EtNetwork { online: true }
+            )
         ) {
             let before = self.entries.len();
             self.entries
@@ -108,6 +111,13 @@ impl SessionNotices {
             }
             if entry.kind == kind {
                 entry.count = entry.count.saturating_add(1);
+                // Each reset is a new loss event, not a repeated status snapshot.
+                if matches!(
+                    kind,
+                    SessionNoticeKind::Transport(SessionNotice::EtHistoryReset)
+                ) {
+                    entry.dismissed = false;
+                }
                 return !entry.dismissed;
             }
             self.entries.remove(index);
@@ -180,6 +190,41 @@ impl SessionNoticeState {
 #[cfg(test)]
 mod tests {
     use super::{ConnectionNoticePhase, SessionNoticeKind, SessionNoticeState};
+    use nyaterm_transport::session_notice::SessionNotice;
+
+    #[test]
+    fn et_recovery_preserves_history_loss_until_dismissed() {
+        let mut state = SessionNoticeState::default();
+        state.push(
+            "et",
+            SessionNoticeKind::Transport(SessionNotice::EtNetwork { online: false }),
+        );
+        state.push(
+            "et",
+            SessionNoticeKind::Transport(SessionNotice::EtHistoryReset),
+        );
+        state.push(
+            "et",
+            SessionNoticeKind::Transport(SessionNotice::EtNetwork { online: true }),
+        );
+        let notices = state.get("et").unwrap();
+        assert_eq!(notices.visible().count(), 1);
+        assert!(matches!(
+            notices.visible().next().unwrap().kind,
+            SessionNoticeKind::Transport(SessionNotice::EtHistoryReset)
+        ));
+        state.dismiss_all("et", None);
+        state.push(
+            "et",
+            SessionNoticeKind::Transport(SessionNotice::EtNetwork { online: true }),
+        );
+        assert_eq!(state.get("et").unwrap().visible().count(), 0);
+        assert!(state.push(
+            "et",
+            SessionNoticeKind::Transport(SessionNotice::EtHistoryReset)
+        ));
+        assert_eq!(state.get("et").unwrap().visible().count(), 1);
+    }
 
     #[test]
     fn closing_connection_status_hides_only_that_phase_and_retry_reopens_it() {

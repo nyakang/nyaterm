@@ -32,6 +32,14 @@ pub(in crate::features) fn session_notice_text(kind: &SessionNoticeKind) -> (Str
             t!("sessionNotice.droppedBytes", bytes = bytes).to_string(),
         ),
         SessionNoticeKind::Transport(notice) => match notice {
+            SessionNotice::EtNetwork { online } => (
+                "et.network",
+                t!(if *online { "et.online" } else { "et.waiting" }).to_string(),
+            ),
+            SessionNotice::EtHistoryReset => {
+                ("et.historyReset", t!("et.historyResetHelp").to_string())
+            }
+            SessionNotice::EtInputRejected => ("et.inputRejected", String::new()),
             SessionNotice::MoshNetwork { online, seconds } => (
                 "mosh.network",
                 if *online {

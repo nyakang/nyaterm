@@ -6,6 +6,7 @@ default-members = [
     "crates/nyaterm-mcp",
 ]
 members = [
+    "crates/nyaterm-et",
     "crates/nyaterm-agent-client",
     "crates/nyaterm-ai-client",
     "crates/nyaterm-android",
@@ -60,6 +61,7 @@ license = "Apache-2.0"
 repository = "https://github.com/nyakang/nyaterm"
 
 [workspace.dependencies]
+nyaterm-et = { path = "crates/nyaterm-et" }
 nyaterm-mosh = { path = "crates/nyaterm-mosh" }
 nyaterm-x11 = { path = "crates/nyaterm-x11" }
 nyaterm-native-protocol = { git = "https://github.com/nyakang/nyaterm-plugins", rev = "f009e4d2ecfba9ef7d5bf9ed26b8749b77f50f6f" }

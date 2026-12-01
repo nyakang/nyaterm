@@ -1,4 +1,18 @@
 {
+  "et": {
+    "serverPath": "Caminho do etterminal",
+    "tcpHost": "Host ET (vazio: host SSH)",
+    "tcpPort": "Porta TCP ET",
+    "routing": "SSH autentica e inicia o terminal. ET conecta separadamente, diretamente ou pelo proxy de saída; hosts de salto SSH não transportam ET.",
+    "terminal": "ET mantém o histórico de rolagem e reconecta após mudanças de rede. Use o navegador de arquivos para transferências.",
+    "network": "Conexão ET",
+    "online": "Conectado",
+    "waiting": "Aguardando a rede; a sessão do terminal foi mantida.",
+    "historyReset": "Histórico ET redefinido",
+    "historyResetHelp": "O servidor perdeu o histórico de retransmissão. Pode haver saídas ausentes. Entradas não confirmadas podem não ter sido executadas e foram descartadas sem reenvio automático. Verifique os resultados dos comandos.",
+    "inputRejected": "ET não conseguiu enfileirar o comando de login",
+    "testOk": "Autenticação SSH e conexão ET concluídas."
+  },
   "fileEncoding": {
     "choose": "Codificação",
     "auto": "Automático (BOM / UTF-8)",

@@ -47,6 +47,7 @@ class PathSelectionTests(unittest.TestCase):
             ("crates/nyaterm-transport/src/tmux/control.rs", {"run_rust", "run_tmux"}),
             ("crates/nyaterm-transport/src/ssh/worker.rs", {"run_rust", "run_tmux"}),
             ("crates/nyaterm-mosh/src/lib.rs", {"run_rust", "run_tmux"}),
+            ("crates/nyaterm-et/src/lib.rs", {"run_rust", "run_tmux"}),
             ("crates/nyaterm-x11/src/lib.rs", {"run_rust"}),
             ("crates/nyaterm-terminal/src/lib.rs", {"run_rust", "run_tmux"}),
             ("crates/nyaterm-terminal-runtime/src/lib.rs", {"run_rust"}),

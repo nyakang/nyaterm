@@ -1,0 +1,21 @@
+[package]
+name = "nyaterm-et"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "UI-independent Eternal Terminal protocol client"
+
+[dependencies]
+blake2 = "0.10"
+crypto_secretbox.workspace = true
+prost = "0.14"
+subtle = "2"
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "sync", "time", "macros"] }
+tokio-util = { workspace = true, features = ["rt"] }
+zeroize.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "test-util"] }
