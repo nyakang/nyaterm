@@ -1575,7 +1575,7 @@ fn transferring_split_session_catalog_preserves_order_metadata_and_pending_event
         "root",
         crate::features::session::notices::SessionNoticeKind::Error("move fixture".into()),
     );
-    source.notices.dismiss("root", "session-error");
+    source.notices.dismiss_all("root", None);
     source.notices.push(
         "leaf",
         crate::features::session::notices::SessionNoticeKind::OutputDropped(17),

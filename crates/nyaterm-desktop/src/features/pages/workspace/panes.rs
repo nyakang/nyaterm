@@ -142,10 +142,8 @@ impl NyaTermApp {
         } else {
             // Keep the input surface mounted so a failed retry still accepts
             // Enter and the existing scrollback remains available throughout.
-            let terminal = self
-                .terminal_canvas_for(session_id.clone(), cx)
-                .into_any_element();
-            self.with_terminal_reconnect_status(&session_id, terminal, cx)
+            self.terminal_canvas_for(session_id.clone(), cx)
+                .into_any_element()
         };
         self.with_session_notice_bar(&session_id, content, cx)
     }
@@ -166,8 +164,22 @@ impl NyaTermApp {
         };
         let host_is_hidden = !root.session_ids().iter().any(|id| id == &tab_root);
         let tree = self.render_workspace_pane_node(root, cx);
-        let mut area = div().flex_1().min_h_0().min_w_0().flex().flex_col();
-        area = area.child(div().flex_1().min_h_0().min_w_0().child(tree));
+        let mut area = div()
+            .size_full()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .flex()
+            .flex_col();
+        area = area.child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(tree),
+        );
         if self.tmux.is_control_session(&tab_root) {
             area = area.child(self.tmux_window_strip(&tab_root, cx));
         }
@@ -190,6 +202,7 @@ impl NyaTermApp {
                 let focus_id = session_id.clone();
                 let pane = div()
                     .id(SharedString::from(format!("workspace-leaf-{session_id}")))
+                    .debug_selector(|| format!("workspace-leaf-{session_id}"))
                     .size_full()
                     .min_h_0()
                     .min_w_0()
@@ -215,8 +228,17 @@ impl NyaTermApp {
                         }
                         cx.notify();
                     }));
-                pane.child(div().flex_1().min_h_0().overflow_hidden().child(content))
-                    .into_any_element()
+                pane.child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .overflow_hidden()
+                        .child(content),
+                )
+                .into_any_element()
             }
             WorkspacePaneNode::Split {
                 id,

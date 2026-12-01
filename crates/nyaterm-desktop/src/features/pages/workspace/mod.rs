@@ -162,6 +162,8 @@ impl NyaTermApp {
                     .flex_1()
                     .min_h_0()
                     .min_w_0()
+                    .flex()
+                    .flex_col()
                     .child(self.workspace_tab_session_content(active_id, cx)),
             )
             .into_any_element()
