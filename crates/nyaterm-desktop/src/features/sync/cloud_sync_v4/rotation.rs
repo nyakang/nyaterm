@@ -58,6 +58,20 @@ pub(super) fn rotate_with_options(
     next_password: SecretString,
     control: &CloudSyncOperationControl,
 ) -> Result<CloudSyncSettings, CloudSyncError> {
+    if store
+        .request_fn(StoreDomain::CloudSync, |store| {
+            store.has_selected_replicas()
+        })
+        .map_err(store_error)?
+    {
+        return super::super::cloud_sync_selected::rotate_password(
+            store,
+            settings,
+            options,
+            next_password,
+            control,
+        );
+    }
     if crate::features::sync::effective_protocol_version(settings) != 4 {
         return Err(invalid());
     }

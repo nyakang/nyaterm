@@ -3,7 +3,9 @@
 mod auto_sync;
 mod cloud_sync_provider;
 mod cloud_sync_runtime;
+mod cloud_sync_selected;
 mod cloud_sync_v4;
+mod coordinator;
 pub(crate) mod io_runtime;
 pub(crate) mod operation;
 mod state;
@@ -29,6 +31,14 @@ pub(crate) fn effective_protocol_version(settings: &nyaterm_core::CloudSyncSetti
         &settings.provider,
         settings.protocol_version,
     )
+}
+
+pub(in crate::features) fn uses_selected_sync(settings: &nyaterm_core::CloudSyncSettings) -> bool {
+    settings.selection != Default::default()
+}
+
+pub(in crate::features) fn uses_causal_sync(settings: &nyaterm_core::CloudSyncSettings) -> bool {
+    uses_selected_sync(settings) || effective_protocol_version(settings) == 4
 }
 
 #[cfg(test)]

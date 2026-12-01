@@ -1,0 +1,619 @@
+//! Selected synchronization owns orchestration; Store owns the atomic apply.
+mod publication;
+mod remote;
+mod rotation;
+use super::cloud_sync_v4::{ConflictSummary, PreviewSummary, SyncReport};
+use nyaterm_core::cloud_sync::control::CloudSyncOperationControl;
+use nyaterm_core::sync_schema::keybindings::KeybindingPlatform;
+use nyaterm_core::sync_schema::selection::CloudSyncCategory;
+use nyaterm_core::sync_schema::{SECRET_KINDS, SyncFieldId};
+use nyaterm_core::{CloudSyncError, CloudSyncSettings, LocalCloudSyncOptions};
+use nyaterm_store::sync_selection::PreparedSelectedApply;
+use nyaterm_store::{StoreBlockingClient, StoreClientError, StoreDomain};
+use nyaterm_sync::engine::{SyncReplica, digest};
+pub(super) use rotation::rotate_password;
+use std::collections::BTreeSet;
+use uuid::Uuid;
+
+pub(super) struct Preview {
+    pub apply: PreparedSelectedApply,
+    pub migration: bool,
+    signature: Vec<(String, String)>,
+    legacy_inputs: Vec<String>,
+    presentation: PreviewSummary,
+}
+
+impl Preview {
+    pub fn summary(&self) -> PreviewSummary {
+        self.presentation.clone()
+    }
+
+    fn refresh(
+        &mut self,
+        store: &StoreBlockingClient,
+        password: &str,
+    ) -> Result<(), CloudSyncError> {
+        let prepared = self.apply.clone();
+        let password = nyaterm_core::SecretString::from(password);
+        let application = store
+            .request_fn(StoreDomain::CloudSync, move |store| {
+                store.inspect_selected_application(&prepared, password.expose_secret())
+            })
+            .map_err(store_error)?;
+        let mut summary = PreviewSummary {
+            migration: self.migration,
+            resources: self
+                .apply
+                .plan
+                .effective
+                .keys()
+                .filter_map(|key| SyncFieldId::from_key(key))
+                .filter(|field| {
+                    field.field == "$present"
+                        && self.apply.plan.selection.includes(&field.resource.kind)
+                })
+                .count(),
+            ..Default::default()
+        };
+        summary.deferred = application.deferred.iter().map(field_label).collect();
+        for category in CloudSyncCategory::ALL {
+            if !self.apply.plan.selection.enabled(category) {
+                continue;
+            }
+            let resources = self
+                .apply
+                .plan
+                .effective
+                .keys()
+                .filter_map(|key| SyncFieldId::from_key(key))
+                .filter(|field| {
+                    field.field == "$present"
+                        && CloudSyncCategory::for_kind(&field.resource.kind) == Some(category)
+                })
+                .count();
+            let changed = self
+                .apply
+                .plan
+                .effective
+                .keys()
+                .chain(self.apply.plan.expected_local.values.keys())
+                .filter(|key| {
+                    self.apply.plan.effective.get(*key)
+                        != self.apply.plan.expected_local.values.get(*key)
+                })
+                .filter_map(|key| SyncFieldId::from_key(key))
+                .filter(|field| CloudSyncCategory::for_kind(&field.resource.kind) == Some(category))
+                .map(|field| field.resource)
+                .collect::<BTreeSet<_>>();
+            summary
+                .categories
+                .push(super::cloud_sync_v4::CategorySummary {
+                    category,
+                    resources,
+                    added: changed
+                        .iter()
+                        .filter(|resource| {
+                            !self
+                                .apply
+                                .plan
+                                .expected_local
+                                .values
+                                .keys()
+                                .filter_map(|key| SyncFieldId::from_key(key))
+                                .any(|field| &field.resource == *resource)
+                        })
+                        .count(),
+                    deleted: changed
+                        .iter()
+                        .filter(|resource| {
+                            !self
+                                .apply
+                                .plan
+                                .effective
+                                .keys()
+                                .filter_map(|key| SyncFieldId::from_key(key))
+                                .any(|field| &field.resource == *resource)
+                        })
+                        .count(),
+                    modified: changed
+                        .iter()
+                        .filter(|resource| {
+                            self.apply
+                                .plan
+                                .expected_local
+                                .values
+                                .keys()
+                                .filter_map(|key| SyncFieldId::from_key(key))
+                                .any(|field| &field.resource == *resource)
+                                && self
+                                    .apply
+                                    .plan
+                                    .effective
+                                    .keys()
+                                    .filter_map(|key| SyncFieldId::from_key(key))
+                                    .any(|field| &field.resource == *resource)
+                        })
+                        .count(),
+                    deferred: application
+                        .deferred
+                        .iter()
+                        .filter(|field| {
+                            CloudSyncCategory::for_kind(&field.resource.kind) == Some(category)
+                        })
+                        .map(|field| &field.resource)
+                        .collect::<BTreeSet<_>>()
+                        .len(),
+                    conflicts: self
+                        .apply
+                        .plan
+                        .conflicts
+                        .iter()
+                        .filter(|conflict| {
+                            CloudSyncCategory::for_kind(&conflict.field.resource.kind)
+                                == Some(category)
+                        })
+                        .map(|conflict| &conflict.field.resource)
+                        .collect::<BTreeSet<_>>()
+                        .len(),
+                });
+        }
+        for (index, conflict) in self.apply.plan.conflicts.iter().enumerate() {
+            let category =
+                CloudSyncCategory::for_kind(&conflict.field.resource.kind).ok_or_else(invalid)?;
+            let replica = SyncReplica::load(
+                &self.apply.plan.categories[category.key()].replica,
+                Uuid::nil(),
+            )
+            .map_err(|_| invalid())?;
+            let expected = self
+                .apply
+                .plan
+                .expected_local
+                .values
+                .get(&conflict.field.key());
+            let local_candidate = conflict.candidates.iter().position(|candidate| {
+                if candidate.value == "deleted" {
+                    expected.is_none()
+                } else {
+                    expected.is_some_and(|value| {
+                        replica
+                            .candidate_value(candidate)
+                            .is_ok_and(|candidate| candidate == value)
+                    })
+                }
+            });
+            summary.conflicts.push(ConflictSummary {
+                index,
+                field: field_label(&conflict.field),
+                local_candidate,
+                candidate_ids: conflict
+                    .candidates
+                    .iter()
+                    .map(|value| value.value.clone())
+                    .collect(),
+                operation_ids: conflict
+                    .candidates
+                    .iter()
+                    .map(|value| value.operation.clone())
+                    .collect(),
+                choices: conflict
+                    .candidates
+                    .iter()
+                    .enumerate()
+                    .map(|(index, candidate)| {
+                        if candidate.value == "deleted" {
+                            "∅".into()
+                        } else if SECRET_KINDS.contains(&conflict.field.resource.kind.as_str()) {
+                            format!("•••• ({})", index + 1)
+                        } else {
+                            replica
+                                .candidate_value(candidate)
+                                .ok()
+                                .and_then(|value| value.decode().ok())
+                                .map(|value| value.to_string())
+                                .unwrap_or_else(|| "?".into())
+                        }
+                    })
+                    .collect(),
+            });
+        }
+        self.presentation = summary;
+        Ok(())
+    }
+
+    pub fn resolve_batch(
+        &mut self,
+        store: &StoreBlockingClient,
+        password: &str,
+        decisions: &[(usize, usize)],
+    ) -> Result<usize, CloudSyncError> {
+        let conflicts = self.apply.plan.conflicts.clone();
+        let mut seen = BTreeSet::new();
+        for (index, choice) in decisions {
+            if !seen.insert(*index) {
+                continue;
+            }
+            let conflict = conflicts.get(*index).ok_or_else(invalid)?;
+            let candidate = conflict.candidates.get(*choice).ok_or_else(invalid)?;
+            self.apply
+                .plan
+                .resolve(conflict, candidate)
+                .map_err(|_| invalid())?;
+        }
+        self.refresh(store, password)?;
+        Ok(seen.len())
+    }
+}
+
+pub(super) fn destination(settings: &CloudSyncSettings, options: &LocalCloudSyncOptions) -> String {
+    let target = match settings.provider.as_str() {
+        "github_gist" => serde_json::json!([settings.github_gist.gist_id]),
+        "gitee_snippet" => serde_json::json!([
+            settings.gitee_snippet.api_endpoint,
+            settings.gitee_snippet.gist_id
+        ]),
+        "local_directory" => serde_json::json!([options.remote_dir]),
+        "webdav" => serde_json::json!([
+            settings.webdav.endpoint,
+            settings.webdav.root,
+            settings.webdav.username
+        ]),
+        "s3" => serde_json::json!([
+            settings.s3.endpoint,
+            settings.s3.bucket,
+            settings.s3.region,
+            settings.s3.root,
+            settings.s3.virtual_host_style
+        ]),
+        "google_drive" => {
+            serde_json::json!([settings.google_drive.root, settings.google_drive.client_id])
+        }
+        "onedrive" => serde_json::json!([settings.onedrive.root, settings.onedrive.client_id]),
+        "aliyun_drive" => serde_json::json!([
+            settings.aliyun_drive.root,
+            settings.aliyun_drive.client_id,
+            settings.aliyun_drive.drive_type
+        ]),
+        _ => serde_json::Value::Null,
+    };
+    digest(
+        serde_json::json!([
+            "selected-sync-v1",
+            settings.provider,
+            options.remote_root,
+            target
+        ])
+        .to_string()
+        .as_bytes(),
+    )
+}
+
+fn drive_provider(settings: &CloudSyncSettings) -> bool {
+    matches!(
+        settings.provider.as_str(),
+        "google_drive" | "onedrive" | "aliyun_drive"
+    )
+}
+
+pub(super) fn resolved_destination(
+    store: &StoreBlockingClient,
+    settings: &CloudSyncSettings,
+    options: &LocalCloudSyncOptions,
+    control: &CloudSyncOperationControl,
+) -> Result<String, CloudSyncError> {
+    if !drive_provider(settings) {
+        return Ok(destination(settings, options));
+    }
+    super::cloud_sync_provider::with_remote(
+        store,
+        settings,
+        options,
+        "selected_identity",
+        |remote, _| remote_destination(settings, options, &control.remote(remote)),
+    )
+}
+
+pub(super) fn remote_destination(
+    settings: &CloudSyncSettings,
+    options: &LocalCloudSyncOptions,
+    remote: &dyn nyaterm_core::CloudSyncRemote,
+) -> Result<String, CloudSyncError> {
+    let base = destination(settings, options);
+    if !drive_provider(settings) {
+        return Ok(base);
+    }
+    let identity = remote.destination_identity()?.ok_or_else(invalid)?;
+    Ok(digest(
+        serde_json::json!([base, identity]).to_string().as_bytes(),
+    ))
+}
+
+pub(super) fn preview(
+    store: &StoreBlockingClient,
+    settings: &CloudSyncSettings,
+    options: &LocalCloudSyncOptions,
+    control: &CloudSyncOperationControl,
+) -> Result<Preview, CloudSyncError> {
+    if settings.selection.is_empty() {
+        return Err(CloudSyncError::Disabled);
+    }
+    control.checkpoint()?;
+    let target = resolved_destination(store, settings, options, control)?;
+    let password = options.master_password.clone();
+    let selection = settings.selection.clone();
+    let platform = KeybindingPlatform::current().ok_or_else(invalid)?;
+    let key = target.clone();
+    let mut view = store
+        .request_fn(StoreDomain::CloudSync, move |store| {
+            store.load_selected_view(&key, password.expose_secret(), &selection, platform)
+        })
+        .map_err(store_error)?;
+    if view.record_hash.is_none() {
+        let old_key = super::cloud_sync_v4::destination(settings, options);
+        let password = options.master_password.clone();
+        let legacy = store
+            .request_fn(StoreDomain::CloudSync, move |store| {
+                store.load_v4_replica(&old_key, password.expose_secret())
+            })
+            .map_err(store_error)?;
+        if let Some((legacy, _)) = legacy
+            && legacy.pending.is_none()
+            && let Some(snapshot) = legacy.replica
+            && legacy.published_document.as_deref() == Some(digest(&snapshot.document).as_str())
+        {
+            // Only verified history may seed closed categories. An old pending
+            // upload stays in its original record and cannot bypass a new opt-out.
+            let mut replica = SyncReplica::load(&snapshot, Uuid::nil()).map_err(|_| invalid())?;
+            let fixed = replica.fixed_snapshot().map_err(|_| invalid())?;
+            for category in CloudSyncCategory::ALL
+                .into_iter()
+                .filter(|category| category.default_enabled())
+            {
+                let mut effective = legacy.effective.clone();
+                nyaterm_core::sync_schema::selection::CloudSyncSelection::only(category)
+                    .filter_values(&mut effective);
+                let branch = nyaterm_sync::selection::CategoryBranch {
+                    replica: Some(fixed.clone()),
+                    effective,
+                };
+                view.record
+                    .state
+                    .0
+                    .insert(category.key().into(), branch.clone());
+                view.record
+                    .published
+                    .0
+                    .insert(category.key().into(), branch);
+            }
+        }
+    }
+    let sources = super::cloud_sync_provider::with_remote(
+        store,
+        settings,
+        options,
+        "selected_prepare",
+        |remote, _| {
+            if remote_destination(settings, options, &control.remote(remote))? != target {
+                return Err(CloudSyncError::CredentialsChanged);
+            }
+            remote::read(
+                store,
+                settings,
+                options,
+                &control.remote(remote),
+                &mut view.record,
+            )
+        },
+    )?;
+    let plan = view
+        .record
+        .state
+        .prepare(
+            settings.selection.clone(),
+            view.projection,
+            &sources.basic,
+            &sources.extensions,
+            platform,
+        )
+        .map_err(|_| invalid())?;
+    let mut preview = Preview {
+        migration: !view.record.migration_complete,
+        apply: PreparedSelectedApply {
+            destination: target,
+            expected_record: view.record_hash,
+            generation: view.generation,
+            settings_hash: view.settings_hash,
+            local: view.record,
+            plan,
+        },
+        signature: sources.signature,
+        legacy_inputs: sources.legacy_inputs,
+        presentation: PreviewSummary::default(),
+    };
+    preview.refresh(store, options.master_password.expose_secret())?;
+    Ok(preview)
+}
+
+pub(super) fn needs_remote(
+    store: &StoreBlockingClient,
+    settings: &CloudSyncSettings,
+    options: &LocalCloudSyncOptions,
+) -> Result<bool, CloudSyncError> {
+    if settings.selection.is_empty() {
+        return Ok(false);
+    }
+    if drive_provider(settings) {
+        return Ok(true);
+    }
+    let key = destination(settings, options);
+    let password = options.master_password.clone();
+    let selection = settings.selection.clone();
+    let platform = KeybindingPlatform::current().ok_or_else(invalid)?;
+    let view = store
+        .request_fn(StoreDomain::CloudSync, move |store| {
+            store.load_selected_view(&key, password.expose_secret(), &selection, platform)
+        })
+        .map_err(store_error)?;
+    if !view.record.migration_complete {
+        return Ok(true);
+    }
+    if view.record.pending.values().any(|ticket| {
+        CloudSyncCategory::ALL
+            .into_iter()
+            .filter(|category| category.default_enabled() != ticket.extensions)
+            .all(|category| {
+                !ticket.selection.enabled(category) || settings.selection.enabled(category)
+            })
+    }) {
+        return Ok(true);
+    }
+    let plan = view
+        .record
+        .state
+        .prepare(
+            settings.selection.clone(),
+            view.projection,
+            &[],
+            &[],
+            platform,
+        )
+        .map_err(|_| invalid())?;
+    Ok(plan.categories.iter().any(|(key, plan)| {
+        view.record
+            .state
+            .0
+            .get(key)
+            .and_then(|branch| branch.replica.as_ref())
+            != Some(&plan.replica)
+            || view
+                .record
+                .published
+                .0
+                .get(key)
+                .and_then(|branch| branch.replica.as_ref())
+                != Some(&plan.replica)
+    }))
+}
+
+pub(super) fn apply_and_publish(
+    store: &StoreBlockingClient,
+    settings: &CloudSyncSettings,
+    options: &LocalCloudSyncOptions,
+    preview: Preview,
+    control: &CloudSyncOperationControl,
+) -> Result<SyncReport, CloudSyncError> {
+    if settings.selection.is_empty() {
+        return Err(CloudSyncError::Disabled);
+    }
+    if preview.apply.destination != resolved_destination(store, settings, options, control)?
+        || preview.apply.plan.selection != settings.selection
+    {
+        return Err(CloudSyncError::LocalChangedDuringSync);
+    }
+    // Re-reading does not rebase decisions. The Store checks the same local
+    // generation and saved settings immediately before the atomic commit.
+    let mut verification = preview.apply.local.clone();
+    super::cloud_sync_provider::with_remote(
+        store,
+        settings,
+        options,
+        "selected_verify",
+        |remote, _| {
+            if remote_destination(settings, options, &control.remote(remote))?
+                != preview.apply.destination
+            {
+                return Err(CloudSyncError::CredentialsChanged);
+            }
+            let sources = remote::read(
+                store,
+                settings,
+                options,
+                &control.remote(remote),
+                &mut verification,
+            )?;
+            if sources.signature != preview.signature {
+                return Err(CloudSyncError::StaleRemoteRevision);
+            }
+            Ok(())
+        },
+    )?;
+    if preview.migration {
+        store
+            .export_verified_v4_safety_backup(
+                options.config_dir.join(format!(
+                    "cloud-sync-selection-safety-{}.nya",
+                    Uuid::new_v4()
+                )),
+                options.master_password.clone(),
+            )
+            .map_err(|error| match error {
+                nyaterm_store::safety_backup::VerifiedBackupError::Export(error) => {
+                    store_error(error)
+                }
+                nyaterm_store::safety_backup::VerifiedBackupError::Decode(error) => {
+                    CloudSyncError::PortableSnapshot(error)
+                }
+                nyaterm_store::safety_backup::VerifiedBackupError::Sync(_)
+                | nyaterm_store::safety_backup::VerifiedBackupError::Read(_) => invalid(),
+            })?;
+    }
+    let conflicts = preview.apply.plan.conflicts.len();
+    let key = preview.apply.destination.clone();
+    let password = options.master_password.clone();
+    control.begin_commit()?;
+    let record = store
+        .request_fn(StoreDomain::CloudSync, move |store| {
+            store.apply_selected_plan(preview.apply, password.expose_secret())
+        })
+        .map_err(store_error)?;
+    let deferred = record.deferred.iter().map(field_label).collect();
+    let outcome = super::cloud_sync_provider::with_remote(
+        store,
+        settings,
+        options,
+        "selected_publish",
+        |remote, _| {
+            if remote_destination(settings, options, &control.remote(remote))? != key {
+                return Err(CloudSyncError::CredentialsChanged);
+            }
+            publication::publish(
+                store,
+                settings,
+                options,
+                &control.remote(remote),
+                &key,
+                &preview.legacy_inputs,
+                control,
+            )
+        },
+    );
+    let mut report = SyncReport {
+        conflicts,
+        deferred,
+        kept: Vec::new(),
+        verified: outcome.is_ok(),
+        published: false,
+        publication_error: None,
+    };
+    match outcome {
+        Ok(published) => report.published = published,
+        Err(error) => report.publication_error = Some(error.to_string()),
+    }
+    Ok(report)
+}
+
+fn field_label(field: &SyncFieldId) -> String {
+    format!(
+        "{} / {} / {}",
+        field.resource.kind, field.resource.id, field.field
+    )
+}
+fn invalid() -> CloudSyncError {
+    CloudSyncError::Remote("Invalid selected cloud sync data".into())
+}
+fn store_error(error: StoreClientError) -> CloudSyncError {
+    super::cloud_sync_v4::store_error(error)
+}
+
+#[cfg(test)]
+mod tests;

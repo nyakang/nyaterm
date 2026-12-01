@@ -602,6 +602,12 @@ pub struct RemoteFileCapacity {
 }
 
 pub trait CloudSyncRemote {
+    /// Stable server-assigned account/drive identity, independent of OAuth
+    /// token rotation. Selected sync binds local causal history to this target.
+    fn destination_identity(&self) -> Result<Option<String>, CloudSyncError> {
+        Ok(None)
+    }
+
     /// Publish immutable V4 bytes. Implementations must expose a complete object
     /// or no object after an interrupted write; retries use the same bytes.
     fn write_sync_file(&self, path: &str, bytes: &[u8]) -> Result<(), CloudSyncError> {
@@ -674,6 +680,104 @@ pub fn read_legacy_sync_branches(
         }
     }
     Ok(snapshots)
+}
+
+/// Publish a reviewed field merge through the released snapshot protocol. The
+/// exact remote inputs are checked before deriving its clock; a later legacy
+/// pointer change aborts publication instead of being silently overwritten.
+#[allow(clippy::too_many_arguments)]
+pub fn publish_merged_sync_snapshot(
+    store: &dyn CloudLocalStore,
+    remote: &dyn CloudSyncRemote,
+    options: &LocalCloudSyncOptions,
+    state: &CloudSyncState,
+    snapshot: &RawPortableSnapshot,
+    expected_inputs: &[String],
+    control: &control::CloudSyncOperationControl,
+) -> Result<CloudSyncResult, CloudSyncError> {
+    control.checkpoint()?;
+    ensure_enabled(options)?;
+    let heads = heads::read(store, remote, &options.remote_root)?;
+    let mut pointers = heads.maximal();
+    if pointers.is_empty()
+        && let Some(pointer) = &heads.selected
+    {
+        pointers.push(pointer.clone());
+    }
+    let mut fingerprints = Vec::new();
+    let mut current_content = None;
+    for pointer in &pointers {
+        let raw = match protocol::resolve_remote_snapshot(store, remote, options, pointer)? {
+            protocol::RemoteSnapshotResolution::Current(raw)
+            | protocol::RemoteSnapshotResolution::LegacyMigrated(raw) => raw,
+            _ => return Err(CloudSyncError::StaleRemoteRevision),
+        };
+        fingerprints.push(raw.source_payload_hash().to_owned());
+        current_content = Some(raw.sync_content_hash()?);
+    }
+    fingerprints.sort();
+    let mut expected = expected_inputs.to_vec();
+    expected.sort();
+    if fingerprints != expected {
+        return Err(CloudSyncError::StaleRemoteRevision);
+    }
+    let mut snapshot = crate::portable_snapshot::project_fixed_sync_snapshot(snapshot)?;
+    snapshot.recalculate_hash()?;
+    let content = snapshot.sync_content_hash()?;
+    let mut next = normalized_state(state, &options.device_id);
+    if pointers.len() == 1 && current_content.as_ref() == Some(&content) {
+        let pointer = pointers.remove(0);
+        next.last_synced_content_hash = Some(content);
+        next.last_synced_payload_hash = Some(pointer.payload_hash.clone());
+        next.last_synced_clock = pointer.sync_clock.clone();
+        next.last_applied_remote_revision = Some(pointer.revision_id.clone());
+        next.last_checked_at_ms = Some(current_time_ms());
+        next.last_synced_at_ms = next.last_checked_at_ms;
+        store.persist_cloud_sync_state(&next)?;
+        return Ok(result(
+            next,
+            remote.provider(),
+            "Cloud sync is already up to date",
+            Some(pointer),
+            None,
+            CloudSyncOutcome::UpToDate,
+        ));
+    }
+    ensure_remote_layout(remote, &options.remote_root)?;
+    snapshot.meta.device_name = options.device_name.clone();
+    snapshot.meta.sync_clock =
+        Some(heads.next_clock(state.last_synced_clock.as_ref(), &options.device_id)?);
+    let uploaded =
+        protocol::upload_sync_snapshot(store, remote, options, &snapshot, heads.selected.as_ref())?;
+    protocol::ensure_remote_head_unchanged(
+        store,
+        remote,
+        &options.remote_root,
+        heads.compatibility.as_ref(),
+    )?;
+    control.begin_commit()?;
+    let pointer = protocol::pointer_from_snapshot(&snapshot);
+    heads::publish(remote, &options.remote_root, &pointer)?;
+    let _ = write_sync_pointer(store, remote, &options.remote_root, &pointer);
+    let _ = remote.write(
+        &remote_path(&options.remote_root, SYNC_CURRENT_FILE),
+        &uploaded,
+    );
+    next.last_synced_content_hash = Some(content);
+    next.last_synced_payload_hash = Some(pointer.payload_hash.clone());
+    next.last_synced_clock = pointer.sync_clock.clone();
+    next.last_applied_remote_revision = Some(pointer.revision_id.clone());
+    next.last_checked_at_ms = Some(current_time_ms());
+    next.last_synced_at_ms = next.last_checked_at_ms;
+    store.persist_cloud_sync_state(&next)?;
+    Ok(result(
+        next,
+        remote.provider(),
+        "Cloud sync snapshot uploaded",
+        Some(pointer),
+        None,
+        CloudSyncOutcome::Uploaded,
+    ))
 }
 
 pub trait CloudLocalStore: Send + Sync {

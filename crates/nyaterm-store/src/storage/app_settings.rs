@@ -808,7 +808,12 @@ impl ConnectionStore {
             .map(Into::into);
         if current_password.as_deref() != next_password {
             let txn = self.db.begin_write()?;
-            if txn.open_table(super::cloud_sync_v4::REPLICAS)?.len()? > 0 {
+            if txn.open_table(super::cloud_sync_v4::REPLICAS)?.len()? > 0
+                || txn
+                    .open_table(super::cloud_sync_v4::SELECTED_REPLICAS)?
+                    .len()?
+                    > 0
+            {
                 return Err(StorageError::InvalidData(
                     "Cloud Sync V3 requires publishing and verifying a new space before changing the master password".into(),
                 ));
@@ -836,7 +841,11 @@ impl ConnectionStore {
 
         let txn = self.db.begin_write()?;
         if current_password.as_deref() != next_password
-            && txn.open_table(super::cloud_sync_v4::REPLICAS)?.len()? > 0
+            && (txn.open_table(super::cloud_sync_v4::REPLICAS)?.len()? > 0
+                || txn
+                    .open_table(super::cloud_sync_v4::SELECTED_REPLICAS)?
+                    .len()?
+                    > 0)
         {
             return Err(StorageError::CloudSyncLocalChanged);
         }
