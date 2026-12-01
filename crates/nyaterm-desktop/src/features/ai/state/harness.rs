@@ -64,8 +64,9 @@ impl AiFeatureState {
                     message.content =
                         nyaterm_core::ai::extract_text_from_assistant(&message.content);
                 }
-                (message.role != AiMessageRole::System && !message.content.trim().is_empty())
-                    .then_some(message)
+                (message.role != AiMessageRole::System
+                    && (!message.content.trim().is_empty() || !message.attachments.is_empty()))
+                .then_some(message)
             })
             .collect::<Vec<_>>();
         // begin_chat_request already appended this task and an empty assistant slot.
@@ -226,6 +227,7 @@ impl AiFeatureState {
         );
         self.link_native_step();
         self.set_native_message(answer);
+        self.chat.attachments.complete();
         Ok(())
     }
 
@@ -405,6 +407,7 @@ impl AiFeatureState {
         self.agent.task_prompt = None;
         self.agent.loop_state = None;
         self.set_native_message(answer);
+        self.chat.attachments.complete();
         Ok(())
     }
 
@@ -448,6 +451,7 @@ impl AiFeatureState {
         self.chat.pending = true;
         let id = format!("assistant-{}", uuid::Uuid::new_v4());
         self.chat.messages.push(Arc::new(AiMessage {
+            attachments: Vec::new(),
             id: id.clone(),
             session_id: self.chat.session_id.clone(),
             role: AiMessageRole::Assistant,

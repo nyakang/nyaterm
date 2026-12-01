@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use super::{
     ConnectionStore, SETTINGS_AI_AUDIT, SETTINGS_AI_HISTORY, SETTINGS_TABLE, StorageError,
-    merge_unknown_json,
+    merge_unknown_json, write_json_in_txn,
 };
 use nyaterm_core::ai::{normalize_ai_history_sessions, validate_ai_session_scope};
 use nyaterm_core::{
@@ -27,6 +27,13 @@ impl ConnectionStore {
     }
     pub fn save_ai_history(&self, mut history: AiHistoryFile) -> Result<(), StorageError> {
         trim_ai_history(&mut history);
+        let bodies = history
+            .messages
+            .iter()
+            .flat_map(|message| message.attachments.iter())
+            .filter(|attachment| attachment.content.is_some())
+            .cloned()
+            .collect::<Vec<_>>();
         let mut next = serde_json::to_value(history)?;
         let mut current =
             self.load_settings_doc_value(SETTINGS_AI_HISTORY, serde_json::Value::Null)?;
@@ -59,7 +66,10 @@ impl ConnectionStore {
                 }
             }
         }
-        self.save_settings_doc_value(SETTINGS_AI_HISTORY, &next)?;
+        let txn = self.db.begin_write()?;
+        super::ai_attachments::write_bodies(&txn, &next, &bodies)?;
+        write_json_in_txn(&txn, SETTINGS_TABLE, SETTINGS_AI_HISTORY, &next)?;
+        txn.commit()?;
         Ok(())
     }
     pub fn append_ai_user_message(
@@ -85,8 +95,38 @@ impl ConnectionStore {
         agent_kind: AiAgentKind,
         scope: AiSessionScope,
     ) -> Result<(), StorageError> {
+        self.append_ai_user_message_with_attachments(
+            session_id,
+            connection_id,
+            user_input,
+            agent_kind,
+            scope,
+            None,
+            Vec::new(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn append_ai_user_message_with_attachments(
+        &self,
+        session_id: &str,
+        connection_id: Option<String>,
+        user_input: String,
+        agent_kind: AiAgentKind,
+        scope: AiSessionScope,
+        message_id: Option<String>,
+        attachments: Vec<nyaterm_core::ai::AiAttachment>,
+    ) -> Result<(), StorageError> {
+        nyaterm_core::ai::attachments::validate_batch(&attachments)
+            .map_err(|error| StorageError::InvalidData(error.to_string()))?;
         let now = now_rfc3339();
-        let title = ai_session_title(&user_input);
+        let title = ai_session_title(if user_input.trim().is_empty() {
+            attachments
+                .first()
+                .map_or("", |attachment| attachment.name.as_str())
+        } else {
+            &user_input
+        });
         let session_id = session_id.to_string();
         let mut history = self.load_ai_history()?;
         if let Some(session) = history
@@ -116,8 +156,13 @@ impl ConnectionStore {
                 backend_metadata: None,
             });
         }
+        let id = message_id.unwrap_or_else(|| format!("msg-{}", uuid()));
+        history
+            .messages
+            .retain(|message| message.id != id || message.session_id != session_id);
         history.messages.push(AiMessage {
-            id: format!("msg-{}", uuid()),
+            attachments,
+            id,
             session_id,
             role: AiMessageRole::User,
             content: user_input,
@@ -216,12 +261,20 @@ impl ConnectionStore {
         for (index, message) in messages.iter().enumerate() {
             last_position.insert(message.id.clone(), index);
         }
-        Ok(messages
+        let mut messages: Vec<AiMessage> = messages
             .into_iter()
             .enumerate()
             .filter(|(index, message)| last_position.get(message.id.as_str()) == Some(index))
             .map(|(_, message)| message)
-            .collect())
+            .collect();
+        for message in &mut messages {
+            for attachment in &mut message.attachments {
+                attachment.content_unavailable = self
+                    .resolve_ai_attachment(attachment.clone())?
+                    .content_unavailable;
+            }
+        }
+        Ok(messages)
     }
     pub fn rebind_ai_session(
         &self,
@@ -345,6 +398,7 @@ mod tests {
 
         store
             .append_ai_message(AiMessage {
+                attachments: Vec::new(),
                 id: "assistant-1".to_string(),
                 session_id: "session-1".to_string(),
                 role: AiMessageRole::Assistant,
@@ -669,6 +723,7 @@ mod tests {
             .expect("append user");
 
         let message = |content: &str| AiMessage {
+            attachments: Vec::new(),
             id: "assistant-1".to_string(),
             session_id: "session-1".to_string(),
             role: AiMessageRole::Assistant,
@@ -810,6 +865,7 @@ mod tests {
         let mut history = store.load_ai_history().expect("history");
         for (index, content) in ["stale", "stale", "current"].iter().enumerate() {
             history.messages.push(AiMessage {
+                attachments: Vec::new(),
                 id: "assistant-1".to_string(),
                 session_id: "session-1".to_string(),
                 role: AiMessageRole::Assistant,

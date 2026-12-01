@@ -14,14 +14,19 @@ impl AiFeatureState {
             .messages
             .iter()
             .find(|message| {
-                message.role == AiMessageRole::User && !message.content.trim().is_empty()
+                message.role == AiMessageRole::User
+                    && (!message.content.trim().is_empty() || !message.attachments.is_empty())
             })
             .map(|message| {
-                message
-                    .content
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ")
+                let title = if message.content.trim().is_empty() {
+                    message
+                        .attachments
+                        .first()
+                        .map_or("", |attachment| attachment.name.as_str())
+                } else {
+                    &message.content
+                };
+                title.split_whitespace().collect::<Vec<_>>().join(" ")
             })
     }
 

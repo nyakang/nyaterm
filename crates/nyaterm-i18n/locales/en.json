@@ -351,6 +351,11 @@
     "showLabel": "Show Labels"
   },
   "ai": {
+    "attachFile": "Add file",
+    "attachImage": "Add image",
+    "attachmentPreparing": "Preparing attachment…",
+    "attachmentUnavailable": "Attachment content unavailable",
+    "attachmentRemove": "Remove attachment",
     "composerComingSoon": "Feature not available yet",
     "resetReasoningAuto": "Reset to automatic",
     "acp": {

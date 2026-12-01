@@ -4,7 +4,9 @@ use genai::chat::{
 };
 use nyaterm_core::ai::{
     AiChatRequest, AiMessage, AiMessageRole, AiProviderApiProtocol as Protocol, AiReasoningEffort,
-    completion::{AiContentPart, AiProviderError, AiProviderErrorKind as Kind, request_messages},
+    completion::{
+        AiContentPart, AiInputPart, AiProviderError, AiProviderErrorKind as Kind, input_messages,
+    },
     harness::AgentToolRegistry,
 };
 use serde_json::{Value, json};
@@ -16,14 +18,20 @@ pub(super) fn convert(
     request: &AiChatRequest,
     history: &[AiMessage],
 ) -> Result<(ChatRequest, ChatOptions), AiProviderError> {
-    let messages = request_messages(request, &session.settings, history);
+    nyaterm_core::ai::attachments::validate_batch(&request.attachments)
+        .map_err(|_| AiProviderError::new(Kind::InvalidRequest))?;
+    let messages = input_messages(request, &session.settings, history);
     let mut chat = ChatRequest::new(
         messages
             .iter()
-            .map(|(role, text)| match role {
-                AiMessageRole::System => ChatMessage::system(text.clone()),
-                AiMessageRole::User => ChatMessage::user(text.clone()),
-                AiMessageRole::Assistant => ChatMessage::assistant(text.clone()),
+            .map(|(role, parts)| {
+                let content =
+                    MessageContent::from_parts(parts.iter().map(input_part).collect::<Vec<_>>());
+                match role {
+                    AiMessageRole::System => ChatMessage::system(content),
+                    AiMessageRole::User => ChatMessage::user(content),
+                    AiMessageRole::Assistant => ChatMessage::assistant(content),
+                }
             })
             .collect(),
     )
@@ -257,12 +265,12 @@ pub(super) fn convert(
             if session.responses {
                 let mut input: Vec<Value> = messages
                     .iter()
-                    .map(|(role, text)| json!({"role":role_name(role),"content":text}))
+                    .map(|(role, text)| json!({"role":role_name(role),"content":responses_parts(text)}))
                     .collect();
                 nyaterm_core::ai::harness::transcript::append_responses(&mut input, context);
                 extra["input"] = json!(input);
             } else if session.protocol == Protocol::Gemini {
-                let mut contents: Vec<Value> = messages.iter().filter(|(role, _)| *role != AiMessageRole::System).map(|(role, text)| json!({"role":if *role == AiMessageRole::Assistant { "model" } else { "user" },"parts":[{"text":text}]})).collect();
+                let mut contents: Vec<Value> = messages.iter().filter(|(role, _)| *role != AiMessageRole::System).map(|(role, text)| json!({"role":if *role == AiMessageRole::Assistant { "model" } else { "user" },"parts":gemini_parts(text)})).collect();
                 nyaterm_core::ai::harness::transcript::append_gemini(&mut contents, context, false);
                 extra["contents"] = json!(contents);
             }
@@ -310,4 +318,45 @@ pub(super) fn to_sdk_part(part: &AiContentPart) -> Result<ContentPart, AiProvide
                 .map_err(|_| AiProviderError::new(Kind::Protocol))?,
         ),
     })
+}
+
+fn input_part(part: &AiInputPart) -> ContentPart {
+    match part {
+        AiInputPart::Text(text) => ContentPart::Text(text.clone()),
+        AiInputPart::Image(attachment) => ContentPart::Binary(genai::chat::Binary::from_base64(
+            attachment.mime_type.clone().expect("image MIME"),
+            image_base64(attachment),
+            Some(attachment.name.clone()),
+        )),
+    }
+}
+
+fn image_base64(attachment: &nyaterm_core::ai::AiAttachment) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD
+        .encode(&attachment.content.as_ref().expect("resolved image").0)
+}
+
+fn responses_parts(parts: &[AiInputPart]) -> Value {
+    // Preserve the existing string representation for ordinary text messages.
+    if let [AiInputPart::Text(text)] = parts {
+        return json!(text);
+    }
+    json!(parts.iter().map(|part| match part {
+        AiInputPart::Text(text) => json!({"type":"input_text", "text":text}),
+        AiInputPart::Image(a) => json!({"type":"input_image", "image_url":format!("data:{};base64,{}", a.mime_type.as_deref().unwrap_or_default(), image_base64(a))}),
+    }).collect::<Vec<_>>())
+}
+
+fn gemini_parts(parts: &[AiInputPart]) -> Value {
+    json!(
+        parts
+            .iter()
+            .map(|part| match part {
+                AiInputPart::Text(text) => json!({"text":text}),
+                AiInputPart::Image(a) =>
+                    json!({"inlineData":{"mimeType":a.mime_type,"data":image_base64(a)}}),
+            })
+            .collect::<Vec<_>>()
+    )
 }

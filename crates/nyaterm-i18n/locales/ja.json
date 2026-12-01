@@ -351,6 +351,11 @@
     "showLabel": "ラベルを表示"
   },
   "ai": {
+    "attachFile": "ファイルを追加",
+    "attachImage": "画像を追加",
+    "attachmentPreparing": "添付ファイルを準備中…",
+    "attachmentUnavailable": "添付内容を利用できません",
+    "attachmentRemove": "添付ファイルを削除",
     "composerComingSoon": "この機能はまだ利用できません",
     "resetReasoningAuto": "自動に戻す",
     "acp": {

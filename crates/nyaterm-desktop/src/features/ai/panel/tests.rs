@@ -856,6 +856,7 @@ fn mention_picker_reveals_keyboard_selection_beyond_eight_sessions() {
 
 fn transcript_message(index: usize) -> Arc<AiMessage> {
     Arc::new(AiMessage {
+        attachments: Vec::new(),
         id: format!("message-{index}"),
         session_id: "fixture".to_string(),
         role: AiMessageRole::User,

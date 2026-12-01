@@ -99,9 +99,39 @@ pub(super) fn run_external(
     let helper = resolve_mcp_helper()?;
     let kind = profile.agent_kind();
     let started = std::time::Instant::now();
+    let mut prompt_history = if profile.persistent {
+        Vec::new()
+    } else {
+        let mut messages = history
+            .messages
+            .iter()
+            .filter(|message| {
+                message.session_id == session_id
+                    && Some(message.id.as_str()) != request.options.user_message_id.as_deref()
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        let skip = messages
+            .len()
+            .saturating_sub(request.options.history_turns as usize);
+        messages.drain(..skip);
+        store
+            .request_fn(StoreDomain::Ai, move |database| {
+                database.resolve_ai_message_attachments(&mut messages)?;
+                Ok(messages)
+            })
+            .map_err(|error| error.to_string())?
+    };
+    if settings.redaction_enabled {
+        for message in &mut prompt_history {
+            nyaterm_core::ai::attachments::redact(&mut message.attachments);
+        }
+    }
     let result = nyaterm_agent_client::acp::run(
         &profile,
         AgentOperation::Prompt {
+            history: prompt_history,
+            attachments: request.attachments.clone(),
             text: nyaterm_core::ai::build_agent_prompt(request, settings),
             model: request.model_name.clone(),
             binding: binding.map(Box::new),
@@ -205,6 +235,7 @@ pub(super) fn run_external(
     }
     if settings.record_history {
         let message = AiMessage {
+            attachments: Vec::new(),
             id: format!("msg-{}", uuid()),
             session_id: session_id.into(),
             role: AiMessageRole::Assistant,

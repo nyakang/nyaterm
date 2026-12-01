@@ -28,6 +28,7 @@ use crate::features::runtime_jobs::AiAgentStepView;
 mod actions;
 mod activity;
 mod approvals;
+pub(super) mod attachments;
 mod command_syntax;
 mod components;
 mod composer;
@@ -117,6 +118,8 @@ pub(in crate::features) struct AiPanelSnapshot {
     pub reasoning_menu_open: bool,
     pub discovery_index: usize,
     pub prompt_draft: String,
+    pub attachments: Arc<[super::state::attachments::DraftAttachment]>,
+    pub attachments_ready: bool,
     pub prompt_input: Entity<nyaterm_ui::NyaInputState>,
     /// Manual height floor dragged in from the composer's top edge; `0` is the
     /// content-driven default.

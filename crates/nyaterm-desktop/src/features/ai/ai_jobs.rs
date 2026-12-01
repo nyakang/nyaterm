@@ -64,6 +64,7 @@ pub(in crate::features) fn run_ai_ask_job(
             redact_context(&mut target_context.context);
         }
         request.user_input = redact_sensitive_text(&request.user_input);
+        nyaterm_core::ai::attachments::redact(&mut request.attachments);
     }
     let session_id = request
         .session_id
@@ -72,27 +73,34 @@ pub(in crate::features) fn run_ai_ask_job(
         .unwrap_or_else(|| format!("ai-session-{}", uuid()));
     request.session_id = Some(session_id.clone());
 
-    let history = if agent_history.is_none() {
+    let mut history = if agent_history.is_none() || request.agent_kind != AiAgentKind::Nyaterm {
         store
             .request_fn(StoreDomain::Ai, |database| database.load_ai_history())
             .map_err(|error| error.to_string())?
     } else {
         Default::default()
     };
+    if let Some(messages) = agent_history {
+        history.messages = messages;
+    }
     if settings.record_history && persist_user_message {
         let user_session_id = session_id.clone();
         let connection_id = request.connection_id.clone();
         let user_input = request.user_input.clone();
         let agent_kind = request.agent_kind.clone();
         let owner_scope = request.owner_scope.clone();
+        let attachments = request.attachments.clone();
+        let message_id = request.options.user_message_id.clone();
         store
             .request_fn(StoreDomain::Ai, move |database| {
-                database.append_ai_user_message_scoped(
+                database.append_ai_user_message_with_attachments(
                     &user_session_id,
                     connection_id,
                     user_input,
                     agent_kind,
                     owner_scope,
+                    message_id,
+                    attachments,
                 )
             })
             .map_err(|error| error.to_string())?;
@@ -244,6 +252,7 @@ pub(in crate::features) fn run_ai_ask_job(
                 })
                 .map_err(|error| error.to_string())?;
             let message = AiMessage {
+                attachments: Vec::new(),
                 id: format!("msg-{}", uuid()),
                 session_id,
                 role: AiMessageRole::Assistant,
@@ -399,6 +408,7 @@ pub(in crate::features) fn run_ai_ask_job(
                     .map_err(|error| error.to_string())?;
             }
             let message = AiMessage {
+                attachments: Vec::new(),
                 id: format!("msg-{}", uuid()),
                 session_id,
                 role: AiMessageRole::Assistant,
@@ -432,8 +442,9 @@ pub(super) fn prepare_native_job(
             redact_context(&mut target.context);
         }
         request.user_input = redact_sensitive_text(&request.user_input);
+        nyaterm_core::ai::attachments::redact(&mut request.attachments);
     }
-    let history = match history {
+    let mut history = match history {
         Some(history) => history,
         None => {
             store
@@ -442,17 +453,44 @@ pub(super) fn prepare_native_job(
                 .messages
         }
     };
+    let retry_assistant_id = request
+        .options
+        .user_message_id
+        .as_ref()
+        .map(|id| format!("assistant-{id}"));
+    history.retain(|message| {
+        Some(message.session_id.as_str()) == request.session_id.as_deref()
+            && Some(message.id.as_str()) != request.options.user_message_id.as_deref()
+            && Some(message.id.as_str()) != retry_assistant_id.as_deref()
+    });
+    let skip = history
+        .len()
+        .saturating_sub(request.options.history_turns as usize);
+    history.drain(..skip);
+    history = store
+        .request_fn(StoreDomain::Ai, move |database| {
+            database.resolve_ai_message_attachments(&mut history)?;
+            Ok(history)
+        })
+        .map_err(|error| error.to_string())?;
+    if settings.redaction_enabled {
+        for message in &mut history {
+            nyaterm_core::ai::attachments::redact(&mut message.attachments);
+        }
+    }
     if settings.record_history && persist {
         let session_id = request.session_id.clone().ok_or("Missing AI session")?;
         let request = request.clone();
         store
             .request_fn(StoreDomain::Ai, move |database| {
-                database.append_ai_user_message_scoped(
+                database.append_ai_user_message_with_attachments(
                     &session_id,
                     request.connection_id,
                     request.user_input,
                     request.agent_kind,
                     request.owner_scope,
+                    request.options.user_message_id,
+                    request.attachments,
                 )
             })
             .map_err(|error| error.to_string())?;
@@ -506,6 +544,7 @@ pub(super) fn finish_native_job(
     bind_command_card_targets(&mut output.command_cards, request);
     if settings.record_history && request.options.agent_context.is_none() {
         let message = AiMessage {
+            attachments: Vec::new(),
             id: format!("msg-{}", uuid()),
             session_id: request.session_id.clone().ok_or("Missing AI session")?,
             role: AiMessageRole::Assistant,

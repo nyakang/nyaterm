@@ -351,6 +351,11 @@
     "showLabel": "Mostrar rótulos"
   },
   "ai": {
+    "attachFile": "Adicionar arquivo",
+    "attachImage": "Adicionar imagem",
+    "attachmentPreparing": "Preparando anexo…",
+    "attachmentUnavailable": "Conteúdo do anexo indisponível",
+    "attachmentRemove": "Remover anexo",
     "composerComingSoon": "Recurso ainda não disponível",
     "resetReasoningAuto": "Restaurar automático",
     "acp": {

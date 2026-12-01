@@ -288,6 +288,11 @@ impl AiPanel {
         });
         let mut details = Vec::new();
         if !reasoning_only {
+            for attachment in &message.attachments {
+                details.push(self.history_attachment(snapshot, attachment, cx));
+            }
+        }
+        if !reasoning_only {
             // The final row owns cards and steps; the adjacent reasoning row must not repeat them.
             let mut shown = HashSet::new();
             for card in &message.command_cards {

@@ -683,3 +683,45 @@ impl Write for DiagnosticCapture {
         Ok(())
     }
 }
+
+#[test]
+fn attachment_bodies_are_not_persisted_when_history_is_disabled() {
+    use nyaterm_core::ai::attachments::prepared;
+    use nyaterm_store::StoreDomain;
+    let root = nyaterm_core::test_support::TestTempDir::new("nyaterm-attachment-no-history");
+    let store = crate::test_support::blocking_test_store(root.path());
+    let config = AiSettings {
+        record_history: false,
+        redaction_enabled: false,
+        ..AiSettings::default()
+    };
+    let mut request = request();
+    let attachment = prepared(
+        "memory-only".into(),
+        "log.txt".into(),
+        "text/plain",
+        b"fixture text".to_vec(),
+    );
+    request.attachments = vec![attachment.clone()];
+    crate::features::ai::ai_jobs::prepare_native_job(
+        &store,
+        &config,
+        &mut request,
+        Some(Vec::new()),
+        true,
+    )
+    .unwrap();
+    assert!(request.attachments[0].content.is_some());
+    store
+        .request_fn(StoreDomain::Ai, move |database| {
+            assert!(database.load_ai_history()?.messages.is_empty());
+            assert!(
+                database
+                    .resolve_ai_attachment(attachment)?
+                    .content
+                    .is_none()
+            );
+            Ok(())
+        })
+        .unwrap();
+}

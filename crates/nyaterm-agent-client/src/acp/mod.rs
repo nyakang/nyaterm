@@ -10,6 +10,8 @@ pub use runtime::{AgentEvent, AgentOperation, AgentRunResult, run};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {
+    #[error("This Agent does not support images; switch Agent or remove the image attachment")]
+    UnsupportedImage,
     #[error("Agent configuration is invalid: {0}")]
     Configuration(&'static str),
     #[error("ACP adapter was not found; install it or select its executable")]

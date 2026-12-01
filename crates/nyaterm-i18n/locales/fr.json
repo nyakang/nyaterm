@@ -351,6 +351,11 @@
     "showLabel": "Afficher les libellés"
   },
   "ai": {
+    "attachFile": "Ajouter un fichier",
+    "attachImage": "Ajouter une image",
+    "attachmentPreparing": "Préparation de la pièce jointe…",
+    "attachmentUnavailable": "Contenu de la pièce jointe indisponible",
+    "attachmentRemove": "Retirer la pièce jointe",
     "composerComingSoon": "Fonctionnalité pas encore disponible",
     "resetReasoningAuto": "Rétablir le mode automatique",
     "acp": {

@@ -33,6 +33,8 @@ pub enum AgentOperation {
     },
     Logout,
     Prompt {
+        history: Vec<nyaterm_core::ai::AiMessage>,
+        attachments: Vec<nyaterm_core::ai::AiAttachment>,
         text: String,
         model: Option<String>,
         binding: Option<Box<ExternalSessionBinding>>,
@@ -541,7 +543,7 @@ async fn exchange(
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
     }
-    let (text, model, binding, legacy_session_id) = match operation {
+    let (text, attachments, history, model, binding, legacy_session_id) = match operation {
         AgentOperation::Inspect => return Ok(()),
         AgentOperation::Authenticate { method } => {
             peer.send_request(decode::<AuthenticateRequest>(json!({"methodId":method}))?)
@@ -561,12 +563,51 @@ async fn exchange(
             return Ok(());
         }
         AgentOperation::Prompt {
+            history,
+            attachments,
             text,
             model,
             binding,
             legacy_session_id,
-        } => (text, model, binding, legacy_session_id),
+        } => (
+            text,
+            attachments,
+            history,
+            model,
+            binding,
+            legacy_session_id,
+        ),
     };
+    let mut prompt = Vec::new();
+    let supports_images = init
+        .pointer("/agentCapabilities/promptCapabilities/image")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    for message in &history {
+        let mut resolved = Vec::new();
+        let mut text = format!(
+            "Previous {:?} message (conversation context):\n{}",
+            message.role, message.content
+        );
+        for attachment in &message.attachments {
+            if attachment.content.is_some() {
+                resolved.push(attachment.clone());
+            } else {
+                text.push_str(&nyaterm_core::ai::attachments::text_context(attachment));
+            }
+        }
+        prompt.extend(attachment_prompt(text, &resolved, supports_images)?);
+    }
+    prompt.extend(attachment_prompt(text, &attachments, supports_images)?);
+    if serde_json::to_vec(&prompt)
+        .map_err(|_| AgentError::Protocol("prompt encoding"))?
+        .len()
+        > MAX_FRAME_BYTES as usize - 4096
+    {
+        return Err(AgentError::Protocol(
+            "attachment history exceeds ACP message limit; start a new conversation",
+        ));
+    }
     let server = server.ok_or(AgentError::Configuration("NyaTerm MCP is required"))?;
     // Private-protocol histories have no evidence of strict launch policy. Preserve them
     // as readable transcripts and require an explicit new conversation from their text.
@@ -713,9 +754,10 @@ async fn exchange(
             .map_err(|_| AgentError::Protocol("model selection"))?;
         }
     }
+
     let response = peer
         .send_request(decode::<PromptRequest>(
-            json!({"sessionId":session_id,"prompt":[{"type":"text","text":text}]}),
+            json!({"sessionId":session_id,"prompt":prompt}),
         )?)
         .block_task()
         .await
@@ -740,5 +782,30 @@ fn model_choices(config: &Value) -> Vec<(String, String)> {
     choices
 }
 
+#[cfg(test)]
+mod attachment_tests;
 #[cfg(all(test, windows))]
 mod tests;
+
+fn attachment_prompt(
+    text: String,
+    attachments: &[nyaterm_core::ai::AiAttachment],
+    supports_images: bool,
+) -> Result<Vec<Value>, AgentError> {
+    use base64::Engine as _;
+    use nyaterm_core::ai::attachments::{is_image, text_context, validate_batch};
+    validate_batch(attachments).map_err(|_| AgentError::Protocol("invalid attachment"))?;
+    let mut parts = vec![json!({"type":"text", "text":text})];
+    for attachment in attachments {
+        if is_image(attachment) {
+            if !supports_images {
+                return Err(AgentError::UnsupportedImage);
+            }
+            parts.push(json!({"type":"image", "mimeType":attachment.mime_type,
+                "data":base64::engine::general_purpose::STANDARD.encode(&attachment.content.as_ref().expect("validated").0)}));
+        } else {
+            parts.push(json!({"type":"text", "text":text_context(attachment)}));
+        }
+    }
+    Ok(parts)
+}

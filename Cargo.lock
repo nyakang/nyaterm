@@ -7355,6 +7355,7 @@ name = "nyaterm-agent-client"
 version = "2.0.9"
 dependencies = [
  "agent-client-protocol",
+ "base64 0.22.1",
  "blocking",
  "futures",
  "libc",
@@ -7372,6 +7373,7 @@ dependencies = [
 name = "nyaterm-ai-client"
 version = "2.0.9"
 dependencies = [
+ "base64 0.22.1",
  "futures",
  "genai",
  "httpdate",

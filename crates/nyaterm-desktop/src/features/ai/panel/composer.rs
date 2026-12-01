@@ -6,8 +6,8 @@ use gpui::{
 };
 use nyaterm_core::{AgentCommandExecutionMode, AiAgentKind, AiMode};
 use nyaterm_ui::{
-    NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaIconButton, NyaInputShell, NyaMenuAnchor,
-    NyaMenuItem, NyaScrollable, NyaSearchInput,
+    NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaInputShell, NyaMenuAnchor, NyaMenuItem,
+    NyaScrollable, NyaSearchInput,
 };
 use rust_i18n::t;
 
@@ -34,8 +34,16 @@ impl AiPanel {
         let limits = self.composer_layout.limits(minimum);
         let scroll_context = limits
             .is_some_and(|limits| self.composer_layout.context_height + minimum > limits.editable);
+        let paste_panel = cx.weak_entity();
         let prompt_input = NyaInputShell::new("ai.chat.prompt", &snapshot.prompt_input)
             .multi_line()
+            .on_paste(move |_, cx| {
+                paste_panel.upgrade().is_some_and(|panel| {
+                    panel.update(cx, |panel, cx| {
+                        panel.with_app(cx, |app, cx| app.paste_ai_attachment(cx))
+                    })
+                })
+            })
             .bare()
             .height_limits(
                 px(snapshot.composer_min_height),
@@ -57,7 +65,8 @@ impl AiPanel {
             && (snapshot.history_pending
                 || !snapshot.enabled
                 || (!snapshot.external_agent && !snapshot.selected_model_exists)
-                || snapshot.prompt_draft.trim().is_empty());
+                || !snapshot.attachments_ready
+                || (snapshot.prompt_draft.trim().is_empty() && snapshot.attachments.is_empty()));
 
         let mode_controls = div()
             .min_w_0()
@@ -90,11 +99,31 @@ impl AiPanel {
             .items_center()
             .gap_1()
             .child(
-                NyaIconButton::new("ai-add-context-placeholder", "icons/plus.svg")
-                    .size(px(CONTROL_HEIGHT))
-                    .disabled(true)
-                    .tab_stop(false)
-                    .tooltip(t!("ai.composerComingSoon")),
+                NyaDropdownMenu::new("ai-add-attachment")
+                    .icon("icons/plus.svg")
+                    .tooltip(t!("ai.attachFile"))
+                    .disabled(composer_disabled || snapshot.running)
+                    .anchor(NyaMenuAnchor::BottomLeft)
+                    .items(
+                        [false, true]
+                            .into_iter()
+                            .map(|images| {
+                                NyaMenuItem::action(if images {
+                                    t!("ai.attachImage")
+                                } else {
+                                    t!("ai.attachFile")
+                                })
+                                .disabled(composer_disabled || snapshot.running)
+                                .on_click(cx.listener(
+                                    move |panel, _, _, cx| {
+                                        panel.with_app(cx, |app, cx| {
+                                            app.pick_ai_attachments(images, cx)
+                                        });
+                                    },
+                                ))
+                            })
+                            .collect::<Vec<_>>(),
+                    ),
             )
             .when(snapshot.agent_mode, |row| {
                 row.child(self.ai_execution_mode_chip(snapshot, cx))
@@ -121,7 +150,8 @@ impl AiPanel {
             nyaterm_ai_gpui::composer::session_controls(mode_controls.into_any_element());
 
         let prompt_index = usize::from(snapshot.quoted_text.is_some())
-            + usize::from(!snapshot.target_sessions.is_empty());
+            + usize::from(!snapshot.target_sessions.is_empty())
+            + usize::from(!snapshot.attachments.is_empty());
         let body_entity = cx.weak_entity();
         let composer_entity = body_entity.clone();
         let editable = div()
@@ -167,6 +197,17 @@ impl AiPanel {
             })
             .when(!snapshot.target_sessions.is_empty(), |this| {
                 this.child(self.ai_extra_targets(snapshot, cx))
+            })
+            .when(!snapshot.attachments.is_empty(), |this| {
+                this.child(
+                    div().w_full().flex().flex_col().gap_1().children(
+                        snapshot
+                            .attachments
+                            .iter()
+                            .cloned()
+                            .map(|item| self.attachment_card(snapshot, item, true, cx)),
+                    ),
+                )
             })
             .child(
                 div()
@@ -219,6 +260,12 @@ impl AiPanel {
 
         div()
             .debug_selector(|| "ai-composer".to_string())
+            .can_drop(|drag, _, _| drag.is::<gpui::ExternalPaths>())
+            .on_drop(cx.listener(|panel, paths: &gpui::ExternalPaths, _, cx| {
+                panel.with_app(cx, |app, cx| {
+                    app.add_ai_attachment_paths(paths.paths().to_vec(), false, cx)
+                });
+            }))
             .on_key_down(
                 cx.listener(|panel, event: &gpui::KeyDownEvent, window, cx| {
                     if event.keystroke.key == "escape"

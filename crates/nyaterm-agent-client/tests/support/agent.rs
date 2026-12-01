@@ -39,7 +39,7 @@ fn main() {
                     continue;
                 }
                 json!({"protocolVersion":if scenario == "bad-version" { 99 } else { 1 },
-                    "agentCapabilities":{"loadSession":scenario != "no-resume"},
+                    "agentCapabilities":{"loadSession":scenario != "no-resume", "promptCapabilities":{"image":scenario == "images"}},
                     "authMethods":[{"id":"login","name":"Fixture login"}]})
             }
             Some("authenticate") => {
@@ -78,6 +78,22 @@ fn main() {
             }
             Some("session/prompt") => {
                 prompt = id.clone();
+                if scenario == "images" {
+                    assert_eq!(params["prompt"][1]["type"], "text");
+                    assert!(
+                        params["prompt"][1]["text"]
+                            .as_str()
+                            .unwrap()
+                            .contains("text-fixture")
+                    );
+                    assert_eq!(params["prompt"][2]["type"], "image");
+                    assert_eq!(params["prompt"][2]["mimeType"], "image/png");
+                    assert_eq!(params["prompt"][2]["data"], "aW1hZ2UtZml4dHVyZQ==");
+                }
+                assert_ne!(
+                    scenario, "no-images",
+                    "unsupported images must never reach session/prompt"
+                );
                 if scenario == "crash" {
                     return;
                 }

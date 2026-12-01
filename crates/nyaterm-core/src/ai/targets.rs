@@ -300,6 +300,9 @@ mod tests {
             default_target_session_id: Some("terminal-a".to_string()),
             existing_external_session_id: None,
             attachments: vec![AiAttachment {
+                sha256: None,
+                content: None,
+                content_unavailable: false,
                 id: "attachment-1".to_string(),
                 name: "fixture.txt".to_string(),
                 path: Some("C:/fixture/fixture.txt".to_string()),

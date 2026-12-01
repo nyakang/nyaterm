@@ -351,6 +351,11 @@
     "showLabel": "顯示工具名稱"
   },
   "ai": {
+    "attachFile": "新增檔案",
+    "attachImage": "新增圖片",
+    "attachmentPreparing": "正在準備附件…",
+    "attachmentUnavailable": "附件內容無法使用",
+    "attachmentRemove": "移除附件",
     "composerComingSoon": "功能尚未開放",
     "resetReasoningAuto": "恢復自動",
     "acp": {

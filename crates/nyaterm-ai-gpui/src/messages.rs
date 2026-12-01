@@ -357,6 +357,7 @@ mod tests {
 
     fn message() -> AiMessage {
         AiMessage {
+            attachments: Vec::new(),
             id: "message".into(),
             session_id: "session".into(),
             role: AiMessageRole::Assistant,

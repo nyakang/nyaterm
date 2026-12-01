@@ -12,3 +12,5 @@ pub mod layout;
 pub mod messages;
 pub mod presentation;
 pub mod tool_call;
+
+pub mod attachments;
