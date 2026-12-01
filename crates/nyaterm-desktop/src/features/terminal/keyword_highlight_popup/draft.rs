@@ -7,6 +7,7 @@ pub(super) struct RuleDraftIndex {
     positions: HashMap<String, usize>,
     base_positions: HashMap<String, usize>,
     changed: HashSet<String>,
+    order_changed: bool,
 }
 
 impl RuleDraftIndex {
@@ -25,6 +26,17 @@ impl RuleDraftIndex {
             .enumerate()
             .map(|(i, r)| (r.id.clone(), i))
             .collect();
+        // Only shared IDs participate in ordering; additions and removals
+        // have their own dirty markers. Compute once per edit, never in render.
+        let mut previous = None;
+        self.order_changed = rules.iter().any(|rule| {
+            let Some(&position) = self.base_positions.get(&rule.id) else {
+                return false;
+            };
+            previous
+                .replace(position)
+                .is_some_and(|last| last > position)
+        });
         self.changed.clear();
         for id in self.positions.keys().chain(self.base_positions.keys()) {
             if self.get(rules, id) != self.base_positions.get(id).map(|&i| &base[i]) {
@@ -46,7 +58,11 @@ impl RuleDraftIndex {
         &self.changed
     }
     pub(super) fn dirty(&self) -> bool {
-        !self.changed.is_empty()
+        !self.changed.is_empty() || self.order_changed
+    }
+
+    pub(super) fn order_changed(&self) -> bool {
+        self.order_changed
     }
 }
 
@@ -99,5 +115,40 @@ mod tests {
         assert!(index.dirty());
         assert!(index.changed_ids().contains("b"));
         assert!(!index.changed_ids().contains("a"));
+    }
+
+    #[test]
+    fn order_dirty_state_ignores_added_and_removed_ids_and_clears_on_restore() {
+        let rules: Vec<_> = ["a", "b", "c", "new"]
+            .map(|id| KeywordHighlightRule {
+                id: id.into(),
+                ..Default::default()
+            })
+            .into();
+        let base = &rules[..3];
+        let mut index = RuleDraftIndex::default();
+        index.rebuild(
+            base,
+            &[rules[3].clone(), rules[0].clone(), rules[2].clone()],
+        );
+        assert!(index.dirty());
+        assert!(!index.order_changed());
+        index.rebuild(
+            base,
+            &[rules[2].clone(), rules[3].clone(), rules[0].clone()],
+        );
+        assert!(index.order_changed());
+        index.rebuild(
+            base,
+            &[rules[1].clone(), rules[0].clone(), rules[2].clone()],
+        );
+        assert!(index.dirty());
+        assert!(
+            index.changed_ids().is_empty(),
+            "ordering must not mark rule contents dirty"
+        );
+        index.rebuild(base, base);
+        assert!(!index.dirty());
+        assert!(!index.order_changed());
     }
 }

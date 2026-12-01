@@ -220,7 +220,8 @@ fn terminal_keyword_rule_sets_equal(
     left: &Arc<Vec<nyaterm_core::ResolvedKeywordHighlightRule>>,
     right: &Arc<Vec<nyaterm_core::ResolvedKeywordHighlightRule>>,
 ) -> bool {
-    Arc::ptr_eq(left, right) || left.as_ref() == right.as_ref()
+    Arc::ptr_eq(left, right)
+        || nyaterm_terminal_gpui::keywords::terminal_keyword_rules_equal_for_paint(left, right)
 }
 
 fn empty_terminal_keyword_rules() -> Arc<Vec<nyaterm_core::ResolvedKeywordHighlightRule>> {
@@ -2349,7 +2350,11 @@ impl TerminalSurface {
         self.resolved_keyword_theme = None;
         let global = Arc::clone(&self.global_keyword_rules);
         let merged = self.keyword_rules_with_session(&global);
+        let changed = !terminal_keyword_rule_sets_equal(&self.keyword_rules, &merged);
         self.keyword_rules = merged;
+        if !changed {
+            return false;
+        }
         self.invalidate_keyword_highlight_config();
         self.schedule_keyword_highlights(true, self.keyword_highlight_output_pressure, cx);
         cx.notify();

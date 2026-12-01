@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, hash_map::DefaultHasher};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
@@ -60,6 +60,7 @@ pub(super) struct CompiledKeywordLayer {
     regex_rules: CompiledKeywordRules,
     literal_rules: Vec<CompiledLiteralKeywordRule>,
     literal_automaton: Option<AhoCorasick>,
+    unicode_literal_rules: OnceLock<CompiledKeywordRules>,
 }
 
 impl CompiledKeywordLayer {
@@ -1163,15 +1164,51 @@ fn keyword_layer_matches(
         return Vec::new();
     }
 
-    let mut regex_pending = layer
-        .regex_rules
-        .iter()
+    // ASCII literals can also match Unicode case-fold equivalents (K/K and
+    // S/ſ). Other Unicode output (e.g. Chinese logs containing ASCII keywords)
+    // still uses the automaton. Compile the fallback only on the first row
+    // containing one of these equivalents, then reuse it with the layer.
+    let unicode_rules = if layer.literal_rules.is_empty() || !line.contains(['K', 'ſ']) {
+        &[][..]
+    } else {
+        layer
+            .unicode_literal_rules
+            .get_or_init(|| {
+                layer
+                    .literal_rules
+                    .iter()
+                    .filter(|rule| {
+                        rule.pattern
+                            .bytes()
+                            .any(|byte| matches!(byte, b'k' | b'K' | b's' | b'S'))
+                    })
+                    .filter_map(|rule| {
+                        regex::Regex::new(&keyword_pattern_source(
+                            &rule.pattern,
+                            false,
+                            false,
+                            false,
+                        ))
+                        .ok()
+                        .map(|regex| CompiledKeywordRule {
+                            regex,
+                            color: rule.color,
+                            background: rule.background,
+                            priority: rule.priority,
+                        })
+                    })
+                    .collect()
+            })
+            .as_slice()
+    };
+    let regex_rules = || layer.regex_rules.iter().chain(unicode_rules);
+    let mut regex_pending = regex_rules()
         .map(|rule| pending_regex_match(rule, line, 0))
         .collect::<Vec<_>>();
     let mut matches = Vec::new();
     let mut cursor = 0usize;
     loop {
-        for (rule, pending) in layer.regex_rules.iter().zip(&mut regex_pending) {
+        for (rule, pending) in regex_rules().zip(&mut regex_pending) {
             if pending.is_some_and(|candidate| candidate.start < cursor) {
                 *pending = pending_regex_match(rule, line, cursor);
             }
@@ -1375,7 +1412,6 @@ pub fn terminal_keyword_rules_key(rules: &[ResolvedKeywordHighlightRule]) -> u64
     let mut hasher = DefaultHasher::new();
     for rule in rules {
         rule.id.hash(&mut hasher);
-        rule.name.hash(&mut hasher);
         rule.patterns.hash(&mut hasher);
         rule.color.hash(&mut hasher);
         rule.background.hash(&mut hasher);
@@ -1390,6 +1426,26 @@ pub fn terminal_keyword_rules_key(rules: &[ResolvedKeywordHighlightRule]) -> u64
         rule.scope.hash(&mut hasher);
     }
     hasher.finish()
+}
+
+/// Names are editor metadata; changing them must retain compiled matchers and
+/// ready rows, including work already running against the previous projection.
+pub fn terminal_keyword_rules_equal_for_paint(
+    left: &[ResolvedKeywordHighlightRule],
+    right: &[ResolvedKeywordHighlightRule],
+) -> bool {
+    left.len() == right.len()
+        && left.iter().zip(right).all(|(left, right)| {
+            left.id == right.id
+                && left.patterns == right.patterns
+                && left.color == right.color
+                && left.background == right.background
+                && left.enabled == right.enabled
+                && left.case_sensitive == right.case_sensitive
+                && left.whole_word == right.whole_word
+                && left.use_regex == right.use_regex
+                && left.scope == right.scope
+        })
 }
 
 pub(super) fn keyword_highlight_spans_compiled(
@@ -1503,10 +1559,11 @@ fn compile_keyword_rule_sets(rules: &[ResolvedKeywordHighlightRule]) -> Compiled
 fn compile_keyword_layer(rules: &[&ResolvedKeywordHighlightRule]) -> CompiledKeywordLayer {
     let mut regex_rules = Vec::new();
     let mut literal_rules = Vec::new();
-    for rule in rules
+    for (priority, rule) in rules
         .iter()
         .copied()
         .filter(|rule| rule.enabled && builtin_keyword_matcher(&rule.id).is_none())
+        .enumerate()
     {
         let color = parse_hex_rgb(&rule.color).unwrap_or(0x79c0ff);
         let background = rule.background.as_deref().and_then(parse_hex_rgb);
@@ -1520,25 +1577,25 @@ fn compile_keyword_layer(rules: &[&ResolvedKeywordHighlightRule]) -> CompiledKey
         if alts.is_empty() {
             continue;
         }
-        let priority = regex_rules.len().saturating_add(literal_rules.len());
-        // The literal automaton always matches case insensitively and cannot
-        // check word boundaries, so those rules have to take the regex path.
-        // A pattern that is not a regular expression matches literally in
-        // either case, so the automaton still handles it.
-        let literal_match = !rule.case_sensitive
-            && !rule.whole_word
-            && (!rule.use_regex || alts.iter().all(|p| is_literal_keyword_pattern(p)));
-        if literal_match {
-            literal_rules.extend(alts.into_iter().map(|pattern| CompiledLiteralKeywordRule {
-                pattern,
-                color,
-                background,
-                priority,
-            }));
-            continue;
+        let mut regex_alts = Vec::new();
+        for pattern in alts {
+            let literal = (!rule.case_sensitive && !rule.whole_word)
+                .then(|| literal_keyword_pattern(&pattern, rule.use_regex))
+                .flatten()
+                .filter(|literal| literal.is_ascii());
+            if let Some(pattern) = literal {
+                literal_rules.push(CompiledLiteralKeywordRule {
+                    pattern,
+                    color,
+                    background,
+                    priority,
+                });
+            } else {
+                regex_alts.push(pattern);
+            }
         }
         compile_keyword_regex_alternatives(
-            alts,
+            regex_alts,
             color,
             background,
             priority,
@@ -1570,6 +1627,7 @@ fn compile_keyword_layer(rules: &[&ResolvedKeywordHighlightRule]) -> CompiledKey
         regex_rules,
         literal_rules,
         literal_automaton,
+        unicode_literal_rules: OnceLock::new(),
     }
 }
 
@@ -1609,53 +1667,67 @@ fn compile_keyword_regex_alternatives(
     rule: &ResolvedKeywordHighlightRule,
     out: &mut CompiledKeywordRules,
 ) {
-    // Every alternative carries its own case and word boundary handling, so
-    // one alternative cannot change the match of the next one.
-    let alts = alts
-        .iter()
-        .map(|alt| {
-            keyword_pattern_source(alt, rule.case_sensitive, rule.whole_word, rule.use_regex)
-        })
-        .collect::<Vec<_>>();
-    let combined = if alts.len() == 1 {
-        alts[0].clone()
-    } else {
-        alts.iter()
-            .map(|p| format!("(?:{p})"))
-            .collect::<Vec<_>>()
-            .join("|")
-    };
-    match regex::Regex::new(&combined) {
-        Ok(regex) => out.push(CompiledKeywordRule {
-            regex,
-            color,
-            background,
-            priority,
-        }),
-        Err(_) => {
-            for alt in alts {
-                if let Ok(regex) = regex::Regex::new(&alt) {
-                    let priority = out.len();
-                    out.push(CompiledKeywordRule {
-                        regex,
-                        color,
-                        background,
-                        priority,
-                    });
-                }
-            }
+    // Each line is an independent candidate in the leftmost/longest choice.
+    // Joining with `|` would let an earlier short line hide a longer match.
+    // Alternation written *within* one line retains normal regex semantics.
+    for alt in alts {
+        let source =
+            keyword_pattern_source(&alt, rule.case_sensitive, rule.whole_word, rule.use_regex);
+        if let Ok(regex) = regex::Regex::new(&source) {
+            out.push(CompiledKeywordRule {
+                regex,
+                color,
+                background,
+                priority,
+            });
         }
     }
 }
 
-fn is_literal_keyword_pattern(pattern: &str) -> bool {
-    !pattern.is_empty()
-        && !pattern.chars().any(|ch| {
-            matches!(
-                ch,
-                '\\' | '.' | '^' | '$' | '|' | '?' | '*' | '+' | '(' | ')' | '[' | ']' | '{' | '}'
-            )
-        })
+fn literal_keyword_pattern(pattern: &str, use_regex: bool) -> Option<String> {
+    if !use_regex {
+        return Some(pattern.to_string());
+    }
+    let mut literal = String::with_capacity(pattern.len());
+    let mut chars = pattern.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            let escaped = chars.next()?;
+            // Decode only punctuation emitted by regex::escape. Regex escapes
+            // such as \b, \d, \xNN and flags must stay on the regex path.
+            if !matches!(
+                escaped,
+                '\\' | '.'
+                    | '+'
+                    | '*'
+                    | '?'
+                    | '('
+                    | ')'
+                    | '|'
+                    | '['
+                    | ']'
+                    | '{'
+                    | '}'
+                    | '^'
+                    | '$'
+                    | '#'
+                    | '&'
+                    | '-'
+                    | '~'
+            ) {
+                return None;
+            }
+            literal.push(escaped);
+        } else if matches!(
+            ch,
+            '.' | '^' | '$' | '|' | '?' | '*' | '+' | '(' | ')' | '[' | ']' | '{' | '}'
+        ) {
+            return None;
+        } else {
+            literal.push(ch);
+        }
+    }
+    Some(literal)
 }
 
 pub fn terminal_buffer_matches(
@@ -2322,6 +2394,201 @@ mod tests {
             vec![(0, 5, 0xffffff)],
             "a case sensitive rule still matches its own case"
         );
+    }
+
+    #[test]
+    fn case_folding_is_unicode_consistent_across_literal_and_regex_paths() {
+        for (pattern, text) in [("Ä", "ä"), ("Σ", "ς"), ("K", "K"), ("S", "ſ")] {
+            for use_regex in [false, true] {
+                for whole_word in [false, true] {
+                    let rule = rule_with_options(&[pattern], false, whole_word, use_regex);
+                    assert_eq!(
+                        matches_of(&rule, text),
+                        vec![(0, text.len(), 0xffffff)],
+                        "{pattern} / {text}"
+                    );
+                    let sensitive = rule_with_options(&[pattern], true, whole_word, use_regex);
+                    assert!(matches_of(&sensitive, text).is_empty());
+                }
+            }
+        }
+        let mixed = rule_with_options(&["Ä", r"unrelated\d+", "ERROR"], false, false, true);
+        assert_eq!(matches_of(&mixed, "ä"), vec![(0, 2, 0xffffff)]);
+    }
+
+    #[test]
+    fn unicode_fallback_is_lazy_and_retains_literal_rule_priority() {
+        let mut first = rule_with_options(&["S"], false, false, true);
+        first.color = "#123456".into();
+        let second = rule_with_options(&["(?i)ſ"], false, false, true);
+        let highlighter =
+            compile_terminal_keyword_highlighter(&[first, second], Default::default());
+        assert_eq!(
+            keyword_matches_highlighter("s", &highlighter),
+            vec![(0, 1, 0x123456)]
+        );
+        assert!(highlighter.global.unicode_literal_rules.get().is_none());
+        assert_eq!(
+            keyword_matches_highlighter("中文s", &highlighter),
+            vec![(6, 7, 0x123456)]
+        );
+        assert!(highlighter.global.unicode_literal_rules.get().is_none());
+        assert_eq!(
+            keyword_matches_highlighter("ſ", &highlighter),
+            vec![(0, 2, 0x123456)]
+        );
+        assert_eq!(
+            highlighter
+                .global
+                .unicode_literal_rules
+                .get()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn unicode_fallback_keeps_session_priority_over_a_longer_global_match() {
+        let session = ResolvedKeywordHighlightRule {
+            id: "session".into(),
+            scope: nyaterm_core::KeywordHighlightScope::Session,
+            color: "#ff0000".into(),
+            ..rule_with_options(&["K"], false, false, false)
+        };
+        let global = ResolvedKeywordHighlightRule {
+            id: "global".into(),
+            color: "#0000ff".into(),
+            ..rule_with_options(&["preKpost"], false, false, false)
+        };
+        let highlighter =
+            compile_terminal_keyword_highlighter(&[global, session], Default::default());
+        assert_eq!(
+            keyword_matches_highlighter("preKpost", &highlighter),
+            vec![(0, 3, 0x0000ff), (3, 6, 0xff0000), (6, 10, 0x0000ff)]
+        );
+        assert!(highlighter.session.unicode_literal_rules.get().is_some());
+    }
+
+    #[test]
+    fn pattern_lines_choose_longest_match_independently_of_line_order() {
+        for (patterns, text, use_regex) in [
+            ([r"10\.0\.0\.1", r"10\.0\.0\.10"], "10.0.0.10", true),
+            (["10.0.0.1", "10.0.0.10"], "10.0.0.10", false),
+            ([r"a{2}", r"a{4}"], "aaaa", true),
+            (["ä", "äö"], "äö", true),
+            (["aa", r"a{4}"], "aaaa", true),
+        ] {
+            for ordered in [patterns, [patterns[1], patterns[0]]] {
+                let rule = rule_with_options(&ordered, false, false, use_regex);
+                assert_eq!(
+                    matches_of(&rule, text),
+                    vec![(0, text.len(), 0xffffff)],
+                    "{ordered:?}"
+                );
+            }
+        }
+        // Do not change alternation or lazy quantifiers authored on one line.
+        let rule = rule_with_options(&["aa|aaaa"], false, false, true);
+        let highlighter = compile_terminal_keyword_highlighter(&[rule], Default::default());
+        assert_eq!(
+            super::keyword_layer_matches("aaaa", &highlighter.global),
+            vec![(0, 2, 0xffffff, None), (2, 4, 0xffffff, None)]
+        );
+    }
+
+    #[test]
+    fn escaped_selections_use_the_automaton_without_changing_regex_escapes() {
+        for text in [
+            "10.0.0.10",
+            "[ERROR]",
+            r"C:\work\file",
+            "a+b",
+            "#&~-",
+            "a b",
+        ] {
+            let escaped = regex::escape(text);
+            let rule = rule_with_options(&[&escaped], false, false, true);
+            let highlighter = compile_terminal_keyword_highlighter(&[rule], Default::default());
+            assert!(highlighter.global.regex_rules.is_empty(), "{text}");
+            assert_eq!(
+                keyword_matches_highlighter(text, &highlighter),
+                vec![(0, text.len(), 0xffffff)]
+            );
+        }
+        for (pattern, text) in [
+            (r"\d+", "123"),
+            (r"\bERROR\b", "ERROR"),
+            (r"\x41", "A"),
+            ("(?-i)ERROR", "ERROR"),
+        ] {
+            let rule = rule_with_options(&[pattern], false, false, true);
+            assert_eq!(matches_of(&rule, text), vec![(0, text.len(), 0xffffff)]);
+        }
+    }
+
+    #[test]
+    fn metadata_changes_preserve_paint_identity_but_visual_changes_do_not() {
+        use super::terminal_keyword_rules_equal_for_paint;
+        let base = rule_with_options(&["ERROR"], false, false, true);
+        let mut renamed = base.clone();
+        renamed.name = "renamed".into();
+        assert!(terminal_keyword_rules_equal_for_paint(
+            std::slice::from_ref(&base),
+            std::slice::from_ref(&renamed)
+        ));
+        assert_eq!(
+            terminal_keyword_rules_key(std::slice::from_ref(&base)),
+            terminal_keyword_rules_key(&[renamed])
+        );
+        let variants = [
+            ResolvedKeywordHighlightRule {
+                id: "builtin-error".into(),
+                ..base.clone()
+            },
+            ResolvedKeywordHighlightRule {
+                patterns: vec!["WARN".into()],
+                ..base.clone()
+            },
+            ResolvedKeywordHighlightRule {
+                color: "#123456".into(),
+                ..base.clone()
+            },
+            ResolvedKeywordHighlightRule {
+                background: Some("#123456".into()),
+                ..base.clone()
+            },
+            ResolvedKeywordHighlightRule {
+                enabled: false,
+                ..base.clone()
+            },
+            ResolvedKeywordHighlightRule {
+                case_sensitive: true,
+                ..base.clone()
+            },
+            ResolvedKeywordHighlightRule {
+                whole_word: true,
+                ..base.clone()
+            },
+            ResolvedKeywordHighlightRule {
+                use_regex: false,
+                ..base.clone()
+            },
+            ResolvedKeywordHighlightRule {
+                scope: nyaterm_core::KeywordHighlightScope::Session,
+                ..base.clone()
+            },
+        ];
+        for variant in variants {
+            assert!(!terminal_keyword_rules_equal_for_paint(
+                std::slice::from_ref(&base),
+                std::slice::from_ref(&variant)
+            ));
+            assert_ne!(
+                terminal_keyword_rules_key(std::slice::from_ref(&base)),
+                terminal_keyword_rules_key(&[variant])
+            );
+        }
     }
 
     #[test]

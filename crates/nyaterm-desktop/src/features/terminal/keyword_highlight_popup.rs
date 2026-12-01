@@ -176,22 +176,6 @@ impl PopupColorPickerControls {
     }
 }
 
-/// Whether the relative order of rules changed (pure additions/removals do
-/// not count). Used so reordering participates in the dirty state and save.
-fn order_changed(base: &[KeywordHighlightRule], draft: &[KeywordHighlightRule]) -> bool {
-    let base_ids: Vec<&str> = base
-        .iter()
-        .map(|r| r.id.as_str())
-        .filter(|id| draft.iter().any(|r| r.id == *id))
-        .collect();
-    let draft_ids: Vec<&str> = draft
-        .iter()
-        .map(|r| r.id.as_str())
-        .filter(|id| base.iter().any(|r| r.id == *id))
-        .collect();
-    base_ids != draft_ids
-}
-
 /// Apply the draft's ordering to a merged rule set. Rules added concurrently
 /// (absent from the draft) keep their relative order at the end.
 fn reorder_merged(
@@ -549,9 +533,7 @@ impl KeywordHighlightWindow {
     /// Global edits and session inputs still awaiting acceptance need a close guard.
     /// Valid session edits have already been applied and are not rolled back.
     fn dirty(&self) -> bool {
-        self.indexes[1].dirty()
-            || order_changed(&self.base_global, &self.global)
-            || self.session_validation.has_unapplied()
+        self.indexes[1].dirty() || self.session_validation.has_unapplied()
     }
 
     fn dirty_ids(&self) -> HashSet<String> {
@@ -1212,7 +1194,7 @@ impl KeywordHighlightWindow {
                 return;
             }
         };
-        if order_changed(&self.base_global, &self.global) {
+        if self.indexes[1].order_changed() {
             global = reorder_merged(global, &self.global);
         }
         let mut config = root.settings.keyword_config().clone();
@@ -2088,7 +2070,7 @@ fn rule_hints_help(palette: ThemePalette) -> impl IntoElement {
 mod tests {
     use super::{
         KeywordHighlightWindow, KeywordMatchOption, RuleScope, merge_rules, new_popup_rule,
-        order_changed, prefill_rule_from_text,
+        prefill_rule_from_text,
     };
     use crate::features::NyaTermApp;
     use crate::features::test_support::app_with_visible_local_session;
@@ -2768,11 +2750,19 @@ mod tests {
 
     #[test]
     fn order_changes_are_detected_only_for_shared_rules() {
+        use super::draft::RuleDraftIndex;
         preload_catalog();
         let mut a = new_popup_rule();
         a.id = "a".into();
         let mut b = new_popup_rule();
         b.id = "b".into();
+        let order_changed =
+            |base: &[nyaterm_core::KeywordHighlightRule],
+             draft: &[nyaterm_core::KeywordHighlightRule]| {
+                let mut index = RuleDraftIndex::default();
+                index.rebuild(base, draft);
+                index.order_changed()
+            };
         assert!(!order_changed(
             &[a.clone(), b.clone()],
             &[a.clone(), b.clone()]

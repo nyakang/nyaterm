@@ -5426,6 +5426,74 @@ fn reading_highlight_fingerprint_cost_probe() {
 }
 
 #[test]
+fn keyword_metadata_edits_preserve_pending_and_ready_highlights() {
+    use nyaterm_core::models::KeywordHighlightRule;
+
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let surface = cx.new(|_| TerminalSurface::new("metadata"));
+    let mut rules = vec![KeywordHighlightRule {
+        id: "session".into(),
+        patterns: vec!["ERROR".into()],
+        color_dark: "#ff0000".into(),
+        color_light: "#0000ff".into(),
+        enabled: true,
+        ..Default::default()
+    }];
+    surface.update(&mut cx, |surface, cx| {
+        let mut screen = TerminalScreen::new(40, 3);
+        screen.advance(b"ERROR");
+        install_keyword_test_frame(surface, Arc::new(screen.snapshot()));
+        surface.set_keyword_highlight_source(true, Arc::new(rules.clone()), cx);
+        assert!(surface.keyword_highlight_task.is_some());
+        let generation = surface.keyword_highlight_generation;
+        let key = surface.cached_keyword_config_key();
+        rules[0].name = "renamed while pending".into();
+        assert!(!surface.set_keyword_highlight_source(true, Arc::new(rules.clone()), cx));
+        assert_eq!(surface.keyword_highlight_generation, generation);
+        assert_eq!(surface.cached_keyword_config_key(), key);
+    });
+    cx.run_until_parked();
+    surface.update(&mut cx, |surface, cx| {
+        let highlighter = surface.keyword_highlighter.clone().unwrap();
+        let highlights = surface.keyword_highlights.clone().unwrap();
+        assert!(highlights.range_count() > 0);
+        let generation = surface.keyword_highlight_generation;
+        rules[0].name = "renamed after completion".into();
+        // Editing the other theme's colour also leaves the current paint intact.
+        if surface.keyword_highlight_theme_is_dark() {
+            rules[0].color_light = "#abcdef".into();
+        } else {
+            rules[0].color_dark = "#abcdef".into();
+        }
+        assert!(!surface.set_keyword_highlight_source(true, Arc::new(rules.clone()), cx));
+        assert_eq!(surface.session_keyword_rules[0].name, rules[0].name);
+        assert_eq!(surface.keyword_highlight_generation, generation);
+        assert!(Arc::ptr_eq(
+            surface.keyword_highlighter.as_ref().unwrap(),
+            &highlighter
+        ));
+        assert!(Arc::ptr_eq(
+            surface.keyword_highlights.as_ref().unwrap(),
+            &highlights
+        ));
+        assert!(surface.keyword_highlight_task.is_none());
+
+        rules[0].patterns = vec!["WARN".into()];
+        assert!(surface.set_keyword_highlight_source(true, Arc::new(rules), cx));
+        assert!(surface.keyword_highlight_generation > generation);
+        assert!(surface.keyword_highlights.is_none());
+    });
+    cx.run_until_parked();
+    surface.read_with(&cx, |surface, _| {
+        assert_eq!(
+            surface.keyword_highlights.as_ref().unwrap().range_count(),
+            0
+        );
+    });
+}
+
+#[test]
 fn repeated_tab_close_releases_parser_surface_and_snapshot_owners() {
     use crate::features::test_support::app_with_visible_local_session;
     use crate::models::TerminalFrameEvent;
