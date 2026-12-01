@@ -1596,48 +1596,9 @@ fn header_svg_icon_button_with_color(
     enabled: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
-    let tooltip = tooltip.into();
-    let id = id.into();
-    div()
-        .id(SharedString::from(id.clone()))
-        .debug_selector(move || id.clone())
-        .size(px(28.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_md()
-        .text_color(rgb(if enabled {
-            icon_color.unwrap_or(palette.text_muted)
-        } else {
-            palette.text_dimmed
-        }))
-        .when(enabled, |this| {
-            this.cursor_pointer().hover(|this| {
-                this.bg(rgb(palette.surface_elevated))
-                    .text_color(rgb(palette.text))
-            })
-        })
-        .when(!enabled, |this| this.opacity(0.45))
-        .when(!tooltip.is_empty(), |this| {
-            this.tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
-        })
-        .child(
-            svg()
-                .size(px(16.))
-                .flex_none()
-                .path(icon_path)
-                .text_color(rgb(if enabled {
-                    icon_color.unwrap_or(palette.text_muted)
-                } else {
-                    palette.text_dimmed
-                })),
-        )
-        .on_click(move |event, window, cx| {
-            if enabled {
-                on_click(event, window, cx);
-            }
-        })
+    nyaterm_ui::presentation::panel_header_icon_button(
+        palette, id, icon_path, tooltip, icon_color, enabled, on_click,
+    )
 }
 
 #[cfg(test)]

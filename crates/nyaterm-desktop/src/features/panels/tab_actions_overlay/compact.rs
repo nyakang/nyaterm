@@ -964,6 +964,17 @@ where
     OnHover: Fn(&bool, &mut Window, &mut App) + 'static,
     OnClick: Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 {
+    let enabled = item.enabled;
+    let TabActionsSubmenuHandlers { on_hover, on_click } = handlers;
+    tab_actions_submenu_item_body(palette, item)
+        .when(enabled, |this| this.on_hover(on_hover).on_click(on_click))
+}
+
+#[inline(never)]
+fn tab_actions_submenu_item_body(
+    palette: ThemePalette,
+    item: TabActionsSubmenuItem,
+) -> gpui::Stateful<gpui::Div> {
     let TabActionsSubmenuItem {
         id,
         icon_path,
@@ -971,7 +982,6 @@ where
         enabled,
         active,
     } = item;
-    let TabActionsSubmenuHandlers { on_hover, on_click } = handlers;
     let text_color = rgb(palette.text);
     let icon_color = rgb(palette.text_muted);
     div()
@@ -992,8 +1002,6 @@ where
             this.cursor_pointer()
                 .hover(|this| this.bg(rgb(palette.hover)))
                 .on_mouse_move(|_, _, cx| cx.stop_propagation())
-                .on_hover(on_hover)
-                .on_click(on_click)
         })
         .child(
             div()
@@ -1056,5 +1064,73 @@ mod tests {
                 ordinal: 4,
             }
         );
+    }
+}
+
+#[cfg(test)]
+mod shared_row_tests {
+    use super::{TabActionsSubmenuHandlers, TabActionsSubmenuItem, tab_actions_submenu_item};
+    use gpui::{Context, IntoElement, Render, TestAppContext, Window, div, prelude::*, px};
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    struct SubmenuFixture {
+        clicks: Rc<Cell<usize>>,
+        hovers: Rc<Cell<usize>>,
+    }
+    impl Render for SubmenuFixture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let mut menu = div().w(px(200.)).flex().flex_col();
+            for (id, enabled) in [("submenu-enabled", true), ("submenu-disabled", false)] {
+                let clicks = self.clicks.clone();
+                let hovers = self.hovers.clone();
+                menu = menu.child(tab_actions_submenu_item(
+                    nyaterm_ui::theme_palette("github-dark"),
+                    TabActionsSubmenuItem {
+                        id,
+                        icon_path: "icons/copy.svg",
+                        label: "Actions".into(),
+                        enabled,
+                        active: enabled,
+                    },
+                    TabActionsSubmenuHandlers {
+                        on_click: move |_: &gpui::ClickEvent, _: &mut Window, _: &mut gpui::App| {
+                            clicks.set(clicks.get() + 1)
+                        },
+                        on_hover: move |hovered: &bool, _: &mut Window, _: &mut gpui::App| {
+                            if *hovered {
+                                hovers.set(hovers.get() + 1);
+                            }
+                        },
+                    },
+                ));
+            }
+            menu
+        }
+    }
+
+    #[gpui::test]
+    fn submenu_visual_sharing_preserves_disabled_hover_and_clicks(cx: &mut TestAppContext) {
+        let clicks = Rc::new(Cell::new(0));
+        let hovers = Rc::new(Cell::new(0));
+        let (_, cx) = cx.add_window_view(|_, _| SubmenuFixture {
+            clicks: clicks.clone(),
+            hovers: hovers.clone(),
+        });
+        cx.run_until_parked();
+        cx.simulate_mouse_move(gpui::point(px(500.), px(500.)), None, Default::default());
+        hovers.set(0);
+        let disabled = cx.debug_bounds("submenu-disabled").unwrap();
+        assert_eq!(disabled.size.height, px(28.));
+        cx.simulate_mouse_move(disabled.center(), None, Default::default());
+        cx.simulate_click(disabled.center(), Default::default());
+        assert_eq!(clicks.get(), 0);
+        assert_eq!(hovers.get(), 0);
+        let enabled = cx.debug_bounds("submenu-enabled").unwrap();
+        assert_eq!(enabled.size.height, px(28.));
+        cx.simulate_mouse_move(enabled.center(), None, Default::default());
+        cx.simulate_click(enabled.center(), Default::default());
+        assert_eq!(clicks.get(), 1);
+        assert_eq!(hovers.get(), 1);
     }
 }
