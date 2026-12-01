@@ -112,6 +112,43 @@ fn run_auto_sync_inner(
         master_password: password,
         enabled: true,
     };
+    if super::uses_selected_sync(&settings) {
+        if trigger == AutoSyncTrigger::Change && !remote_available {
+            let caches = super::io_runtime::CloudSyncIoRuntime::shared().caches(
+                store,
+                &settings,
+                Some(&options),
+            )?;
+            if !caches
+                .pending_remote
+                .load(std::sync::atomic::Ordering::Acquire)
+                && !super::cloud_sync_selected::needs_remote(store, &settings, &options)?
+            {
+                return Ok(AutoSyncResult::Skipped);
+            }
+        }
+        let preview =
+            super::cloud_sync_selected::preview(store, &settings, &options, &controls.sync)?;
+        if preview.migration
+            || !pull_safe
+            || !settings.auto_pull_remote_changes
+            || !settings.auto_push_on_change
+        {
+            return Ok(AutoSyncResult::RemoteAvailable {
+                retry_when_safe: !pull_safe,
+                revision: None,
+            });
+        }
+        before_apply()?;
+        return super::cloud_sync_selected::apply_and_publish(
+            store,
+            &settings,
+            &options,
+            preview,
+            &controls.sync,
+        )
+        .map(AutoSyncResult::V4);
+    }
     if protocol_version == 4 {
         let preview = if trigger == AutoSyncTrigger::Change {
             let Some(preview) = super::cloud_sync_v4::preview_on_change(
@@ -250,7 +287,7 @@ fn auto_sync_skip(
     trigger: AutoSyncTrigger,
     change_elapsed: Duration,
 ) -> Option<AutoSyncResult> {
-    if !settings.enabled {
+    if !settings.enabled || settings.selection.is_empty() {
         return Some(AutoSyncResult::Disabled);
     }
     if trigger == AutoSyncTrigger::Startup && !settings.auto_check_on_startup {

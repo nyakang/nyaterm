@@ -243,6 +243,15 @@ impl State {
         } else {
             DriveProvider::Aliyun
         };
+        if req.method == "GET"
+            && path == "/www.googleapis.com/drive/v3/files/root"
+            && query.get("fields").map(String::as_str) == Some("id")
+        {
+            return reply(200, json!({"id":"fixture-google-root"}));
+        }
+        if req.method == "GET" && path == "/graph.microsoft.com/v1.0/me/drive" {
+            return reply(200, json!({"id":"fixture-onedrive"}));
+        }
         if provider == DriveProvider::Google {
             if path == "/www.googleapis.com/drive/v3/files" && req.method == "GET" {
                 let q = query.get("q").map(String::as_str).unwrap_or_default();

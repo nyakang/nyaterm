@@ -566,6 +566,28 @@ impl Session {
     }
 }
 impl CloudSyncRemote for OpenDalDriveRemote {
+    fn destination_identity(&self) -> Result<Option<String>, CloudSyncError> {
+        self.run("destination_identity", |s| async move {
+            let id = match s.provider {
+                DriveProvider::Google => {
+                    let value = s
+                        .api("GET", &format!("{GOOGLE_FILES}/root?fields=id"), None)
+                        .await?;
+                    text(&value, "id")?.to_owned()
+                }
+                DriveProvider::OneDrive => {
+                    let value = s.api("GET", &format!("{GRAPH}?$select=id"), None).await?;
+                    text(&value, "id")?.to_owned()
+                }
+                DriveProvider::Aliyun => s.drive_id().await?,
+            };
+            if id.is_empty() || id.len() > 1024 {
+                return Err(invalid());
+            }
+            Ok(Some(id))
+        })
+    }
+
     fn provider(&self) -> &'static str {
         label(self.session.provider)
     }

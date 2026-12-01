@@ -1,7 +1,9 @@
 //! Explicit cloud data boundary. Portable backups deliberately do not use this projection.
 pub mod ai;
 pub mod encryption;
+pub mod keybindings;
 pub mod secrets;
+pub mod selection;
 mod spice;
 pub mod trust;
 
@@ -309,6 +311,19 @@ pub struct SyncProjection {
 }
 
 impl SyncProjection {
+    /// Caller-verified deletion of one resource in an otherwise incomplete
+    /// projection. This local edit marker is never a published register field.
+    /// The caller must check that the persisted record is actually absent;
+    /// an opaque or unsupported record is not deletion evidence.
+    pub fn mark_deleted(&mut self, resource: SyncResourceId) {
+        self.edited.insert(SyncFieldId::new(resource, "$deleted"));
+    }
+
+    pub fn explicitly_deleted(&self, resource: &SyncResourceId) -> bool {
+        self.edited
+            .contains(&SyncFieldId::new(resource.clone(), "$deleted"))
+    }
+
     pub fn insert(&mut self, resource: &SyncResourceId, field: &str, value: &Value) {
         self.values.insert(
             SyncFieldId::new(resource.clone(), field).key(),

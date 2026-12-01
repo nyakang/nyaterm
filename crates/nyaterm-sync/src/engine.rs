@@ -221,7 +221,7 @@ impl SyncReplica {
             .ok_or(SyncError::InvalidReplica)
     }
 
-    fn fields(&self) -> Result<Vec<SyncFieldId>, SyncError> {
+    pub(crate) fn fields(&self) -> Result<Vec<SyncFieldId>, SyncError> {
         self.document
             .keys(ROOT)
             .map(|key| SyncFieldId::from_key(&key).ok_or(SyncError::InvalidReplica))
@@ -335,7 +335,8 @@ impl SyncReplica {
             if field.field != "$present"
                 || !scope.includes(&field.resource.kind)
                 || (self.fixed && !fixed_cloud_sync_field(&field))
-                || !current.complete.contains(&field.resource.kind)
+                || (!current.complete.contains(&field.resource.kind)
+                    && !current.explicitly_deleted(&field.resource))
             {
                 continue;
             }
@@ -557,6 +558,20 @@ fn distinct(candidates: &[SyncCandidate]) -> usize {
 }
 pub fn digest(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
+}
+
+/// Causal coverage, not content equality, authorizes immutable object cleanup.
+pub fn causally_contains(
+    newer: &ReplicaSnapshot,
+    older: &ReplicaSnapshot,
+) -> Result<bool, SyncError> {
+    if newer.schema != older.schema {
+        return Err(SyncError::InvalidReplica);
+    }
+    let mut replica = SyncReplica::load(newer, Uuid::nil())?;
+    let before = replica.document.get_heads();
+    replica.merge(older)?;
+    Ok(before == replica.document.get_heads())
 }
 
 #[cfg(test)]
