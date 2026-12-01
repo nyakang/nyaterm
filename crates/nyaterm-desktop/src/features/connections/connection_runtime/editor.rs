@@ -1116,6 +1116,10 @@ impl NyaTermApp {
             .connection_state
             .move_editor_agent_endpoint(index, direction)
         {
+            // The fields are keyed by index, so a reorder must rebuild them
+            // rather than rely on the render-time draft mirror.
+            self.connection_state
+                .rebuild_editor_forwarding_endpoint_fields(cx);
             cx.notify();
         }
     }
