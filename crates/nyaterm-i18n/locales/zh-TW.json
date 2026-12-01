@@ -2408,6 +2408,11 @@
     "view": "檢視"
   },
   "notes": {
+    "formatting": "格式",
+    "viewMode": "檢視模式",
+    "source": "原始碼",
+    "split": "分欄",
+    "preview": "預覽",
     "openWindow": "以視窗形式開啟",
     "run": "執行",
     "runTarget": "目標工作階段",

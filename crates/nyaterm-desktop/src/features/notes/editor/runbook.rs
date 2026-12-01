@@ -67,9 +67,17 @@ impl NoteEditor {
             targets: app
                 .note_terminal_targets()
                 .iter()
-                .map(|target| Target {
-                    key: target_key(target),
-                    label: target.label.clone(),
+                .map(|target| {
+                    let checkpoint = app.note_input_checkpoint(target).ok();
+                    Target {
+                        key: target_key(target),
+                        label: target.label.clone(),
+                        available: checkpoint.is_some(),
+                        insert_available: checkpoint.as_ref().is_some_and(|check| check.ready),
+                        multiline_insert_available: checkpoint
+                            .as_ref()
+                            .is_some_and(|check| check.bracketed),
+                    }
                 })
                 .collect(),
             selected_label: self.run.target.as_ref().map(|target| target.label.clone()),

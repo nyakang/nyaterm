@@ -91,6 +91,40 @@ fn markdown_preview_follows_edits_and_survives_note_view_mode_changes() {
             assert_eq!(text.selected_text(cx), "Updated 中文");
         });
     }
+    assert!(vcx.debug_bounds("note-target-selector").is_none());
+    let script = "```bash\necho first\necho second\n```";
+    surface.update(vcx, |surface, cx| {
+        surface.set_content(script, cx);
+        cx.emit(NyaDocumentEditorEvent::Changed(script.into()));
+    });
+    editor.update(vcx, |editor, cx| {
+        editor.mode = NoteViewMode::Preview;
+        cx.notify();
+    });
+    for width in [320., 640., 900., 1400.] {
+        vcx.simulate_resize(gpui::size(gpui::px(width), gpui::px(600.)));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        vcx.run_until_parked();
+        let toolbar = vcx.debug_bounds("note-editor-toolbar").unwrap();
+        let target = vcx.debug_bounds("note-target-selector").unwrap();
+        assert!(target.left() >= toolbar.left());
+        assert!(
+            target.right() <= toolbar.right(),
+            "target exceeds toolbar at {width}px"
+        );
+        assert!(target.top() >= toolbar.top());
+        assert!(target.bottom() <= toolbar.bottom());
+        assert_eq!(toolbar.size.height, gpui::px(42.));
+    }
+    surface.update(vcx, |surface, cx| {
+        surface.set_content("plain note", cx);
+        cx.emit(NyaDocumentEditorEvent::Changed("plain note".into()));
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("note-target-selector").is_none());
 }
 
 struct MovingNoteHost(gpui::Entity<NoteEditor>);

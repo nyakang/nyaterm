@@ -2408,6 +2408,11 @@
     "view": "Ver"
   },
   "notes": {
+    "formatting": "Formatação",
+    "viewMode": "Modo de visualização",
+    "source": "Código-fonte",
+    "split": "Dividido",
+    "preview": "Prévia",
     "openWindow": "Abrir em uma janela",
     "run": "Executar",
     "runTarget": "Sessão de destino",

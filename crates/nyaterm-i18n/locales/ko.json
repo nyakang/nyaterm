@@ -2408,6 +2408,11 @@
     "view": "보기"
   },
   "notes": {
+    "formatting": "서식",
+    "viewMode": "보기 모드",
+    "source": "소스",
+    "split": "분할",
+    "preview": "미리 보기",
     "openWindow": "창으로 열기",
     "run": "실행",
     "runTarget": "대상 세션",
