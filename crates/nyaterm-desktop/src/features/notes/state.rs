@@ -12,7 +12,6 @@ pub(in crate::features) use nyaterm_notes_gpui::tree::NoteTreeRow;
 
 pub(in crate::features) struct NotesFeatureState {
     pub(super) shutting_down: bool,
-    pub(super) run_reservations: std::rc::Rc<std::cell::RefCell<HashSet<String>>>,
     folders: Vec<NoteFolder>,
     notes: Vec<NoteSummary>,
     expanded_folder_ids: HashSet<String>,
@@ -32,7 +31,6 @@ impl NotesFeatureState {
     pub fn new() -> Self {
         Self {
             shutting_down: false,
-            run_reservations: Default::default(),
             folders: Vec::new(),
             notes: Vec::new(),
             expanded_folder_ids: HashSet::new(),

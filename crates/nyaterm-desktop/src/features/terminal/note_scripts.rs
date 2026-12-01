@@ -3,7 +3,6 @@ use gpui::Context;
 use nyaterm_core::completion::types::ShellDialect;
 use nyaterm_core::terminal::editing::EditPhase;
 use nyaterm_core::terminal::script::{ScriptEnvironment, normalize_script};
-use nyaterm_terminal::editing::resolve_input;
 use nyaterm_transport::SessionKind;
 use rust_i18n::t;
 
@@ -38,12 +37,8 @@ fn distinguish_target_labels(targets: &mut [NoteTerminalTarget]) {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
-pub(in crate::features) struct NoteInputCheckpoint {
-    pub input_version: Option<u64>,
-    pub screen_revision: Option<u64>,
+pub(in crate::features) struct NoteTerminalInput {
     pub environment: Option<ScriptEnvironment>,
-    pub ready: bool,
     pub bracketed: bool,
 }
 
@@ -93,47 +88,14 @@ impl NyaTermApp {
             && self.session.input_instance(&target.session_id) == Some(target.instance)
     }
 
-    pub(in crate::features) fn note_input_checkpoint(
+    pub(in crate::features) fn note_terminal_input(
         &self,
         target: &NoteTerminalTarget,
-    ) -> Result<NoteInputCheckpoint, String> {
+    ) -> Result<NoteTerminalInput, String> {
         let id = &target.session_id;
         if self.security.screen_locked() || !self.note_target_live(target) {
             return Err(t!("notes.runTargetUnavailable").to_string());
         }
-        self.ensure_terminal_input_allowed(id)
-            .map_err(String::from)?;
-        if self.recording_input_is_sensitive(id)
-            || self
-                .terminal
-                .view
-                .views
-                .get(id)
-                .is_some_and(|view| view.protocol_state.alternate_screen)
-        {
-            return Err(t!("notes.runInputBusy").to_string());
-        }
-        let state = self.terminal.editing.sessions.get(id);
-        if state.is_some_and(|state| {
-            state.command_running
-                || !state.model.input.value.is_empty()
-                || state.model.phase == EditPhase::Pending
-        }) {
-            return Err(t!("notes.runInputBusy").to_string());
-        }
-        let ready = state.is_some_and(|state| {
-            state.confirmed_input_at_end()
-                && state.allows_editing()
-                && self
-                    .terminal
-                    .view
-                    .views
-                    .get(id)
-                    .and_then(|view| view.frame_snapshot.as_deref())
-                    .is_some_and(|snapshot| {
-                        resolve_input(snapshot, "", 0).as_ref() == state.mapping.as_ref()
-                    })
-        });
         let environment = match self.command_suggestion_context(id).dialect {
             ShellDialect::Bash | ShellDialect::Zsh => Some(ScriptEnvironment::Posix),
             ShellDialect::Fish => Some(ScriptEnvironment::Fish),
@@ -141,16 +103,8 @@ impl NyaTermApp {
             ShellDialect::Cmd => return Err(t!("notes.runUnsupportedShell").to_string()),
             ShellDialect::Unknown => None,
         };
-        Ok(NoteInputCheckpoint {
-            input_version: state.map(|state| state.model.version),
-            screen_revision: self
-                .terminal
-                .view
-                .views
-                .get(id)
-                .map(|view| view.screen_revision),
+        Ok(NoteTerminalInput {
             environment,
-            ready,
             bracketed: self.session_bracketed_paste(id),
         })
     }
@@ -158,17 +112,12 @@ impl NyaTermApp {
     pub(in crate::features) fn send_note_terminal_input(
         &mut self,
         target: &NoteTerminalTarget,
-        checkpoint: &NoteInputCheckpoint,
         text: &str,
         execute: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        let current = self.note_input_checkpoint(target)?;
-        if &current != checkpoint {
-            return Err(t!("notes.runContextChanged").to_string());
-        }
-        if (!execute && (!current.ready || (text.contains(['\r', '\n']) && !current.bracketed)))
-            || (text.contains('\t') && !current.bracketed)
+        let current = self.note_terminal_input(target)?;
+        if !current.bracketed && ((!execute && text.contains(['\r', '\n'])) || text.contains('\t'))
         {
             return Err(t!("notes.runInsertUnavailable").to_string());
         }
