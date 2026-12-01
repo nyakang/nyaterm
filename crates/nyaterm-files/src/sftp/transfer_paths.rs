@@ -244,6 +244,7 @@ pub(super) fn resolve_duplicate_decision(
             })?;
             resolver
                 .resolve_duplicate(&SftpDuplicateRequest {
+                    allow_overwrite: true,
                     direction,
                     source_path: source_path.to_string(),
                     target_path: target_path.to_string(),

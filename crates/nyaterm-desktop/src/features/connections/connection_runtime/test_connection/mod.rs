@@ -36,6 +36,7 @@ pub(super) enum ConnectionTestSuccess {
     SpiceConnected,
     SerialOpened,
     AdbDeviceConnected,
+    MtpConnected,
 }
 
 /// Whether the editor can probe this connection kind.
@@ -241,6 +242,10 @@ impl NyaTermApp {
             ),
             Ok(Ok(ConnectionTestSuccess::SerialOpened)) => (
                 t!("dialog.testConnectionSerialOk").to_string(),
+                nyaterm_ui::notification::NyaNotificationKind::Success,
+            ),
+            Ok(Ok(ConnectionTestSuccess::MtpConnected)) => (
+                t!("android.mtpConnected").to_string(),
                 nyaterm_ui::notification::NyaNotificationKind::Success,
             ),
             Ok(Ok(ConnectionTestSuccess::AdbDeviceConnected)) => (

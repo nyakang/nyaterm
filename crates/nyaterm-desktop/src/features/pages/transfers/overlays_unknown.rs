@@ -20,6 +20,7 @@ impl NyaTermApp {
                 .unwrap_or(TransferUnknownFileState {
                     session_id: None,
                     entry: SftpFileEntry {
+                        mtp_object: None,
                         name: String::new(),
                         path: String::new(),
                         file_type: SftpFileType::File,

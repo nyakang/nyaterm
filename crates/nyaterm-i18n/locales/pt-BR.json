@@ -64,6 +64,16 @@
     "validationFailed": "Não foi possível verificar o acesso ao diretório remoto."
   },
   "android": {
+    "mtpMode": "Transferência de arquivos MTP (USB)",
+    "mtpInstructions": "Desbloqueie o dispositivo, selecione a transferência de arquivos USB e permita o acesso. Não é necessário ativar a depuração USB.",
+    "mtpRefresh": "Atualizar dispositivos",
+    "mtpDiscovering": "Procurando dispositivos MTP…",
+    "mtpNoDevices": "Nenhum dispositivo MTP disponível. Verifique o modo USB, desbloqueie o telefone e feche outros aplicativos MTP.",
+    "unsupportedSettings": "Estas configurações Android exigem uma versão mais recente. O salvamento está desativado para preservá-las.",
+    "mtpConnected": "Dispositivo MTP conectado.",
+    "mtpTransferFailed": "A transferência MTP falhou. Um arquivo incompleto pode permanecer no dispositivo.",
+    "mtpUnavailable": "Não foi possível acessar o armazenamento MTP. Desbloqueie o dispositivo, permita o acesso e feche outros aplicativos que o utilizam.",
+    "mtpFilesOnly": "O MTP suporta apenas transferência de arquivos. O terminal e o controle de tela exigem ADB.",
     "zoomOut": "Diminuir zoom",
     "paste": "Colar",
     "inputHint": "Arrastar no meio: pan · Ctrl/Cmd + roda: zoom no ponteiro. Use a área de transferência do computador ou o teclado do dispositivo para texto em chinês.",
@@ -5149,6 +5159,7 @@
     "nativeInstallMessage": "Este recurso requer o componente oficial %{name}. Tamanho do download: %{size}.",
     "nativeInstallContinue": "Instalar e continuar",
     "nativeNames": {
+      "mtp": "Android MTP",
       "spice": "SPICE",
       "rdp": "RDP integrado",
       "vnc": "VNC",
@@ -5156,6 +5167,7 @@
       "x11": "X11 Server"
     },
     "nativeDescriptions": {
+      "mtp": "Navegação e transferência de arquivos USB sem depuração USB.",
       "spice": "Protocolo gráfico de área de trabalho para VMs QEMU / Proxmox",
       "rdp": "Motor multiplataforma de área de trabalho remota (IronRDP)",
       "vnc": "Acesso remoto RFB e sincronização da área de transferência",

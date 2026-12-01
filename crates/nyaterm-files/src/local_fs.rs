@@ -349,6 +349,7 @@ fn file_entry_from_path(path: &Path, name: String) -> anyhow::Result<SftpFileEnt
     let symlink_metadata = fs::symlink_metadata(path)?;
     let metadata = fs::metadata(path).unwrap_or_else(|_| symlink_metadata.clone());
     Ok(SftpFileEntry {
+        mtp_object: None,
         name,
         path: path_to_string(path),
         file_type: file_type_from_metadata(&metadata, &symlink_metadata),
@@ -371,6 +372,7 @@ fn file_properties_from_path(path: &Path) -> anyhow::Result<SftpFileProperties> 
         .map(ToOwned::to_owned)
         .unwrap_or_else(|| path_to_string(path));
     Ok(SftpFileProperties {
+        mtp_object: None,
         symlink_target: fs::read_link(path)
             .ok()
             .map(|target| path_to_string(&target)),
@@ -548,6 +550,7 @@ mod tests {
         .into_iter()
         .map(
             |(name, file_type, symlink_target_is_directory)| SftpFileEntry {
+                mtp_object: None,
                 name: name.to_string(),
                 path: name.to_string(),
                 file_type,

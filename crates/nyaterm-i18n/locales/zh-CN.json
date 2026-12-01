@@ -64,6 +64,16 @@
     "validationFailed": "无法验证远程目录访问权限。"
   },
   "android": {
+    "mtpMode": "MTP 文件传输（USB）",
+    "mtpInstructions": "请解锁手机，选择 USB 文件传输并允许访问文件。无需开启 USB 调试。",
+    "mtpRefresh": "刷新设备",
+    "mtpDiscovering": "正在查找 MTP 设备…",
+    "mtpNoDevices": "未发现可用的 MTP 设备。请检查 USB 模式、解锁手机并关闭其他 MTP 应用。",
+    "unsupportedSettings": "此 Android 配置需要更新版本。已禁止保存，以保留原配置。",
+    "mtpConnected": "MTP 设备连接成功。",
+    "mtpTransferFailed": "MTP 传输失败，设备上可能留有未完成的文件。",
+    "mtpUnavailable": "无法访问 MTP 存储。请解锁设备、允许访问文件，并关闭占用设备的其他应用。",
+    "mtpFilesOnly": "MTP 仅支持文件传输，终端和投屏需要 ADB。",
     "zoomOut": "缩小",
     "paste": "粘贴",
     "inputHint": "中键拖动平移；Ctrl／Cmd+滚轮围绕指针缩放。中文可通过电脑剪贴板或设备输入法输入。",
@@ -5149,6 +5159,7 @@
     "nativeInstallMessage": "此功能需要官方 %{name} 组件，下载大小：%{size}。",
     "nativeInstallContinue": "安装并继续",
     "nativeNames": {
+      "mtp": "Android MTP",
       "spice": "SPICE",
       "rdp": "内置 RDP",
       "vnc": "VNC",
@@ -5156,6 +5167,7 @@
       "x11": "X11 Server"
     },
     "nativeDescriptions": {
+      "mtp": "无需 USB 调试的 USB 文件浏览与传输。",
       "spice": "QEMU / Proxmox 虚拟机图形桌面协议",
       "rdp": "跨平台独立远程桌面引擎（IronRDP）",
       "vnc": "RFB 图形远程桌面连接与剪贴板同步",

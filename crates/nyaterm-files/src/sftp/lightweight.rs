@@ -57,6 +57,7 @@ impl SftpService {
                 let path =
                     RemoteFilePath::from_raw(format!("{display}/{name}"), &entry.path_bytes());
                 output.entries.push(SftpFileEntry {
+                    mtp_object: None,
                     name,
                     path: path.display_path,
                     raw_path_token: path.raw_path_token,

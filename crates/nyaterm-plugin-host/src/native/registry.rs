@@ -39,20 +39,23 @@ impl Registry {
         Ok(registry)
     }
     pub fn staging_root(&self, id: NativeComponentId) -> PathBuf {
-        if id == NativeComponentId::X11 {
-            self.root.join("x11-work")
+        if matches!(id, NativeComponentId::X11 | NativeComponentId::Mtp) {
+            self.root.join(format!("{}-work", id.slug()))
         } else {
             self.root.clone()
         }
     }
     fn recover(&self) -> PluginResult<()> {
         self.recover_at(&self.root)?;
-        let x11 = self.staging_root(NativeComponentId::X11);
-        reject_path_links(&self.root, &x11)?;
-        reject_path_links(&self.root, &x11.join("staging"))?;
-        fs::create_dir_all(x11.join("staging")).map_err(|_| io_error())?;
-        reject_path_links(&self.root, &x11.join("staging"))?;
-        self.recover_at(&x11)
+        for id in [NativeComponentId::X11, NativeComponentId::Mtp] {
+            let x11 = self.staging_root(id);
+            reject_path_links(&self.root, &x11)?;
+            reject_path_links(&self.root, &x11.join("staging"))?;
+            fs::create_dir_all(x11.join("staging")).map_err(|_| io_error())?;
+            reject_path_links(&self.root, &x11.join("staging"))?;
+            self.recover_at(&x11)?;
+        }
+        Ok(())
     }
     fn recover_at(&self, root: &std::path::Path) -> PluginResult<()> {
         // Opening the redb store owns the process-level registry lock. Only UUID

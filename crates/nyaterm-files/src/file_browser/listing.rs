@@ -223,6 +223,7 @@ mod regression_tests {
 
     fn entry(name: &str, file_type: SftpFileType, target_is_directory: bool) -> SftpFileEntry {
         SftpFileEntry {
+            mtp_object: None,
             name: name.to_string(),
             path: name.to_string(),
             file_type,
@@ -520,6 +521,7 @@ mod browser_filter_equivalence_tests {
 
     fn entry(name: &str) -> SftpFileEntry {
         SftpFileEntry {
+            mtp_object: None,
             name: name.to_string(),
             path: name.to_string(),
             file_type: SftpFileType::File,

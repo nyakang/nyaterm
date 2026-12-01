@@ -64,6 +64,16 @@
     "validationFailed": "リモートディレクトリへのアクセスを確認できませんでした。"
   },
   "android": {
+    "mtpMode": "MTP ファイル転送（USB）",
+    "mtpInstructions": "端末のロックを解除し、USB ファイル転送を選択してアクセスを許可してください。USB デバッグは不要です。",
+    "mtpRefresh": "端末を更新",
+    "mtpDiscovering": "MTP 端末を検索中…",
+    "mtpNoDevices": "利用可能な MTP 端末がありません。USB モードとロックを確認し、他の MTP アプリを閉じてください。",
+    "unsupportedSettings": "この Android 設定には新しいバージョンが必要です。設定を保持するため保存できません。",
+    "mtpConnected": "MTP デバイスに接続しました。",
+    "mtpTransferFailed": "MTP 転送に失敗しました。デバイスに不完全なファイルが残っている可能性があります。",
+    "mtpUnavailable": "MTP ストレージにアクセスできません。端末のロックを解除してアクセスを許可し、他のアプリを閉じてください。",
+    "mtpFilesOnly": "MTP はファイル転送専用です。ターミナルと画面操作には ADB が必要です。",
     "zoomOut": "縮小",
     "paste": "貼り付け",
     "inputHint": "中ボタンでドラッグして移動、Ctrl/Cmd+ホイールでポインターを中心に拡大縮小。中国語はパソコンのクリップボードか端末の入力方法を使用してください。",
@@ -5149,6 +5159,7 @@
     "nativeInstallMessage": "この機能には公式 %{name} コンポーネントが必要です。ダウンロードサイズ：%{size}。",
     "nativeInstallContinue": "インストールして続行",
     "nativeNames": {
+      "mtp": "Android MTP",
       "spice": "SPICE",
       "rdp": "内蔵 RDP",
       "vnc": "VNC",
@@ -5156,6 +5167,7 @@
       "x11": "X11 Server"
     },
     "nativeDescriptions": {
+      "mtp": "USB デバッグ不要の USB ファイル閲覧と転送。",
       "spice": "QEMU / Proxmox 仮想マシン向けデスクトッププロトコル",
       "rdp": "クロスプラットフォーム対応リモートデスクトップエンジン（IronRDP）",
       "vnc": "RFB リモートデスクトップ接続とクリップボード同期",

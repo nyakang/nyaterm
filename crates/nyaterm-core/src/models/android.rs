@@ -3,18 +3,56 @@
 use serde::{Deserialize, Serialize};
 
 pub mod gesture;
+pub mod mtp;
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum AdbDeviceSelector {
-    Usb { serial: String },
-    Tcp { host: String, port: u16 },
+pub enum AndroidDeviceSelector {
+    Usb {
+        serial: String,
+    },
+    Tcp {
+        host: String,
+        port: u16,
+    },
+    Mtp {
+        id: String,
+    },
+    #[serde(untagged)]
+    Unsupported(serde_json::Value),
 }
 
-impl AdbDeviceSelector {
+impl<'de> Deserialize<'de> for AndroidDeviceSelector {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        #[derive(Deserialize)]
+        #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+        enum Known {
+            Usb { serial: String },
+            Tcp { host: String, port: u16 },
+            Mtp { id: String },
+        }
+        Ok(match serde_json::from_value(value.clone()) {
+            Ok(Known::Usb { serial }) => Self::Usb { serial },
+            Ok(Known::Tcp { host, port }) => Self::Tcp { host, port },
+            Ok(Known::Mtp { id }) => Self::Mtp { id },
+            Err(_) => Self::Unsupported(value),
+        })
+    }
+}
+
+/// Compatibility name for existing ADB callers. New Android callers use the general selector.
+pub type AdbDeviceSelector = AndroidDeviceSelector;
+
+impl AndroidDeviceSelector {
+    pub fn is_mtp(&self) -> bool {
+        matches!(self, Self::Mtp { .. })
+    }
     pub fn serial(&self) -> String {
         match self {
             Self::Usb { serial } => serial.clone(),
+            Self::Mtp { id } => id.clone(),
+            Self::Unsupported(_) => String::new(),
             Self::Tcp { host, port } if host.contains(':') => format!("[{host}]:{port}"),
             Self::Tcp { host, port } => format!("{host}:{port}"),
         }
@@ -22,6 +60,12 @@ impl AdbDeviceSelector {
 
     pub fn validate(&self) -> Result<(), &'static str> {
         match self {
+            Self::Unsupported(_) => Err("Unsupported Android connection settings"),
+            Self::Mtp { id }
+                if id.is_empty() || id.len() > 4096 || id.chars().any(char::is_control) =>
+            {
+                Err("Select an MTP device")
+            }
             Self::Usb { serial } if serial.is_empty() || serial.chars().any(char::is_control) => {
                 Err("Select an authorized Android device")
             }

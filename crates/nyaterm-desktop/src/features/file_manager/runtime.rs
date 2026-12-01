@@ -34,6 +34,7 @@ impl NyaTermApp {
         match endpoint {
             PaneEndpoint::Local => Ok(FileBrowserService::local()),
             PaneEndpoint::Adb(key) => self.android.file_service(key).map(FileBrowserService::Adb),
+            PaneEndpoint::Mtp(key) => self.mtp_file_service(key).map(FileBrowserService::Mtp),
             PaneEndpoint::Session(id) => self.file_browser_service_for_session(id),
             PaneEndpoint::OfflineConnection(_) => {
                 anyhow::bail!("reconnect the source before browsing files")
@@ -102,6 +103,12 @@ impl NyaTermApp {
                         &error,
                     );
                     let missing = error.chain().any(|cause| {
+                        if matches!(
+                            cause.downcast_ref::<nyaterm_android::mtp::ErrorCode>(),
+                            Some(nyaterm_android::mtp::ErrorCode::NotFound)
+                        ) {
+                            return true;
+                        }
                         matches!(
                             cause.downcast_ref::<nyaterm_android::error::AdbError>(),
                             Some(nyaterm_android::error::AdbError::FileMissing)
@@ -349,7 +356,7 @@ impl NyaTermApp {
                         .file_browser_backend_support_for_session(session)
                         == Some(nyaterm_files::file_browser::FileBrowserBackendKind::Local)
                 }
-                PaneEndpoint::Adb(key) => self
+                PaneEndpoint::Mtp(key) | PaneEndpoint::Adb(key) => self
                     .android_config_for_session(session)
                     .is_some_and(|config| config.device_key == *key),
                 PaneEndpoint::Session(id) => *session == id,
@@ -368,7 +375,7 @@ impl NyaTermApp {
                 self.session.active_file_browser_backend()
                     == Some(nyaterm_files::file_browser::FileBrowserBackendKind::Local)
             }
-            PaneEndpoint::Adb(key) => active
+            PaneEndpoint::Mtp(key) | PaneEndpoint::Adb(key) => active
                 .as_deref()
                 .and_then(|id| self.android_config_for_session(id))
                 .is_some_and(|config| config.device_key == *key),

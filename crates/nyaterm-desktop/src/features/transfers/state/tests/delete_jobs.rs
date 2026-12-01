@@ -50,6 +50,7 @@ fn thousand_deletes_from_both_entry_points_share_two_slots_and_complete_each_fil
             state.track_file_operation(
                 id.clone(),
                 FileOperationContext {
+                    mtp_generation: None,
                     request: FileOperationRequest::Mutation(FileMutationIntent {
                         endpoint: FileOperationEndpoint::Session("session".into()),
                         directory: RemoteFilePath::new(root.path().to_string_lossy()),

@@ -74,13 +74,18 @@ impl NativePreferenceStore {
         if value.schema_version != SCHEMA {
             return Err(error());
         }
-        if let Some(raw) = table.get("preferences.x11.v1").map_err(|_| error())? {
-            if raw.value().len() > 4096 {
-                return Err(error());
+        for (id, key) in [
+            (NativeComponentId::X11, "preferences.x11.v1"),
+            (NativeComponentId::Mtp, "preferences.mtp.v1"),
+        ] {
+            if let Some(raw) = table.get(key).map_err(|_| error())? {
+                if raw.value().len() > 4096 {
+                    return Err(error());
+                }
+                let preference: NativePreference =
+                    serde_json::from_str(raw.value()).map_err(|_| error())?;
+                value.components.insert(id, preference);
             }
-            let preference: NativePreference =
-                serde_json::from_str(raw.value()).map_err(|_| error())?;
-            value.components.insert(NativeComponentId::X11, preference);
         }
         Ok(value)
     }
@@ -90,7 +95,16 @@ impl NativePreferenceStore {
         }
         // Keep the legacy document readable by clients with a closed four-ID enum.
         let mut legacy = value.clone();
-        let x11 = legacy.components.remove(&NativeComponentId::X11);
+        let extra = [
+            (
+                "preferences.x11.v1",
+                legacy.components.remove(&NativeComponentId::X11),
+            ),
+            (
+                "preferences.mtp.v1",
+                legacy.components.remove(&NativeComponentId::Mtp),
+            ),
+        ];
         let raw = serde_json::to_string(&legacy).map_err(|_| error())?;
         let transaction = self.database.begin_write().map_err(|_| error())?;
         transaction
@@ -98,21 +112,20 @@ impl NativePreferenceStore {
             .map_err(|_| error())?
             .insert("preferences", raw.as_str())
             .map_err(|_| error())?;
-        if let Some(x11) = x11 {
-            transaction
-                .open_table(TABLE)
-                .map_err(|_| error())?
-                .insert(
-                    "preferences.x11.v1",
-                    serde_json::to_string(&x11).map_err(|_| error())?.as_str(),
-                )
-                .map_err(|_| error())?;
-        } else {
-            transaction
-                .open_table(TABLE)
-                .map_err(|_| error())?
-                .remove("preferences.x11.v1")
-                .map_err(|_| error())?;
+        for (key, preference) in extra {
+            let mut table = transaction.open_table(TABLE).map_err(|_| error())?;
+            if let Some(preference) = preference {
+                table
+                    .insert(
+                        key,
+                        serde_json::to_string(&preference)
+                            .map_err(|_| error())?
+                            .as_str(),
+                    )
+                    .map_err(|_| error())?;
+            } else {
+                table.remove(key).map_err(|_| error())?;
+            }
         }
         transaction.commit().map_err(|_| error())
     }
@@ -145,6 +158,13 @@ mod tests {
                 uninstall_pending: false,
             },
         );
+        preferences.components.insert(
+            NativeComponentId::Mtp,
+            NativePreference {
+                disabled: true,
+                uninstall_pending: false,
+            },
+        );
         store.save(&preferences).unwrap();
         let transaction = store.database.begin_read().unwrap();
         let table = transaction.open_table(TABLE).unwrap();
@@ -159,6 +179,7 @@ mod tests {
             vec!["vnc"]
         );
         assert!(table.get("preferences.x11.v1").unwrap().is_some());
+        assert!(table.get("preferences.mtp.v1").unwrap().is_some());
         assert_eq!(store.load().unwrap(), preferences);
         drop(raw);
         drop(table);
@@ -172,6 +193,7 @@ mod tests {
             .unwrap();
         write.commit().unwrap();
         assert!(store.load().unwrap().components[&NativeComponentId::X11].disabled);
+        assert!(store.load().unwrap().components[&NativeComponentId::Mtp].disabled);
     }
     #[test]
     fn version_selection_is_atomic_and_does_not_replace_existing_preferences() {

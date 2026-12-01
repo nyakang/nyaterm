@@ -124,6 +124,24 @@ pub(in crate::features) fn fatal_message(code: &str) -> Cow<'static, str> {
 
 /// Preserve unrelated backends' diagnostics; Android errors never expose raw device output.
 pub(in crate::features) fn file_error_message(error: &anyhow::Error) -> String {
+    for cause in error.chain() {
+        if let Some(error) = cause.downcast_ref::<nyaterm_android::mtp::Error>() {
+            return match error {
+                nyaterm_android::mtp::Error::Disconnected => {
+                    t!("android.errors.disconnected").into_owned()
+                }
+                nyaterm_android::mtp::Error::Cancelled => {
+                    t!("android.errors.cancelled").into_owned()
+                }
+                nyaterm_android::mtp::Error::Protocol => t!("android.errors.protocol").into_owned(),
+                nyaterm_android::mtp::Error::Backend(code) => mtp_error_message(*code),
+            };
+        }
+        if let Some(code) = cause.downcast_ref::<nyaterm_android::mtp::ErrorCode>() {
+            return mtp_error_message(*code);
+        }
+    }
+
     if let Some(error) = error
         .chain()
         .find_map(|cause| cause.downcast_ref::<nyaterm_files::ftp::FtpError>())
@@ -205,8 +223,34 @@ pub(in crate::features) fn file_error_message(error: &anyhow::Error) -> String {
     error.to_string()
 }
 
+fn mtp_error_message(code: nyaterm_android::mtp::ErrorCode) -> String {
+    use nyaterm_android::mtp::ErrorCode;
+    match code {
+        ErrorCode::DeviceUnavailable => t!("android.mtpUnavailable"),
+        ErrorCode::NotFound => t!("fileExplorer.transferSourceUnavailable"),
+        ErrorCode::AlreadyExists => t!("fileExplorer.transferTargetExists"),
+        ErrorCode::Unsupported => t!("fileExplorer.transferBackendUnsupported"),
+        ErrorCode::TransferFailed => t!("android.mtpTransferFailed"),
+        ErrorCode::InvalidData => t!("android.errors.protocol"),
+        ErrorCode::LimitExceeded => t!("fileExplorer.transferLimitExceeded"),
+        ErrorCode::Fatal => t!("android.errors.operationFailed"),
+    }
+    .into_owned()
+}
+
 /// Classify failures without formatting the error chain, which can contain user data.
 pub(in crate::features) fn file_error_code(error: &anyhow::Error) -> &'static str {
+    for cause in error.chain() {
+        if let Some(error) = cause.downcast_ref::<nyaterm_android::mtp::Error>() {
+            return match error {
+                nyaterm_android::mtp::Error::Cancelled => "Cancelled",
+                nyaterm_android::mtp::Error::Disconnected => "Disconnected",
+                nyaterm_android::mtp::Error::Protocol => "Protocol",
+                nyaterm_android::mtp::Error::Backend(_) => "MtpOperationFailed",
+            };
+        }
+    }
+
     if let Some(error) = error
         .chain()
         .find_map(|cause| cause.downcast_ref::<nyaterm_files::ftp::FtpError>())

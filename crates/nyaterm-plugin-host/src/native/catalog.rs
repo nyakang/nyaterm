@@ -71,6 +71,8 @@ pub(super) fn select(
     }
     let index_url = if id == NativeComponentId::X11 {
         "https://downloads.nyaterm.app/native/v1/x11/index.json"
+    } else if id == NativeComponentId::Mtp {
+        "https://downloads.nyaterm.app/native/v1/mtp/index.json"
     } else {
         INDEX
     };

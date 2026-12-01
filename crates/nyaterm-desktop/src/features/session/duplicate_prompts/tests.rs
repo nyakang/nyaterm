@@ -11,6 +11,7 @@ use std::time::Duration;
 
 fn request(name: &str) -> SftpDuplicateRequest {
     SftpDuplicateRequest {
+        allow_overwrite: true,
         direction: SftpTransferDirection::Upload,
         source_path: format!("/local/{name}"),
         target_path: format!("/remote/{name}"),
@@ -21,6 +22,7 @@ fn request(name: &str) -> SftpDuplicateRequest {
 fn activate(broker: &SftpDuplicatePromptBroker) -> SftpDuplicatePromptState {
     let prompt = broker.pop_pending().expect("queued conflict");
     SftpDuplicatePromptState {
+        control: prompt.control,
         id: prompt.id,
         request: prompt.request,
         response_tx: prompt.response_tx,
@@ -31,6 +33,77 @@ fn activate(broker: &SftpDuplicatePromptBroker) -> SftpDuplicatePromptState {
 fn answer(rx: mpsc::Receiver<SftpDuplicateDecision>) -> SftpDuplicateDecision {
     rx.recv_timeout(Duration::from_secs(2))
         .expect("conflict released")
+}
+
+#[test]
+fn cancelling_mtp_conflict_releases_the_waiter_and_discards_the_queued_prompt() {
+    use nyaterm_files::sftp::SftpTransferControl;
+    use std::time::Instant;
+
+    let broker = Arc::new(SftpDuplicatePromptBroker::default());
+    let control = SftpTransferControl::new();
+    let worker_broker = broker.clone();
+    let worker_control = control.clone();
+    let (tx, rx) = mpsc::channel();
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(move || {
+            let mut request = request("mtp");
+            request.allow_overwrite = false;
+            let result = worker_broker.resolve_duplicate_cancellable(&request, &worker_control);
+            tx.send(result).unwrap();
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !broker.has_pending() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let enqueued = broker.has_pending();
+        control.cancel();
+        assert!(enqueued, "conflict was not enqueued");
+        assert!(rx.recv_timeout(Duration::from_secs(2)).unwrap().is_err());
+        worker.join().unwrap();
+    });
+    assert!(broker.pop_pending().is_none());
+    assert!(!broker.has_pending());
+}
+
+#[test]
+fn cancelling_visible_mtp_conflict_removes_the_banner_and_activates_the_next_prompt() {
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::test_support::{TestAppCleanup, TestConfigDir};
+    use gpui::TestAppContext;
+    use nyaterm_files::sftp::SftpTransferControl;
+
+    let root = TestConfigDir::new("nyaterm-mtp-cancel-conflict");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "local");
+    app.update(&mut cx, |app, _cx| {
+        let broker = app.session.prompt_duplicate_broker();
+        let control = SftpTransferControl::new();
+        let _first = broker
+            .enqueue_controlled_request(request("mtp"), None, Some(control.clone()))
+            .unwrap();
+        assert!(app.drain_duplicate_prompts());
+        assert_eq!(
+            app.session
+                .prompt_active_duplicate()
+                .unwrap()
+                .request
+                .target_path,
+            "/remote/mtp"
+        );
+        let _next = broker.enqueue_decision_request(request("next")).unwrap();
+        control.cancel();
+        assert!(app.drain_duplicate_prompts());
+        assert_eq!(
+            app.session
+                .prompt_active_duplicate()
+                .unwrap()
+                .request
+                .target_path,
+            "/remote/next"
+        );
+    });
 }
 
 #[test]
@@ -245,6 +318,7 @@ fn a_non_batch_prompt_rejects_an_invalid_all_action_and_releases_the_waiter() {
 fn identical_sftp_duplicate_prompts_receive_unique_ids() {
     let broker = SftpDuplicatePromptBroker::default();
     let request = SftpDuplicateRequest {
+        allow_overwrite: true,
         direction: SftpTransferDirection::Upload,
         source_path: "/local/file.txt".to_string(),
         target_path: "/remote/file.txt".to_string(),

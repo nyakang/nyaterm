@@ -281,6 +281,23 @@ pub(super) fn run_connection_test(
             attempt.check()?;
             Ok(ConnectionTestSuccess::SerialOpened)
         }
+        ConnectionType::Adb {
+            device: nyaterm_core::models::android::AndroidDeviceSelector::Mtp { id },
+            ..
+        } => {
+            let launch = native_launch.ok_or_else(|| {
+                ConnectionTestError::from(t!("android.mtpUnavailable").to_string())
+            })?;
+            let cancel = attempt.clone();
+            nyaterm_android::mtp::Client::test(
+                launch,
+                id,
+                std::sync::Arc::new(move || cancel.is_cancelled()),
+            )
+            .map_err(|_| ConnectionTestError::from(t!("android.mtpUnavailable").to_string()))?;
+            attempt.check()?;
+            Ok(ConnectionTestSuccess::MtpConnected)
+        }
         ConnectionType::Adb { device, .. } => {
             use nyaterm_android::adb::client::AdbClient;
             use nyaterm_android::adb::shell;
@@ -338,6 +355,7 @@ pub(super) fn needed_native_component(
         {
             Some(NativeComponentId::Rdp)
         }
+        ConnectionType::Adb { device, .. } if device.is_mtp() => Some(NativeComponentId::Mtp),
         ConnectionType::Spice { .. } => Some(NativeComponentId::Spice),
         ConnectionType::Vnc { .. } => Some(NativeComponentId::Vnc),
         _ => None,
@@ -357,6 +375,6 @@ pub(super) fn helper_available_beside_exe(
         }
         NativeComponentId::Vnc => nyaterm_remote_desktop::resolve_vnc_helper_path().is_ok(),
         NativeComponentId::Android => false,
-        NativeComponentId::X11 => false,
+        NativeComponentId::X11 | NativeComponentId::Mtp => false,
     }
 }

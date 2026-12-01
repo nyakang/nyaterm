@@ -69,6 +69,7 @@ fn wait_for_listings(cx: &mut VisualTestContext, workspace: &Entity<FileManagerW
 
 fn menu_fixture(name: &str, directory: bool) -> nyaterm_files::sftp::SftpFileEntry {
     nyaterm_files::sftp::SftpFileEntry {
+        mtp_object: None,
         name: name.into(),
         path: format!("/fixture/{name}"),
         file_type: if directory {
@@ -961,6 +962,7 @@ fn parent_listing_reveals_selected_directory_after_list_layout(cx: &mut TestAppC
         let entries = (0..2000)
             .rev()
             .map(|index| SftpFileEntry {
+                mtp_object: None,
                 name: format!("item{index}"),
                 path: format!("/parent/item{index}"),
                 file_type: SftpFileType::Directory,
@@ -1252,6 +1254,7 @@ fn frozen_workspace_intent_survives_source_selection_changes_and_swap(cx: &mut T
     let workspace = workspace(cx, &app, "/initial");
     workspace.update(cx, |state, cx| {
         let entry = nyaterm_files::sftp::SftpFileEntry {
+            mtp_object: None,
             name: "�".into(),
             path: "/initial/�".into(),
             raw_path_token: RemoteFilePath::from_raw("", b"/initial/\xff").raw_path_token,

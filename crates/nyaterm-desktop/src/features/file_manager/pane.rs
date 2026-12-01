@@ -157,6 +157,31 @@ impl BrowserPaneState {
         }
     }
 
+    pub(in crate::features) fn renew_mtp_locations(&mut self) {
+        if !matches!(self.endpoint, PaneEndpoint::Mtp(_)) {
+            return;
+        }
+        // Object handles belong to the old helper session. Reconnect resolves
+        // retained navigation text again, but never rebases queued operations.
+        self.path.mtp_object = None;
+        for path in self
+            .history
+            .iter_mut()
+            .chain(self.recent_paths.iter_mut())
+            .chain(self.last_successful_path.iter_mut())
+        {
+            path.mtp_object = None;
+        }
+        self.source_history
+            .retain(|endpoint, _| endpoint != &self.endpoint);
+        self.entries = Arc::new(Vec::new());
+        self.clear_selection();
+        self.path_menu = None;
+        self.completion.reset();
+        self.filter = BrowserFilterCache::default();
+        self.generation = self.generation.wrapping_add(1);
+    }
+
     pub(super) fn open_path_menu(&mut self, menu: PanePathMenu) {
         self.path_editing = false;
         self.completion.reset();
@@ -517,6 +542,7 @@ mod tests {
 
     fn entry(name: &str, path: &str) -> SftpFileEntry {
         SftpFileEntry {
+            mtp_object: None,
             name: name.to_string(),
             path: path.to_string(),
             file_type: SftpFileType::File,
@@ -604,6 +630,7 @@ mod tests {
                 &endpoint,
                 &parent,
                 vec![SftpFileEntry {
+                    mtp_object: None,
                     name: "child".into(),
                     path: child.display_path.clone(),
                     file_type: SftpFileType::Directory,

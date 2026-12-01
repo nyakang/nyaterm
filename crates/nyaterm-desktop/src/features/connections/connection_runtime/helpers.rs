@@ -25,6 +25,7 @@ pub(super) enum ConnectionEditorValidationError {
     SpiceInvalid(&'static str),
     AndroidSettings(nyaterm_core::models::android::AndroidScreenValidationError),
     AndroidDeviceRequired,
+    AndroidUnsupported,
     AndroidHostInvalid,
     AndroidDirectoryInvalid,
     PortInvalid,
@@ -178,6 +179,8 @@ pub(super) fn connection_editor_from_saved(
         mosh: Default::default(),
         defaults_mode: false,
         android_usb: false,
+        android_mtp: false,
+        android_unsupported: false,
         android_screen: Default::default(),
         id: Some(connection.id),
         kind: ConnectionKindTab::from_connection_type(&connection.config),
@@ -346,11 +349,21 @@ pub(super) fn connection_editor_from_saved(
             directory,
             screen,
         } => {
+            editor.android_mtp = device.is_mtp();
             editor.android_usb = matches!(
                 device,
                 nyaterm_core::models::android::AdbDeviceSelector::Usb { .. }
             );
             match device {
+                nyaterm_core::models::android::AdbDeviceSelector::Unsupported(_) => {
+                    editor.android_unsupported = true;
+                    editor.host.clear();
+                    editor.error = Some("Unsupported Android connection settings".into());
+                }
+                nyaterm_core::models::android::AdbDeviceSelector::Mtp { id } => {
+                    editor.host = id;
+                    editor.port.clear();
+                }
                 nyaterm_core::models::android::AdbDeviceSelector::Usb { serial } => {
                     editor.host = serial;
                     editor.port.clear();
@@ -614,6 +627,9 @@ fn parse_ssh_algorithm_mode(value: &str) -> SshAlgorithmMode {
 pub(super) fn build_saved_connection_from_editor(
     editor: &ConnectionEditorState,
 ) -> Result<SavedConnection, ConnectionEditorValidationError> {
+    if editor.android_unsupported {
+        return Err(ConnectionEditorValidationError::AndroidUnsupported);
+    }
     if editor.kind == ConnectionKindTab::Mosh {
         let settings = editor
             .mosh
@@ -845,13 +861,15 @@ pub(super) fn build_saved_connection_from_editor(
         ConnectionKindTab::Adb => {
             let host = editor.host.trim().to_string();
             if host.is_empty() {
-                return Err(if editor.android_usb {
+                return Err(if editor.android_usb || editor.android_mtp {
                     ConnectionEditorValidationError::AndroidDeviceRequired
                 } else {
                     ConnectionEditorValidationError::AndroidHostInvalid
                 });
             }
-            let device = if editor.android_usb {
+            let device = if editor.android_mtp {
+                nyaterm_core::models::android::AdbDeviceSelector::Mtp { id: host }
+            } else if editor.android_usb {
                 nyaterm_core::models::android::AdbDeviceSelector::Usb { serial: host }
             } else {
                 nyaterm_core::models::android::AdbDeviceSelector::Tcp {
@@ -860,14 +878,18 @@ pub(super) fn build_saved_connection_from_editor(
                 }
             };
             device.validate().map_err(|_| {
-                if editor.android_usb {
+                if editor.android_usb || editor.android_mtp {
                     ConnectionEditorValidationError::AndroidDeviceRequired
                 } else {
                     ConnectionEditorValidationError::AndroidHostInvalid
                 }
             })?;
             let directory = if editor.working_dir.is_empty() {
-                "/sdcard/".into()
+                if editor.android_mtp {
+                    "/".into()
+                } else {
+                    "/sdcard/".into()
+                }
             } else {
                 editor.working_dir.clone()
             };
@@ -1510,6 +1532,18 @@ mod tests {
         ConnectionEditorValidationError, apply_session_defaults, build_default_session_settings,
         build_saved_connection_from_editor, connection_editor_from_saved, validate_editor_account,
     };
+
+    #[test]
+    fn unsupported_android_settings_cannot_be_replaced_by_editing_a_draft() {
+        let saved: SavedConnection = serde_json::from_value(serde_json::json!({"id":"android", "name":"Android", "type":"adb", "device":{"kind":"mtp","id":"fixture","future":true}})).unwrap();
+        let mut editor = connection_editor_from_saved(saved, false);
+        editor.host = "replacement".into();
+        editor.error = None;
+        assert_eq!(
+            build_saved_connection_from_editor(&editor).unwrap_err(),
+            ConnectionEditorValidationError::AndroidUnsupported
+        );
+    }
 
     #[test]
     fn default_session_settings_builder_strips_identity_and_survives_a_round_trip() {

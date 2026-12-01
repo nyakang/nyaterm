@@ -503,9 +503,15 @@ impl SessionFeatureState {
         session_id: &str,
     ) -> Option<FileBrowserBackendKind> {
         match self.session_info(session_id)?.kind {
-            SessionKind::AdbShell | SessionKind::AdbFiles | SessionKind::AdbScreen => {
-                Some(FileBrowserBackendKind::Adb)
-            }
+            SessionKind::AdbShell | SessionKind::AdbFiles | SessionKind::AdbScreen => Some(
+                if self.metadata(session_id).is_some_and(
+                    |m| matches!(&m.launch_config, SessionLaunchConfig::AdbFiles(c) if c.is_mtp()),
+                ) {
+                    FileBrowserBackendKind::Mtp
+                } else {
+                    FileBrowserBackendKind::Adb
+                },
+            ),
             SessionKind::LocalPty => Some(FileBrowserBackendKind::Local),
             SessionKind::Ftp => Some(FileBrowserBackendKind::Remote),
             SessionKind::Mosh | SessionKind::Ssh => self

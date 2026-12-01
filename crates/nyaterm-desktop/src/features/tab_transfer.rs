@@ -390,6 +390,7 @@ impl NyaTermApp {
         self.android
             .attach_tab(android, &mut self.file_manager, cx.entity(), cx);
         self.ensure_android_clock(cx);
+        self.ensure_mtp_clock(cx);
         self.commands.accept_completion_sessions(completion);
         self.rebind_zmodem_recording();
         self.transfer.attach_sessions_from_transfer(transfer);
@@ -449,6 +450,7 @@ impl NyaTermApp {
         self.android
             .attach_tab(bundle.android, &mut self.file_manager, cx.entity(), cx);
         self.ensure_android_clock(cx);
+        self.ensure_mtp_clock(cx);
         self.commands.accept_completion_sessions(bundle.completion);
         self.rebind_zmodem_recording();
         self.transfer.attach_sessions_from_transfer(bundle.transfer);

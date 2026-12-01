@@ -90,6 +90,10 @@ impl NyaTermApp {
         kind: Option<AndroidViewKind>,
         cx: &mut Context<Self>,
     ) {
+        if matches!(&connection.config, ConnectionType::Adb { device, .. } if device.is_mtp()) {
+            self.start_mtp_connection(connection, options, cx);
+            return;
+        }
         if !self.session.start_request_can_start(&options) {
             return;
         }
@@ -280,13 +284,15 @@ impl NyaTermApp {
             tracker.register_runtime_since(&files.runtime, &snapshot)?;
             Ok::<_, nyaterm_android::error::AdbError>((
                 AndroidSessionConfig {
+                    access: crate::models::session::AndroidSessionAccess::Adb(
+                        crate::models::session::AdbSessionAccess { binding, client },
+                    ),
                     name,
                     device_key: task_key,
                     device,
                     directory,
                     screen,
-                    binding,
-                    client,
+
                     cols: 80,
                     rows: 24,
                 },
@@ -326,7 +332,7 @@ impl NyaTermApp {
                                 match &mut metadata.launch_config {
                                     SessionLaunchConfig::AdbShell(current) | SessionLaunchConfig::AdbFiles(current) | SessionLaunchConfig::AdbScreen(current) => {
                                         *current = config.clone();
-                                        current.client.component = None;
+                                        if let Some(adb) = current.adb_mut() { adb.client.component = None; }
                                     },
                                     _ => {},
                                 }
@@ -345,13 +351,13 @@ impl NyaTermApp {
                                 files,
                                 owners: Arc::new(()),
                                 config: config.clone(),
-                                observed: app.android.tracker.snapshot().devices.iter().any(|device| device.serial == config.binding.serial && device.status == nyaterm_android::adb::client::DeviceStatus::Online),
+                                observed: app.android.tracker.snapshot().devices.iter().any(|device| device.serial == config.adb().expect("ADB session").binding.serial && device.status == nyaterm_android::adb::client::DeviceStatus::Online),
                             },
                         );
                         // Old cleanup belongs to this device only; retry against its new transport.
                         let tickets = app.android.cleanup.clone();
-                        let binding = config.binding.clone();
-                        let cleanup_client = config.client.clone();
+                        let binding = config.adb().expect("ADB session").binding.clone();
+                        let cleanup_client = config.adb().expect("ADB session").client.clone();
                         let cleanup_lease = app.android.tracker.lease();
                         let _ = app.blocking_jobs.submit_detached(
                             "android-deferred-cleanup",
@@ -400,15 +406,34 @@ impl NyaTermApp {
         options: SavedConnectionStartOptions,
         cx: &mut Context<Self>,
     ) {
-        let generation = config.binding.generation;
+        if config.is_mtp() {
+            if kind != AndroidViewKind::Files {
+                self.shell
+                    .set_status(rust_i18n::t!("android.mtpFilesOnly").into_owned());
+                return;
+            }
+            let key = config.device_key.clone();
+            self.ensure_native_component(
+                nyaterm_core::plugins::native::NativeComponentId::Mtp,
+                move |app| app.mtp_file_service(&key).is_ok(),
+                move |app, result, cx| {
+                    if result.is_ok() {
+                        app.open_android_view(config, kind, options, cx);
+                        app.ensure_mtp_clock(cx);
+                    }
+                },
+                cx,
+            );
+            return;
+        }
+        let generation = config.generation();
         let key = config.device_key.clone();
         let discovery = self.android.tracker.lease();
         self.ensure_native_component(
             nyaterm_core::plugins::native::NativeComponentId::Android,
             move |app| {
                 app.android.devices.get(&key).is_some_and(|device| {
-                    device.config.binding.generation == generation
-                        && device.files.runtime.is_valid()
+                    device.config.generation() == generation && device.files.runtime.is_valid()
                 })
             },
             move |app, result, cx| {
@@ -418,19 +443,18 @@ impl NyaTermApp {
                     .devices
                     .get(&config.device_key)
                     .is_some_and(|device| {
-                        device.config.binding.generation == generation
-                            && device.files.runtime.is_valid()
+                        device.config.generation() == generation && device.files.runtime.is_valid()
                     })
                 {
                     return;
                 }
                 match result {
                     Ok(component) => {
-                        config.client.executable = component
+                        config.adb_mut().expect("ADB session").client.executable = component
                             .root
                             .join("adb")
                             .join(if cfg!(windows) { "adb.exe" } else { "adb" });
-                        config.client.component = Some(component);
+                        config.adb_mut().expect("ADB session").client.component = Some(component);
                         app.open_android_view(config, kind, options, cx);
                     }
                     Err(error) => {
@@ -450,6 +474,9 @@ impl NyaTermApp {
         options: SavedConnectionStartOptions,
         cx: &mut Context<Self>,
     ) -> Option<String> {
+        if config.is_mtp() && kind != AndroidViewKind::Files {
+            return None;
+        }
         let options = if options.request_id.is_some() {
             self.prepare_session_start_options(options)
         } else {
@@ -536,7 +563,11 @@ impl NyaTermApp {
             let app = cx.entity();
             let key = config.device_key.clone();
             let seed = FileManagerSeed {
-                left: PaneEndpoint::Adb(key),
+                left: if config.is_mtp() {
+                    PaneEndpoint::Mtp(key)
+                } else {
+                    PaneEndpoint::Adb(key)
+                },
                 left_path: Some(RemoteFilePath::new(if config.directory.is_empty() {
                     nyaterm_core::models::android::default_android_directory()
                 } else {
@@ -549,6 +580,15 @@ impl NyaTermApp {
                 let workspace =
                     cx.new(|cx| FileManagerWorkspace::new(app, manager_id.clone(), seed, cx));
                 self.file_manager.insert_android(id.clone(), workspace);
+            }
+            if config.is_mtp()
+                && options.reconnect_session_id.is_some()
+                && let Some(workspace) = self.file_manager.workspace(&manager_id)
+            {
+                workspace.update(cx, |workspace, _| {
+                    workspace.pane_mut(PaneId::Left).renew_mtp_locations();
+                    workspace.pane_mut(PaneId::Right).renew_mtp_locations();
+                });
             }
             self.refresh_file_manager_pane(manager_id.clone(), PaneId::Left, cx);
             self.refresh_file_manager_pane(manager_id, PaneId::Right, cx);
@@ -584,7 +624,7 @@ impl NyaTermApp {
             .map(|files| files.runtime.clone())
             .unwrap_or_else(|_| {
                 let runtime = Arc::new(nyaterm_android::adb::runtime::DeviceRuntime::new(
-                    config.binding.clone(),
+                    config.adb().expect("ADB session").binding.clone(),
                 ));
                 runtime.invalidate();
                 runtime
@@ -599,14 +639,14 @@ impl NyaTermApp {
         if let Some(screen) = self.android.screens.get_mut(&id) {
             screen.settings = config.screen;
         }
-        let generation = config.binding.generation;
+        let generation = config.generation();
         let discovery = self.android.tracker.lease();
         let task = self
             .blocking_jobs
             .submit_task("android-screen-start", move |_| {
                 ScreenHandle::start_controlled(
-                    config.client,
-                    config.binding,
+                    config.adb().expect("ADB session").client.clone(),
+                    config.adb().expect("ADB session").binding.clone(),
                     config.screen,
                     start_control,
                     ticket,
@@ -628,7 +668,7 @@ impl NyaTermApp {
                     .get(&id)
                     .and_then(|v| app.android.devices.get(&v.device_key))
                     .is_some_and(|d| {
-                        d.config.binding.generation == generation && d.files.runtime.is_valid()
+                        d.config.generation() == generation && d.files.runtime.is_valid()
                     });
                 if !valid {
                     return;
@@ -667,6 +707,10 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if let Some(config) = self.android_config_for_session(id) {
+            if config.is_mtp() {
+                self.request_android_view(config, kind, SavedConnectionStartOptions::default(), cx);
+                return;
+            }
             if self
                 .android
                 .file_service(&config.device_key)
@@ -706,6 +750,9 @@ impl NyaTermApp {
             SessionLaunchConfig::AdbShell(c)
             | SessionLaunchConfig::AdbFiles(c)
             | SessionLaunchConfig::AdbScreen(c) => {
+                if c.is_mtp() {
+                    return Some(c.clone());
+                }
                 self.android.devices.get(&c.device_key).map(|d| {
                     let mut config = d.config.clone();
                     if let Some(screen) = self.android.screens.get(id) {
@@ -743,12 +790,12 @@ impl NyaTermApp {
             || self
                 .session
                 .start_pending_entries()
-                .any(|(_, pending)| android_session(pending.kind))
+                .any(|(_, pending)| android_session(pending.kind) && !pending.source_connection_id.as_ref().and_then(|id| self.connection_state.connections().iter().find(|c| &c.id == id)).is_some_and(|c| matches!(&c.config, ConnectionType::Adb { device, .. } if device.is_mtp())))
             || self
                 .connection_state
                 .active_editor_draft()
-                .is_some_and(|editor| editor.kind == crate::models::ConnectionKindTab::Adb)
-            || self.android.views.keys().any(|id| {
+                .is_some_and(|editor| editor.kind == crate::models::ConnectionKindTab::Adb && !editor.android_mtp && self.android.holds_discovery())
+            || self.android.views.keys().filter(|id| self.android_config_for_session(id).is_some_and(|c| !c.is_mtp())).any(|id| {
                 self.session
                     .metadata(id)
                     .is_some_and(|metadata| !metadata.disconnected)
@@ -759,6 +806,7 @@ impl NyaTermApp {
             })
             || self.session.ordered_sessions().iter().any(|session| {
                 android_session(session.kind)
+                    && self.android_config_for_session(&session.id).is_none_or(|c| !c.is_mtp())
                     && self
                         .session
                         .metadata(&session.id)
@@ -772,7 +820,31 @@ impl NyaTermApp {
         self.android.sync_discovery(needed);
     }
 
+    pub(in crate::features) fn prepare_android_editor_tracker(&mut self, cx: &mut Context<Self>) {
+        let installed = self.native_component_service(cx).is_some_and(|service| {
+            service.snapshot().iter().any(|entry| {
+                entry.id == nyaterm_core::plugins::native::NativeComponentId::Android
+                    && entry.installed_version.is_some()
+            })
+        });
+        #[cfg(test)]
+        let installed = installed || self.plugins.native_launch_fixture.is_some();
+        // Let a new Android editor select MTP without first installing ADB.
+        // Explicit ADB refresh and connection starts still acquire the component.
+        if installed {
+            self.prepare_android_tracker(cx);
+        }
+    }
+
     pub(in crate::features) fn prepare_android_tracker(&mut self, cx: &mut Context<Self>) {
+        if self
+            .connection_state
+            .active_editor_draft()
+            .is_some_and(|editor| editor.android_mtp)
+        {
+            self.discover_mtp_devices(cx);
+            return;
+        }
         // Some callers arrive before the draft is visible to
         // `active_editor_draft`, so the lease is taken here unconditionally;
         // the editor/view/session exits give it back.
@@ -965,13 +1037,18 @@ impl NyaTermApp {
                             (snapshot.tracker_generation, snapshot.revision);
                         let mut missing = Vec::new();
                         for (key, lease) in &mut app.android.devices {
-                            let device = snapshot
-                                .devices
-                                .iter()
-                                .find(|d| d.serial == lease.config.binding.serial);
+                            let device = snapshot.devices.iter().find(|d| {
+                                d.serial == lease.config.adb().expect("ADB session").binding.serial
+                            });
                             if device.is_some_and(|d| {
                                 d.status == nyaterm_android::adb::client::DeviceStatus::Online
-                                    && d.transport_id == lease.config.binding.transport_id
+                                    && d.transport_id
+                                        == lease
+                                            .config
+                                            .adb()
+                                            .expect("ADB session")
+                                            .binding
+                                            .transport_id
                                     && lease.files.runtime.is_valid()
                             }) {
                                 lease.observed = true;

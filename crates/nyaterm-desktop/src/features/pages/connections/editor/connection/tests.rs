@@ -381,6 +381,8 @@ fn editor(group_id: Option<&str>, pending_group_name: Option<&str>) -> Connectio
         mosh: Default::default(),
         defaults_mode: false,
         android_usb: false,
+        android_mtp: false,
+        android_unsupported: false,
         android_screen: Default::default(),
         id: None,
         kind: ConnectionKindTab::Ssh,

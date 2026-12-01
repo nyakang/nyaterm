@@ -163,7 +163,8 @@ impl ConnectionEditorValidationError {
             ConnectionEditorValidationError::MoshInvalid(_) => {
                 ConnectionEditorField::MoshServerPath
             }
-            ConnectionEditorValidationError::AndroidDeviceRequired
+            ConnectionEditorValidationError::AndroidUnsupported
+            | ConnectionEditorValidationError::AndroidDeviceRequired
             | ConnectionEditorValidationError::AndroidHostInvalid
             | ConnectionEditorValidationError::HostRequired
             | ConnectionEditorValidationError::RdpMstscHostInvalid => ConnectionEditorField::Host,

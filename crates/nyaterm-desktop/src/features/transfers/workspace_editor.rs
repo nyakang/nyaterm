@@ -737,6 +737,7 @@ mod tests {
             app.update(cx, |app, cx| {
                 app.open_transfer_editor(
                     nyaterm_files::sftp::SftpFileEntry {
+                        mtp_object: None,
                         name: "a.custom-extension".into(),
                         path: "/a.custom-extension".into(),
                         file_type: nyaterm_files::sftp::SftpFileType::File,

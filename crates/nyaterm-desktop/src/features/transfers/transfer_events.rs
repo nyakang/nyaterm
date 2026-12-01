@@ -388,6 +388,7 @@ impl NyaTermApp {
         };
         let uploaded_directory = if let Some(parent_path) = upload_parent {
             let endpoint = match self.transfer.promised_download_source(&event.id) {
+                Some(nyaterm_files::file_browser::WeakFileBrowserService::Mtp(_)) => None,
                 Some(nyaterm_files::file_browser::WeakFileBrowserService::Adb(service)) => self
                     .android
                     .key_for_file_service(&service)
@@ -658,6 +659,7 @@ impl NyaTermApp {
                             !self.transfer.tree_paths_equal(
                                 backend,
                                 &RemoteFilePath {
+                                    mtp_object: None,
                                     display_path: snapshot.browser_path.clone(),
                                     raw_path_token: snapshot.browser_raw_path_token.clone(),
                                 },
@@ -1210,6 +1212,7 @@ impl NyaTermApp {
                             .find(|entry| entry.path == remote_path)
                             .cloned()
                             .unwrap_or_else(|| SftpFileEntry {
+                                mtp_object: None,
                                 name: remote_path
                                     .rsplit('/')
                                     .next()
@@ -2397,6 +2400,7 @@ mod tests {
 
     fn browser_entry(name: &str) -> nyaterm_files::sftp::SftpFileEntry {
         nyaterm_files::sftp::SftpFileEntry {
+            mtp_object: None,
             name: name.to_string(),
             path: format!("/remote/{name}"),
             file_type: nyaterm_files::sftp::SftpFileType::File,

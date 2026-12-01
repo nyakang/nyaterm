@@ -20,6 +20,9 @@ pub(super) fn section(
         narrow,
         ..
     } = section;
+    if editor.section == ConnectionEditorSection::AndroidScreen && editor.android_mtp {
+        return div().child(t!("android.mtpFilesOnly"));
+    }
     if editor.section == ConnectionEditorSection::AndroidScreen {
         let (quality, orientation) = app.android_screen_select_controls(
             "connection-editor-android",
@@ -78,6 +81,74 @@ pub(super) fn section(
     if editor.section != ConnectionEditorSection::Basic {
         return div();
     }
+    let mtp = editor.android_mtp;
+    let mode = div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(t!("android.mtpMode"))
+        .child(
+            NyaSwitch::new("android-mtp")
+                .checked(mtp)
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    app.connection_state.set_android_editor_mtp(!mtp);
+                    app.connection_state.sync_editor_fields_from_draft(cx);
+                    app.sync_android_discovery();
+                    if !mtp {
+                        app.discover_mtp_devices(cx);
+                    } else {
+                        app.prepare_android_tracker(cx);
+                    }
+                    cx.notify();
+                })),
+        );
+    if mtp {
+        let mut content = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(mode)
+            .child(t!("android.mtpInstructions"));
+        content = content.child(crate::widgets::small_button(
+            palette,
+            "mtp-refresh",
+            t!("android.mtpRefresh"),
+            cx.listener(|app, _, _, cx| app.discover_mtp_devices(cx)),
+        ));
+        if app.android.mtp.loading {
+            content = content.child(t!("android.mtpDiscovering"));
+        }
+        if let Some(error) = app.android.mtp.error.clone() {
+            content = content.child(error);
+        }
+        for (index, device) in app.android.mtp.devices.clone().into_iter().enumerate() {
+            let id = device.id;
+            let selected = editor.host == id;
+            let label = if selected {
+                format!("✓ {}", device.name)
+            } else {
+                device.name
+            };
+            content = content.child(crate::widgets::small_button(
+                palette,
+                format!("mtp-device-{index}"),
+                label,
+                cx.listener(move |app, _, _, cx| {
+                    app.apply_connection_editor_field_text(
+                        ConnectionEditorField::Host,
+                        id.clone(),
+                        cx,
+                    );
+                    app.connection_state.sync_editor_fields_from_draft(cx);
+                    cx.notify();
+                }),
+            ));
+        }
+        if app.android.mtp.devices.is_empty() && !app.android.mtp.loading {
+            content = content.child(t!("android.mtpNoDevices"));
+        }
+        return content;
+    }
     let editor_usb = editor.android_usb;
     // An empty list while adb is still starting is not "no devices".
     let discovering = app.android.devices_are_starting();
@@ -87,6 +158,7 @@ pub(super) fn section(
             .flex()
             .flex_col()
             .gap_3()
+            .child(mode)
             .child(
                 div()
                     .flex()
@@ -132,6 +204,12 @@ pub(super) fn section(
                         )
                     }),
             );
+    content = content.child(crate::widgets::small_button(
+        palette,
+        "adb-refresh",
+        t!("android.mtpRefresh"),
+        cx.listener(|app, _, _, cx| app.prepare_android_tracker(cx)),
+    ));
     for device in snapshot.devices {
         let serial = device.serial.clone();
         let label = format!(

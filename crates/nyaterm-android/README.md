@@ -240,3 +240,43 @@ renegotiates the format. Both formats retain bounded frame credit and recycling.
 See VALIDATION.md for actual platform coverage; implementing a backend is not
 native platform acceptance. `screen_probe ... visibility yuv` exercises I420
 visibility/restore without retaining device frames.
+
+## Android USB file transfer (MTP)
+
+Issue [#1423](https://github.com/nyakang/nyaterm/issues/1423) reuses the Android
+connection and Android Files session. Enable **USB file transfer (MTP)** in the
+Android connection editor, unlock the phone, choose File transfer in its USB
+notification, refresh devices, select the phone, and connect. USB debugging and
+ADB authorization are not required. The initial `/` directory lists the device's
+storage volumes; open a volume before creating directories or uploading files.
+
+MTP supports browsing, mkdir, recursive Local ↔ MTP copying, byte progress and
+cancellation. Conflicts offer Skip or New name. It does not expose Shell, Screen,
+overwrite, delete, rename, move, text editing, external drag export, remote ↔ MTP
+copying or pause/resume. A failed or cancelled upload can leave an incomplete
+object on the phone; backend cleanup only targets a newly created object. Use
+the phone's own file manager to remove leftovers. Downloads stage locally and
+commit without replacing existing files. A same-size change with unchanged or
+unavailable modification time cannot be detected by MTP metadata checks.
+
+The separate **Android MTP** component runs `nyaterm-mtp-helper`: Windows uses
+WPD; macOS and Linux use shared libmtp/libusb libraries inside the helper.
+Application crates never link USB protocol decoders. On Linux, USB access requires
+the distribution's libmtp udev rules and an appropriate desktop/device permission.
+If another file manager owns the phone, release its MTP mount before connecting.
+NyaTerm does not elevate privileges or terminate other applications.
+
+Device IDs are persisted under the existing `type: "adb"` connection with
+`device: {"kind":"mtp","id":"…"}`. Existing USB/TCP ADB selectors retain their
+JSON shape. Object handles and helper generations are ephemeral; reconnect
+resolves navigation paths again and rejects transfers bound to the old session.
+Unknown selectors and fields are retained, with editing disabled until supported.
+MTP component preferences and its signed catalog are separate from legacy native
+component documents, so older installations can still read their own state.
+
+For development, build `nyaterm-mtp-helper` in the independent
+[nyaterm-plugins](https://github.com/nyakang/nyaterm-plugins/tree/feat/android-mtp/native/crates/nyaterm-mtp-helper)
+repository and set `NYATERM_MTP_HELPER` to its executable. Official component
+installation requires the separately signed MTP release; the application change
+alone does not publish one. Host tests use the default-off `test-support` feature
+and a deterministic Python peer, with no attached device required.

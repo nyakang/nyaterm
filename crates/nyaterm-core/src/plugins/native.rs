@@ -26,10 +26,18 @@ pub enum NativeComponentId {
     Vnc,
     Android,
     X11,
+    Mtp,
 }
 
 impl NativeComponentId {
-    pub const ALL: [Self; 5] = [Self::Spice, Self::Rdp, Self::Vnc, Self::Android, Self::X11];
+    pub const ALL: [Self; 6] = [
+        Self::Spice,
+        Self::Rdp,
+        Self::Vnc,
+        Self::Android,
+        Self::X11,
+        Self::Mtp,
+    ];
     pub fn supported(self) -> bool {
         self != Self::X11 || cfg!(all(windows, target_arch = "x86_64"))
     }
@@ -40,6 +48,7 @@ impl NativeComponentId {
             Self::Spice => nyaterm_native_protocol::spice::protocol::SPICE_PROTOCOL_VERSION.into(),
             Self::Android => nyaterm_native_protocol::android::ipc::PROTOCOL_VERSION,
             Self::X11 => nyaterm_native_protocol::x11::X11_PROTOCOL_VERSION,
+            Self::Mtp => nyaterm_native_protocol::mtp::MTP_PROTOCOL_VERSION,
         }
     }
     pub fn slug(self) -> &'static str {
@@ -49,6 +58,7 @@ impl NativeComponentId {
             Self::Vnc => "vnc",
             Self::Android => "android",
             Self::X11 => "x11",
+            Self::Mtp => "mtp",
         }
     }
     pub fn plugin_id(self) -> String {
@@ -61,6 +71,7 @@ impl NativeComponentId {
             Self::Vnc => "VNC",
             Self::Android => "Android",
             Self::X11 => "X11 Server",
+            Self::Mtp => "Android MTP",
         }
     }
     pub fn helper(self, target: &str) -> String {
@@ -81,6 +92,7 @@ impl NativeComponentId {
             Self::Vnc => "NYATERM_VNC_HELPER",
             Self::Android => "NYATERM_ANDROID_HELPER",
             Self::X11 => "NYATERM_X11_HELPER",
+            Self::Mtp => "NYATERM_MTP_HELPER",
         }
     }
 }

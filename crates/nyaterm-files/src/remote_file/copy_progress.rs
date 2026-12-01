@@ -46,10 +46,12 @@ impl CopyProgress {
     ) -> Self {
         let remote_path = match destination {
             FileTransferEndpoint::Remote { path, .. }
+            | FileTransferEndpoint::Mtp { path, .. }
             | FileTransferEndpoint::Adb { path, .. }
             | FileTransferEndpoint::Ftp { path, .. } => path.display_path.clone(),
             FileTransferEndpoint::Local(_) => match source {
                 FileTransferEndpoint::Remote { path, .. }
+                | FileTransferEndpoint::Mtp { path, .. }
                 | FileTransferEndpoint::Adb { path, .. }
                 | FileTransferEndpoint::Ftp { path, .. } => path.display_path.clone(),
                 FileTransferEndpoint::Local(path) => path.to_string_lossy().into_owned(),
@@ -93,6 +95,9 @@ impl CopyProgress {
             control.wait_if_paused_blocking()?;
             items = items.saturating_add(1);
             match entry {
+                FileTransferEndpoint::Mtp { .. } => {
+                    anyhow::bail!(nyaterm_android::mtp::ErrorCode::Unsupported)
+                }
                 FileTransferEndpoint::Local(path) => {
                     let metadata = fs::symlink_metadata(&path)?;
                     anyhow::ensure!(

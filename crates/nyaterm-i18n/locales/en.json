@@ -64,6 +64,16 @@
     "validationFailed": "Could not verify access to the remote directory."
   },
   "android": {
+    "mtpMode": "MTP file transfer (USB)",
+    "mtpInstructions": "Unlock the device, select USB file transfer, and allow file access. USB debugging is not required.",
+    "mtpRefresh": "Refresh devices",
+    "mtpDiscovering": "Looking for MTP devices…",
+    "mtpNoDevices": "No available MTP devices. Check the USB mode, unlock the phone, and close other MTP applications.",
+    "unsupportedSettings": "These Android settings require a newer version. Saving is disabled to preserve them.",
+    "mtpConnected": "MTP device connected.",
+    "mtpTransferFailed": "MTP transfer failed. An incomplete object may remain on the device.",
+    "mtpUnavailable": "Cannot access MTP storage. Unlock the device, allow file access, and release it from other applications.",
+    "mtpFilesOnly": "MTP supports file transfer only. Terminal and screen control require ADB.",
     "zoomOut": "Zoom out",
     "paste": "Paste",
     "inputHint": "Middle drag: pan · Ctrl/Cmd + wheel: zoom at pointer. Use the computer clipboard or device keyboard for Chinese text.",
@@ -5149,6 +5159,7 @@
     "nativeInstallMessage": "This feature requires the official %{name} component. Download size: %{size}.",
     "nativeInstallContinue": "Install and continue",
     "nativeNames": {
+      "mtp": "Android MTP",
       "spice": "SPICE",
       "rdp": "Built-in RDP",
       "vnc": "VNC",
@@ -5156,6 +5167,7 @@
       "x11": "X11 Server"
     },
     "nativeDescriptions": {
+      "mtp": "USB file browsing and transfer without USB debugging.",
       "spice": "QEMU / Proxmox virtual machine desktop protocol",
       "rdp": "Cross-platform IronRDP remote desktop engine",
       "vnc": "RFB remote desktop viewing and clipboard sync",

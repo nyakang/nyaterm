@@ -64,6 +64,16 @@
     "validationFailed": "Impossible de vérifier l’accès au répertoire distant."
   },
   "android": {
+    "mtpMode": "Transfert de fichiers MTP (USB)",
+    "mtpInstructions": "Déverrouillez l’appareil, sélectionnez le transfert de fichiers USB et autorisez l’accès. Le débogage USB n’est pas nécessaire.",
+    "mtpRefresh": "Actualiser les appareils",
+    "mtpDiscovering": "Recherche d’appareils MTP…",
+    "mtpNoDevices": "Aucun appareil MTP disponible. Vérifiez le mode USB, déverrouillez le téléphone et fermez les autres applications MTP.",
+    "unsupportedSettings": "Ces paramètres Android nécessitent une version plus récente. L’enregistrement est désactivé pour les préserver.",
+    "mtpConnected": "Appareil MTP connecté.",
+    "mtpTransferFailed": "Le transfert MTP a échoué. Un fichier incomplet peut subsister sur l’appareil.",
+    "mtpUnavailable": "Stockage MTP inaccessible. Déverrouillez l’appareil, autorisez l’accès et fermez les autres applications qui l’utilisent.",
+    "mtpFilesOnly": "MTP permet uniquement le transfert de fichiers. Le terminal et le contrôle de l’écran nécessitent ADB.",
     "zoomOut": "Réduire",
     "paste": "Coller",
     "inputHint": "Glisser avec le bouton central : déplacer · Ctrl/Cmd + molette : zoomer autour du pointeur. Utilisez le presse-papiers ou le clavier de l’appareil pour le chinois.",
@@ -5149,6 +5159,7 @@
     "nativeInstallMessage": "Cette fonctionnalité nécessite le composant officiel %{name}. Taille du téléchargement : %{size}.",
     "nativeInstallContinue": "Installer et continuer",
     "nativeNames": {
+      "mtp": "Android MTP",
       "spice": "SPICE",
       "rdp": "RDP intégré",
       "vnc": "VNC",
@@ -5156,6 +5167,7 @@
       "x11": "X11 Server"
     },
     "nativeDescriptions": {
+      "mtp": "Navigation et transfert de fichiers USB sans débogage USB.",
       "spice": "Protocole de bureau distant pour machines virtuelles QEMU / Proxmox",
       "rdp": "Moteur de bureau à distance multiplateforme (IronRDP)",
       "vnc": "Bureau à distance RFB et synchronisation du presse-papiers",

@@ -2,13 +2,14 @@
 
 use super::sftp_duplicate_prompt_id;
 use crate::models::event_wake::{ANY_INTEREST, EventWake};
+use nyaterm_files::sftp::SftpTransferControl;
 use nyaterm_files::sftp_transfer_types::{
     SftpDuplicateDecision, SftpDuplicateRequest, SftpDuplicateResolver, SftpTransferDirection,
 };
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Only the broker changes this flag, under its pending-queue lock. The same
 /// lock serializes enqueueing with accepting all remaining conflicts.
@@ -60,10 +61,22 @@ impl SftpDuplicateResolver for UploadBatchDuplicateResolver {
             .recv_timeout(Duration::from_secs(300))
             .map_err(|_| "remote transfer duplicate prompt timed out".to_string())
     }
+
+    fn resolve_duplicate_cancellable(
+        &self,
+        request: &SftpDuplicateRequest,
+        control: &SftpTransferControl,
+    ) -> Result<SftpDuplicateDecision, String> {
+        let batch =
+            (request.direction == SftpTransferDirection::Upload).then(|| self.batch.clone());
+        self.broker
+            .request_cancellable(request.clone(), batch, control)
+    }
 }
 
 #[derive(Debug)]
 pub(in crate::features) struct SftpDuplicatePromptRequest {
+    pub(in crate::features) control: Option<SftpTransferControl>,
     pub(in crate::features) id: String,
     pub(in crate::features) request: SftpDuplicateRequest,
     pub(in crate::features) response_tx: mpsc::Sender<SftpDuplicateDecision>,
@@ -72,6 +85,7 @@ pub(in crate::features) struct SftpDuplicatePromptRequest {
 
 #[derive(Debug, Clone)]
 pub(in crate::features) struct SftpDuplicatePromptState {
+    pub(in crate::features) control: Option<SftpTransferControl>,
     pub(in crate::features) id: String,
     pub(in crate::features) request: SftpDuplicateRequest,
     pub(in crate::features) response_tx: mpsc::Sender<SftpDuplicateDecision>,
@@ -126,14 +140,49 @@ impl SftpDuplicatePromptBroker {
         request: SftpDuplicateRequest,
         upload_batch: Option<Arc<UploadBatchDuplicateContext>>,
     ) -> Result<mpsc::Receiver<SftpDuplicateDecision>, String> {
+        self.enqueue_controlled_request(request, upload_batch, None)
+    }
+
+    fn request_cancellable(
+        &self,
+        request: SftpDuplicateRequest,
+        batch: Option<Arc<UploadBatchDuplicateContext>>,
+        control: &SftpTransferControl,
+    ) -> Result<SftpDuplicateDecision, String> {
+        control
+            .check_cancelled()
+            .map_err(|error| error.to_string())?;
+        let receiver = self.enqueue_controlled_request(request, batch, Some(control.clone()))?;
+        let deadline = Instant::now() + Duration::from_secs(300);
+        loop {
+            if control.is_cancelled() {
+                // Wake the UI to release an already visible prompt as well as queued ones.
+                self.signal_wake();
+                return Err("remote transfer cancelled".into());
+            }
+            match receiver.recv_timeout(Duration::from_millis(100)) {
+                Ok(decision) => return Ok(decision),
+                Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
+                Err(_) => return Err("remote transfer duplicate prompt timed out".into()),
+            }
+        }
+    }
+
+    fn enqueue_controlled_request(
+        &self,
+        request: SftpDuplicateRequest,
+        upload_batch: Option<Arc<UploadBatchDuplicateContext>>,
+        control: Option<SftpTransferControl>,
+    ) -> Result<mpsc::Receiver<SftpDuplicateDecision>, String> {
         let (response_tx, response_rx) = mpsc::channel();
         let mut pending = self
             .pending
             .lock()
             .map_err(|_| "remote transfer duplicate prompt queue is poisoned".to_string())?;
-        if upload_batch
-            .as_ref()
-            .is_some_and(|batch| batch.overwrite_remaining.load(Ordering::Relaxed))
+        if request.allow_overwrite
+            && upload_batch
+                .as_ref()
+                .is_some_and(|batch| batch.overwrite_remaining.load(Ordering::Relaxed))
         {
             let _ = response_tx.send(SftpDuplicateDecision::Overwrite);
             return Ok(response_rx);
@@ -144,6 +193,7 @@ impl SftpDuplicatePromptBroker {
             self.next_id.fetch_add(1, Ordering::Relaxed)
         );
         let request = SftpDuplicatePromptRequest {
+            control,
             id: prompt_id,
             request,
             response_tx,
@@ -160,6 +210,16 @@ impl SftpDuplicatePromptBroker {
         prompt: SftpDuplicatePromptState,
         action: DuplicatePromptAction,
     ) -> Result<SftpDuplicateDecision, String> {
+        if !prompt.request.allow_overwrite
+            && matches!(
+                action,
+                DuplicatePromptAction::Current(SftpDuplicateDecision::Overwrite)
+                    | DuplicatePromptAction::OverwriteUploadBatch
+            )
+        {
+            let _ = prompt.response_tx.send(SftpDuplicateDecision::Skip);
+            return Err("overwrite is unavailable for this backend".into());
+        }
         let decision = match action {
             DuplicatePromptAction::Current(decision) => decision,
             DuplicatePromptAction::OverwriteUploadBatch => {
@@ -201,10 +261,18 @@ impl SftpDuplicatePromptBroker {
     }
 
     pub(in crate::features) fn pop_pending(&self) -> Option<SftpDuplicatePromptRequest> {
-        self.pending
-            .lock()
-            .ok()
-            .and_then(|mut pending| pending.pop_front())
+        self.pending.lock().ok().and_then(|mut pending| {
+            while let Some(request) = pending.pop_front() {
+                if !request
+                    .control
+                    .as_ref()
+                    .is_some_and(SftpTransferControl::is_cancelled)
+                {
+                    return Some(request);
+                }
+            }
+            None
+        })
     }
 
     pub(in crate::features) fn has_pending(&self) -> bool {
@@ -221,6 +289,14 @@ impl SftpDuplicateResolver for SftpDuplicatePromptBroker {
         request: &SftpDuplicateRequest,
     ) -> Result<SftpDuplicateDecision, String> {
         self.request_decision(request.clone())
+    }
+
+    fn resolve_duplicate_cancellable(
+        &self,
+        request: &SftpDuplicateRequest,
+        control: &SftpTransferControl,
+    ) -> Result<SftpDuplicateDecision, String> {
+        self.request_cancellable(request.clone(), None, control)
     }
 }
 

@@ -93,7 +93,34 @@ pub fn execute_file_operation(
     options: SftpPathTransferOptions,
     progress: impl FnMut(SftpTransferProgress) + Send + 'static,
 ) -> anyhow::Result<FileOperationResult> {
-    control.wait_if_paused_blocking()?;
+    let restricted = source_service.capabilities().restricted_copy
+        || target_service.capabilities().restricted_copy;
+    if restricted {
+        match &request {
+            FileOperationRequest::Transfer(intent) => {
+                anyhow::ensure!(
+                    intent.operation == FileTransferOperation::Copy,
+                    nyaterm_android::mtp::ErrorCode::Unsupported
+                );
+                anyhow::ensure!(
+                    matches!(
+                        (&source_service, &target_service),
+                        (FileBrowserService::Mtp(_), FileBrowserService::Local(_))
+                            | (FileBrowserService::Local(_), FileBrowserService::Mtp(_))
+                    ),
+                    nyaterm_android::mtp::ErrorCode::Unsupported
+                );
+            }
+            FileOperationRequest::Mutation {
+                mutation: FileMutation::CreateDirectory(_),
+                ..
+            } => {}
+            _ => anyhow::bail!(nyaterm_android::mtp::ErrorCode::Unsupported),
+        }
+        control.check_cancelled()?;
+    } else {
+        control.wait_if_paused_blocking()?;
+    }
     match request {
         FileOperationRequest::Transfer(intent) => {
             let entry = &intent.entry;

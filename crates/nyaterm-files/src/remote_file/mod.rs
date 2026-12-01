@@ -1557,6 +1557,10 @@ impl RemoteFileService {
 
 #[derive(Debug, Clone)]
 pub enum FileTransferEndpoint {
+    Mtp {
+        service: Arc<crate::mtp::MtpFileService>,
+        path: RemoteFilePath,
+    },
     Local(PathBuf),
     Adb {
         service: Arc<crate::adb::AdbFileService>,
@@ -1601,6 +1605,11 @@ impl FileCopyRequest {
     where
         F: FnMut(SftpTransferProgress) + Send + 'static,
     {
+        if matches!(self.source, FileTransferEndpoint::Mtp { .. })
+            || matches!(self.destination, FileTransferEndpoint::Mtp { .. })
+        {
+            return crate::mtp::copy::execute(self, progress);
+        }
         if matches!(self.source, FileTransferEndpoint::Adb { .. })
             || matches!(self.destination, FileTransferEndpoint::Adb { .. })
         {
@@ -1618,6 +1627,10 @@ impl FileCopyRequest {
             ),
             FileTransferEndpoint::Remote { service, path } => (
                 crate::file_browser::FileBrowserService::Remote(service.clone()),
+                path.clone(),
+            ),
+            FileTransferEndpoint::Mtp { service, path } => (
+                crate::file_browser::FileBrowserService::Mtp(service.clone()),
                 path.clone(),
             ),
             FileTransferEndpoint::Adb { service, path } => (
@@ -1673,6 +1686,9 @@ impl FileCopyRequest {
         let control = self.control;
         let options = self.options;
         match (self.source, self.destination) {
+            (FileTransferEndpoint::Mtp { .. }, _) | (_, FileTransferEndpoint::Mtp { .. }) => {
+                unreachable!("MTP uses its copy adapter")
+            }
             (FileTransferEndpoint::Adb { .. }, _) | (_, FileTransferEndpoint::Adb { .. }) => {
                 unreachable!("Android copies use the isolated copy adapter")
             }
@@ -2372,6 +2388,7 @@ fn duplicate_decision(
         SftpDuplicatePolicy::Ask => resolver
             .ok_or_else(|| anyhow::anyhow!("duplicate resolver is required"))?
             .resolve_duplicate(&SftpDuplicateRequest {
+                allow_overwrite: true,
                 direction,
                 source_path: source.to_string(),
                 target_path: target.to_string(),
@@ -2472,6 +2489,7 @@ fn parse_enhanced_listing(
             _ => SftpFileType::Other,
         };
         entries.push(SftpFileEntry {
+            mtp_object: None,
             path: remote_join(&parent.display_path, &name),
             name,
             file_type,
@@ -2515,6 +2533,7 @@ fn parse_normal_listing(
             _ => SftpFileType::Other,
         };
         entries.push(SftpFileEntry {
+            mtp_object: None,
             path: remote_join(&parent.display_path, &name),
             name,
             file_type,
@@ -2566,6 +2585,7 @@ fn shell_properties(
             .exit_status
             == Some(0);
     Ok(SftpFileProperties {
+        mtp_object: None,
         symlink_target: None,
         name: path
             .display_path
@@ -2624,6 +2644,7 @@ fn normal_shell_properties(
             .exit_status
             == Some(0);
     Ok(SftpFileProperties {
+        mtp_object: None,
         symlink_target: None,
         name: path
             .display_path

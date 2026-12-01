@@ -311,6 +311,7 @@ impl TransferPreviewState {
 
     pub(crate) fn remote_file_path(&self) -> nyaterm_files::sftp::RemoteFilePath {
         nyaterm_files::sftp::RemoteFilePath {
+            mtp_object: None,
             display_path: self.remote_path.clone(),
             raw_path_token: self.raw_path_token.clone(),
         }

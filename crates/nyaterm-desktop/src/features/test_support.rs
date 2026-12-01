@@ -63,6 +63,20 @@ pub(crate) fn android_session_config_for_test(
     directory: &str,
 ) -> crate::models::session::AndroidSessionConfig {
     crate::models::session::AndroidSessionConfig {
+        access: crate::models::session::AndroidSessionAccess::Adb(
+            crate::models::session::AdbSessionAccess {
+                binding: nyaterm_android::adb::client::DeviceBinding {
+                    server: "127.0.0.1:1".parse().unwrap(),
+                    serial: "synthetic".into(),
+                    transport_id: Some(7),
+                    generation: 1,
+                },
+                client: nyaterm_android::adb::client::AdbClient::new(
+                    "unused".into(),
+                    "127.0.0.1:1".parse().unwrap(),
+                ),
+            },
+        ),
         name: "Android fixture".into(),
         device_key: "android-device".into(),
         device: nyaterm_core::models::android::AdbDeviceSelector::Usb {
@@ -70,16 +84,7 @@ pub(crate) fn android_session_config_for_test(
         },
         directory: directory.into(),
         screen: Default::default(),
-        binding: nyaterm_android::adb::client::DeviceBinding {
-            server: "127.0.0.1:1".parse().unwrap(),
-            serial: "synthetic".into(),
-            transport_id: Some(7),
-            generation: 1,
-        },
-        client: nyaterm_android::adb::client::AdbClient::new(
-            "unused".into(),
-            "127.0.0.1:1".parse().unwrap(),
-        ),
+
         cols: 80,
         rows: 24,
     }
@@ -104,7 +109,7 @@ pub(crate) fn app_with_visible_android_session(
             config.device_key.clone(),
             crate::features::android::DeviceLease {
                 files: std::sync::Arc::new(nyaterm_files::adb::AdbFileService::new(
-                    config.binding.clone(),
+                    config.adb().expect("ADB session").binding.clone(),
                 )),
                 config: config.clone(),
                 observed: true,
