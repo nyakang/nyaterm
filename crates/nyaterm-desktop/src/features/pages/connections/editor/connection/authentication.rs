@@ -41,7 +41,15 @@ pub(super) fn login_identity(
         };
         input.update(cx, |state, cx| {
             state.set_readonly(follows_account, cx);
-            if state.value(cx) != shown {
+            // The read-only "follows account" field always mirrors the draft.
+            // A focused editable field owns its text, including an uncommitted
+            // IME preedit that reaches `value()` before the draft sees it;
+            // writing the draft back here would drop the selected range on
+            // every frame and restart the composition at the end of the old
+            // value. Unfocused editable fields still reconcile, so ending
+            // "follows account" (for example, switching to an account without
+            // a username) restores the connection's own username.
+            if (follows_account || !state.has_focus()) && state.value(cx) != shown {
                 state.set_content_silent(&shown, cx);
             }
         });

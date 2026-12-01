@@ -119,7 +119,34 @@ impl ConnectionFeatureState {
         }
     }
 
+    /// Render-safe password mirroring.
+    ///
+    /// The editable field owns its text while focused, including an uncommitted
+    /// IME preedit that `value()` reports before the draft sees it. Rewriting
+    /// the draft here would collapse the selection every frame and restart the
+    /// composition at the end of the old value. Event-driven callers keep using
+    /// [`Self::sync_editor_password_input`] so reveal and delete still update a
+    /// focused field.
+    pub fn sync_editor_password_input_for_render(&self, cx: &mut App) {
+        let readonly = self
+            .editor
+            .draft
+            .as_ref()
+            .is_some_and(|draft| draft.password_account_id().is_some());
+        let focused_editable = !readonly
+            && self
+                .editor
+                .fields
+                .get(&ConnectionEditorField::Password)
+                .is_some_and(|input| input.read(cx).has_focus());
+        self.write_editor_password_input(!focused_editable, cx);
+    }
+
     pub fn sync_editor_password_input(&self, cx: &mut App) {
+        self.write_editor_password_input(true, cx);
+    }
+
+    fn write_editor_password_input(&self, write_text: bool, cx: &mut App) {
         let Some(draft) = self.editor.draft.as_ref() else {
             return;
         };
@@ -138,7 +165,7 @@ impl ConnectionFeatureState {
         input.update(cx, |state, cx| {
             state.set_readonly(draft.password_account_id().is_some(), cx);
             state.set_placeholder(self.editor_password_placeholder(), cx);
-            if state.value(cx) != value {
+            if write_text && state.value(cx) != value {
                 state.set_content_silent(value, cx);
             }
         });
