@@ -98,7 +98,7 @@ where
     let local = &mut reader.file;
     let local_metadata = &reader.metadata;
     let total_bytes = local_metadata.as_ref().map(|metadata| metadata.len());
-    let (original, before) = runtime.begin_file(sftp, &raw_path, control).await?;
+    let before = runtime.begin_file(sftp, &raw_path, control).await?;
     let flags = if before.is_none() {
         OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE
     } else {
@@ -106,7 +106,19 @@ where
     };
     let mut remote = match await_sftp_request(
         control,
-        sftp.open_with_flags_bytes(raw_path.clone(), flags),
+        sftp.open_with_flags_and_attributes_bytes(
+            raw_path.clone(),
+            flags,
+            FileAttributes {
+                // Windows OpenSSH can map creation modes to ACLs, but its
+                // subsequent chmod only toggles the read-only attribute.
+                permissions: before
+                    .is_none()
+                    .then_some(options.default_file_mode)
+                    .flatten(),
+                ..FileAttributes::empty()
+            },
+        ),
     )
     .await
     {
@@ -116,7 +128,7 @@ where
         }
         Err(error) => return Err(error),
     };
-    let opened = runtime
+    let (opened, original) = runtime
         .verify_handle(sftp, &remote, &raw_path, before.as_ref(), control)
         .await?;
     let mut uncertain = false;
