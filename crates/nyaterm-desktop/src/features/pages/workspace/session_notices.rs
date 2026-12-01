@@ -1,157 +1,193 @@
 use crate::features::NyaTermApp;
 use crate::features::session::notice_runtime::session_notice_text;
-use crate::features::session::notices::{SessionNoticeEntry, SessionNoticeKind};
-use gpui::{AnyElement, Context, IntoElement, Window, div, prelude::*, px, rgb};
+use crate::features::session::notices::{ConnectionNoticePhase, SessionNoticeKind};
+use gpui::{AnyElement, Context, IntoElement, Window, div, prelude::*, px, relative, rgb};
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaScrollable, NyaSelectableText};
 use rust_i18n::t;
 
 impl NyaTermApp {
-    pub(super) fn with_terminal_reconnect_status(
-        &self,
-        session_id: &str,
-        content: AnyElement,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let pending = self.session.start_reconnect_is_pending(session_id);
-        let error = self.session.start_reconnect_failure(session_id);
-        if !pending && error.is_none() {
-            return content;
-        }
-        let palette = self.theme_palette();
-        let mut status = div()
-            .debug_selector(|| format!("terminal-reconnect-status-{session_id}"))
-            .flex_none()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .px_3()
-            .py_1()
-            .bg(rgb(palette.surface))
-            .text_size(px(12.))
-            .text_color(rgb(if pending {
-                palette.text
-            } else {
-                palette.danger
-            }))
-            .child(if pending {
-                t!("tabCtx.reconnecting")
-            } else {
-                t!("terminal.reconnectFailed")
-            });
-        if !pending && let Some(error) = error {
-            let id = session_id.to_string();
-            status = status
-                .child(
-                    div()
-                        .max_h(px(120.))
-                        .child(NyaSelectableText::new(
-                            format!("reconnect-error-{session_id}"),
-                            nyaterm_core::ai::sanitize_ai_diagnostic(error, 4096),
-                        ))
-                        .overflow_y_scrollbar(),
-                )
-                .child(
-                    NyaButton::new(
-                        format!("terminal-retry-{session_id}"),
-                        t!("tabCtx.reconnect"),
-                    )
-                    .small()
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.reconnect_session(id.clone(), window, cx);
-                    })),
-                );
-        }
-        div()
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .child(status)
-            .child(div().flex_1().min_h_0().min_w_0().child(content))
-            .into_any_element()
-    }
-
     pub(super) fn with_session_notice_bar(
         &mut self,
         session_id: &str,
         content: AnyElement,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let terminal = !self.remote_desktop.is_session(session_id)
+            && !self.session_is_sftp_only(session_id)
+            && !matches!(
+                self.android.kind(session_id),
+                Some(
+                    nyaterm_core::models::android::AndroidViewKind::Files
+                        | nyaterm_core::models::android::AndroidViewKind::Screen
+                )
+            );
+        let pending = terminal && self.session.start_reconnect_is_pending(session_id);
+        let error = terminal
+            .then(|| self.session.start_reconnect_failure(session_id))
+            .flatten();
+        let connection = if pending {
+            Some(ConnectionNoticePhase::Reconnecting)
+        } else if error.is_some() {
+            Some(ConnectionNoticePhase::Failed)
+        } else if terminal && self.session.is_disconnected(session_id) {
+            Some(ConnectionNoticePhase::Disconnected)
+        } else {
+            None
+        };
         let notices = self.session.notices.get(session_id);
         let entries = notices
             .map(|state| state.visible().cloned().collect::<Vec<_>>())
             .unwrap_or_default();
-        let Some(latest) = entries.last() else {
-            return content;
-        };
+        let connection = connection
+            .filter(|phase| notices.is_none_or(|state| state.connection_is_visible(*phase)));
+        if connection.is_none() && entries.is_empty() {
+            return session_notice_layout(content, None);
+        }
         let expanded = notices.is_some_and(|state| state.expanded);
         let palette = self.theme_palette();
         let id = session_id.to_string();
-        let (title, detail) = session_notice_text(&latest.kind);
+        let latest = entries
+            .iter()
+            .rev()
+            .find(|entry| {
+                connection == Some(ConnectionNoticePhase::Disconnected)
+                    && matches!(entry.kind, SessionNoticeKind::Disconnected(_))
+            })
+            .or_else(|| entries.last());
+        let (title, detail, color) = match connection {
+            Some(ConnectionNoticePhase::Reconnecting) => (
+                t!("tabCtx.reconnecting").to_string(),
+                String::new(),
+                palette.text,
+            ),
+            Some(ConnectionNoticePhase::Failed) => (
+                t!("terminal.reconnectFailed").to_string(),
+                nyaterm_core::ai::sanitize_ai_diagnostic(error.unwrap_or_default(), 4096),
+                palette.danger,
+            ),
+            Some(ConnectionNoticePhase::Disconnected) => (
+                t!("sessionNotice.disconnected").to_string(),
+                latest
+                    .filter(|entry| matches!(entry.kind, SessionNoticeKind::Disconnected(_)))
+                    .map(|entry| session_notice_text(&entry.kind).1)
+                    .unwrap_or_default(),
+                palette.warning,
+            ),
+            None => {
+                let entry = latest.expect("visible notice");
+                let (title, detail) = session_notice_text(&entry.kind);
+                let color = match entry.kind {
+                    SessionNoticeKind::Error(_) | SessionNoticeKind::WriteFailed { .. } => {
+                        palette.danger
+                    }
+                    _ => palette.warning,
+                };
+                (title, detail, color)
+            }
+        };
         let summary = if detail.is_empty() {
-            title
+            title.clone()
         } else {
             format!("{title}: {}", detail.lines().next().unwrap_or_default())
         };
-        let color = match latest.kind {
-            SessionNoticeKind::Error(_) | SessionNoticeKind::WriteFailed { .. } => palette.danger,
-            _ => palette.warning,
-        };
+        let mut details = entries
+            .iter()
+            .map(|entry| {
+                let (title, detail) = session_notice_text(&entry.kind);
+                (entry.kind.category(), title, detail, entry.count)
+            })
+            .collect::<Vec<_>>();
+        if connection == Some(ConnectionNoticePhase::Failed) {
+            // A transport error and its failed attempt can report the same cause.
+            details.retain(|(_, _, message, _)| message != &detail);
+            details.push(("reconnect", title, detail, 1));
+        }
         let mut header = div()
             .flex()
-            .flex_wrap()
+            .flex_none()
+            .h(px(28.))
             .items_center()
             .gap_2()
             .min_w_0()
             .child(
                 div()
+                    .debug_selector(|| format!("notice-summary-{id}"))
                     .flex_1()
-                    .flex_basis(px(120.))
                     .min_w_0()
                     .text_color(rgb(color))
                     .text_ellipsis()
                     .child(summary),
             );
-        if self.session.is_disconnected(session_id) {
+        if self.session.is_disconnected(session_id) || pending {
             let reconnect_id = id.clone();
             header = header.child(
-                NyaButton::new(format!("notice-reconnect-{id}"), t!("tabCtx.reconnect"))
-                    .small()
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.reconnect_session(reconnect_id.clone(), window, cx);
-                    })),
+                div()
+                    .debug_selector(|| format!("notice-reconnect-{id}"))
+                    .flex_none()
+                    .child(
+                        NyaButton::new(format!("notice-reconnect-{id}"), t!("tabCtx.reconnect"))
+                            .small()
+                            .disabled(pending)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.reconnect_session(reconnect_id.clone(), window, cx);
+                                this.restore_notice_terminal_focus(&reconnect_id, window, cx);
+                            })),
+                    ),
             );
         }
-        let details_id = id.clone();
-        header = header.child(
-            NyaButton::new(
-                format!("notice-details-{id}"),
-                t!("sessionNotice.details", count = entries.len()),
-            )
-            .small()
-            .variant(NyaButtonVariant::Ghost)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                this.session.notices.toggle_expanded(&details_id);
-                this.restore_notice_terminal_focus(&details_id, window, cx);
-                cx.notify();
-            })),
-        );
+        if !details.is_empty() {
+            let details_id = id.clone();
+            header = header.child(
+                div()
+                    .debug_selector(|| format!("notice-details-toggle-{id}"))
+                    .flex_none()
+                    .child(
+                        NyaButton::new(
+                            format!("notice-details-{id}"),
+                            t!("sessionNotice.details", count = details.len()),
+                        )
+                        .small()
+                        .variant(NyaButtonVariant::Ghost)
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.session.notices.toggle_expanded(&details_id);
+                                this.restore_notice_terminal_focus(&details_id, window, cx);
+                                cx.notify();
+                            },
+                        )),
+                    ),
+            );
+        }
+        let dismiss_id = id.clone();
         header = header.child(
             div()
                 .debug_selector(|| format!("notice-dismiss-{id}"))
-                .child(self.session_notice_close_button(session_id, latest, "summary", cx)),
+                .flex_none()
+                .child(
+                    NyaButton::new(format!("notice-close-{id}"), "")
+                        .icon("icons/close.svg")
+                        .tooltip(t!("common.close"))
+                        .small()
+                        .variant(NyaButtonVariant::Ghost)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.session.notices.dismiss_all(&dismiss_id, connection);
+                            this.restore_notice_terminal_focus(&dismiss_id, window, cx);
+                            cx.notify();
+                        })),
+                ),
         );
         let mut bar = div()
             .debug_selector(|| format!("notice-bar-{id}"))
             .flex_none()
+            .min_h_0()
+            .max_h(relative(0.4))
             .min_w_0()
             .flex()
             .flex_col()
+            .overflow_hidden()
             .gap_1()
             .px_3()
             .py_1()
@@ -161,13 +197,18 @@ impl NyaTermApp {
             .text_size(px(12.))
             .text_color(rgb(palette.text))
             .child(header);
-        if expanded {
-            let mut details = div().min_w_0().flex().flex_col().gap_2().max_h(px(180.));
-            for entry in &entries {
-                let category = entry.kind.category();
-                let (title, detail) = session_notice_text(&entry.kind);
-                details = details.child(
+        if expanded && !details.is_empty() {
+            let mut body = div()
+                .min_h_0()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .max_h(px(180.));
+            for (category, title, detail, count) in details {
+                body = body.child(
                     div()
+                        .flex_none()
                         .min_w_0()
                         .flex()
                         .flex_col()
@@ -178,16 +219,13 @@ impl NyaTermApp {
                                 .items_center()
                                 .gap_2()
                                 .child(div().flex_1().min_w_0().whitespace_normal().child(title))
-                                .child(
-                                    div()
-                                        .text_color(rgb(palette.text_dimmed))
-                                        .child(t!("sessionNotice.repeated", count = entry.count)),
-                                )
-                                .child(
-                                    self.session_notice_close_button(
-                                        session_id, entry, "detail", cx,
-                                    ),
-                                ),
+                                .when(count > 1, |row| {
+                                    row.child(
+                                        div()
+                                            .text_color(rgb(palette.text_dimmed))
+                                            .child(t!("sessionNotice.repeated", count = count)),
+                                    )
+                                }),
                         )
                         .child(NyaSelectableText::new(
                             format!("notice-text-{id}-{category}"),
@@ -195,39 +233,9 @@ impl NyaTermApp {
                         )),
                 );
             }
-            bar = bar.child(details.overflow_scrollbar());
+            bar = bar.child(body.overflow_y_scrollbar());
         }
-        div()
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .child(bar)
-            .child(div().flex_1().min_h_0().min_w_0().child(content))
-            .into_any_element()
-    }
-
-    fn session_notice_close_button(
-        &self,
-        session_id: &str,
-        entry: &SessionNoticeEntry,
-        slot: &str,
-        cx: &mut Context<Self>,
-    ) -> NyaButton {
-        let id = session_id.to_string();
-        let category = entry.kind.category();
-        NyaButton::new(format!("notice-close-{slot}-{id}-{category}"), "")
-            .icon("icons/close.svg")
-            .tooltip(t!("common.close"))
-            .small()
-            .variant(NyaButtonVariant::Ghost)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                this.session.notices.dismiss(&id, category);
-                this.restore_notice_terminal_focus(&id, window, cx);
-                cx.notify();
-            }))
+        session_notice_layout(content, Some(bar.into_any_element()))
     }
 
     fn restore_notice_terminal_focus(
@@ -240,6 +248,30 @@ impl NyaTermApp {
             window.focus(self.terminal.input_focus(), cx);
         }
     }
+}
+
+// Keep the terminal under a definite flex viewport even when notices are hidden.
+// A block wrapper breaks height propagation through the terminal's percentage-sized
+// descendants: a mounted canvas alone does not imply a visible grid.
+fn session_notice_layout(content: AnyElement, bar: Option<AnyElement>) -> AnyElement {
+    div()
+        .size_full()
+        .flex_1()
+        .min_h_0()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .children(bar)
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(content),
+        )
+        .into_any_element()
 }
 
 #[cfg(test)]

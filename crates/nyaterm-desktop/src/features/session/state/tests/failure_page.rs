@@ -177,10 +177,7 @@ fn terminal_reconnect_failure_keeps_the_surface_and_enter_retries() {
         }
     });
     draw(cx);
-    assert!(
-        cx.debug_bounds("terminal-reconnect-status-source")
-            .is_some()
-    );
+    assert!(cx.debug_bounds("notice-bar-source").is_some());
     assert!(cx.debug_bounds("terminal-canvas-source").is_some());
     assert!(cx.debug_bounds("failed-session-reconnect-target").is_none());
     // A reconnect failure preserves the terminal surface and its input focus.

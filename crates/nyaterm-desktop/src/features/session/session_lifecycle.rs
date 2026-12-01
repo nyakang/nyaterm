@@ -561,6 +561,7 @@ impl NyaTermApp {
         self.session.start.clear_active_selection();
         let old_id = session_id;
         self.session.start.clear_reconnect_failure(&old_id);
+        self.session.notices.begin_reconnect(&old_id);
         let source_index = self
             .session
             .session_index(&old_id)

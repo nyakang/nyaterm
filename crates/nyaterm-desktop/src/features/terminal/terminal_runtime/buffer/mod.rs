@@ -757,6 +757,16 @@ impl NyaTermApp {
         requested
     }
 
+    #[cfg(test)]
+    pub(in crate::features) fn flush_terminal_frames_for_test(&mut self, cx: &mut Context<Self>) {
+        self.terminal.view.frame_pipeline.flush_for_test();
+        while self.terminal.view.frame_pipeline.queued_event_count() > 0
+            || !self.terminal.view.pending_frame_events.is_empty()
+        {
+            self.drain_terminal_frame_events(cx);
+        }
+    }
+
     pub(in crate::features) fn drain_terminal_frame_events(
         &mut self,
         cx: &mut Context<Self>,
