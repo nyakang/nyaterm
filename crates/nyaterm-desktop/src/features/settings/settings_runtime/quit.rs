@@ -40,7 +40,7 @@ impl NyaTermApp {
                 },
                 |app, cx| {
                     if app.settings.take_quit_confirmation().is_some() {
-                        app.cancel_editor_exit_approval();
+                        app.cancel_editor_exit_approval(cx);
                         app.update
                             .update(cx, |update, _| update.install_requested = false);
                         cx.emit(AppLifecycleEvent::ShutdownCancelled);

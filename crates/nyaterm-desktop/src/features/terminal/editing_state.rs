@@ -23,6 +23,7 @@ pub(super) struct TerminalEditingState {
 
 #[derive(Default)]
 pub(super) struct SessionEditingState {
+    pub(super) command_running: bool,
     pub(super) history_search: Option<super::history_search::HistorySearchRecovery>,
     // Survives snapshot reconciliation: recovering a history line is not typing.
     pub(super) browsing_history: bool,

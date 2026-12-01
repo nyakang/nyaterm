@@ -606,6 +606,9 @@ impl NyaTermApp {
                     .transfer
                     .editor_tab_snapshot(&id)
                     .map(|document| ("icons/conn/file.svg", document.name.clone())),
+                WorkspaceTabId::Note(id) => {
+                    Some(("icons/notes.svg", self.note_tab_title(&id, cx).0))
+                }
                 WorkspaceTabId::Session(_) => None,
             };
             if let Some((icon, label)) = content {

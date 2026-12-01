@@ -1026,6 +1026,12 @@ impl NyaTermApp {
         if !self.session.has_session(&session_id) {
             return TerminalFrameApplyResult::default();
         }
+        self.terminal
+            .editing
+            .sessions
+            .entry(session_id.clone())
+            .or_default()
+            .command_running = command_running;
         // Output effects and text remain ordered even when their picture predates
         // the current preview. Only presentation data is rejected.
         let layout_current =

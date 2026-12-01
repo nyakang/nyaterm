@@ -526,6 +526,7 @@ fn dispatch_menu_action(
             MenuAction::Expand(expanded) => app.set_all_notes_expanded(expanded, cx),
             MenuAction::Refresh => app.refresh_notes(cx),
             MenuAction::Open(id) => app.open_note_editor(id, cx),
+            MenuAction::OpenWindow(id) => app.open_note_editor_as_window(id, cx),
             MenuAction::Move { id, parent } => app.move_note_node_to(id, parent, cx),
             MenuAction::Delete(id) => app.request_delete_note_node(id, window, cx),
             MenuAction::Rename { .. } => {}
@@ -631,7 +632,7 @@ mod tests {
             .debug_bounds("notes-row-note-1")
             .expect("note row should render");
         right_click(cx, row.center());
-        cx.simulate_keystrokes("down down down down enter");
+        cx.simulate_keystrokes("down down down down down enter");
         cx.run_until_parked();
         cx.update(|window, cx| {
             _ = window.draw(cx);
@@ -734,12 +735,13 @@ mod tests {
 
             let note =
                 note_context_menu_items(Some("note".into()), app_weak.clone(), panel.clone(), cx);
-            assert_eq!(note.len(), 4);
+            assert_eq!(note.len(), 5);
+            assert_eq!(note[1].test_label(), rust_i18n::t!("notes.openWindow"));
             assert_eq!(
                 note[0].test_presentation().1.as_deref(),
                 Some("icons/menu/external.svg")
             );
-            let note_move_targets = note[2].children().expect("move submenu");
+            let note_move_targets = note[3].children().expect("move submenu");
             assert_eq!(note_move_targets[2].test_label(), "Child");
             assert_eq!(note_move_targets[2].test_submenu_layout().3, Some(px(10.)));
         });

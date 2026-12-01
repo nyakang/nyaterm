@@ -168,6 +168,21 @@ pub(super) fn session_info_from_metadata(
 pub(super) const ACTIVE_HISTORY_LIMIT: usize = 64;
 
 impl SessionFeatureState {
+    fn renew_input_instance(&mut self, id: &str) {
+        self.next_input_instance = self
+            .next_input_instance
+            .checked_add(1)
+            .expect("session generation exhausted");
+        self.input_instances
+            .insert(id.to_string(), self.next_input_instance);
+    }
+
+    pub(in crate::features) fn input_instance(&self, id: &str) -> Option<u64> {
+        (self.has_session(id) && !self.is_disconnected(id) && !self.session_is_busy(id))
+            .then(|| self.input_instances.get(id).copied())
+            .flatten()
+    }
+
     pub(crate) fn can_transfer_sessions(&self, session_ids: &[String]) -> Result<(), &'static str> {
         if self.start.has_pending() {
             return Err("wait for the session connection attempt to finish");
@@ -222,6 +237,7 @@ impl SessionFeatureState {
             .collect::<Vec<_>>();
         let mut entries = Vec::with_capacity(session_ids.len());
         for session_id in session_ids {
+            self.input_instances.remove(session_id);
             let metadata = self.metadata.remove(session_id)?;
             if let Some(files) = self.protocols.remote_files.get_mut(session_id) {
                 files.cancel_pending();
@@ -304,6 +320,7 @@ impl SessionFeatureState {
             .min(self.order.len());
         for entry in bundle.entries {
             let session_id = entry.session_id;
+            self.renew_input_instance(&session_id);
             self.metadata.insert(session_id.clone(), entry.metadata);
             if let Some(notices) = entry.notices {
                 self.notices.insert(session_id.clone(), notices);
@@ -650,6 +667,7 @@ impl SessionFeatureState {
         if !self.order.iter().any(|id| id == session_id) {
             self.order.push(session_id.to_string());
         }
+        self.renew_input_instance(session_id);
         self.metadata.insert(session_id.to_string(), metadata);
         if let Some(tab_placement) =
             tab_placement.map(|placement| self.start.resolve_placement(placement))
@@ -681,6 +699,7 @@ impl SessionFeatureState {
         session_id: &str,
         metadata: SessionRuntimeMetadata,
     ) {
+        self.renew_input_instance(session_id);
         self.metadata.insert(session_id.to_string(), metadata);
     }
     pub(in crate::features) fn replace_session_order_id(&mut self, old_id: &str, new_id: &str) {
@@ -994,6 +1013,7 @@ impl SessionFeatureState {
         let was_disconnected = metadata.disconnected;
         metadata.disconnected = false;
         if was_disconnected {
+            self.renew_input_instance(session_id);
             self.notices.clear(session_id);
         }
         was_disconnected

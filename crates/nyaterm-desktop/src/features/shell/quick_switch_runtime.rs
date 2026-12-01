@@ -123,6 +123,10 @@ impl NyaTermApp {
                     }
                     return;
                 }
+                crate::models::WorkspaceTabId::Note(id) => {
+                    self.focus_note_editor(&id, window, cx);
+                    return;
+                }
                 crate::models::WorkspaceTabId::Session(_) => {}
             }
         }
@@ -228,6 +232,19 @@ impl NyaTermApp {
                         id: key,
                         title: t!("settings.title").to_string(),
                         subtitle: t!("settings.title").to_string(),
+                        endpoint: None,
+                    });
+                }
+                crate::models::WorkspaceTabId::Note(id) => {
+                    session_items.push(QuickSwitchItem::Session {
+                        active: active_tab.as_deref() == Some(&key),
+                        id: key,
+                        title: self
+                            .notes
+                            .node(&id)
+                            .map(|(_, _, title)| title)
+                            .unwrap_or_else(|| t!("panel.notes").to_string()),
+                        subtitle: t!("panel.notes").to_string(),
                         endpoint: None,
                     });
                 }

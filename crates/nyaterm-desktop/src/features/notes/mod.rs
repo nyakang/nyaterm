@@ -5,6 +5,7 @@ mod export;
 mod panel;
 mod runtime;
 mod state;
+mod workspace;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::features) enum NotesCatalogEvent {

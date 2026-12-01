@@ -65,6 +65,8 @@ pub(in crate::features) struct SessionFeatureState {
     active: ActiveSessionState,
     order: Vec<String>,
     metadata: HashMap<String, SessionRuntimeMetadata>,
+    input_instances: HashMap<String, u64>,
+    next_input_instance: u64,
     start_tab_placements: HashMap<String, SessionStartTabPlacement>,
     custom_names: HashMap<String, String>,
     /// OSC 0/2 titles from the session PTY (fall back when no custom rename).
@@ -135,6 +137,8 @@ impl SessionFeatureState {
         Self {
             unsupported_restore_tabs: Vec::new(),
             manager,
+            input_instances: HashMap::new(),
+            next_input_instance: 0,
             security_keys,
             ssh_connections,
             event_bridge,
