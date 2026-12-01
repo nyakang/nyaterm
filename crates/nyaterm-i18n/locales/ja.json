@@ -2429,6 +2429,8 @@
     "runChooseShell": "対象ターミナルの現在の Shell を選択",
     "runInterpreter": "インタープリター",
     "runConfirm": "確認して送信",
+    "runAll": "すべて実行",
+    "runCommand": "コマンドを実行",
     "runChildShell": "子インタープリターで実行します。ディレクトリや環境変数の変更は親 Shell に残りません。",
     "runReviewScript": "送信前にスクリプトと対象を確認してください。",
     "runUnknownState": "ターミナルが待機中か確認できません。現在の Shell と空のプロンプトを確認してください。",

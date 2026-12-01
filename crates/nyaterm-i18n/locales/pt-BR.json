@@ -2429,6 +2429,8 @@
     "runChooseShell": "Escolher o Shell atual do terminal",
     "runInterpreter": "Interpretador",
     "runConfirm": "Confirmar e enviar",
+    "runAll": "Executar tudo",
+    "runCommand": "Executar comando",
     "runChildShell": "Executa em um interpretador filho. Alterações de diretório e ambiente não persistem no Shell pai.",
     "runReviewScript": "Revise o script e o destino antes de enviar.",
     "runUnknownState": "Não foi possível confirmar que o terminal está livre. Verifique o Shell atual e se o prompt está vazio.",

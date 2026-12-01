@@ -35,6 +35,14 @@ pub enum NyaTextFormat {
 pub type NyaCodeBlockActions =
     Arc<dyn Fn(&CodeBlock, &mut Window, &mut App) -> AnyElement + Send + Sync>;
 
+pub use gpui_base::text::{
+    CodeBlockDecoration as NyaCodeBlockDecoration,
+    CodeBlockPresentation as NyaCodeBlockPresentation,
+};
+pub type NyaCodeBlockPresenter = Arc<
+    dyn Fn(&CodeBlock, &mut Window, &mut App) -> Option<NyaCodeBlockPresentation> + Send + Sync,
+>;
+
 /// An explicitly owned renderer survives virtual-list unmounts.
 #[derive(Clone)]
 pub struct NyaTextState {
@@ -46,6 +54,7 @@ pub struct NyaTextState {
     copy_valid: Rc<Cell<bool>>,
     code_highlighter: Rc<RefCell<CodeHighlightCache>>,
     code_block_actions: Rc<RefCell<Option<NyaCodeBlockActions>>>,
+    code_block_presenter: Rc<RefCell<Option<NyaCodeBlockPresenter>>>,
     image_policy: Rc<Cell<NyaMarkdownImagePolicy>>,
     retained_selection: Rc<RefCell<Option<selection::RetainedRange>>>,
     applied_selection: Rc<RefCell<Option<selection::AppliedRange>>>,
@@ -69,6 +78,7 @@ impl NyaTextState {
             copy_valid: Rc::new(Cell::new(true)),
             code_highlighter: Rc::new(RefCell::new(CodeHighlightCache::default())),
             code_block_actions: Rc::default(),
+            code_block_presenter: Rc::default(),
             image_policy: Rc::default(),
             retained_selection: Rc::default(),
             applied_selection: Rc::default(),
@@ -240,6 +250,10 @@ impl NyaTextState {
         }
     }
 
+    pub(crate) fn set_code_block_presenter(&self, presenter: Option<NyaCodeBlockPresenter>) {
+        *self.code_block_presenter.borrow_mut() = presenter;
+    }
+
     pub(crate) fn set_code_block_actions(&self, actions: NyaCodeBlockActions) {
         *self.code_block_actions.borrow_mut() = Some(actions);
     }
@@ -264,6 +278,12 @@ impl NyaTextState {
             .selection_format(SelectionFormat::Plain)
             .shared_code_block_highlighter(self.code_highlighter.borrow().highlighter.clone());
         let view = self.image_policy.get().apply(view);
+        let view = match self.code_block_presenter.borrow().clone() {
+            Some(presenter) => {
+                view.code_block_presentation(move |block, window, cx| presenter(block, window, cx))
+            }
+            None => view,
+        };
         match self.code_block_actions.borrow().clone() {
             Some(actions) => {
                 view.code_block_actions(move |block, window, cx| actions(block, window, cx))
@@ -387,6 +407,14 @@ impl NyaTextStyle {
                     .text_size(px(13.))
                     .line_height(px(20.)),
             );
+        style
+    }
+
+    /// Notes with an in-flow code header do not need the corner-action lane.
+    pub fn note_runbook(palette: ThemePalette) -> Self {
+        let mut style = Self::note_preview(palette);
+        let code = style.0.code_block().clone().pt(px(8.));
+        style.0 = style.0.with_code_block(code);
         style
     }
 

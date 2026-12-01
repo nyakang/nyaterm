@@ -2429,6 +2429,8 @@
     "runChooseShell": "选择目标终端当前的 Shell",
     "runInterpreter": "解释器",
     "runConfirm": "确认并发送",
+    "runAll": "全部运行",
+    "runCommand": "运行此命令",
     "runChildShell": "在子解释器中运行，目录和环境变量的修改不会保留到父 Shell。",
     "runReviewScript": "发送前请检查脚本和目标会话。",
     "runUnknownState": "无法确认终端是否空闲。发送前请确认当前 Shell 和空白命令提示符。",

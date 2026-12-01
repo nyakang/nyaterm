@@ -2429,6 +2429,8 @@
     "runChooseShell": "Choose the current terminal shell",
     "runInterpreter": "Interpreter",
     "runConfirm": "Confirm and send",
+    "runAll": "Run all",
+    "runCommand": "Run command",
     "runChildShell": "Runs in a child interpreter. Changes to directory and environment do not persist in the parent shell.",
     "runReviewScript": "Review the script and target before sending.",
     "runUnknownState": "The terminal could not be confirmed idle. Verify its current shell and empty prompt before sending.",

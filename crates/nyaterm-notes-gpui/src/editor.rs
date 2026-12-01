@@ -398,7 +398,7 @@ pub fn body_with_actions(
     markdown: &NyaTextState,
     mode: NoteViewMode,
     palette: ThemePalette,
-    actions: Option<nyaterm_ui::text::NyaCodeBlockActions>,
+    actions: Option<nyaterm_ui::text::NyaCodeBlockPresenter>,
 ) -> gpui::AnyElement {
     let mut body = div().flex_1().min_h_0().min_w_0().flex();
     if matches!(mode, NoteViewMode::Source | NoteViewMode::Split) {
@@ -424,13 +424,13 @@ pub fn body_with_actions(
                 .line_height(px(18.))
                 .child(
                     NyaMarkdown::from_state(markdown)
-                        .style(NyaTextStyle::note_preview(palette))
+                        .style(if actions.is_some() {
+                            NyaTextStyle::note_runbook(palette)
+                        } else {
+                            NyaTextStyle::note_preview(palette)
+                        })
                         .image_policy(NyaMarkdownImagePolicy::HttpsOnly)
-                        .when_some(actions, |view, actions| {
-                            view.code_block_actions(move |block, window, cx| {
-                                actions(block, window, cx)
-                            })
-                        }),
+                        .when_some(actions, |view, actions| view.code_block_presenter(actions)),
                 ),
         );
     }

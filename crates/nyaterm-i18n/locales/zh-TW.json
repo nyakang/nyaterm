@@ -2429,6 +2429,8 @@
     "runChooseShell": "選擇目標終端目前的 Shell",
     "runInterpreter": "直譯器",
     "runConfirm": "確認並傳送",
+    "runAll": "全部執行",
+    "runCommand": "執行此命令",
     "runChildShell": "在子直譯器中執行，目錄與環境變數的變更不會保留到父 Shell。",
     "runReviewScript": "傳送前請檢查指令碼與目標工作階段。",
     "runUnknownState": "無法確認終端是否閒置。傳送前請確認目前的 Shell 與空白命令提示字元。",

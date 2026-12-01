@@ -3989,7 +3989,7 @@ dependencies = [
 [[package]]
 name = "gpui-base"
 version = "0.11.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=b831f6f794f6bef91aeec5fef4b3a1f08849e302#b831f6f794f6bef91aeec5fef4b3a1f08849e302"
+source = "git+https://github.com/nyakang/gpui-kit?rev=99e31509feb5a1fb6f888d4726f1daeb7fa81554#99e31509feb5a1fb6f888d4726f1daeb7fa81554"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -4031,7 +4031,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.11.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=b831f6f794f6bef91aeec5fef4b3a1f08849e302#b831f6f794f6bef91aeec5fef4b3a1f08849e302"
+source = "git+https://github.com/nyakang/gpui-kit?rev=99e31509feb5a1fb6f888d4726f1daeb7fa81554#99e31509feb5a1fb6f888d4726f1daeb7fa81554"
 dependencies = [
  "anyhow",
  "core-text",
@@ -4107,7 +4107,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "0.11.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=b831f6f794f6bef91aeec5fef4b3a1f08849e302#b831f6f794f6bef91aeec5fef4b3a1f08849e302"
+source = "git+https://github.com/nyakang/gpui-kit?rev=99e31509feb5a1fb6f888d4726f1daeb7fa81554#99e31509feb5a1fb6f888d4726f1daeb7fa81554"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -4443,7 +4443,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit"
 version = "0.11.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=b831f6f794f6bef91aeec5fef4b3a1f08849e302#b831f6f794f6bef91aeec5fef4b3a1f08849e302"
+source = "git+https://github.com/nyakang/gpui-kit?rev=99e31509feb5a1fb6f888d4726f1daeb7fa81554#99e31509feb5a1fb6f888d4726f1daeb7fa81554"
 dependencies = [
  "gpui",
  "gpui-base",
@@ -4458,7 +4458,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit-assets"
 version = "0.11.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=b831f6f794f6bef91aeec5fef4b3a1f08849e302#b831f6f794f6bef91aeec5fef4b3a1f08849e302"
+source = "git+https://github.com/nyakang/gpui-kit?rev=99e31509feb5a1fb6f888d4726f1daeb7fa81554#99e31509feb5a1fb6f888d4726f1daeb7fa81554"
 dependencies = [
  "anyhow",
  "gpui",
