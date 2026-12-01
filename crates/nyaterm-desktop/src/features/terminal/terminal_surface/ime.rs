@@ -123,7 +123,7 @@ impl NyaTermApp {
             self.terminal_ime_anchor_bounds(element_bounds, cx),
             TerminalImeStyle {
                 font,
-                font_size: px(self.settings.summary().terminal_font_size as f32),
+                font_size: px(self.effective_terminal_font_size() as f32),
                 foreground: rgb(palette.terminal_fg).into(),
                 underline: rgb(palette.link).into(),
             },

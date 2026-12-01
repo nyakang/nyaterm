@@ -781,10 +781,9 @@ mod tests {
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = menu_app(&mut cx);
-        let before = cx.read_entity(&app, |app, _| app.settings.summary().terminal_font_size);
+        let before = cx.read_entity(&app, |app, _| app.effective_terminal_font_size());
         cx.update_entity(&app, |app, cx| {
-            // Zoom saves appearance settings and reapplies the stored keymap on
-            // completion, so the override must also exist in persistent settings.
+            // Load the custom binding through the same settings path as the UI.
             let saved = app
                 .store_blocking_client()
                 .request_fn(nyaterm_store::StoreDomain::Settings, |store| {
@@ -806,12 +805,12 @@ mod tests {
         });
         cx.simulate_keystrokes(window.into(), "ctrl-alt-u");
         assert_eq!(
-            cx.read_entity(&app, |app, _| app.settings.summary().terminal_font_size),
+            cx.read_entity(&app, |app, _| app.effective_terminal_font_size()),
             before + 1
         );
         cx.dispatch_action(window.into(), crate::shortcuts::ZoomIn);
         assert_eq!(
-            cx.read_entity(&app, |app, _| app.settings.summary().terminal_font_size),
+            cx.read_entity(&app, |app, _| app.effective_terminal_font_size()),
             before + 2
         );
         let action = TitleMenuCommand::ZoomIn.native_action();
@@ -823,6 +822,69 @@ mod tests {
                     .count(),
                 1
             )
+        });
+    }
+
+    #[test]
+    fn terminal_zoom_menu_and_shortcut_reset_to_the_saved_font_size() {
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = menu_app(&mut cx);
+        cx.update_entity(&app, |app, cx| {
+            let mut settings = app.settings.summary().clone();
+            settings.terminal_font_size = 18;
+            settings.interaction_terminal_zoom_enabled = true;
+            let saved = app
+                .store_blocking_client()
+                .request_fn(nyaterm_store::StoreDomain::Settings, move |store| {
+                    store.save_appearance_settings(&settings)
+                })
+                .unwrap();
+            app.apply_gpui_settings(saved, cx);
+        });
+        let window = cx.add_window(|window, cx| {
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            ShortcutCommandWindow {
+                app: app.clone(),
+                focus,
+            }
+        });
+        for (command, expected) in [
+            (TitleMenuCommand::ResetZoom, 18),
+            (TitleMenuCommand::ZoomIn, 19),
+            (TitleMenuCommand::ZoomIn, 20),
+            (TitleMenuCommand::ResetZoom, 18),
+            (TitleMenuCommand::ZoomOut, 17),
+            (TitleMenuCommand::ResetZoom, 18),
+        ] {
+            window
+                .update(&mut cx, |_, window, cx| {
+                    app.update(cx, |app, cx| {
+                        app.execute_title_menu_command(&command, window, cx);
+                        assert_eq!(app.effective_terminal_font_size(), expected);
+                        assert_eq!(app.settings.summary().terminal_font_size, 18);
+                    });
+                })
+                .unwrap();
+        }
+        cx.dispatch_action(window.into(), crate::shortcuts::ZoomIn);
+        assert_eq!(
+            cx.read_entity(&app, |app, _| app.effective_terminal_font_size()),
+            19
+        );
+        cx.dispatch_action(window.into(), crate::shortcuts::ResetZoom);
+        cx.run_until_parked();
+        cx.update_entity(&app, |app, _| {
+            assert_eq!(app.effective_terminal_font_size(), 18);
+            assert_eq!(app.settings.summary().terminal_font_size, 18);
+            let saved = app
+                .store_blocking_client()
+                .request_fn(nyaterm_store::StoreDomain::Settings, |store| {
+                    store.load_app_settings_summary()
+                })
+                .unwrap();
+            assert_eq!(saved.terminal_font_size, 18);
         });
     }
 
@@ -862,7 +924,7 @@ mod tests {
         cx.dispatch_action(window.into(), crate::shortcuts::ZoomOut);
         cx.dispatch_action(window.into(), crate::shortcuts::ResetZoom);
         assert_eq!(
-            cx.read_entity(&app, |app, _| app.settings.summary().terminal_font_size),
+            cx.read_entity(&app, |app, _| app.effective_terminal_font_size()),
             20
         );
     }
