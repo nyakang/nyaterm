@@ -4,10 +4,10 @@ use nyaterm_core::terminal::script::{
 };
 use nyaterm_notes_gpui::runbook::{Review, RunbookAction, RunbookHandler, RunbookView, Target};
 use rust_i18n::t;
-use std::{cell::RefCell, collections::HashSet, rc::Rc, sync::Arc};
+use std::sync::Arc;
 
 use super::NoteEditor;
-use crate::features::terminal::note_scripts::{NoteInputCheckpoint, NoteTerminalTarget};
+use crate::features::terminal::note_scripts::NoteTerminalTarget;
 
 #[derive(Default)]
 pub(super) struct NoteRunState {
@@ -25,21 +25,10 @@ impl NoteRunState {
 }
 struct PendingRun {
     target: NoteTerminalTarget,
-    checkpoint: NoteInputCheckpoint,
     source: String,
     language: ScriptLanguage,
     environment: Option<ScriptEnvironment>,
     generation: u64,
-    _lease: RunLease,
-}
-struct RunLease {
-    key: String,
-    reservations: Rc<RefCell<HashSet<String>>>,
-}
-impl Drop for RunLease {
-    fn drop(&mut self) {
-        self.reservations.borrow_mut().remove(&self.key);
-    }
 }
 impl Drop for PendingRun {
     fn drop(&mut self) {
@@ -66,22 +55,22 @@ impl NoteEditor {
                 })
                 .unwrap_or(selected)
         });
-        let checkpoint = self
+        let input = self
             .run
             .target
             .as_ref()
-            .and_then(|target| app.note_input_checkpoint(target).ok());
+            .and_then(|target| app.note_terminal_input(target).ok());
         RunbookView {
             targets: targets
                 .iter()
                 .map(|target| {
-                    let checkpoint = app.note_input_checkpoint(target).ok();
+                    let input = app.note_terminal_input(target).ok();
                     Target {
                         key: target_key(target),
                         label: target.label.clone(),
-                        available: checkpoint.is_some(),
-                        insert_available: checkpoint.as_ref().is_some_and(|check| check.ready),
-                        multiline_insert_available: checkpoint
+                        available: input.is_some(),
+                        insert_available: input.is_some(),
+                        multiline_insert_available: input
                             .as_ref()
                             .is_some_and(|check| check.bracketed),
                     }
@@ -90,14 +79,14 @@ impl NoteEditor {
             selected_label: selected.map(|target| target.label.clone()),
             selected_details: selected.map(|target| target.details.clone()),
             selected_key: self.run.target.as_ref().map(target_key),
-            selected_available: checkpoint.is_some(),
-            insert_available: checkpoint.as_ref().is_some_and(|check| check.ready),
-            multiline_insert_available: checkpoint.as_ref().is_some_and(|check| check.bracketed),
+            selected_available: input.is_some(),
+            insert_available: input.is_some(),
+            multiline_insert_available: input.as_ref().is_some_and(|check| check.bracketed),
             selected_error: self
                 .run
                 .target
                 .as_ref()
-                .and_then(|target| app.note_input_checkpoint(target).err()),
+                .and_then(|target| app.note_terminal_input(target).err()),
             pending: self.run.pending.as_ref().map(|pending| Review {
                 target: pending.target.label.clone(),
                 target_details: pending.target.details.clone(),
@@ -109,12 +98,7 @@ impl NoteEditor {
                         plan_script(pending.language, environment, &pending.source).ok()
                     })
                     .map(|plan| plan.interpreter.to_string()),
-                reason: if pending.checkpoint.ready {
-                    t!("notes.runReviewScript")
-                } else {
-                    t!("notes.runUnknownState")
-                }
-                .to_string(),
+                reason: t!("notes.runReviewScript").to_string(),
             }),
             feedback: self.run.feedback.clone(),
             feedback_details: self
@@ -219,38 +203,28 @@ impl NoteEditor {
                         .map_err(|_| t!("notes.runInvalidScript").to_string())?;
                     let language = ScriptLanguage::parse(&language)
                         .ok_or_else(|| t!("notes.runInvalidScript").to_string())?;
-                    let checkpoint = app.read(cx).note_input_checkpoint(&target)?;
-                    let reservations = app.read(cx).notes.run_reservations.clone();
-                    let key = target_key(&target);
-                    if !reservations.borrow_mut().insert(key.clone()) {
-                        return Err(t!("notes.runPendingTarget").to_string());
-                    }
-                    let lease = RunLease { key, reservations };
+                    let input = app.read(cx).note_terminal_input(&target)?;
                     if insert {
                         let result = app.update(cx, |app, cx| {
-                            app.send_note_terminal_input(&target, &checkpoint, &source, false, cx)
+                            app.send_note_terminal_input(&target, &source, false, cx)
                         });
-                        drop(lease);
                         result?;
                         self.run.feedback =
                             Some(format!("{} {}", t!("notes.runInserted"), target.label));
                         self.run.last_target = Some(target);
                         return Ok(());
                     }
-                    let direct = checkpoint.ready
-                        && checkpoint.environment.is_some()
+                    let direct = input.environment.is_some()
                         && matches!(
                             language,
                             ScriptLanguage::Sh | ScriptLanguage::Bash | ScriptLanguage::Zsh
                         );
                     self.run.pending = Some(PendingRun {
                         target,
-                        environment: checkpoint.environment,
-                        checkpoint,
+                        environment: input.environment,
                         source,
                         language,
                         generation: self.edit_generation,
-                        _lease: lease,
                     });
                     self.run.feedback = None;
                     if direct {
@@ -277,8 +251,6 @@ impl NoteEditor {
             let environment = pending
                 .environment
                 .ok_or_else(|| t!("notes.runChooseShell").to_string())?;
-            // Changing the chosen shell is an explicit per-request declaration;
-            // the observed checkpoint must still match before any bytes are sent.
             let plan = plan_script(pending.language, environment, &pending.source)
                 .map_err(|_| t!("notes.runUnsupportedShell").to_string())?;
             let app = self
@@ -286,13 +258,7 @@ impl NoteEditor {
                 .upgrade()
                 .ok_or_else(|| t!("notes.runTargetUnavailable").to_string())?;
             app.update(cx, |app, cx| {
-                app.send_note_terminal_input(
-                    &pending.target,
-                    &pending.checkpoint,
-                    &plan.command,
-                    true,
-                    cx,
-                )
+                app.send_note_terminal_input(&pending.target, &plan.command, true, cx)
             })
         })();
         self.run.feedback = Some(match result {
