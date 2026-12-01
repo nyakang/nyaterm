@@ -343,7 +343,15 @@ impl NyaTermApp {
         match keystroke.key.as_str() {
             "enter" => {
                 if self.select_with_prefix_is_focused("ssh-auth-", window, cx) {
-                    return false;
+                    let can_submit_saved = self
+                        .session
+                        .prompts
+                        .active_credential()
+                        .and_then(|state| state.authentication.as_ref())
+                        .is_some_and(|form| !form.uses_secret_input() && form.can_submit(""));
+                    if !can_submit_saved {
+                        return false;
+                    }
                 }
                 self.submit_credential_prompt(window, cx);
             }
