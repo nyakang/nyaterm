@@ -36,16 +36,26 @@ pub(super) async fn complete(
         let mut calls = Vec::new();
         let mut text = String::new();
         let mut reasoning = String::new();
+        let mut images = Vec::new();
         for part in message.content {
             match part {
                 genai::chat::ContentPart::Text(content) => text.push_str(&content),
                 genai::chat::ContentPart::ReasoningContent(content) => reasoning.push_str(&content),
                 genai::chat::ContentPart::ToolCall(call) => calls.push(json!({"id":call.call_id,"type":"function","function":{"name":call.fn_name,"arguments":call.fn_arguments}})),
                 genai::chat::ContentPart::ToolResponse(response) => { value["tool_name"] = json!(response.fn_name); text.push_str(&response.content); },
+                genai::chat::ContentPart::Binary(binary) if binary.is_image() => {
+                    match binary.source {
+                        genai::chat::BinarySource::Base64(data) => images.push(data.to_string()),
+                        _ => return Err(AiProviderError::new(Kind::UnsupportedCapability)),
+                    }
+                }
                 _ => return Err(AiProviderError::new(Kind::UnsupportedCapability)),
             }
         }
         value["content"] = json!(text);
+        if !images.is_empty() {
+            value["images"] = json!(images);
+        }
         if !reasoning.is_empty() {
             value["thinking"] = json!(reasoning);
         }

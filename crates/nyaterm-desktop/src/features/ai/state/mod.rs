@@ -6,6 +6,7 @@
 //! impossible to see which ones move together.
 
 mod acp;
+pub(in crate::features) mod attachments;
 pub(in crate::features) mod harness;
 mod presentation;
 mod providers;
@@ -107,6 +108,7 @@ pub(in crate::features) struct AiSettingsPersistenceCompletion {
 
 /// Composer, in-flight request and the visible transcript.
 struct AiChatState {
+    attachments: attachments::AttachmentState,
     acp_approvals: Vec<nyaterm_agent_client::acp::permissions::AgentPermissionRequest>,
     native_task: Option<crate::ai_runtime::AiTask>,
     response_metadata: HashMap<String, nyaterm_core::ai::completion::AiResponseMetadata>,
@@ -168,6 +170,7 @@ impl AiChatState {
             session_id: format!("ai-session-{}", uuid()),
             run_mode,
             agent_kind,
+            attachments: Default::default(),
             prompt_draft: String::new(),
             target_session_ids: Vec::new(),
             mention_open: false,
@@ -406,6 +409,7 @@ impl AiFeatureState {
                 session_id: chat_session_id,
                 run_mode: default_mode,
                 agent_kind: default_agent_kind,
+                attachments: Default::default(),
                 prompt_draft: String::new(),
                 target_session_ids: Vec::new(),
                 mention_open: false,
@@ -584,6 +588,9 @@ impl AiFeatureState {
         let chat = std::mem::replace(&mut self.chat, fresh);
         let agent = std::mem::replace(&mut self.agent, AiAgentState::fresh());
         let status = std::mem::replace(&mut self.panel.status, "AI assistant ready".to_string());
+        if !self.settings.config.record_history {
+            return;
+        }
         self.archived_sessions.insert(
             chat.session_id.clone(),
             (
@@ -755,7 +762,7 @@ impl AiFeatureState {
 
     pub(in crate::features) fn chat_request_prompt(&self) -> Option<String> {
         let prompt = self.chat.prompt_draft.trim();
-        if prompt.is_empty() {
+        if prompt.is_empty() && self.chat.attachments.items.is_empty() {
             return None;
         }
         Some(
@@ -933,6 +940,7 @@ impl AiFeatureState {
         if mode == AiMode::Agent {
             self.agent.task_prompt = Some(request_prompt.clone());
             self.agent.conversation = vec![AiMessage {
+                attachments: Vec::new(),
                 id: format!("agent-user-{}", uuid()),
                 session_id: self.chat.session_id.clone(),
                 role: AiMessageRole::User,
@@ -971,9 +979,24 @@ impl AiFeatureState {
         };
         self.chat.command_cards.clear();
         let now = nyaterm_core::now_rfc3339();
-        let assistant_id = format!("assistant-{}", uuid());
+        let user_id = self
+            .chat
+            .attachments
+            .submitted
+            .as_ref()
+            .map(|s| s.id.clone())
+            .unwrap_or_else(|| format!("user-{}", uuid()));
+        let assistant_id = if self.chat.attachments.submitted.is_some() {
+            format!("assistant-{user_id}")
+        } else {
+            format!("assistant-{}", uuid())
+        };
+        self.chat
+            .messages
+            .retain(|message| message.id != user_id && message.id != assistant_id);
         self.chat.messages.push(Arc::new(AiMessage {
-            id: format!("user-{}", uuid()),
+            attachments: self.chat.attachments.ready(),
+            id: user_id,
             session_id: self.chat.session_id.clone(),
             role: AiMessageRole::User,
             content: request_prompt,
@@ -982,6 +1005,7 @@ impl AiFeatureState {
             command_cards: Vec::new(),
         }));
         self.chat.messages.push(Arc::new(AiMessage {
+            attachments: Vec::new(),
             id: assistant_id.clone(),
             session_id: self.chat.session_id.clone(),
             role: AiMessageRole::Assistant,
@@ -1228,6 +1252,9 @@ impl AiFeatureState {
         self.chat.cancel = None;
         match result {
             Ok(output) => {
+                if output.native_decision.is_none() {
+                    self.chat.attachments.complete();
+                }
                 if let Some(metadata) = &output.metadata {
                     let id = self
                         .chat
@@ -1239,6 +1266,7 @@ impl AiFeatureState {
                 let has_native_call = output.native_decision.is_some();
                 if output.mode == AiMode::Agent && !has_native_call {
                     self.agent.conversation.push(AiMessage {
+                        attachments: Vec::new(),
                         id: format!("agent-assistant-{}", uuid()),
                         session_id: self.chat.session_id.clone(),
                         role: AiMessageRole::Assistant,
@@ -1355,6 +1383,11 @@ impl AiFeatureState {
                 })
             }
             Err(error) => {
+                if self.chat.prompt_draft.is_empty()
+                    && let Some(submission) = &self.chat.attachments.submitted
+                {
+                    self.chat.prompt_draft = submission.draft.clone();
+                }
                 if let Some(native) = &mut self.agent.native {
                     native.run.status = nyaterm_core::ai::harness::AgentRunStatus::Failed;
                     native.cancellation.cancel();
@@ -1676,6 +1709,7 @@ impl AiFeatureState {
             Ok(messages) => {
                 if !self.restore_archived_session(&target_session_id) {
                     self.archive_current_session();
+                    self.chat.attachments = Default::default();
                 }
                 self.chat.session_id = target_session_id;
                 self.chat.messages = messages.into_iter().map(Arc::new).collect();
@@ -1722,6 +1756,7 @@ impl AiFeatureState {
                 self.release_ai_session(session_id);
                 if self.chat.session_id == session_id {
                     self.chat.messages.clear();
+                    self.chat.attachments = Default::default();
                     self.chat.command_cards.clear();
                     self.chat.streaming_assistant_id = None;
                     self.chat.response_phase = AiResponsePhase::Ended;
@@ -1760,12 +1795,14 @@ impl AiFeatureState {
                 self.archived_sessions.clear();
                 for state in self.inactive_scopes.values_mut() {
                     state.chat.messages.clear();
+                    state.chat.attachments = Default::default();
                     state.chat.command_cards.clear();
                     state.chat.session_id = format!("ai-session-{}", uuid());
                     state.agent = AiAgentState::fresh();
                 }
                 if self.chat.session_id == source_session_id {
                     self.chat.messages.clear();
+                    self.chat.attachments = Default::default();
                     self.chat.command_cards.clear();
                     self.chat.streaming_assistant_id = None;
                     self.chat.response_phase = AiResponsePhase::Ended;
@@ -1777,6 +1814,7 @@ impl AiFeatureState {
                     } else {
                         "Ask mode ready".to_string()
                     };
+                    self.agent = AiAgentState::fresh();
                 }
                 self.panel.status = "AI history cleared".to_string();
                 Some(true)
@@ -2002,6 +2040,7 @@ impl AiFeatureState {
         }
         let mut launch = self.begin_chat_job();
         self.agent.conversation.push(AiMessage {
+            attachments: Vec::new(),
             id: format!("agent-observation-{}", uuid()),
             session_id: state.ai_session_id.clone(),
             role: AiMessageRole::User,
@@ -2013,6 +2052,7 @@ impl AiFeatureState {
         launch.session_id = state.ai_session_id.clone();
         let assistant_id = format!("assistant-{}", uuid());
         self.chat.messages.push(Arc::new(AiMessage {
+            attachments: Vec::new(),
             id: assistant_id.clone(),
             session_id: state.ai_session_id.clone(),
             role: AiMessageRole::Assistant,
@@ -2409,6 +2449,7 @@ impl AiFeatureState {
         self.visible_scope_epoch.fetch_add(1, Ordering::AcqRel);
         self.archive_current_session();
         self.chat.prompt_draft.clear();
+        self.chat.attachments = Default::default();
         self.chat.target_session_ids.clear();
 
         self.chat.quoted_text = None;

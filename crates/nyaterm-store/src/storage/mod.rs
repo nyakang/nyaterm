@@ -23,6 +23,7 @@ use nyaterm_core::{
     validate_ssh_agent_forwarding_config,
 };
 
+mod ai_attachments;
 mod ai_history;
 mod app_settings;
 pub use app_settings::WorkspaceStartupRestore;

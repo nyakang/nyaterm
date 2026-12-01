@@ -338,6 +338,8 @@ impl NyaTermApp {
             discovery_menu_open: self.ai.discovery_menu_is_open(),
             reasoning_menu_open: self.ai.reasoning_menu_is_open(),
             discovery_index: self.ai.discovery_index(),
+            attachments: self.ai.attachment_drafts().to_vec().into(),
+            attachments_ready: self.ai.attachments_ready(),
             prompt_draft,
             prompt_input,
             composer_min_height: self.ai.composer_min_height(),

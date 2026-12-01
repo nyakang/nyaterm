@@ -39,7 +39,10 @@ impl From<AgentError> for AcpProfileProblem {
             AgentError::Timeout => Self::Timeout,
             AgentError::Transport => Self::Startup,
             AgentError::Cancelled => Self::Cancelled,
-            AgentError::Protocol(_) | AgentError::Resume | AgentError::Incomplete => Self::Protocol,
+            AgentError::UnsupportedImage
+            | AgentError::Protocol(_)
+            | AgentError::Resume
+            | AgentError::Incomplete => Self::Protocol,
         }
     }
 }

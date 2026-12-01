@@ -61,6 +61,7 @@ fn trims_ai_history_to_session_and_message_limits() {
         });
         for message_idx in 0..10 {
             history.messages.push(AiMessage {
+                attachments: Vec::new(),
                 id: format!("m-{session_idx:03}-{message_idx:02}"),
                 session_id: session_id.clone(),
                 role: if message_idx % 2 == 0 {
@@ -332,6 +333,7 @@ pub(super) fn sample_ai_request(language: &str) -> AiChatRequest {
 pub(super) fn sample_ai_history() -> Vec<AiMessage> {
     vec![
         AiMessage {
+            attachments: Vec::new(),
             id: "m1".to_string(),
             session_id: "session-1".to_string(),
             role: AiMessageRole::User,
@@ -341,6 +343,7 @@ pub(super) fn sample_ai_history() -> Vec<AiMessage> {
             command_cards: vec![],
         },
         AiMessage {
+            attachments: Vec::new(),
             id: "m2".to_string(),
             session_id: "session-1".to_string(),
             role: AiMessageRole::Assistant,

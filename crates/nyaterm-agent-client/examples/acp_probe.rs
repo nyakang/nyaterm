@@ -16,6 +16,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // A fixture config is explicit. Never dump its contents or peer messages.
         profile = serde_json::from_str(&std::fs::read_to_string(config)?)?;
         AgentOperation::Prompt {
+            history: Vec::new(),
+            attachments: Vec::new(),
             text: "Call the acceptance_ping MCP tool once, then reply OK.".into(),
             model: None,
             binding: None,
@@ -58,6 +60,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let second = run(
             &profile,
             AgentOperation::Prompt {
+                history: Vec::new(),
+                attachments: Vec::new(),
                 text: "NYATERM_ACCEPTANCE_SECOND: Call acceptance_ping again, then reply OK."
                     .into(),
                 model: None,

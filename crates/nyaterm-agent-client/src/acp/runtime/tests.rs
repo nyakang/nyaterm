@@ -27,6 +27,8 @@ fn fixture(scenario: &str) -> (TestTempDir, ExternalAgentProfile) {
 }
 fn prompt(binding: Option<ExternalSessionBinding>) -> AgentOperation {
     AgentOperation::Prompt {
+        history: Vec::new(),
+        attachments: Vec::new(),
         text: "fixture".into(),
         model: Some("fixture".into()),
         binding: binding.map(Box::new),

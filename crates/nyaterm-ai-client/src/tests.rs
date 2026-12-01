@@ -1012,7 +1012,7 @@ fn http_json(value: Value) -> String {
 }
 
 #[tokio::test]
-async fn multiple_tools_continue_as_one_assistant_turn_on_all_five_protocols() {
+async fn attachments_and_multiple_tools_survive_continuation_on_all_five_protocols() {
     use nyaterm_core::ai::harness::{AgentDecision, AgentRequestContext, AgentToolRegistry};
     for (protocol, responses) in [
         (AiProviderApiProtocol::OpenaiCompatible, false),
@@ -1071,6 +1071,17 @@ async fn multiple_tools_continue_as_one_assistant_turn_on_all_five_protocols() {
             settings(base, protocol)
         };
         let mut req = request();
+        req.attachments = attachment_fixtures("current");
+        let history = vec![nyaterm_core::ai::AiMessage {
+            id: "historical-attachment".into(),
+            session_id: req.session_id.clone().unwrap(),
+            role: nyaterm_core::ai::AiMessageRole::User,
+            content: "previous question".into(),
+            created_at: "2026-01-01T00:00:00Z".into(),
+            reasoning_content: None,
+            command_cards: vec![],
+            attachments: attachment_fixtures("history"),
+        }];
         req.mode = AiMode::Agent;
         req.options.agent_context = Some(AgentRequestContext {
             run_id: "run".into(),
@@ -1078,7 +1089,7 @@ async fn multiple_tools_continue_as_one_assistant_turn_on_all_five_protocols() {
             remaining_steps: 4,
         });
         let session = AiProviderSession::new(config, &req).unwrap();
-        let completion = complete_chat(&session, &req, &[], &CancellationToken::new())
+        let completion = complete_chat(&session, &req, &history, &CancellationToken::new())
             .await
             .unwrap_or_else(|error| panic!("{protocol:?} responses={responses}: {error:?}"));
         assert_eq!(
@@ -1087,7 +1098,7 @@ async fn multiple_tools_continue_as_one_assistant_turn_on_all_five_protocols() {
             "{protocol:?} responses={responses}"
         );
         let req = continuation(req, completion);
-        let completion = complete_chat(&session, &req, &[], &CancellationToken::new())
+        let completion = complete_chat(&session, &req, &history, &CancellationToken::new())
             .await
             .unwrap();
         assert_eq!(
@@ -1096,6 +1107,27 @@ async fn multiple_tools_continue_as_one_assistant_turn_on_all_five_protocols() {
         );
         let requests = server.join().unwrap();
         assert_eq!(requests.len(), 2);
+        for raw in &requests {
+            let value = body(raw);
+            let serialized = value.to_string();
+            assert!(
+                serialized.contains("current-text-fixture"),
+                "{protocol:?}: current text absent"
+            );
+            assert!(
+                serialized.contains("history-text-fixture"),
+                "{protocol:?}: historical text absent"
+            );
+            use base64::Engine as _;
+            for prefix in ["current", "history"] {
+                let encoded = base64::engine::general_purpose::STANDARD
+                    .encode(format!("{prefix}-image-fixture"));
+                assert!(
+                    serialized.contains(&encoded),
+                    "{protocol:?} responses={responses}: image missing"
+                );
+            }
+        }
         let payload = body(&requests[1]);
         if responses {
             let input = payload["input"].as_array().unwrap();
@@ -1442,4 +1474,23 @@ async fn timeout_interrupts_provider_response_wait_without_retry() {
     .unwrap()
     .unwrap_err();
     assert_eq!(error.kind, AiProviderErrorKind::Timeout);
+}
+
+fn attachment_fixtures(prefix: &str) -> Vec<nyaterm_core::ai::AiAttachment> {
+    use nyaterm_core::ai::attachments::prepared;
+    vec![
+        prepared(
+            format!("{prefix}-text"),
+            "notes.txt".into(),
+            "text/plain",
+            format!("{prefix}-text-fixture").into_bytes(),
+        ),
+        // Provider tests inspect the wire format; decoding is covered in preview.
+        prepared(
+            format!("{prefix}-image"),
+            "image.png".into(),
+            "image/png",
+            format!("{prefix}-image-fixture").into_bytes(),
+        ),
+    ]
 }

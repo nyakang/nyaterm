@@ -6,6 +6,7 @@ pub(in crate::features) mod agent_settings;
 mod ai_agent_runtime;
 mod ai_jobs;
 mod ai_runtime;
+mod attachments;
 pub(in crate::features) mod claude_code_runtime;
 pub(in crate::features) mod codex_runtime;
 mod harness_runtime;

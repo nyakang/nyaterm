@@ -634,6 +634,7 @@ fn conversation_title_uses_the_first_nonempty_user_message_without_cutting_unico
     .enumerate()
     {
         state.chat.messages.push(Arc::new(AiMessage {
+            attachments: Vec::new(),
             id: format!("message-{index}"),
             session_id: state.chat_session_id().into(),
             role,
@@ -1327,6 +1328,7 @@ fn history_completion_updates_history_and_chat_atomically() {
         backend_metadata: None,
     }];
     state.chat.messages.push(Arc::new(AiMessage {
+        attachments: Vec::new(),
         id: "assistant-a".to_string(),
         session_id: "session-a".to_string(),
         role: AiMessageRole::Assistant,
@@ -2568,6 +2570,7 @@ fn native_run_freezes_only_its_session_history_before_the_current_task() {
     let session = state.chat.session_id.clone();
     let message = |owner: &str, role, content: &str| {
         Arc::new(AiMessage {
+            attachments: Vec::new(),
             id: uuid::Uuid::new_v4().to_string(),
             session_id: owner.into(),
             role,
@@ -2796,4 +2799,180 @@ fn acp_approvals_are_owned_by_the_current_job_profile_and_conversation() {
     state.respond_to_acp_approval(&id, true);
     assert!(!futures::executor::block_on(reply).unwrap());
     assert!(state.acp_approval_views().is_empty());
+}
+
+#[test]
+fn attachments_follow_their_session_and_removed_or_stale_results_are_ignored() {
+    use nyaterm_core::ai::attachments::prepared;
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    let session = state.chat_session_id().to_owned();
+    state
+        .add_attachment_draft("a".into(), "log.txt".into())
+        .unwrap();
+    assert!(!state.attachments_ready());
+    assert!(state.prepare_attachment_submission("question").is_err());
+    state.switch_scope("terminal:other");
+    assert!(state.finish_attachment(
+        &session,
+        "a",
+        Ok((
+            prepared("a".into(), "log.txt".into(), "text/plain", b"log".to_vec()),
+            None
+        ))
+    ));
+    assert!(state.attachment_drafts().is_empty());
+    state.switch_scope("unbound:");
+    assert!(state.attachments_ready());
+    state.remove_attachment("a");
+    assert!(!state.finish_attachment(&session, "a", Err("late".into())));
+    state
+        .add_attachment_draft("b".into(), "next.txt".into())
+        .unwrap();
+    state.start_new_chat();
+    assert!(!state.finish_attachment(&session, "b", Err("late".into())));
+    assert!(state.attachment_drafts().is_empty());
+}
+
+#[test]
+fn attachment_only_submission_and_failed_retry_keep_content_and_identity() {
+    use nyaterm_core::ai::attachments::prepared;
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    let session = state.chat_session_id().to_owned();
+    state
+        .add_attachment_draft("a".into(), "log.txt".into())
+        .unwrap();
+    state.finish_attachment(
+        &session,
+        "a",
+        Ok((
+            prepared("a".into(), "log.txt".into(), "text/plain", b"log".to_vec()),
+            None,
+        )),
+    );
+    assert_eq!(state.chat_request_prompt(), Some(String::new()));
+    state.set_chat_prompt_draft("explain this".into());
+    let (first_id, bodies) = state.prepare_attachment_submission("explain this").unwrap();
+    let launch = state.begin_chat_request("explain this".into(), AiMode::Ask, None);
+    assert_eq!(state.chat_messages()[0].attachments, bodies);
+    state.finish_chat_job(
+        launch.job_id,
+        launch.session_id,
+        Err("unsupported image".into()),
+    );
+    assert_eq!(state.chat_prompt_draft(), "explain this");
+    let (retry_id, retry_bodies) = state.prepare_attachment_submission("explain this").unwrap();
+    assert_eq!(first_id, retry_id);
+    assert_eq!(bodies, retry_bodies);
+    let launch = state.begin_chat_request("explain this".into(), AiMode::Ask, None);
+    assert_eq!(
+        state
+            .chat_messages()
+            .iter()
+            .filter(|m| m.role == AiMessageRole::User)
+            .count(),
+        1
+    );
+    state.set_chat_prompt_draft("newer draft".into());
+    state.finish_chat_job(launch.job_id, launch.session_id, Err("network".into()));
+    assert_eq!(state.chat_prompt_draft(), "newer draft");
+    state.remove_attachment("a");
+    let (edited_id, remaining) = state.prepare_attachment_submission("newer draft").unwrap();
+    assert_eq!(edited_id, first_id);
+    assert!(remaining.is_empty());
+}
+
+#[test]
+fn closing_an_unrecorded_conversation_releases_attachment_bodies() {
+    use nyaterm_core::ai::attachments::prepared;
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    state.settings.config.record_history = false;
+    let attachment = prepared(
+        "memory-only".into(),
+        "log.txt".into(),
+        "text/plain",
+        b"fixture".to_vec(),
+    );
+    let bytes = attachment.content.as_ref().unwrap().0.clone();
+    let session = state.chat_session_id().to_owned();
+    state
+        .add_attachment_draft(attachment.id.clone(), attachment.name.clone())
+        .unwrap();
+    state.finish_attachment(&session, &attachment.id.clone(), Ok((attachment, None)));
+    state.prepare_attachment_submission("question").unwrap();
+    let launch = state.begin_chat_request("question".into(), AiMode::Ask, None);
+    state.finish_chat_job(
+        launch.job_id,
+        launch.session_id,
+        Err("fixture failure".into()),
+    );
+    state.start_new_chat();
+    assert!(state.attachment_drafts().is_empty());
+    assert_eq!(Arc::strong_count(&bytes), 1);
+}
+
+#[test]
+fn clearing_history_releases_completed_native_run_attachment_bodies() {
+    use nyaterm_core::ai::{AiChatRequest, attachments::prepared};
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    let attachment = prepared(
+        "native-body".into(),
+        "log.txt".into(),
+        "text/plain",
+        b"fixture".to_vec(),
+    );
+    let bytes = attachment.content.as_ref().unwrap().0.clone();
+    let mut request: AiChatRequest = serde_json::from_value(serde_json::json!({
+        "mode": "agent", "action": "generate_command", "userInput": "inspect"
+    }))
+    .unwrap();
+    request.attachments.push(attachment);
+    state.begin_native_run(request);
+    state.finish_native_text("Done".into()).unwrap();
+    assert!(Arc::strong_count(&bytes) > 1);
+    let session = state.chat_session_id().to_owned();
+    let job = state.begin_history_operation("clear").unwrap();
+    assert_eq!(
+        state.finish_history_clear(job, &session, Ok(())),
+        Some(true)
+    );
+    assert_eq!(Arc::strong_count(&bytes), 1);
+    assert!(state.native_run_view().is_none());
+}
+
+#[test]
+fn attachment_only_message_uses_its_file_name_as_the_conversation_title() {
+    use nyaterm_core::ai::attachments::prepared;
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    let session = state.chat_session_id().to_owned();
+    state
+        .add_attachment_draft("a".into(), "诊断日志.txt".into())
+        .unwrap();
+    state.finish_attachment(
+        &session,
+        "a",
+        Ok((
+            prepared(
+                "a".into(),
+                "诊断日志.txt".into(),
+                "text/plain",
+                b"log".to_vec(),
+            ),
+            None,
+        )),
+    );
+    state.prepare_attachment_submission("").unwrap();
+    state.begin_chat_request(String::new(), AiMode::Ask, None);
+    assert_eq!(state.conversation_title().as_deref(), Some("诊断日志.txt"));
+    assert!(state.chat_messages()[0].content.is_empty());
+    assert_eq!(state.chat_messages()[0].attachments.len(), 1);
 }

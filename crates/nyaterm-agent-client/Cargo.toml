@@ -15,6 +15,7 @@ path = "tests/support/agent.rs"
 required-features = ["test-support"]
 
 [dependencies]
+base64.workspace = true
 agent-client-protocol.workspace = true
 blocking.workspace = true
 futures.workspace = true

@@ -1058,6 +1058,7 @@ mod tests {
         };
         let history = vec![
             AiMessage {
+                attachments: Vec::new(),
                 id: "m1".to_string(),
                 session_id: "session-1".to_string(),
                 role: AiMessageRole::User,
@@ -1067,6 +1068,7 @@ mod tests {
                 command_cards: vec![],
             },
             AiMessage {
+                attachments: Vec::new(),
                 id: "m2".to_string(),
                 session_id: "session-1".to_string(),
                 role: AiMessageRole::Assistant,

@@ -1067,6 +1067,7 @@ impl RenderOnce for NyaInput {
     }
 }
 
+type PasteHandler = Box<dyn Fn(&mut Window, &mut App) -> bool + 'static>;
 type KeyDownHandler = Box<dyn Fn(&KeyDownEvent, &mut Window, &mut App) + 'static>;
 type VerticalNavigationHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 type SecondaryEnterHandler = Box<dyn Fn(&mut Window, &mut App) + 'static>;
@@ -1121,6 +1122,7 @@ pub struct NyaInputShell {
     /// A control that floats in the bottom right corner of the field, for
     /// example the matching options of a pattern box.
     bottom_right: Option<AnyElement>,
+    on_paste: Option<PasteHandler>,
     on_key_down: Option<KeyDownHandler>,
     on_vertical_navigation: Option<VerticalNavigationHandler>,
     on_plain_enter: Option<SecondaryEnterHandler>,
@@ -1147,6 +1149,7 @@ impl NyaInputShell {
             trailing: Vec::new(),
             footer: None,
             bottom_right: None,
+            on_paste: None,
             on_key_down: None,
             on_vertical_navigation: None,
             on_plain_enter: None,
@@ -1162,6 +1165,12 @@ impl NyaInputShell {
     /// Use the 24px input size for controls embedded in compact rows.
     pub fn compact(mut self) -> Self {
         self.size = Size::Small;
+        self
+    }
+
+    /// Intercept non-text clipboard content; false delegates to the ordinary editor.
+    pub fn on_paste(mut self, handler: impl Fn(&mut Window, &mut App) -> bool + 'static) -> Self {
+        self.on_paste = Some(Box::new(handler));
         self
     }
 
@@ -1311,6 +1320,7 @@ impl RenderOnce for NyaInputShell {
             trailing,
             footer,
             bottom_right,
+            on_paste,
             on_key_down,
             on_vertical_navigation,
             on_plain_enter,
@@ -1526,6 +1536,13 @@ impl RenderOnce for NyaInputShell {
                     }
                 })
             });
+        if let Some(handler) = on_paste {
+            container = container.capture_action(move |_: &Paste, window, cx| {
+                if !disabled && !readonly && handler(window, cx) {
+                    cx.stop_propagation();
+                }
+            });
+        }
         container = protect_input_composition(container, composition_state, owner.clone());
         if let Some(handler) = on_plain_enter {
             container = container.capture_action(move |action: &Enter, window, cx| {
@@ -3111,5 +3128,80 @@ mod tests {
             placeholder.as_ref(),
             "例如：ls -la 使用 {{变量名}} 注入动态参数。"
         );
+    }
+    #[gpui::test]
+    fn attachment_paste_interceptor_preserves_text_paste_and_undo(cx: &mut TestAppContext) {
+        struct Fixture {
+            field: gpui::Entity<NyaInputState>,
+            images: Rc<Cell<usize>>,
+        }
+        impl Render for Fixture {
+            fn render(
+                &mut self,
+                _: &mut gpui::Window,
+                _: &mut gpui::Context<Self>,
+            ) -> impl IntoElement {
+                let images = self.images.clone();
+                div().w(px(320.)).h(px(80.)).child(
+                    NyaInputShell::new("paste-field", &self.field)
+                        .multi_line()
+                        .on_paste(move |_, cx| {
+                            let image = cx.read_from_clipboard().is_some_and(|item| {
+                                item.entries()
+                                    .iter()
+                                    .any(|entry| matches!(entry, gpui::ClipboardEntry::Image(_)))
+                            });
+                            if image {
+                                images.set(images.get() + 1);
+                            }
+                            image
+                        }),
+                )
+            }
+        }
+        cx.update(gpui_kit::init);
+        let (fixture, cx) = cx.add_window_view(|_, cx| Fixture {
+            field: cx.new(|cx| NyaInputState::new(cx, "").multi_line(Some(2))),
+            images: Rc::new(Cell::new(0)),
+        });
+        let field = fixture.read_with(cx, |fixture, _| fixture.field.clone());
+        cx.update(|window, cx| {
+            _ = window.draw(cx);
+            field.update(cx, |field, cx| field.focus_with_cursor_at_end(window, cx));
+            cx.write_to_clipboard(ClipboardItem::new_string("plain text".into()));
+        });
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+            "cmd-v"
+        } else {
+            "ctrl-v"
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            field.read_with(cx, |field, cx| field.value(cx)),
+            "plain text"
+        );
+        cx.update(|_, cx| {
+            cx.write_to_clipboard(
+                gpui::Image::from_bytes(gpui::ImageFormat::Png, vec![1, 2, 3]).into(),
+            )
+        });
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+            "cmd-v"
+        } else {
+            "ctrl-v"
+        });
+        cx.run_until_parked();
+        assert_eq!(fixture.read_with(cx, |fixture, _| fixture.images.get()), 1);
+        assert_eq!(
+            field.read_with(cx, |field, cx| field.value(cx)),
+            "plain text"
+        );
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+            "cmd-z"
+        } else {
+            "ctrl-z"
+        });
+        cx.run_until_parked();
+        assert_eq!(field.read_with(cx, |field, cx| field.value(cx)), "");
     }
 }

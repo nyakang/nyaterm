@@ -18,6 +18,8 @@ fn profile(scenario: &str, directory: &Path) -> ExternalAgentProfile {
 }
 fn prompt(binding: Option<ExternalSessionBinding>) -> AgentOperation {
     AgentOperation::Prompt {
+        history: Vec::new(),
+        attachments: Vec::new(),
         text: "fixture".into(),
         model: None,
         binding: binding.map(Box::new),
@@ -212,4 +214,47 @@ fn protocol_crash_timeout_and_unsupported_resume_fail_without_new_sessions() {
         ),
         Err(AgentError::Timeout)
     ));
+}
+
+#[test]
+fn image_prompt_reaches_capable_agent_and_is_rejected_before_incapable_agent_turn() {
+    use nyaterm_core::ai::attachments::prepared;
+    let directory = tempfile::tempdir().unwrap();
+    for capable in [true, false] {
+        let operation = AgentOperation::Prompt {
+            history: Vec::new(),
+            text: "question".into(),
+            model: None,
+            binding: None,
+            legacy_session_id: None,
+            attachments: vec![
+                prepared(
+                    "text".into(),
+                    "log.txt".into(),
+                    "text/plain",
+                    b"text-fixture".to_vec(),
+                ),
+                prepared(
+                    "image".into(),
+                    "shot.png".into(),
+                    "image/png",
+                    b"image-fixture".to_vec(),
+                ),
+            ],
+        };
+        let result = execute(
+            &profile(
+                if capable { "images" } else { "no-images" },
+                directory.path(),
+            ),
+            operation,
+            &AtomicBool::new(false),
+            &mut |_| Ok(()),
+        );
+        if capable {
+            assert_eq!(result.unwrap().text, "fresh");
+        } else {
+            assert!(matches!(result, Err(AgentError::UnsupportedImage)));
+        }
+    }
 }

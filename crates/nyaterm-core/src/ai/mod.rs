@@ -1,3 +1,4 @@
+pub mod attachments;
 pub mod completion;
 pub mod external_agents;
 pub mod proxy;
@@ -311,6 +312,13 @@ pub struct AiAttachment {
     pub mime_type: Option<String>,
     #[serde(default)]
     pub size_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    /// Content is resolved by desktop/store, never by a provider or from `path`.
+    #[serde(skip)]
+    pub content: Option<attachments::AttachmentContent>,
+    #[serde(skip)]
+    pub content_unavailable: bool,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -690,6 +698,8 @@ pub struct AiSessionBackendMetadata {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AiMessage {
+    #[serde(default)]
+    pub attachments: Vec<AiAttachment>,
     pub id: String,
     pub session_id: String,
     pub role: AiMessageRole,
@@ -834,6 +844,8 @@ pub enum AiAction {
 #[serde(rename_all = "camelCase")]
 pub struct AiRequestOptions {
     #[serde(skip)]
+    pub user_message_id: Option<String>,
+    #[serde(skip)]
     pub generation: completion::AiGenerationOptions,
     /// Ephemeral tool transcript; never part of settings or saved chat history.
     #[serde(skip)]
@@ -858,6 +870,7 @@ pub struct AiRequestOptions {
 impl Default for AiRequestOptions {
     fn default() -> Self {
         Self {
+            user_message_id: None,
             generation: Default::default(),
             agent_context: None,
             connectivity_test: false,

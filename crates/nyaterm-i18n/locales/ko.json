@@ -351,6 +351,11 @@
     "showLabel": "레이블 표시"
   },
   "ai": {
+    "attachFile": "파일 추가",
+    "attachImage": "이미지 추가",
+    "attachmentPreparing": "첨부 파일 준비 중…",
+    "attachmentUnavailable": "첨부 내용을 사용할 수 없습니다",
+    "attachmentRemove": "첨부 파일 제거",
     "composerComingSoon": "아직 사용할 수 없는 기능입니다",
     "resetReasoningAuto": "자동으로 재설정",
     "acp": {
