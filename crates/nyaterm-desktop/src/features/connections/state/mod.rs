@@ -858,7 +858,14 @@ impl ConnectionFeatureState {
         for (index, field, value, placeholder) in seeds {
             let key = (index, field);
             if let Some(entity) = self.editor.forwarding_endpoint_fields.get(&key) {
-                if entity.read(cx).value(cx) != value {
+                // The field owns its text while focused, including an IME
+                // preedit the draft has not seen yet. Value changes that come
+                // from the editor rebuild these entities instead.
+                let needs_sync = {
+                    let current = entity.read(cx);
+                    !current.has_focus() && current.value(cx) != value
+                };
+                if needs_sync {
                     entity.update(cx, |entity, cx| entity.set_content(&value, cx));
                 }
                 continue;
@@ -907,12 +914,13 @@ impl ConnectionFeatureState {
         }
     }
 
-    /// Push every draft value back into its field.
+    /// Push changed draft values back into their fields.
     ///
     /// For the changes the runtime makes on the draft's behalf — switching the
     /// connection kind rewrites the port — where the boxes would otherwise keep
-    /// showing what the draft no longer says. `set_content` is a no-op when the
-    /// text already matches, so this cannot disturb what is being typed.
+    /// showing what the draft no longer says. A focused text field owns its
+    /// edit and any IME preedit, so its new value is deferred until blur; a
+    /// committed edit supersedes the deferred value.
     pub fn sync_editor_fields_from_draft(&mut self, cx: &mut App) {
         let Some(draft) = self.editor.draft.as_ref() else {
             return;
@@ -922,9 +930,13 @@ impl ConnectionFeatureState {
                 continue;
             }
             if let Some(entity) = self.editor.fields.get(&field) {
-                entity.update(cx, |entity, cx| entity.set_content(&value, cx));
+                // Always call the helper: when the field already shows `value`
+                // it also clears a stale deferred value from an earlier draft.
+                entity.update(cx, |entity, cx| entity.sync_external_content(&value, cx));
             }
-            if let Some(entity) = self.editor.number_fields.get(&field) {
+            if let Some(entity) = self.editor.number_fields.get(&field)
+                && entity.read(cx).value(cx) != value
+            {
                 entity.update(cx, |entity, cx| entity.set_content(&value, cx));
             }
         }

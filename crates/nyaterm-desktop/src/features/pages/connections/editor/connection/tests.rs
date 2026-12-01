@@ -1784,6 +1784,502 @@ fn account_dialog_returns_to_the_same_connection_and_preserves_its_drafts() {
     }));
 }
 
+#[gpui::test]
+fn username_ime_composition_survives_editor_renders_and_replaces_the_selection(
+    cx: &mut TestAppContext,
+) {
+    use gpui::EntityInputHandler as _;
+
+    let test_dir = TestConfigDir::new("nyaterm-username-ime-composition");
+    let app = test_app(cx, test_dir.path());
+    cx.update_entity(&app, |app, cx| {
+        app.sync_component_theme(cx);
+        let mut draft = editor(None, None);
+        draft.username = "root".into();
+        app.connection_state.begin_editor(draft);
+        app.connection_state.build_editor_fields(cx);
+        app.set_connection_editor_section(crate::models::ConnectionEditorSection::Basic, cx);
+    });
+    let host_app = app.clone();
+    let (_, vcx) = cx.add_window_view(move |window, cx| {
+        let content = cx.new(|_| EditorHost {
+            app: host_app,
+            width: 900.,
+            height: 720.,
+            font_size: 12.,
+            native_window: false,
+        });
+        nyaterm_ui::nya_root(content, window, cx)
+    });
+    let vcx: &mut VisualTestContext = vcx;
+    draw_editor(&app, vcx);
+
+    let field = vcx.update(|_, cx| {
+        app.read(cx).connection_state.editor_fields()[&ConnectionEditorField::Username].clone()
+    });
+    vcx.update(|window, cx| {
+        window.focus(&field.read(cx).component_focus_handle(cx), cx);
+    });
+    draw_editor(&app, vcx);
+
+    vcx.update(|window, cx| {
+        let component = field.read(cx).component_state().unwrap();
+        component.update(cx, |state, cx| {
+            // A double-click leaves a whole word selected.
+            state.set_selected_range(0..4, cx);
+            state.replace_and_mark_text_in_range(None, "zhong", Some(5..5), window, cx);
+        });
+    });
+    // Rendering while the field composes is what used to overwrite the input
+    // with the committed draft value and collapse the selection to its end.
+    draw_editor(&app, vcx);
+    draw_editor(&app, vcx);
+    vcx.update(|window, cx| {
+        assert_eq!(
+            field.read_with(cx, |field, cx| field.value(cx)),
+            "zhong",
+            "the editor must not replace an uncommitted preedit"
+        );
+        let composing = field.update(cx, |field, cx| field.is_composing(window, cx));
+        assert!(composing);
+        let component = field.read(cx).component_state().unwrap();
+        assert_eq!(
+            component.update(cx, |state, cx| {
+                state.selected_text_range(false, window, cx).unwrap().range
+            }),
+            5..5
+        );
+        component.update(cx, |state, cx| {
+            state.replace_text_in_range(None, "中文", window, cx);
+        });
+    });
+    vcx.update(|_, cx| {
+        assert_eq!(field.read(cx).value(cx), "中文");
+        assert_eq!(
+            app.read(cx)
+                .connection_state
+                .active_editor_draft()
+                .expect("editor stays open")
+                .username,
+            "中文"
+        );
+    });
+}
+
+#[gpui::test]
+fn password_ime_composition_survives_editor_renders(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler as _;
+
+    let test_dir = TestConfigDir::new("nyaterm-password-ime-composition");
+    let app = test_app(cx, test_dir.path());
+    cx.update_entity(&app, |app, cx| {
+        app.sync_component_theme(cx);
+        let mut draft = editor(None, None);
+        draft.password = "rootpass".into();
+        app.connection_state.begin_editor(draft);
+        app.connection_state.build_editor_fields(cx);
+        app.set_connection_editor_section(crate::models::ConnectionEditorSection::Basic, cx);
+    });
+    let host_app = app.clone();
+    let (_, vcx) = cx.add_window_view(move |window, cx| {
+        let content = cx.new(|_| EditorHost {
+            app: host_app,
+            width: 900.,
+            height: 720.,
+            font_size: 12.,
+            native_window: false,
+        });
+        nyaterm_ui::nya_root(content, window, cx)
+    });
+    let vcx: &mut VisualTestContext = vcx;
+    draw_editor(&app, vcx);
+
+    let field = vcx.update(|_, cx| {
+        app.read(cx).connection_state.editor_fields()[&ConnectionEditorField::Password].clone()
+    });
+    vcx.update(|window, cx| {
+        window.focus(&field.read(cx).component_focus_handle(cx), cx);
+    });
+    draw_editor(&app, vcx);
+
+    vcx.update(|window, cx| {
+        let component = field.read(cx).component_state().unwrap();
+        component.update(cx, |state, cx| {
+            state.set_selected_range(0..4, cx);
+            state.replace_and_mark_text_in_range(None, "zhong", Some(5..5), window, cx);
+        });
+    });
+    draw_editor(&app, vcx);
+    draw_editor(&app, vcx);
+    vcx.update(|window, cx| {
+        assert_eq!(
+            field.read_with(cx, |field, cx| field.value(cx)),
+            "zhongpass",
+            "rendering must not replace an uncommitted password preedit"
+        );
+        let component = field.read(cx).component_state().unwrap();
+        assert!(component.update(cx, |state, cx| {
+            state.marked_text_range(window, cx).is_some()
+        }));
+        component.update(cx, |state, cx| {
+            state.replace_text_in_range(None, "中文", window, cx);
+        });
+    });
+    vcx.update(|_, cx| {
+        assert_eq!(field.read(cx).value(cx), "中文pass");
+        assert_eq!(
+            app.read(cx)
+                .connection_state
+                .active_editor_draft()
+                .expect("editor stays open")
+                .password
+                .expose_secret(),
+            "中文pass"
+        );
+    });
+}
+
+#[gpui::test]
+fn ending_account_follow_restores_the_connection_username(cx: &mut TestAppContext) {
+    use crate::models::ConnectionEditorSelect;
+
+    let test_dir = TestConfigDir::new("nyaterm-account-username-restore");
+    let app = test_app(cx, test_dir.path());
+    cx.update_entity(&app, |app, cx| {
+        app.sync_component_theme(cx);
+        let with_username = nyaterm_core::SavedPassword {
+            id: "with-user".into(),
+            name: "With user".into(),
+            username: "deploy".into(),
+            password: None,
+            has_password: false,
+            sort_order: 0,
+        };
+        let without_username = nyaterm_core::SavedPassword {
+            id: "without-user".into(),
+            name: "Password only".into(),
+            username: String::new(),
+            password: None,
+            has_password: true,
+            sort_order: 1,
+        };
+        app.security.replace_catalog(
+            Vec::new(),
+            Vec::new(),
+            vec![with_username, without_username],
+            Vec::new(),
+        );
+        let mut draft = editor(None, None);
+        draft.username = "root".into();
+        app.connection_state.begin_editor(draft);
+        app.connection_state.build_editor_fields(cx);
+        app.set_connection_editor_section(crate::models::ConnectionEditorSection::Basic, cx);
+    });
+    let host_app = app.clone();
+    let (_, vcx) = cx.add_window_view(move |window, cx| {
+        let content = cx.new(|_| EditorHost {
+            app: host_app,
+            width: 900.,
+            height: 720.,
+            font_size: 12.,
+            native_window: false,
+        });
+        nyaterm_ui::nya_root(content, window, cx)
+    });
+    let vcx: &mut VisualTestContext = vcx;
+    draw_editor(&app, vcx);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.set_connection_editor_select_value(
+                ConnectionEditorSelect::Account,
+                Some("with-user"),
+                cx,
+            );
+        })
+    });
+    draw_editor(&app, vcx);
+
+    let field = vcx.update(|_, cx| {
+        app.read(cx).connection_state.editor_fields()[&ConnectionEditorField::Username].clone()
+    });
+    vcx.update(|_, cx| {
+        assert_eq!(field.read_with(cx, |field, cx| field.value(cx)), "deploy");
+        assert_eq!(
+            app.read(cx)
+                .connection_state
+                .active_editor_draft()
+                .expect("editor stays open")
+                .username,
+            "root"
+        );
+    });
+
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.set_connection_editor_select_value(
+                ConnectionEditorSelect::Account,
+                Some("without-user"),
+                cx,
+            );
+        })
+    });
+    draw_editor(&app, vcx);
+    vcx.update(|_, cx| {
+        assert_eq!(
+            field.read_with(cx, |field, cx| field.value(cx)),
+            "root",
+            "ending account following must restore the connection username"
+        );
+    });
+}
+
+#[gpui::test]
+fn draft_sync_preserves_an_uncommitted_ime_preedit(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler as _;
+
+    let test_dir = TestConfigDir::new("nyaterm-draft-sync-ime");
+    let (app, vcx) = hosted_editor(cx, test_dir.path(), 900., 720., 12.);
+    let field = vcx.update(|_, cx| {
+        app.read(cx).connection_state.editor_fields()[&ConnectionEditorField::Host].clone()
+    });
+    vcx.update(|window, cx| {
+        window.focus(&field.read(cx).component_focus_handle(cx), cx);
+    });
+    draw_editor(&app, vcx);
+    vcx.update(|window, cx| {
+        let component = field.read(cx).component_state().unwrap();
+        component.update(cx, |state, cx| {
+            state.set_selected_range(0..0, cx);
+            state.replace_and_mark_text_in_range(None, "1", Some(1..1), window, cx);
+        });
+    });
+    // Synchronize before another render: the field must still be protected
+    // from a fresh preedit that no render has observed yet.
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.connection_state.sync_editor_fields_from_draft(cx);
+        });
+    });
+    draw_editor(&app, vcx);
+    vcx.update(|window, cx| {
+        assert_eq!(field.read_with(cx, |field, cx| field.value(cx)), "1");
+        let component = field.read(cx).component_state().unwrap();
+        assert!(component.update(cx, |state, cx| {
+            state.marked_text_range(window, cx).is_some()
+        }));
+        component.update(cx, |state, cx| {
+            state.replace_text_in_range(None, "example.com", window, cx);
+        });
+    });
+    vcx.update(|_, cx| {
+        assert_eq!(
+            field.read_with(cx, |field, cx| field.value(cx)),
+            "example.com"
+        );
+        assert_eq!(
+            app.read(cx)
+                .connection_state
+                .active_editor_draft()
+                .expect("editor stays open")
+                .host,
+            "example.com"
+        );
+    });
+}
+
+#[gpui::test]
+fn draft_sync_reconciles_a_skipped_value_on_blur(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler as _;
+
+    let test_dir = TestConfigDir::new("nyaterm-draft-sync-blur");
+    let (app, vcx) = hosted_editor(cx, test_dir.path(), 900., 720., 12.);
+    let host = vcx.update(|_, cx| {
+        app.read(cx).connection_state.editor_fields()[&ConnectionEditorField::Host].clone()
+    });
+    vcx.update(|window, cx| {
+        window.focus(&host.read(cx).component_focus_handle(cx), cx);
+    });
+    draw_editor(&app, vcx);
+    vcx.update(|window, cx| {
+        let component = host.read(cx).component_state().unwrap();
+        component.update(cx, |state, cx| {
+            state.set_selected_range(0..0, cx);
+            state.replace_and_mark_text_in_range(None, "1", Some(1..1), window, cx);
+        });
+    });
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.connection_state.sync_editor_fields_from_draft(cx);
+        });
+    });
+
+    // Moving focus away must either apply the deferred model value or keep the
+    // user's committed edit; in both cases the field and draft converge.
+    vcx.update(|window, cx| {
+        window.blur(cx);
+    });
+    draw_editor(&app, vcx);
+    draw_editor(&app, vcx);
+    vcx.update(|window, cx| {
+        let value = host.read_with(cx, |field, cx| field.value(cx));
+        let host_draft = app
+            .read(cx)
+            .connection_state
+            .active_editor_draft()
+            .expect("editor stays open")
+            .host
+            .clone();
+        assert_eq!(value, host_draft);
+        let component = host.read(cx).component_state().unwrap();
+        assert!(!component.update(cx, |state, cx| {
+            state.marked_text_range(window, cx).is_some()
+        }));
+    });
+}
+
+#[gpui::test]
+fn draft_sync_applies_a_deferred_value_on_blur(cx: &mut TestAppContext) {
+    let test_dir = TestConfigDir::new("nyaterm-draft-sync-deferred");
+    let (app, vcx) = hosted_editor(cx, test_dir.path(), 900., 720., 12.);
+    let host = vcx.update(|_, cx| {
+        app.read(cx).connection_state.editor_fields()[&ConnectionEditorField::Host].clone()
+    });
+    vcx.update(|window, cx| {
+        window.focus(&host.read(cx).component_focus_handle(cx), cx);
+    });
+    draw_editor(&app, vcx);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.connection_state
+                .set_editor_field_text(ConnectionEditorField::Host, "example.com".into());
+            app.connection_state.sync_editor_fields_from_draft(cx);
+        });
+    });
+    vcx.update(|_, cx| {
+        assert_eq!(host.read_with(cx, |field, cx| field.value(cx)), "");
+    });
+
+    vcx.update(|window, cx| window.blur(cx));
+    draw_editor(&app, vcx);
+    draw_editor(&app, vcx);
+    vcx.update(|_, cx| {
+        assert_eq!(
+            host.read_with(cx, |field, cx| field.value(cx)),
+            "example.com"
+        );
+        assert_eq!(
+            app.read(cx)
+                .connection_state
+                .active_editor_draft()
+                .expect("editor stays open")
+                .host,
+            "example.com"
+        );
+    });
+}
+
+#[gpui::test]
+fn draft_sync_clears_a_reverted_pending_value(cx: &mut TestAppContext) {
+    let test_dir = TestConfigDir::new("nyaterm-draft-sync-revert");
+    let (app, vcx) = hosted_editor(cx, test_dir.path(), 900., 720., 12.);
+    let host = vcx.update(|_, cx| {
+        app.read(cx).connection_state.editor_fields()[&ConnectionEditorField::Host].clone()
+    });
+    vcx.update(|window, cx| {
+        window.focus(&host.read(cx).component_focus_handle(cx), cx);
+    });
+    draw_editor(&app, vcx);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.connection_state
+                .set_editor_field_text(ConnectionEditorField::Host, "example.com".into());
+            app.connection_state.sync_editor_fields_from_draft(cx);
+            app.connection_state
+                .set_editor_field_text(ConnectionEditorField::Host, String::new());
+            app.connection_state.sync_editor_fields_from_draft(cx);
+        });
+    });
+
+    vcx.update(|window, cx| window.blur(cx));
+    draw_editor(&app, vcx);
+    draw_editor(&app, vcx);
+    vcx.update(|_, cx| {
+        assert_eq!(host.read_with(cx, |field, cx| field.value(cx)), "");
+        assert_eq!(
+            app.read(cx)
+                .connection_state
+                .active_editor_draft()
+                .expect("editor stays open")
+                .host,
+            ""
+        );
+    });
+}
+
+#[gpui::test]
+fn draft_sync_applies_a_value_hidden_behind_an_equal_preedit(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler as _;
+
+    let test_dir = TestConfigDir::new("nyaterm-draft-sync-equal-preedit");
+    let (app, vcx) = hosted_editor(cx, test_dir.path(), 900., 720., 12.);
+    let host = vcx.update(|_, cx| {
+        app.read(cx).connection_state.editor_fields()[&ConnectionEditorField::Host].clone()
+    });
+    vcx.update(|window, cx| {
+        window.focus(&host.read(cx).component_focus_handle(cx), cx);
+    });
+    draw_editor(&app, vcx);
+    vcx.update(|window, cx| {
+        let component = host.read(cx).component_state().unwrap();
+        component.update(cx, |state, cx| {
+            state.set_selected_range(0..0, cx);
+            state.replace_and_mark_text_in_range(None, "example.com", Some(11..11), window, cx);
+        });
+    });
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.connection_state
+                .set_editor_field_text(ConnectionEditorField::Host, "example.com".into());
+            app.connection_state.sync_editor_fields_from_draft(cx);
+        });
+    });
+    vcx.update(|window, cx| {
+        assert_eq!(
+            host.read_with(cx, |field, cx| field.value(cx)),
+            "example.com"
+        );
+        let component = host.read(cx).component_state().unwrap();
+        assert!(component.update(cx, |state, cx| {
+            state.marked_text_range(window, cx).is_some()
+        }));
+        component.update(cx, |state, cx| {
+            state.replace_and_mark_text_in_range(None, "", None, window, cx);
+        });
+    });
+    draw_editor(&app, vcx);
+    vcx.update(|_, cx| {
+        assert_eq!(host.read_with(cx, |field, cx| field.value(cx)), "");
+    });
+
+    vcx.update(|window, cx| window.blur(cx));
+    draw_editor(&app, vcx);
+    draw_editor(&app, vcx);
+    vcx.update(|_, cx| {
+        assert_eq!(
+            host.read_with(cx, |field, cx| field.value(cx)),
+            "example.com"
+        );
+        assert_eq!(
+            app.read(cx)
+                .connection_state
+                .active_editor_draft()
+                .expect("editor stays open")
+                .host,
+            "example.com"
+        );
+    });
+}
+
 #[test]
 fn connection_editor_categories_fit_wide_and_compact_viewports() {
     use crate::models::ConnectionEditorSection;

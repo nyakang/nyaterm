@@ -316,6 +316,8 @@ impl ComponentState {
 pub struct NyaInputState {
     state: Option<ComponentState>,
     seed: SharedString,
+    /// Last committed text, excluding any uncommitted IME preedit.
+    last_committed: SharedString,
     pending_value: Option<SharedString>,
     silent_value: Option<SharedString>,
     placeholder: SharedString,
@@ -336,6 +338,9 @@ pub struct NyaInputState {
     max_chars: Option<usize>,
     focus: FocusHandle,
     focused: bool,
+    /// Authoritative value a model sync skipped while the field was focused.
+    /// Applied on blur unless the user commits an edit first.
+    pending_external: Option<SharedString>,
     subscription: Option<Subscription>,
     track_position: bool,
     position_observation: Option<Subscription>,
@@ -351,9 +356,11 @@ impl NyaInputState {
                 gpui::KeyBinding::new("space", ToggleMask, Some("NyaSecretToggle")),
             ]);
         }
+        let seed = seed.into();
         Self {
             state: None,
-            seed: seed.into(),
+            seed: seed.clone(),
+            last_committed: seed,
             pending_value: None,
             silent_value: None,
             placeholder: SharedString::default(),
@@ -374,6 +381,7 @@ impl NyaInputState {
             max_chars: None,
             focus: cx.focus_handle(),
             focused: false,
+            pending_external: None,
             subscription: None,
             track_position: false,
             position_observation: None,
@@ -575,14 +583,47 @@ impl NyaInputState {
             .is_some_and(|state| state.is_composing(window, cx))
     }
 
+    /// Apply an authoritative value, or defer it while the field is focused.
+    ///
+    /// A focused field owns its text, caret, selection and any IME preedit, so
+    /// replacing it from model state would discard the user's edit. The latest
+    /// skipped value is applied on blur unless a committed edit arrives first.
+    /// Call sites without a `Window` can therefore synchronize safely.
+    pub fn sync_external_content(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.focused {
+            // Compare with the committed text, not only `value()`: the visible
+            // text may be an uncommitted preedit. Keep the latest authoritative
+            // value even when it equals the preedit, replace an older deferred
+            // value when the model reverts, and keep a value that cancels a
+            // preedit on blur.
+            if self.pending_external.is_some()
+                || self.last_committed.as_ref() != text
+                || self.value(cx) != text
+            {
+                self.pending_external = Some(SharedString::from(text.to_string()));
+            }
+            return;
+        }
+        if self.value(cx) == text {
+            self.pending_external = None;
+            return;
+        }
+        self.pending_external = None;
+        self.set_content_silent(text, cx);
+    }
+
     pub fn set_content(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.pending_value = Some(SharedString::from(text.to_string()));
+        self.pending_external = None;
+        self.last_committed = SharedString::from(text.to_string());
+        self.pending_value = Some(self.last_committed.clone());
         cx.notify();
     }
 
     /// Queue a programmatic replacement without reporting it as a user edit.
     pub fn set_content_silent(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.pending_external = None;
         let value = SharedString::from(text.to_string());
+        self.last_committed = value.clone();
         self.silent_value = Some(value.clone());
         self.pending_value = Some(value);
         cx.notify();
@@ -600,9 +641,11 @@ impl NyaInputState {
         self.position_at_end = None;
         self.state = None;
         self.seed = SharedString::default();
+        self.last_committed = SharedString::default();
         self.pending_value = None;
         self.silent_value = None;
         self.focused = false;
+        self.pending_external = None;
         self.hide_secret(cx);
         cx.notify();
     }
@@ -795,6 +838,8 @@ fn forward_input_event(
 ) {
     match event {
         InputEvent::Change => {
+            state.pending_external = None;
+            state.last_committed = SharedString::from(value.clone());
             if state
                 .silent_value
                 .take()
@@ -817,6 +862,11 @@ fn forward_input_event(
         }
         InputEvent::Blur => {
             state.focused = false;
+            if let Some(text) = state.pending_external.take()
+                && (state.last_committed != text || state.value(cx) != text)
+            {
+                state.set_content_silent(&text, cx);
+            }
             cx.emit(NyaInputEvent::Blurred(value));
             cx.notify();
         }
@@ -958,7 +1008,11 @@ fn protect_input_composition<E: gpui::InteractiveElement>(
                 // Marked-text updates need not emit Change. Publish the confirmed
                 // value so a surrounding search list can refresh before another key.
                 let value = enter_state.value(cx);
-                enter_owner.update(cx, |_, cx| cx.emit(NyaInputEvent::Changed(value)));
+                enter_owner.update(cx, |owner, cx| {
+                    owner.pending_external = None;
+                    owner.last_committed = SharedString::from(value.clone());
+                    cx.emit(NyaInputEvent::Changed(value));
+                });
                 cx.stop_propagation();
             }
         })
@@ -966,7 +1020,11 @@ fn protect_input_composition<E: gpui::InteractiveElement>(
             if escape_state.is_composing(window, cx) {
                 escape_state.finish_composition(window, cx);
                 let value = escape_state.value(cx);
-                owner.update(cx, |_, cx| cx.emit(NyaInputEvent::Changed(value)));
+                owner.update(cx, |owner, cx| {
+                    owner.pending_external = None;
+                    owner.last_committed = SharedString::from(value.clone());
+                    cx.emit(NyaInputEvent::Changed(value));
+                });
                 cx.stop_propagation();
             }
         })
@@ -1102,6 +1160,15 @@ fn prepare_input_component(
         let component_focus = state.focus_handle(cx);
         input_state.focused =
             input_state.focus.is_focused(window) || component_focus.is_focused(window);
+        // Focus can leave through the outer handle too, without the component
+        // emitting Blur. Reconcile a deferred model value on the first render
+        // after the field stops being edited.
+        if !input_state.focused
+            && let Some(text) = input_state.pending_external.take()
+            && (input_state.last_committed != text || input_state.value(cx) != text)
+        {
+            input_state.set_content_silent(&text, cx);
+        }
     });
     (state, disabled, readonly, multi_line)
 }
