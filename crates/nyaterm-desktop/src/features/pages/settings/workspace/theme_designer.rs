@@ -167,7 +167,7 @@ impl SettingsPanel {
                 };
                 panel.with_app(cx, |app, cx| {
                     app.edit_theme_designer(&field, value, cx);
-                    app.ensure_theme_designer_inputs(cx);
+                    app.sync_theme_designer_inputs_preserving_focus(cx);
                 });
             });
             self.theme_picker_controls
