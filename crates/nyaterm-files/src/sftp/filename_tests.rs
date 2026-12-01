@@ -57,6 +57,9 @@ pub(super) struct Files {
     pub(super) open_error: Option<u32>,
     pub(super) stat_error_after_open: Option<u32>,
     pub(super) change_before_fstat: bool,
+    pub(super) fstat_permissions: Option<u32>,
+    pub(super) created_permissions: Option<u32>,
+    pub(super) open_permissions: Vec<Option<u32>>,
 }
 
 fn number(input: &mut &[u8]) -> u32 {
@@ -159,6 +162,15 @@ fn reply(
             if kind == 3 {
                 let flags = number(&mut input);
                 files.open_flags.push((path.clone(), flags));
+                let attr_flags = number(&mut input);
+                if attr_flags & 1 != 0 {
+                    input = &input[8..];
+                }
+                if attr_flags & 2 != 0 {
+                    input = &input[8..];
+                }
+                let creation_mode = (attr_flags & 4 != 0).then(|| number(&mut input));
+                files.open_permissions.push(creation_mode);
                 if let Some(replacement) = files.replace_on_open.take() {
                     files.contents.insert(path.clone(), replacement);
                     files
@@ -178,9 +190,18 @@ fn reply(
                 }
                 if flags & 8 != 0 {
                     if !files.contents.contains_key(&path) {
-                        files
-                            .attributes
-                            .insert(path.clone(), default_attributes(0, false, None));
+                        let mut attrs = default_attributes(0, false, None);
+                        if let Some(mode) = files.created_permissions {
+                            // Windows omits group bits and derives owner execute
+                            // from the filename. OPEN applies owner/other ACLs.
+                            attrs.permissions =
+                                Some(creation_mode.map_or(mode, |requested| {
+                                    (mode & !0o666) | (requested & 0o606)
+                                }));
+                        } else if let Some(mode) = creation_mode {
+                            attrs.permissions = Some(0o100000 | mode);
+                        }
+                        files.attributes.insert(path.clone(), attrs);
                     }
                     files.contents.entry(path.clone()).or_default();
                 }
@@ -380,6 +401,11 @@ fn reply(
                 (!files.omit_size).then(|| files.contents.get(&path).map_or(0, Vec::len) as u64);
             if kind == 7 && files.links.contains_key(&path) {
                 attrs.permissions = Some(0o120777);
+            }
+            if kind == 8
+                && let Some(mode) = files.fstat_permissions
+            {
+                attrs.permissions = Some(mode);
             }
             push_attributes(&mut packet, &attrs);
         }

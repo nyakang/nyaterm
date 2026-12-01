@@ -42,6 +42,208 @@ fn options(
 }
 
 #[test]
+fn different_path_and_handle_modes_allow_new_overwrite_and_retried_uploads() -> anyhow::Result<()> {
+    // Windows OpenSSH uses ACL/extension-derived modes for STAT and CRT modes
+    // for FSTAT. Exercise both CRT permission projections and the application's
+    // default 0644, as well as an explicitly restricted 0600 creation mode.
+    for configured in ["", "644", "600"] {
+        for (mode, handle_mode) in [
+            (0o600, 0o600),
+            (0o604, 0o600),
+            (0o704, 0o600),
+            (0o600, 0o666),
+            (0o604, 0o666),
+            (0o704, 0o666),
+        ] {
+            for existing in [false, true] {
+                for retry in [false, true] {
+                    let (service, files) = service("UTF-8");
+                    {
+                        let mut files = files.lock().unwrap();
+                        files.fstat_permissions = Some(0o100000 | handle_mode);
+                        files.created_permissions = Some(0o100000 | mode);
+                        files.chmod_error = Some(8);
+                        files.attributes.insert(
+                            b"/file".to_vec(),
+                            russh_sftp::protocol::FileAttributes {
+                                permissions: Some(0o100000 | mode),
+                                atime: Some(1),
+                                mtime: Some(1),
+                                ..Default::default()
+                            },
+                        );
+                        if existing {
+                            files
+                                .contents
+                                .insert(b"/file".to_vec(), b"original".to_vec());
+                        }
+                        if retry {
+                            files.fail_write_once_at = Some(32768);
+                        }
+                    }
+                    let root = tempfile::tempdir()?;
+                    let local = root.path().join("source");
+                    let payload = vec![42; 128 * 1024];
+                    std::fs::write(&local, &payload)?;
+                    let (options, calls) = options(SftpDuplicateDecision::Overwrite, 1);
+                    let options = options.with_transfer_options(
+                        options
+                            .transfer_options()
+                            .clone()
+                            .with_default_file_permissions(configured),
+                    );
+                    service.upload_path_with_progress_and_path_options(
+                        &local,
+                        "/file",
+                        SftpTransferControl::new(),
+                        options,
+                        |_| {},
+                    )?;
+                    let files = files.lock().unwrap();
+                    assert_eq!(files.contents[b"/file".as_slice()], payload);
+                    assert_eq!(
+                        files.attributes[b"/file".as_slice()].permissions,
+                        Some(
+                            0o100000
+                                | if existing || configured.is_empty() {
+                                    mode
+                                } else {
+                                    (mode & !0o666) | (u32::from_str_radix(configured, 8)? & 0o606)
+                                }
+                        )
+                    );
+                    assert_eq!(
+                        files.open_permissions[0],
+                        if existing || configured.is_empty() {
+                            None
+                        } else {
+                            Some(u32::from_str_radix(configured, 8)?)
+                        }
+                    );
+                    assert!(files.open_permissions.iter().skip(1).all(Option::is_none));
+                    assert!(
+                        files
+                            .attribute_updates
+                            .iter()
+                            .all(|attrs| attrs.permissions.is_none())
+                    );
+                    assert_eq!(files.open_flags.len(), if retry { 2 } else { 1 });
+                    assert_eq!(files.open_handles, 0);
+                    assert_eq!(calls.load(Ordering::SeqCst), usize::from(existing));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn different_mode_views_still_reject_permission_changes_before_retry() -> anyhow::Result<()> {
+    for handle_change in [false, true] {
+        let (service, files) = service("UTF-8");
+        {
+            let mut files = files.lock().unwrap();
+            files.created_permissions = Some(0o100604);
+            files.fstat_permissions = Some(0o100666);
+            files.fail_write_once_at = Some(32768);
+        }
+        let root = tempfile::tempdir()?;
+        let local = root.path().join("source");
+        std::fs::write(&local, vec![42; 128 * 1024])?;
+        let (options, _) = options(SftpDuplicateDecision::Overwrite, 0);
+        let retry = options.with_transfer_options(options.transfer_options().clone());
+        assert!(
+            service
+                .upload_path_with_progress_and_path_options(
+                    &local,
+                    "/file",
+                    SftpTransferControl::new(),
+                    options,
+                    |_| {},
+                )
+                .is_err()
+        );
+        assert!(retry.upload_runtime().retry_ready());
+        let (contents, writes, updates) = {
+            let mut files = files.lock().unwrap();
+            if handle_change {
+                files.fstat_permissions = Some(0o100444);
+            } else {
+                files
+                    .attributes
+                    .get_mut(b"/file".as_slice())
+                    .unwrap()
+                    .permissions = Some(0o100600);
+            }
+            (
+                files.contents.clone(),
+                files.writes.len(),
+                files.attribute_updates.len(),
+            )
+        };
+        let error = service
+            .upload_path_with_progress_and_path_options(
+                &local,
+                "/file",
+                SftpTransferControl::new(),
+                retry,
+                |_| {},
+            )
+            .unwrap_err();
+        assert!(error.is::<super::upload_runtime::UploadRetryUnsafe>());
+        let files = files.lock().unwrap();
+        assert_eq!(files.contents, contents);
+        assert_eq!(files.writes.len(), writes);
+        assert_eq!(files.attribute_updates.len(), updates);
+    }
+    Ok(())
+}
+
+#[test]
+fn different_mode_views_cannot_adopt_permission_changes_during_writes() -> anyhow::Result<()> {
+    for handle_change in [false, true] {
+        let (service, files) = service("UTF-8");
+        {
+            let mut files = files.lock().unwrap();
+            files.created_permissions = Some(0o100604);
+            files.fstat_permissions = Some(0o100666);
+        }
+        let root = tempfile::tempdir()?;
+        let local = root.path().join("source");
+        std::fs::write(&local, b"payload")?;
+        let (options, _) = options(SftpDuplicateDecision::Overwrite, 1);
+        let retained = options.with_transfer_options(options.transfer_options().clone());
+        let observed_files = Arc::clone(&files);
+        let error = service
+            .upload_path_with_progress_and_path_options(
+                &local,
+                "/file",
+                SftpTransferControl::new(),
+                options,
+                move |progress| {
+                    if progress.bytes_transferred > 0 {
+                        let mut files = observed_files.lock().unwrap();
+                        if handle_change {
+                            files.fstat_permissions = Some(0o100444);
+                        } else {
+                            files
+                                .attributes
+                                .get_mut(b"/file".as_slice())
+                                .unwrap()
+                                .permissions = Some(0o100600);
+                        }
+                    }
+                },
+            )
+            .unwrap_err();
+        assert!(error.is::<super::upload_runtime::UploadRetryUnsafe>());
+        assert!(!retained.upload_runtime().retry_ready());
+        assert_eq!(files.lock().unwrap().open_flags.len(), 1);
+    }
+    Ok(())
+}
+
+#[test]
 fn automatic_retry_of_a_new_partial_upload_never_asks_or_skips_its_own_file() -> anyhow::Result<()>
 {
     for policy in [
