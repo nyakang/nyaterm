@@ -4,20 +4,45 @@ use nyaterm_core::terminal::script::{
 };
 use nyaterm_notes_gpui::runbook::{Review, RunbookAction, RunbookHandler, RunbookView, Target};
 use rust_i18n::t;
-use std::sync::Arc;
+use std::{
+    collections::HashMap,
+    ops::Range,
+    sync::{Arc, Mutex},
+};
+
+type CommandCache = HashMap<(ScriptLanguage, String), Option<Vec<Range<usize>>>>;
 
 use super::NoteEditor;
 use crate::features::terminal::note_scripts::NoteTerminalTarget;
 
 #[derive(Default)]
 pub(super) struct NoteRunState {
+    command_cache: Arc<Mutex<CommandCache>>,
     target: Option<NoteTerminalTarget>,
     pending: Option<PendingRun>,
     feedback: Option<String>,
     last_target: Option<NoteTerminalTarget>,
 }
 impl NoteRunState {
+    fn command_groups(&self) -> nyaterm_notes_gpui::runbook::CommandGrouping {
+        let cache = self.command_cache.clone();
+        Arc::new(move |language, source| {
+            if source.len() > nyaterm_core::terminal::script::MAX_SCRIPT_BYTES {
+                return None;
+            }
+            let key = (language, source.to_string());
+            let mut cache = cache.lock().ok()?;
+            cache
+                .entry(key)
+                .or_insert_with(|| {
+                    nyaterm_core::terminal::script::commands::command_ranges(language, source)
+                })
+                .clone()
+        })
+    }
+
     pub(super) fn invalidate(&mut self) {
+        self.command_cache = Arc::default();
         if self.pending.take().is_some() {
             self.feedback = Some(t!("notes.runContextChanged").to_string());
         }
@@ -61,6 +86,7 @@ impl NoteEditor {
             .as_ref()
             .and_then(|target| app.note_terminal_input(target).ok());
         RunbookView {
+            command_groups: Some(self.run.command_groups()),
             targets: targets
                 .iter()
                 .map(|target| {

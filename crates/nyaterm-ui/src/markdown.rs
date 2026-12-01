@@ -7,7 +7,7 @@ pub use images::NyaMarkdownImagePolicy;
 
 use std::sync::Arc;
 
-use crate::text::{NyaCodeBlockActions, NyaTextState, NyaTextStyle};
+use crate::text::{NyaCodeBlockActions, NyaCodeBlockPresenter, NyaTextState, NyaTextStyle};
 use gpui::{App, IntoElement, RenderOnce, SharedString, Window};
 use gpui_base::text::{CodeBlock, TextView};
 
@@ -19,6 +19,7 @@ pub struct NyaMarkdown {
     state: Option<NyaTextState>,
     style: Option<NyaTextStyle>,
     code_block_actions: Option<NyaCodeBlockActions>,
+    code_block_presenter: Option<NyaCodeBlockPresenter>,
     image_policy: NyaMarkdownImagePolicy,
 }
 
@@ -30,6 +31,7 @@ impl NyaMarkdown {
             state: None,
             style: None,
             code_block_actions: None,
+            code_block_presenter: None,
             image_policy: NyaMarkdownImagePolicy::Existing,
         }
     }
@@ -41,6 +43,7 @@ impl NyaMarkdown {
             state: Some(state.clone()),
             style: None,
             code_block_actions: None,
+            code_block_presenter: None,
             image_policy: NyaMarkdownImagePolicy::Existing,
         }
     }
@@ -53,6 +56,12 @@ impl NyaMarkdown {
     /// Selects resource access for this surface without changing other callers.
     pub fn image_policy(mut self, policy: NyaMarkdownImagePolicy) -> Self {
         self.image_policy = policy;
+        self
+    }
+
+    /// In-flow code headers and decorations that retain native text selection.
+    pub fn code_block_presenter(mut self, presenter: NyaCodeBlockPresenter) -> Self {
+        self.code_block_presenter = Some(presenter);
         self
     }
 
@@ -75,6 +84,7 @@ impl RenderOnce for NyaMarkdown {
         if let Some(state) = &self.state {
             // Retained selection views must use the same resource policy.
             state.set_image_policy(self.image_policy);
+            state.set_code_block_presenter(self.code_block_presenter.clone());
         }
         // The state carries the actions so the offscreen selection clones in
         // retention paint the same code-block chrome as the live view.
@@ -83,6 +93,7 @@ impl RenderOnce for NyaMarkdown {
         }
         if self.state.is_none()
             && self.style.is_none()
+            && self.code_block_presenter.is_none()
             && self.image_policy == NyaMarkdownImagePolicy::Existing
         {
             let view = gpui_kit::component::text::TextView::markdown(self.id, self.source)
@@ -102,6 +113,15 @@ impl RenderOnce for NyaMarkdown {
             .as_ref()
             .map(NyaTextState::view)
             .unwrap_or_else(|| TextView::markdown(self.id, self.source));
+        let view = if self.state.is_none() {
+            match self.code_block_presenter {
+                Some(presenter) => view
+                    .code_block_presentation(move |block, window, cx| presenter(block, window, cx)),
+                None => view,
+            }
+        } else {
+            view
+        };
         let style = self
             .style
             .unwrap_or_else(|| NyaTextStyle::themed(cx))

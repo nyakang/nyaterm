@@ -729,7 +729,8 @@ impl Render for NoteEditor {
                 self.toolbar_layout == ToolbarLayout::Narrow,
             )
         });
-        let actions = nyaterm_notes_gpui::runbook::code_actions(run_view, run_handler, palette);
+        let actions =
+            nyaterm_notes_gpui::runbook::code_presentation(run_view, run_handler, palette);
         let body = nyaterm_notes_gpui::editor::body_with_actions(
             &editor,
             &markdown,

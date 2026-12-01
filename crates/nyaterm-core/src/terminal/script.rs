@@ -1,10 +1,12 @@
 //! Pure plans for explicitly requested scripts in an existing interactive terminal.
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 
+pub mod commands;
+
 /// Bounds both UI review and the eventual terminal input packet.
 pub const MAX_SCRIPT_BYTES: usize = 16 * 1024;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ScriptLanguage {
     Sh,
     Bash,

@@ -2429,6 +2429,8 @@
     "runChooseShell": "대상 터미널의 현재 Shell 선택",
     "runInterpreter": "인터프리터",
     "runConfirm": "확인 후 전송",
+    "runAll": "모두 실행",
+    "runCommand": "명령 실행",
     "runChildShell": "하위 인터프리터에서 실행합니다. 디렉터리와 환경 변수 변경은 상위 Shell에 유지되지 않습니다.",
     "runReviewScript": "전송 전에 스크립트와 대상을 확인하세요.",
     "runUnknownState": "터미널이 유휴 상태인지 확인할 수 없습니다. 현재 Shell과 비어 있는 프롬프트를 확인하세요.",
