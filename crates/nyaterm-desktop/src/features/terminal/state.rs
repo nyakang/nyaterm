@@ -334,6 +334,8 @@ pub(super) struct TerminalLayoutState {
     pub(super) scale_factor: f32,
     pub(super) cell_metrics: Option<(f32, f32)>,
     pub(super) font_metrics_cache: Option<TerminalFontMetricsCache>,
+    /// Window-local zoom; the configured font size remains the reset baseline.
+    zoom_font_size: Option<u16>,
     /// Runtime-only fallback used when the configured font is unavailable or proportional.
     pub(super) terminal_font_override: Option<ResolvedAppearanceFont>,
     pub(super) terminal_font_resolution: Option<FontResolutionStatus>,
@@ -538,6 +540,7 @@ impl TerminalFeatureState {
                 scale_factor,
                 cell_metrics: None,
                 font_metrics_cache: None,
+                zoom_font_size: None,
                 terminal_font_override: None,
                 terminal_font_resolution: None,
             },
@@ -683,6 +686,24 @@ impl TerminalFeatureState {
 
     pub(in crate::features) fn cell_metrics(&self) -> Option<(f32, f32)> {
         self.layout.cell_metrics
+    }
+
+    pub(in crate::features) fn effective_font_size(&self, configured: u16) -> u16 {
+        self.layout.zoom_font_size.unwrap_or(configured)
+    }
+
+    pub(in crate::features) fn adjust_font_zoom(&mut self, configured: u16, delta: i16) -> bool {
+        let current = self.effective_font_size(configured);
+        let next = (i32::from(current) + i32::from(delta)).clamp(8, 72) as u16;
+        if next == current {
+            return false;
+        }
+        self.layout.zoom_font_size = (next != configured).then_some(next);
+        true
+    }
+
+    pub(in crate::features) fn reset_font_zoom(&mut self) -> bool {
+        self.layout.zoom_font_size.take().is_some()
     }
 
     pub(in crate::features) fn invalidate_cell_metrics(&mut self) {

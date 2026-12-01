@@ -74,22 +74,31 @@ fn wheel_zoom_defers_resize_and_clamps_without_scrolling() {
     let surface = zoom_surface(&mut cx, &app, "zoom");
     for (size, direction, expected) in [(14, 3.0, 15), (14, -3.0, 13), (72, 1.0, 72), (8, -1.0, 8)]
     {
-        cx.update_entity(&app, |app, _| {
+        cx.update_entity(&app, |app, cx| {
+            app.reset_terminal_font_size(cx);
             let mut settings = app.settings.summary().clone();
             settings.terminal_font_size = size;
             settings.interaction_terminal_zoom_enabled = true;
-            app.settings.replace_summary(settings);
+            app.apply_gpui_settings(settings, cx);
         });
         cx.update_entity(&surface, |surface, cx| {
             surface.handle_scroll_wheel(&wheel_event(direction), cx);
             // Parent font updates must wait until this surface's lease is released.
-            assert_eq!(app.read(cx).settings.summary().terminal_font_size, size);
+            assert_eq!(app.read(cx).effective_terminal_font_size(), size);
             assert_eq!(surface.scroll_offset, 0);
         });
         cx.run_until_parked();
         assert_eq!(
-            cx.read_entity(&app, |app, _| app.settings.summary().terminal_font_size),
+            cx.read_entity(&app, |app, _| app.effective_terminal_font_size()),
             expected
+        );
+        assert_eq!(
+            cx.read_entity(&app, |app, _| app.settings.summary().terminal_font_size),
+            size
+        );
+        assert_eq!(
+            cx.read_entity(&surface, |surface, _| surface.font_size),
+            expected as f32
         );
         assert_eq!(
             cx.read_entity(&surface, |surface, _| surface.scroll_offset),
@@ -99,20 +108,69 @@ fn wheel_zoom_defers_resize_and_clamps_without_scrolling() {
 }
 
 #[test]
+fn terminal_zoom_tracks_font_setting_changes_and_refreshes_existing_surfaces() {
+    let root = TestConfigDir::new("nyaterm-zoom-font-settings");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = zoom_app(&mut cx, root.path());
+    let surface = zoom_surface(&mut cx, &app, "zoom");
+    cx.update_entity(&app, |app, cx| {
+        let mut settings = app.settings.summary().clone();
+        settings.terminal_font_size = 18;
+        settings.interaction_terminal_zoom_enabled = true;
+        app.apply_gpui_settings(settings, cx);
+        app.adjust_terminal_font_size(2, cx);
+        assert_eq!(app.effective_terminal_font_size(), 20);
+        assert_eq!(surface.read(cx).font_size, 20.0);
+
+        // Unrelated settings reloads must preserve the window's temporary zoom.
+        app.apply_gpui_settings(app.settings.summary().clone(), cx);
+        assert_eq!(app.effective_terminal_font_size(), 20);
+        app.reset_terminal_font_size(cx);
+        assert_eq!(app.effective_terminal_font_size(), 18);
+        assert_eq!(surface.read(cx).font_size, 18.0);
+
+        app.begin_settings_draft(cx);
+        app.adjust_terminal_font_size(2, cx);
+        // Re-entering the configured value must also remove temporary zoom.
+        app.set_terminal_font_size_from_input(18, cx);
+        assert_eq!(app.effective_terminal_font_size(), 18);
+        assert_eq!(surface.read(cx).font_size, 18.0);
+        app.adjust_terminal_font_size(2, cx);
+        app.set_terminal_font_size_from_input(22, cx);
+        assert_eq!(app.effective_terminal_font_size(), 22);
+        assert_eq!(surface.read(cx).font_size, 22.0);
+        app.adjust_terminal_font_size(-1, cx);
+        app.reset_terminal_font_size(cx);
+        assert_eq!(app.effective_terminal_font_size(), 22);
+        app.cancel_settings(cx);
+        assert_eq!(app.effective_terminal_font_size(), 18);
+        assert_eq!(surface.read(cx).font_size, 18.0);
+
+        app.adjust_terminal_font_size(2, cx);
+        let mut settings = app.settings.summary().clone();
+        settings.terminal_font_size = 24;
+        app.apply_gpui_settings(settings, cx);
+        assert_eq!(app.effective_terminal_font_size(), 24);
+        assert_eq!(surface.read(cx).font_size, 24.0);
+    });
+}
+
+#[test]
 fn wheel_zoom_rechecks_the_switch_before_deferred_resize() {
     let root = TestConfigDir::new("nyaterm-wheel-zoom-disabled");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = zoom_app(&mut cx, root.path());
     let surface = zoom_surface(&mut cx, &app, "zoom");
-    let before = cx.read_entity(&app, |app, _| app.settings.summary().terminal_font_size);
+    let before = cx.read_entity(&app, |app, _| app.effective_terminal_font_size());
     cx.update_entity(&surface, |surface, cx| {
         surface.handle_scroll_wheel(&wheel_event(1.0), cx);
         app.update(cx, |app, _| app.settings.toggle_terminal_zoom_enabled());
     });
     cx.run_until_parked();
     assert_eq!(
-        cx.read_entity(&app, |app, _| app.settings.summary().terminal_font_size),
+        cx.read_entity(&app, |app, _| app.effective_terminal_font_size()),
         before
     );
 
@@ -126,7 +184,7 @@ fn wheel_zoom_rechecks_the_switch_before_deferred_resize() {
     });
     cx.run_until_parked();
     assert_eq!(
-        cx.read_entity(&app, |app, _| app.settings.summary().terminal_font_size),
+        cx.read_entity(&app, |app, _| app.effective_terminal_font_size()),
         before
     );
 }
