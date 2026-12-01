@@ -953,7 +953,7 @@ impl KeywordHighlightWindow {
         if self.saving {
             return;
         }
-        if from_scope == to_scope && Some(&from_id) == to_id.as_ref() {
+        if from_scope != to_scope || Some(&from_id) == to_id.as_ref() {
             return;
         }
         let source = self
@@ -985,9 +985,6 @@ impl KeywordHighlightWindow {
         self.selected = Some(from_id.clone());
         self.detail = true;
         self.after_change(from_scope, &from_id, cx);
-        if from_scope != to_scope {
-            self.after_change(to_scope, &from_id, cx);
-        }
         self.seed_inputs(cx);
         cx.notify();
     }
@@ -2511,67 +2508,116 @@ mod tests {
     }
 
     #[test]
-    fn dragging_a_global_rule_into_the_session_group_moves_it_across() {
+    fn cross_group_drags_preserve_drafts_and_applied_rules() {
         preload_catalog();
-        let dir = TestConfigDir::new("nyaterm-highlight-global-to-session");
+        for prefill in ["", "ERROR"] {
+            for global_present in [false, true] {
+                let dir = TestConfigDir::new("nyaterm-highlight-reject-cross-group");
+                let mut cx = TestAppContext::single();
+                let _cleanup = TestAppCleanup::new(&cx);
+                let mut global = new_popup_rule();
+                global.id = "global-a".into();
+                let globals = if global_present {
+                    vec![global]
+                } else {
+                    Vec::new()
+                };
+                let editor = editor_with_global_rules(&mut cx, &dir, prefill, globals);
+                editor.update(&mut cx, |editor, cx| {
+                    let session_before = editor.session.clone();
+                    let global_before = editor.global.clone();
+                    let selected_before = editor.selected.clone();
+                    for position in [
+                        super::list::DropPosition::Before,
+                        super::list::DropPosition::After,
+                    ] {
+                        if let Some(rule) = session_before.first() {
+                            editor.move_rule(
+                                RuleScope::Session,
+                                rule.id.clone(),
+                                RuleScope::Global,
+                                global_before.first().map(|rule| rule.id.clone()),
+                                position,
+                                cx,
+                            );
+                        }
+                        if let Some(rule) = global_before.first() {
+                            editor.move_rule(
+                                RuleScope::Global,
+                                rule.id.clone(),
+                                RuleScope::Session,
+                                session_before.first().map(|rule| rule.id.clone()),
+                                position,
+                                cx,
+                            );
+                        }
+                    }
+                    assert_eq!(editor.session, session_before);
+                    assert_eq!(editor.global, global_before);
+                    assert_eq!(editor.selected, selected_before);
+                    assert!(!editor.dirty());
+                    editor.reload(cx);
+                    assert_eq!(editor.session, session_before);
+                    assert_eq!(editor.global, global_before);
+                    assert!(editor.request_close(cx));
+                    assert_eq!(
+                        editor.app.read(cx).settings.keyword_config().rules,
+                        global_before
+                    );
+                    assert_eq!(
+                        editor
+                            .app
+                            .read(cx)
+                            .session_keyword_rules("local")
+                            .unwrap_or_default(),
+                        session_before
+                    );
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn discarding_global_edits_after_rejected_drag_preserves_session_rule() {
+        preload_catalog();
+        let dir = TestConfigDir::new("nyaterm-highlight-discard-rejected-move");
         let mut cx = TestAppContext::single();
         let _cleanup = TestAppCleanup::new(&cx);
-        let mut global = new_popup_rule();
-        global.id = "global-a".into();
-        global.name = "Moved rule".into();
-        let editor = editor_with_global_rules(&mut cx, &dir, "", vec![global.clone()]);
+        let editor = editor_with_global_rules(&mut cx, &dir, "ERROR", Vec::new());
         editor.update(&mut cx, |editor, cx| {
-            assert!(editor.session.is_empty());
+            let original = editor.session.clone();
+            assert_eq!(original.len(), 1);
             editor.move_rule(
-                RuleScope::Global,
-                global.id.clone(),
                 RuleScope::Session,
+                original[0].id.clone(),
+                RuleScope::Global,
                 None,
                 super::list::DropPosition::After,
                 cx,
             );
-            assert!(editor.global.is_empty(), "the rule left the global group");
-            assert_eq!(editor.session, vec![global.clone()]);
+            assert!(!editor.dirty());
+            // A separate global edit still exercises the explicit discard path.
+            editor.add_rule(RuleScope::Global, cx);
+            assert!(editor.dirty());
+            assert!(!editor.request_close(cx));
+            assert!(editor.confirm_close);
+            editor.close(cx);
+            assert!(
+                editor
+                    .app
+                    .read(cx)
+                    .settings
+                    .keyword_config()
+                    .rules
+                    .is_empty()
+            );
             assert_eq!(
                 editor
                     .app
                     .read(cx)
                     .session_keyword_rules("local")
                     .unwrap_or_default(),
-                vec![global],
-                "the session group got the rule right away"
-            );
-        });
-    }
-
-    #[test]
-    fn dragging_a_session_rule_into_the_global_group_moves_it_across() {
-        preload_catalog();
-        let dir = TestConfigDir::new("nyaterm-highlight-session-to-global");
-        let mut cx = TestAppContext::single();
-        let _cleanup = TestAppCleanup::new(&cx);
-        let editor = editor_with_global_rules(&mut cx, &dir, "ERROR", Vec::new());
-        editor.update(&mut cx, |editor, cx| {
-            let moved = editor.session[0].clone();
-            let id = moved.id.clone();
-            editor.move_rule(
-                RuleScope::Session,
-                id.clone(),
-                RuleScope::Global,
-                None,
-                super::list::DropPosition::After,
-                cx,
-            );
-            assert!(editor.session.is_empty(), "the rule left the session group");
-            assert_eq!(editor.global.last(), Some(&moved));
-            assert!(
-                editor
-                    .app
-                    .read(cx)
-                    .session_keyword_rules("local")
-                    .unwrap_or_default()
-                    .is_empty(),
-                "the session group no longer has the rule"
+                original
             );
         });
     }
