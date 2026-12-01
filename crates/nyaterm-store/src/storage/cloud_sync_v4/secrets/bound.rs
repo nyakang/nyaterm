@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use nyaterm_core::sync_schema::secrets::{EncryptedSecretValue, SecretValueCodec};
+use nyaterm_core::sync_schema::selection::CloudSyncSelection;
 use nyaterm_core::sync_schema::{
     SyncProjection, SyncResourceId, SyncValue, SyncValues, project_record,
 };
@@ -96,12 +97,29 @@ pub(super) fn attach(
     objects: &mut BTreeMap<String, EncryptedSecretValue>,
     materializations: &mut Value,
 ) -> Result<(), StorageError> {
+    let selection = entities
+        .get(super::SELECTION)
+        .map(|raw| serde_json::from_str::<CloudSyncSelection>(raw))
+        .transpose()?;
+    let includes = |kind: &str| {
+        selection
+            .as_ref()
+            .is_none_or(|selection| selection.includes(kind))
+    };
     let mut catalog = json!({"inline_secret":{},"ai_secret":{}});
-    projection
-        .complete
-        .extend(["inline_secret".into(), "ai_secret".into()]);
+    projection.complete.extend(
+        ["inline_secret", "ai_secret"]
+            .into_iter()
+            .filter(|kind| includes(kind))
+            .map(str::to_owned),
+    );
     let sessions: Value = serde_json::from_str(&entities["sessions"])?;
-    for source in sessions["connections"].as_array().ok_or_else(invalid)? {
+    for source in sessions["connections"]
+        .as_array()
+        .ok_or_else(invalid)?
+        .iter()
+        .filter(|_| includes("inline_secret"))
+    {
         let id = source["id"].as_str().ok_or_else(invalid)?;
         let slot: Option<Value> = if read_local_slots {
             store.read_json_table(
@@ -152,7 +170,12 @@ pub(super) fn attach(
         )?;
     }
     let proxies: Value = serde_json::from_str(&entities["proxies"])?;
-    for source in proxies.as_array().ok_or_else(invalid)? {
+    for source in proxies
+        .as_array()
+        .ok_or_else(invalid)?
+        .iter()
+        .filter(|_| includes("inline_secret"))
+    {
         let stored = source.get("password").unwrap_or(&Value::Null);
         if stored.is_null() || stored.as_str() == Some("") {
             continue;
@@ -196,6 +219,9 @@ pub(super) fn attach(
         ("provider_credentials", "ai_provider"),
         ("provider_profiles", "ai_profile"),
     ] {
+        if !includes("ai_secret") {
+            continue;
+        }
         let Some(sources) = settings.pointer(&format!("/ai/{collection}")) else {
             continue;
         };
@@ -302,8 +328,20 @@ pub(super) fn reconstruct(
     materializations: &Value,
 ) -> Result<(), StorageError> {
     let original = entities.get(CATALOG).cloned().ok_or_else(invalid)?;
+    let selection = entities
+        .get(super::SELECTION)
+        .cloned()
+        .map(serde_json::from_value::<CloudSyncSelection>)
+        .transpose()?;
     let mut catalog = json!({"inline_secret":{},"ai_secret":{}});
     for kind in ["inline_secret", "ai_secret"] {
+        if selection
+            .as_ref()
+            .is_some_and(|selection| !selection.includes(kind))
+        {
+            catalog[kind] = original[kind].clone();
+            continue;
+        }
         let desired = crate::storage::cloud_sync_v4::records(values, kind)?;
         for id in original[kind]
             .as_object()

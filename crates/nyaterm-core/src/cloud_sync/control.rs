@@ -76,6 +76,10 @@ struct ControlledRemote<'a> {
 }
 
 impl CloudSyncRemote for ControlledRemote<'_> {
+    fn destination_identity(&self) -> Result<Option<String>, CloudSyncError> {
+        self.control.checkpoint()?;
+        self.remote.destination_identity()
+    }
     fn write_sync_file(&self, path: &str, bytes: &[u8]) -> Result<(), CloudSyncError> {
         self.control.checkpoint()?;
         self.remote.write_sync_file(path, bytes)

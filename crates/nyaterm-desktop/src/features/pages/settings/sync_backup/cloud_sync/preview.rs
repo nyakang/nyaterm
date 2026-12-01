@@ -163,6 +163,18 @@ impl SettingsPanel {
             resources = summary.resources,
             conflicts = conflicts.len()
         )));
+        for category in &summary.categories {
+            content = content.child(div().text_sm().child(t!(
+                "settings.syncCategoryPreview",
+                category = super::selection::label(category.category),
+                resources = category.resources,
+                added = category.added,
+                modified = category.modified,
+                deleted = category.deleted,
+                deferred = category.deferred,
+                conflicts = category.conflicts
+            )));
+        }
         if summary.migration {
             content = content.child(div().text_sm().child(t!("settings.syncV3MigrationNotice")));
         }

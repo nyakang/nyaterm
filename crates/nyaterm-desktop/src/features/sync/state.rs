@@ -64,7 +64,7 @@ pub(in crate::features) struct CloudSyncFeatureState {
     live_state: CloudSyncLiveState,
     focused_field: CloudSyncInputField,
     github: GithubGistAuthFeatureState,
-    v4_preview: Option<super::cloud_sync_v4::Preview>,
+    v4_preview: Option<super::coordinator::Preview>,
 }
 
 struct GithubGistAuthFeatureState {
@@ -359,13 +359,13 @@ impl CloudSyncFeatureState {
     pub(in crate::features) fn v4_summary(&self) -> Option<super::cloud_sync_v4::PreviewSummary> {
         self.v4_preview
             .as_ref()
-            .map(super::cloud_sync_v4::Preview::summary)
+            .map(super::coordinator::Preview::summary)
     }
 
-    pub(super) fn set_v4_preview(&mut self, preview: super::cloud_sync_v4::Preview) {
-        self.v4_preview = Some(preview);
+    pub(super) fn set_v4_preview(&mut self, preview: impl Into<super::coordinator::Preview>) {
+        self.v4_preview = Some(preview.into());
     }
-    pub(super) fn take_v4_preview(&mut self) -> Option<super::cloud_sync_v4::Preview> {
+    pub(super) fn take_v4_preview(&mut self) -> Option<super::coordinator::Preview> {
         self.v4_preview.take()
     }
 
@@ -386,6 +386,16 @@ impl CloudSyncFeatureState {
         } else {
             t!("settings.syncDisabledSaveToPersist").to_string()
         };
+    }
+
+    pub(in crate::features) fn toggle_category(
+        &mut self,
+        category: nyaterm_core::sync_schema::selection::CloudSyncCategory,
+    ) {
+        let enabled = self.settings.selection.enabled(category);
+        self.settings.selection.set(category, !enabled);
+        self.v4_preview = None;
+        self.status = t!("settings.syncSelectionEdited").to_string();
     }
 
     pub(in crate::features) fn toggle_s3_virtual_host_style(&mut self) {

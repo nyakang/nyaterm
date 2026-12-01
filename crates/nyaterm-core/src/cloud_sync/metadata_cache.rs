@@ -92,6 +92,9 @@ impl<'a> CachedMetadataRemote<'a> {
 }
 
 impl CloudSyncRemote for CachedMetadataRemote<'_> {
+    fn destination_identity(&self) -> Result<Option<String>, CloudSyncError> {
+        self.inner.destination_identity()
+    }
     fn list_sync_files(&self, path: &str) -> Result<Vec<String>, CloudSyncError> {
         self.inner.list_sync_files(path)
     }

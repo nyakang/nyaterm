@@ -6,6 +6,18 @@ use crate::features::NyaTermApp;
 use crate::models::{CloudSyncInputField, SettingsTab};
 
 impl NyaTermApp {
+    pub(in crate::features) fn toggle_cloud_sync_category(
+        &mut self,
+        category: nyaterm_core::sync_schema::selection::CloudSyncCategory,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.cloud_sync_form_enabled() {
+            return;
+        }
+        self.cloud_sync.toggle_category(category);
+        self.request_settings_panel_refresh(cx);
+        cx.notify();
+    }
     pub(crate) fn queue_cloud_sync_credentials_refresh(&mut self, cx: &mut Context<Self>) {
         let registration = self
             .cloud_sync

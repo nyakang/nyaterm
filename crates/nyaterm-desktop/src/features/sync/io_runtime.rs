@@ -159,6 +159,9 @@ pub(super) struct ObservedRemote<'a> {
 }
 
 impl CloudSyncRemote for ObservedRemote<'_> {
+    fn destination_identity(&self) -> Result<Option<String>, CloudSyncError> {
+        self.inner.destination_identity()
+    }
     fn write_sync_file(&self, path: &str, bytes: &[u8]) -> Result<(), CloudSyncError> {
         self.inner.write_sync_file(path, bytes)
     }

@@ -197,4 +197,5 @@ mod tests {
     }
 }
 pub mod extension_authorizations;
+pub mod sync_selection;
 pub mod sync_v4;

@@ -40,6 +40,18 @@ pub(in crate::features) struct PreviewSummary {
     pub migration: bool,
     pub conflicts: Vec<ConflictSummary>,
     pub deferred: Vec<String>,
+    pub categories: Vec<CategorySummary>,
+}
+
+#[derive(Clone, PartialEq)]
+pub(in crate::features) struct CategorySummary {
+    pub category: nyaterm_core::sync_schema::selection::CloudSyncCategory,
+    pub resources: usize,
+    pub added: usize,
+    pub modified: usize,
+    pub deleted: usize,
+    pub deferred: usize,
+    pub conflicts: usize,
 }
 
 #[derive(Clone, PartialEq)]
@@ -65,6 +77,7 @@ impl Preview {
             resources: self.resource_count,
             migration: self.migration,
             deferred: self.presentation.deferred.clone(),
+            categories: Vec::new(),
             conflicts: self
                 .apply
                 .plan
@@ -370,7 +383,7 @@ fn invalid() -> CloudSyncError {
         "Invalid or incompatible Cloud Sync V3 data; no data was overwritten".into(),
     )
 }
-fn store_error(error: StoreClientError) -> CloudSyncError {
+pub(super) fn store_error(error: StoreClientError) -> CloudSyncError {
     let StoreClientError::Operation(error) = &error else {
         return CloudSyncError::LocalChangedDuringSync;
     };
@@ -389,7 +402,7 @@ fn store_error(error: StoreClientError) -> CloudSyncError {
     CloudSyncError::LocalStore(error.category().to_string())
 }
 
-fn destination(settings: &CloudSyncSettings, options: &LocalCloudSyncOptions) -> String {
+pub(super) fn destination(settings: &CloudSyncSettings, options: &LocalCloudSyncOptions) -> String {
     digest(
         format!(
             "fixed-cloud-sync-v5:{}",
@@ -988,7 +1001,7 @@ fn publish(
     })
 }
 
-fn publish_bytes(
+pub(super) fn publish_bytes(
     remote: &dyn CloudSyncRemote,
     options: &LocalCloudSyncOptions,
     pending: &PendingPublication,
