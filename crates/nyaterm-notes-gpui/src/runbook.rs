@@ -5,7 +5,7 @@ use nyaterm_ui::icons::mono_icon;
 use nyaterm_ui::text::NyaCodeBlockActions;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaIconButton, NyaMenuItem, NyaScrollable as _,
-    ThemePalette,
+    NyaTooltip, ThemePalette,
 };
 use rust_i18n::t;
 use std::sync::Arc;
@@ -22,6 +22,7 @@ pub struct Target {
 pub struct RunbookView {
     pub targets: Vec<Target>,
     pub selected_label: Option<String>,
+    pub selected_details: Option<String>,
     pub selected_key: Option<String>,
     pub selected_available: bool,
     pub insert_available: bool,
@@ -29,11 +30,13 @@ pub struct RunbookView {
     pub selected_error: Option<String>,
     pub pending: Option<Review>,
     pub feedback: Option<String>,
+    pub feedback_details: Option<String>,
     pub can_visit: bool,
 }
 #[derive(Clone)]
 pub struct Review {
     pub target: String,
+    pub target_details: String,
     pub source: String,
     pub environment: Option<ScriptEnvironment>,
     pub interpreter: Option<String>,
@@ -105,7 +108,7 @@ pub fn target_selector(
     let tooltip = format!(
         "{}: {}{}",
         t!("notes.runTarget"),
-        label,
+        view.selected_details.as_deref().unwrap_or(&label),
         view.selected_error
             .as_ref()
             .map(|error| format!("\n{error}"))
@@ -133,7 +136,7 @@ pub fn target_selector(
                     .truncate()
                     .text_size(px(11.))
                     .text_color(rgb(color))
-                    .child(label.split(" · ").next().unwrap_or(&label).to_string()),
+                    .child(label.clone()),
             )
         })
         .child(mono_icon(
@@ -172,6 +175,7 @@ pub fn controls(
     palette: ThemePalette,
 ) -> gpui::AnyElement {
     let mut root = div()
+        .min_w_0()
         .flex()
         .flex_col()
         .gap_2()
@@ -180,6 +184,7 @@ pub fn controls(
         .text_size(px(12.))
         .text_color(rgb(palette.text_muted));
     if let Some(review) = &view.pending {
+        let target_details = review.target_details.clone();
         let environment = handler.clone();
         let confirm = handler.clone();
         let cancel = handler.clone();
@@ -195,7 +200,16 @@ pub fn controls(
                 .p_2()
                 .border_1()
                 .rounded_md()
-                .child(format!("{}: {}", t!("notes.runTarget"), review.target))
+                .child(
+                    div()
+                        .id("note-review-target")
+                        .min_w_0()
+                        .truncate()
+                        .child(format!("{}: {}", t!("notes.runTarget"), review.target))
+                        .tooltip(move |window, cx| {
+                            NyaTooltip::new(target_details.clone()).build(window, cx)
+                        }),
+                )
                 .child(review.reason.clone())
                 .child(t!("notes.runChildShell").to_string())
                 .child(
@@ -250,16 +264,37 @@ pub fn controls(
         );
     }
     if let Some(feedback) = &view.feedback {
-        root = root.child(div().flex().gap_2().child(feedback.clone()).when(
-            view.can_visit,
-            |row| {
-                row.child(
-                    NyaButton::new("note-visit-terminal", t!("notes.runVisit"))
-                        .small()
-                        .on_click(move |_, w, cx| handler(RunbookAction::Visit, w, cx)),
+        let tooltip = view
+            .feedback_details
+            .clone()
+            .unwrap_or_else(|| feedback.clone());
+        root = root.child(
+            div()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .id("note-run-feedback")
+                        .min_w_0()
+                        .flex_1()
+                        .truncate()
+                        .child(feedback.clone())
+                        .tooltip(move |window, cx| {
+                            NyaTooltip::new(tooltip.clone()).build(window, cx)
+                        }),
                 )
-            },
-        ));
+                .when(view.can_visit, |row| {
+                    row.child(
+                        div().flex_shrink_0().child(
+                            NyaButton::new("note-visit-terminal", t!("notes.runVisit"))
+                                .small()
+                                .on_click(move |_, w, cx| handler(RunbookAction::Visit, w, cx)),
+                        ),
+                    )
+                }),
+        );
     }
     root.into_any_element()
 }

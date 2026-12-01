@@ -14,6 +14,28 @@ pub(in crate::features) struct NoteTerminalTarget {
     pub session_id: String,
     pub instance: u64,
     pub label: String,
+    pub details: String,
+}
+
+fn compact_target_name(name: &str) -> String {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.chars().count() <= 24 {
+        name
+    } else {
+        format!("{}…", name.chars().take(23).collect::<String>())
+    }
+}
+
+fn distinguish_target_labels(targets: &mut [NoteTerminalTarget]) {
+    let mut counts = std::collections::HashMap::new();
+    for target in targets.iter() {
+        *counts.entry(target.label.clone()).or_insert(0) += 1;
+    }
+    for target in targets {
+        if counts[&target.label] > 1 {
+            target.label = format!("{} · #{}", target.label, target.instance);
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -27,7 +49,8 @@ pub(in crate::features) struct NoteInputCheckpoint {
 
 impl NyaTermApp {
     pub(in crate::features) fn note_terminal_targets(&self) -> Vec<NoteTerminalTarget> {
-        self.session
+        let mut targets: Vec<_> = self
+            .session
             .ordered_sessions()
             .into_iter()
             .filter(|session| !self.shell.session_tab_is_hidden(&session.id))
@@ -49,12 +72,19 @@ impl NyaTermApp {
                 let endpoint = self.session.endpoint(&session.id).unwrap_or_default();
                 let name = self.session.display_name(&session.id).unwrap_or_default();
                 Some(NoteTerminalTarget {
-                    label: format!("{name} · {endpoint} · {}", session.id),
+                    label: compact_target_name(if name.trim().is_empty() {
+                        &endpoint
+                    } else {
+                        &name
+                    }),
+                    details: format!("{name}\n{endpoint}\n{}", session.id),
                     session_id: session.id,
                     instance,
                 })
             })
-            .collect()
+            .collect();
+        distinguish_target_labels(&mut targets);
+        targets
     }
 
     pub(in crate::features) fn note_target_live(&self, target: &NoteTerminalTarget) -> bool {
