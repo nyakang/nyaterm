@@ -8,3 +8,5 @@ rust_i18n::i18n!(
 pub mod editor;
 pub mod menus;
 pub mod tree;
+
+pub mod runbook;

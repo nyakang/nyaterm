@@ -18,6 +18,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc as tokio_mpsc;
 
+pub(crate) mod timeouts;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SshMultiplexInfo {
     pub name: String,
@@ -625,8 +627,8 @@ pub(crate) async fn open_authenticated_ssh_handle_once(
     }
 
     let transport_started = Instant::now();
-    let mut handle = tokio::time::timeout(
-        Duration::from_secs(30),
+    let mut handle = timeouts::connect_with_timeout(
+        config,
         connect_ssh_transport(
             config,
             forwarded_tcpip.clone(),
@@ -634,8 +636,7 @@ pub(crate) async fn open_authenticated_ssh_handle_once(
             Arc::clone(&shell_environment),
         ),
     )
-    .await
-    .map_err(|_| anyhow::anyhow!("SSH connection timed out"))??;
+    .await?;
     tracing::debug!(
         stage = "transport",
         elapsed_ms = transport_started.elapsed().as_millis(),

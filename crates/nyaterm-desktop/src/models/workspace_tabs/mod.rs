@@ -10,6 +10,7 @@ pub(crate) use nyaterm_core::workspace_layout::tabs::{
 pub(crate) enum WorkspaceTabId {
     Session(String),
     Editor(String),
+    Note(String),
     FileManager(String),
     /// The single settings surface. It is a transient tab: it is opened by
     /// `open settings`, closed when the draft ends, and never persisted in a
@@ -19,12 +20,16 @@ pub(crate) enum WorkspaceTabId {
 }
 
 impl WorkspaceTabId {
+    const NOTE_PREFIX: &str = "\0note:";
     const EDITOR_PREFIX: &str = "\0editor:";
     const FILE_MANAGER_PREFIX: &str = "\0filemgr:";
     const PLUGIN_PREFIX: &str = "\0plugin:";
     const SETTINGS_KEY: &str = "\0settings:";
 
     pub(crate) fn from_layout_key(key: &str) -> Self {
+        if let Some(id) = key.strip_prefix(Self::NOTE_PREFIX) {
+            return Self::Note(id.to_string());
+        }
         if let Some(id) = key.strip_prefix(Self::EDITOR_PREFIX) {
             return Self::Editor(id.to_string());
         }
@@ -47,6 +52,7 @@ impl WorkspaceTabId {
     pub(crate) fn layout_key(&self) -> String {
         match self {
             Self::Session(id) => id.clone(),
+            Self::Note(id) => format!("{}{id}", Self::NOTE_PREFIX),
             Self::Editor(id) => format!("{}{id}", Self::EDITOR_PREFIX),
             Self::FileManager(id) => format!("{}{id}", Self::FILE_MANAGER_PREFIX),
             Self::Settings => Self::SETTINGS_KEY.to_string(),

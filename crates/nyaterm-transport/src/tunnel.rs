@@ -9,11 +9,12 @@ use std::net::{SocketAddr, TcpListener as StdTcpListener};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
 
 use russh::{Disconnect, client};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc as tokio_mpsc, oneshot};
+
+use crate::ssh_connection::timeouts::tunnel_startup_timeout;
 
 use super::{
     ForwardedTcpIpChannel, SshClientHandler, SshMultiplexHandle, SshSessionConfig,
@@ -122,6 +123,7 @@ impl SshTunnelManager {
         let (shutdown_tx, shutdown_rx) = oneshot::channel();
         let (ready_tx, ready_rx) = mpsc::channel();
         let worker_info = info.clone();
+        let startup_timeout = tunnel_startup_timeout(&config.ssh_config, multiplex.is_some());
         let worker_thread = std::thread::spawn(move || {
             run_tunnel_worker(
                 config,
@@ -133,7 +135,7 @@ impl SshTunnelManager {
             );
         });
 
-        match ready_rx.recv_timeout(Duration::from_secs(30)) {
+        match ready_rx.recv_timeout(startup_timeout) {
             Ok(Ok(info)) => {
                 self.active
                     .lock()
@@ -233,7 +235,7 @@ fn run_tunnel_worker(
     config: SshTunnelConfig,
     listener: Option<StdTcpListener>,
     mut info: SshTunnelInfo,
-    shutdown_rx: oneshot::Receiver<()>,
+    mut shutdown_rx: oneshot::Receiver<()>,
     ready_tx: mpsc::Sender<Result<SshTunnelInfo, String>>,
     multiplex: Option<SshMultiplexHandle>,
 ) {
@@ -267,12 +269,15 @@ fn run_tunnel_worker(
                     false,
                 ),
                 None => {
-                    match open_authenticated_ssh_handle_with_forwarded_tx(
-                        &config.ssh_config,
-                        forwarded_tx.clone(),
-                    )
-                    .await
-                    {
+                    let connected = tokio::select! {
+                        biased;
+                        _ = &mut shutdown_rx => return,
+                        result = open_authenticated_ssh_handle_with_forwarded_tx(
+                            &config.ssh_config,
+                            forwarded_tx.clone(),
+                        ) => result,
+                    };
+                    match connected {
                         Ok((handle, jumps)) => (
                             Arc::new(tokio::sync::Mutex::new(handle)),
                             jumps
@@ -611,6 +616,9 @@ where
         .write_all(&[0x05, code, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
         .await
 }
+
+#[cfg(test)]
+mod startup_tests;
 
 #[cfg(test)]
 mod tests {

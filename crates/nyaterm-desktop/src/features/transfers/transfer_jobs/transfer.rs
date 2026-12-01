@@ -303,14 +303,7 @@ impl NyaTermApp {
         | TransferJobKind::ZmodemDownload { session_id, .. } = job.kind.clone()
         {
             let id = job.id.clone();
-            job.status = TransferJobStatus::Cancelled;
-            job.detail = "Cancelled".to_string();
-            job.progress = None;
-            job.speed.reset();
-            self.cancel_zmodem_transfer(&session_id, cx);
-            self.shell
-                .set_status(format!("ZMODEM transfer cancelled: {id}"));
-            cx.notify();
+            self.cancel_zmodem_job(&session_id, &id, cx);
             return;
         }
 

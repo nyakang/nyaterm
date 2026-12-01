@@ -15,6 +15,7 @@ mod ime_state;
 mod input_runtime;
 pub(in crate::features) mod keyword_highlight_popup;
 mod navigation_input;
+pub(in crate::features) mod note_scripts;
 mod send_command_runtime;
 mod state;
 mod terminal_context_menu_runtime;

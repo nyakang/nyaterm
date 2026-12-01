@@ -31,6 +31,7 @@ mod temporary_ssh_link;
 mod trzsz_runtime;
 mod xymodem_runtime;
 pub(in crate::features) use xymodem_runtime::SerialUploadProtocol;
+mod zmodem_progress;
 mod zmodem_runtime;
 
 #[derive(Default)]

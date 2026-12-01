@@ -76,6 +76,24 @@ impl NyaTermApp {
                     _ => {}
                 }
             }
+            if let crate::models::WorkspaceTabId::Note(ref id) = tab {
+                match command {
+                    TitleMenuCommand::TerminalCopy
+                    | TitleMenuCommand::TerminalPaste
+                    | TitleMenuCommand::TerminalFind
+                    | TitleMenuCommand::TerminalSelectAll => {
+                        self.execute_note_edit_command(id, command, window, cx);
+                        return;
+                    }
+                    TitleMenuCommand::TerminalClear
+                    | TitleMenuCommand::TerminalLocalMode
+                    | TitleMenuCommand::ToggleBroadcast
+                    | TitleMenuCommand::ZoomIn
+                    | TitleMenuCommand::ZoomOut
+                    | TitleMenuCommand::ResetZoom => return,
+                    _ => {}
+                }
+            }
             if let crate::models::WorkspaceTabId::Editor(id) = tab {
                 match command {
                     TitleMenuCommand::TerminalCopy

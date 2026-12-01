@@ -477,12 +477,13 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
-        if self.has_unconfirmed_editor_changes() {
+        if self.has_unconfirmed_editor_changes(cx) {
             let targets = self
                 .transfer
                 .editor_documents()
                 .iter()
                 .map(|doc| crate::models::WorkspaceTabId::Editor(doc.id.clone()).layout_key())
+                .chain(self.notes.all_editor_keys())
                 .collect();
             self.request_workspace_tabs_close(targets, Some(open_sessions), cx);
             return;
@@ -544,7 +545,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if self.session.dialog_should_quit_after_close_all() {
-            self.cancel_editor_exit_approval();
+            self.cancel_editor_exit_approval(cx);
             cx.emit(AppLifecycleEvent::ShutdownCancelled);
         }
         self.update

@@ -110,7 +110,9 @@ impl NyaTermApp {
                 return;
             }
             // The settings surface owns its own focus targets.
-            crate::models::WorkspaceTabId::Settings | crate::models::WorkspaceTabId::Plugin(_) => {
+            crate::models::WorkspaceTabId::Note(_)
+            | crate::models::WorkspaceTabId::Settings
+            | crate::models::WorkspaceTabId::Plugin(_) => {
                 return;
             }
             crate::models::WorkspaceTabId::Session(_) => {}
