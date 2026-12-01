@@ -602,6 +602,10 @@ impl NyaTermApp {
                 WorkspaceTabId::Settings => {
                     Some(("icons/settings.svg", t!("settings.title").to_string()))
                 }
+                WorkspaceTabId::Browser(id) => Some((
+                    crate::features::browser::BROWSER_TAB_ICON,
+                    self.browser_tab_title(&id),
+                )),
                 WorkspaceTabId::Editor(id) => self
                     .transfer
                     .editor_tab_snapshot(&id)

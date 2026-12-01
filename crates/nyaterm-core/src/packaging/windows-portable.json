@@ -8,7 +8,8 @@
     "VERSION"
   ],
   "helper_files": [
-    "nyaterm-mcp.exe"
+    "nyaterm-mcp.exe",
+    "nyaterm-browser-helper.exe"
   ],
   "support_files": [
     "conpty/LICENSE.txt"

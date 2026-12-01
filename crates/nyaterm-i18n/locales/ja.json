@@ -1046,7 +1046,9 @@
   },
   "connection": {
     "encoding": "エンコーディング",
-    "encodingFollowGlobal": "グローバル設定に従う"
+    "encodingFollowGlobal": "グローバル設定に従う",
+    "browserOpened": "%{host} をシステムのブラウザで開きました",
+    "browserOpenFailed": "%{name} を開けませんでした: %{error}"
   },
   "credentialAutofill": {
     "dismiss": "閉じる",
@@ -1443,6 +1445,13 @@
     "ftpTls12": "TLS 1.2",
     "ftpTls13": "TLS 1.3",
     "ftpTlsVersionHint": "SSL 2.0 はサポートされません。SSL 3.0、TLS 1.0、TLS 1.1 は非推奨で、システムポリシーにより拒否される場合があります。",
+    "browserAddress": "アドレス",
+    "browserOpenMode": "開き方",
+    "browserOpenModeAuto": "自動",
+    "browserOpenModeEmbedded": "埋め込みタブ",
+    "browserOpenModeExternal": "システムのブラウザ",
+    "browserOpenModeHint": "自動：このプラットフォームが埋め込み表示に対応していれば埋め込みタブで開き、対応していなければシステムのブラウザで開きます。保存されるアドレスは常に http または https に正規化されます。",
+    "browserEmbeddedUnavailable": "このビルドではブラウザ接続をシステムのブラウザで開きます。この環境では埋め込み表示をまだ利用できません。",
     "ftpNetworkRouteDescription": "ジャンプホストを選択するとジャンプが優先され、このページのプロキシは使用されません。ジャンプへの接続に必要なプロキシはその SSH 接続で設定してください。",
     "ftpNetworkPlaintextDescription": "プロキシとジャンプの設定は接続と一緒に保存されます。",
     "ftpSecurityModeInvalid": "FTP のセキュリティモードが無効です。",
@@ -1619,7 +1628,10 @@
     "dynamicTabTitle": "動的タブタイトル",
     "dynamicTabTitleDesc": "現在のアプリやディレクトリに合わせてタブ名とウィンドウタイトルを更新します。次回接続時から有効です。",
     "dynamicTabTitleCustomArgsHint": "カスタムシェルオプションを使うとディレクトリを自動追跡できない場合があります。",
-    "x11ForwardingDesc": "SSH 経由でリモートのグラフィカルアプリケーションをローカルの X サーバーに表示できるようにします。"
+    "x11ForwardingDesc": "SSH 経由でリモートのグラフィカルアプリケーションをローカルの X サーバーに表示できるようにします。",
+    "browserAllowInvalidCertificates": "信頼されていない証明書を許可",
+    "browserAllowInvalidCertificatesHint": "スイッチやアウトオブバンド管理ポートは自己署名証明書を配信することが多く、ブラウザは読み込みを拒否します。この接続だけ証明書の検証を緩めます。保存後、タブで再試行してください。",
+    "browserAddressSchemeHint": "ホスト名だけの場合は https で開きます（例: esxi.lan:8443）。80 番ポートだけの機器は http:// を明記してください。"
   },
   "dockerManager": {
     "actionRunning": "Docker アクションを実行中...",
@@ -3002,6 +3014,7 @@
     "usersMeaning": "システムに記録されたログインセッションです。すべての SSH 接続ではありません。"
   },
   "savedConnections": {
+    "address": "アドレス",
     "openFileManager": "ファイルマネージャーを開く",
     "openFileManagerSftpDisabled": "ファイルマネージャーを開く（SFTP 無効）",
     "fileManagerConnectionUnavailable": "この保存済み接続は利用できなくなりました。",
@@ -5558,5 +5571,47 @@
     "completeFields": "必要な認証情報を入力するとテストできます。",
     "testHint": "テストは現在の設定で「Hello」を送信します。設定は保存しません。",
     "failureHint": "テストに失敗しました。認証情報、ネットワーク、サービスの稼働状況を確認して再試行してください。"
+  },
+  "browser": {
+    "back": "戻る",
+    "forward": "進む",
+    "reload": "再読み込み",
+    "openExternal": "システムのブラウザーで開く",
+    "retry": "ページを再読み込み",
+    "helperExited": "ブラウザープロセスが予期せず終了しました。",
+    "addressPlaceholder": "アドレスを入力",
+    "addressInvalid": "このアドレスを開けません: %{error}",
+    "find": "ページ内を検索",
+    "findPlaceholder": "このページ内を検索",
+    "findNext": "次の一致",
+    "findPrevious": "前の一致",
+    "findMatch": "一致しました",
+    "findNoMatch": "このページに一致はありません",
+    "zoomIn": "拡大",
+    "zoomOut": "縮小",
+    "zoomReset": "ズームを 100% に戻す",
+    "usageHint": "埋め込みページと概算メモリ",
+    "usageLive": "実行中",
+    "usageStopped": "停止",
+    "usageIdle": "起動中",
+    "usageSummary": "%{open} ページ中 %{live} ページが実行中",
+    "usageBudget": "上限 %{budget}",
+    "budgetEvicted": "埋め込みページ数の上限を守るため、最も長く使われていないページを停止しました。",
+    "errorCertificate": "このサイトの証明書は信頼されていないため（自己署名・期限切れ・名前の不一致）、ページがブロックされました。社内ネットワークの機器であれば、接続設定で「信頼されていない証明書を許可」を有効にして保存し、タブで再試行してください。",
+    "errorHostNotFound": "ホスト名を解決できません。アドレス、DNS、プロキシ設定を確認してください。",
+    "errorCannotConnect": "サーバーに接続できません。接続が拒否・リセット・切断されました。機器が稼働中でポートに到達できるか、またプロトコルも確認してください（ホスト名だけなら https、80 番ポートだけの機器は http:// を明記）。",
+    "errorTimeout": "接続がタイムアウトしました。サーバーが時間内に応答していません。",
+    "errorCredentialsRequired": "このページは HTTP 認証（Basic/Digest）を要求していますが、接続に使用できるユーザー名とパスワードがありません。接続設定で入力（または保存済みアカウントを選択）し、保存してからここで再試行してください。入力済みの場合はパスワードが正しいか確認してください。",
+    "errorProxyAuthRequired": "プロキシが認証を要求しています。ネットワーク設定でプロキシのアカウントを入力してください。",
+    "errorLoadFailed": "ページを読み込めませんでした。再試行するか、システムのブラウザで開いてください。",
+    "trustCertificateOnce": "この証明書を信頼して再試行（このタブのみ）",
+    "opening": "ページを開いています…",
+    "errorWindowsIntegratedAuth": "この機器は Windows ドメイン認証（NTLM/Negotiate）を要求しています。保存されたユーザー名とパスワードではこの質疑に応答できず、パスワードが正しくても拒否されます。ツールバーの「システムのブラウザで開く」を使うと Windows アカウントでサインインできます。または管理者に管理画面を Basic 認証へ変更してもらってください。",
+    "errorCredentialsRejected": "サーバーがユーザー名「{username}」のサインインを拒否しました。接続設定のユーザー名とパスワードを確認してください。送信されたユーザー名は「{username}」です。これが違っていればそれが原因です。保存してここで再試行してください。正しい場合は Windows ドメイン認証（NTLM）を要求している可能性があり、その場合パスワードは使えません。「システムのブラウザで開く」をご利用ください。",
+    "errorCredentialsRejectedAnonymous": "サーバーがこのサインインを拒否しましたが、接続にはユーザー名がなくパスワードだけがあります。ユーザー名を追加して保存し、再試行してください。Windows ドメイン認証（NTLM）が必要な場合もパスワードは使えません。「システムのブラウザで開く」をご利用ください。",
+    "embeddedUnavailableFellBack": "埋め込み表示は利用できません（WebView2 ランタイムが見つからないか、このプラットフォームが非対応です）。代わりにシステムのブラウザで開きました。",
+    "stop": "読み込みを停止",
+    "jumpHostNotUsedForPages": "この接続は踏み台ホストのトンネルに紐づいていますが、埋め込みページはまだ自動では使いません。接続のネットワーク設定で「プロキシ」を選ぶか、システムのブラウザで開いてください。",
+    "errorProcessExited": "ページのプロセスが終了し、ページは閉じられました。再読み込みで開き直せます。"
   }
 }

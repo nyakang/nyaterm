@@ -1046,7 +1046,9 @@
   },
   "connection": {
     "encoding": "Codificação",
-    "encodingFollowGlobal": "Siga as configurações globais"
+    "encodingFollowGlobal": "Siga as configurações globais",
+    "browserOpened": "%{host} aberto no navegador do sistema",
+    "browserOpenFailed": "Não foi possível abrir %{name}: %{error}"
   },
   "credentialAutofill": {
     "dismiss": "Ignorar",
@@ -1443,6 +1445,13 @@
     "ftpTls12": "TLS 1.2",
     "ftpTls13": "TLS 1.3",
     "ftpTlsVersionHint": "SSL 2.0 não é compatível. SSL 3.0, TLS 1.0 e TLS 1.1 estão obsoletos e podem ser rejeitados pela política do sistema.",
+    "browserAddress": "Endereço",
+    "browserOpenMode": "Abrir com",
+    "browserOpenModeAuto": "Automático",
+    "browserOpenModeEmbedded": "Aba integrada",
+    "browserOpenModeExternal": "Navegador do sistema",
+    "browserOpenModeHint": "Automático: abre uma aba integrada quando a plataforma suporta; caso contrário, usa o navegador do sistema. O endereço salvo é sempre normalizado para http ou https.",
+    "browserEmbeddedUnavailable": "Esta versão abre conexões web no navegador do sistema: a visualização integrada ainda não está disponível aqui.",
     "ftpNetworkRouteDescription": "Quando um host de salto é selecionado, ele tem precedência e o proxy nesta página não é usado. Configure o proxy necessário para acessar o host de salto nessa conexão SSH.",
     "ftpNetworkPlaintextDescription": "As configurações de proxy e salto são salvas com a conexão.",
     "ftpSecurityModeInvalid": "O modo de segurança FTP é inválido.",
@@ -1619,7 +1628,10 @@
     "dynamicTabTitle": "Título da guia dinâmica",
     "dynamicTabTitleDesc": "Atualize a guia e o título da janela com o aplicativo ou pasta atual. Aplica-se na próxima conexão.",
     "dynamicTabTitleCustomArgsHint": "As opções de shell personalizadas podem impedir o rastreamento automático de pastas.",
-    "x11ForwardingDesc": "Permita que aplicativos gráficos remotos sejam exibidos em seu servidor X local por meio de SSH."
+    "x11ForwardingDesc": "Permita que aplicativos gráficos remotos sejam exibidos em seu servidor X local por meio de SSH.",
+    "browserAllowInvalidCertificates": "Confiar em certificados não confiáveis",
+    "browserAllowInvalidCertificatesHint": "Switches e portas de gerenciamento fora de banda costumam usar certificado autoassinado, que o navegador recusa. Este ajuste relaxa a verificação apenas para esta conexão; salve e clique em tentar novamente na aba.",
+    "browserAddressSchemeHint": "Um host sozinho abre em https (por exemplo esxi.lan:8443). Escreva http:// para um equipamento que só atende na porta 80."
   },
   "dockerManager": {
     "actionRunning": "Executando ação do Docker...",
@@ -3002,6 +3014,7 @@
     "usersMeaning": "Sessões de login gravadas pelo sistema; nem todas as conexões SSH."
   },
   "savedConnections": {
+    "address": "Endereço",
     "openFileManager": "Abra o gerenciador de arquivos",
     "openFileManagerSftpDisabled": "Abra o Gerenciador de Arquivos (SFTP desativado)",
     "fileManagerConnectionUnavailable": "Esta conexão salva não está mais disponível.",
@@ -5558,5 +5571,47 @@
     "completeFields": "Preencha as credenciais necessárias para testar este serviço.",
     "testHint": "O teste envia “Hello” com as configurações atuais sem salvá-las.",
     "failureHint": "Falha no teste. Verifique as credenciais, a rede e a disponibilidade do serviço e tente novamente."
+  },
+  "browser": {
+    "back": "Voltar",
+    "forward": "Avançar",
+    "reload": "Recarregar",
+    "openExternal": "Abrir no navegador do sistema",
+    "retry": "Recarregar a página",
+    "helperExited": "O processo do navegador foi encerrado inesperadamente.",
+    "addressPlaceholder": "Digite um endereço",
+    "addressInvalid": "Não é possível abrir este endereço: %{error}",
+    "find": "Localizar na página",
+    "findPlaceholder": "Localizar nesta página",
+    "findNext": "Próxima ocorrência",
+    "findPrevious": "Ocorrência anterior",
+    "findMatch": "Ocorrência encontrada",
+    "findNoMatch": "Nenhuma ocorrência nesta página",
+    "zoomIn": "Ampliar",
+    "zoomOut": "Reduzir",
+    "zoomReset": "Restaurar zoom para 100%",
+    "usageHint": "Páginas embutidas e memória aproximada",
+    "usageLive": "em execução",
+    "usageStopped": "parada",
+    "usageIdle": "iniciando",
+    "usageSummary": "%{live} de %{open} páginas em execução",
+    "usageBudget": "limite %{budget}",
+    "budgetEvicted": "A página usada há mais tempo foi parada para respeitar o limite de páginas embutidas.",
+    "errorCertificate": "O certificado deste site não é confiável (autoassinado, expirado ou de outro nome), então a página foi bloqueada. Para um equipamento da sua rede, ative “Confiar em certificados não confiáveis” nas configurações da conexão, salve e clique em tentar novamente na aba.",
+    "errorHostNotFound": "O nome do host não foi resolvido. Verifique o endereço, o DNS e o proxy.",
+    "errorCannotConnect": "Não foi possível alcançar o servidor: conexão recusada, reiniciada ou encerrada. Verifique se o equipamento está ligado, se a porta está acessível e qual é o esquema — um host sozinho abre em https, e um equipamento só na porta 80 exige http://.",
+    "errorTimeout": "Tempo de conexão esgotado: o servidor não respondeu a tempo.",
+    "errorCredentialsRequired": "Esta página pede autenticação HTTP (Basic/Digest) e a conexão não forneceu usuário e senha utilizáveis. Preencha-os nas configurações da conexão (ou escolha uma conta salva), salve e clique em tentar novamente aqui. Se já estiverem preenchidos, confirme se a senha está correta.",
+    "errorProxyAuthRequired": "O proxy exige autenticação. Informe a conta do proxy nas configurações de rede.",
+    "errorLoadFailed": "A página não carregou. Tente novamente ou abra o endereço no navegador do sistema.",
+    "trustCertificateOnce": "Confiar neste certificado e tentar novamente (somente esta aba)",
+    "opening": "Abrindo a página…",
+    "errorWindowsIntegratedAuth": "Este equipamento usa autenticação de domínio Windows (NTLM/Negotiate). Um usuário e senha salvos não conseguem responder a esse desafio — ele é recusado mesmo com a senha correta. Use \\u201cAbrir no navegador do sistema\\u201d na barra de ferramentas, onde sua conta Windows entra automaticamente, ou peça ao administrador para mudar o console para autenticação Basic.",
+    "errorCredentialsRejected": "O servidor recusou o login de \\u201c{username}\\u201d. Confira o usuário e a senha nas configurações da conexão — o usuário enviado foi \\u201c{username}\\u201d, então se estiver errado, é essa a causa. Salve e clique em tentar novamente aqui. Se estiverem corretos, o servidor pode exigir autenticação de domínio Windows (NTLM), em que uma senha não funciona; use \\u201cAbrir no navegador do sistema\\u201d.",
+    "errorCredentialsRejectedAnonymous": "O servidor recusou este login, mas a conexão tem apenas uma senha, sem usuário. Informe o usuário, salve e tente novamente. Se o servidor exigir autenticação de domínio Windows (NTLM), a senha também não funcionará — use \\u201cAbrir no navegador do sistema\\u201d.",
+    "embeddedUnavailableFellBack": "A abertura embutida não está disponível (runtime WebView2 ausente ou plataforma sem suporte). A página foi aberta no navegador do sistema.",
+    "stop": "Parar de carregar",
+    "jumpHostNotUsedForPages": "Esta conexão está vinculada a um túnel de host de salto, que uma página embutida ainda não usa. Escolha um proxy nas configurações de rede da conexão ou abra a página no navegador do sistema.",
+    "errorProcessExited": "O processo da página foi encerrado e a página foi fechada. Recarregue para abri-la novamente."
   }
 }

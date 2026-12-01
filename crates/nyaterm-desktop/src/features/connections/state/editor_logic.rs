@@ -161,6 +161,12 @@ pub(super) fn set_connection_editor_select_value(
         ConnectionEditorSelect::FtpPassiveMode => {
             editor.ftp_passive_mode = value.unwrap_or_else(|| "auto".to_string());
         }
+        ConnectionEditorSelect::BrowserOpenMode => {
+            // The draft holds the stored string, not the parsed enum, so a value
+            // written by a newer build survives unless the user picks another.
+            editor.browser_open_mode = value
+                .unwrap_or_else(|| nyaterm_core::browser::BrowserOpenMode::STORED_AUTO.to_string());
+        }
         ConnectionEditorSelect::FtpFilenameEncodingMode => {
             editor.ftp_filename_encoding_mode = value.unwrap_or_else(|| "auto".to_string());
         }
@@ -848,6 +854,9 @@ pub(super) fn toggle_connection_editor_flag(
         ConnectionEditorToggle::RawTcp => {
             editor.raw_tcp_cli = !editor.raw_tcp_cli;
         }
+        ConnectionEditorToggle::BrowserAllowInvalidCertificates => {
+            editor.browser_allow_invalid_certificates = !editor.browser_allow_invalid_certificates;
+        }
         ConnectionEditorToggle::LocalEcho => editor.local_echo = !editor.local_echo,
         ConnectionEditorToggle::LocalLineEdit => {
             editor.local_line_edit = !editor.local_line_edit;
@@ -1249,6 +1258,12 @@ pub(super) fn editor_field_seeds(
             Literal("192.168.1.100"),
         ),
         (
+            ConnectionEditorField::BrowserUrl,
+            draft.browser_url.clone(),
+            false,
+            Literal("https://192.168.1.1"),
+        ),
+        (
             ConnectionEditorField::Port,
             draft.port.clone(),
             false,
@@ -1600,6 +1615,9 @@ pub(super) fn set_connection_editor_field_text(
         ConnectionEditorField::MoshPortStart => draft.mosh.port_start = text,
         ConnectionEditorField::MoshPortEnd => draft.mosh.port_end = text,
         ConnectionEditorField::Host => draft.host = text,
+        // Stored exactly as typed; normalization happens on save, so the user's
+        // spelling is not rewritten under the cursor.
+        ConnectionEditorField::BrowserUrl => draft.browser_url = text,
         ConnectionEditorField::Port => draft.port = text,
         ConnectionEditorField::Username => {
             let changed = draft.username != text;

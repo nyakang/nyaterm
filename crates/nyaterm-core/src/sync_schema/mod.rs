@@ -904,6 +904,14 @@ fn clear_connection_field(result: &mut Value, field: &str) {
 
 /// Migration inputs are decoded by the existing compatibility readers first.
 /// Missing legacy entities are unsupported, not empty collections.
+/// Whether a record is kept local by design.
+///
+/// One predicate, used by both the upload projection and the merge, so "not
+/// uploaded" and "not deleted by a peer's snapshot" cannot drift apart.
+fn is_local_only_record(record: &Value) -> bool {
+    record.get("type").and_then(Value::as_str) == Some("browser")
+}
+
 pub fn project_entities(
     entities: &BTreeMap<String, String>,
     scope: &SyncScope,
@@ -948,6 +956,15 @@ pub fn project_entities(
                     .get("id")
                     .and_then(Value::as_str)
                     .ok_or("Missing resource identity")?;
+                // A browser connection stays on the machine that made it: it is
+                // a page opened here, with this machine's profile, and pushing
+                // it to another device would offer a login prompt for a console
+                // that device may not even reach. Skipped inside the loop rather
+                // than at the entity boundary, so every other connection in the
+                // same collection still syncs.
+                if kind == "connection" && is_local_only_record(record) {
+                    continue;
+                }
                 result.record(kind, id, &project_record(kind, record)?)?;
             }
         }

@@ -226,6 +226,13 @@ pub fn format_asset_address(connection: &SavedConnection, labels: &AssetDisplayL
                 host
             }
         }
+        ConnectionType::Browser { url, .. } => {
+            let url = text(url);
+            match crate::browser::browser_url_host(&url) {
+                Some(host) => host.to_string(),
+                None => labels.not_applicable.clone(),
+            }
+        }
     }
 }
 
@@ -378,6 +385,14 @@ fn connection_address_fields(connection: &SavedConnection) -> (String, String, S
         }
         ConnectionType::Serial { port_name, .. } => {
             (String::new(), String::new(), port_name.clone())
+        }
+        ConnectionType::Browser { url, username, .. } => {
+            let url = text(url);
+            (
+                crate::browser::browser_url_host(&url).unwrap_or_default().to_owned(),
+                username.clone(),
+                String::new(),
+            )
         }
         ConnectionType::LocalTerminal { .. } => (String::new(), String::new(), String::new()),
     }

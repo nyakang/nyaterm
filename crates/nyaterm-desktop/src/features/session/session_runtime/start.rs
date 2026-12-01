@@ -41,6 +41,7 @@ fn session_start_focus_target(config: &ConnectionType) -> SessionStartFocusTarge
         ConnectionType::Adb { .. }
         | ConnectionType::Et { .. }
         | ConnectionType::Mosh { .. }
+        | ConnectionType::Browser { .. }
         | ConnectionType::Ssh { .. }
         | ConnectionType::LocalTerminal { .. }
         | ConnectionType::Telnet { .. }
@@ -283,9 +284,13 @@ impl NyaTermApp {
     ) {
         let external_rdp =
             matches!(&connection.config, ConnectionType::Rdp { backend, .. } if backend == "mstsc");
+        // Both of these hand the user to another application. Pulling focus back
+        // to a terminal input would take it away from the window that just opened.
+        let opens_outside_app =
+            external_rdp || matches!(&connection.config, ConnectionType::Browser { .. });
         let focus_target = session_start_focus_target(&connection.config);
         // A connect-time serial dialog owns focus until it resolves.
-        if self.continue_saved_connection_start(connection, options, cx) && !external_rdp {
+        if self.continue_saved_connection_start(connection, options, cx) && !opens_outside_app {
             self.focus_user_started_session_surface(focus_target, window, cx);
         }
     }
@@ -390,6 +395,12 @@ impl NyaTermApp {
         // External clients own no application tab, credential request, or Relay.
         if matches!(&connection.config, ConnectionType::Rdp { backend, .. } if backend == "mstsc") {
             self.start_mstsc_connection(connection, launcher, cx);
+            return true;
+        }
+        // Same for a browser connection: the page opens in another application,
+        // so there is no tab to place and no pending entry to show.
+        if matches!(connection.config, ConnectionType::Browser { .. }) {
+            self.open_browser_connection(&connection, &options, cx);
             return true;
         }
         self.continue_saved_connection_start_in_app(connection, options, cx);
@@ -651,6 +662,9 @@ impl NyaTermApp {
         match connection.config.clone() {
             ConnectionType::Adb { .. } => {
                 unreachable!("Android start is routed before credential resolution")
+            }
+            ConnectionType::Browser { .. } => {
+                unreachable!("browser connections are opened before session preparation")
             }
             ConnectionType::Ftp {
                 host,

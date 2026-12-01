@@ -115,6 +115,9 @@ impl NyaTermApp {
                 t!("android.errors.directoryInvalid").into()
             }
             ConnectionEditorValidationError::HostRequired => t!("dialog.hostRequired").into(),
+            // The core error already reads as a user-facing sentence such as
+            // "scheme `javascript` is not allowed; only http and https ...".
+            ConnectionEditorValidationError::BrowserUrl(reason) => reason.clone().into(),
             ConnectionEditorValidationError::SpiceInvalid(reason) => {
                 let key = format!("spice.validation.{reason}");
                 t!(&key).to_string()
@@ -267,6 +270,9 @@ impl NyaTermApp {
             icon_auto_detect: true,
             group_id: parent_group_id.filter(|value| !value.trim().is_empty()),
             new_group_name: String::new(),
+            browser_url: String::new(),
+            browser_open_mode: nyaterm_core::browser::BrowserOpenMode::STORED_AUTO.to_string(),
+            browser_allow_invalid_certificates: false,
             pending_group_name: None,
             pending_group_parent_id: None,
             host: String::new(),
@@ -1273,6 +1279,7 @@ impl NyaTermApp {
                 ConnectionKindTab::Spice => "SPICE",
                 ConnectionKindTab::Adb => "Android",
                 ConnectionKindTab::Ftp => "FTP",
+                ConnectionKindTab::Browser => "Browser",
             };
             self.shell
                 .set_status(t!("dialog.connectionTypeChanged", "type" => kind_label));

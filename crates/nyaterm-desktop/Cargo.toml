@@ -35,6 +35,7 @@ nyaterm-core.workspace = true
 nyaterm-android.workspace = true
 nyaterm-mcp-protocol.workspace = true
 nyaterm-mcp-host.workspace = true
+nyaterm-browser.workspace = true
 nyaterm-otp.workspace = true
 nyaterm-preview.workspace = true
 nyaterm-translation-client.workspace = true

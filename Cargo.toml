@@ -1,8 +1,13 @@
 [workspace]
 # Native protocol helpers are independently built in nyaterm-plugins.
 # Debug sessions can resolve explicitly supplied or adjacent helper executables.
+# `cargo build --release` must leave a runnable application, not just a library
+# graph: the browser host is spawned as a sibling process, so it has to land in
+# the same directory as the executable. Remote-desktop helpers are components
+# that install themselves and are deliberately not built here.
 default-members = [
     "crates/nyaterm-app",
+    "crates/nyaterm-browser-helper",
     "crates/nyaterm-mcp",
 ]
 members = [
@@ -11,6 +16,8 @@ members = [
     "crates/nyaterm-ai-client",
     "crates/nyaterm-android",
     "crates/nyaterm-app",
+    "crates/nyaterm-browser",
+    "crates/nyaterm-browser-helper",
     "crates/nyaterm-cloud-storage",
     "crates/nyaterm-completion-runtime",
     "crates/nyaterm-core",
@@ -63,6 +70,7 @@ repository = "https://github.com/nyakang/nyaterm"
 [workspace.dependencies]
 nyaterm-et = { path = "crates/nyaterm-et" }
 nyaterm-mosh = { path = "crates/nyaterm-mosh" }
+nyaterm-browser = { path = "crates/nyaterm-browser" }
 nyaterm-x11 = { path = "crates/nyaterm-x11" }
 nyaterm-native-protocol = { git = "https://github.com/nyakang/nyaterm-plugins", rev = "f009e4d2ecfba9ef7d5bf9ed26b8749b77f50f6f" }
 agent-client-protocol = { version = "=5.5.1", features = ["unstable_auth_status"] }

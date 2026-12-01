@@ -18,6 +18,7 @@ pub(in crate::features::pages::connections) use groups::ordered_connection_group
 use crate::models::ConnectionEditorFocusTarget;
 mod android;
 mod authentication;
+mod browser;
 mod et;
 mod ftp;
 mod layout;
@@ -49,6 +50,7 @@ use nyaterm_ui::{
     NyaInput, NyaPopover, NyaScrollable, NyaSelectOption, NyaSelectState, NyaSwitch, NyaTooltip,
 };
 
+use self::browser::connection_editor_browser_section;
 use self::ftp::connection_editor_ftp_section;
 use self::local::connection_editor_local_section;
 use self::rdp::connection_editor_rdp_section;
@@ -425,6 +427,8 @@ impl NyaTermApp {
             options::ftp_filename_encoding_choices(&editor.ftp_filename_encoding);
         let ftp_security_options = options::ftp_security_mode_choices(&editor.ftp_security_mode);
         let ftp_tls_version_options = options::ftp_tls_version_choices(&editor.ftp_tls_version);
+        let browser_open_mode_options =
+            options::browser_open_mode_choices(&editor.browser_open_mode);
         let ssh_algorithm_mode_options =
             options::ssh_algorithm_mode_choices(&editor.ssh_algorithm_mode);
         let serial_port_options = options::editor_serial_port_choices(
@@ -520,6 +524,11 @@ impl NyaTermApp {
             (
                 ConnectionEditorSelect::FtpTlsVersion,
                 ftp_tls_version_options.as_slice(),
+                String::new(),
+            ),
+            (
+                ConnectionEditorSelect::BrowserOpenMode,
+                browser_open_mode_options.as_slice(),
                 String::new(),
             ),
             (
@@ -1168,6 +1177,9 @@ impl NyaTermApp {
             })
             .when(editor.kind == ConnectionKindTab::Ftp, |this| {
                 this.child(connection_editor_ftp_section(section_context, cx))
+            })
+            .when(editor.kind == ConnectionKindTab::Browser, |this| {
+                this.child(connection_editor_browser_section(section_context, cx))
             })
             .when(editor.section == ConnectionEditorSection::Basic, |this| {
                 this.child(tags::connection_tags_field(palette, &editor, &fields, cx))
