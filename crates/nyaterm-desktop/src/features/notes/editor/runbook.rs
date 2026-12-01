@@ -30,7 +30,6 @@ struct PendingRun {
     language: ScriptLanguage,
     environment: Option<ScriptEnvironment>,
     generation: u64,
-    risk_reason: String,
     _lease: RunLease,
 }
 struct RunLease {
@@ -110,15 +109,12 @@ impl NoteEditor {
                         plan_script(pending.language, environment, &pending.source).ok()
                     })
                     .map(|plan| plan.interpreter.to_string()),
-                reason: format!(
-                    "{}\n{}",
-                    if pending.checkpoint.ready {
-                        t!("notes.runReviewScript")
-                    } else {
-                        t!("notes.runUnknownState")
-                    },
-                    pending.risk_reason
-                ),
+                reason: if pending.checkpoint.ready {
+                    t!("notes.runReviewScript")
+                } else {
+                    t!("notes.runUnknownState")
+                }
+                .to_string(),
             }),
             feedback: self.run.feedback.clone(),
             feedback_details: self
@@ -241,15 +237,12 @@ impl NoteEditor {
                         self.run.last_target = Some(target);
                         return Ok(());
                     }
-                    let assessment = nyaterm_core::capabilities::assess_command_risk(&source);
                     let direct = checkpoint.ready
                         && checkpoint.environment.is_some()
                         && matches!(
                             language,
                             ScriptLanguage::Sh | ScriptLanguage::Bash | ScriptLanguage::Zsh
-                        )
-                        && assessment.auto_executable
-                        && assessment.level == nyaterm_core::RiskLevel::Low;
+                        );
                     self.run.pending = Some(PendingRun {
                         target,
                         environment: checkpoint.environment,
@@ -257,7 +250,6 @@ impl NoteEditor {
                         source,
                         language,
                         generation: self.edit_generation,
-                        risk_reason: assessment.reason,
                         _lease: lease,
                     });
                     self.run.feedback = None;
