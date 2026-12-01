@@ -325,7 +325,7 @@ impl NyaTermApp {
             } else {
                 rgba(0x00000000)
             })
-            .cursor_pointer()
+            .cursor_default()
             .when(is_drag_source, |this| {
                 this.opacity(if has_local_preview { 0. } else { 0.55 })
             })

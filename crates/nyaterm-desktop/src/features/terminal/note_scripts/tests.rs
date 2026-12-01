@@ -2,10 +2,13 @@ use super::{NoteTerminalTarget, compact_target_name, distinguish_target_labels};
 use crate::features::NyaTermApp;
 use crate::features::test_support::app_with_visible_local_session;
 use crate::models::{
-    SessionLaunchConfig, WorkspacePaneNode, WorkspaceSplitDirection, WorkspaceTabId,
+    SessionLaunchConfig, TerminalWindowNode, WorkspacePaneNode, WorkspaceSplitDirection,
+    WorkspaceTabId,
 };
 use crate::test_support::{TestAppCleanup, TestConfigDir};
-use gpui::{Entity, TestAppContext};
+use gpui::{
+    Context, Entity, IntoElement, Modifiers, Render, TestAppContext, Window, div, prelude::*, px,
+};
 use nyaterm_core::terminal::editing::EditPhase;
 use nyaterm_transport::{SessionManager, TelnetSessionConfig};
 use std::io::Read;
@@ -178,6 +181,97 @@ fn note_run_sends_to_explicit_inactive_terminal_while_note_tab_is_active() {
     f.app.read_with(&f.cx, |app, _| {
         assert_eq!(app.session.active_id(), Some("fixture"))
     });
+}
+
+struct NoteSplitHost(Entity<NyaTermApp>);
+
+impl Render for NoteSplitHost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let workspace = self
+            .0
+            .update(cx, |app, cx| app.workspace_view(cx).into_any_element());
+        div().size_full().flex().flex_col().child(workspace)
+    }
+}
+
+#[test]
+fn clicking_terminal_beside_note_restores_manual_input_for_the_same_session() {
+    for direction in [
+        WorkspaceSplitDirection::Horizontal,
+        WorkspaceSplitDirection::Vertical,
+    ] {
+        let mut f = Fixture::new();
+        f.cx.update(nyaterm_ui::init_components);
+        let note_key = WorkspaceTabId::Note("note".into()).layout_key();
+        f.app.update(&mut f.cx, |app, cx| {
+            app.sync_component_theme(cx);
+            app.shell.set_workspace_pane_layout_restored(true);
+            app.shell.complete_terminal_windows_restore();
+            app.shell
+                .restore_terminal_window_tree(Some(TerminalWindowNode::Split {
+                    id: "note-terminal-split".into(),
+                    direction,
+                    ratio_percent: 50,
+                    first: Box::new(TerminalWindowNode::Leaf {
+                        id: "terminal-group".into(),
+                        tab_ids: vec![f.target.session_id.clone()],
+                        active_tab_id: Some(f.target.session_id.clone()),
+                    }),
+                    second: Box::new(TerminalWindowNode::Leaf {
+                        id: "note-group".into(),
+                        tab_ids: vec![note_key.clone()],
+                        active_tab_id: Some(note_key.clone()),
+                    }),
+                }));
+            app.activate_session_id(&f.target.session_id, cx);
+        });
+        let app = f.app.clone();
+        let (_, vcx) = f.cx.add_window_view(|_, cx| {
+            cx.observe(&app, |_, _, cx| cx.notify()).detach();
+            NoteSplitHost(app.clone())
+        });
+        for _ in 0..2 {
+            app.update(vcx, |app, cx| {
+                app.activate_note_tab("note", cx);
+                assert_eq!(app.session.active_id(), Some(f.target.session_id.as_str()));
+                assert_eq!(
+                    app.active_workspace_tab().as_deref(),
+                    Some(note_key.as_str())
+                );
+                assert!(app.active_terminal_input_blocked());
+                app.send_note_terminal_input(&f.target, "pwd", true, cx)
+                    .unwrap();
+            });
+            let mut command = [0; 4];
+            f.peer.read_exact(&mut command).unwrap();
+            assert_eq!(&command, b"pwd\r");
+            vcx.run_until_parked();
+            vcx.update(|window, cx| {
+                _ = window.draw(cx);
+            });
+            vcx.run_until_parked();
+            let position = app.read_with(vcx, |app, _| {
+                let mut bounds = app.shell.terminal_split_bounds("terminal-group").unwrap();
+                bounds.origin.y += px(36.);
+                bounds.size.height -= px(36.);
+                bounds.center()
+            });
+            vcx.simulate_click(position, Modifiers::default());
+            vcx.update(|window, cx| {
+                let app = app.read(cx);
+                assert_eq!(
+                    app.active_workspace_tab().as_deref(),
+                    Some(f.target.session_id.as_str())
+                );
+                assert!(!app.active_terminal_input_blocked());
+                assert!(app.terminal.input_focus().is_focused(window));
+            });
+            vcx.simulate_keystrokes("x");
+            let mut typed = [0; 1];
+            f.peer.read_exact(&mut typed).unwrap();
+            assert_eq!(&typed, b"x");
+        }
+    }
 }
 
 #[test]
