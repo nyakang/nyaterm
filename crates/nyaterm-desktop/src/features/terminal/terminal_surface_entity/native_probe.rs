@@ -5,6 +5,7 @@ use gpui::{
     App, AppContext, Bounds, Context, Entity, IntoElement, ParentElement, Render, Styled, Window,
     WindowBounds, WindowOptions, div, font, px, size,
 };
+use nyaterm_core::KeywordHighlightScope;
 use nyaterm_terminal::{TerminalScreen, TerminalSnapshot};
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -101,6 +102,7 @@ fn keyword_highlight_native_probe() {
                 case_sensitive: false,
                 whole_word: false,
                 use_regex: true,
+                scope: KeywordHighlightScope::Global,
             }));
             surface
         })).collect();
