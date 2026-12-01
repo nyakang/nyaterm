@@ -369,6 +369,27 @@ impl NyaTextStyle {
         style
     }
 
+    /// Notes reserve a header lane for code actions. The document scrolls as a
+    /// whole so code can never slide underneath the pinned action controls.
+    pub fn note_preview(palette: ThemePalette) -> Self {
+        let mut style = Self::document_preview(palette);
+        style.0 = style
+            .0
+            .with_code_background(rgb(palette.surface).into())
+            .with_code_block(
+                StyleRefinement::default()
+                    .px(px(12.))
+                    .pt(px(38.))
+                    .pb(px(10.))
+                    .rounded(px(6.))
+                    .border_0()
+                    .font_family(crate::presentation::gpui_code_font_family())
+                    .text_size(px(13.))
+                    .line_height(px(20.)),
+            );
+        style
+    }
+
     pub fn foreground(mut self, color: u32) -> Self {
         self.1 = false;
         self.0 = self.0.with_foreground(rgb(color).into());

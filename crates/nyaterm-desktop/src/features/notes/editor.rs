@@ -1,5 +1,6 @@
 use nyaterm_notes_gpui::editor::{
-    EditorAction, EditorActionHandler, MarkdownCommand, NoteViewMode, SaveStatus, markdown_edit,
+    EditorAction, EditorActionHandler, MarkdownCommand, NoteViewMode, SaveStatus, ToolbarLayout,
+    markdown_edit,
 };
 use nyaterm_notes_gpui::editor::{ceil_char_boundary, floor_char_boundary};
 use std::rc::Rc;
@@ -83,6 +84,8 @@ fn event_revision_for_note(event: &NotesCatalogEvent, note_id: &str) -> Option<O
 
 pub(super) struct NoteEditor {
     run: runbook::NoteRunState,
+    toolbar_layout: ToolbarLayout,
+    has_executable_code: bool,
     app: WeakEntity<NyaTermApp>,
     pub(super) note: NoteDocument,
     editor: Entity<NyaDocumentEditorState>,
@@ -252,6 +255,8 @@ impl NoteEditor {
         Self {
             app: app.downgrade(),
             run: Default::default(),
+            toolbar_layout: ToolbarLayout::default(),
+            has_executable_code: nyaterm_notes_gpui::runbook::has_executable_code(&note.markdown),
             in_workspace: false,
             focus_requested: true,
             _observation: observation,
@@ -279,8 +284,10 @@ impl NoteEditor {
         }
     }
 
-    fn sync_markdown_preview(&self, cx: &mut Context<Self>) {
+    fn sync_markdown_preview(&mut self, cx: &mut Context<Self>) {
         if !self.markdown_preview.matches_source(&self.note.markdown) {
+            self.has_executable_code =
+                nyaterm_notes_gpui::runbook::has_executable_code(&self.note.markdown);
             self.markdown_preview.set_text(&self.note.markdown, cx);
         }
     }
@@ -711,8 +718,18 @@ impl Render for NoteEditor {
         let mode = self.mode;
         let run_view = self.runbook_view(cx);
         let run_handler = self.runbook_handler(cx);
-        let run_controls = nyaterm_notes_gpui::runbook::controls(&run_view, run_handler.clone());
-        let actions = nyaterm_notes_gpui::runbook::code_actions(run_view, run_handler);
+        let run_controls = (run_view.pending.is_some() || run_view.feedback.is_some()).then(|| {
+            nyaterm_notes_gpui::runbook::controls(&run_view, run_handler.clone(), palette)
+        });
+        let target_selector = self.has_executable_code.then(|| {
+            nyaterm_notes_gpui::runbook::target_selector(
+                &run_view,
+                run_handler.clone(),
+                palette,
+                self.toolbar_layout == ToolbarLayout::Narrow,
+            )
+        });
+        let actions = nyaterm_notes_gpui::runbook::code_actions(run_view, run_handler, palette);
         let body = nyaterm_notes_gpui::editor::body_with_actions(
             &editor,
             &markdown,
@@ -736,7 +753,13 @@ impl Render for NoteEditor {
                 EditorAction::DiscardAndClose => this.discard_and_close(window, cx),
             });
         });
-        let toolbar = nyaterm_notes_gpui::editor::toolbar(&editor, mode, palette, handler.clone());
+        let toolbar = nyaterm_notes_gpui::editor::toolbar(
+            &editor,
+            mode,
+            palette,
+            handler.clone(),
+            self.toolbar_layout,
+        );
         let conflict = matches!(
             self.status,
             SaveStatus::Conflict | SaveStatus::Deleted | SaveStatus::Failed
@@ -746,63 +769,91 @@ impl Render for NoteEditor {
         } else {
             child_window_root(&self.shell_focus, false, on_close)
         };
-        root.on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
-            let modifiers = event.keystroke.modifiers;
-            if event.keystroke.key.eq_ignore_ascii_case("s")
-                && (modifiers.platform || modifiers.control)
-            {
-                this.save_now(false, cx);
-                cx.stop_propagation();
-            }
-        }))
-        .bg(rgb(palette.bg))
-        .text_color(rgb(palette.text))
-        .when(!self.in_workspace, |root| {
-            root.child(child_window_header(
-                palette,
-                title,
-                Some("icons/notes.svg"),
-                self.chrome,
-                window,
-                cx,
-                move |_, window, cx| header_close(window, cx),
-            ))
-        })
-        .child(
-            div()
-                .h(px(42.))
-                .px_2()
-                .flex()
-                .items_center()
-                .gap_2()
-                .border_b_1()
-                .border_color(rgb(palette.border))
-                .child(
-                    div()
-                        .w(px(220.))
-                        .h(px(30.))
-                        .child(NyaInput::new(&self.title)),
+        let measured = cx.weak_entity();
+        root.relative()
+            .child(
+                gpui::canvas(
+                    move |bounds, _, cx| {
+                        let layout = ToolbarLayout::for_width(f32::from(bounds.size.width));
+                        let measured = measured.clone();
+                        cx.defer(move |cx| {
+                            let _ = measured.update(cx, |editor, cx| {
+                                if editor.toolbar_layout != layout {
+                                    editor.toolbar_layout = layout;
+                                    cx.notify();
+                                }
+                            });
+                        });
+                    },
+                    |_, _, _, _| {},
                 )
-                .child(toolbar)
-                .child(div().flex_1())
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(rgb(palette.text_muted))
-                        .child(status.to_string()),
-                ),
-        )
-        .when(conflict, |root| {
-            root.child(nyaterm_notes_gpui::editor::conflict_bar(
-                self.status,
-                self.close_requested,
-                palette,
-                handler,
-            ))
-        })
-        .child(run_controls)
-        .child(body)
-        .into_any_element()
+                .absolute()
+                .inset_0(),
+            )
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+                let modifiers = event.keystroke.modifiers;
+                if event.keystroke.key.eq_ignore_ascii_case("s")
+                    && (modifiers.platform || modifiers.control)
+                {
+                    this.save_now(false, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .bg(rgb(palette.bg))
+            .text_color(rgb(palette.text))
+            .when(!self.in_workspace, |root| {
+                root.child(child_window_header(
+                    palette,
+                    title,
+                    Some("icons/notes.svg"),
+                    self.chrome,
+                    window,
+                    cx,
+                    move |_, window, cx| header_close(window, cx),
+                ))
+            })
+            .child(
+                div()
+                    .debug_selector(|| "note-editor-toolbar".into())
+                    .h(px(42.))
+                    .px_2()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .border_b_1()
+                    .border_color(rgb(palette.border))
+                    .child(
+                        div()
+                            .w(px(match self.toolbar_layout {
+                                ToolbarLayout::Wide => 220.,
+                                ToolbarLayout::Compact => 140.,
+                                ToolbarLayout::Narrow => 96.,
+                            }))
+                            .min_w(px(64.))
+                            .h(px(30.))
+                            .child(NyaInput::new(&self.title)),
+                    )
+                    .child(div().flex_shrink_0().child(toolbar))
+                    .child(div().flex_1().min_w_0())
+                    .children(target_selector)
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(rgb(palette.text_muted))
+                            .child(status.to_string()),
+                    ),
+            )
+            .when(conflict, |root| {
+                root.child(nyaterm_notes_gpui::editor::conflict_bar(
+                    self.status,
+                    self.close_requested,
+                    palette,
+                    handler,
+                ))
+            })
+            .children(run_controls)
+            .child(body)
+            .into_any_element()
     }
 }
 

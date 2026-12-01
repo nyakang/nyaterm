@@ -913,6 +913,12 @@ impl NyaDropdownMenu {
 impl RenderOnce for NyaDropdownMenu {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let mut trigger = Button::new(self.id).small();
+        // Icon-only and composed triggers still need a name in the focus tree.
+        if self.label.is_none()
+            && let Some(tooltip) = &self.tooltip
+        {
+            trigger = trigger.accessibility_label(tooltip.clone());
+        }
         if self.select_trigger {
             let mut content = div().min_w_0().flex_1().text_left().truncate();
             if let Some(label) = self.label {

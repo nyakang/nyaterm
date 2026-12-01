@@ -61,46 +61,79 @@ pub enum MarkdownCommand {
     CodeBlock(&'static str),
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum ToolbarLayout {
+    Wide,
+    #[default]
+    Compact,
+    Narrow,
+}
+impl ToolbarLayout {
+    pub fn for_width(width: f32) -> Self {
+        if width >= 1250. {
+            Self::Wide
+        } else if width >= 840. {
+            Self::Compact
+        } else {
+            Self::Narrow
+        }
+    }
+}
+
 pub fn toolbar(
     editor: &Entity<NyaDocumentEditorState>,
     mode: NoteViewMode,
     palette: ThemePalette,
     handler: EditorActionHandler,
+    layout: ToolbarLayout,
 ) -> gpui::AnyElement {
     let mut bar = div().flex().items_center().gap_1();
     let undo_editor = editor.clone();
     let redo_editor = editor.clone();
-    bar = bar
-        .child(
-            div()
-                .id("note-undo")
-                .px_2()
-                .h(px(26.))
-                .flex()
-                .items_center()
-                .rounded_sm()
-                .cursor_pointer()
-                .hover(move |this| this.bg(rgb(palette.hover)))
-                .on_click(move |_, window, cx| {
-                    undo_editor.update(cx, |editor, cx| editor.undo(window, cx))
-                })
-                .child("↶"),
-        )
-        .child(
-            div()
-                .id("note-redo")
-                .px_2()
-                .h(px(26.))
-                .flex()
-                .items_center()
-                .rounded_sm()
-                .cursor_pointer()
-                .hover(move |this| this.bg(rgb(palette.hover)))
-                .on_click(move |_, window, cx| {
-                    redo_editor.update(cx, |editor, cx| editor.redo(window, cx))
-                })
-                .child("↷"),
+    let mut overflow = Vec::new();
+    if layout == ToolbarLayout::Narrow {
+        overflow.push(
+            NyaMenuItem::action(t!("menu.undo"))
+                .on_click(move |_, w, cx| undo_editor.update(cx, |e, cx| e.undo(w, cx))),
         );
+        overflow.push(
+            NyaMenuItem::action(t!("menu.redo"))
+                .on_click(move |_, w, cx| redo_editor.update(cx, |e, cx| e.redo(w, cx))),
+        );
+        overflow.push(NyaMenuItem::separator());
+    } else {
+        bar = bar
+            .child(
+                div()
+                    .id("note-undo")
+                    .px_2()
+                    .h(px(26.))
+                    .flex()
+                    .items_center()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .hover(move |this| this.bg(rgb(palette.hover)))
+                    .on_click(move |_, window, cx| {
+                        undo_editor.update(cx, |editor, cx| editor.undo(window, cx))
+                    })
+                    .child("↶"),
+            )
+            .child(
+                div()
+                    .id("note-redo")
+                    .px_2()
+                    .h(px(26.))
+                    .flex()
+                    .items_center()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .hover(move |this| this.bg(rgb(palette.hover)))
+                    .on_click(move |_, window, cx| {
+                        redo_editor.update(cx, |editor, cx| editor.redo(window, cx))
+                    })
+                    .child("↷"),
+            );
+    }
     for (label, command) in [
         ("P", MarkdownCommand::Paragraph),
         ("H1", MarkdownCommand::Heading(1)),
@@ -116,6 +149,16 @@ pub fn toolbar(
         ("▦", MarkdownCommand::Table),
         ("—", MarkdownCommand::Rule),
     ] {
+        if layout != ToolbarLayout::Wide
+            && (layout == ToolbarLayout::Narrow || !matches!(label, "H1" | "B" | "I"))
+        {
+            let handler = handler.clone();
+            overflow.push(
+                NyaMenuItem::action(label)
+                    .on_click(move |_, w, cx| handler(EditorAction::Format(command), w, cx)),
+            );
+            continue;
+        }
         bar = bar.child(
             div()
                 .id(SharedString::from(format!("note-format-{label}")))
@@ -130,19 +173,27 @@ pub fn toolbar(
                 .child(label),
         );
     }
-    bar = bar.child(
-        div()
-            .id("note-format-link")
-            .px_2()
-            .h(px(26.))
-            .flex()
-            .items_center()
-            .rounded_sm()
-            .cursor_pointer()
-            .hover(move |this| this.bg(rgb(palette.hover)))
-            .on_click(on_action(&handler, EditorAction::Link))
-            .child("↗"),
-    );
+    if layout != ToolbarLayout::Narrow {
+        bar = bar.child(
+            div()
+                .id("note-format-link")
+                .px_2()
+                .h(px(26.))
+                .flex()
+                .items_center()
+                .rounded_sm()
+                .cursor_pointer()
+                .hover(move |this| this.bg(rgb(palette.hover)))
+                .on_click(on_action(&handler, EditorAction::Link))
+                .child("↗"),
+        );
+    } else {
+        let handler = handler.clone();
+        overflow.push(
+            NyaMenuItem::action(t!("notes.linkDialogTitle"))
+                .on_click(move |_, w, cx| handler(EditorAction::Link, w, cx)),
+        );
+    }
     let editor_handler = handler.clone();
     let code_languages = [
         ("Plain text", "text"),
@@ -154,21 +205,69 @@ pub fn toolbar(
         ("JSON", "json"),
         ("YAML", "yaml"),
     ];
-    bar = bar.child(
-        NyaDropdownMenu::new("note-format-code-block")
-            .label("{}")
-            .tooltip(t!("notes.codeBlockLanguage"))
-            .items(code_languages.into_iter().map(|(label, language)| {
-                let editor_handler = editor_handler.clone();
-                NyaMenuItem::action(label).on_click(move |_, window, cx| {
-                    editor_handler(
-                        EditorAction::Format(MarkdownCommand::CodeBlock(language)),
-                        window,
-                        cx,
-                    );
-                })
-            })),
-    );
+    let language_items: Vec<_> = code_languages
+        .into_iter()
+        .map(|(label, language)| {
+            let editor_handler = editor_handler.clone();
+            NyaMenuItem::action(label).on_click(move |_, w, cx| {
+                editor_handler(
+                    EditorAction::Format(MarkdownCommand::CodeBlock(language)),
+                    w,
+                    cx,
+                )
+            })
+        })
+        .collect();
+    if layout == ToolbarLayout::Narrow {
+        overflow.push(NyaMenuItem::submenu(
+            t!("notes.codeBlockLanguage"),
+            language_items,
+        ));
+    } else {
+        bar = bar.child(
+            NyaDropdownMenu::new("note-format-code-block")
+                .label("{}")
+                .tooltip(t!("notes.codeBlockLanguage"))
+                .items(language_items),
+        );
+    }
+    if !overflow.is_empty() {
+        bar = bar.child(
+            NyaDropdownMenu::new("note-format-more")
+                .icon("icons/edit.svg")
+                .icon_size(px(14.))
+                .tooltip(t!("notes.formatting"))
+                .items(overflow),
+        );
+    }
+    if layout == ToolbarLayout::Narrow {
+        let label = match mode {
+            NoteViewMode::Source => "S",
+            NoteViewMode::Split => "S|P",
+            NoteViewMode::Preview => "P",
+        };
+        return bar
+            .child(
+                NyaDropdownMenu::new("note-view-mode")
+                    .label(label)
+                    .tooltip(t!("notes.viewMode"))
+                    .items(
+                        [
+                            (t!("notes.source"), NoteViewMode::Source),
+                            (t!("notes.split"), NoteViewMode::Split),
+                            (t!("notes.preview"), NoteViewMode::Preview),
+                        ]
+                        .into_iter()
+                        .map(|(label, next)| {
+                            let handler = handler.clone();
+                            NyaMenuItem::action(label)
+                                .checked(mode == next)
+                                .on_click(move |_, w, cx| handler(EditorAction::Mode(next), w, cx))
+                        }),
+                    ),
+            )
+            .into_any_element();
+    }
     let current_mode = mode;
     for (label, mode) in [
         ("S", NoteViewMode::Source),
@@ -325,7 +424,7 @@ pub fn body_with_actions(
                 .line_height(px(18.))
                 .child(
                     NyaMarkdown::from_state(markdown)
-                        .style(NyaTextStyle::document_preview(palette))
+                        .style(NyaTextStyle::note_preview(palette))
                         .image_policy(NyaMarkdownImagePolicy::HttpsOnly)
                         .when_some(actions, |view, actions| {
                             view.code_block_actions(move |block, window, cx| {

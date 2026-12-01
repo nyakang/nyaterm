@@ -2408,6 +2408,11 @@
     "view": "View"
   },
   "notes": {
+    "formatting": "Formatting",
+    "viewMode": "View mode",
+    "source": "Source",
+    "split": "Split",
+    "preview": "Preview",
     "openWindow": "Open in Window",
     "run": "Run",
     "runTarget": "Target session",

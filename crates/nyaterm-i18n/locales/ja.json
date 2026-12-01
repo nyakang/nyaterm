@@ -2408,6 +2408,11 @@
     "view": "表示"
   },
   "notes": {
+    "formatting": "書式",
+    "viewMode": "表示モード",
+    "source": "ソース",
+    "split": "分割",
+    "preview": "プレビュー",
     "openWindow": "ウィンドウで開く",
     "run": "実行",
     "runTarget": "対象セッション",

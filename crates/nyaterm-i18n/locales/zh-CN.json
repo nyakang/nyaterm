@@ -2408,6 +2408,11 @@
     "view": "查看"
   },
   "notes": {
+    "formatting": "格式",
+    "viewMode": "视图模式",
+    "source": "源码",
+    "split": "分栏",
+    "preview": "预览",
     "openWindow": "以窗口形式打开",
     "run": "运行",
     "runTarget": "目标会话",
