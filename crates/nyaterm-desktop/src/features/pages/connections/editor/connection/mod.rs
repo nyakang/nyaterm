@@ -173,7 +173,8 @@ impl NyaTermApp {
         }
         self.connection_state
             .ensure_editor_forwarding_endpoint_fields(cx);
-        self.connection_state.sync_editor_password_input(cx);
+        self.connection_state
+            .sync_editor_password_input_for_render(cx);
         let password_disabled =
             editor.kind == ConnectionKindTab::Vnc && editor.vnc_security.mode == "none";
         if let Some(input) = self
