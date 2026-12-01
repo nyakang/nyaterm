@@ -589,3 +589,24 @@ fn oauth_rate_limits_remain_rate_limits_instead_of_authentication_failures() {
         assert_eq!(fixture.server.requests.lock().unwrap().len(), 2);
     }
 }
+
+#[test]
+fn destination_identity_uses_server_drive_id_independent_of_configured_root() {
+    for (provider, expected) in [
+        (DriveProvider::Google, "fixture-google-root"),
+        (DriveProvider::OneDrive, "fixture-onedrive"),
+        (DriveProvider::Aliyun, "drive"),
+    ] {
+        let fixture = DriveFixture::new();
+        let mut remote = remote(&fixture, provider);
+        assert_eq!(
+            remote.destination_identity().unwrap().as_deref(),
+            Some(expected)
+        );
+        remote.session.root = "another/folder".into();
+        assert_eq!(
+            remote.destination_identity().unwrap().as_deref(),
+            Some(expected)
+        );
+    }
+}

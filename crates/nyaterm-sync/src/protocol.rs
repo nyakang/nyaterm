@@ -69,7 +69,7 @@ impl PublicationId {
     pub fn parse_legacy(path: &str) -> Option<Self> {
         Self::parse_with_prefix(path, LEGACY_WRITERS_PREFIX)
     }
-    fn parse_with_prefix(path: &str, prefix: &str) -> Option<Self> {
+    pub(crate) fn parse_with_prefix(path: &str, prefix: &str) -> Option<Self> {
         let tail = path.strip_prefix(prefix)?;
         let (writer, file) = tail.split_once('/')?;
         let (sequence, hash) = file.strip_suffix(".bin")?.split_once('-')?;

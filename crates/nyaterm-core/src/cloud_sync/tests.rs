@@ -3121,3 +3121,92 @@ fn cleanup_and_capacity_preserve_legacy_schema_three_snapshots() {
     assert_eq!(*remote.files.lock().unwrap(), original);
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn selected_bridge_preserves_legacy_interchange_and_rejects_unreviewed_heads() {
+    let source_dir = unique_temp_dir("selected-legacy-bridge");
+    let remote_dir = unique_temp_dir("selected-legacy-unused");
+    let opts = options(&source_dir, &remote_dir, "selected-device");
+    let store = OptionsTestLocalStore(&opts);
+    let remote = MemoryRemote::default();
+    ConnectionStore::open(&source_dir)
+        .unwrap()
+        .replace_sessions(&SessionsConfig {
+            connections: vec![local_connection("server", "Selected edit", "bash")],
+            ..Default::default()
+        })
+        .unwrap();
+    let snapshot = store.build_sync_snapshot(&opts).unwrap();
+    let published = super::publish_merged_sync_snapshot(
+        &store,
+        &remote,
+        &opts,
+        &CloudSyncState::default(),
+        &snapshot,
+        &[],
+        &Default::default(),
+    )
+    .unwrap();
+    let branches = super::read_legacy_sync_branches(&store, &remote, &opts).unwrap();
+    assert_eq!(branches.len(), 1);
+    let inputs = branches
+        .iter()
+        .map(|raw| raw.source_payload_hash().to_owned())
+        .collect::<Vec<_>>();
+    let repeated = super::publish_merged_sync_snapshot(
+        &store,
+        &remote,
+        &opts,
+        &published.state,
+        &snapshot,
+        &inputs,
+        &Default::default(),
+    )
+    .unwrap();
+    assert!(matches!(
+        repeated.outcome,
+        super::CloudSyncOutcome::UpToDate
+    ));
+    assert_eq!(repeated.pointer, published.pointer);
+    assert!(matches!(
+        super::publish_merged_sync_snapshot(
+            &store,
+            &remote,
+            &opts,
+            &published.state,
+            &snapshot,
+            &[],
+            &Default::default()
+        ),
+        Err(CloudSyncError::StaleRemoteRevision)
+    ));
+    // A released client can pull the bridge, edit it, and publish a successor.
+    let target_dir = unique_temp_dir("selected-legacy-reader");
+    let legacy_opts = options(&target_dir, &remote_dir, "old-device");
+    let pulled =
+        pull_snapshot_with_remote(&legacy_opts, &remote, &CloudSyncState::default(), true).unwrap();
+    let legacy = ConnectionStore::open(&target_dir).unwrap();
+    let mut sessions = legacy.load_sessions().unwrap();
+    assert_eq!(sessions.connections[0].name, "Selected edit");
+    sessions.connections[0].name = "Legacy edit".into();
+    legacy.replace_sessions(&sessions).unwrap();
+    push_snapshot_with_remote(&legacy_opts, &remote, &pulled.state, false).unwrap();
+    assert!(matches!(
+        super::publish_merged_sync_snapshot(
+            &store,
+            &remote,
+            &opts,
+            &published.state,
+            &snapshot,
+            &inputs,
+            &Default::default()
+        ),
+        Err(CloudSyncError::StaleRemoteRevision)
+    ));
+    let branches = super::read_legacy_sync_branches(&store, &remote, &opts).unwrap();
+    assert_eq!(branches.len(), 1);
+    assert_ne!(branches[0].source_payload_hash(), inputs[0]);
+    std::fs::remove_dir_all(source_dir).ok();
+    std::fs::remove_dir_all(target_dir).ok();
+    std::fs::remove_dir_all(remote_dir).ok();
+}

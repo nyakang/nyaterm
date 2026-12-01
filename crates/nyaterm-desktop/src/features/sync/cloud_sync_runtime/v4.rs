@@ -5,7 +5,7 @@ use nyaterm_store::StoreDomain;
 use rust_i18n::t;
 
 use crate::features::NyaTermApp;
-use crate::features::sync::cloud_sync_v4;
+use crate::features::sync::coordinator as cloud_sync_v4;
 use crate::features::sync::operation::{await_cloud_sync_job, lock_cloud_sync_operation};
 
 enum JobResult {

@@ -100,7 +100,12 @@ macro_rules! with_provider_remote {
             );
             let run = || $body;
             let result = run();
-            if result.is_ok() && matches!($label, "push" | "pull" | "resolve" | "recover") {
+            if result.is_ok()
+                && matches!(
+                    $label,
+                    "push" | "pull" | "resolve" | "recover" | "selected_publish"
+                )
+            {
                 $caches
                     .pending_remote
                     .store(false, std::sync::atomic::Ordering::Release);
@@ -141,6 +146,7 @@ pub(super) fn with_remote<T>(
 ) -> Result<T, CloudSyncError> {
     if super::effective_protocol_version(settings) != 3
         && !label.starts_with("v4_")
+        && !label.starts_with("selected_")
         && label != "connection_test"
     {
         return Err(CloudSyncError::Remote(

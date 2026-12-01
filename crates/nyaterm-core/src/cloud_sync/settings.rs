@@ -183,6 +183,8 @@ impl_redacted_sync_debug!(
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CloudSyncSettings {
+    #[serde(default)]
+    pub selection: crate::sync_schema::selection::CloudSyncSelection,
     #[serde(default = "default_protocol_version")]
     pub protocol_version: u32,
     #[serde(default)]
@@ -223,6 +225,7 @@ impl Default for CloudSyncSettings {
     fn default() -> Self {
         Self {
             protocol_version: 3,
+            selection: Default::default(),
             v4_scope: crate::sync_schema::SyncScope::default(),
             enabled: false,
             provider: default_provider(),

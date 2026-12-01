@@ -74,7 +74,8 @@ impl ConnectionStore {
     }
     pub fn has_v4_replicas(&self) -> Result<bool, StorageError> {
         let txn = self.db.begin_write()?;
-        Ok(txn.open_table(REPLICAS)?.len()? > 0)
+        Ok(txn.open_table(REPLICAS)?.len()? > 0
+            || txn.open_table(super::SELECTED_REPLICAS)?.len()? > 0)
     }
     /// An interrupted publication leaves ordinary settings untouched. A retry
     /// after restart uses precisely the same target, sequence and ciphertext.

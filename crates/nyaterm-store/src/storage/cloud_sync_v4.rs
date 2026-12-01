@@ -1,6 +1,8 @@
 //! V4 configuration application uses domain transactions, never backup restore.
 mod rotation;
 mod secrets;
+mod selection;
+pub(super) use selection::RECORDS as SELECTED_REPLICAS;
 mod trust;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
@@ -30,6 +32,21 @@ use super::{
 use crate::sync_v4::{LocalReplica, LocalView, PreparedApply};
 
 pub(super) const REPLICAS: TableDefinition<&str, &[u8]> = TableDefinition::new("sync_v4_replicas");
+pub(super) const RETIRED: TableDefinition<&str, bool> =
+    TableDefinition::new("sync_retired_destinations_v1");
+
+pub(super) fn ensure_destination_active(
+    txn: &redb::WriteTransaction,
+    destination: &str,
+) -> Result<(), StorageError> {
+    if txn.open_table(RETIRED)?.get(destination)?.is_some() {
+        return Err(StorageError::InvalidData(
+            "This sync destination was retired by master password rotation".into(),
+        ));
+    }
+    Ok(())
+}
+
 const EDITS: TableDefinition<&str, u64> = TableDefinition::new("sync_v4_field_edits");
 const GENERATION: &str = "sync_v4/generation";
 static PROCESS_ACTOR: OnceLock<Uuid> = OnceLock::new();
@@ -221,6 +238,11 @@ fn purge_consumed_edits(
     txn: &redb::WriteTransaction,
     applied_generation: u64,
 ) -> Result<usize, StorageError> {
+    // Released callers have only one global watermark. Selected replicas own
+    // per-category watermarks; their transaction performs the finer cleanup.
+    if txn.open_table(SELECTED_REPLICAS)?.iter()?.next().is_some() {
+        return Ok(0);
+    }
     let mut consumed = Vec::new();
     {
         let edits = txn.open_table(EDITS)?;
@@ -620,6 +642,7 @@ impl ConnectionStore {
         scope: &SyncScope,
     ) -> Result<LocalView, StorageError> {
         let txn = self.db.begin_write()?;
+        ensure_destination_active(&txn, destination)?;
         let bytes = txn
             .open_table(REPLICAS)?
             .get(destination)?
@@ -807,7 +830,6 @@ impl ConnectionStore {
             .collect::<Result<BTreeMap<_, _>, _>>()?;
         // Preserve the complete live document, including the encrypted local
         // verifier. A redacted portable-backup projection is never applied here.
-        let original_settings = entities["settings"].clone();
         let application = constrain_application(
             &snapshot,
             &current.projection.values,
@@ -820,21 +842,13 @@ impl ConnectionStore {
         validate_relationships(&entities)?;
         let notes: NotesSnapshot = serde_json::from_value(entities["notes"].clone())?;
         validate_notes_snapshot(&notes)?;
-        // Core V4 fields never carry credential material. Keep existing local
-        // slots verbatim instead of decrypting or re-encrypting them here.
-        let connections = sessions
-            .connections
-            .iter()
-            .cloned()
-            .map(PreparedConnectionForStorage)
-            .collect::<Vec<_>>();
         // Rejected local bindings stay deferred; they do not authorize a new
         // causal write that would overwrite another device's endpoint.
         prepared.local.replica = Some(prepared.plan.replica);
         entities.insert("sessions".into(), serde_json::to_value(&sessions)?);
         entities.insert("notes".into(), serde_json::to_value(&notes)?);
         prepared.local.conflicts = prepared.plan.conflicts;
-        prepared.local.deferred = application.deferred;
+        prepared.local.deferred = application.deferred.clone();
         prepared.local.kept.clear();
         prepared.local.scope = prepared.plan.scope;
         let txn = self.db.begin_write()?;
@@ -846,167 +860,14 @@ impl ConnectionStore {
             return Err(StorageError::CloudSyncLocalChanged);
         }
         observe(ApplyPoint::Locked);
-        let original_sessions: SessionsConfig = serde_json::from_str(&snapshot["sessions"])?;
-        let original_connections = original_sessions
-            .connections
-            .iter()
-            .map(|connection| (connection.id.as_str(), connection))
-            .collect::<BTreeMap<_, _>>();
-        let next_connections = sessions
-            .connections
-            .iter()
-            .map(|connection| connection.id.as_str())
-            .collect::<BTreeSet<_>>();
-        let original_groups = original_sessions
-            .groups
-            .iter()
-            .map(|group| (group.id.as_str(), group))
-            .collect::<BTreeMap<_, _>>();
-        let next_groups = sessions
-            .groups
-            .iter()
-            .map(|group| group.id.as_str())
-            .collect::<BTreeSet<_>>();
-        let original_sessions_value: Value = serde_json::from_str(&snapshot["sessions"])?;
-        write_collection(
+        prepared.local.effective = write_sync_business(
             &txn,
-            CONNECTIONS_TABLE,
-            "connection_custom_icons/",
-            original_sessions_value
-                .get("custom_icons")
-                .unwrap_or(&json!([])),
-            entities["sessions"]
-                .get("custom_icons")
-                .unwrap_or(&json!([])),
+            &snapshot,
+            &mut entities,
+            &prepared.local.scope,
+            &application,
+            &mut observe,
         )?;
-        let affected_connections = original_sessions
-            .connections
-            .iter()
-            .filter(|connection| !next_connections.contains(connection.id.as_str()))
-            .map(|connection| connection.id.as_str())
-            .chain(sessions.connections.iter().filter_map(|next| {
-                (original_connections.get(next.id.as_str()).copied() != Some(next))
-                    .then_some(next.id.as_str())
-            }))
-            .collect::<BTreeSet<_>>();
-        remove_connection_indexes_for_ids(&txn, &affected_connections)?;
-        for original in &original_sessions.connections {
-            if !next_connections.contains(original.id.as_str()) {
-                txn.open_table(CONNECTIONS_TABLE)?
-                    .remove(entity_key(CONNECTION_PREFIX, &original.id).as_str())?;
-            }
-        }
-        for (next, connection) in sessions.connections.iter().zip(connections.iter()) {
-            if original_connections.get(next.id.as_str()).copied() != Some(next) {
-                let connection = rebase_connection_in_txn(&txn, connection)?;
-                save_v4_connection_in_txn(&txn, connection)?;
-            }
-        }
-        observe(ApplyPoint::Connections);
-        for old in &original_sessions.groups {
-            if !next_groups.contains(old.id.as_str()) {
-                txn.open_table(GROUPS_TABLE)?
-                    .remove(entity_key(GROUP_PREFIX, &old.id).as_str())?;
-            }
-        }
-        for group in &sessions.groups {
-            if original_groups.get(group.id.as_str()).copied() != Some(group) {
-                save_group_in_txn(&txn, group)?;
-            }
-        }
-        observe(ApplyPoint::Groups);
-        for (entity, table, prefix) in [
-            ("proxies", PROXIES_TABLE, PROXY_PREFIX),
-            ("tunnels", TUNNELS_TABLE, TUNNEL_PREFIX),
-        ] {
-            write_collection(
-                &txn,
-                table,
-                prefix,
-                &serde_json::from_str::<Value>(&snapshot[entity])?,
-                &entities[entity],
-            )?;
-        }
-        for (entity, key, wrapped) in [
-            ("proxy_groups", SETTINGS_PROXY_GROUPS, true),
-            ("tunnel_groups", SETTINGS_TUNNEL_GROUPS, true),
-            ("quick_commands", SETTINGS_QUICK_COMMANDS, false),
-        ] {
-            let old: Value = serde_json::from_str(&snapshot[entity])?;
-            if old != entities[entity] {
-                let next = if wrapped {
-                    // Collection wrappers may carry fields from newer versions.
-                    // Rebase on the locked document before replacing only groups.
-                    let mut document: Value = txn
-                        .open_table(SETTINGS_TABLE)?
-                        .get(key)?
-                        .map(|raw| serde_json::from_slice(raw.value()))
-                        .transpose()?
-                        .unwrap_or_else(|| json!({}));
-                    let fields = document.as_object_mut().ok_or_else(invalid)?;
-                    fields.insert("groups".into(), entities[entity].clone());
-                    document
-                } else {
-                    entities[entity].clone()
-                };
-                write_json_in_txn(&txn, SETTINGS_TABLE, key, &next)?;
-            }
-        }
-        observe(ApplyPoint::Collections);
-        let old_notes: Value = serde_json::from_str(&snapshot["notes"])?;
-        if old_notes != entities["notes"] {
-            replace_notes_snapshot_in_txn(&txn, &notes)?;
-        }
-        observe(ApplyPoint::Notes);
-        let old_settings = original_settings;
-        if old_settings != entities["settings"] {
-            write_json_in_txn(
-                &txn,
-                SETTINGS_TABLE,
-                SETTINGS_DEFAULT,
-                &entities["settings"],
-            )?;
-        }
-        observe(ApplyPoint::Settings);
-        if prepared.local.scope.secrets {
-            secrets::persist(&txn, &snapshot, &entities)?;
-        }
-        if prepared.local.scope.trusted_hosts {
-            trust::persist(&txn, &snapshot, &entities)?;
-        }
-        // Derive the baseline from actual transaction-local records. Untouched
-        // legacy records may omit serde defaults; newly written records may
-        // introduce them. Neither normalization is a later user edit.
-        entities.insert(
-            "sessions".into(),
-            json!({
-                "connections": records_in_txn(&txn, CONNECTIONS_TABLE, CONNECTION_PREFIX)?,
-                "groups": records_in_txn(&txn, GROUPS_TABLE, GROUP_PREFIX)?,
-                "custom_icons": records_in_txn(&txn, CONNECTIONS_TABLE, "connection_custom_icons/")?
-            }),
-        );
-        let applied_entities = entities
-            .iter()
-            .map(|(key, value)| (key.clone(), value.to_string()))
-            .collect();
-        prepared.local.effective = project_entities(&applied_entities, &prepared.local.scope)
-            .map_err(|_| invalid())?
-            .values;
-        if prepared.local.scope.secrets || prepared.local.scope.trusted_hosts {
-            prepared
-                .local
-                .effective
-                .extend(application.effective.into_iter().filter(|(key, _)| {
-                    SyncFieldId::from_key(key).is_some_and(|field| {
-                        (prepared.local.scope.secrets
-                            && nyaterm_core::sync_schema::SECRET_KINDS
-                                .contains(&field.resource.kind.as_str()))
-                            || (prepared.local.scope.trusted_hosts
-                                && nyaterm_core::sync_schema::trust::KINDS
-                                    .contains(&field.resource.kind.as_str()))
-                    })
-                }));
-        }
         prepared.local.applied_generation = generation(&txn)?;
         if !snapshot_only {
             let plaintext = Zeroizing::new(serde_json::to_vec(&prepared.local)?);
@@ -1040,6 +901,186 @@ impl ConnectionStore {
     }
 }
 
+/// Shared transaction-local business writer. Callers own validation, CAS and
+/// replica persistence; no I/O or password derivation occurs under this lock.
+fn write_sync_business(
+    txn: &redb::WriteTransaction,
+    snapshot: &BTreeMap<String, String>,
+    entities: &mut BTreeMap<String, Value>,
+    scope: &SyncScope,
+    application: &SyncApplication,
+    observe: &mut impl FnMut(ApplyPoint),
+) -> Result<SyncValues, StorageError> {
+    let sessions: SessionsConfig = serde_json::from_value(entities["sessions"].clone())?;
+    let notes: NotesSnapshot = serde_json::from_value(entities["notes"].clone())?;
+    let connections = sessions
+        .connections
+        .iter()
+        .cloned()
+        .map(PreparedConnectionForStorage)
+        .collect::<Vec<_>>();
+    let original_sessions: SessionsConfig = serde_json::from_str(&snapshot["sessions"])?;
+    let original_connections = original_sessions
+        .connections
+        .iter()
+        .map(|connection| (connection.id.as_str(), connection))
+        .collect::<BTreeMap<_, _>>();
+    let next_connections = sessions
+        .connections
+        .iter()
+        .map(|connection| connection.id.as_str())
+        .collect::<BTreeSet<_>>();
+    let original_groups = original_sessions
+        .groups
+        .iter()
+        .map(|group| (group.id.as_str(), group))
+        .collect::<BTreeMap<_, _>>();
+    let next_groups = sessions
+        .groups
+        .iter()
+        .map(|group| group.id.as_str())
+        .collect::<BTreeSet<_>>();
+    let original_sessions_value: Value = serde_json::from_str(&snapshot["sessions"])?;
+    write_collection(
+        txn,
+        CONNECTIONS_TABLE,
+        "connection_custom_icons/",
+        original_sessions_value
+            .get("custom_icons")
+            .unwrap_or(&json!([])),
+        entities["sessions"]
+            .get("custom_icons")
+            .unwrap_or(&json!([])),
+    )?;
+    let affected_connections = original_sessions
+        .connections
+        .iter()
+        .filter(|connection| !next_connections.contains(connection.id.as_str()))
+        .map(|connection| connection.id.as_str())
+        .chain(sessions.connections.iter().filter_map(|next| {
+            (original_connections.get(next.id.as_str()).copied() != Some(next))
+                .then_some(next.id.as_str())
+        }))
+        .collect::<BTreeSet<_>>();
+    remove_connection_indexes_for_ids(txn, &affected_connections)?;
+    for original in &original_sessions.connections {
+        if !next_connections.contains(original.id.as_str()) {
+            txn.open_table(CONNECTIONS_TABLE)?
+                .remove(entity_key(CONNECTION_PREFIX, &original.id).as_str())?;
+        }
+    }
+    for (next, connection) in sessions.connections.iter().zip(connections.iter()) {
+        if original_connections.get(next.id.as_str()).copied() != Some(next) {
+            let connection = rebase_connection_in_txn(txn, connection)?;
+            save_v4_connection_in_txn(txn, connection)?;
+        }
+    }
+    observe(ApplyPoint::Connections);
+    for old in &original_sessions.groups {
+        if !next_groups.contains(old.id.as_str()) {
+            txn.open_table(GROUPS_TABLE)?
+                .remove(entity_key(GROUP_PREFIX, &old.id).as_str())?;
+        }
+    }
+    for group in &sessions.groups {
+        if original_groups.get(group.id.as_str()).copied() != Some(group) {
+            save_group_in_txn(txn, group)?;
+        }
+    }
+    observe(ApplyPoint::Groups);
+    for (entity, table, prefix) in [
+        ("proxies", PROXIES_TABLE, PROXY_PREFIX),
+        ("tunnels", TUNNELS_TABLE, TUNNEL_PREFIX),
+    ] {
+        write_collection(
+            txn,
+            table,
+            prefix,
+            &serde_json::from_str::<Value>(&snapshot[entity])?,
+            &entities[entity],
+        )?;
+    }
+    for (entity, key, wrapped) in [
+        ("proxy_groups", SETTINGS_PROXY_GROUPS, true),
+        ("tunnel_groups", SETTINGS_TUNNEL_GROUPS, true),
+        ("quick_commands", SETTINGS_QUICK_COMMANDS, false),
+    ] {
+        let old: Value = serde_json::from_str(&snapshot[entity])?;
+        if old != entities[entity] {
+            let next = if wrapped {
+                // Collection wrappers may carry fields from newer versions.
+                // Rebase on the locked document before replacing only groups.
+                let mut document: Value = txn
+                    .open_table(SETTINGS_TABLE)?
+                    .get(key)?
+                    .map(|raw| serde_json::from_slice(raw.value()))
+                    .transpose()?
+                    .unwrap_or_else(|| json!({}));
+                let fields = document.as_object_mut().ok_or_else(invalid)?;
+                fields.insert("groups".into(), entities[entity].clone());
+                document
+            } else {
+                entities[entity].clone()
+            };
+            write_json_in_txn(txn, SETTINGS_TABLE, key, &next)?;
+        }
+    }
+    observe(ApplyPoint::Collections);
+    let old_notes: Value = serde_json::from_str(&snapshot["notes"])?;
+    if old_notes != entities["notes"] {
+        replace_notes_snapshot_in_txn(txn, &notes)?;
+    }
+    observe(ApplyPoint::Notes);
+    let old_settings: Value = serde_json::from_str(&snapshot["settings"])?;
+    if old_settings != entities["settings"] {
+        write_json_in_txn(txn, SETTINGS_TABLE, SETTINGS_DEFAULT, &entities["settings"])?;
+    }
+    observe(ApplyPoint::Settings);
+    if scope.secrets {
+        secrets::persist(txn, snapshot, entities)?;
+    }
+    if scope.trusted_hosts {
+        trust::persist(txn, snapshot, entities)?;
+    }
+    // Derive the baseline from actual transaction-local records. Untouched
+    // legacy records may omit serde defaults; newly written records may
+    // introduce them. Neither normalization is a later user edit.
+    entities.insert(
+        "sessions".into(),
+        json!({
+            "connections": records_in_txn(txn, CONNECTIONS_TABLE, CONNECTION_PREFIX)?,
+            "groups": records_in_txn(txn, GROUPS_TABLE, GROUP_PREFIX)?,
+            "custom_icons": records_in_txn(txn, CONNECTIONS_TABLE, "connection_custom_icons/")?
+        }),
+    );
+    let applied_entities = entities
+        .iter()
+        .map(|(key, value)| (key.clone(), value.to_string()))
+        .collect();
+    let mut effective = project_entities(&applied_entities, scope)
+        .map_err(|_| invalid())?
+        .values;
+    if scope.secrets || scope.trusted_hosts {
+        effective.extend(
+            application
+                .effective
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .filter(|(key, _)| {
+                    SyncFieldId::from_key(key).is_some_and(|field| {
+                        (scope.secrets
+                            && nyaterm_core::sync_schema::SECRET_KINDS
+                                .contains(&field.resource.kind.as_str()))
+                            || (scope.trusted_hosts
+                                && nyaterm_core::sync_schema::trust::KINDS
+                                    .contains(&field.resource.kind.as_str()))
+                    })
+                }),
+        );
+    }
+    Ok(effective)
+}
+
 fn constrain_application(
     snapshot: &BTreeMap<String, String>,
     local: &SyncValues,
@@ -1059,7 +1100,7 @@ fn constrain_application(
                 return Err(invalid());
             }
             reconstruct(&mut candidate, values, scope)?;
-            if !scope.secrets {
+            if !scope.secrets || selection::excludes_inline_credentials(&original)? {
                 secrets::validate_excluded_bindings(&candidate, &original)?;
             }
             validate_relationships(&candidate)?;

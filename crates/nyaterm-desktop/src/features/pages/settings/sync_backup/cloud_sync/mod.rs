@@ -23,6 +23,7 @@ use super::super::{
 
 mod preview;
 mod providers;
+mod selection;
 impl SettingsPanel {
     fn cloud_sync_provider_select(
         &mut self,
@@ -272,7 +273,9 @@ impl SettingsPanel {
             || self.settings.config_path_prompt_active();
         let actions_busy = prompt_busy || self.cloud_sync.job_running();
         let can_run_actions = action_block_message.is_none() && !actions_busy;
-        let can_run_enabled_actions = can_run_actions && self.cloud_sync.settings().enabled;
+        let can_run_enabled_actions = can_run_actions
+            && self.cloud_sync.settings().enabled
+            && !self.cloud_sync.settings().selection.is_empty();
         let sync_state_key = cloud_sync_state_i18n_key(
             self.cloud_sync.settings().enabled,
             cloud_conflict.is_some(),
@@ -522,6 +525,7 @@ impl SettingsPanel {
                     ))
                     .child(provider_fields),
             ))
+            .child(self.cloud_sync_selection_section(auto_sync_enabled, cx))
             .child(settings_form_section(
                 palette,
                 Some(t!("settings.autoSyncStrategy")),
@@ -702,8 +706,7 @@ impl SettingsPanel {
                 palette,
                 Some(t!("settings.syncConflictSection")),
                 None,
-                if crate::features::sync::effective_protocol_version(self.cloud_sync.settings())
-                    == 4
+                if crate::features::sync::uses_causal_sync(self.cloud_sync.settings())
                     && self.cloud_sync.v4_preview.is_some()
                 {
                     self.cloud_sync_preview(can_run_enabled_actions, cx)
