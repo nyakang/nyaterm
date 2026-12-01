@@ -331,6 +331,24 @@ impl NyaTermApp {
                         );
                         continue;
                     }
+                    crate::models::WorkspaceTabId::Note(id) => {
+                        let (name, dirty) = self.note_tab_title(&id, cx);
+                        list = list.child(
+                            div()
+                                .id(gpui::SharedString::from(format!("open-note-{id}")))
+                                .px_3()
+                                .py_2()
+                                .text_xs()
+                                .cursor_pointer()
+                                .child(if dirty { format!("● {name}") } else { name })
+                                .on_click(cx.listener(move |app, _, window, cx| {
+                                    app.activate_workspace_tab(&key, cx);
+                                    app.shell.close_root_menus();
+                                    app.focus_active_workspace_surface(window, cx);
+                                })),
+                        );
+                        continue;
+                    }
                     crate::models::WorkspaceTabId::Session(_) => {}
                 }
                 let Some(session) = self.session.session_info(&key) else {

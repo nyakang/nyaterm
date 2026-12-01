@@ -349,6 +349,7 @@ impl SessionFeatureState {
         session_id: &str,
     ) -> Option<SessionDisconnectUpdate> {
         let metadata = self.metadata.get_mut(session_id)?;
+        self.input_instances.remove(session_id);
         let already_disconnected = metadata.disconnected;
         metadata.disconnected = true;
         match &mut metadata.launch_config {

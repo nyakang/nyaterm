@@ -291,6 +291,30 @@ impl NyaTermApp {
         );
     }
 
+    pub(in crate::features) fn submit_terminal_local_progress(
+        &self,
+        session_id: &str,
+        command: nyaterm_terminal::local_progress::LocalProgressCommand,
+    ) {
+        if self.terminal.session_id_is_retired(session_id) {
+            return;
+        }
+        if matches!(
+            command,
+            nyaterm_terminal::local_progress::LocalProgressCommand::Begin { .. }
+        ) {
+            self.terminal.view.frame_pipeline.ensure_session(
+                session_id.to_owned(),
+                self.effective_session_encoding(session_id),
+                self.terminal_scrollback_line_limit(),
+            );
+        }
+        self.terminal
+            .view
+            .frame_pipeline
+            .submit_local_progress(session_id.to_owned(), command);
+    }
+
     pub(in crate::features) fn submit_terminal_frame_outputs(
         &self,
         outputs: Vec<(String, Vec<u8>)>,
@@ -1002,6 +1026,12 @@ impl NyaTermApp {
         if !self.session.has_session(&session_id) {
             return TerminalFrameApplyResult::default();
         }
+        self.terminal
+            .editing
+            .sessions
+            .entry(session_id.clone())
+            .or_default()
+            .command_running = command_running;
         // Output effects and text remain ordered even when their picture predates
         // the current preview. Only presentation data is rejected.
         let layout_current =

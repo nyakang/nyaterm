@@ -53,6 +53,14 @@ impl NyaTermApp {
                         this.record_keybinding_keystroke(&event.keystroke, cx);
                         return true;
                     }
+                    // Interceptors run before the keymap's text-input preference.
+                    // Honor it here too so AltGr cannot trigger a matching shortcut.
+                    if matches!(
+                        event.input_preference,
+                        gpui::InputPreference::CharacterInput
+                    ) {
+                        return false;
+                    }
                     let window_id = window.window_handle().window_id();
                     let editor_window = this
                         .transfer

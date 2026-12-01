@@ -407,6 +407,17 @@ impl TerminalFramePipeline {
         }
     }
 
+    pub fn submit_local_progress(
+        &self,
+        session_id: String,
+        command: nyaterm_terminal::local_progress::LocalProgressCommand,
+    ) {
+        let _ = self.command_tx.send(TerminalFrameCommand::LocalProgress {
+            session_id,
+            command: Box::new(command),
+        });
+    }
+
     pub fn submit_decoded_output(&self, session_id: String, text: String) {
         if !text.is_empty() {
             let _ = self

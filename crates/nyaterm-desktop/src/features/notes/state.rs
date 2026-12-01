@@ -1,5 +1,5 @@
-use super::editor::NoteEditorWindow;
-use gpui::{App, WeakEntity};
+use super::editor::NoteEditor;
+use gpui::{App, Entity};
 use std::collections::{HashMap, HashSet};
 
 use nyaterm_core::{
@@ -11,6 +11,8 @@ use nyaterm_ui::NyaWindowHandle;
 pub(in crate::features) use nyaterm_notes_gpui::tree::NoteTreeRow;
 
 pub(in crate::features) struct NotesFeatureState {
+    pub(super) shutting_down: bool,
+    pub(super) run_reservations: std::rc::Rc<std::cell::RefCell<HashSet<String>>>,
     folders: Vec<NoteFolder>,
     notes: Vec<NoteSummary>,
     expanded_folder_ids: HashSet<String>,
@@ -19,9 +21,9 @@ pub(in crate::features) struct NotesFeatureState {
     loading: bool,
     error: Option<String>,
     generation: u64,
-    editor_windows: HashMap<String, NyaWindowHandle>,
+    pub(super) editor_windows: HashMap<String, NyaWindowHandle>,
     pending_editor_windows: HashSet<String>,
-    editor_views: HashMap<String, WeakEntity<NoteEditorWindow>>,
+    pub(super) editor_views: HashMap<String, Entity<NoteEditor>>,
     export_request: u64,
     exporting: bool,
 }
@@ -29,6 +31,8 @@ pub(in crate::features) struct NotesFeatureState {
 impl NotesFeatureState {
     pub fn new() -> Self {
         Self {
+            shutting_down: false,
+            run_reservations: Default::default(),
             folders: Vec::new(),
             notes: Vec::new(),
             expanded_folder_ids: HashSet::new(),
@@ -49,16 +53,16 @@ impl NotesFeatureState {
         &self.folders
     }
 
-    pub(super) fn register_editor_view(&mut self, id: String, view: WeakEntity<NoteEditorWindow>) {
+    pub(super) fn register_editor_view(&mut self, id: String, view: Entity<NoteEditor>) {
         self.editor_views.insert(id, view);
     }
 
     pub(super) fn has_unsaved_editors(&self, cx: &App) -> bool {
         !self.pending_editor_windows.is_empty()
-            || self.editor_views.values().any(|view| {
-                view.upgrade()
-                    .is_some_and(|view| view.read(cx).blocks_export())
-            })
+            || self
+                .editor_views
+                .values()
+                .any(|view| view.read(cx).blocks_export())
     }
 
     pub(super) fn has_stale_editors(
@@ -66,10 +70,9 @@ impl NotesFeatureState {
         snapshot: &nyaterm_core::NotesSnapshot,
         cx: &App,
     ) -> bool {
-        self.editor_views.values().any(|view| {
-            view.upgrade()
-                .is_some_and(|view| !view.read(cx).matches_export_snapshot(snapshot))
-        })
+        self.editor_views
+            .values()
+            .any(|view| !view.read(cx).matches_export_snapshot(snapshot))
     }
 
     pub(super) fn begin_export(&mut self) -> Option<u64> {
@@ -388,7 +391,7 @@ impl NotesFeatureState {
     }
 
     pub(in crate::features) fn has_open_editor_windows(&self) -> bool {
-        !self.editor_windows.is_empty() || !self.pending_editor_windows.is_empty()
+        !self.editor_views.is_empty() || !self.pending_editor_windows.is_empty()
     }
 
     pub fn editor_window(&self, note_id: &str) -> Option<NyaWindowHandle> {
@@ -396,15 +399,13 @@ impl NotesFeatureState {
     }
 
     pub fn begin_editor_window(&mut self, note_id: &str) -> bool {
-        self.pending_editor_windows.insert(note_id.to_string())
+        !self.shutting_down && self.pending_editor_windows.insert(note_id.to_string())
     }
 
     pub fn finish_editor_window(&mut self, note_id: String, handle: Option<NyaWindowHandle>) {
         self.pending_editor_windows.remove(&note_id);
         if let Some(handle) = handle {
             self.editor_windows.insert(note_id, handle);
-        } else {
-            self.editor_views.remove(&note_id);
         }
     }
 

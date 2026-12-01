@@ -3011,6 +3011,7 @@ fn synthetic_command_blocks_preserve_order_without_recording_or_output_observers
         ExistingFileBehavior, RecordingContext, RecordingMode, RecordingProfile,
         RecordingRotationPolicy,
     };
+    use nyaterm_terminal::local_progress::{LocalProgressCommand, LocalProgressFrame};
     let directory =
         nyaterm_core::test_support::TestTempDir::new("nyaterm-synthetic-frame-recording");
     let path = directory.path().join("session.log");
@@ -3049,6 +3050,22 @@ fn synthetic_command_blocks_preserve_order_without_recording_or_output_observers
         .unwrap();
     let mut pipeline = TerminalFramePipeline::spawn(writer.clone());
     pipeline.submit_output("s1", b"before\r\n".to_vec(), "UTF-8", 1000);
+    let frame = LocalProgressFrame {
+        title: "Local progress fixture".into(),
+        amount: "1 MB".into(),
+        ratio: Some(0.5),
+        elapsed_secs: 1,
+        speed: "1 MB/s".into(),
+        status: String::new(),
+    };
+    pipeline.submit_local_progress(
+        "s1".into(),
+        LocalProgressCommand::Begin {
+            id: 1,
+            frame: frame.clone(),
+        },
+    );
+    pipeline.submit_local_progress("s1".into(), LocalProgressCommand::Finish { id: 1, frame });
     pipeline.submit_synthetic_output(
         "s1".into(),
         "\x1b[35mAI synthetic fixture\x1b[0m\r\n".into(),
@@ -3058,6 +3075,8 @@ fn synthetic_command_blocks_preserve_order_without_recording_or_output_observers
         .unwrap()
         .unwrap();
     assert!(text.find("before").unwrap() < text.find("AI synthetic fixture").unwrap());
+    assert!(text.find("before").unwrap() < text.find("Local progress fixture").unwrap());
+    assert!(text.find("Local progress fixture").unwrap() < text.find("after").unwrap());
     assert!(text.find("AI synthetic fixture").unwrap() < text.find("after").unwrap());
     let mut events = VecDeque::new();
     pipeline.drain_events_into(&mut events, usize::MAX);
@@ -3069,12 +3088,15 @@ fn synthetic_command_blocks_preserve_order_without_recording_or_output_observers
     for event in events {
         if let TerminalFrameEvent::Output(frame) = event {
             assert!(!frame.visible_text.contains("AI synthetic fixture"));
+            assert!(!frame.visible_text.contains("Local progress fixture"));
+            assert!(frame.effects.pty_write.is_empty());
         }
     }
     writer.stop("s1".into()).unwrap();
     let transcript = std::fs::read_to_string(path).unwrap();
     assert!(transcript.contains("before") && transcript.contains("after"));
     assert!(!transcript.contains("AI synthetic fixture"));
+    assert!(!transcript.contains("Local progress fixture"));
     pipeline.shutdown();
     recording.shutdown();
 }

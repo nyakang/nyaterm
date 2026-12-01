@@ -28,20 +28,22 @@ impl EditorCloseApproval {
 }
 
 impl NyaTermApp {
-    pub(crate) fn has_unconfirmed_editor_changes(&self) -> bool {
-        self.transfer.editor_documents().iter().any(|document| {
-            document.saving
-                || (document.dirty
-                    && !self
-                        .shell
-                        .workspace
-                        .editor_exit_approvals
-                        .get(&document.id)
-                        .is_some_and(|approval| approval.matches(document)))
-        })
+    pub(crate) fn has_unconfirmed_editor_changes(&self, cx: &gpui::App) -> bool {
+        self.notes.has_unapproved_changes(cx)
+            || self.transfer.editor_documents().iter().any(|document| {
+                document.saving
+                    || (document.dirty
+                        && !self
+                            .shell
+                            .workspace
+                            .editor_exit_approvals
+                            .get(&document.id)
+                            .is_some_and(|approval| approval.matches(document)))
+            })
     }
 
-    pub(crate) fn cancel_editor_exit_approval(&mut self) {
+    pub(crate) fn cancel_editor_exit_approval(&mut self, cx: &mut Context<Self>) {
+        self.notes.reset_close_approvals(cx);
         self.settings.take_quit_confirmation();
         self.shell.workspace.editor_exit_approvals.clear();
     }
@@ -98,7 +100,8 @@ impl NyaTermApp {
             WorkspaceTabId::Editor(id) => self.transfer.editor_tab_snapshot(&id)?.session_id,
             WorkspaceTabId::FileManager(_)
             | WorkspaceTabId::Settings
-            | WorkspaceTabId::Plugin(_) => None,
+            | WorkspaceTabId::Plugin(_)
+            | WorkspaceTabId::Note(_) => None,
         }
     }
 
@@ -155,6 +158,7 @@ impl NyaTermApp {
             WorkspaceTabId::FileManager(id) => self.activate_file_manager_tab(&id, cx),
             WorkspaceTabId::Settings => self.activate_settings_workspace_tab(cx),
             WorkspaceTabId::Plugin(id) => self.activate_plugin_tab(&id, cx),
+            WorkspaceTabId::Note(id) => self.activate_note_tab(&id, cx),
         }
     }
 
@@ -243,8 +247,9 @@ impl NyaTermApp {
             .editor_close
             .take()
             .is_some_and(|close| close.exit_session_count.is_some());
+        self.notes.reset_close_approvals(cx);
         if quitting {
-            self.cancel_editor_exit_approval();
+            self.cancel_editor_exit_approval(cx);
             self.update
                 .update(cx, |update, _| update.install_requested = false);
             cx.emit(AppLifecycleEvent::ShutdownCancelled);
@@ -253,12 +258,47 @@ impl NyaTermApp {
         cx.notify();
     }
 
+    pub(in crate::features) fn rekey_note_close_target(&mut self, old: &str, new: &str) {
+        if let Some(close) = self.shell.workspace.editor_close.as_mut() {
+            let old = WorkspaceTabId::Note(old.to_string()).layout_key();
+            let new = WorkspaceTabId::Note(new.to_string()).layout_key();
+            for key in &mut close.targets {
+                if *key == old {
+                    *key = new.clone();
+                }
+            }
+        }
+    }
+
+    pub(in crate::features) fn resume_note_batch_close(&mut self, cx: &mut Context<Self>) {
+        if let Some(close) = self.shell.workspace.editor_close.as_mut() {
+            close.prompt_open = false;
+        }
+        self.continue_workspace_tabs_close(cx);
+    }
+
     pub(in crate::features) fn continue_workspace_tabs_close(&mut self, cx: &mut Context<Self>) {
         let Some(mut close) = self.shell.workspace.editor_close.take() else {
             return;
         };
         if close.prompt_open {
             self.shell.workspace.editor_close = Some(close);
+            return;
+        }
+        if let Some(id) =
+            close
+                .targets
+                .iter()
+                .find_map(|key| match WorkspaceTabId::from_layout_key(key) {
+                    WorkspaceTabId::Note(id) if self.notes.needs_close_approval(&id, cx) => {
+                        Some(id)
+                    }
+                    _ => None,
+                })
+        {
+            close.prompt_open = true;
+            self.shell.workspace.editor_close = Some(close);
+            self.prepare_note_batch_close(&id, cx);
             return;
         }
         if let Some(id) = close.waiting.take() {
@@ -361,6 +401,7 @@ impl NyaTermApp {
                     // Filtered out in `request_workspace_tabs_close`.
                     WorkspaceTabId::Settings => {}
                     WorkspaceTabId::Plugin(id) => self.close_plugin_details(&id, cx),
+                    WorkspaceTabId::Note(id) => self.remove_note_editor(&id, cx),
                 }
             }
             self.release_unreferenced_editor_sessions(cx);
@@ -925,14 +966,14 @@ mod tests {
             });
             app.approve_editor_close(&id);
             app.continue_workspace_tabs_close(cx);
-            assert!(!app.has_unconfirmed_editor_changes());
+            assert!(!app.has_unconfirmed_editor_changes(cx));
             assert_eq!(app.shell.terminal_window_tree(), tree);
             assert!(app.session.has_session("local"));
             assert!(app.transfer.editor_tab_snapshot(&id).unwrap().dirty);
             app.transfer.sync_editor_content(&id, "later edit");
-            assert!(app.has_unconfirmed_editor_changes());
-            app.cancel_editor_exit_approval();
-            assert!(app.has_unconfirmed_editor_changes());
+            assert!(app.has_unconfirmed_editor_changes(cx));
+            app.cancel_editor_exit_approval(cx);
+            assert!(app.has_unconfirmed_editor_changes(cx));
         });
     }
 
