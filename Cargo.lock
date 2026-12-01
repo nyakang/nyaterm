@@ -7781,7 +7781,7 @@ dependencies = [
 [[package]]
 name = "nyaterm-native-protocol"
 version = "1.0.0"
-source = "git+https://github.com/nyakang/nyaterm-plugins?rev=6b29d0d29160efa2a1ca368801dba20c33297297#6b29d0d29160efa2a1ca368801dba20c33297297"
+source = "git+https://github.com/nyakang/nyaterm-plugins?rev=f009e4d2ecfba9ef7d5bf9ed26b8749b77f50f6f#f009e4d2ecfba9ef7d5bf9ed26b8749b77f50f6f"
 dependencies = [
  "serde",
  "serde_json",

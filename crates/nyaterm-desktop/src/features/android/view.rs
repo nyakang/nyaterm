@@ -71,7 +71,7 @@ impl NyaTermApp {
     pub(super) fn poll_android_screen(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         let expected_binding = self
             .android_config_for_session(id)
-            .map(|config| config.binding.generation);
+            .map(|config| config.generation());
         let Some(screen) = self.android.screens.get_mut(id) else {
             return false;
         };

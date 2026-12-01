@@ -2823,6 +2823,7 @@ mod tests {
             response_receivers.push(
                 broker
                     .enqueue_decision_request_for_test(SftpDuplicateRequest {
+                        allow_overwrite: true,
                         direction: SftpTransferDirection::Upload,
                         source_path: format!("/local/{name}"),
                         target_path: format!("/remote/{name}"),
@@ -2957,6 +2958,7 @@ mod tests {
         let broker = vcx.update(|_, cx| app.read(cx).session.prompt_duplicate_broker());
         let batch = UploadBatchDuplicateResolver::new(broker.clone());
         let request = |name: &str| SftpDuplicateRequest {
+            allow_overwrite: true,
             direction: SftpTransferDirection::Upload,
             source_path: format!("/local/{name}"),
             target_path: format!("/remote/{name}"),

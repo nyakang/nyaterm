@@ -222,6 +222,7 @@ impl AdbFileService {
                 raw.extend_from_slice(&entry.name);
                 let path = RemoteFilePath::from_raw(String::from_utf8_lossy(&raw), &raw);
                 Ok(SftpFileEntry {
+                    mtp_object: None,
                     name: String::from_utf8_lossy(&entry.name).into_owned(),
                     path: path.display_path,
                     raw_path_token: path.raw_path_token,
@@ -302,6 +303,7 @@ impl AdbFileService {
                 raw.extend_from_slice(&entry.name);
                 let path = RemoteFilePath::from_raw(String::from_utf8_lossy(&raw), &raw);
                 listing.entries.push(SftpFileEntry {
+                    mtp_object: None,
                     name: String::from_utf8_lossy(&entry.name).into_owned(),
                     path: path.display_path,
                     raw_path_token: path.raw_path_token,
@@ -335,6 +337,7 @@ impl AdbFileService {
     ) -> anyhow::Result<SftpFileProperties> {
         let stat = self.stat_with_control(path, control)?;
         Ok(SftpFileProperties {
+            mtp_object: None,
             name: path
                 .display_path
                 .trim_end_matches('/')
@@ -709,6 +712,7 @@ mod tests {
             assert!(!error.to_string().contains("fixture"));
         }
         let error = raw_path(&RemoteFilePath {
+            mtp_object: None,
             display_path: "/sdcard/".into(),
             raw_path_token: Some("invalid-token".into()),
         })

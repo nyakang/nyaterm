@@ -154,10 +154,57 @@ pub(crate) struct AndroidSessionConfig {
     pub device: nyaterm_core::models::android::AdbDeviceSelector,
     pub directory: String,
     pub screen: nyaterm_core::models::android::AndroidScreenSettings,
-    pub binding: nyaterm_android::adb::client::DeviceBinding,
-    pub client: nyaterm_android::adb::client::AdbClient,
+    pub access: AndroidSessionAccess,
     pub cols: u16,
     pub rows: u16,
+}
+
+#[derive(Clone)]
+pub(crate) struct AdbSessionAccess {
+    pub binding: nyaterm_android::adb::client::DeviceBinding,
+    pub client: nyaterm_android::adb::client::AdbClient,
+}
+#[derive(Clone)]
+pub(crate) enum AndroidSessionAccess {
+    Adb(AdbSessionAccess),
+    Mtp(std::sync::Arc<nyaterm_files::mtp::MtpFileService>),
+    DetachedMtp { generation: u64 },
+}
+impl AndroidSessionConfig {
+    pub fn detach_mtp(&mut self) {
+        if self.is_mtp() {
+            self.access = AndroidSessionAccess::DetachedMtp {
+                generation: self.generation(),
+            };
+        }
+    }
+    pub fn adb(&self) -> Option<&AdbSessionAccess> {
+        if let AndroidSessionAccess::Adb(adb) = &self.access {
+            Some(adb)
+        } else {
+            None
+        }
+    }
+    pub fn adb_mut(&mut self) -> Option<&mut AdbSessionAccess> {
+        if let AndroidSessionAccess::Adb(adb) = &mut self.access {
+            Some(adb)
+        } else {
+            None
+        }
+    }
+    pub fn generation(&self) -> u64 {
+        match &self.access {
+            AndroidSessionAccess::Adb(adb) => adb.binding.generation,
+            AndroidSessionAccess::Mtp(service) => service.client.generation(),
+            AndroidSessionAccess::DetachedMtp { generation } => *generation,
+        }
+    }
+    pub fn is_mtp(&self) -> bool {
+        matches!(
+            self.access,
+            AndroidSessionAccess::Mtp(_) | AndroidSessionAccess::DetachedMtp { .. }
+        )
+    }
 }
 
 impl SessionLaunchConfig {

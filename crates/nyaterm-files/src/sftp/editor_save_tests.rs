@@ -324,6 +324,7 @@ fn save(service: &SftpService) -> anyhow::Result<RemoteTextWriteResult> {
     );
     service.write_text_document_path(
         &RemoteFilePath {
+            mtp_object: None,
             display_path: "/file.txt".into(),
             raw_path_token: None,
         },

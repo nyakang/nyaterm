@@ -22,6 +22,7 @@ use rust_i18n::t;
 pub(in crate::features) enum FileOperationEndpoint {
     Local,
     Adb(String),
+    Mtp(String),
     Session(String),
     /// A saved source with no live session. It must never fall back to local I/O.
     OfflineConnection(String),
@@ -39,6 +40,7 @@ impl FileOperationEndpoint {
         match self {
             Self::Local => FileBrowserBackendKind::Local,
             Self::Adb(_) => FileBrowserBackendKind::Adb,
+            Self::Mtp(_) => FileBrowserBackendKind::Mtp,
             _ => FileBrowserBackendKind::Remote,
         }
     }
@@ -74,6 +76,7 @@ pub(in crate::features) enum FileOperationRequest {
 
 #[derive(Clone)]
 pub(in crate::features) struct FileOperationContext {
+    pub mtp_generation: Option<u64>,
     pub request: FileOperationRequest,
     pub source_label: String,
     pub target_label: String,
@@ -116,6 +119,10 @@ impl FileOperationContext {
 
     pub(in crate::features) fn can_pause(&self) -> bool {
         matches!(self.request, FileOperationRequest::Transfer(_))
+            && !matches!(
+                self.endpoints(),
+                (FileOperationEndpoint::Mtp(_), _) | (_, FileOperationEndpoint::Mtp(_))
+            )
     }
 
     pub(in crate::features) fn is_delete(&self) -> bool {
@@ -136,6 +143,21 @@ impl NyaTermApp {
         intent: FileTransferIntent,
         cx: &mut Context<Self>,
     ) {
+        if matches!(
+            (&intent.source, &intent.target),
+            (FileOperationEndpoint::Mtp(_), _) | (_, FileOperationEndpoint::Mtp(_))
+        ) && (intent.operation != FileTransferOperation::Copy
+            || !matches!(
+                (&intent.source, &intent.target),
+                (FileOperationEndpoint::Mtp(_), FileOperationEndpoint::Local)
+                    | (FileOperationEndpoint::Local, FileOperationEndpoint::Mtp(_))
+            ))
+        {
+            self.shell
+                .set_status(nyaterm_android::mtp::ErrorCode::Unsupported.to_string());
+            cx.notify();
+            return;
+        }
         // Each queue item retains its own source. A failed item can be retried
         // without replaying siblings that already completed (especially moves).
         let FileTransferIntent {
@@ -163,6 +185,7 @@ impl NyaTermApp {
                 operation,
             };
             let context = FileOperationContext {
+                mtp_generation: None,
                 source_label: self.endpoint_label(&item.source),
                 target_label: self.endpoint_label(&item.target),
                 request: FileOperationRequest::Transfer(item),
@@ -177,9 +200,18 @@ impl NyaTermApp {
         intent: FileMutationIntent,
         cx: &mut Context<Self>,
     ) {
+        if matches!(intent.endpoint, FileOperationEndpoint::Mtp(_))
+            && !matches!(intent.mutation, FileMutation::CreateDirectory(_))
+        {
+            self.shell
+                .set_status(nyaterm_android::mtp::ErrorCode::Unsupported.to_string());
+            cx.notify();
+            return;
+        }
         let label = self.endpoint_label(&intent.endpoint);
         self.enqueue_file_operation(
             FileOperationContext {
+                mtp_generation: None,
                 source_label: label.clone(),
                 target_label: label,
                 request: FileOperationRequest::Mutation(intent),
@@ -191,15 +223,16 @@ impl NyaTermApp {
 
     fn enqueue_file_operation(
         &mut self,
-        context: FileOperationContext,
+        mut context: FileOperationContext,
         retry: Option<String>,
         cx: &mut Context<Self>,
     ) {
         let (source, target) = context.endpoints();
+        let (source, target) = (source.clone(), target.clone());
         let services = self
-            .file_browser_service_for_endpoint(source)
+            .file_browser_service_for_endpoint(&source)
             .and_then(|source_service| {
-                self.file_browser_service_for_endpoint(target)
+                self.file_browser_service_for_endpoint(&target)
                     .map(|target_service| (source_service, target_service))
             });
         let (source_service, target_service) = match services {
@@ -209,6 +242,25 @@ impl NyaTermApp {
                 return;
             }
         };
+        let mtp_generation = [&source_service, &target_service]
+            .into_iter()
+            .find_map(|service| {
+                if let nyaterm_files::file_browser::FileBrowserService::Mtp(service) = service {
+                    Some(service.client.generation())
+                } else {
+                    None
+                }
+            });
+        if context.mtp_generation.is_some() && context.mtp_generation != mtp_generation {
+            self.report_transfer_entry_error(
+                "file-operation",
+                source.kind(),
+                &nyaterm_android::mtp::Error::Disconnected.into(),
+                cx,
+            );
+            return;
+        }
+        context.mtp_generation = mtp_generation;
         let (source_path, target_path, parent, name) = match &context.request {
             FileOperationRequest::Transfer(intent) => {
                 let Some(entry) = intent.entries.first() else {
@@ -311,7 +363,14 @@ impl NyaTermApp {
         let policy = if moving {
             SftpDuplicatePolicy::Skip
         } else {
-            self.transfer.duplicate_policy()
+            if matches!(
+                context.endpoints(),
+                (FileOperationEndpoint::Mtp(_), _) | (_, FileOperationEndpoint::Mtp(_))
+            ) {
+                SftpDuplicatePolicy::Ask
+            } else {
+                self.transfer.duplicate_policy()
+            }
         };
         let resolver = (policy == SftpDuplicatePolicy::Ask).then(|| {
             self.session.prompt_duplicate_broker() as std::sync::Arc<dyn SftpDuplicateResolver>

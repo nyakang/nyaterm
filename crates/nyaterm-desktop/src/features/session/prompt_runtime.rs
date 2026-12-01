@@ -755,8 +755,9 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn drain_duplicate_prompts(&mut self) -> bool {
+        let cleared = self.session.prompts.clear_cancelled_duplicate();
         let Some(target) = self.session.prompts.activate_next_duplicate() else {
-            return false;
+            return cleared;
         };
         self.shell.set_status(format!(
             "remote transfer duplicate decision required for {target}"

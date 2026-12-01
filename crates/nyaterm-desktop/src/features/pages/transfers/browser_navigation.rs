@@ -83,6 +83,7 @@ impl NyaTermApp {
             .browser_session_cache(session_id)
             .is_some_and(|cache| {
                 nyaterm_files::adb::raw_path(&RemoteFilePath {
+                    mtp_object: None,
                     display_path: cache.current_path.clone(),
                     raw_path_token: cache.current_raw_path_token.clone(),
                 })
@@ -285,6 +286,7 @@ impl NyaTermApp {
         {
             remote_ancestor_selection(
                 RemoteFilePath {
+                    mtp_object: None,
                     display_path: rollback.browser_path.clone(),
                     raw_path_token: rollback.browser_raw_path_token.clone(),
                 },

@@ -1182,6 +1182,7 @@ mod tests {
             app.transfer.track_file_operation(
                 "fm-job".into(),
                 crate::features::transfers::file_operations::FileOperationContext {
+                    mtp_generation: None,
                     request: crate::features::transfers::file_operations::FileOperationRequest::Mutation(
                         crate::features::transfers::file_operations::FileMutationIntent {
                             endpoint: crate::features::file_manager::PaneEndpoint::Local,

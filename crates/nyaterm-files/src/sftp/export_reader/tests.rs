@@ -443,6 +443,7 @@ fn directory_export_enumerates_raw_paths_and_empty_folders_without_reading_conte
             .insert(b"/tree-\xff/raw-\xfe".to_vec(), b"nested".to_vec());
     }
     let root = SftpFileEntry {
+        mtp_object: None,
         name: "folder".into(),
         path: "/display-only".into(),
         file_type: SftpFileType::Directory,

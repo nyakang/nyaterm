@@ -358,7 +358,10 @@ impl SessionFeatureState {
             | crate::models::SessionLaunchConfig::AdbScreen(config) => {
                 // Reconnect reacquires through the registry. A retained tab is
                 // not an active user of the old native component version.
-                config.client.component = None;
+                config.detach_mtp();
+                if let Some(adb) = config.adb_mut() {
+                    adb.client.component = None;
+                }
             }
             _ => {}
         }

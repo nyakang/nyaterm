@@ -12,6 +12,7 @@ pub(in crate::features) enum TabSessionCapability {
     Spice,
     AdbShell,
     AdbView,
+    MtpFiles,
 }
 
 impl TabSessionCapability {
@@ -26,6 +27,7 @@ impl TabSessionCapability {
             SessionLaunchConfig::Vnc(_) => Self::Vnc,
             SessionLaunchConfig::Spice(_) => Self::Spice,
             SessionLaunchConfig::AdbShell(_) => Self::AdbShell,
+            SessionLaunchConfig::AdbFiles(config) if config.is_mtp() => Self::MtpFiles,
             SessionLaunchConfig::AdbFiles(_) | SessionLaunchConfig::AdbScreen(_) => Self::AdbView,
             SessionLaunchConfig::Ftp(_) => Self::AdbView,
         }
@@ -102,14 +104,26 @@ impl TabActionPolicy {
                 && input.has_copyable_ssh_host,
             session_spawn: supports_terminal_actions,
             ssh_multiplex: input.session == TabSessionCapability::Ssh,
-            reconnect: supports_terminal_actions || input.session == TabSessionCapability::AdbView,
-            disconnect: supports_terminal_actions || input.session == TabSessionCapability::AdbView,
+            reconnect: supports_terminal_actions
+                || matches!(
+                    input.session,
+                    TabSessionCapability::AdbView | TabSessionCapability::MtpFiles
+                ),
+            disconnect: supports_terminal_actions
+                || matches!(
+                    input.session,
+                    TabSessionCapability::AdbView | TabSessionCapability::MtpFiles
+                ),
             ai: supports_terminal_actions,
             android_screen: matches!(
                 input.session,
                 TabSessionCapability::AdbShell | TabSessionCapability::AdbView
             ),
-            split: supports_terminal_actions || input.session == TabSessionCapability::AdbView,
+            split: supports_terminal_actions
+                || matches!(
+                    input.session,
+                    TabSessionCapability::AdbView | TabSessionCapability::MtpFiles
+                ),
             session_info: input.has_source_connection,
         };
         let availability = TabActionAvailability {

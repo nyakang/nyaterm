@@ -565,6 +565,19 @@ impl SessionPromptState {
         state.request.otp_id.clone()
     }
 
+    pub(in crate::features) fn clear_cancelled_duplicate(&mut self) -> bool {
+        if self.active_duplicate_prompt.as_ref().is_some_and(|prompt| {
+            prompt
+                .control
+                .as_ref()
+                .is_some_and(|control| control.is_cancelled())
+        }) {
+            self.active_duplicate_prompt = None;
+            return true;
+        }
+        false
+    }
+
     pub(in crate::features) fn activate_next_duplicate(&mut self) -> Option<String> {
         if self.active_duplicate_prompt.is_some() || !self.duplicate_prompts.has_pending() {
             return None;
@@ -572,6 +585,7 @@ impl SessionPromptState {
         let request = self.duplicate_prompts.pop_pending()?;
         let target = request.request.target_path.clone();
         self.active_duplicate_prompt = Some(SftpDuplicatePromptState {
+            control: request.control,
             id: request.id,
             request: request.request,
             response_tx: request.response_tx,

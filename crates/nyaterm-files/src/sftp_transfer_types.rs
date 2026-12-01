@@ -166,6 +166,7 @@ pub enum SftpDuplicateDecision {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SftpDuplicateRequest {
+    pub allow_overwrite: bool,
     pub direction: SftpTransferDirection,
     pub source_path: String,
     pub target_path: String,
@@ -233,6 +234,21 @@ pub trait SftpDuplicateResolver: Send + Sync {
         &self,
         request: &SftpDuplicateRequest,
     ) -> Result<SftpDuplicateDecision, String>;
+
+    fn resolve_duplicate_cancellable(
+        &self,
+        request: &SftpDuplicateRequest,
+        control: &crate::sftp::SftpTransferControl,
+    ) -> Result<SftpDuplicateDecision, String> {
+        control
+            .check_cancelled()
+            .map_err(|error| error.to_string())?;
+        let decision = self.resolve_duplicate(request)?;
+        control
+            .check_cancelled()
+            .map_err(|error| error.to_string())?;
+        Ok(decision)
+    }
 }
 
 struct DownloadTargetOwner {

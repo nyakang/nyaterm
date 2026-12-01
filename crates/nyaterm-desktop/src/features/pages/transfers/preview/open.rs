@@ -234,6 +234,7 @@ impl NyaTermApp {
             return;
         };
         let entry = SftpFileEntry {
+            mtp_object: None,
             name: tab.name,
             path: tab.remote_path,
             file_type: nyaterm_files::sftp::SftpFileType::File,

@@ -559,6 +559,7 @@ impl NyaTermApp {
                 local_path,
             } => {
                 let remote_file_path = RemoteFilePath {
+                    mtp_object: None,
                     display_path: remote_path.clone(),
                     raw_path_token,
                 };

@@ -74,6 +74,10 @@ pub(in crate::features) struct TransferDragExportService;
 
 impl TransferDragExportService {
     fn sources(selection: &TransferSelection) -> anyhow::Result<Vec<DragExportSource>> {
+        anyhow::ensure!(
+            selection.backend != FileBrowserBackendKind::Mtp,
+            nyaterm_android::mtp::ErrorCode::Unsupported
+        );
         anyhow::ensure!(!selection.entries.is_empty(), "no files selected");
         selection
             .entries
@@ -258,6 +262,12 @@ impl TransferDragExportService {
                         );
                         let source = SnapshotReadSource::new(service, file, factory, parent)
                             .with_path_options(options);
+                        let (control, cleanup) = source.cancellation_cleanup();
+                        lifetime.register_cleanup(control, cleanup);
+                        ReadSource::Snapshot(source)
+                    }
+                    WeakFileBrowserService::Mtp(service) => {
+                        let source = SnapshotReadSource::new(service, file, factory, parent);
                         let (control, cleanup) = source.cancellation_cleanup();
                         lifetime.register_cleanup(control, cleanup);
                         ReadSource::Snapshot(source)
@@ -595,6 +605,7 @@ mod tests {
     use nyaterm_files::sftp::{SftpFileEntry, SftpFileType};
     fn entry(name: &str, kind: SftpFileType) -> SftpFileEntry {
         SftpFileEntry {
+            mtp_object: None,
             name: name.into(),
             path: format!("/remote/{name}"),
             file_type: kind,

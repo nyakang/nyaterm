@@ -6,7 +6,11 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+test-support = ["dep:tempfile"]
+
 [dependencies]
+tempfile = { workspace = true, optional = true }
 semver.workspace = true
 nyaterm-native-protocol.workspace = true
 nyaterm-core.workspace = true

@@ -320,6 +320,8 @@ pub(crate) struct ConnectionEditorState {
     /// basic-info tab, saving reusable parameters instead of a connection.
     pub(crate) defaults_mode: bool,
     pub(crate) android_usb: bool,
+    pub(crate) android_mtp: bool,
+    pub(crate) android_unsupported: bool,
     pub(crate) android_screen: nyaterm_core::models::android::AndroidScreenSettings,
     pub(crate) id: Option<String>,
     pub(crate) kind: ConnectionKindTab,

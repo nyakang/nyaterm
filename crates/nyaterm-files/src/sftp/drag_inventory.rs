@@ -133,6 +133,7 @@ impl SftpService {
                             let child_relative = relative_path.join(&name);
                             pending.push((
                                 SftpFileEntry {
+                                    mtp_object: None,
                                     name,
                                     path,
                                     file_type,
@@ -196,6 +197,7 @@ mod tests {
 
     fn root() -> SftpFileEntry {
         SftpFileEntry {
+            mtp_object: None,
             name: "folder".into(),
             path: "/folder".into(),
             file_type: SftpFileType::Directory,

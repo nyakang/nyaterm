@@ -574,7 +574,7 @@ impl NyaTermApp {
                     .ok()?,
                 )
             }
-            FileBrowserBackendKind::Adb => return None,
+            FileBrowserBackendKind::Mtp | FileBrowserBackendKind::Adb => return None,
         };
         let runtime = &mut self.terminal.assist.commands.path_completion;
         if runtime.jobs.is_none() {

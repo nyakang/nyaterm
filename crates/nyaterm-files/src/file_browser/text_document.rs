@@ -20,6 +20,7 @@ impl FileBrowserService {
         max_bytes: u64,
     ) -> anyhow::Result<ByteDocument> {
         match self {
+            Self::Mtp(_) => anyhow::bail!(nyaterm_android::mtp::ErrorCode::Unsupported),
             Self::Remote(service) => service.read_document_bytes(path, max_bytes),
             Self::Adb(service) => service.read_document_bytes(path, max_bytes),
             Self::Local(service) => {
@@ -85,6 +86,7 @@ impl FileBrowserService {
         // Validate the entire output before any backend can create or truncate a file.
         let bytes = request.format.encode(request.content, request.max_bytes)?;
         match self {
+            Self::Mtp(_) => anyhow::bail!(nyaterm_android::mtp::ErrorCode::Unsupported),
             Self::Local(service) => service.write_document_bytes(
                 resolve_local_path(&path.display_path),
                 &bytes,

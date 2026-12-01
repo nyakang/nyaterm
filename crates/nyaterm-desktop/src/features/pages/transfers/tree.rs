@@ -622,6 +622,7 @@ mod tests {
     #[test]
     fn hover_details_omit_unknown_metadata_and_directory_sizes() {
         let entry = SftpFileEntry {
+            mtp_object: None,
             name: "folder".into(),
             path: "/folder".into(),
             file_type: SftpFileType::Directory,
@@ -642,6 +643,7 @@ mod tests {
     #[test]
     fn hover_details_use_only_cached_entry_metadata() {
         let entry = SftpFileEntry {
+            mtp_object: None,
             name: "report.txt".into(),
             path: "/report.txt".into(),
             file_type: SftpFileType::File,

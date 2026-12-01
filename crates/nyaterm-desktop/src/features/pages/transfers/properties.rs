@@ -49,6 +49,7 @@ impl NyaTermApp {
         }
         let name = remote_file_name(&path);
         let entry = SftpFileEntry {
+            mtp_object: None,
             name: if name.is_empty() { path.clone() } else { name },
             path,
             file_type: SftpFileType::Directory,
@@ -313,6 +314,7 @@ impl NyaTermApp {
             self.transfer.begin_properties_save();
             self.start_sftp_properties_update_job(
                 RemoteFilePath {
+                    mtp_object: None,
                     display_path: properties.path,
                     raw_path_token: state.entry.raw_path_token,
                 },
@@ -365,6 +367,7 @@ impl NyaTermApp {
         self.transfer.begin_properties_save();
         self.start_sftp_properties_update_job(
             RemoteFilePath {
+                mtp_object: None,
                 display_path: properties.path,
                 raw_path_token: state.entry.raw_path_token,
             },

@@ -117,6 +117,7 @@ mod tests {
     use std::sync::Arc;
     fn entry(name: &str, file_type: SftpFileType, target_is_directory: bool) -> SftpFileEntry {
         SftpFileEntry {
+            mtp_object: None,
             name: name.to_string(),
             path: name.to_string(),
             file_type,

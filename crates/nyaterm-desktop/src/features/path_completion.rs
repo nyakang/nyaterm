@@ -404,6 +404,7 @@ mod tests {
         Arc::new(CompletionListing {
             complete: true,
             entries: vec![SftpFileEntry {
+                mtp_object: None,
                 name: "child".into(),
                 path: "/base/child".into(),
                 raw_path_token: RemoteFilePath::from_raw("", b"/base/child").raw_path_token,

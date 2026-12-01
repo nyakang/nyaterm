@@ -41,6 +41,7 @@ impl FileBrowserService {
             return Ok(Vec::new());
         }
         match self {
+            Self::Mtp(_) => anyhow::bail!(nyaterm_android::mtp::ErrorCode::Unsupported),
             Self::Local(_) => {
                 let mut result = Vec::with_capacity(paths.len());
                 for path in paths {
@@ -70,6 +71,7 @@ impl FileBrowserService {
         deadline: Instant,
     ) -> anyhow::Result<DirectoryListing> {
         match self {
+            Self::Mtp(_) => anyhow::bail!(nyaterm_android::mtp::ErrorCode::Unsupported),
             Self::Local(_) => list_local(path, limits, &control, deadline),
             Self::Remote(service) => {
                 service.list_directory_lightweight(path, limits, control, deadline)

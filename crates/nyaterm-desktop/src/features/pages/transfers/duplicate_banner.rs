@@ -102,6 +102,10 @@ impl Render for DuplicatePromptDialogContent {
                 SftpDuplicateDecision::Rename,
             ),
         ] {
+            if decision == SftpDuplicateDecision::Overwrite && !self.prompt.request.allow_overwrite
+            {
+                continue;
+            }
             let app = self.app.clone();
             let answered = self.answered.clone();
             let request = self.prompt.clone();

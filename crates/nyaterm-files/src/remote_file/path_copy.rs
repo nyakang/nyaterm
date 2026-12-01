@@ -11,6 +11,9 @@ use std::path::PathBuf;
 
 fn browser(endpoint: &FileTransferEndpoint) -> (FileBrowserService, RemoteFilePath) {
     match endpoint {
+        FileTransferEndpoint::Mtp { service, path } => {
+            (FileBrowserService::Mtp(service.clone()), path.clone())
+        }
         FileTransferEndpoint::Local(path) => (
             FileBrowserService::local(),
             RemoteFilePath::new(path.to_string_lossy()),
@@ -47,6 +50,9 @@ fn exists(
     control: &crate::sftp::SftpTransferControl,
 ) -> anyhow::Result<bool> {
     match endpoint {
+        FileTransferEndpoint::Mtp { .. } => {
+            anyhow::bail!(nyaterm_android::mtp::ErrorCode::Unsupported)
+        }
         FileTransferEndpoint::Adb { service, path } => service.exists(path),
         FileTransferEndpoint::Local(path) => match std::fs::symlink_metadata(path) {
             Ok(_) => Ok(true),
@@ -264,6 +270,7 @@ fn node(
                         .duplicate_resolver()
                         .ok_or_else(|| anyhow::anyhow!("file conflict requires a decision"))?
                         .resolve_duplicate(&SftpDuplicateRequest {
+                            allow_overwrite: true,
                             direction: match (&request.source, &request.destination) {
                                 (FileTransferEndpoint::Local(_), _) => {
                                     SftpTransferDirection::Upload
@@ -361,6 +368,7 @@ fn node(
             let (_, child_source_path) = browser(&endpoint);
             let child_properties = inventory.properties(&endpoint)?;
             let entry = crate::sftp::SftpFileEntry {
+                mtp_object: None,
                 name: child_properties.name,
                 path: child_source_path.display_path.clone(),
                 raw_path_token: child_source_path.raw_path_token.clone(),
@@ -419,6 +427,9 @@ fn node(
         if request.options.transfer_options().preserve_timestamps {
             if let Some(modified) = properties.modified_at {
                 match &target {
+                    FileBrowserService::Mtp(_) => {
+                        anyhow::bail!(nyaterm_android::mtp::ErrorCode::Unsupported)
+                    }
                     FileBrowserService::Adb(service) => service.set_modified(&path, modified)?,
                     FileBrowserService::Local(_) => {
                         std::fs::File::open(PathBuf::from(&path.display_path))?.set_modified(

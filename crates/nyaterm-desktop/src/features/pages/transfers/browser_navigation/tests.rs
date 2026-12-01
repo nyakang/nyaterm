@@ -13,6 +13,7 @@ const SESSION: &str = "browser-navigation";
 
 fn directory(path: &str) -> SftpFileEntry {
     SftpFileEntry {
+        mtp_object: None,
         name: path.rsplit('/').next().unwrap().into(),
         path: path.into(),
         file_type: SftpFileType::Directory,
@@ -455,6 +456,7 @@ fn android_cache_rejects_host_relative_and_corrupt_paths_and_retains_valid_devic
             RemoteFilePath::new("."),
             RemoteFilePath::new(r"C:\Users\fixture"),
             RemoteFilePath {
+                mtp_object: None,
                 display_path: "/sdcard/".into(),
                 raw_path_token: Some("invalid-token".into()),
             },

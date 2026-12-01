@@ -27,6 +27,7 @@ use std::sync::{Arc, Weak};
 
 #[derive(Clone)]
 pub enum WeakFileBrowserService {
+    Mtp(Weak<crate::mtp::MtpFileService>),
     Ftp(Weak<FtpFileService>),
     Remote(Weak<RemoteFileService>),
     Adb(Weak<crate::adb::AdbFileService>),
@@ -47,6 +48,12 @@ impl From<Weak<RemoteFileService>> for WeakFileBrowserService {
     }
 }
 
+impl From<Weak<crate::mtp::MtpFileService>> for WeakFileBrowserService {
+    fn from(service: Weak<crate::mtp::MtpFileService>) -> Self {
+        Self::Mtp(service)
+    }
+}
+
 impl From<Weak<crate::adb::AdbFileService>> for WeakFileBrowserService {
     fn from(service: Weak<crate::adb::AdbFileService>) -> Self {
         Self::Adb(service)
@@ -60,12 +67,19 @@ impl From<Weak<FtpFileService>> for WeakFileBrowserService {
 impl WeakFileBrowserService {
     pub fn kind(&self) -> FileBrowserBackendKind {
         match self {
+            Self::Mtp(_) => FileBrowserBackendKind::Mtp,
+
             Self::Remote(_) | Self::Ftp(_) => FileBrowserBackendKind::Remote,
             Self::Adb(_) => FileBrowserBackendKind::Adb,
         }
     }
     pub fn upgrade(&self) -> Option<FileBrowserService> {
         match self {
+            Self::Mtp(service) => service
+                .upgrade()
+                .filter(|s| s.is_valid())
+                .map(FileBrowserService::Mtp),
+
             Self::Remote(service) => service.upgrade().map(FileBrowserService::Remote),
             Self::Ftp(service) => service
                 .upgrade()
@@ -81,6 +95,7 @@ impl WeakFileBrowserService {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FileBrowserBackendKind {
+    Mtp,
     Local,
     Remote,
     Adb,
@@ -137,6 +152,7 @@ impl FileTransferEntryError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileBrowserCapabilities {
     pub ordinary_transfer: bool,
+    pub restricted_copy: bool,
     pub create_symlink: bool,
     pub edit_attributes: bool,
     pub direct_external_open: bool,
@@ -144,12 +160,14 @@ pub struct FileBrowserCapabilities {
 
 impl FileBrowserCapabilities {
     pub const LOCAL: Self = Self {
+        restricted_copy: false,
         ordinary_transfer: false,
         create_symlink: false,
         edit_attributes: false,
         direct_external_open: true,
     };
     pub const REMOTE: Self = Self {
+        restricted_copy: false,
         ordinary_transfer: true,
         create_symlink: true,
         edit_attributes: true,
@@ -159,6 +177,7 @@ impl FileBrowserCapabilities {
 
 #[derive(Clone)]
 pub enum FileBrowserService {
+    Mtp(Arc<crate::mtp::MtpFileService>),
     Local(LocalFileService),
     Remote(Arc<RemoteFileService>),
     Adb(Arc<crate::adb::AdbFileService>),
@@ -183,12 +202,15 @@ impl FileBrowserService {
         match (self, other) {
             (Self::Remote(left), Self::Remote(right)) => left.same_execution_identity(right),
             (Self::Ftp(left), Self::Ftp(right)) => Arc::ptr_eq(left, right),
+            (Self::Mtp(left), Self::Mtp(right)) => Arc::ptr_eq(left, right),
             (Self::Local(_), Self::Local(_)) | (Self::Adb(_), Self::Adb(_)) => true,
             _ => false,
         }
     }
     pub fn downgrade(&self) -> Option<WeakFileBrowserService> {
         match self {
+            Self::Mtp(service) => Some(WeakFileBrowserService::Mtp(Arc::downgrade(service))),
+
             Self::Local(_) => None,
             Self::Ftp(service) => Some(WeakFileBrowserService::Ftp(Arc::downgrade(service))),
             Self::Remote(service) => Some(WeakFileBrowserService::Remote(Arc::downgrade(service))),
@@ -291,6 +313,11 @@ impl FileBrowserService {
 
     pub fn parent_path(&self, path: &RemoteFilePath) -> anyhow::Result<RemoteFilePath> {
         match self {
+            Self::Mtp(_) => Ok(RemoteFilePath::new(file_browser_parent(
+                self.kind(),
+                &path.display_path,
+            ))),
+
             Self::Local(_) => Ok(RemoteFilePath::new(file_browser_parent(
                 self.kind(),
                 &path.display_path,
@@ -309,6 +336,8 @@ impl FileBrowserService {
             "invalid file name"
         );
         match self {
+            Self::Mtp(service) => service.child_path(directory, name),
+
             Self::Local(_) => Ok(RemoteFilePath::new(file_browser_join(
                 self.kind(),
                 &directory.display_path,
@@ -479,6 +508,8 @@ impl FileBrowserService {
         mode: Option<u32>,
     ) -> anyhow::Result<()> {
         match self {
+            Self::Mtp(service) => service.mkdir(path),
+
             Self::Local(service) => {
                 service.create_dir(resolve_local_path(&path.display_path), mode)
             }
@@ -498,6 +529,8 @@ impl FileBrowserService {
         mode: Option<u32>,
     ) -> anyhow::Result<()> {
         match self {
+            Self::Mtp(_) => Err(nyaterm_android::mtp::ErrorCode::Unsupported.into()),
+
             Self::Local(service) => {
                 service.create_file(resolve_local_path(&path.display_path), mode)
             }
@@ -521,6 +554,8 @@ impl FileBrowserService {
 
     pub fn kind(&self) -> FileBrowserBackendKind {
         match self {
+            Self::Mtp(_) => FileBrowserBackendKind::Mtp,
+
             Self::Local(_) => FileBrowserBackendKind::Local,
             Self::Remote(_) | Self::Ftp(_) => FileBrowserBackendKind::Remote,
             Self::Adb(_) => FileBrowserBackendKind::Adb,
@@ -529,15 +564,25 @@ impl FileBrowserService {
 
     pub fn capabilities(&self) -> FileBrowserCapabilities {
         match self {
+            Self::Mtp(_) => FileBrowserCapabilities {
+                ordinary_transfer: true,
+                restricted_copy: true,
+                create_symlink: false,
+                edit_attributes: false,
+                direct_external_open: false,
+            },
+
             Self::Local(_) => FileBrowserCapabilities::LOCAL,
             Self::Remote(_) => FileBrowserCapabilities::REMOTE,
             Self::Adb(_) => FileBrowserCapabilities {
+                restricted_copy: false,
                 ordinary_transfer: true,
                 create_symlink: false,
                 edit_attributes: false,
                 direct_external_open: false,
             },
             Self::Ftp(_) => FileBrowserCapabilities {
+                restricted_copy: false,
                 ordinary_transfer: true,
                 create_symlink: false,
                 edit_attributes: false,
@@ -548,6 +593,8 @@ impl FileBrowserService {
 
     pub fn home_dir(&self) -> anyhow::Result<String> {
         match self {
+            Self::Mtp(_) => Ok("/".into()),
+
             Self::Local(service) => service.home_dir(),
             Self::Remote(service) => service.home_dir(),
             Self::Adb(_) => Ok("/sdcard/".into()),
@@ -557,6 +604,8 @@ impl FileBrowserService {
 
     pub fn list_dir(&self, path: impl AsRef<str>) -> anyhow::Result<Vec<SftpFileEntry>> {
         match self {
+            Self::Mtp(service) => service.list(&RemoteFilePath::new(path.as_ref())),
+
             Self::Local(service) => service.list_dir(resolve_local_path(path.as_ref())),
             Self::Remote(service) => service.list_dir(path),
             Self::Adb(service) => service
@@ -571,6 +620,8 @@ impl FileBrowserService {
 
     pub fn list_dir_path(&self, path: &RemoteFilePath) -> anyhow::Result<Vec<SftpFileEntry>> {
         match self {
+            Self::Mtp(service) => service.list(path),
+
             Self::Local(service) => service.list_dir(resolve_local_path(&path.display_path)),
             Self::Remote(service) => service.list_dir_path(path),
             Self::Adb(service) => service.list_dir_path(path).map_err(crate::adb::file_error),
@@ -583,6 +634,8 @@ impl FileBrowserService {
 
     pub fn create_dir_path(&self, path: impl AsRef<str>, mode: Option<u32>) -> anyhow::Result<()> {
         match self {
+            Self::Mtp(service) => service.mkdir(&RemoteFilePath::new(path.as_ref())),
+
             Self::Local(service) => service.create_dir(resolve_local_path(path.as_ref()), mode),
             Self::Remote(service) => service.create_dir_path(path, mode),
             Self::Adb(service) => service
@@ -596,6 +649,8 @@ impl FileBrowserService {
 
     pub fn create_file_path(&self, path: impl AsRef<str>, mode: Option<u32>) -> anyhow::Result<()> {
         match self {
+            Self::Mtp(_) => Err(nyaterm_android::mtp::ErrorCode::Unsupported.into()),
+
             Self::Local(service) => service.create_file(resolve_local_path(path.as_ref()), mode),
             Self::Remote(service) => service.create_file_path(path, mode),
             Self::Adb(service) => service
@@ -613,6 +668,8 @@ impl FileBrowserService {
         target_path: impl AsRef<str>,
     ) -> anyhow::Result<()> {
         match self {
+            Self::Mtp(_) => Err(nyaterm_android::mtp::ErrorCode::Unsupported.into()),
+
             Self::Adb(_) | Self::Local(_) | Self::Ftp(_) => {
                 bail!("creating symbolic links is unavailable for this backend")
             }
@@ -622,6 +679,8 @@ impl FileBrowserService {
 
     pub fn delete_remote_path(&self, path: &RemoteFilePath) -> anyhow::Result<()> {
         match self {
+            Self::Mtp(_) => Err(nyaterm_android::mtp::ErrorCode::Unsupported.into()),
+
             Self::Local(service) => service.delete(resolve_local_path(&path.display_path)),
             Self::Remote(service) => service.delete_remote_path(path),
             Self::Adb(service) => service
@@ -639,6 +698,8 @@ impl FileBrowserService {
         new_path: &RemoteFilePath,
     ) -> anyhow::Result<()> {
         match self {
+            Self::Mtp(_) => Err(nyaterm_android::mtp::ErrorCode::Unsupported.into()),
+
             Self::Local(service) => service.rename(
                 resolve_local_path(&old_path.display_path),
                 resolve_local_path(&new_path.display_path),
@@ -660,6 +721,8 @@ impl FileBrowserService {
         destination: &RemoteFilePath,
     ) -> anyhow::Result<()> {
         match self {
+            Self::Mtp(_) => Err(nyaterm_android::mtp::ErrorCode::Unsupported.into()),
+
             Self::Local(_) => rename_local_no_replace(
                 &resolve_local_path(&source.display_path),
                 &resolve_local_path(&destination.display_path),
@@ -686,6 +749,8 @@ impl FileBrowserService {
         path: &RemoteFilePath,
     ) -> anyhow::Result<SftpFileProperties> {
         match self {
+            Self::Mtp(service) => service.properties(path),
+
             Self::Local(service) => service.properties(resolve_local_path(&path.display_path)),
             Self::Remote(service) => service.remote_file_properties(path),
             Self::Adb(service) => service
@@ -704,6 +769,8 @@ impl FileBrowserService {
         update: SftpAttributeUpdate,
     ) -> anyhow::Result<()> {
         match self {
+            Self::Mtp(_) => Err(nyaterm_android::mtp::ErrorCode::Unsupported.into()),
+
             Self::Adb(_) | Self::Local(_) | Self::Ftp(_) => {
                 bail!("editing attributes is unavailable for this backend")
             }
@@ -717,6 +784,8 @@ impl FileBrowserService {
         max_bytes: u64,
     ) -> anyhow::Result<SftpRemoteTextFile> {
         match self {
+            Self::Mtp(_) => Err(nyaterm_android::mtp::ErrorCode::Unsupported.into()),
+
             Self::Local(service) => {
                 service.read_text_file(resolve_local_path(&path.display_path), max_bytes)
             }
@@ -752,6 +821,8 @@ impl FileBrowserService {
         max_bytes: u64,
     ) -> anyhow::Result<RemoteTextDocument> {
         match self {
+            Self::Mtp(_) => Err(nyaterm_android::mtp::ErrorCode::Unsupported.into()),
+
             Self::Local(service) => {
                 service.read_text_document(resolve_local_path(&path.display_path), max_bytes)
             }
@@ -798,6 +869,8 @@ impl FileBrowserService {
         force: bool,
     ) -> anyhow::Result<RemoteTextWriteResult> {
         match self {
+            Self::Mtp(_) => Err(nyaterm_android::mtp::ErrorCode::Unsupported.into()),
+
             Self::Local(service) => service.write_text_document(
                 resolve_local_path(&path.display_path),
                 content,
@@ -827,6 +900,8 @@ impl FileBrowserService {
         max_bytes: u64,
     ) -> anyhow::Result<RemoteBinaryFile> {
         match self {
+            Self::Mtp(_) => Err(nyaterm_android::mtp::ErrorCode::Unsupported.into()),
+
             Self::Local(service) => {
                 service.read_file_bytes(resolve_local_path(&path.display_path), max_bytes)
             }
@@ -860,6 +935,11 @@ impl FileBrowserService {
 
     pub fn transfer_endpoint(&self, path: &RemoteFilePath) -> FileTransferEndpoint {
         match self {
+            Self::Mtp(service) => FileTransferEndpoint::Mtp {
+                service: service.clone(),
+                path: path.clone(),
+            },
+
             Self::Local(_) => FileTransferEndpoint::Local(resolve_local_path(&path.display_path)),
             Self::Adb(service) => FileTransferEndpoint::Adb {
                 service: service.clone(),
@@ -882,7 +962,7 @@ impl FileBrowserService {
 
     pub fn remote_service(&self) -> Option<Arc<RemoteFileService>> {
         match self {
-            Self::Adb(_) | Self::Local(_) | Self::Ftp(_) => None,
+            Self::Adb(_) | Self::Local(_) | Self::Ftp(_) | Self::Mtp(_) => None,
             Self::Remote(service) => Some(service.clone()),
         }
     }
@@ -921,6 +1001,7 @@ fn ftp_file_type(kind: FtpEntryKind) -> SftpFileType {
 
 pub fn entry_from_ftp_entry(entry: &FtpEntry) -> SftpFileEntry {
     SftpFileEntry {
+        mtp_object: None,
         name: entry.name.clone(),
         path: entry.path.clone(),
         file_type: ftp_file_type(entry.kind),
@@ -936,6 +1017,7 @@ pub fn entry_from_ftp_entry(entry: &FtpEntry) -> SftpFileEntry {
 
 pub(crate) fn properties_from_ftp_entry(entry: &FtpEntry) -> SftpFileProperties {
     SftpFileProperties {
+        mtp_object: None,
         symlink_target: None,
         name: entry.name.clone(),
         path: entry.path.clone(),
@@ -960,7 +1042,9 @@ pub fn file_browser_name(kind: FileBrowserBackendKind, path: &str) -> String {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.to_string()),
-        FileBrowserBackendKind::Remote | FileBrowserBackendKind::Adb => path
+        FileBrowserBackendKind::Remote
+        | FileBrowserBackendKind::Adb
+        | FileBrowserBackendKind::Mtp => path
             .trim_end_matches('/')
             .rsplit('/')
             .next()
@@ -976,7 +1060,9 @@ pub fn file_browser_parent(kind: FileBrowserBackendKind, path: &str) -> String {
             .map(|parent| parent.to_string_lossy().into_owned())
             .filter(|parent| !parent.is_empty())
             .unwrap_or_else(|| path.to_string()),
-        FileBrowserBackendKind::Remote | FileBrowserBackendKind::Adb => {
+        FileBrowserBackendKind::Remote
+        | FileBrowserBackendKind::Adb
+        | FileBrowserBackendKind::Mtp => {
             let path = path.trim_end_matches('/');
             match path.rfind('/') {
                 Some(0) => "/".to_string(),
@@ -992,7 +1078,9 @@ pub fn file_browser_join(kind: FileBrowserBackendKind, parent: &str, child: &str
         FileBrowserBackendKind::Local => {
             Path::new(parent).join(child).to_string_lossy().into_owned()
         }
-        FileBrowserBackendKind::Remote | FileBrowserBackendKind::Adb => {
+        FileBrowserBackendKind::Remote
+        | FileBrowserBackendKind::Adb
+        | FileBrowserBackendKind::Mtp => {
             let absolute = parent.starts_with('/');
             let parent = parent.trim_end_matches('/');
             match parent {
@@ -1006,9 +1094,9 @@ pub fn file_browser_join(kind: FileBrowserBackendKind, parent: &str, child: &str
 
 pub fn file_browser_root(kind: FileBrowserBackendKind, path: &str) -> String {
     match kind {
-        FileBrowserBackendKind::Remote | FileBrowserBackendKind::Adb => {
-            if path.starts_with('/') { "/" } else { "." }.to_string()
-        }
+        FileBrowserBackendKind::Remote
+        | FileBrowserBackendKind::Adb
+        | FileBrowserBackendKind::Mtp => if path.starts_with('/') { "/" } else { "." }.to_string(),
         FileBrowserBackendKind::Local => {
             let path = Path::new(path);
             path.ancestors()
@@ -1022,13 +1110,13 @@ pub fn file_browser_root(kind: FileBrowserBackendKind, path: &str) -> String {
 
 pub fn file_browser_identity(kind: FileBrowserBackendKind, path: &str) -> String {
     match kind {
-        FileBrowserBackendKind::Remote | FileBrowserBackendKind::Adb => {
-            match posix_path_parts(path) {
-                Some(parts) if parts.is_empty() => "/".to_string(),
-                Some(parts) => format!("/{}", parts.join("/")),
-                None => path.to_string(),
-            }
-        }
+        FileBrowserBackendKind::Remote
+        | FileBrowserBackendKind::Adb
+        | FileBrowserBackendKind::Mtp => match posix_path_parts(path) {
+            Some(parts) if parts.is_empty() => "/".to_string(),
+            Some(parts) => format!("/{}", parts.join("/")),
+            None => path.to_string(),
+        },
         FileBrowserBackendKind::Local if cfg!(windows) => {
             let path = path.replace('/', "\\");
             wsl_unc_identity(&path).unwrap_or_else(|| path.to_lowercase())
@@ -1226,7 +1314,9 @@ pub fn file_browser_copy_destination_invalid(
         return false;
     }
     match kind {
-        FileBrowserBackendKind::Remote | FileBrowserBackendKind::Adb => {
+        FileBrowserBackendKind::Remote
+        | FileBrowserBackendKind::Adb
+        | FileBrowserBackendKind::Mtp => {
             let Some(source_parts) = posix_path_parts(source) else {
                 return true;
             };

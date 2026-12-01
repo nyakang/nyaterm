@@ -154,6 +154,7 @@ impl SavedConnection {
 
     pub fn kind_label(&self) -> &'static str {
         match self.config {
+            ConnectionType::Adb { ref device, .. } if device.is_mtp() => "Android MTP",
             ConnectionType::Adb { .. } => "ADB",
             ConnectionType::Ssh { .. } => "SSH",
             ConnectionType::Mosh { .. } => "Mosh",

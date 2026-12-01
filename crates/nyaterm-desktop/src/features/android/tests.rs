@@ -60,6 +60,12 @@ fn closing_android_views_keeps_other_channels_and_submitted_file_service_alive()
         };
         let files = Arc::new(AdbFileService::new(binding.clone()));
         let config = AndroidSessionConfig {
+            access: crate::models::session::AndroidSessionAccess::Adb(
+                crate::models::session::AdbSessionAccess {
+                    binding,
+                    client: AdbClient::new("unused".into(), "127.0.0.1:5037".parse().unwrap()),
+                },
+            ),
             name: "Android".into(),
             device_key: "device".into(),
             device: AdbDeviceSelector::Usb {
@@ -67,8 +73,7 @@ fn closing_android_views_keeps_other_channels_and_submitted_file_service_alive()
             },
             directory: "/sdcard/".into(),
             screen: AndroidScreenSettings::default(),
-            binding,
-            client: AdbClient::new("unused".into(), "127.0.0.1:5037".parse().unwrap()),
+
             cols: 80,
             rows: 24,
         };
@@ -272,7 +277,7 @@ fn changing_saved_device_selector_requires_rebind_without_reusing_the_old_shell_
         app.start_android_connection(connection, SavedConnectionStartOptions::default(), None, cx);
         assert!(app.android.pending.contains_key("android-device"));
         assert_eq!(app.session.start_pending_entries().count(), 1);
-        assert_eq!(app.android_config_for_session("fixture").unwrap().binding.serial, "synthetic");
+        assert_eq!(app.android_config_for_session("fixture").unwrap().adb().unwrap().binding.serial, "synthetic");
     });
 }
 
@@ -433,7 +438,9 @@ fn android_transfer_conflict_preserves_both_leases_and_allows_source_rollback() 
         let source = Arc::clone(&lease.files);
         let config = lease.config.clone();
         let mut target = AndroidFeatureState::new(app.android.tracker.clone());
-        let files = Arc::new(AdbFileService::new(config.binding.clone()));
+        let files = Arc::new(AdbFileService::new(
+            config.adb().expect("ADB session").binding.clone(),
+        ));
         target.devices.insert(
             "android-device".into(),
             DeviceLease {
@@ -945,7 +952,7 @@ fn a_disconnected_android_tab_releases_discovery_and_its_native_component() {
         if let SessionLaunchConfig::AdbShell(config) =
             &mut app.session.metadata_mut("fixture").unwrap().launch_config
         {
-            config.client.component = Some(component.clone());
+            config.adb_mut().expect("ADB session").client.component = Some(component.clone());
         } else {
             panic!("expected Android shell");
         }
@@ -954,6 +961,8 @@ fn a_disconnected_android_tab_releases_discovery_and_its_native_component() {
             .get_mut("android-device")
             .unwrap()
             .config
+            .adb_mut()
+            .unwrap()
             .client
             .component = Some(component);
         app.sync_android_discovery();
@@ -1015,11 +1024,12 @@ fn a_new_view_uses_the_newly_acquired_component_instead_of_the_source_sessions_v
     let app = app_with_visible_android_session(&mut cx, root.path(), "fixture", "/sdcard/");
     app.update(&mut cx, |app, cx| {
         let mut config = app.android_config_for_session("fixture").unwrap();
-        config.client.component = Some(nyaterm_core::plugins::native::NativeLaunch {
-            executable: root.join("old/helper"),
-            root: root.join("old"),
-            lease: Arc::new(()),
-        });
+        config.adb_mut().expect("ADB session").client.component =
+            Some(nyaterm_core::plugins::native::NativeLaunch {
+                executable: root.join("old/helper"),
+                root: root.join("old"),
+                lease: Arc::new(()),
+            });
         app.plugins.native_launch_fixture = Some(nyaterm_core::plugins::native::NativeLaunch {
             executable: root.join("new/helper"),
             root: root.join("new"),
@@ -1044,7 +1054,14 @@ fn a_new_view_uses_the_newly_acquired_component_instead_of_the_source_sessions_v
             panic!("expected files view");
         };
         assert_eq!(
-            config.client.component.as_ref().unwrap().root,
+            config
+                .adb()
+                .expect("ADB session")
+                .client
+                .component
+                .as_ref()
+                .unwrap()
+                .root,
             root.join("new")
         );
     });
@@ -1060,8 +1077,16 @@ fn a_cached_session_launch_cannot_open_a_view_without_component_acquisition() {
     let app = app_with_visible_android_session(&mut cx, root.path(), "fixture", "/sdcard/");
     app.update(&mut cx, |app, cx| {
         let mut config = app.android_config_for_session("fixture").unwrap();
-        config.client.component = app.plugins.native_launch_fixture.take();
-        assert!(config.client.component.is_some());
+        config.adb_mut().expect("ADB session").client.component =
+            app.plugins.native_launch_fixture.take();
+        assert!(
+            config
+                .adb()
+                .expect("ADB session")
+                .client
+                .component
+                .is_some()
+        );
         app.request_android_view(
             config,
             AndroidViewKind::Files,
@@ -1075,4 +1100,86 @@ fn a_cached_session_launch_cannot_open_a_view_without_component_acquisition() {
                 .all(|view| view.kind != AndroidViewKind::Files)
         );
     });
+}
+
+#[cfg(unix)]
+#[test]
+fn mtp_reuses_android_files_without_starting_adb_or_enabling_screen_actions() {
+    use crate::features::session::SavedConnectionStartOptions;
+    use crate::models::session::AndroidSessionAccess;
+    use nyaterm_android::mtp::{Client, test_support::peer};
+    use nyaterm_files::mtp::MtpFileService;
+    let root = TestConfigDir::new("nyaterm-mtp-session");
+    let service = Arc::new(MtpFileService::new(
+        Client::open(peer(), "fixture").unwrap(),
+    ));
+    let weak = Arc::downgrade(&service);
+    let config = AndroidSessionConfig {
+        name: "Android MTP".into(),
+        device_key: "mtp-device".into(),
+        device: AdbDeviceSelector::Mtp {
+            id: "fixture".into(),
+        },
+        directory: "/".into(),
+        screen: Default::default(),
+        access: AndroidSessionAccess::Mtp(service),
+        cols: 80,
+        rows: 24,
+    };
+    let mut cx = gpui::TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "fixture");
+    app.update(&mut cx, |app, cx| {
+        assert!(
+            app.open_android_view(
+                config.clone(),
+                AndroidViewKind::Shell,
+                SavedConnectionStartOptions::default(),
+                cx
+            )
+            .is_none()
+        );
+        assert!(
+            app.open_android_view(
+                config.clone(),
+                AndroidViewKind::Screen,
+                SavedConnectionStartOptions::default(),
+                cx
+            )
+            .is_none()
+        );
+        let id = app
+            .open_android_view(
+                config,
+                AndroidViewKind::Files,
+                SavedConnectionStartOptions::default(),
+                cx,
+            )
+            .unwrap();
+        assert_eq!(app.android.kind(&id), Some(AndroidViewKind::Files));
+        assert!(app.android.devices.is_empty());
+        assert!(!app.android_discovery_needed());
+        assert!(app.mtp_file_service("mtp-device").is_ok());
+        let policy = app.tab_action_policy_for(&id, &id).unwrap();
+        assert!(!policy.support.android_screen);
+        assert!(!policy.support.ai);
+        assert!(policy.availability.disconnect);
+        let bundle = app
+            .android
+            .detach_tab(std::slice::from_ref(&id), &mut app.file_manager);
+        assert!(bundle.discovery.is_none());
+        app.android
+            .attach_tab(bundle, &mut app.file_manager, cx.entity(), cx);
+        assert!(!app.android.holds_discovery());
+        app.mark_session_disconnected(&id, cx);
+        assert!(app.mtp_file_service("mtp-device").is_err());
+        assert!(app.android_config_for_session(&id).unwrap().is_mtp());
+        // Submitted listing work may temporarily retain the service; retained
+        // disconnected session metadata must not own the device lease.
+        assert!(matches!(
+            app.android_config_for_session(&id).unwrap().access,
+            AndroidSessionAccess::DetachedMtp { .. }
+        ));
+    });
+    drop(weak);
 }

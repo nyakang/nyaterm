@@ -345,6 +345,7 @@ mod tests {
 
     fn root() -> SftpFileEntry {
         SftpFileEntry {
+            mtp_object: None,
             name: "folder".into(),
             path: "/folder".into(),
             file_type: SftpFileType::Directory,

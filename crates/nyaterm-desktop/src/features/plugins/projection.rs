@@ -99,7 +99,7 @@ pub(super) fn native_icon(id: NativeComponentId) -> &'static str {
         NativeComponentId::Spice => "icons/plugins/spice.svg",
         NativeComponentId::Rdp => "icons/plugins/rdp.svg",
         NativeComponentId::Vnc => "icons/plugins/vnc.svg",
-        NativeComponentId::Android => "color/os/android.svg",
+        NativeComponentId::Mtp | NativeComponentId::Android => "color/os/android.svg",
         NativeComponentId::X11 => "icons/plugins/x11.svg",
     }
 }

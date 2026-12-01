@@ -312,6 +312,7 @@ impl TransferFeatureState {
             return;
         };
         let source = RemoteFilePath {
+            mtp_object: None,
             display_path: snapshot.browser_path.clone(),
             raw_path_token: snapshot.browser_raw_path_token.clone(),
         };
@@ -578,6 +579,7 @@ impl TransferFeatureState {
 
     pub(in crate::features) fn browser_remote_file_path(&self) -> RemoteFilePath {
         RemoteFilePath {
+            mtp_object: None,
             display_path: self.browser.path.clone(),
             raw_path_token: self.browser.raw_path_token.clone(),
         }

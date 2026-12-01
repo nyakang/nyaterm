@@ -1217,6 +1217,7 @@ fn probe_zmodem_remote_conflicts(
             for (path, name) in conflicts {
                 let remote_path = join_remote(&name);
                 let request = SftpDuplicateRequest {
+                    allow_overwrite: true,
                     direction: SftpTransferDirection::Upload,
                     source_path: path.display().to_string(),
                     target_path: remote_path.clone(),

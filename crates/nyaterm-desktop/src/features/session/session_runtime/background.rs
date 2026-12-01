@@ -501,7 +501,7 @@ impl NyaTermApp {
                         .create_adb_session_with_cancel(
                             nyaterm_transport::adb_shell::AdbShellConfig {
                                 name: config.name.clone(),
-                                binding: config.binding.clone(),
+                                binding: config.adb().expect("ADB session").binding.clone(),
                                 cols: config.cols,
                                 rows: config.rows,
                             },
@@ -954,7 +954,7 @@ impl NyaTermApp {
                 .devices
                 .get(&config.device_key)
                 .is_some_and(|lease| {
-                    lease.config.binding.generation == config.binding.generation
+                    lease.config.generation() == config.generation()
                         && lease.files.runtime.is_valid()
                 })
         {
@@ -1438,7 +1438,7 @@ fn create_session_from_launch_config(
         SessionLaunchConfig::AdbShell(config) => session_manager
             .create_adb_session(nyaterm_transport::adb_shell::AdbShellConfig {
                 name: config.name.clone(),
-                binding: config.binding.clone(),
+                binding: config.adb().expect("ADB session").binding.clone(),
                 cols: config.cols,
                 rows: config.rows,
             })

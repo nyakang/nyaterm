@@ -171,6 +171,7 @@ mod tests {
             "original".into(),
             weak,
             SftpFileEntry {
+                mtp_object: None,
                 name: "file".into(),
                 path: "/device/file".into(),
                 file_type: SftpFileType::File,

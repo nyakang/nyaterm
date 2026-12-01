@@ -300,6 +300,7 @@ impl FileBrowserService {
     ) -> anyhow::Result<CompletionListing> {
         check(&control, deadline)?;
         match self {
+            Self::Mtp(_) => anyhow::bail!(nyaterm_android::mtp::ErrorCode::Unsupported),
             Self::Local(_) => list_local(path, limits, &control, deadline),
             Self::Remote(service) => {
                 service.list_completion_directory(path, limits, control, deadline)
@@ -345,6 +346,7 @@ impl FileBrowserService {
             }
             let path = entry.remote_path();
             entry.symlink_target_is_directory = match self {
+                Self::Mtp(_) => false,
                 Self::Local(_) => std::fs::metadata(&path.display_path).is_ok_and(|m| m.is_dir()),
                 Self::Remote(service) => service
                     .completion_target_is_directory(&path, control.clone(), deadline)
@@ -392,6 +394,7 @@ fn list_local(
         }
         let kind = entry.file_type()?;
         result.entries.push(SftpFileEntry {
+            mtp_object: None,
             name: name.into(),
             path: display_path.into(),
             file_type: if kind.is_dir() {

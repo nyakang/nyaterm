@@ -168,6 +168,9 @@ impl AdbClient {
         control: &AdbOperationControl,
     ) -> AdbResult<DeviceBinding> {
         selector.validate().map_err(AdbError::Protocol)?;
+        if selector.is_mtp() {
+            return Err(AdbError::Protocol("MTP requires its own backend"));
+        }
         self.ensure_server_with_control(control)?;
         let serial = selector.serial();
         if matches!(selector, AdbDeviceSelector::Tcp { .. }) {
@@ -658,5 +661,25 @@ mod tests {
         ));
         assert!(started.elapsed() < std::time::Duration::from_secs(1));
         std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod mtp_tests {
+    use crate::adb::client::AdbClient;
+    use crate::error::AdbError;
+    use nyaterm_core::models::android::AndroidDeviceSelector;
+    #[test]
+    fn mtp_selector_is_rejected_before_starting_an_adb_server() {
+        let client = AdbClient::new("missing-adb-fixture".into(), "127.0.0.1:9".parse().unwrap());
+        assert!(matches!(
+            client.bind(
+                &AndroidDeviceSelector::Mtp {
+                    id: "fixture".into()
+                },
+                1
+            ),
+            Err(AdbError::Protocol("MTP requires its own backend"))
+        ));
     }
 }

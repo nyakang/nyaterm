@@ -224,6 +224,7 @@ mod tests {
     use crate::sftp::{RemoteFilePath, SftpFileEntry, SftpFileType};
     fn entry(raw: &[u8], directory: bool) -> SftpFileEntry {
         SftpFileEntry {
+            mtp_object: None,
             name: "display".into(),
             path: "/same-display".into(),
             file_type: if directory {

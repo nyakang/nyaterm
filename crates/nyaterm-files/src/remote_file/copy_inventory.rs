@@ -16,6 +16,7 @@ struct Entry {
 }
 fn key(endpoint: &FileTransferEndpoint) -> anyhow::Result<Vec<u8>> {
     match endpoint {
+        FileTransferEndpoint::Mtp { path, .. } => Ok(path.identity_key().into_bytes()),
         FileTransferEndpoint::Local(path) => Ok(path
             .to_str()
             .ok_or(FileTransferEntryError::InvalidDestination)?
@@ -30,6 +31,9 @@ fn key(endpoint: &FileTransferEndpoint) -> anyhow::Result<Vec<u8>> {
 }
 fn browser(endpoint: &FileTransferEndpoint) -> (FileBrowserService, RemoteFilePath) {
     match endpoint {
+        FileTransferEndpoint::Mtp { service, path } => {
+            (FileBrowserService::Mtp(service.clone()), path.clone())
+        }
         FileTransferEndpoint::Local(path) => (
             FileBrowserService::local(),
             RemoteFilePath::new(path.to_string_lossy()),
