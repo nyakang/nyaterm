@@ -3002,3 +3002,29 @@ fn serial_occupancy_tracks_live_and_pending_sessions_without_discovery() {
         assert!(app.serial_ports_in_use().is_empty());
     });
 }
+
+#[test]
+fn et_auxiliary_candidates_and_metadata_follow_terminal_lifetime() {
+    let root = TestConfigDir::new("nyaterm-et-auxiliary-state");
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut sessions = session_state(&cx, root.path());
+    let mut metadata = session_metadata("ET", Some("et-ssh"));
+    let mut config = nyaterm_transport::et::EtSessionConfig::default();
+    config.ssh.name = "ET".into();
+    config.ssh.encoding = "GBK".into();
+    metadata.launch_config = SessionLaunchConfig::Et(Box::new(config));
+    let saved: nyaterm_core::SavedConnection =
+        serde_json::from_value(serde_json::json!({"name":"ET","type":"et","host":"host"})).unwrap();
+    assert!(metadata.launch_config.matches_saved_protocol(&saved.config));
+    assert_eq!(metadata.launch_config.encoding(), Some("GBK"));
+    sessions.register_session_metadata("et", metadata);
+    sessions.register_session_metadata("local", session_metadata("local", None));
+    assert_eq!(sessions.session_info("et").unwrap().kind, SessionKind::Et);
+    assert_eq!(sessions.resilient_auxiliary_candidates(), ["et"]);
+    // Losing auxiliary SSH does not end the ET terminal or remove its retry candidate.
+    assert!(sessions.ssh_connection_for_session("et").is_none());
+    assert!(!sessions.metadata("et").unwrap().disconnected);
+    sessions.mark_session_disconnected("et");
+    assert!(sessions.resilient_auxiliary_candidates().is_empty());
+}

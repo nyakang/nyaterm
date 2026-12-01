@@ -94,7 +94,8 @@ impl NyaTermApp {
             SshAlgorithmListKind::HostKey => t!("dialog.algorithmHostKeys"),
         };
         match error {
-            ConnectionEditorValidationError::MoshInvalid(reason) => (*reason).into(),
+            ConnectionEditorValidationError::EtInvalid(reason)
+            | ConnectionEditorValidationError::MoshInvalid(reason) => (*reason).into(),
             ConnectionEditorValidationError::MissingAccount => {
                 t!("passwordManager.missingAccount").into()
             }
@@ -247,6 +248,7 @@ impl NyaTermApp {
         connect_after_save: bool,
     ) -> ConnectionEditorState {
         ConnectionEditorState {
+            et: Default::default(),
             mosh: Default::default(),
             defaults_mode: false,
             android_usb: false,
@@ -861,7 +863,8 @@ impl NyaTermApp {
                     .is_some_and(|editor| {
                         matches!(
                             editor.kind,
-                            ConnectionKindTab::Mosh
+                            ConnectionKindTab::Et
+                                | ConnectionKindTab::Mosh
                                 | ConnectionKindTab::Ssh
                                 | ConnectionKindTab::Telnet
                         )
@@ -951,7 +954,10 @@ impl NyaTermApp {
         let editor = self.connection_state.active_editor_draft()?;
         if !matches!(
             editor.kind,
-            ConnectionKindTab::Mosh | ConnectionKindTab::Ssh | ConnectionKindTab::Telnet
+            ConnectionKindTab::Et
+                | ConnectionKindTab::Mosh
+                | ConnectionKindTab::Ssh
+                | ConnectionKindTab::Telnet
         ) {
             return None;
         }
@@ -988,9 +994,10 @@ impl NyaTermApp {
             return;
         }
         let id = match editor.kind {
-            ConnectionKindTab::Mosh | ConnectionKindTab::Ssh | ConnectionKindTab::Telnet => {
-                editor.account_id.clone()
-            }
+            ConnectionKindTab::Et
+            | ConnectionKindTab::Mosh
+            | ConnectionKindTab::Ssh
+            | ConnectionKindTab::Telnet => editor.account_id.clone(),
             _ => editor.password_id.clone(),
         };
         let account = id.as_ref().and_then(|id| {
@@ -1252,6 +1259,7 @@ impl NyaTermApp {
             self.connection_state.sync_editor_fields_from_draft(cx);
             let kind_label = match kind {
                 ConnectionKindTab::Ssh => "SSH",
+                ConnectionKindTab::Et => "ET",
                 ConnectionKindTab::Mosh => "Mosh",
                 ConnectionKindTab::Local => &t!("dialog.localTerminal"),
                 ConnectionKindTab::Telnet => "Telnet",
@@ -1794,7 +1802,8 @@ impl NyaTermApp {
                                         .is_some_and(|editor| {
                                             matches!(
                                                 editor.kind,
-                                                ConnectionKindTab::Mosh
+                                                ConnectionKindTab::Et
+                                                    | ConnectionKindTab::Mosh
                                                     | ConnectionKindTab::Ssh
                                                     | ConnectionKindTab::Telnet
                                             )

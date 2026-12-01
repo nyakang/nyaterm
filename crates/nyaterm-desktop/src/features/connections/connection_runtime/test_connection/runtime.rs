@@ -33,6 +33,32 @@ pub(super) fn run_connection_test(
     context.attempt = attempt.clone();
     attempt.check()?;
     match &connection.config {
+        ConnectionType::Et { et, .. } => {
+            let mut draft = connection.clone();
+            draft.id = nyaterm_core::uuid();
+            let mut ssh = context.build_config(&draft)?;
+            ssh.bind_attempt(attempt.clone());
+            ssh.post_login = None;
+            ssh.terminal_shell_integration = false;
+            ssh.runtime_mode = nyaterm_core::models::ssh_runtime::SshRuntimeMode::Standard;
+            let handle = nyaterm_transport::open_ssh_multiplex_handle(ssh.clone())
+                .map_err(|error| classify_ssh_failure(&format!("{error:#}")))?;
+            let manager = nyaterm_transport::SessionManager::new();
+            let result = manager.create_et_session(
+                nyaterm_transport::et::EtSessionConfig {
+                    ssh,
+                    settings: et.clone(),
+                },
+                handle.clone(),
+            );
+            if let Ok(info) = &result {
+                let _ = manager.close(&info.id);
+            }
+            let _ = handle.disconnect();
+            attempt.check()?;
+            result.map_err(|error| ConnectionTestError::from(error.to_string()))?;
+            Ok(ConnectionTestSuccess::EtConnected)
+        }
         ConnectionType::Ssh { host, port, .. } | ConnectionType::Mosh { host, port, .. } => {
             // The builder normally refreshes a saved connection by id. A test
             // must use the draft, including unsaved edits, so give it an id

@@ -5,6 +5,7 @@ pub(in crate::features) enum TabSessionCapability {
     Local,
     Ssh,
     Mosh,
+    Et,
     Telnet,
     Serial,
     Rdp,
@@ -19,6 +20,7 @@ impl TabSessionCapability {
     pub(in crate::features) fn from_launch_config(config: &SessionLaunchConfig) -> Self {
         match config {
             SessionLaunchConfig::Local(_) => Self::Local,
+            SessionLaunchConfig::Et(_) => Self::Et,
             SessionLaunchConfig::Mosh(_) => Self::Mosh,
             SessionLaunchConfig::Ssh(_) => Self::Ssh,
             SessionLaunchConfig::Telnet(_) => Self::Telnet,
@@ -36,7 +38,13 @@ impl TabSessionCapability {
     pub(in crate::features) fn supports_terminal_actions(self) -> bool {
         matches!(
             self,
-            Self::Local | Self::Mosh | Self::Ssh | Self::Telnet | Self::Serial | Self::AdbShell
+            Self::Local
+                | Self::Et
+                | Self::Mosh
+                | Self::Ssh
+                | Self::Telnet
+                | Self::Serial
+                | Self::AdbShell
         )
     }
 }

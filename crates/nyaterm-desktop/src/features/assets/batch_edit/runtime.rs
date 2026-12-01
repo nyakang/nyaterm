@@ -1039,6 +1039,10 @@ fn prepare_asset_batch_updates(
             summary.skipped_reasons.merge(report.skipped_reasons);
         }
         if connection != original {
+            if let nyaterm_core::models::ConnectionType::Et { et, .. } = &connection.config {
+                et.validate()
+                    .map_err(|error| nyaterm_store::StorageError::InvalidData(error.into()))?;
+            }
             if let nyaterm_core::models::ConnectionType::Spice {
                 endpoint, settings, ..
             } = &connection.config

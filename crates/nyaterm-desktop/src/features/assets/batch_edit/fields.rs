@@ -22,8 +22,11 @@ pub(in crate::features) enum FieldBasis {
 /// a widget id that could be focused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in crate::features) enum BatchFieldKey {
+    EtServerPath,
     MoshServerPath,
+    EtTcpHost,
     MoshUdpHost,
+    EtTcpPort,
     MoshPortStart,
     MoshPortEnd,
     MoshPrediction,
@@ -208,8 +211,11 @@ impl BatchFieldKey {
 
     pub(in crate::features) fn key(self) -> &'static str {
         match self {
+            Self::EtServerPath => "et-server_path",
             Self::MoshServerPath => "mosh-server_path",
+            Self::EtTcpHost => "et-tcp_host",
             Self::MoshUdpHost => "mosh-udp_host",
+            Self::EtTcpPort => "et-tcp_port",
             Self::MoshPortStart => "mosh-udp_port_start",
             Self::MoshPortEnd => "mosh-udp_port_end",
             Self::MoshPrediction => "mosh-prediction",
@@ -374,8 +380,11 @@ impl BatchFieldKey {
 
     pub(in crate::features) fn label_key(self) -> &'static str {
         match self {
+            Self::EtServerPath => "et.serverPath",
             Self::MoshServerPath => "mosh.serverPath",
+            Self::EtTcpHost => "et.tcpHost",
             Self::MoshUdpHost => "mosh.udpHost",
+            Self::EtTcpPort => "et.tcpPort",
             Self::MoshPortStart => "mosh.portStart",
             Self::MoshPortEnd => "mosh.portEnd",
             Self::MoshPrediction => "mosh.prediction",
@@ -595,9 +604,12 @@ impl BatchFieldKey {
 
 /// Fields the batch editor writes. Each one keeps its connection-editor
 /// position; the connection editor labels stay in place for the rest.
-pub(in crate::features) const EDITABLE_FIELDS: [BatchFieldKey; 142] = [
+pub(in crate::features) const EDITABLE_FIELDS: [BatchFieldKey; 145] = [
+    BatchFieldKey::EtServerPath,
     BatchFieldKey::MoshServerPath,
+    BatchFieldKey::EtTcpHost,
     BatchFieldKey::MoshUdpHost,
+    BatchFieldKey::EtTcpPort,
     BatchFieldKey::MoshPortStart,
     BatchFieldKey::MoshPortEnd,
     BatchFieldKey::MoshPrediction,
@@ -785,6 +797,9 @@ impl BatchFieldKey {
             | Self::Icon
             | Self::IconAutoDetect
             | Self::Name
+            | Self::EtServerPath
+            | Self::EtTcpHost
+            | Self::EtTcpPort
             | Self::MoshServerPath
             | Self::MoshUdpHost
             | Self::MoshPortStart
@@ -966,8 +981,11 @@ impl BatchFieldKey {
     /// stores it. `None` means the field has no single scalar default.
     pub(in crate::features) fn default_value(self, kind: ConnectionKindTab) -> Option<String> {
         let value = match self {
+            Self::EtServerPath => "etterminal".to_string(),
             Self::MoshServerPath => "mosh-server".to_string(),
+            Self::EtTcpHost => "".to_string(),
             Self::MoshUdpHost => "".to_string(),
+            Self::EtTcpPort => "2022".to_string(),
             Self::MoshPortStart => "60000".to_string(),
             Self::MoshPortEnd => "61000".to_string(),
             Self::MoshPrediction => "adaptive".to_string(),
@@ -1116,6 +1134,42 @@ const BASIC_TAGS: BatchRowSpec = row(BatchRowLayout::Stack, &[spec(BatchFieldKey
 const BASIC_DESCRIPTION: BatchRowSpec =
     row(BatchRowLayout::Stack, &[spec(BatchFieldKey::Description)]);
 
+const ET_BASIC: &[BatchRowSpec] = &[
+    BASIC_HEADER,
+    row(
+        BatchRowLayout::Stack,
+        &[spec(BatchFieldKey::IconAutoDetect)],
+    ),
+    row(
+        BatchRowLayout::HostPort,
+        &[spec(BatchFieldKey::Host), spec(BatchFieldKey::Port)],
+    ),
+    row(BatchRowLayout::Stack, &[spec(BatchFieldKey::Account)]),
+    row(BatchRowLayout::Stack, &[spec(BatchFieldKey::Username)]),
+    row(BatchRowLayout::Stack, &[spec(BatchFieldKey::AuthMode)]),
+    row(BatchRowLayout::Stack, &[spec(BatchFieldKey::Password)]),
+    row(
+        BatchRowLayout::Stack,
+        &[spec(BatchFieldKey::SshAuthAgentEndpoint)],
+    ),
+    row(
+        BatchRowLayout::Stack,
+        &[spec(BatchFieldKey::SshAuthAgentEnvironment)],
+    ),
+    row(
+        BatchRowLayout::Stack,
+        &[spec(BatchFieldKey::SshAuthAgentSocket)],
+    ),
+    row(BatchRowLayout::Stack, &[spec(BatchFieldKey::Key)]),
+    row(BatchRowLayout::Stack, &[spec(BatchFieldKey::Otp)]),
+    row(BatchRowLayout::Stack, &[spec(BatchFieldKey::OtpAutoFill)]),
+    BASIC_TAGS,
+    BASIC_DESCRIPTION,
+    row(BatchRowLayout::Stack, &[spec(BatchFieldKey::EtServerPath)]),
+    row(BatchRowLayout::Stack, &[spec(BatchFieldKey::EtTcpHost)]),
+    row(BatchRowLayout::Stack, &[spec(BatchFieldKey::EtTcpPort)]),
+];
+
 const MOSH_BASIC: &[BatchRowSpec] = &[
     BASIC_HEADER,
     row(
@@ -1198,6 +1252,23 @@ const SSH_NETWORK: &[BatchRowSpec] = &[row(
     &[spec(BatchFieldKey::Proxy), spec(BatchFieldKey::ProxyJump)],
 )];
 
+const ET_TERMINAL: &[BatchRowSpec] = &[
+    row(BatchRowLayout::Stack, &[spec(BatchFieldKey::Encoding)]),
+    row(BatchRowLayout::Stack, &[spec(BatchFieldKey::Backspace)]),
+    row(
+        BatchRowLayout::Stack,
+        &[spec(BatchFieldKey::DynamicTabTitle)],
+    ),
+    row(
+        BatchRowLayout::Stack,
+        &[spec(BatchFieldKey::RecordingUseGlobal)],
+    ),
+    row(
+        BatchRowLayout::Stack,
+        &[spec(BatchFieldKey::RecordingAutoStart)],
+    ),
+    row(BatchRowLayout::Stack, &[spec(BatchFieldKey::RecordingMode)]),
+];
 const MOSH_TERMINAL: &[BatchRowSpec] = &[
     row(BatchRowLayout::Stack, &[spec(BatchFieldKey::Backspace)]),
     row(
@@ -1838,22 +1909,29 @@ pub(in crate::features) fn batch_rows(
     section: ConnectionEditorSection,
 ) -> &'static [BatchRowSpec] {
     match (kind, section) {
+        (ConnectionKindTab::Et, ConnectionEditorSection::Basic) => ET_BASIC,
         (ConnectionKindTab::Mosh, ConnectionEditorSection::Basic) => MOSH_BASIC,
         (ConnectionKindTab::Ssh, ConnectionEditorSection::Basic) => SSH_BASIC,
-        (ConnectionKindTab::Mosh | ConnectionKindTab::Ssh, ConnectionEditorSection::Network) => {
-            SSH_NETWORK
-        }
+        (
+            ConnectionKindTab::Et | ConnectionKindTab::Mosh | ConnectionKindTab::Ssh,
+            ConnectionEditorSection::Network,
+        ) => SSH_NETWORK,
+        (ConnectionKindTab::Et, ConnectionEditorSection::Terminal) => ET_TERMINAL,
         (ConnectionKindTab::Mosh, ConnectionEditorSection::Terminal) => MOSH_TERMINAL,
         (ConnectionKindTab::Ssh, ConnectionEditorSection::Terminal) => SSH_TERMINAL,
-        (ConnectionKindTab::Mosh, ConnectionEditorSection::Sftp) => MOSH_SFTP,
+        (ConnectionKindTab::Et | ConnectionKindTab::Mosh, ConnectionEditorSection::Sftp) => {
+            MOSH_SFTP
+        }
         (ConnectionKindTab::Ssh, ConnectionEditorSection::Sftp) => SSH_SFTP,
         (ConnectionKindTab::Ssh, ConnectionEditorSection::Forwarding) => SSH_FORWARDING,
-        (ConnectionKindTab::Mosh | ConnectionKindTab::Ssh, ConnectionEditorSection::PostLogin) => {
-            SSH_POST_LOGIN
-        }
-        (ConnectionKindTab::Mosh | ConnectionKindTab::Ssh, ConnectionEditorSection::Algorithms) => {
-            SSH_ALGORITHMS
-        }
+        (
+            ConnectionKindTab::Et | ConnectionKindTab::Mosh | ConnectionKindTab::Ssh,
+            ConnectionEditorSection::PostLogin,
+        ) => SSH_POST_LOGIN,
+        (
+            ConnectionKindTab::Et | ConnectionKindTab::Mosh | ConnectionKindTab::Ssh,
+            ConnectionEditorSection::Algorithms,
+        ) => SSH_ALGORITHMS,
         (ConnectionKindTab::Local, ConnectionEditorSection::Basic) => LOCAL_BASIC,
         (ConnectionKindTab::Local, ConnectionEditorSection::Terminal) => LOCAL_TERMINAL,
         (ConnectionKindTab::Telnet, ConnectionEditorSection::Basic) => TELNET_BASIC,

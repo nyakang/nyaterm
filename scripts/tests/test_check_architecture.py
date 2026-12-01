@@ -20,7 +20,7 @@ class PluginDependencyTests(unittest.TestCase):
                 "nyaterm-terminal-gpui", "nyaterm-terminal-runtime",
                 "nyaterm-i18n", "nyaterm-completion-runtime",
                 "nyaterm-files", "nyaterm-recording", "nyaterm-remote-ops",
-                "nyaterm-core", "nyaterm-android", "nyaterm-x11", "nyaterm-mosh",
+                "nyaterm-core", "nyaterm-android", "nyaterm-x11", "nyaterm-mosh", "nyaterm-et",
                 "nyaterm-transport", "nyaterm-terminal", "nyaterm-store", "nyaterm-sync",
                 "nyaterm-remote-desktop", "nyaterm-desktop", "nyaterm-plugin-api", "nyaterm-plugin-host",
                 "nyaterm-mcp-host", "nyaterm-agent-client",
@@ -65,7 +65,7 @@ class PluginDependencyTests(unittest.TestCase):
                 [f"crate_boundary: {source} must not depend on nyaterm-transport"])
 
     def test_catalog_and_completion_dependencies_include_aliased_dev_and_target_entries(self):
-        for source in ["nyaterm-i18n", "nyaterm-mosh", "nyaterm-completion-runtime"]:
+        for source in ["nyaterm-i18n", "nyaterm-mosh", "nyaterm-et", "nyaterm-completion-runtime"]:
             for target in ["nyaterm-core", "nyaterm-desktop", "nyaterm-store", "nyaterm-ui", "nyaterm-i18n", "nyaterm-completion-runtime", "gpui_platform"]:
                 for section in ["dependencies", "dev-dependencies", "build-dependencies", "target.'cfg(windows)'.dev-dependencies"]:
                     with self.subTest(source=source, target=target, section=section):

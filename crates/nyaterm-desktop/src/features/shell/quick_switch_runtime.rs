@@ -165,6 +165,9 @@ impl NyaTermApp {
                 active,
                 endpoint: self.session.metadata(&session.id).and_then(|metadata| {
                     match &metadata.launch_config {
+                        SessionLaunchConfig::Et(config) => {
+                            Some((config.ssh.host.as_str(), config.ssh.port))
+                        }
                         SessionLaunchConfig::Mosh(config) => {
                             Some((config.ssh.host.as_str(), config.ssh.port))
                         }

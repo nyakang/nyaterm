@@ -243,6 +243,7 @@ impl NyaTermApp {
                     session.kind,
                     SessionKind::Ssh
                         | SessionKind::Mosh
+                        | SessionKind::Et
                         | SessionKind::LocalPty
                         | SessionKind::Telnet
                         | SessionKind::RawTcp
@@ -264,11 +265,13 @@ impl NyaTermApp {
             .session_info(session_id)
             .filter(|_| !self.session.is_disconnected(session_id))
             .map(|session| match session.kind {
-                SessionKind::Mosh | SessionKind::Ssh => resolve_ssh_execution_profile(
-                    configured,
-                    self.ssh_session_is_configured_network_device(session_id),
-                    self.terminal_buffer_tail_for_session(session_id),
-                ),
+                SessionKind::Et | SessionKind::Mosh | SessionKind::Ssh => {
+                    resolve_ssh_execution_profile(
+                        configured,
+                        self.ssh_session_is_configured_network_device(session_id),
+                        self.terminal_buffer_tail_for_session(session_id),
+                    )
+                }
                 SessionKind::LocalPty | SessionKind::Telnet | SessionKind::RawTcp => {
                     AiExecutionProfile::Posix
                 }
@@ -302,12 +305,14 @@ impl NyaTermApp {
             .session
             .session_info(session_id)
             .is_some_and(|session| {
-                matches!(session.kind, SessionKind::Ssh | SessionKind::Mosh)
-                    && !ssh_allows_background_execution(
-                        profile,
-                        self.ssh_session_is_configured_network_device(session_id),
-                        self.terminal_buffer_tail_for_session(session_id),
-                    )
+                matches!(
+                    session.kind,
+                    SessionKind::Ssh | SessionKind::Mosh | SessionKind::Et
+                ) && !ssh_allows_background_execution(
+                    profile,
+                    self.ssh_session_is_configured_network_device(session_id),
+                    self.terminal_buffer_tail_for_session(session_id),
+                )
             })
         {
             return Err("Background execution is unavailable for raw CLI or disabled sessions; disable Background Execution to use the existing terminal.".into());

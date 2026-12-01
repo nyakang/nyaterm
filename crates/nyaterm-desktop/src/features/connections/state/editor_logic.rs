@@ -193,7 +193,10 @@ pub(super) fn set_connection_editor_select_value(
         ConnectionEditorSelect::SavedPassword => {
             if matches!(
                 editor.kind,
-                ConnectionKindTab::Mosh | ConnectionKindTab::Ssh | ConnectionKindTab::Telnet
+                ConnectionKindTab::Et
+                    | ConnectionKindTab::Mosh
+                    | ConnectionKindTab::Ssh
+                    | ConnectionKindTab::Telnet
             ) {
                 editor.account_id = value;
                 editor.password_id = None;
@@ -688,7 +691,7 @@ pub(super) fn set_connection_editor_kind(
         editor.focused_field = ConnectionEditorField::Name;
     }
     editor.port = match kind {
-        ConnectionKindTab::Mosh | ConnectionKindTab::Ssh => {
+        ConnectionKindTab::Et | ConnectionKindTab::Mosh | ConnectionKindTab::Ssh => {
             if editor.port.trim().is_empty() || editor.port == "23" {
                 "22".to_string()
             } else {
@@ -1152,6 +1155,24 @@ pub(super) fn editor_field_seeds(
 
     vec![
         (
+            ConnectionEditorField::EtServerPath,
+            draft.et.server_path.clone(),
+            false,
+            Literal("etterminal"),
+        ),
+        (
+            ConnectionEditorField::EtTcpHost,
+            draft.et.tcp_host.clone(),
+            false,
+            Empty,
+        ),
+        (
+            ConnectionEditorField::EtTcpPort,
+            draft.et.tcp_port.clone(),
+            false,
+            Literal("2022"),
+        ),
+        (
             ConnectionEditorField::MoshServerPath,
             draft.mosh.server_path.clone(),
             false,
@@ -1571,6 +1592,9 @@ pub(super) fn set_connection_editor_field_text(
         ConnectionEditorField::NewTag => draft.new_tag = text,
         ConnectionEditorField::Description => draft.description = text,
         ConnectionEditorField::NewGroupName => draft.new_group_name = text,
+        ConnectionEditorField::EtServerPath => draft.et.server_path = text,
+        ConnectionEditorField::EtTcpHost => draft.et.tcp_host = text,
+        ConnectionEditorField::EtTcpPort => draft.et.tcp_port = text,
         ConnectionEditorField::MoshServerPath => draft.mosh.server_path = text,
         ConnectionEditorField::MoshUdpHost => draft.mosh.udp_host = text,
         ConnectionEditorField::MoshPortStart => draft.mosh.port_start = text,
@@ -1584,7 +1608,8 @@ pub(super) fn set_connection_editor_field_text(
                 && draft.account_id.is_some()
                 && matches!(
                     draft.kind,
-                    ConnectionKindTab::Mosh
+                    ConnectionKindTab::Et
+                        | ConnectionKindTab::Mosh
                         | ConnectionKindTab::Ssh
                         | ConnectionKindTab::Telnet
                         | ConnectionKindTab::Ftp

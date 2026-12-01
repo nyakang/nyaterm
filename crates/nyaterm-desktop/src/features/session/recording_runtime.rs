@@ -482,6 +482,13 @@ fn recording_launch_context(
         SessionLaunchConfig::Local(config) => {
             (config.name.clone(), "local".to_string(), None, None, None)
         }
+        SessionLaunchConfig::Et(config) => (
+            config.ssh.name.clone(),
+            "et".into(),
+            Some(config.ssh.host.clone()),
+            Some(config.ssh.port),
+            Some(config.ssh.username.clone()),
+        ),
         SessionLaunchConfig::Mosh(config) => (
             config.ssh.name.clone(),
             "mosh".into(),

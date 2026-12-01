@@ -526,3 +526,63 @@ fn mosh_login_snapshot_preserves_protocol_policy_and_rejects_protocol_changes() 
         Some("fixture-password")
     );
 }
+
+#[test]
+fn et_login_snapshot_preserves_protocol_policy_and_rejects_protocol_changes() {
+    let (_dir, store) = open();
+    let mut value = raw(&store, "auth-test");
+    value["type"] = json!("et");
+    value["auth_agent_policy"] =
+        json!({"mode":"allowlist","fingerprints":[format!("SHA256:{}", "A".repeat(43))]});
+    seed_connection(&store, &value);
+    let snapshot = store.runtime_connection_snapshot("auth-test").unwrap();
+    let save = store
+        .prepare_runtime_credential_save(
+            Some(snapshot),
+            "initial".into(),
+            SshCredentialSaveIntent::ConnectionPassword,
+            Some("fixture-password".into()),
+        )
+        .unwrap();
+    store.save_runtime_credential(save).unwrap();
+    assert_eq!(raw(&store, "auth-test")["type"], "et");
+    assert_eq!(
+        raw(&store, "auth-test")["auth_agent_policy"],
+        value["auth_agent_policy"]
+    );
+    assert_eq!(
+        store
+            .get_connection("auth-test")
+            .unwrap()
+            .unwrap()
+            .auth
+            .unwrap()
+            .password
+            .as_deref(),
+        Some("fixture-password")
+    );
+    let snapshot = store.runtime_connection_snapshot("auth-test").unwrap();
+    let save = store
+        .prepare_runtime_credential_save(
+            Some(snapshot),
+            "initial".into(),
+            SshCredentialSaveIntent::ConnectionPassword,
+            Some("replacement".into()),
+        )
+        .unwrap();
+    let mut changed = raw(&store, "auth-test");
+    changed["type"] = json!("ssh");
+    seed_connection(&store, &changed);
+    assert!(store.save_runtime_credential(save).is_err());
+    assert_eq!(
+        store
+            .get_connection("auth-test")
+            .unwrap()
+            .unwrap()
+            .auth
+            .unwrap()
+            .password
+            .as_deref(),
+        Some("fixture-password")
+    );
+}

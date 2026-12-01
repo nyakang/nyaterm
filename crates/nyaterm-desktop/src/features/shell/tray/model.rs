@@ -375,6 +375,7 @@ fn protocol_key(kind: SessionKind) -> &'static str {
     match kind {
         SessionKind::LocalPty => "local",
         SessionKind::Ssh => "ssh",
+        SessionKind::Et => "et",
         SessionKind::Mosh => "mosh",
         SessionKind::Telnet => "telnet",
         SessionKind::RawTcp => "raw tcp",

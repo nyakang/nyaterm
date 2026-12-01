@@ -1,4 +1,4 @@
-//! Auxiliary SSH can reconnect without replacing the Mosh terminal or its UDP key.
+//! Auxiliary SSH reconnects without replacing a Mosh or ET terminal.
 use crate::features::NyaTermApp;
 use crate::models::SessionLaunchConfig;
 use gpui::{Context, Task};
@@ -16,8 +16,11 @@ impl Drop for AuxiliaryJob {
 }
 
 impl NyaTermApp {
-    pub(in crate::features) fn ensure_mosh_auxiliary_services(&mut self, cx: &mut Context<Self>) {
-        let ids = self.session.mosh_auxiliary_candidates();
+    pub(in crate::features) fn ensure_resilient_auxiliary_services(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) {
+        let ids = self.session.resilient_auxiliary_candidates();
         for id in ids {
             let attempt = ConnectionAttempt::default();
             let worker_attempt = attempt.clone();
@@ -32,11 +35,12 @@ impl NyaTermApp {
                         if metadata.disconnected {
                             return None;
                         }
-                        let SessionLaunchConfig::Mosh(config) = &metadata.launch_config else {
-                            return None;
+                        let mut config = match &metadata.launch_config {
+                            SessionLaunchConfig::Mosh(config) => config.ssh.clone(),
+                            SessionLaunchConfig::Et(config) => config.ssh.clone(),
+                            _ => return None,
                         };
                         let key = metadata.ssh_multiplex_key.clone()?;
-                        let mut config = config.ssh.clone();
                         config.bind_attempt(worker_attempt.clone());
                         Some((
                             app.session.ssh_connection_for_session(&worker_id).is_some(),
@@ -55,7 +59,7 @@ impl NyaTermApp {
                     let (tx, rx) = futures::channel::oneshot::channel();
                     let expected_key = key.clone();
                     if scheduler
-                        .submit_detached("mosh-auxiliary-ssh", move |_| {
+                        .submit_detached("resilient-auxiliary-ssh", move |_| {
                             let result = nyaterm_transport::open_ssh_multiplex_handle(config)
                                 .map(|handle| pool.register(key, handle));
                             let _ = tx.send(result);
@@ -87,7 +91,7 @@ impl NyaTermApp {
                     }
                 }
             });
-            self.session.register_mosh_auxiliary(
+            self.session.register_resilient_auxiliary(
                 id,
                 AuxiliaryJob {
                     _task: task,

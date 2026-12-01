@@ -72,7 +72,7 @@ mod tests {
 
     #[test]
     fn old_ssh_and_mosh_connections_default_to_all_identities() {
-        for kind in ["ssh", "mosh"] {
+        for kind in ["ssh", "mosh", "et"] {
             let connection: ConnectionType = serde_json::from_value(serde_json::json!({
                 "type": kind, "host": "example.test"
             }))
@@ -95,7 +95,7 @@ mod tests {
 
     #[test]
     fn login_allowlist_round_trips_and_survives_mosh_bootstrap() {
-        for kind in ["ssh", "mosh"] {
+        for kind in ["ssh", "mosh", "et"] {
             let value = serde_json::json!({
                 "type": kind, "host": "example.test",
                 "auth_agent_policy": {"mode": "allowlist", "fingerprints": [fingerprint()]}

@@ -18,7 +18,12 @@ impl RecentConnectionRequests {
         let mut hasher = self.hasher.build_hasher();
         std::mem::discriminant(request).hash(&mut hasher);
         match request {
-            ExternalConnectionRequest::Mosh {
+            ExternalConnectionRequest::Et {
+                host,
+                port,
+                username,
+            }
+            | ExternalConnectionRequest::Mosh {
                 host,
                 port,
                 username,

@@ -47,6 +47,7 @@ impl NyaTermApp {
                         "temporary-link-protocol",
                         vec![
                             NyaSelectOption::new("mosh", "Mosh"),
+                            NyaSelectOption::new("et", "ET"),
                             NyaSelectOption::new("ssh", t!("temporarySsh.protocolSsh")),
                             NyaSelectOption::new("telnet", t!("temporarySsh.protocolTelnet")),
                             NyaSelectOption::new("serial", t!("temporarySsh.protocolSerial")),
@@ -56,10 +57,12 @@ impl NyaTermApp {
                         cx,
                     )))
                     .child(div().min_w_0().flex_1().child(match protocol {
-                        TemporaryLinkProtocol::Mosh
+                        TemporaryLinkProtocol::Et
+                        | TemporaryLinkProtocol::Mosh
                         | TemporaryLinkProtocol::Ssh
                         | TemporaryLinkProtocol::Telnet => {
                             let placeholder = match protocol {
+                                TemporaryLinkProtocol::Et => "et://user@host:22".into(),
                                 TemporaryLinkProtocol::Mosh => "mosh://user@host:22".into(),
                                 TemporaryLinkProtocol::Ssh => t!("temporarySsh.placeholder"),
                                 TemporaryLinkProtocol::Telnet => {
@@ -151,6 +154,15 @@ fn temporary_link_error_key(
     app.session
         .dialog_temporary_ssh_link_error()
         .or_else(|| match protocol {
+            TemporaryLinkProtocol::Et => {
+                if draft.trim().is_empty() {
+                    None
+                } else {
+                    nyaterm_core::temporary_connection::parse_temporary_et_link(draft)
+                        .err()
+                        .map(|e| e.locale_key())
+                }
+            }
             TemporaryLinkProtocol::Mosh => {
                 if draft.trim().is_empty() {
                     None

@@ -1398,7 +1398,10 @@ impl ConnectionFeatureState {
             };
             if !matches!(
                 editor.kind,
-                ConnectionKindTab::Mosh | ConnectionKindTab::Ssh | ConnectionKindTab::Telnet
+                ConnectionKindTab::Et
+                    | ConnectionKindTab::Mosh
+                    | ConnectionKindTab::Ssh
+                    | ConnectionKindTab::Telnet
             ) {
                 return;
             }

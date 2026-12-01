@@ -18,6 +18,7 @@ pub struct SessionInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionKind {
     Mosh,
+    Et,
     AdbShell,
     AdbFiles,
     AdbScreen,
@@ -140,6 +141,8 @@ pub struct SessionDrain {
 
 #[derive(Debug, Error)]
 pub enum SessionError {
+    #[error("ET: {0}")]
+    Et(String),
     #[error("Mosh: {0}")]
     Mosh(String),
     #[error("Android session failed: {0}")]

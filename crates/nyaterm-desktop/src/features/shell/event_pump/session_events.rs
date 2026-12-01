@@ -119,7 +119,7 @@ impl NyaTermApp {
         drain_budget: SessionEventDrainBudget,
         drain_sideband_workers: bool,
     ) -> bool {
-        self.ensure_mosh_auxiliary_services(cx);
+        self.ensure_resilient_auxiliary_services(cx);
         let drain_started_at = Instant::now();
         let mut root_chrome_dirty = false;
         // Common calm path: no local pending events, no bridge UI work, no file
@@ -412,7 +412,7 @@ impl NyaTermApp {
                             if !matches!(
                                 kind,
                                 SessionNoticeKind::Transport(
-                                    nyaterm_transport::session_notice::SessionNotice::MoshNetwork { .. }
+                                    nyaterm_transport::session_notice::SessionNotice::MoshNetwork { .. } | nyaterm_transport::session_notice::SessionNotice::EtNetwork { .. }
                                 )
                             ) {
                                 self.terminal.submit_system_recording(

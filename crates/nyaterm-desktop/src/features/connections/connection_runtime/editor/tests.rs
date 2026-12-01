@@ -1139,3 +1139,40 @@ fn mosh_editor_save_preserves_credentials_settings_and_unknown_extensions() {
         Err(crate::features::connections::connection_runtime::helpers::ConnectionEditorValidationError::MoshInvalid(_))
     ));
 }
+
+#[test]
+fn et_editor_save_preserves_credentials_settings_and_unknown_extensions() {
+    let original: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id":"et", "name":"Et", "type":"et", "host":"example.test",
+        "username":"alice", "port":2222,
+        "et":{"server_path":"/opt/etterminal", "tcp_port":2023, "future":42},
+        "auth":{"mode":"password", "password":"fixture-password"},
+        "future_top_level":true
+    }))
+    .unwrap();
+    let root = TestTempDir::new("nyaterm-et-editor");
+    let store = ConnectionStore::open(&root).unwrap();
+    store.save_connection(&original).unwrap();
+    let mut editor = connection_editor_from_saved(original, false);
+    assert_eq!(editor.kind, crate::models::ConnectionKindTab::Et);
+    assert_eq!(editor.et.tcp_port, "2023");
+    editor.et.tcp_host = "et.example.test".into();
+    let saved = build_saved_connection_from_editor(&editor).unwrap();
+    assert!(
+        matches!(&saved.config, nyaterm_core::ConnectionType::Et { port: 2222, et, .. }
+        if et.tcp_host == "et.example.test")
+    );
+    save_editor_connection(&store, saved, None, Some(ConnectionPasswordEdit::Keep)).unwrap();
+    let saved = store.get_connection("et").unwrap().unwrap();
+    let value = serde_json::to_value(&saved).unwrap();
+    assert_eq!(value["et"]["future"], 42);
+    assert_eq!(value["future_top_level"], true);
+    let reopened = connection_editor_from_saved(saved, false);
+    assert_eq!(reopened.password, "fixture-password");
+    assert_eq!(reopened.et, editor.et);
+    editor.et.tcp_port = "0".into();
+    assert!(matches!(
+        build_saved_connection_from_editor(&editor),
+        Err(crate::features::connections::connection_runtime::helpers::ConnectionEditorValidationError::EtInvalid(_))
+    ));
+}

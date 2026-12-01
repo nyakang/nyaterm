@@ -475,7 +475,7 @@ class PackageNativeTests(unittest.TestCase):
             r'DeleteRegKey HKCU "Software\Classes\nyaterm"',
             script,
         )
-        for scheme in ("nyaterm", "ssh", "telnet"):
+        for scheme in ("nyaterm", "ssh", "mosh", "et", "telnet"):
             self.assertIn(f'ReadRegStr $0 HKCU "Software\\Classes\\{scheme}\\shell\\open\\command" ""', script)
             self.assertIn(f'DeleteRegKey HKCU "Software\\Classes\\{scheme}"', script)
         self.assertIn('StrCmp $0', script)
@@ -486,7 +486,7 @@ class PackageNativeTests(unittest.TestCase):
             package_native.write_desktop_file(path, "/opt/nyaterm/nyaterm")
             desktop = path.read_text(encoding="utf-8")
         self.assertIn("Exec=/opt/nyaterm/nyaterm %U\n", desktop)
-        self.assertIn("MimeType=x-scheme-handler/nyaterm;x-scheme-handler/ssh;x-scheme-handler/mosh;x-scheme-handler/telnet;application/x-virt-viewer;\n", desktop)
+        self.assertIn("MimeType=x-scheme-handler/nyaterm;x-scheme-handler/ssh;x-scheme-handler/mosh;x-scheme-handler/et;x-scheme-handler/telnet;application/x-virt-viewer;\n", desktop)
 
     def test_deb_dependencies_cover_helper_binaries(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

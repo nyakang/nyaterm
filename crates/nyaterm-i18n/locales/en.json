@@ -1,4 +1,18 @@
 {
+  "et": {
+    "serverPath": "etterminal path",
+    "tcpHost": "ET host (blank: SSH host)",
+    "tcpPort": "ET TCP port",
+    "routing": "SSH authenticates and starts the terminal. ET connects separately through the outbound proxy or directly; SSH jump hosts do not carry ET traffic.",
+    "terminal": "ET preserves terminal scrollback and reconnects after network changes. Use the file browser for transfers.",
+    "network": "ET connection",
+    "online": "Connected",
+    "waiting": "Waiting for the network; the terminal session is retained.",
+    "historyReset": "ET history reset",
+    "historyResetHelp": "The server lost its replay history. Output may be missing. Unconfirmed input may not have executed and has been discarded without resending. Check command results before continuing.",
+    "inputRejected": "ET could not queue the login command",
+    "testOk": "SSH authentication and ET connection succeeded."
+  },
   "fileEncoding": {
     "choose": "Encoding",
     "auto": "Auto (BOM / UTF-8)",

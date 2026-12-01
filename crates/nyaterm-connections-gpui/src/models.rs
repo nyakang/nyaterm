@@ -1,6 +1,7 @@
 use rust_i18n::t;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ConnectionKindTab {
+    Et,
     Mosh,
     Ssh,
     Local,
@@ -15,11 +16,12 @@ pub enum ConnectionKindTab {
 
 impl ConnectionKindTab {
     pub fn is_ssh_backed(self) -> bool {
-        matches!(self, Self::Ssh | Self::Mosh)
+        matches!(self, Self::Ssh | Self::Mosh | Self::Et)
     }
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Ssh,
         Self::Mosh,
+        Self::Et,
         Self::Local,
         Self::Telnet,
         Self::Serial,
@@ -32,6 +34,7 @@ impl ConnectionKindTab {
 
     pub const fn persistence_id(self) -> &'static str {
         match self {
+            Self::Et => "et",
             Self::Mosh => "mosh",
             Self::Ssh => "ssh",
             Self::Local => "local",
@@ -81,6 +84,7 @@ impl ConnectionKindTab {
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::Et => "ET",
             Self::Mosh => "Mosh",
             Self::Ssh => "SSH",
             Self::Local => "Local",
@@ -100,6 +104,7 @@ impl ConnectionKindTab {
 
     pub fn from_connection_type(config: &nyaterm_core::ConnectionType) -> Self {
         match config {
+            nyaterm_core::ConnectionType::Et { .. } => Self::Et,
             nyaterm_core::ConnectionType::Mosh { .. } => Self::Mosh,
             nyaterm_core::ConnectionType::Ssh { .. } => Self::Ssh,
             nyaterm_core::ConnectionType::LocalTerminal { .. } => Self::Local,
@@ -116,6 +121,7 @@ impl ConnectionKindTab {
     pub fn batch_kind(self) -> nyaterm_core::models::connection_batch::ConnectionBatchKind {
         use nyaterm_core::models::connection_batch::ConnectionBatchKind;
         match self {
+            Self::Et => ConnectionBatchKind::Et,
             Self::Mosh => ConnectionBatchKind::Mosh,
             Self::Ssh => ConnectionBatchKind::Ssh,
             Self::Local => ConnectionBatchKind::LocalTerminal,
@@ -134,6 +140,7 @@ impl ConnectionKindTab {
     ) -> Self {
         use nyaterm_core::models::connection_batch::ConnectionBatchKind;
         match kind {
+            ConnectionBatchKind::Et => Self::Et,
             ConnectionBatchKind::Mosh => Self::Mosh,
             ConnectionBatchKind::Ssh => Self::Ssh,
             ConnectionBatchKind::LocalTerminal => Self::Local,
@@ -167,6 +174,7 @@ mod connection_type_layout_tests {
                 ConnectionKindTab::Ftp,
                 ConnectionKindTab::Local,
                 ConnectionKindTab::Mosh,
+                ConnectionKindTab::Et,
                 ConnectionKindTab::Rdp,
                 ConnectionKindTab::Spice
             ]
@@ -183,6 +191,7 @@ mod connection_type_layout_tests {
                 ConnectionKindTab::Ssh,
                 ConnectionKindTab::Local,
                 ConnectionKindTab::Mosh,
+                ConnectionKindTab::Et,
                 ConnectionKindTab::Rdp,
                 ConnectionKindTab::Spice
             ]
@@ -233,7 +242,7 @@ impl ConnectionEditorSection {
     fn for_kind_all_tabs(kind: ConnectionKindTab) -> &'static [Self] {
         match kind {
             ConnectionKindTab::Adb => &[Self::Basic, Self::AndroidScreen],
-            ConnectionKindTab::Mosh => &[
+            ConnectionKindTab::Et | ConnectionKindTab::Mosh => &[
                 Self::Basic,
                 Self::Network,
                 Self::Terminal,

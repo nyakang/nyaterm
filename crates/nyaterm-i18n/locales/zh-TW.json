@@ -1,4 +1,18 @@
 {
+  "et": {
+    "serverPath": "etterminal 路徑",
+    "tcpHost": "ET 主機（留空使用 SSH 主機）",
+    "tcpPort": "ET TCP 連接埠",
+    "routing": "SSH 用於驗證和啟動終端機。ET 單獨直接連線或使用輸出代理；SSH 跳板不承載 ET 流量。",
+    "terminal": "ET 保留終端機捲動歷史並在網路恢復後續接。請使用檔案面板傳輸檔案。",
+    "network": "ET 連線",
+    "online": "已連線",
+    "waiting": "正在等待網路恢復，終端機工作階段已保留。",
+    "historyReset": "ET 歷史已重設",
+    "historyResetHelp": "伺服器遺失了重播歷史，輸出可能缺失。未確認輸入可能尚未執行，已捨棄且不會自動重送。請先檢查命令執行結果。",
+    "inputRejected": "ET 無法將登入後命令加入佇列",
+    "testOk": "SSH 驗證及 ET 連線成功。"
+  },
   "fileEncoding": {
     "choose": "編碼",
     "auto": "自動識別（BOM / UTF-8）",

@@ -284,12 +284,21 @@ pub(super) fn connection_editor_ssh_section(
             .child(ssh_basic(section, cx))
             .child(ssh_authentication(section, labels.otp, options.auth, cx))
             .when(
+                section.editor.kind == crate::models::ConnectionKindTab::Et,
+                |panel| panel.child(super::et::settings(section, cx)),
+            )
+            .when(
                 section.editor.kind == crate::models::ConnectionKindTab::Mosh,
                 |panel| panel.child(super::mosh::settings(section, cx)),
             ),
         ConnectionEditorSection::Network => ssh_network(section, labels.proxy, labels.jump, cx),
         ConnectionEditorSection::Forwarding => ssh_forwarding(section, cx),
         ConnectionEditorSection::PostLogin => ssh_post_login(section, cx),
+        ConnectionEditorSection::Terminal
+            if section.editor.kind == crate::models::ConnectionKindTab::Et =>
+        {
+            super::et::terminal(section, cx)
+        }
         ConnectionEditorSection::Terminal
             if section.editor.kind == crate::models::ConnectionKindTab::Mosh =>
         {
@@ -1338,7 +1347,10 @@ fn ssh_sftp(
                 }),
             ))
             .when(
-                editor.kind != crate::models::ConnectionKindTab::Mosh,
+                !matches!(
+                    editor.kind,
+                    crate::models::ConnectionKindTab::Mosh | crate::models::ConnectionKindTab::Et
+                ),
                 |panel| {
                     panel.child(connection_editor_select(
                         ConnectionEditorRenderContext {

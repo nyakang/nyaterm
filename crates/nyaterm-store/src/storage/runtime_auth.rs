@@ -61,9 +61,9 @@ impl ConnectionStore {
         let raw: Value = self
             .read_json_table(CONNECTIONS_TABLE, &entity_key(CONNECTION_PREFIX, id))?
             .ok_or_else(conflict)?;
-        // Mosh bootstraps through the same SSH authentication path. Keep the
+        // Mosh and ET bootstrap through the same SSH authentication path. Keep the
         // original protocol in the snapshot so protocol changes still conflict.
-        if !matches!(raw["type"].as_str(), Some("ssh" | "mosh")) {
+        if !matches!(raw["type"].as_str(), Some("ssh" | "mosh" | "et")) {
             return Err(conflict());
         }
         Ok(RuntimeConnectionSnapshot {

@@ -189,7 +189,8 @@ pub(super) fn password_source(
     } = section;
     let uses_identity = matches!(
         editor.kind,
-        ConnectionKindTab::Mosh
+        ConnectionKindTab::Et
+            | ConnectionKindTab::Mosh
             | ConnectionKindTab::Ssh
             | ConnectionKindTab::Telnet
             | ConnectionKindTab::Ftp

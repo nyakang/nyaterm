@@ -1586,6 +1586,10 @@ impl ConnectionStore {
         connections: &[SavedConnection],
     ) -> Result<Vec<PreparedConnectionForStorage>, StorageError> {
         for connection in connections {
+            if let ConnectionType::Et { et, .. } = &connection.config {
+                et.validate()
+                    .map_err(|error| StorageError::InvalidData(error.into()))?;
+            }
             if let ConnectionType::Mosh { mosh, .. } = &connection.config {
                 mosh.validate()
                     .map_err(|error| StorageError::InvalidData(error.into()))?;
@@ -2147,6 +2151,9 @@ fn save_connection_with_clean_indexes_checked_in_txn(
     // never silently discarded by unrelated updates.
     migrate_legacy_ssh_agent_settings(&mut connection);
     if let ConnectionType::Ssh {
+        auth_agent_policy, ..
+    }
+    | ConnectionType::Et {
         auth_agent_policy, ..
     }
     | ConnectionType::Mosh {

@@ -55,6 +55,7 @@ impl NyaTermApp {
                     SessionKind::Ssh
                         | SessionKind::LocalPty
                         | SessionKind::Mosh
+                        | SessionKind::Et
                         | SessionKind::Telnet
                         | SessionKind::AdbShell
                 ) {

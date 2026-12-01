@@ -1,0 +1,8 @@
+FROM debian:bookworm-slim AS build
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git cmake g++ make libssl-dev libsodium-dev libprotobuf-dev protobuf-compiler zlib1g-dev libunwind-dev
+ARG ET_REV=4b2d3c925818e33310e0dfb302d35ee617ad0516
+RUN git init /et && cd /et && git remote add origin https://github.com/MisterTea/EternalTerminal.git && git fetch --depth 1 origin "$ET_REV" && git checkout --detach FETCH_HEAD && git submodule update --init --depth 1 external/cxxopts external/msgpack-c external/ThreadPool external/easyloggingpp external/sanitizers-cmake external/cotire external/UniversalStacktrace external/cpp-httplib external/PlatformFolders external/sole external/simpleini external/json external/base64
+RUN cmake -S /et -B /build -DDISABLE_VCPKG=ON -DDISABLE_TELEMETRY=ON -DDISABLE_SENTRY=ON -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release && cmake --build /build --target etserver etterminal -j 4
+FROM nyaterm-et-test
+COPY --from=build /build/etserver /usr/local/bin/etserver
+COPY --from=build /build/etterminal /usr/local/bin/etterminal

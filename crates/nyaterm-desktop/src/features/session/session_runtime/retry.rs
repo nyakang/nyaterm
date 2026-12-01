@@ -49,6 +49,7 @@ impl NyaTermApp {
             matches!(
                 (&connection.config, failed.pending.kind),
                 (ConnectionType::LocalTerminal { .. }, SessionKind::LocalPty)
+                    | (ConnectionType::Et { .. }, SessionKind::Et)
                     | (ConnectionType::Mosh { .. }, SessionKind::Mosh)
                     | (ConnectionType::Ssh { .. }, SessionKind::Ssh)
                     | (
