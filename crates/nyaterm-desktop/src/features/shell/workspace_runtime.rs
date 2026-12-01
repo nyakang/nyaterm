@@ -175,7 +175,14 @@ impl NyaTermApp {
         session_id: String,
         cx: &mut Context<Self>,
     ) {
-        if self.session.active_id() == Some(session_id.as_str()) {
+        // Non-terminal tabs retain the contextual session. Clicking that same
+        // session must still move workspace focus back before input is allowed.
+        if self.session.active_id() == Some(session_id.as_str())
+            && self.active_workspace_tab().as_deref()
+                == Some(self.tab_root_for_session(&session_id).as_str())
+            && !self.session.start_has_active_pending()
+            && !self.session.start_has_active_failed()
+        {
             return;
         }
         self.activate_session_id_with_surface_sync(&session_id, cx);
