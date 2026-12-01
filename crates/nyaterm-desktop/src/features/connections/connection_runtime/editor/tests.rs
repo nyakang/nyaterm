@@ -1176,3 +1176,60 @@ fn et_editor_save_preserves_credentials_settings_and_unknown_extensions() {
         Err(crate::features::connections::connection_runtime::helpers::ConnectionEditorValidationError::EtInvalid(_))
     ));
 }
+
+#[test]
+fn browser_connection_stores_a_normalized_address_and_its_open_mode() {
+    let root = TestTempDir::new("nyaterm-browser-round-trip");
+    let store = ConnectionStore::open(&root).unwrap();
+    // A stored connection can carry a value written by any build, so the editor
+    // reads the raw string and only normalizes what it writes back.
+    let original: SavedConnection = serde_json::from_value(json!({
+        "id":"web", "name":"ESXi", "type":"browser",
+        "url":"https://esxi.lan:8443/ui", "open_mode":"external"
+    }))
+    .unwrap();
+    store.save_connection(&original).unwrap();
+    let mut editor =
+        connection_editor_from_saved(store.get_connection("web").unwrap().unwrap(), false);
+    assert_eq!(editor.browser_url, "https://esxi.lan:8443/ui");
+    assert_eq!(editor.browser_open_mode, "external");
+
+    // A bare host is what a user actually types; the scheme is added on save and
+    // the path after it survives untouched.
+    editor.browser_url = "esxi.lan/ui".into();
+    editor.browser_open_mode = nyaterm_core::browser::BrowserOpenMode::STORED_EMBEDDED.into();
+    let saved = build_saved_connection_from_editor(&editor).unwrap();
+    let stored_url = saved.config.browser_url().unwrap().to_string();
+    assert_eq!(stored_url, "https://esxi.lan/ui");
+    save_editor_connection(&store, saved, None, Some(ConnectionPasswordEdit::Keep)).unwrap();
+
+    let reopened =
+        connection_editor_from_saved(store.get_connection("web").unwrap().unwrap(), false);
+    assert_eq!(reopened.browser_url, "https://esxi.lan/ui");
+    assert_eq!(reopened.browser_open_mode, "embedded");
+}
+
+#[test]
+fn browser_connection_rejects_an_address_it_could_not_open() {
+    let editor_source: SavedConnection = serde_json::from_value(json!({
+        "id":"web", "name":"Web", "type":"browser", "url":"https://example.com"
+    }))
+    .unwrap();
+    for (candidate, reason) in [
+        ("", "URL is empty"),
+        ("javascript:alert(1)", "scheme `javascript` is not allowed"),
+        ("https://user:pass@example.com", "url embeds credentials"),
+    ] {
+        let mut editor = connection_editor_from_saved(editor_source.clone(), false);
+        editor.browser_url = candidate.into();
+        match build_saved_connection_from_editor(&editor) {
+            Err(crate::features::connections::connection_runtime::helpers::ConnectionEditorValidationError::BrowserUrl(message)) => {
+                assert!(
+                    message.to_lowercase().contains(&reason.to_lowercase()),
+                    "{candidate:?} produced {message:?}"
+                );
+            }
+            other => panic!("{candidate:?} was accepted: {other:?}"),
+        }
+    }
+}

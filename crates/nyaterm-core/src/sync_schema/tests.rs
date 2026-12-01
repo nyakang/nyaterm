@@ -704,3 +704,31 @@ fn mcp_client_preferences_stay_local_in_sync_projection() {
         project_entities(&local, &scope).unwrap().values
     );
 }
+
+#[test]
+fn a_browser_connection_never_reaches_the_cloud() {
+    let entities = BTreeMap::from([(
+        "sessions".to_string(),
+        json!({
+            "connections": [
+                {"id": "ssh-1", "type": "ssh", "name": "shell", "host": "a.example"},
+                {"id": "web-1", "type": "browser", "name": "console", "url": "https://10.11.8.60/"}
+            ]
+        })
+        .to_string(),
+    )]);
+    let projection =
+        project_entities(&entities, &crate::sync_schema::FIXED_CLOUD_SYNC_SCOPE).expect("projection");
+    // The rest of the collection still syncs, and the category is still
+    // complete: dropping the category would make peers stop deleting
+    // connections that really were removed.
+    assert!(projection.complete.contains("connection"));
+    assert!(
+        projection.values.keys().any(|key| key.contains("ssh-1")),
+        "an ordinary connection is still uploaded"
+    );
+    assert!(
+        !projection.values.keys().any(|key| key.contains("web-1")),
+        "a page stays on the machine that opened it"
+    );
+}

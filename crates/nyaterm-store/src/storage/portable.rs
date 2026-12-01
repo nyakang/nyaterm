@@ -521,6 +521,11 @@ impl ConnectionStore {
             "notes".to_string(),
             serde_json::to_string(&self.load_notes_snapshot()?)?,
         );
+        // The entities are complete here, which is the first moment the version
+        // can be decided: a backup that carries a browser connection declares a
+        // newer schema so an older build refuses it instead of dropping the
+        // record on the floor.
+        snapshot.declare_backup_schema();
         Ok(snapshot)
     }
 

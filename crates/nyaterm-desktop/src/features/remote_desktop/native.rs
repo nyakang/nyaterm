@@ -102,7 +102,7 @@ impl NyaTermApp {
                 session.native_rdp = Some(native);
                 session.state = RemoteDesktopViewState::Connecting;
                 session.error = None;
-                self.ensure_remote_desktop_periodic_clock(cx);
+                self.ensure_presentation_clock(cx);
             }
             Err(message) => {
                 session.state = RemoteDesktopViewState::Failed;
@@ -172,7 +172,7 @@ impl NyaTermApp {
         {
             return false;
         }
-        let needs_native = self.remote_desktop.native_presentation_needed();
+        let needs_native = self.native_surface_needed();
         if needs_native {
             if let Err(error) = nyaterm_ui::enable_native_child_overlays(window) {
                 for session in self.remote_desktop.sessions.values_mut() {

@@ -1046,7 +1046,9 @@
   },
   "connection": {
     "encoding": "終端編碼",
-    "encodingFollowGlobal": "跟隨全域設定"
+    "encodingFollowGlobal": "跟隨全域設定",
+    "browserOpened": "已在系統瀏覽器中開啟 %{host}",
+    "browserOpenFailed": "無法開啟 %{name}：%{error}"
   },
   "credentialAutofill": {
     "dismiss": "關閉",
@@ -1443,6 +1445,13 @@
     "ftpTls12": "TLS 1.2",
     "ftpTls13": "TLS 1.3",
     "ftpTlsVersionHint": "不支援 SSL 2.0；SSL 3.0、TLS 1.0 與 TLS 1.1 已廢棄，可能被系統原則拒絕。",
+    "browserAddress": "位址",
+    "browserOpenMode": "開啟方式",
+    "browserOpenModeAuto": "自動",
+    "browserOpenModeEmbedded": "內嵌分頁",
+    "browserOpenModeExternal": "系統瀏覽器",
+    "browserOpenModeHint": "自動：平台支援內嵌時開啟內嵌分頁，否則使用系統瀏覽器。儲存的位址會統一規範為 http 或 https。",
+    "browserEmbeddedUnavailable": "目前版本會用系統瀏覽器開啟網頁連線：此環境尚不支援內嵌檢視。",
     "ftpNetworkRouteDescription": "選擇跳板機時優先使用跳板，本頁代理不參與連線。存取跳板所需的代理請在該 SSH 連線上設定。",
     "ftpNetworkPlaintextDescription": "代理與跳板設定會隨連線一起儲存。",
     "ftpSecurityModeInvalid": "FTP 安全模式無效。",
@@ -1619,7 +1628,10 @@
     "dynamicTabTitle": "動態分頁標題",
     "dynamicTabTitleDesc": "隨目前應用程式或目錄更新標籤和視窗標題，下次連線生效。",
     "dynamicTabTitleCustomArgsHint": "使用自訂終端參數時，目錄可能無法自動跟隨。",
-    "x11ForwardingDesc": "允許遠端圖形程式透過 SSH 顯示到本機 X server。"
+    "x11ForwardingDesc": "允許遠端圖形程式透過 SSH 顯示到本機 X server。",
+    "browserAllowInvalidCertificates": "信任不受信任的憑證",
+    "browserAllowInvalidCertificatesHint": "交換器與帶外管理埠通常只提供自簽憑證，瀏覽器會直接封鎖。勾選後只對這個連線放寬憑證檢查；儲存後在分頁上按重試即可載入。",
+    "browserAddressSchemeHint": "只輸入主機名稱時按 https 開啟（例如 esxi.lan:8443）。設備只開放 80 埠時請寫完整的 http://。"
   },
   "dockerManager": {
     "actionRunning": "正在執行 Docker 操作...",
@@ -3002,6 +3014,7 @@
     "usersMeaning": "系統記錄的登入工作階段，不代表所有 SSH 連線。"
   },
   "savedConnections": {
+    "address": "位址",
     "openFileManager": "開啟檔案管理員",
     "openFileManagerSftpDisabled": "開啟檔案管理員（SFTP 已停用）",
     "fileManagerConnectionUnavailable": "此已儲存的連線已無法使用。",
@@ -5558,5 +5571,47 @@
     "completeFields": "填寫完整憑證後即可測試此服務。",
     "testHint": "測試使用目前設定傳送「Hello」，不會儲存設定。",
     "failureHint": "測試失敗。請檢查憑證、網路及服務可用性，然後重試。"
+  },
+  "browser": {
+    "back": "上一頁",
+    "forward": "下一頁",
+    "reload": "重新載入",
+    "openExternal": "在系統瀏覽器中開啟",
+    "retry": "重新載入頁面",
+    "helperExited": "瀏覽器程序意外結束。",
+    "addressPlaceholder": "輸入網址",
+    "addressInvalid": "無法開啟此網址：%{error}",
+    "find": "在頁面中尋找",
+    "findPlaceholder": "在此頁面尋找",
+    "findNext": "下一個符合項",
+    "findPrevious": "上一個符合項",
+    "findMatch": "找到符合項",
+    "findNoMatch": "此頁面沒有符合項",
+    "zoomIn": "放大",
+    "zoomOut": "縮小",
+    "zoomReset": "縮放回復到 100%",
+    "usageHint": "內嵌頁面及其大約記憶體用量",
+    "usageLive": "執行中",
+    "usageStopped": "已停止",
+    "usageIdle": "啟動中",
+    "usageSummary": "%{open} 個頁面中有 %{live} 個在執行",
+    "usageBudget": "預算 %{budget}",
+    "budgetEvicted": "為控制內嵌頁面數量，已停止最久未使用的頁面。",
+    "errorCertificate": "此站點的憑證不受信任（自簽、已過期或網域名稱不符），頁面被封鎖。若這是內網設備，請在連線設定勾選「信任不受信任的憑證」，儲存後回到分頁按重試。",
+    "errorHostNotFound": "網域名稱解析失敗：找不到這台主機。請檢查位址拼寫、DNS 或代理設定。",
+    "errorCannotConnect": "無法連線到伺服器：連線被拒絕、重設或已中斷。請確認設備在線、埠可存取，並核對協定——只輸入主機名稱時按 https 開啟，設備只有 80 埠時請寫 http://。",
+    "errorTimeout": "連線逾時：伺服器沒有在預期時間內回應。",
+    "errorCredentialsRequired": "此頁面要求 HTTP 登入（Basic/Digest），但連線裡沒有可用的使用者名稱與密碼。請在連線設定填寫使用者名稱與密碼（或選擇已儲存的帳戶），儲存後回到這裡按重試。若已填寫，請確認密碼是否正確。",
+    "errorProxyAuthRequired": "代理要求身分驗證，請在網路設定填寫代理帳號與密碼。",
+    "errorLoadFailed": "頁面載入失敗。可按重試重新載入，或改用系統瀏覽器開啟。",
+    "trustCertificateOnce": "信任此憑證並重試（僅本次）",
+    "opening": "正在開啟頁面…",
+    "errorWindowsIntegratedAuth": "這台設備要求的是 Windows 網域驗證（NTLM/Negotiate），連線裡儲存的使用者名稱與密碼無法回應這種質詢——即使密碼正確也會被拒絕。請點工具列的「用系統瀏覽器開啟」，那裡的 Windows 帳戶可以直接登入；或請管理員把管理頁改成 Basic 驗證。",
+    "errorCredentialsRejected": "伺服器拒絕了使用者名稱「{username}」的登入。請核對連線設定裡的使用者名稱與密碼——使用者名稱現在是「{username}」，如果這不對，就是它；儲存後回到這裡按重試。若確認無誤，可能是伺服器要求 Windows 網域驗證（NTLM），那樣使用者名稱密碼無效，請改用「用系統瀏覽器開啟」。",
+    "errorCredentialsRejectedAnonymous": "伺服器拒絕了這次登入，但連線裡只有密碼、沒有使用者名稱。請補上使用者名稱後儲存，再按重試；若伺服器要求 Windows 網域驗證（NTLM），使用者名稱密碼同樣無效，請改用「用系統瀏覽器開啟」。",
+    "embeddedUnavailableFellBack": "內嵌開啟不可用（未偵測到 WebView2 執行階段，或目前平台不支援），已改用系統瀏覽器開啟。",
+    "stop": "停止載入",
+    "jumpHostNotUsedForPages": "這個連線綁定的是跳板機通道，內嵌頁面暫時不會自動走它。請在連線的網路設定改用「代理」，或先用系統瀏覽器開啟。",
+    "errorProcessExited": "頁面行程已結束，頁面被關閉了。按重新整理可重新開啟。"
   }
 }

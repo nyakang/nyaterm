@@ -19,6 +19,7 @@ use crate::features::pages::transfers::panel::TransferPanel;
 use crate::features::panels::SendCommandFeatureState;
 use crate::features::recording::RecordingFeatureState;
 use crate::features::remote::{RemoteOpsFeatureFocus, RemoteOpsFeatureState};
+use crate::features::browser::BrowserFeature;
 use crate::features::remote_desktop::RemoteDesktopFeatureState;
 use crate::features::selects::SelectRegistry;
 use crate::features::session::{NativeOtpProvider, SessionFeatureFocus, SessionFeatureState};
@@ -453,6 +454,7 @@ impl NyaTermApp {
             host_tool_panels,
             networktools,
             remote_desktop: RemoteDesktopFeatureState::new(cx.focus_handle()),
+            browser: BrowserFeature::default(),
             android: crate::features::android::AndroidFeatureState::new(android_devices),
             ftp: crate::features::ftp::FtpFeatureState::default(),
             translation: TranslationFeatureState::new(translation_settings),

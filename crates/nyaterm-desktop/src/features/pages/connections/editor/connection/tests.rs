@@ -357,6 +357,10 @@ fn protocol_selectors(kind: ConnectionKindTab) -> (&'static str, &'static str) {
             "connection-editor-vnc-section",
             "connection-editor-vnc-advanced",
         ),
+        ConnectionKindTab::Browser => (
+            "connection-editor-browser-section",
+            "connection-editor-browser-open-mode",
+        ),
         ConnectionKindTab::Ftp => (
             "connection-editor-ftp-section",
             "connection-editor-ftp-filename-encoding",
@@ -400,6 +404,9 @@ fn editor(group_id: Option<&str>, pending_group_name: Option<&str>) -> Connectio
         pending_group_parent_id: group_id.map(ToOwned::to_owned),
         host: String::new(),
         port: "22".to_string(),
+        browser_url: String::new(),
+        browser_open_mode: "auto".to_string(),
+        browser_allow_invalid_certificates: false,
         username: String::new(),
         domain: String::new(),
         auth_mode: "password".to_string(),
@@ -1606,6 +1613,53 @@ fn ftp_passive_mode_select_routes_to_the_editor_draft(cx: &mut TestAppContext) {
         });
     });
     draw_editor(&app, vcx);
+}
+
+#[gpui::test]
+fn browser_editor_shows_the_address_and_routes_the_open_mode(cx: &mut TestAppContext) {
+    let test_dir = TestConfigDir::new("nyaterm-browser-editor");
+    let (app, vcx) = hosted_editor(cx, test_dir.path(), 640., 720., 12.);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.set_connection_editor_kind(ConnectionKindTab::Browser, cx);
+            app.set_connection_editor_section(crate::models::ConnectionEditorSection::Basic, cx);
+            app.connection_state.set_editor_field_text(
+                ConnectionEditorField::BrowserUrl,
+                "esxi.lan:8443/ui".into(),
+            );
+            app.on_select_changed(
+                "connection-editor-browser-open-mode",
+                Some(nyaterm_core::browser::BrowserOpenMode::STORED_EXTERNAL),
+                cx,
+            );
+        })
+    });
+    draw_editor(&app, vcx);
+    // The section, its address box and the open-mode select are all present: a
+    // browser connection is only these three controls plus the shared account
+    // block, so a missing one leaves the user with nothing to fill in.
+    assert!(
+        vcx.debug_bounds("connection-editor-browser-section")
+            .is_some()
+    );
+    assert!(
+        vcx.debug_bounds("connection-editor-field-BrowserUrl")
+            .is_some()
+    );
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let draft = app.connection_state.active_editor_draft().unwrap();
+            assert_eq!(draft.browser_url, "esxi.lan:8443/ui");
+            assert_eq!(draft.browser_open_mode, "external");
+            // A select is not a bounds-addressable element; its registered value
+            // is what proves the control was built for this kind.
+            let select = app
+                .selects
+                .field(&"connection-editor-browser-open-mode".into())
+                .expect("open-mode select is built for a browser connection");
+            assert_eq!(select.read(cx).selected_value(), Some("external"));
+        })
+    });
 }
 
 #[gpui::test]
@@ -3104,5 +3158,96 @@ fn et_editor_displays_distinct_ssh_and_et_endpoints(cx: &mut TestAppContext) {
                 .value(cx),
             "2023"
         );
+    });
+}
+
+/// Renders the browser connection editor to PNGs so the new form can be looked
+/// at directly. Ignored by default: it opens real windows.
+#[test]
+#[ignore = "native browser editor visual fixture; run alone with NYATERM_EDITOR_PROBE_OUTPUT"]
+fn browser_editor_native_probe() {
+    use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
+    use std::time::Duration;
+
+    crate::preload_i18n().unwrap();
+    let output = std::env::var("NYATERM_EDITOR_PROBE_OUTPUT").expect("probe output directory");
+    let root = TestConfigDir::new("nyaterm-browser-editor-probe");
+    let path = root.path().to_path_buf();
+    gpui_platform::application().run(move |cx: &mut gpui::App| {
+        let runtime = AppRuntime::from_parts_for_test(
+            RuntimeMode::Portable,
+            path.clone(),
+            path.join("config"),
+            path.join("logs"),
+            path.join("cache"),
+            None,
+        );
+        let stores = UiStoreHandles {
+            startup_restore: cx.new(|_| StartupRestoreStore::default()),
+            overlays: cx.new(|_| OverlayStore::default()),
+        };
+        let app = cx.new(|cx| NyaTermApp::new(runtime, stores, cx));
+        app.update(cx, |app, cx| {
+            app.sync_component_theme(cx);
+            let mut draft = editor(None, None);
+            draft.kind = ConnectionKindTab::Browser;
+            draft.name = "ESXi".into();
+            draft.browser_url = "https://esxi.lan:8443/ui".into();
+            draft.username = "root".into();
+            draft.browser_open_mode =
+                nyaterm_core::browser::BrowserOpenMode::STORED_EMBEDDED.to_string();
+            app.connection_state.begin_editor(draft);
+            app.connection_state.build_editor_fields(cx);
+        });
+        cx.spawn(async move |cx| {
+            for (width, height, font_size) in [(900., 680., 12u16), (420., 480., 24)] {
+                let window = cx.update(|cx| {
+                    app.update(cx, |app, _| {
+                        let mut summary = app.settings.summary().clone();
+                        summary.ui_font_size = font_size;
+                        app.settings.replace_summary(summary);
+                    });
+                    let app = app.clone();
+                    cx.open_window(
+                        gpui::WindowOptions {
+                            window_bounds: Some(gpui::WindowBounds::Windowed(
+                                gpui::Bounds::centered(None, gpui::size(px(width), px(height)), cx),
+                            )),
+                            show: true,
+                            focus: false,
+                            ..Default::default()
+                        },
+                        move |window, cx| {
+                            let editor = cx.new(|_| EditorHost {
+                                app,
+                                width,
+                                height,
+                                font_size: f32::from(font_size),
+                                native_window: true,
+                            });
+                            cx.new(|cx| nyaterm_ui::nya_root(editor, window, cx))
+                        },
+                    )
+                    .unwrap()
+                });
+                cx.background_executor()
+                    .timer(Duration::from_millis(400))
+                    .await;
+                let image = cx
+                    .update_window(window.into(), |_, window, _| {
+                        window.render_to_image().unwrap()
+                    })
+                    .unwrap();
+                let file =
+                    std::path::Path::new(&output).join(format!("browser-{width}x{height}.png"));
+                cx.background_executor()
+                    .spawn(async move {
+                        image.save(file).unwrap();
+                    })
+                    .await;
+            }
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
     });
 }

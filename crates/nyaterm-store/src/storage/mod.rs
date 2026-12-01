@@ -220,6 +220,21 @@ pub enum StorageError {
     CloudSyncLocalChanged,
 }
 
+/// A stored connection record that this build could not deserialize.
+///
+/// Records are reported instead of aborting the whole list load: a single
+/// unknown protocol (for example a `browser` record written by a newer build)
+/// must not make every other connection unreachable. The raw bytes stay in the
+/// database untouched, so the record remains readable by the build that wrote
+/// it and is never rewritten or dropped by this one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedConnectionRecord {
+    /// Storage key of the record, without the connection prefix stripped.
+    pub key: String,
+    /// Deserialization failure, for diagnostics only. Never shown verbatim to users.
+    pub error: String,
+}
+
 #[derive(Debug)]
 pub struct ConnectionStore {
     db: Database,
@@ -471,8 +486,19 @@ impl ConnectionStore {
     }
 
     pub fn load_sessions(&self) -> Result<SessionsConfig, StorageError> {
+        Ok(self.load_sessions_with_report()?.0)
+    }
+
+    /// Loads sessions while reporting connection records this build cannot decode.
+    ///
+    /// A newer build may store a protocol this build does not know. Those records
+    /// must not make the rest of the configuration unreachable, so they are
+    /// skipped, reported, and left in the database byte-for-byte.
+    pub fn load_sessions_with_report(
+        &self,
+    ) -> Result<(SessionsConfig, Vec<SkippedConnectionRecord>), StorageError> {
         let groups = self.list_groups()?;
-        let mut connections = self.list_connections()?;
+        let (mut connections, skipped) = self.list_connections_with_report()?;
         self.hydrate_connection_passwords(&mut connections)?;
         let mut custom_icons = self.list_connection_custom_icons()?;
         for connection in &mut connections {
@@ -494,11 +520,14 @@ impl ConnectionStore {
             }
             connection.icon = Some(icon.id);
         }
-        Ok(SessionsConfig {
-            custom_icons,
-            groups,
-            connections,
-        })
+        Ok((
+            SessionsConfig {
+                custom_icons,
+                groups,
+                connections,
+            },
+            skipped,
+        ))
     }
 
     pub fn list_connection_custom_icons(
@@ -777,12 +806,23 @@ impl ConnectionStore {
     }
 
     pub fn list_connections(&self) -> Result<Vec<SavedConnection>, StorageError> {
-        let mut connections = self.list_json_by_prefix(CONNECTIONS_TABLE, CONNECTION_PREFIX)?;
+        Ok(self.list_connections_with_report()?.0)
+    }
+
+    /// Lists connections while reporting records this build cannot decode.
+    ///
+    /// Callers that surface storage health should use this instead of
+    /// [`Self::list_connections`]; the plain variant drops the report.
+    pub fn list_connections_with_report(
+        &self,
+    ) -> Result<(Vec<SavedConnection>, Vec<SkippedConnectionRecord>), StorageError> {
+        let (mut connections, skipped) =
+            self.list_json_by_prefix_tolerant(CONNECTIONS_TABLE, CONNECTION_PREFIX)?;
         for connection in &mut connections {
             migrate_legacy_ssh_agent_settings(connection);
         }
         sort_connections(&mut connections);
-        Ok(connections)
+        Ok((connections, skipped))
     }
 
     pub fn get_connection(
@@ -1453,6 +1493,40 @@ impl ConnectionStore {
             }
         }
         Ok(values)
+    }
+
+    /// Same as [`Self::list_json_by_prefix`] except that undecodable records are
+    /// skipped and reported rather than failing the whole listing.
+    fn list_json_by_prefix_tolerant<T>(
+        &self,
+        definition: TableDefinition<&str, &[u8]>,
+        prefix: &str,
+    ) -> Result<(Vec<T>, Vec<SkippedConnectionRecord>), StorageError>
+    where
+        T: DeserializeOwned,
+    {
+        let txn = self.db.begin_read()?;
+        let table = match txn.open_table(definition) {
+            Ok(table) => table,
+            Err(redb::TableError::TableDoesNotExist(_)) => return Ok((Vec::new(), Vec::new())),
+            Err(error) => return Err(error.into()),
+        };
+        let mut values = Vec::new();
+        let mut skipped = Vec::new();
+        for entry in table.iter()? {
+            let (key, value) = entry?;
+            if !key.value().starts_with(prefix) {
+                continue;
+            }
+            match deserialize_json(value.value()) {
+                Ok(decoded) => values.push(decoded),
+                Err(error) => skipped.push(SkippedConnectionRecord {
+                    key: key.value().to_string(),
+                    error: error.to_string(),
+                }),
+            }
+        }
+        Ok((values, skipped))
     }
 
     fn read_json_table<T>(
@@ -2685,5 +2759,7 @@ fn current_time_ms() -> u64 {
 
 #[cfg(test)]
 mod connection_delete_tests;
+#[cfg(test)]
+mod connection_tolerance_tests;
 #[cfg(test)]
 mod tests;

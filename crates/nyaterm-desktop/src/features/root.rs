@@ -579,13 +579,14 @@ impl NyaTermApp {
             // Floating selections are transient and independent from the
             // persisted docked active/open stacks.
             let floating_mode = self.shell.panel_is_floating();
-            // While a native RDP presentation scope exists the ActiveX child
-            // window is composed above the owner's GPUI scene and owns the
-            // pointer inside its rectangle. Panels that overlap it must join the
-            // owned overlay popup instead of the owner scene, or they are both
-            // invisible and unclickable.
+            // While a native presentation scope exists a native child window is
+            // composed above the owner's GPUI scene and owns the pointer inside
+            // its rectangle. Panels that overlap it must join the owned overlay
+            // popup instead of the owner scene, or they are both invisible and
+            // unclickable. Every native child host registers in
+            // `features::native_surface`; this reads that single answer.
             #[cfg(windows)]
-            let native_presentation = self.remote_desktop.native_presentation_needed();
+            let native_presentation = self.native_surface_needed();
             #[cfg(not(windows))]
             let native_presentation = false;
             let left_floating = floating_mode

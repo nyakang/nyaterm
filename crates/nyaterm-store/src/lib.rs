@@ -23,8 +23,8 @@ pub use runtime::{
 
 pub use storage::{
     ConfigBackupInfo, ConnectionStore, KnownHostCheck, KnownHostEntry, RdpCertificateMetadata,
-    RdpKnownHostCheck, RemoteFileBackendCache, RemoteFileBackendCacheEntry, StorageError,
-    ThemeCommitOutcome, WorkspaceStartupRestore,
+    RdpKnownHostCheck, RemoteFileBackendCache, RemoteFileBackendCacheEntry, SkippedConnectionRecord,
+    StorageError, ThemeCommitOutcome, WorkspaceStartupRestore,
 };
 
 pub use nyaterm_core::{
