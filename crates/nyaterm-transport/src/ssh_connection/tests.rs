@@ -20,6 +20,9 @@ use crate::ssh_connection::{open_authenticated_ssh_handle, ssh_client_config};
 
 const TEST_TIMEOUT: Duration = Duration::from_secs(10);
 
+#[cfg(unix)]
+mod proxy_command;
+
 fn preferences(mode: SshAlgorithmMode) -> SshAlgorithmPreferences {
     SshAlgorithmPreferences {
         mode,
@@ -89,6 +92,24 @@ impl server::Handler for Peer {
     async fn auth_none(&mut self, _: &str) -> Result<server::Auth, Self::Error> {
         self.0.authentication.fetch_add(1, Ordering::SeqCst);
         Ok(server::Auth::Accept)
+    }
+
+    async fn channel_open_direct_tcpip(
+        &mut self,
+        channel: russh::Channel<server::Msg>,
+        _: &str,
+        _: u32,
+        _: &str,
+        _: u32,
+        reply: server::ChannelOpenHandle,
+        _: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        reply.accept().await;
+        tokio::spawn(async move {
+            let (mut reader, mut writer) = tokio::io::split(channel.into_stream());
+            let _ = tokio::io::copy(&mut reader, &mut writer).await;
+        });
+        Ok(())
     }
 
     async fn lookup_dh_gex_group(
