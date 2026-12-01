@@ -233,6 +233,26 @@ impl SettingsPanel {
     ) -> impl IntoElement {
         let palette = self.theme_palette();
         let is_dark = self.terminal_theme_is_dark();
+        // The preview paints the sample text over each theme's terminal
+        // background, exactly like the rule editor. A theme the app is not
+        // showing has no live background, so the stock light or dark terminal
+        // stands in for it.
+        let live_terminal_bg = self.terminal_background(cx);
+        let stock_terminal_bg = |dark: bool| {
+            crate::theme::theme_palette(if dark { "github-dark" } else { "github-light" })
+                .terminal_bg
+        };
+        let (preview_bg_light, preview_bg_dark) = if is_dark {
+            (
+                stock_terminal_bg(false),
+                live_terminal_bg.unwrap_or_else(|| stock_terminal_bg(true)),
+            )
+        } else {
+            (
+                live_terminal_bg.unwrap_or_else(|| stock_terminal_bg(false)),
+                stock_terminal_bg(true),
+            )
+        };
         let rules = self.settings.keyword_config().rules.clone();
         let keyword_highlighting_enabled = self.settings.keyword_config().enabled;
         let line_role_highlights = self.settings.summary().ui_highlight_line_roles;
@@ -760,37 +780,29 @@ impl SettingsPanel {
                                                                 )
                                                                 .child(
                                                                     div()
-                                                                        .h(px(30.))
                                                                         .flex()
-                                                                        .items_center()
-                                                                        .justify_center()
-                                                                        .rounded_md()
-                                                                        .border_1()
-                                                                        .border_color(rgb(palette.border))
-                                                                        .bg(rgb(
-                                                                            if is_dark {
-                                                                                parse_keyword_swatch(&rule.bg_color_dark)
-                                                                            } else {
-                                                                                parse_keyword_swatch(&rule.bg_color_light)
-                                                                            }
-                                                                            .unwrap_or(palette.input),
+                                                                        .items_stretch()
+                                                                        .gap_2()
+                                                                        .child(keyword_highlight_preview_cell(
+                                                                            palette,
+                                                                            t!("settings.keywordHighlightPreviewLight"),
+                                                                            keyword_highlight_preview_panel(
+                                                                                palette,
+                                                                                &rule,
+                                                                                false,
+                                                                                preview_bg_light,
+                                                                            ),
                                                                         ))
-                                                                        .text_color(rgb(
-                                                                            parse_keyword_swatch(
-                                                                                if is_dark {
-                                                                                    &rule.color_dark
-                                                                                } else {
-                                                                                    &rule.color_light
-                                                                                },
-                                                                            )
-                                                                            .unwrap_or(if is_dark {
-                                                                                0x79c0ff
-                                                                            } else {
-                                                                                0x0969da
-                                                                            }),
-                                                                        ))
-                                                                        .font_family(crate::features::shell::gpui_code_font_family())
-                                                                        .child(t!("settings.keywordHighlightPreviewSample")),
+                                                                        .child(keyword_highlight_preview_cell(
+                                                                            palette,
+                                                                            t!("settings.keywordHighlightPreviewDark"),
+                                                                            keyword_highlight_preview_panel(
+                                                                                palette,
+                                                                                &rule,
+                                                                                true,
+                                                                                preview_bg_dark,
+                                                                            ),
+                                                                        )),
                                                                 ),
                                                         ),
                                                 ),
@@ -988,4 +1000,65 @@ fn keyword_highlight_rule_switch(
                 on_click(&ClickEvent::default(), window, cx);
             }
         })
+}
+
+/// One column of the combined preview: a caption over the painted panel.
+fn keyword_highlight_preview_cell(
+    palette: ThemePalette,
+    caption: impl Into<SharedString>,
+    panel: AnyElement,
+) -> impl IntoElement {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .text_size(px(10.))
+                .text_color(rgb(palette.text_muted))
+                .child(caption.into()),
+        )
+        .child(panel)
+}
+
+/// One theme of the combined preview.
+///
+/// Painted like the rule editor's preview: the sample text in the rule's
+/// colour over the rule's background, or over that theme's terminal background
+/// when the rule does not set one.
+fn keyword_highlight_preview_panel(
+    palette: ThemePalette,
+    rule: &nyaterm_core::KeywordHighlightRule,
+    is_dark: bool,
+    terminal_background: u32,
+) -> AnyElement {
+    let (text_value, background_value, fallback_text) = if is_dark {
+        (&rule.color_dark, &rule.bg_color_dark, 0x79c0ff)
+    } else {
+        (&rule.color_light, &rule.bg_color_light, 0x0969da)
+    };
+    let text = parse_keyword_swatch(text_value).unwrap_or(fallback_text);
+    let background = parse_keyword_swatch(background_value).unwrap_or(terminal_background);
+    div()
+        .w_full()
+        .min_w_0()
+        .min_h(px(52.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .rounded_md()
+        .border_1()
+        .border_color(rgb(palette.border))
+        .bg(rgb(background))
+        .text_color(rgb(text))
+        .font_family(crate::features::shell::gpui_code_font_family())
+        .px_2()
+        .py_1()
+        .text_xs()
+        .text_center()
+        .child(t!("settings.keywordHighlightPreviewSample"))
+        .into_any_element()
 }

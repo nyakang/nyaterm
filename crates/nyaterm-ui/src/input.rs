@@ -1119,6 +1119,9 @@ pub struct NyaInputShell {
     fill_height: bool,
     trailing: Vec<AnyElement>,
     footer: Option<AnyElement>,
+    /// A control that floats in the bottom left corner of the field, for
+    /// example a validation hint for the pattern box.
+    bottom_left: Option<AnyElement>,
     /// A control that floats in the bottom right corner of the field, for
     /// example the matching options of a pattern box.
     bottom_right: Option<AnyElement>,
@@ -1148,6 +1151,7 @@ impl NyaInputShell {
             fill_height: false,
             trailing: Vec::new(),
             footer: None,
+            bottom_left: None,
             bottom_right: None,
             on_paste: None,
             on_key_down: None,
@@ -1242,6 +1246,16 @@ impl NyaInputShell {
         self
     }
 
+    /// Float a control in the bottom left corner of the field.
+    ///
+    /// It shares the free strip below the text with `bottom_right`, so a hint
+    /// on the left can sit beside a control on the right without covering the
+    /// typed text.
+    pub fn bottom_left(mut self, child: impl IntoElement) -> Self {
+        self.bottom_left = Some(child.into_any_element());
+        self
+    }
+
     /// Float a control in the bottom right corner of the field.
     ///
     /// The field keeps a free strip below its text, so the control never
@@ -1319,6 +1333,7 @@ impl RenderOnce for NyaInputShell {
             fill_height,
             trailing,
             footer,
+            bottom_left,
             bottom_right,
             on_paste,
             on_key_down,
@@ -1366,7 +1381,8 @@ impl RenderOnce for NyaInputShell {
         let debug_selector = id.to_string();
         let prefix_debug_selector = format!("{}-prefix", id);
         let has_footer = footer.is_some();
-        let has_corner = bottom_right.is_some();
+        let has_bottom_left = bottom_left.is_some();
+        let has_bottom_strip = has_bottom_left || bottom_right.is_some();
         let input_surface = input_surface_color(cx);
         let input = match state {
             ComponentState::Input(state) => {
@@ -1444,7 +1460,7 @@ impl RenderOnce for NyaInputShell {
             // A corner control belongs to the frame, so the frame moves from
             // the text area onto a wrapper that also carries the free strip
             // the control floats in.
-            ComponentState::Textarea(state) if has_corner => {
+            ComponentState::Textarea(state) if has_bottom_strip => {
                 let theme = cx.theme();
                 let focused = state.read(cx).focus_handle(cx).is_focused(window);
                 div()
@@ -1637,17 +1653,23 @@ impl RenderOnce for NyaInputShell {
         }
         let container = container
             .child(input)
-            .when_some(bottom_right, |this, corner| {
-                this.child(
-                    div()
-                        .absolute()
-                        .bottom_1()
-                        .right_1()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(corner),
-                )
+            .when(has_bottom_strip, |this| {
+                let strip = div()
+                    .absolute()
+                    .bottom_1()
+                    .left_1()
+                    .right_1()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .when_some(bottom_left, |strip, hint| {
+                        strip.child(div().flex_1().min_w_0().child(hint))
+                    })
+                    .when(!has_bottom_left, |strip| strip.child(div().flex_1()))
+                    .when_some(bottom_right, |strip, corner| {
+                        strip.child(div().flex_none().child(corner))
+                    });
+                this.child(strip)
             })
             .when_some(height_limits, |this, (lower, upper)| {
                 let measured_owner = owner.clone();

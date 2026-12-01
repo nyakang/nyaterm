@@ -421,6 +421,15 @@ impl NyaTermApp {
         if actions.is_empty() {
             return false;
         }
+        // Settle the source before touching any menu state: a click that cannot
+        // own an action-link menu must leave the tooltip and the assist popups
+        // alone instead of leaving a menu that the overlay will refuse to paint.
+        let Some(session_id) = self.terminal_session_at_point(event.position()).flatten() else {
+            return false;
+        };
+        if !self.action_link_source_is_active(&session_id) {
+            return false;
+        }
         let menu_actions = actions
             .into_iter()
             .map(|action| ActionLinkMenuAction {
@@ -434,9 +443,6 @@ impl NyaTermApp {
         self.terminal.menus.action_link_tooltip = None;
         self.terminal.assist.commands.popup = None;
         self.terminal.assist.credential_suggestions = None;
-        let Some(session_id) = self.terminal_session_at_point(event.position()).flatten() else {
-            return false;
-        };
         self.terminal.menus.action_link_menu_generation = self
             .terminal
             .menus
@@ -537,6 +543,9 @@ impl NyaTermApp {
         let Some(session_id) = self.terminal_session_at_point(event.position()).flatten() else {
             return false;
         };
+        if !self.action_link_source_is_active(&session_id) {
+            return false;
+        }
         self.execute_action_link_target(default.target, &session_id, window, cx);
         true
     }
@@ -555,9 +564,18 @@ impl NyaTermApp {
         self.execute_action_link_target(target, &menu.session_id, window, cx);
     }
 
+    /// Whether an action-link menu or target may act on `session_id` right now.
+    ///
+    /// This asks whether that pane is the frontmost content, not which activity
+    /// entry is highlighted. Docked and floating side panels keep the terminal
+    /// in `main_surface` (see `main_surface`) while setting `selected_nav` to
+    /// their own entry, so keying on the nav selection made every shortcut
+    /// action link dead once a panel was opened -- and it stayed dead after the
+    /// panel closed, because toggling re-selects the entry on the way out.
+    /// Settings, file managers and editors are workspace tabs, so the active-tab
+    /// and visibility checks already cover the content that really hides a pane.
     pub(in crate::features) fn action_link_source_is_active(&self, session_id: &str) -> bool {
         !self.security.screen_locked()
-            && self.shell.selected_nav() == crate::models::NavItem::Workspace
             && self.session.active_id() == Some(session_id)
             && self.active_workspace_tab().is_some_and(|key| {
                 crate::models::WorkspaceTabId::from_layout_key(&key).is_session()
@@ -672,7 +690,7 @@ mod tests {
         TERMINAL_INPUT_LATENCY_WINDOW, TERMINAL_USER_SCROLL_ACTIVE_WINDOW,
     };
     use crate::features::test_support::{app_with_visible_local_session, editor_document};
-    use crate::models::{SmartSplitMode, TerminalWindowNode, WorkspaceTabId};
+    use crate::models::{NavItem, SmartSplitMode, TerminalWindowNode, WorkspaceTabId};
     use crate::test_support::TestAppCleanup;
 
     #[test]
@@ -1047,6 +1065,47 @@ mod tests {
                 assert!(app.terminal.menus.action_link_hover_pending.is_none());
                 assert!(!app.apply_action_link_tooltip_delay(1));
             }
+        });
+    }
+
+    /// Opening a side panel selects its activity entry while the terminal keeps
+    /// the main surface, and closing it re-selects the same entry on the way
+    /// out. Neither may withdraw the pane's action links: keying on the nav
+    /// selection left Alt+click dead until the user switched workspace tabs.
+    #[test]
+    fn side_panel_toggles_keep_terminal_action_links_available() {
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let root = TestTempDir::new("nyaterm-action-link-side-panel");
+        let app = app_with_visible_local_session(&mut cx, root.path(), "local");
+        app.update(&mut cx, |app, cx| {
+            assert!(app.action_link_source_is_active("local"));
+            assert_eq!(app.shell.selected_nav(), NavItem::Workspace);
+
+            app.open_panel(NavItem::Transfers, cx);
+            assert_eq!(app.shell.selected_nav(), NavItem::Transfers);
+            assert_eq!(app.current_left_panel(), Some(NavItem::Transfers));
+            assert!(app.action_link_source_is_active("local"));
+
+            // Folding the panel away is the same call, so the entry stays
+            // selected after the panel is gone.
+            app.open_panel(NavItem::Transfers, cx);
+            assert_eq!(app.shell.selected_nav(), NavItem::Transfers);
+            assert!(app.current_left_panel().is_none());
+            assert!(app.action_link_source_is_active("local"));
+
+            app.open_panel(NavItem::Connections, cx);
+            assert_eq!(app.current_right_panel(), Some(NavItem::Connections));
+            assert!(app.action_link_source_is_active("local"));
+
+            // A non-session workspace tab still displaces the pane.
+            let key = WorkspaceTabId::Settings.layout_key();
+            app.shell
+                .restore_terminal_window_tree(Some(TerminalWindowNode::leaf(
+                    vec!["local".into(), key.clone()],
+                    Some(key),
+                )));
+            assert!(!app.action_link_source_is_active("local"));
         });
     }
 }
