@@ -751,6 +751,19 @@ impl SettingsPanel {
         self.app.upgrade().map(|app| app.read(cx).runtime.clone())
     }
 
+    /// Background of the live terminal theme.
+    ///
+    /// The keyword preview paints its sample text over the terminal, so it
+    /// needs the same background the rule editor uses.
+    pub(in crate::features::pages::settings) fn terminal_background(
+        &self,
+        cx: &gpui::App,
+    ) -> Option<u32> {
+        self.app
+            .upgrade()
+            .map(|app| app.read(cx).terminal_theme_palette().terminal_bg)
+    }
+
     pub(in crate::features::pages::settings) fn http_mcp_view(
         &self,
         cx: &gpui::App,
