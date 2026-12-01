@@ -68,75 +68,62 @@ fn user_layer_spans(matches: &[(usize, usize, u32, Option<u32>)]) -> Vec<Semanti
         .collect()
 }
 
-/// Lay the layers over each other, the highest layer first.
+/// Overlay session, global and built-in matches in descending priority.
 ///
-/// A range of a lower layer only keeps the parts that no higher layer covers,
-/// so every byte of the line is painted by the highest layer that reaches it.
-/// The layers are the session rules, the global rules and the built-in rules.
+/// Each layer is already sorted and internally disjoint. Sweep its boundaries
+/// with a forward-only cursor, choosing the highest active layer between two
+/// boundaries. Even disjoint dense layers take O(input + output) work; scanning
+/// all earlier high-priority spans for each lower one would be quadratic.
 fn overlay_keyword_layers(layers: [Vec<SemanticMatch>; 3]) -> Vec<SemanticMatch> {
-    let mut out = Vec::new();
-    let mut covered: Vec<(usize, usize)> = Vec::new();
-    for layer in layers {
-        for span in &layer {
-            out.extend(subtract_covered(span, &covered));
-        }
-        covered.extend(layer.iter().map(|span| (span.start, span.end)));
-        covered = merge_covered(covered);
+    debug_assert!(layers.iter().all(|layer| {
+        layer.iter().all(|span| span.start < span.end)
+            && layer.windows(2).all(|pair| pair[0].end <= pair[1].start)
+    }));
+    if layers.iter().filter(|layer| !layer.is_empty()).count() <= 1 {
+        return layers
+            .into_iter()
+            .find(|layer| !layer.is_empty())
+            .unwrap_or_default();
     }
-    // The layers arrive in layer order, so the ranges have to be put back into
-    // text order before the paint reads them. No two spans share the same
-    // bounds, so the order does not have to be stable.
-    out.sort_unstable_by_key(|span| (span.start, span.end));
-    out
-}
 
-/// The parts of `span` that no covered range reaches.
-fn subtract_covered(span: &SemanticMatch, covered: &[(usize, usize)]) -> Vec<SemanticMatch> {
-    let mut pieces = Vec::new();
-    let mut cursor = span.start;
-    for &(start, end) in covered {
-        if end <= cursor {
-            continue;
+    let mut indices = [0; 3];
+    let mut cursor = layers
+        .iter()
+        .filter_map(|layer| layer.first().map(|span| span.start))
+        .min()
+        .unwrap_or(0);
+    let mut out = Vec::new();
+    loop {
+        let mut next_boundary: Option<usize> = None;
+        let mut active: Option<SemanticMatch> = None;
+        for (layer, index) in layers.iter().zip(&mut indices) {
+            while layer.get(*index).is_some_and(|span| span.end <= cursor) {
+                *index += 1;
+            }
+            let Some(span) = layer.get(*index) else {
+                continue;
+            };
+            let boundary = if span.start > cursor {
+                span.start
+            } else {
+                // Layers are visited in priority order; lower ones only supply
+                // boundaries and never replace an already active higher layer.
+                active.get_or_insert(*span);
+                span.end
+            };
+            next_boundary = Some(next_boundary.map_or(boundary, |next| next.min(boundary)));
         }
-        if start >= span.end {
-            break;
-        }
-        if start > cursor {
-            pieces.push(SemanticMatch {
+        let Some(end) = next_boundary else { break };
+        if let Some(span) = active {
+            out.push(SemanticMatch {
                 start: cursor,
-                end: start.min(span.end),
-                ..*span
+                end,
+                ..span
             });
         }
-        cursor = cursor.max(end);
-        if cursor >= span.end {
-            break;
-        }
+        cursor = end;
     }
-    if cursor < span.end {
-        pieces.push(SemanticMatch {
-            start: cursor,
-            end: span.end,
-            ..*span
-        });
-    }
-    pieces
-}
-
-/// Merge the covered ranges into a sorted list of disjoint ranges.
-fn merge_covered(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
-    ranges.sort_unstable();
-    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
-    for (start, end) in ranges {
-        if let Some(last) = merged.last_mut()
-            && start <= last.1
-        {
-            last.1 = last.1.max(end);
-            continue;
-        }
-        merged.push((start, end));
-    }
-    merged
+    out
 }
 
 /// Merge neighbouring ranges that paint the same colour and background, so the
@@ -1092,6 +1079,9 @@ pub(super) fn fallback_prompt(line: &str) -> Option<(usize, usize)> {
     }
     Some((end - 1, end))
 }
+
+#[cfg(test)]
+mod overlay_tests;
 
 #[cfg(test)]
 mod tests;
