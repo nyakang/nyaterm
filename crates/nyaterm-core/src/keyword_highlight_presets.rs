@@ -4,6 +4,25 @@
 use crate::models::KeywordHighlightRule;
 use std::collections::HashMap;
 
+/// The layer a rule belongs to.
+///
+/// The layers decide who wins when several rules cover the same text: a
+/// session rule outranks a global rule and a global rule outranks a built-in
+/// one. Within a layer, earlier starts and then longer matches win; list order
+/// only breaks ties between identical ranges. Cross-layer conflicts depend on
+/// scope rather than match position or length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum KeywordHighlightScope {
+    /// A rule the user scoped to this terminal session.
+    Session,
+    /// A rule stored in the global settings.
+    #[default]
+    Global,
+    /// A built-in rule. These live in the semantic pipeline, which is the
+    /// lowest layer by construction.
+    System,
+}
+
 /// Resolved rule with a single theme-selected color (runtime paint).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedKeywordHighlightRule {
@@ -21,6 +40,8 @@ pub struct ResolvedKeywordHighlightRule {
     pub whole_word: bool,
     /// Interpret the pattern as a regular expression.
     pub use_regex: bool,
+    /// The layer this rule belongs to.
+    pub scope: KeywordHighlightScope,
 }
 
 impl Default for ResolvedKeywordHighlightRule {
@@ -35,6 +56,7 @@ impl Default for ResolvedKeywordHighlightRule {
             case_sensitive: false,
             whole_word: false,
             use_regex: true,
+            scope: KeywordHighlightScope::default(),
         }
     }
 }
@@ -255,6 +277,7 @@ pub fn get_builtin_keyword_rules_with_ansi(
             case_sensitive: false,
             whole_word: false,
             use_regex: true,
+            scope: KeywordHighlightScope::System,
         })
         .collect()
 }
@@ -282,6 +305,7 @@ pub fn merge_keyword_highlight_rules_for_paint_with_ansi(
             case_sensitive: rule.case_sensitive,
             whole_word: rule.whole_word,
             use_regex: rule.use_regex,
+            scope: KeywordHighlightScope::Global,
         });
     }
     for builtin in get_builtin_keyword_rules_with_ansi(ansi, is_dark) {
@@ -296,9 +320,10 @@ pub fn merge_keyword_highlight_rules_for_paint_with_ansi(
 ///
 /// A session rule with an id equal to a global rule replaces that rule, so
 /// per-session tweaks win without affecting other sessions. Session rules come
-/// first in the result: the list order is the match priority, and a rule the
-/// user scoped to this session has to outrank the global rules it shadows.
-/// The global rules keep their relative order and follow the session rules.
+/// first in the result and carry the `Session` scope: the scope decides which
+/// layer wins when two layers cover the same text, and a rule the user scoped
+/// to this session has to outrank the global rules it shadows. The global
+/// rules keep their relative order and follow the session rules.
 pub fn overlay_resolved_keyword_highlight_rules(
     global: &[ResolvedKeywordHighlightRule],
     session_rules: &[KeywordHighlightRule],
@@ -323,6 +348,7 @@ pub fn overlay_resolved_keyword_highlight_rules(
             case_sensitive: rule.case_sensitive,
             whole_word: rule.whole_word,
             use_regex: rule.use_regex,
+            scope: KeywordHighlightScope::Session,
         })
         .collect();
 
@@ -821,6 +847,7 @@ pub fn get_builtin_keyword_rules(is_dark: bool) -> Vec<ResolvedKeywordHighlightR
             case_sensitive: false,
             whole_word: false,
             use_regex: true,
+            scope: KeywordHighlightScope::System,
         })
         .collect()
 }
@@ -847,6 +874,7 @@ pub fn merge_keyword_highlight_rules_for_paint(
             case_sensitive: rule.case_sensitive,
             whole_word: rule.whole_word,
             use_regex: rule.use_regex,
+            scope: KeywordHighlightScope::Global,
         });
     }
     for builtin in get_builtin_keyword_rules(is_dark) {
@@ -926,8 +954,8 @@ pub fn keyword_highlight_color_palette(is_dark: bool) -> &'static [&'static str]
 #[cfg(test)]
 mod tests {
     use super::{
-        KeywordHighlightRule, ResolvedKeywordHighlightRule, builtin_keyword_rule_ids,
-        builtin_keyword_rule_is_specialized, get_builtin_keyword_rules,
+        KeywordHighlightRule, KeywordHighlightScope, ResolvedKeywordHighlightRule,
+        builtin_keyword_rule_ids, builtin_keyword_rule_is_specialized, get_builtin_keyword_rules,
         merge_keyword_highlight_rules_for_paint, overlay_resolved_keyword_highlight_rules,
     };
     use std::collections::{HashMap, HashSet};
@@ -961,6 +989,7 @@ mod tests {
                 case_sensitive: false,
                 whole_word: false,
                 use_regex: true,
+                scope: KeywordHighlightScope::Global,
             },
             ResolvedKeywordHighlightRule {
                 id: "g2".into(),
@@ -972,6 +1001,7 @@ mod tests {
                 case_sensitive: false,
                 whole_word: false,
                 use_regex: true,
+                scope: KeywordHighlightScope::Global,
             },
         ];
         let session = vec![
@@ -989,6 +1019,11 @@ mod tests {
         assert_eq!(dark[1].color, "#00ff00");
         assert_eq!(dark[2].id, "g2");
         assert_eq!(dark[2].color, "#222222");
+        // The layer is what decides a cross-layer conflict, so the session
+        // rules have to carry it.
+        assert_eq!(dark[0].scope, KeywordHighlightScope::Session);
+        assert_eq!(dark[1].scope, KeywordHighlightScope::Session);
+        assert_eq!(dark[2].scope, KeywordHighlightScope::Global);
 
         let light = overlay_resolved_keyword_highlight_rules(&global, &session, false);
         assert_eq!(light[0].color, "#aa0000", "light theme uses light colour");
@@ -1009,6 +1044,7 @@ mod tests {
             case_sensitive: false,
             whole_word: false,
             use_regex: true,
+            scope: KeywordHighlightScope::Global,
         }];
         let session = vec![rule("s1", "#00ff00", "#00aa00")];
 
@@ -1016,6 +1052,19 @@ mod tests {
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].id, "s1");
         assert_eq!(out[1].id, "g1");
+    }
+
+    /// Every rule carries the layer it belongs to: the user rules of the
+    /// settings are global and the built-ins form the system layer.
+    #[test]
+    fn merged_rules_carry_their_layer() {
+        let user = vec![rule("u1", "#111111", "#222222")];
+
+        let merged = merge_keyword_highlight_rules_for_paint(&user, &HashMap::new(), true);
+        assert_eq!(merged[0].scope, KeywordHighlightScope::Global);
+        for builtin in &merged[1..] {
+            assert_eq!(builtin.scope, KeywordHighlightScope::System);
+        }
     }
 
     #[test]
@@ -1030,6 +1079,7 @@ mod tests {
             case_sensitive: false,
             whole_word: false,
             use_regex: true,
+            scope: KeywordHighlightScope::Global,
         }];
         let out = overlay_resolved_keyword_highlight_rules(&global, &[], true);
         assert_eq!(out, global);
