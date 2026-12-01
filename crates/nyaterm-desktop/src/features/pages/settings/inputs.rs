@@ -147,6 +147,10 @@ impl NyaTermApp {
         match tab {
             SettingsTab::General => {}
             SettingsTab::Appearance => self.ensure_appearance_inputs(cx),
+            SettingsTab::ColorScheme => {
+                self.ensure_theme_designer_draft();
+                self.ensure_theme_designer_inputs(cx);
+            }
             SettingsTab::Interaction => self.ensure_interaction_inputs(cx),
             SettingsTab::Keybindings => self.ensure_keybinding_inputs(cx),
             SettingsTab::TerminalGeneral => self.ensure_terminal_inputs(cx),
@@ -848,9 +852,10 @@ fn acp_input_values(settings: &nyaterm_core::AiSettings) -> Vec<(String, String,
 
 /// Every tab, so the tests below cannot silently miss one that gets added.
 #[cfg(test)]
-pub(in crate::features::pages::settings) const ALL_SETTINGS_TABS: [SettingsTab; 15] = [
+pub(in crate::features::pages::settings) const ALL_SETTINGS_TABS: [SettingsTab; 16] = [
     SettingsTab::General,
     SettingsTab::Appearance,
+    SettingsTab::ColorScheme,
     SettingsTab::Interaction,
     SettingsTab::Keybindings,
     SettingsTab::TerminalGeneral,

@@ -3546,6 +3546,7 @@
     "certFilePathPlaceholder": "輸入憑證檔案路徑...",
     "certContentPlaceholder": "貼上 OpenSSH 使用者憑證內容...",
     "clipboard": "剪貼簿和選擇",
+    "colorScheme": "配色配置",
     "discardChanges": "不儲存",
     "discardChangesDesc": "設定視窗有未儲存的更改，關閉後將丟棄這些更改。",
     "discardChangesTitle": "丟棄未儲存的設定？",

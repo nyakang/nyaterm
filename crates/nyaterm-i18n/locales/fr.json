@@ -3546,6 +3546,7 @@
     "certFilePathPlaceholder": "ex. ~/.ssh/id_ed25519-cert.pub",
     "certContentPlaceholder": "Collez un certificat OpenSSH",
     "clipboard": "Presse-papiers",
+    "colorScheme": "Schéma de couleurs",
     "discardChanges": "Abandonner les modifications",
     "discardChangesDesc": "La fenêtre des paramètres comporte des modifications non enregistrées. La fermer les abandonne.",
     "discardChangesTitle": "Abandonner les paramètres non enregistrés ?",

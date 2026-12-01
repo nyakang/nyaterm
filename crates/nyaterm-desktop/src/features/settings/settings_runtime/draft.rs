@@ -3109,7 +3109,7 @@ mod tests {
             assert!(app.save_theme_designer(Some(ThemeApplyTarget::Ui), cx));
             assert!(!app.save_theme_designer(Some(ThemeApplyTarget::Ui), cx));
             app.theme_designer_action(ThemeIntent::Toggle, cx);
-            assert!(app.settings.theme_designer().open);
+            assert!(app.settings.theme_designer().submitting);
         });
         finish_theme_jobs(&app, &mut cx);
         cx.update_entity(&app, |app, _| {
@@ -3147,16 +3147,25 @@ mod tests {
             assert!(app.settings.theme_designer().dirty());
             app.theme_designer_action(ThemeIntent::Toggle, cx);
             app.resolve_theme_designer_pending(Some(false), cx);
-            assert!(!app.settings.theme_designer().open);
+            assert_eq!(
+                app.shell.settings_active_tab(),
+                crate::models::SettingsTab::Appearance
+            );
             app.theme_designer_action(ThemeIntent::Copy("github-dark".into()), cx);
             app.edit_theme_designer("primary", "#abcdef".into(), cx);
             app.theme_designer_action(ThemeIntent::Toggle, cx);
             app.resolve_theme_designer_pending(Some(true), cx);
-            assert!(app.settings.theme_designer().open);
+            assert_eq!(
+                app.shell.settings_active_tab(),
+                crate::models::SettingsTab::ColorScheme
+            );
         });
         finish_theme_jobs(&app, &mut cx);
         cx.update_entity(&app, |app, _| {
-            assert!(!app.settings.theme_designer().open);
+            assert_eq!(
+                app.shell.settings_active_tab(),
+                crate::models::SettingsTab::Appearance
+            );
             assert_eq!(
                 app.settings.summary().custom_themes.available()[0]
                     .colors

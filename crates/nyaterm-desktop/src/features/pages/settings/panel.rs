@@ -51,6 +51,7 @@ pub(in crate::features) struct SettingsChrome {
 pub(in crate::features) enum SettingsSectionPresentation {
     General,
     Appearance,
+    ColorScheme,
     Interaction,
     Keybindings,
     TerminalGeneral,
@@ -120,6 +121,7 @@ impl SettingsSnapshot {
             }
             SettingsTab::General
             | SettingsTab::Appearance
+            | SettingsTab::ColorScheme
             | SettingsTab::Interaction
             | SettingsTab::Keybindings
             | SettingsTab::RemoteMonitoring
@@ -629,6 +631,10 @@ impl SettingsPanel {
             #[cfg(test)]
             rebuild_count: 0,
         }
+    }
+
+    pub(in crate::features::pages::settings) fn active_settings_tab(&self) -> Option<SettingsTab> {
+        self.snapshot.as_ref().map(|snapshot| snapshot.active_tab)
     }
 
     #[cfg(test)]
@@ -1225,11 +1231,6 @@ impl Render for SettingsPanel {
             .flex()
             .flex_col()
             .child(measurement);
-        if snapshot.settings.theme_designer.open {
-            return root
-                .child(self.theme_designer_section(cx))
-                .into_any_element();
-        }
 
         let chrome = snapshot.chrome;
 
@@ -1317,6 +1318,7 @@ impl SettingsPanel {
             .items([
                 settings_nav_item(SettingsTab::General),
                 settings_nav_item(SettingsTab::Appearance),
+                settings_nav_item(SettingsTab::ColorScheme),
                 settings_nav_item(SettingsTab::Interaction),
                 settings_nav_item(SettingsTab::Keybindings),
             ]),
@@ -1358,6 +1360,7 @@ impl SettingsPanel {
         match snapshot.active_tab {
             SettingsTab::General => self.general_settings_section(cx).into_any_element(),
             SettingsTab::Appearance => self.appearance_settings_section(cx).into_any_element(),
+            SettingsTab::ColorScheme => self.theme_designer_section(cx).into_any_element(),
             SettingsTab::Interaction => self.interaction_settings_section(cx).into_any_element(),
             SettingsTab::Keybindings => self.keybindings_settings_section(cx).into_any_element(),
             SettingsTab::TerminalGeneral => self
@@ -1488,6 +1491,7 @@ fn settings_tab_nav_id(tab: SettingsTab) -> &'static str {
     match tab {
         SettingsTab::General => "settings-tab-general",
         SettingsTab::Appearance => "settings-tab-appearance",
+        SettingsTab::ColorScheme => "settings-tab-color-scheme",
         SettingsTab::Interaction => "settings-tab-interaction",
         SettingsTab::Keybindings => "settings-tab-keybindings",
         SettingsTab::TerminalGeneral => "settings-tab-terminal-general",
@@ -1508,6 +1512,7 @@ fn settings_tab_from_nav_id(id: &str) -> Option<SettingsTab> {
     match id {
         "settings-tab-general" => Some(SettingsTab::General),
         "settings-tab-appearance" => Some(SettingsTab::Appearance),
+        "settings-tab-color-scheme" => Some(SettingsTab::ColorScheme),
         "settings-tab-interaction" => Some(SettingsTab::Interaction),
         "settings-tab-keybindings" => Some(SettingsTab::Keybindings),
         "settings-tab-terminal-general" => Some(SettingsTab::TerminalGeneral),
@@ -3192,13 +3197,18 @@ mod tests {
         draw(&app, vcx);
         vcx.update(|_, cx| {
             app.update(cx, |app, cx| {
-                assert!(app.settings.theme_designer().open);
+                assert_eq!(app.shell.settings_active_tab(), SettingsTab::ColorScheme);
                 assert!(app.settings.theme_designer().pending.is_some());
                 app.resolve_theme_designer_pending(Some(false), cx);
             })
         });
         draw(&app, vcx);
-        vcx.update(|_, cx| assert!(!app.read(cx).settings.theme_designer().open));
+        vcx.update(|_, cx| {
+            assert_eq!(
+                app.read(cx).shell.settings_active_tab(),
+                SettingsTab::Appearance
+            )
+        });
     }
 
     fn assert_theme_manager_stays_side_by_side(
@@ -3210,7 +3220,15 @@ mod tests {
             draw(app, vcx);
             let list = vcx.debug_bounds("theme-designer-list").unwrap();
             let editor = vcx.debug_bounds("theme-designer-editor").unwrap();
-            assert_eq!(list.size.width, px(if width < 850. { 192. } else { 248. }));
+            let content_width = vcx
+                .debug_bounds("settings-content-body")
+                .unwrap()
+                .size
+                .width;
+            assert_eq!(
+                list.size.width,
+                px(if content_width < px(850.) { 192. } else { 248. })
+            );
             assert_eq!(list.top(), editor.top());
             assert_eq!(list.size.height, editor.size.height);
             assert!(list.right() <= editor.left());

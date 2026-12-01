@@ -148,6 +148,7 @@ impl NyaTermApp {
             section: match active_tab {
                 SettingsTab::General => SettingsSectionPresentation::General,
                 SettingsTab::Appearance => SettingsSectionPresentation::Appearance,
+                SettingsTab::ColorScheme => SettingsSectionPresentation::ColorScheme,
                 SettingsTab::Interaction => SettingsSectionPresentation::Interaction,
                 SettingsTab::Keybindings => SettingsSectionPresentation::Keybindings,
                 SettingsTab::TerminalGeneral => SettingsSectionPresentation::TerminalGeneral,

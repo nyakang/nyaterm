@@ -7,6 +7,7 @@ pub(crate) use nyaterm_remote_monitor_gpui::models::{
 pub(crate) enum SettingsTab {
     General,
     Appearance,
+    ColorScheme,
     Interaction,
     Keybindings,
     TerminalGeneral,
@@ -27,6 +28,7 @@ impl SettingsTab {
         match self {
             Self::General | Self::TerminalGeneral => "settings.general",
             Self::Appearance => "settings.appearance",
+            Self::ColorScheme => "settings.colorScheme",
             Self::Interaction => "settings.interaction",
             Self::Keybindings => "settings.keybindings",
             Self::RemoteMonitoring => "settings.remoteMonitoring",
@@ -46,6 +48,7 @@ impl SettingsTab {
         match self {
             Self::General => "icons/settings/settings.svg",
             Self::Appearance => "icons/settings/palette.svg",
+            Self::ColorScheme => "icons/menu/palette.svg",
             Self::Interaction => "icons/settings/mouse.svg",
             Self::Keybindings => "icons/settings/keyboard.svg",
             Self::TerminalGeneral => "icons/settings/settings.svg",
@@ -64,9 +67,11 @@ impl SettingsTab {
 
     pub(crate) fn expandable_group_id(self) -> Option<&'static str> {
         match self {
-            Self::General | Self::Appearance | Self::Interaction | Self::Keybindings => {
-                Some("workspace")
-            }
+            Self::General
+            | Self::Appearance
+            | Self::ColorScheme
+            | Self::Interaction
+            | Self::Keybindings => Some("workspace"),
             Self::TerminalGeneral | Self::RemoteMonitoring | Self::Search | Self::Translation => {
                 Some("terminal_session")
             }

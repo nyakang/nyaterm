@@ -3546,6 +3546,7 @@
     "certFilePathPlaceholder": "例: ~/.ssh/id_ed25519-cert.pub",
     "certContentPlaceholder": "OpenSSH 証明書を貼り付け",
     "clipboard": "クリップボード",
+    "colorScheme": "カラースキーム",
     "discardChanges": "変更を破棄",
     "discardChangesDesc": "設定ウィンドウに未保存の変更があります。閉じると破棄されます。",
     "discardChangesTitle": "未保存の設定を破棄しますか？",

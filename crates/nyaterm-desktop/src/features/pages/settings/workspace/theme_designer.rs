@@ -17,6 +17,7 @@ use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::settings::theme_designer::{
     MIN_TEXT_CONTRAST, ThemeDesignerState, ThemeIntent,
 };
+use crate::models::SettingsTab;
 
 use ThemeColorField as F;
 
@@ -113,10 +114,11 @@ impl SettingsPanel {
         cx: &mut Context<Self>,
     ) {
         let state = &self.settings.theme_designer;
+        let designer_visible = self.active_settings_tab() == Some(SettingsTab::ColorScheme);
         let Some(theme) = state
             .draft
             .as_ref()
-            .filter(|_| state.open && state.editable())
+            .filter(|_| designer_visible && state.editable())
         else {
             self.theme_picker_controls.fields.clear();
             return;
@@ -206,12 +208,25 @@ impl SettingsPanel {
         let state = self.settings.theme_designer.clone();
         let chrome = self.settings_chrome();
         let palette = chrome.palette;
-        let list_width = if self.pane_width < NARROW_WIDTH {
+        // As a Settings page the designer is measured against the content column,
+        // not the whole pane: the sidebar and page padding are not editable space.
+        let available_width = if self.content_width > 0. {
+            self.content_width
+        } else {
+            self.pane_width
+        };
+        let list_width = if available_width < NARROW_WIDTH {
             COMPACT_LIST_WIDTH
         } else {
             LIST_WIDTH
         };
-        let editor_width = (self.pane_width - list_width - 32.).max(0.);
+        let editor_width = (available_width - list_width - 32.).max(0.);
+        // Unlike the old full-page overlay, this section shares the viewport with
+        // the settings sidebar, title, content padding and action footer. Bind its
+        // height to that remaining space so the list and editor scroll internally.
+        let compact = self.pane_width < 640.;
+        let chrome_height = if compact { 54. + 32. } else { 68. + 48. };
+        let available_height = (self.pane_height - chrome_height - 52.).max(240.);
 
         let list = self.theme_list(&state, palette, cx);
         let editor = self.theme_editor(&state, palette, editor_width, cx);
@@ -239,7 +254,8 @@ impl SettingsPanel {
             .relative()
             .flex()
             .flex_col()
-            .size_full()
+            .w_full()
+            .h(px(available_height))
             .min_h_0()
             .bg(chrome.surface)
             .text_color(rgb(palette.text))

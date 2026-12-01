@@ -3546,6 +3546,7 @@
     "certFilePathPlaceholder": "por exemplo ~/.ssh/id_ed25519-cert.pub",
     "certContentPlaceholder": "Cole um certificado OpenSSH",
     "clipboard": "Área de transferência",
+    "colorScheme": "Esquema de cores",
     "discardChanges": "Descartar alterações",
     "discardChangesDesc": "A janela de configurações contém alterações não salvas. Fechá-lo os descarta.",
     "discardChangesTitle": "Descartar configurações não salvas?",

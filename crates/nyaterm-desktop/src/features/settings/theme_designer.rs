@@ -7,6 +7,7 @@ use nyaterm_ui::ThemePalette;
 use rust_i18n::t;
 
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job, text_inputs::TextInputSetup};
+use crate::models::SettingsTab;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::features) enum ThemeIntent {
@@ -26,7 +27,6 @@ pub(in crate::features) const MIN_TEXT_CONTRAST: f32 = 4.5;
 
 #[derive(Clone, Default, PartialEq)]
 pub(in crate::features) struct ThemeDesignerState {
-    pub open: bool,
     pub submitting: bool,
     pub delete_confirmation: bool,
     pub close_confirmation: bool,
@@ -67,7 +67,6 @@ impl ThemeDesignerState {
     }
     pub fn load(&mut self, theme: ThemeConfig) {
         self.generation += 1;
-        self.open = true;
         self.restore_focus = false;
         self.delete_confirmation = false;
         self.baseline = Some(theme.clone());
@@ -159,7 +158,9 @@ impl NyaTermApp {
         }
         if self.settings.theme_designer().dirty() {
             self.settings.theme_designer_mut().pending = Some(intent);
-            self.focus_settings_tab(crate::models::SettingsTab::Appearance, cx);
+            // The confirmation lives inside the Color Scheme page, so keep that page
+            // active until the caller chooses to save or discard the draft.
+            self.focus_settings_tab(SettingsTab::ColorScheme, cx);
             self.request_settings_panel_refresh(cx);
             return;
         }
@@ -194,14 +195,12 @@ impl NyaTermApp {
     fn perform_theme_intent(&mut self, intent: ThemeIntent, cx: &mut Context<Self>) {
         match intent {
             ThemeIntent::Toggle => {
-                if self.settings.theme_designer().open {
-                    self.settings.theme_designer_mut().reset();
+                if self.shell.settings_active_tab() == SettingsTab::ColorScheme {
                     self.settings.theme_designer_mut().restore_focus = true;
+                    self.focus_settings_tab(SettingsTab::Appearance, cx);
                 } else {
-                    let summary = self.settings.summary();
-                    let theme =
-                        resolve_theme(self.settings.effective_theme_id(), &summary.custom_themes);
-                    self.settings.theme_designer_mut().load(theme);
+                    // Entering the page seeds the editor through the normal tab input path.
+                    self.focus_settings_tab(SettingsTab::ColorScheme, cx);
                 }
             }
             ThemeIntent::Select(id) => {
@@ -226,7 +225,7 @@ impl NyaTermApp {
             }
             ThemeIntent::CloseSettings => {
                 if self.settings_draft_dirty() {
-                    self.settings.theme_designer_mut().open = true;
+                    self.focus_settings_tab(SettingsTab::ColorScheme, cx);
                     self.settings.theme_designer_mut().close_confirmation = true;
                 } else {
                     self.cancel_settings(cx);
@@ -277,6 +276,17 @@ impl NyaTermApp {
         self.request_settings_panel_refresh(cx);
     }
 
+    /// Seeds the editor the first time the Color Scheme page is shown. An existing
+    /// draft, including an unsaved copy, survives navigation away and back.
+    pub(in crate::features) fn ensure_theme_designer_draft(&mut self) {
+        if self.settings.theme_designer().draft.is_some() {
+            return;
+        }
+        let summary = self.settings.summary();
+        let theme = resolve_theme(self.settings.effective_theme_id(), &summary.custom_themes);
+        self.settings.theme_designer_mut().load(theme);
+    }
+
     pub(in crate::features) fn ensure_theme_designer_inputs(&mut self, cx: &mut Context<Self>) {
         self.write_theme_designer_inputs(false, cx);
     }
@@ -287,8 +297,8 @@ impl NyaTermApp {
     /// preedit that reaches `value()` before the theme draft sees it. Picker
     /// changes are ordinarily explicit user interactions, but keeping the
     /// guard here prevents a future programmatic picker path from replacing an
-    /// in-progress edit. Theme lifecycle changes (open, select, discard,
-    /// import, reload) still force-refresh every box.
+    /// in-progress edit. Theme lifecycle changes (select, discard, import,
+    /// reload) still force-refresh every box.
     pub(in crate::features) fn sync_theme_designer_inputs_preserving_focus(
         &mut self,
         cx: &mut Context<Self>,
@@ -297,7 +307,7 @@ impl NyaTermApp {
     }
 
     fn write_theme_designer_inputs(&mut self, preserve_focus: bool, cx: &mut Context<Self>) {
-        if !self.settings.theme_designer().open || !self.settings.theme_designer().editable() {
+        if !self.settings.theme_designer().editable() {
             return;
         }
         let Some(theme) = self.settings.theme_designer().draft.clone() else {
@@ -715,7 +725,7 @@ mod tests {
         let generation = state.generation;
         state.reset();
         assert!(state.generation > generation);
-        assert!(!state.open);
+        assert!(state.draft.is_none());
     }
     #[test]
     fn theme_files_round_trip_without_saving_settings_and_reject_invalid_input() {
