@@ -182,7 +182,18 @@ pub(in crate::features) fn editor_field(
     fields: &ConnectionEditorFields,
     cx: &Context<NyaTermApp>,
 ) -> impl IntoElement {
-    let label = label.into();
+    editor_field_body(palette, label.into(), field, fields, cx)
+}
+
+// Share the visual tree and unwind paths across input types.
+#[inline(never)]
+fn editor_field_body(
+    palette: crate::theme::ThemePalette,
+    label: FieldLabel,
+    field: ConnectionEditorField,
+    fields: &ConnectionEditorFields,
+    cx: &Context<NyaTermApp>,
+) -> impl IntoElement {
     div()
         .id(SharedString::from(format!(
             "connection-editor-field-{field:?}"
@@ -363,7 +374,18 @@ pub(in crate::features) fn editor_stepper_field(
     fields: &ConnectionEditorFields,
     _cx: &App,
 ) -> impl IntoElement {
-    let label = label.into();
+    editor_stepper_field_body(palette, label.into(), field, fields, _cx)
+}
+
+// Share the visual tree and unwind paths across input types.
+#[inline(never)]
+fn editor_stepper_field_body(
+    palette: crate::theme::ThemePalette,
+    label: FieldLabel,
+    field: ConnectionEditorField,
+    fields: &ConnectionEditorFields,
+    _cx: &App,
+) -> impl IntoElement {
     let entity = fields.get_number(&field);
     div()
         .id(SharedString::from(format!(

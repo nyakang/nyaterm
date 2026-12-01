@@ -160,7 +160,16 @@ pub fn empty_panel_with_icon(
     palette: ThemePalette,
     icon_path: &'static str,
 ) -> impl IntoElement {
-    let text: SharedString = text.into();
+    empty_panel_with_icon_body(text.into(), palette, icon_path)
+}
+
+// Share the visual tree and unwind paths across input types.
+#[inline(never)]
+fn empty_panel_with_icon_body(
+    text: SharedString,
+    palette: ThemePalette,
+    icon_path: &'static str,
+) -> gpui::Div {
     div()
         .size_full()
         .min_h_0()

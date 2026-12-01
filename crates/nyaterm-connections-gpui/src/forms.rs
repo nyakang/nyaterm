@@ -1,4 +1,4 @@
-use gpui::{IntoElement, SharedString, div, prelude::*, px, rgb, svg};
+use gpui::{FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, svg};
 use nyaterm_ui::{NYA_FORM_CONTROL_HEIGHT_PX, NyaSelect, NyaSwitch, ThemePalette};
 use std::borrow::Cow;
 pub const EDITOR_CONTROL_HEIGHT_PX: f32 = NYA_FORM_CONTROL_HEIGHT_PX;
@@ -87,6 +87,19 @@ pub fn editor_switch_row(
     on_click: impl Fn(&bool, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
     let label: SharedString = label.into();
+    let control = NyaSwitch::new(id)
+        .checked(checked)
+        .tooltip(label.clone())
+        .on_click(on_click);
+    editor_switch_row_body(palette, label, control)
+}
+
+#[inline(never)]
+fn editor_switch_row_body(
+    palette: ThemePalette,
+    label: SharedString,
+    control: NyaSwitch,
+) -> gpui::Div {
     div()
         .w_full()
         .min_h(px(EDITOR_CONTROL_HEIGHT_PX))
@@ -98,15 +111,8 @@ pub fn editor_switch_row(
         .gap_3()
         .text_xs()
         .text_color(rgb(palette.text))
-        .child(div().min_w_0().flex_1().child(label.clone()))
-        .child(
-            div().flex_shrink_0().child(
-                NyaSwitch::new(id)
-                    .checked(checked)
-                    .tooltip(label)
-                    .on_click(on_click),
-            ),
-        )
+        .child(div().min_w_0().flex_1().child(label))
+        .child(div().flex_shrink_0().child(control))
 }
 pub fn icon_action_button(
     palette: ThemePalette,
@@ -196,4 +202,203 @@ pub fn select_field(
                 .min_w_0()
                 .child(control),
         )
+}
+
+#[inline(never)]
+pub fn rdp_switch_row_body(
+    palette: ThemePalette,
+    label: SharedString,
+    description: Option<SharedString>,
+    control: NyaSwitch,
+) -> gpui::Div {
+    div()
+        .rounded_md()
+        .border_1()
+        .border_color(rgb(palette.border))
+        .px_3()
+        .py_2()
+        .flex()
+        .items_start()
+        .justify_between()
+        .gap_3()
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .child(div().text_xs().font_weight(FontWeight(500.)).child(label))
+                .when_some(description, |this, description| {
+                    this.child(
+                        div()
+                            .mt_1()
+                            .text_size(px(10.))
+                            .text_color(rgb(palette.text_muted))
+                            .child(description),
+                    )
+                }),
+        )
+        .child(control)
+}
+
+#[inline(never)]
+pub fn telnet_switch_row_body(
+    palette: ThemePalette,
+    label: SharedString,
+    description: SharedString,
+    enabled: bool,
+    control: NyaSwitch,
+) -> gpui::Div {
+    div()
+        .rounded_md()
+        .border_1()
+        .border_color(rgb(palette.border))
+        .bg(rgb(palette.bg))
+        .px_3()
+        .py_2()
+        .opacity(if enabled { 1.0 } else { 0.55 })
+        .flex()
+        .items_start()
+        .justify_between()
+        .gap_3()
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight(500.))
+                        .text_color(rgb(palette.text))
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .text_size(px(10.))
+                        .text_color(rgb(palette.text_muted))
+                        .child(description),
+                ),
+        )
+        .child(div().mt(px(2.)).flex_none().child(control))
+}
+
+#[inline(never)]
+pub fn vnc_switch_row_body(
+    palette: ThemePalette,
+    label: SharedString,
+    description: SharedString,
+    control: NyaSwitch,
+) -> gpui::Div {
+    div()
+        .rounded_md()
+        .border_1()
+        .border_color(rgb(palette.border))
+        .px_3()
+        .py_2()
+        .flex()
+        .items_start()
+        .justify_between()
+        .gap_3()
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .child(div().text_xs().font_weight(FontWeight(500.)).child(label))
+                .child(
+                    div()
+                        .mt_1()
+                        .text_size(px(10.))
+                        .text_color(rgb(palette.text_muted))
+                        .child(description),
+                ),
+        )
+        .child(control)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        editor_switch_row, rdp_switch_row_body, telnet_switch_row_body, vnc_switch_row_body,
+    };
+    use gpui::{Context, IntoElement, Render, TestAppContext, Window, div, prelude::*, px};
+    use nyaterm_ui::{NyaSwitch, theme_palette};
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    struct SwitchRowsFixture(Rc<Cell<usize>>);
+    impl Render for SwitchRowsFixture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let palette = theme_palette("github-dark");
+            let mut rows = div().w(px(420.)).flex().flex_col();
+            for (id, kind) in [
+                ("rdp", 0),
+                ("telnet", 1),
+                ("telnet-disabled", 2),
+                ("vnc", 3),
+                ("general", 4),
+            ] {
+                let count = self.0.clone();
+                let control = NyaSwitch::new(id)
+                    .checked(false)
+                    .disabled(kind == 2)
+                    .on_click(move |_, _, _| count.set(count.get() + 1));
+                let element = match kind {
+                    0 => {
+                        rdp_switch_row_body(palette, "RDP".into(), None, control).into_any_element()
+                    }
+                    1 | 2 => telnet_switch_row_body(
+                        palette,
+                        "Telnet".into(),
+                        "Compatibility".into(),
+                        kind != 2,
+                        control,
+                    )
+                    .into_any_element(),
+                    3 => vnc_switch_row_body(palette, "VNC".into(), "Clipboard".into(), control)
+                        .into_any_element(),
+                    _ => {
+                        let count = self.0.clone();
+                        editor_switch_row(palette, id, "General", false, move |_, _, _| {
+                            count.set(count.get() + 1)
+                        })
+                        .into_any_element()
+                    }
+                };
+                rows = rows.child(div().debug_selector(move || id.into()).child(element));
+            }
+            div().child(rows)
+        }
+    }
+
+    #[gpui::test]
+    fn switch_rows_keep_controls_interactive_and_disabled_switch_inert(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            nyaterm_ui::apply_component_theme(
+                theme_palette("github-dark"),
+                gpui::font("Segoe UI"),
+                px(16.),
+                cx,
+            )
+        });
+        let clicks = Rc::new(Cell::new(0));
+        let (_, cx) = cx.add_window_view(|_, _| SwitchRowsFixture(clicks.clone()));
+        cx.run_until_parked();
+        for (id, expected) in [
+            ("rdp", 1),
+            ("telnet", 2),
+            ("telnet-disabled", 2),
+            ("vnc", 3),
+            ("general", 4),
+        ] {
+            let bounds = cx.debug_bounds(id).unwrap();
+            assert_eq!(bounds.size.width, px(420.));
+            // Switches are right aligned; use the top control row rather than the description's midpoint.
+            cx.simulate_click(
+                gpui::point(bounds.right() - px(24.), bounds.top() + px(18.)),
+                Default::default(),
+            );
+            assert_eq!(clicks.get(), expected, "{id}");
+        }
+    }
 }

@@ -182,6 +182,26 @@ pub fn window_control_button(
     native_control: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
+    window_control_button_body(palette, id, icon_path, area, native_control).when(
+        !(native_control && cfg!(target_os = "windows") && matches!(area, WindowControlArea::Max)),
+        |this| {
+            this.on_click(move |event, window, cx| {
+                cx.stop_propagation();
+                on_click(event, window, cx);
+            })
+        },
+    )
+}
+
+// Share caption visuals without changing native hit testing or click dispatch.
+#[inline(never)]
+fn window_control_button_body(
+    palette: ThemePalette,
+    id: &'static str,
+    icon_path: &'static str,
+    area: WindowControlArea,
+    native_control: bool,
+) -> Stateful<Div> {
     let close = matches!(area, WindowControlArea::Close);
     let hovered_color = if close { 0xffffff } else { palette.text };
     div()
@@ -214,17 +234,6 @@ pub fn window_control_button(
                 .group_hover(SharedString::from(id), move |this| {
                     this.text_color(rgb(hovered_color))
                 }),
-        )
-        .when(
-            !(native_control
-                && cfg!(target_os = "windows")
-                && matches!(area, WindowControlArea::Max)),
-            |this| {
-                this.on_click(move |event, window, cx| {
-                    cx.stop_propagation();
-                    on_click(event, window, cx);
-                })
-            },
         )
 }
 
@@ -285,6 +294,107 @@ pub fn child_window_header(
         return div().size_0().into_any_element();
     }
     let title = title.into();
+    let region = title_drag_region(
+        child_window_title_region(policy.native_button_gutter),
+        "child-title-region",
+        policy.drag,
+        window,
+        cx,
+        move |event, window, cx| match event {
+            TitleDragEvent::Pressed => {}
+            TitleDragEvent::StartMove => window.start_window_move(),
+            TitleDragEvent::DoubleClick => drag_zoom(window, cx),
+        },
+    );
+    let heading = child_window_title_content(region, palette, icon_path, title);
+    let minimize = policy.minimize.then(|| {
+        child_window_control_button(
+            palette,
+            "child-window-min",
+            "icons/window/minimize.svg",
+            WindowControlArea::Min,
+            |_, window, _| window.minimize_window(),
+        )
+        .into_any_element()
+    });
+    let maximize = policy.maximize.then(|| {
+        child_window_control_button(
+            palette,
+            "child-window-max",
+            if policy.restore {
+                "icons/window/restore.svg"
+            } else {
+                "icons/window/maximize.svg"
+            },
+            WindowControlArea::Max,
+            move |_, window, cx| on_zoom(window, cx),
+        )
+        .into_any_element()
+    });
+    let close = policy.close.then(|| {
+        child_window_control_button(
+            palette,
+            "child-window-close",
+            "icons/window/close.svg",
+            WindowControlArea::Close,
+            on_close,
+        )
+        .into_any_element()
+    });
+    child_window_header_body(palette, heading, minimize, maximize, close).into_any_element()
+}
+
+#[inline(never)]
+fn child_window_title_region(native_button_gutter: bool) -> Div {
+    div()
+        .h_full()
+        .min_w_0()
+        .flex_1()
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_3()
+        // Preserve AppKit's traffic-light gutter without introducing a layout node.
+        .when(native_button_gutter, |this| this.pl(px(70.)))
+}
+
+#[inline(never)]
+fn child_window_title_content(
+    region: Stateful<Div>,
+    palette: ThemePalette,
+    icon_path: Option<&'static str>,
+    title: SharedString,
+) -> Stateful<Div> {
+    region
+        .when_some(icon_path, |this, icon_path| {
+            this.child(
+                svg()
+                    .size(px(16.))
+                    .flex_none()
+                    .path(icon_path)
+                    .text_color(rgb(palette.primary)),
+            )
+        })
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_sm()
+                .font_weight(FontWeight(500.))
+                .text_color(rgb(palette.text))
+                .child(title),
+        )
+}
+
+// Each window still constructs its own elements and owns its original callbacks.
+#[inline(never)]
+fn child_window_header_body(
+    palette: ThemePalette,
+    heading: Stateful<Div>,
+    minimize: Option<AnyElement>,
+    maximize: Option<AnyElement>,
+    close: Option<AnyElement>,
+) -> Div {
     div()
         .h(px(40.))
         .flex_none()
@@ -293,91 +403,17 @@ pub fn child_window_header(
         .border_b_1()
         .border_color(rgb(palette.border))
         .bg(rgb(palette.surface))
-        .child(
-            div()
-                .h_full()
-                .min_w_0()
-                .flex_1()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_3()
-                .when(policy.native_button_gutter, |this| {
-                    // Room for the traffic lights AppKit draws over the content.
-                    this.pl(px(70.))
-                })
-                .map(|this| {
-                    title_drag_region(
-                        this,
-                        "child-title-region",
-                        policy.drag,
-                        window,
-                        cx,
-                        move |event, window, cx| match event {
-                            TitleDragEvent::Pressed => {}
-                            TitleDragEvent::StartMove => window.start_window_move(),
-                            TitleDragEvent::DoubleClick => drag_zoom(window, cx),
-                        },
-                    )
-                })
-                .when_some(icon_path, |this, icon_path| {
-                    this.child(
-                        svg()
-                            .size(px(16.))
-                            .flex_none()
-                            .path(icon_path)
-                            .text_color(rgb(palette.primary)),
-                    )
-                })
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_sm()
-                        .font_weight(FontWeight(500.))
-                        .text_color(rgb(palette.text))
-                        .child(title),
-                ),
-        )
+        .child(heading)
         .child(
             div()
                 .h_full()
                 .flex_none()
                 .flex()
                 .items_center()
-                .when(policy.minimize, |this| {
-                    this.child(child_window_control_button(
-                        palette,
-                        "child-window-min",
-                        "icons/window/minimize.svg",
-                        WindowControlArea::Min,
-                        |_, window, _| window.minimize_window(),
-                    ))
-                })
-                .when(policy.maximize, |this| {
-                    this.child(child_window_control_button(
-                        palette,
-                        "child-window-max",
-                        if policy.restore {
-                            "icons/window/restore.svg"
-                        } else {
-                            "icons/window/maximize.svg"
-                        },
-                        WindowControlArea::Max,
-                        move |_, window, cx| on_zoom(window, cx),
-                    ))
-                })
-                .when(policy.close, |this| {
-                    this.child(child_window_control_button(
-                        palette,
-                        "child-window-close",
-                        "icons/window/close.svg",
-                        WindowControlArea::Close,
-                        on_close,
-                    ))
-                }),
+                .when_some(minimize, |this, control| this.child(control))
+                .when_some(maximize, |this, control| this.child(control))
+                .when_some(close, |this, control| this.child(control)),
         )
-        .into_any_element()
 }
 
 #[cfg(test)]

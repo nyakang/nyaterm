@@ -29,51 +29,21 @@ fn telnet_switch_row(
 ) -> impl IntoElement {
     let label: SharedString = label.into();
     let description: SharedString = description.into();
-    div()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .bg(rgb(palette.bg))
-        .px_3()
-        .py_2()
-        .opacity(if enabled { 1.0 } else { 0.55 })
-        .flex()
-        .items_start()
-        .justify_between()
-        .gap_3()
-        .child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div()
-                        .text_xs()
-                        .font_weight(FontWeight(500.))
-                        .text_color(rgb(palette.text))
-                        .child(label),
-                )
-                .child(
-                    div()
-                        .text_size(px(10.))
-                        .text_color(rgb(palette.text_muted))
-                        .child(description),
-                ),
-        )
-        .child(
-            div().mt(px(2.)).flex_none().child(
-                NyaSwitch::new(id)
-                    .checked(checked)
-                    .disabled(!enabled)
-                    .on_click(move |_, window, cx| {
-                        if enabled {
-                            on_click(&gpui::ClickEvent::default(), window, cx);
-                        }
-                    }),
-            ),
-        )
+    let control = NyaSwitch::new(id)
+        .checked(checked)
+        .disabled(!enabled)
+        .on_click(move |_, window, cx| {
+            if enabled {
+                on_click(&gpui::ClickEvent::default(), window, cx);
+            }
+        });
+    nyaterm_connections_gpui::forms::telnet_switch_row_body(
+        palette,
+        label,
+        description,
+        enabled,
+        control,
+    )
 }
 
 pub(super) fn connection_editor_telnet_section(

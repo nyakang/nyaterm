@@ -1,4 +1,6 @@
 //! Stateless presentation helpers. Applications supply labels and actions.
+pub mod actions;
+pub mod forms;
 use gpui::{
     AnyElement, App, ClickEvent, FontWeight, IntoElement, SharedString, TextOverflow, Window, div,
     prelude::*, px, rgb, svg,
@@ -13,9 +15,16 @@ pub fn shortcut_action(
     shortcut: impl Into<String>,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
+    shortcut_action_body(palette, label.into(), shortcut.into()).on_click(on_click)
+}
+
+#[inline(never)]
+fn shortcut_action_body(
+    palette: ThemePalette,
+    label: SharedString,
+    shortcut: String,
+) -> gpui::Stateful<gpui::Div> {
     // Tauri EmptyWorkspaceState: primary label left, Kbd chips right with "+" separators.
-    let label = label.into();
-    let shortcut = shortcut.into();
     let parts: Vec<String> = shortcut
         .split('+')
         .map(str::trim)
@@ -71,7 +80,6 @@ pub fn shortcut_action(
                 .child(label),
         )
         .child(keys)
-        .on_click(on_click)
 }
 
 pub fn action_button(
@@ -94,10 +102,22 @@ pub fn action_button_enabled(
     enabled: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    let label: SharedString = label.into();
-    let detail: SharedString = detail.into();
+    action_button_body(palette, id.into(), label.into(), detail.into(), enabled)
+        .when(enabled, |this| this.on_click(on_click))
+}
+
+// Keep the element tree and its unwind paths shared across callback types,
+// including when ThinLTO optimizes callers in other crates.
+#[inline(never)]
+fn action_button_body(
+    palette: ThemePalette,
+    id: String,
+    label: SharedString,
+    detail: SharedString,
+    enabled: bool,
+) -> gpui::Stateful<gpui::Div> {
     div()
-        .id(SharedString::from(id.into()))
+        .id(SharedString::from(id))
         .min_h(px(46.))
         .rounded_sm()
         .border_1()
@@ -131,7 +151,6 @@ pub fn action_button_enabled(
                 .text_color(rgb(palette.text_muted))
                 .child(detail),
         )
-        .when(enabled, |this| this.on_click(on_click))
 }
 
 /// Linear completion progress bar (`0.0..=1.0`) for downloads and tasks.
@@ -217,8 +236,27 @@ fn menu_item_with_shortcut_inner(
     enabled: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    let id = id.into();
-    let label = label.into();
+    menu_item_body(
+        palette,
+        id.into(),
+        label.into(),
+        shortcut,
+        icon_path,
+        enabled,
+    )
+    .when(enabled, |this| this.on_click(on_click))
+}
+
+// This tree is identical for every action; only callback binding is generic.
+#[inline(never)]
+fn menu_item_body(
+    palette: ThemePalette,
+    id: String,
+    label: String,
+    shortcut: Option<String>,
+    icon_path: Option<&'static str>,
+    enabled: bool,
+) -> gpui::Stateful<gpui::Div> {
     let text_color = rgb(palette.text);
     let icon_color = rgb(palette.text_muted);
     div()
@@ -237,7 +275,6 @@ fn menu_item_with_shortcut_inner(
         .when(enabled, |this| {
             this.cursor_pointer()
                 .hover(|this| this.bg(rgb(palette.hover)))
-                .on_click(on_click)
         })
         .when_some(icon_path, |this, icon_path| {
             this.child(
@@ -267,6 +304,80 @@ pub fn menu_separator(palette: ThemePalette) -> impl IntoElement {
     div().h(px(1.)).flex_none().my_1().bg(rgb(palette.border))
 }
 
+/// Compact panel-header control. Disabled controls retain their click handler
+/// but suppress the supplied action, matching the panel's event routing.
+pub fn panel_header_icon_button(
+    palette: ThemePalette,
+    id: impl Into<String>,
+    icon_path: &'static str,
+    tooltip: impl Into<String>,
+    icon_color: Option<u32>,
+    enabled: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> gpui::Stateful<gpui::Div> {
+    panel_header_icon_button_body(
+        palette,
+        id.into(),
+        icon_path,
+        tooltip.into(),
+        icon_color,
+        enabled,
+    )
+    .on_click(move |event, window, cx| {
+        if enabled {
+            on_click(event, window, cx);
+        }
+    })
+}
+
+#[inline(never)]
+fn panel_header_icon_button_body(
+    palette: ThemePalette,
+    id: String,
+    icon_path: &'static str,
+    tooltip: String,
+    icon_color: Option<u32>,
+    enabled: bool,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(SharedString::from(id.clone()))
+        .debug_selector(move || id.clone())
+        .size(px(28.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_md()
+        .text_color(rgb(if enabled {
+            icon_color.unwrap_or(palette.text_muted)
+        } else {
+            palette.text_dimmed
+        }))
+        .when(enabled, |this| {
+            this.cursor_pointer().hover(|this| {
+                this.bg(rgb(palette.surface_elevated))
+                    .text_color(rgb(palette.text))
+            })
+        })
+        .when(!enabled, |this| this.opacity(0.45))
+        .when(!tooltip.is_empty(), |this| {
+            this.tooltip(move |window, cx| {
+                crate::NyaTooltip::new(tooltip.clone()).build(window, cx)
+            })
+        })
+        .child(
+            svg()
+                .size(px(16.))
+                .flex_none()
+                .path(icon_path)
+                .text_color(rgb(if enabled {
+                    icon_color.unwrap_or(palette.text_muted)
+                } else {
+                    palette.text_dimmed
+                })),
+        )
+}
+
 pub fn panel_header_with_actions(
     title: impl Into<SharedString>,
     meta: impl Into<SharedString>,
@@ -274,8 +385,18 @@ pub fn panel_header_with_actions(
     background: gpui::Rgba,
     actions: Option<AnyElement>,
 ) -> impl IntoElement {
-    let title = title.into();
-    let meta = meta.into();
+    panel_header_with_actions_body(title.into(), meta.into(), palette, background, actions)
+}
+
+// Share the visual tree and unwind paths across input types.
+#[inline(never)]
+fn panel_header_with_actions_body(
+    title: SharedString,
+    meta: SharedString,
+    palette: ThemePalette,
+    background: gpui::Rgba,
+    actions: Option<AnyElement>,
+) -> gpui::Div {
     let show_meta = !meta.is_empty();
     let heading = div()
         .min_w_0()
@@ -312,6 +433,17 @@ pub fn conversation_panel_header_with_actions(
     background: gpui::Rgba,
     actions: Option<AnyElement>,
 ) -> impl IntoElement {
+    conversation_panel_header_with_actions_body(title.into(), palette, background, actions)
+}
+
+// Share the visual tree and unwind paths across input types.
+#[inline(never)]
+fn conversation_panel_header_with_actions_body(
+    title: SharedString,
+    palette: ThemePalette,
+    background: gpui::Rgba,
+    actions: Option<AnyElement>,
+) -> gpui::Div {
     let heading = div()
         .debug_selector(|| "ai-conversation-title".into())
         .min_w_0()
@@ -321,9 +453,10 @@ pub fn conversation_panel_header_with_actions(
         .text_overflow(TextOverflow::Truncate("...".into()))
         .text_size(px(11.))
         .text_color(rgb(palette.text_muted))
-        .child(title.into());
+        .child(title);
     panel_header_shell(heading.into_any_element(), palette, background, actions)
 }
+#[inline(never)]
 fn panel_header_shell(
     heading: AnyElement,
     palette: ThemePalette,
@@ -427,8 +560,9 @@ use gpui::Entity;
 #[cfg(test)]
 mod tests {
     use super::{
-        completion_progress_color, menu_item, menu_item_with_shortcut, menu_separator,
-        progress_bar, resource_progress_bar, resource_progress_color,
+        action_button_enabled, completion_progress_color, menu_item, menu_item_with_shortcut,
+        menu_separator, panel_header_icon_button, progress_bar, resource_progress_bar,
+        resource_progress_color,
     };
     use crate::theme::theme_palette;
     use gpui::{Context, IntoElement, Render, TestAppContext, Window, div, prelude::*, px};
@@ -483,11 +617,128 @@ mod tests {
         let clicks = Rc::new(Cell::new(0));
         let (_, vcx) = cx.add_window_view(|_, _| MenuFixture(clicks.clone()));
         vcx.run_until_parked();
-        for id in ["enabled", "disabled"] {
+        for (id, expected_clicks) in [("enabled", 1), ("disabled", 1), ("shortcut", 2)] {
             let bounds = vcx.debug_bounds(id).unwrap();
             assert_eq!(bounds.size.height, px(28.));
             vcx.simulate_click(bounds.center(), Default::default());
+            assert_eq!(clicks.get(), expected_clicks);
         }
-        assert_eq!(clicks.get(), 1);
+    }
+
+    struct ButtonFixture(Rc<Cell<usize>>);
+
+    impl Render for ButtonFixture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let palette = theme_palette("github-dark");
+            let mut buttons = div().w(px(200.)).flex().flex_col();
+            for (id, enabled) in [("action-enabled", true), ("action-disabled", false)] {
+                let clicks = self.0.clone();
+                buttons = buttons.child(div().debug_selector(move || id.into()).child(
+                    action_button_enabled(
+                        palette,
+                        id,
+                        "Action",
+                        "Detail",
+                        enabled,
+                        move |_, _, _| clicks.set(clicks.get() + 1),
+                    ),
+                ));
+            }
+            for (id, enabled, color, tooltip) in [
+                ("icon-enabled", true, None, "Action"),
+                ("icon-colored", true, Some(palette.primary), ""),
+                ("icon-disabled", false, Some(palette.primary), "Unavailable"),
+            ] {
+                let clicks = self.0.clone();
+                buttons = buttons.child(panel_header_icon_button(
+                    palette,
+                    id,
+                    "icons/copy.svg",
+                    tooltip,
+                    color,
+                    enabled,
+                    move |_, _, _| clicks.set(clicks.get() + 1),
+                ));
+            }
+            buttons
+        }
+    }
+
+    #[gpui::test]
+    fn action_and_header_buttons_preserve_geometry_and_disabled_actions(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            crate::apply_component_theme(
+                theme_palette("github-dark"),
+                gpui::font("Segoe UI"),
+                px(16.),
+                cx,
+            );
+        });
+        let clicks = Rc::new(Cell::new(0));
+        let (_, vcx) = cx.add_window_view(|_, _| ButtonFixture(clicks.clone()));
+        vcx.run_until_parked();
+        for (id, expected_clicks) in [("action-enabled", 1), ("action-disabled", 1)] {
+            let bounds = vcx.debug_bounds(id).unwrap();
+            assert!(bounds.size.height >= px(46.));
+            vcx.simulate_click(bounds.center(), Default::default());
+            assert_eq!(clicks.get(), expected_clicks);
+        }
+        for (id, expected_clicks) in [
+            ("icon-enabled", 2),
+            ("icon-colored", 3),
+            ("icon-disabled", 3),
+        ] {
+            let bounds = vcx.debug_bounds(id).unwrap();
+            assert_eq!(bounds.size.width, px(28.));
+            assert_eq!(bounds.size.height, px(28.));
+            vcx.simulate_click(bounds.center(), Default::default());
+            assert_eq!(clicks.get(), expected_clicks);
+        }
+    }
+}
+
+#[cfg(test)]
+mod shared_shortcut_tests {
+    use crate::presentation::shortcut_action;
+    use crate::theme::theme_palette;
+    use gpui::{Context, IntoElement, Render, TestAppContext, Window, div, prelude::*, px};
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    struct ShortcutsFixture(Rc<Cell<usize>>);
+    impl Render for ShortcutsFixture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let mut root = div().w(px(480.)).flex().flex_col();
+            for (id, shortcut) in [
+                ("shortcut-keys", "Ctrl + + Shift + T"),
+                ("shortcut-empty", ""),
+            ] {
+                let clicks = self.0.clone();
+                root = root.child(
+                    shortcut_action(
+                        theme_palette("github-dark"),
+                        id,
+                        shortcut,
+                        move |_, _, _| clicks.set(clicks.get() + 1),
+                    )
+                    .debug_selector(move || id.into()),
+                );
+            }
+            root
+        }
+    }
+
+    #[gpui::test]
+    fn shortcuts_accept_empty_and_spaced_key_sequences_and_keep_actions(cx: &mut TestAppContext) {
+        let clicks = Rc::new(Cell::new(0));
+        let (_, cx) = cx.add_window_view(|_, _| ShortcutsFixture(clicks.clone()));
+        cx.run_until_parked();
+        for (id, expected) in [("shortcut-keys", 1), ("shortcut-empty", 2)] {
+            let bounds = cx.debug_bounds(id).unwrap();
+            assert_eq!(bounds.size.width, px(480.));
+            assert!(bounds.size.height > px(0.));
+            cx.simulate_click(bounds.center(), Default::default());
+            assert_eq!(clicks.get(), expected);
+        }
     }
 }

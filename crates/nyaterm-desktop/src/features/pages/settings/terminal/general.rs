@@ -478,56 +478,15 @@ fn terminal_action_matcher_row(
         checked,
         enabled,
     } = presentation;
-    div()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .bg(rgb(palette.input))
-        .px_3()
-        .py_2()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .font_weight(FontWeight(500.))
-                                .text_color(rgb(palette.text))
-                                .child(label),
-                        )
-                        .child(
-                            div()
-                                .px_2()
-                                .py(px(1.))
-                                .rounded_sm()
-                                .bg(rgb(palette.surface_elevated))
-                                .font_family(crate::features::shell::gpui_code_font_family())
-                                .text_size(px(10.))
-                                .text_color(rgb(palette.text_muted))
-                                .child(example),
-                        ),
-                )
-                .child(
-                    div()
-                        .mt_1()
-                        .text_size(px(11.))
-                        .text_color(rgb(palette.text_dimmed))
-                        .child(description),
-                ),
-        )
-        .child(settings_switch_with_enabled(
-            palette, id, checked, enabled, on_click,
-        ))
+
+    let control = settings_switch_with_enabled(palette, id, checked, enabled, on_click);
+    nyaterm_ui::presentation::forms::terminal_action_matcher_row_body(
+        palette,
+        label.into(),
+        example.into(),
+        description.into(),
+        control.into_any_element(),
+    )
 }
 
 struct TerminalActionMatcherPresentation {
