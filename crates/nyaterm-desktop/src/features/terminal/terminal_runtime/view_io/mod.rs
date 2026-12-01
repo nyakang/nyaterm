@@ -904,7 +904,7 @@ impl NyaTermApp {
         let font = self.gpui_terminal_font();
         let font_family = font.family;
         let font_fallbacks = font.fallbacks;
-        let font_size = self.settings.summary().terminal_font_size as f32;
+        let font_size = self.effective_terminal_font_size() as f32;
         let normal_weight = self.settings.summary().terminal_font_weight as f32;
         let bold_weight = self.settings.summary().terminal_font_weight_bold as f32;
         let bold_default_foreground = self.settings.summary().bold_default_foreground;
@@ -1316,7 +1316,7 @@ impl NyaTermApp {
         let font = self.gpui_terminal_font();
         let font_family = font.family;
         let font_fallbacks = font.fallbacks;
-        let font_size = self.settings.summary().terminal_font_size as f32;
+        let font_size = self.effective_terminal_font_size() as f32;
         let normal_weight = self.settings.summary().terminal_font_weight as f32;
         let bold_weight = self.settings.summary().terminal_font_weight_bold as f32;
         let bold_default_foreground = self.settings.summary().bold_default_foreground;

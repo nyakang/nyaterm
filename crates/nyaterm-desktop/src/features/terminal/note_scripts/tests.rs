@@ -1,4 +1,4 @@
-use super::{NoteInputCheckpoint, NoteTerminalTarget};
+use super::{NoteTerminalTarget, compact_target_name, distinguish_target_labels};
 use crate::features::NyaTermApp;
 use crate::features::test_support::app_with_visible_local_session;
 use crate::models::{
@@ -6,11 +6,46 @@ use crate::models::{
 };
 use crate::test_support::{TestAppCleanup, TestConfigDir};
 use gpui::{Entity, TestAppContext};
+use nyaterm_core::terminal::editing::EditPhase;
 use nyaterm_transport::{SessionManager, TelnetSessionConfig};
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
+
+#[test]
+fn note_target_labels_stay_compact_and_distinct_without_exposing_session_ids() {
+    let name = "生产服务器".repeat(10);
+    let mut targets = vec![
+        NoteTerminalTarget {
+            session_id: "first-full-session-id".into(),
+            instance: 7,
+            label: compact_target_name(&name),
+            details: name.clone(),
+        },
+        NoteTerminalTarget {
+            session_id: "second-full-session-id".into(),
+            instance: 8,
+            label: compact_target_name(&name),
+            details: name,
+        },
+        NoteTerminalTarget {
+            session_id: "third-full-session-id".into(),
+            instance: 9,
+            label: compact_target_name("172.16.0.100"),
+            details: "root@172.16.0.100:22".into(),
+        },
+    ];
+    distinguish_target_labels(&mut targets);
+    assert_ne!(targets[0].label, targets[1].label);
+    assert!(targets[0].label.ends_with(" · #7"));
+    assert!(targets[1].label.ends_with(" · #8"));
+    assert_eq!(targets[2].label, "172.16.0.100");
+    for target in targets {
+        assert!(!target.label.contains(&target.session_id));
+        assert!(target.label.chars().count() <= 30);
+    }
+}
 
 struct Fixture {
     cx: TestAppContext,
@@ -51,6 +86,7 @@ impl Fixture {
                 instance: app.session.input_instance(&info.id).unwrap(),
                 session_id: info.id,
                 label: "test".into(),
+                details: "test connection".into(),
             };
             (manager, target)
         });
@@ -66,19 +102,9 @@ impl Fixture {
             _dir: dir,
         }
     }
-    fn checkpoint(&mut self) -> NoteInputCheckpoint {
-        self.app.read_with(&self.cx, |app, _| {
-            app.note_input_checkpoint(&self.target).unwrap()
-        })
-    }
-    fn send(
-        &mut self,
-        checkpoint: &NoteInputCheckpoint,
-        text: &str,
-        execute: bool,
-    ) -> Result<(), String> {
+    fn send(&mut self, text: &str, execute: bool) -> Result<(), String> {
         self.app.update(&mut self.cx, |app, cx| {
-            app.send_note_terminal_input(&self.target, checkpoint, text, execute, cx)
+            app.send_note_terminal_input(&self.target, text, execute, cx)
         })
     }
     fn quiet(&mut self) {
@@ -118,8 +144,7 @@ fn note_target_list_includes_secondary_pane_and_sends_to_that_exact_session() {
         assert_eq!(target.instance, f.target.instance);
         assert!(app.note_target_live(target));
     });
-    let checkpoint = f.checkpoint();
-    f.send(&checkpoint, "echo pane", true).unwrap();
+    f.send("echo pane", true).unwrap();
     let mut bytes = [0; 10];
     f.peer.read_exact(&mut bytes).unwrap();
     assert_eq!(&bytes, b"echo pane\r");
@@ -146,9 +171,7 @@ fn note_run_sends_to_explicit_inactive_terminal_while_note_tab_is_active() {
         app.shell.restore_terminal_window_tree(Some(tree));
         app.shell.workspace.focused_group = app.shell.sync_terminal_windows_active_tab(&key);
     });
-    let checkpoint = f.checkpoint();
-    assert!(!checkpoint.ready);
-    f.send(&checkpoint, "echo note", true).unwrap();
+    f.send("echo note", true).unwrap();
     let mut bytes = [0; 10];
     f.peer.read_exact(&mut bytes).unwrap();
     assert_eq!(&bytes, b"echo note\r");
@@ -158,9 +181,8 @@ fn note_run_sends_to_explicit_inactive_terminal_while_note_tab_is_active() {
 }
 
 #[test]
-fn stale_instance_and_changed_output_reject_without_writing() {
+fn changed_output_allows_note_input_but_replaced_session_rejects_it() {
     let mut f = Fixture::new();
-    let checkpoint = f.checkpoint();
     f.app.update(&mut f.cx, |app, _| {
         app.terminal
             .view
@@ -169,51 +191,69 @@ fn stale_instance_and_changed_output_reject_without_writing() {
             .unwrap()
             .screen_revision += 1;
     });
-    assert!(f.send(&checkpoint, "echo stale", true).is_err());
-    f.quiet();
-    let checkpoint = f.checkpoint();
+    f.send("echo fresh", true).unwrap();
+    let mut bytes = [0; 11];
+    f.peer.read_exact(&mut bytes).unwrap();
+    assert_eq!(&bytes, b"echo fresh\r");
     f.app.update(&mut f.cx, |app, _| {
         let metadata = app.session.metadata(&f.target.session_id).unwrap().clone();
         app.session
             .register_session_metadata(&f.target.session_id, metadata);
     });
-    assert!(f.send(&checkpoint, "echo stale", true).is_err());
+    assert!(f.send("echo stale", true).is_err());
     f.quiet();
 }
 
 #[test]
-fn insertion_without_confirmed_shell_and_control_characters_are_rejected() {
+fn multiline_insertion_without_bracketed_paste_and_control_characters_are_rejected() {
     let mut f = Fixture::new();
-    let checkpoint = f.checkpoint();
-    assert!(
-        f.send(&checkpoint, "echo first\necho second", false)
-            .is_err()
-    );
-    assert!(f.send(&checkpoint, "echo\x1b[201~", true).is_err());
+    assert!(f.send("echo first\necho second", false).is_err());
+    assert!(f.send("echo\x1b[201~", true).is_err());
     f.quiet();
 }
 
 #[test]
-fn known_running_command_and_unsubmitted_input_block_note_runs() {
+fn note_input_sends_despite_running_commands_pending_input_or_alternate_screen() {
     let mut f = Fixture::new();
-    f.app.update(&mut f.cx, |app, _| {
-        app.terminal
-            .editing
-            .sessions
-            .entry(f.target.session_id.clone())
-            .or_default()
-            .command_running = true;
-        assert!(app.note_input_checkpoint(&f.target).is_err());
-        let state = app
-            .terminal
-            .editing
-            .sessions
-            .get_mut(&f.target.session_id)
-            .unwrap();
-        state.command_running = false;
-        state.model.input.value = "rm ".into();
-        assert!(app.note_input_checkpoint(&f.target).is_err());
-    });
+    for (running, input, phase, alternate) in [
+        (true, "", EditPhase::Uncertain, false),
+        (false, "existing input", EditPhase::Uncertain, false),
+        (false, "", EditPhase::Pending, false),
+        (false, "", EditPhase::Uncertain, true),
+    ] {
+        f.app.update(&mut f.cx, |app, _| {
+            let state = app
+                .terminal
+                .editing
+                .sessions
+                .entry(f.target.session_id.clone())
+                .or_default();
+            state.command_running = running;
+            state.model.input.value = input.into();
+            state.model.phase = phase;
+            app.terminal
+                .view
+                .views
+                .get_mut(&f.target.session_id)
+                .unwrap()
+                .protocol_state
+                .alternate_screen = alternate;
+            assert!(app.note_terminal_input(&f.target).is_ok());
+        });
+        f.send("echo note", true).unwrap();
+        let mut bytes = [0; 10];
+        f.peer.read_exact(&mut bytes).unwrap();
+        assert_eq!(&bytes, b"echo note\r");
+    }
+}
+
+#[test]
+fn single_line_insertion_does_not_require_a_confirmed_empty_prompt() {
+    let mut f = Fixture::new();
+    f.send("echo note", false).unwrap();
+    let mut bytes = [0; 9];
+    f.peer.read_exact(&mut bytes).unwrap();
+    assert_eq!(&bytes, b"echo note");
     f.quiet();
 }
 
@@ -240,8 +280,7 @@ fn note_input_never_broadcasts_to_other_connected_sessions() {
         info.id
     });
     let (mut other, _) = listener.accept().unwrap();
-    let checkpoint = f.checkpoint();
-    f.send(&checkpoint, "echo note", true).unwrap();
+    f.send("echo note", true).unwrap();
     let mut bytes = [0; 10];
     f.peer.read_exact(&mut bytes).unwrap();
     assert_eq!(&bytes, b"echo note\r");
@@ -275,9 +314,7 @@ fn safe_multiline_note_insertion_uses_bracketed_paste_without_submitting() {
         app.reconcile_shell_editing(&id, cx);
         app.session.input_instance(&id).unwrap()
     });
-    let checkpoint = f.checkpoint();
-    assert!(checkpoint.ready);
-    f.send(&checkpoint, "echo one\necho two\n", false).unwrap();
+    f.send("echo one\necho two\n", false).unwrap();
     // The existing paste pipeline normalizes line endings inside the bracket.
     let expected = b"\x1b[200~echo one\recho two\r\x1b[201~";
     let mut bytes = vec![0; expected.len()];
@@ -295,7 +332,7 @@ fn safe_multiline_note_insertion_uses_bracketed_paste_without_submitting() {
                 .value,
             "echo one\necho two\n"
         );
-        assert!(app.note_input_checkpoint(&f.target).is_err());
+        assert!(app.note_terminal_input(&f.target).is_ok());
     });
     f.quiet();
 }

@@ -580,7 +580,7 @@ impl NyaTermApp {
                         .font_weight(FontWeight(
                             self.settings.summary().terminal_font_weight as f32,
                         ))
-                        .text_size(px(self.settings.summary().terminal_font_size as f32))
+                        .text_size(px(self.effective_terminal_font_size() as f32))
                         .when(show_timestamps, |this| {
                             this.child(div().w(px(ts_w)).flex_none().child(labels.timestamp))
                         })
@@ -635,7 +635,7 @@ impl NyaTermApp {
                 cell_h,
                 palette,
                 terminal_font_family.clone(),
-                self.settings.summary().terminal_font_size as f32,
+                self.effective_terminal_font_size() as f32,
                 self.settings.summary().terminal_font_weight as f32,
                 self.settings.summary().terminal_font_weight_bold as f32,
             );
@@ -664,7 +664,7 @@ impl NyaTermApp {
                 cell_h,
                 palette,
                 terminal_font_family.clone(),
-                self.settings.summary().terminal_font_size as f32,
+                self.effective_terminal_font_size() as f32,
                 self.settings.summary().terminal_font_weight as f32,
                 self.settings.summary().terminal_font_weight_bold as f32,
             );
