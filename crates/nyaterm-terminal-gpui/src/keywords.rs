@@ -1766,6 +1766,9 @@ pub(super) fn quick_highlight_background(text_color: u32) -> Option<u32> {
 }
 
 #[cfg(test)]
+mod layer_tests;
+
+#[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
@@ -1922,9 +1925,9 @@ mod tests {
         );
     }
 
-    /// Two rules of the same layer keep the order of the list.
+    /// List order breaks ties between identical ranges in the same layer.
     #[test]
-    fn rules_of_one_layer_keep_the_order_of_the_list() {
+    fn identical_ranges_in_one_layer_keep_list_order() {
         let rules = vec![
             scoped_rule(
                 "first",
@@ -1994,7 +1997,7 @@ mod tests {
         );
 
         assert_ne!(
-            terminal_keyword_rules_key(&[session.clone()]),
+            terminal_keyword_rules_key(std::slice::from_ref(&session)),
             terminal_keyword_rules_key(&[global])
         );
     }

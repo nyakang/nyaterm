@@ -8,8 +8,9 @@ use std::collections::HashMap;
 ///
 /// The layers decide who wins when several rules cover the same text: a
 /// session rule outranks a global rule and a global rule outranks a built-in
-/// one. The order of the list is the order within a layer, so the layers
-/// themselves are the only thing that decides a cross-layer conflict.
+/// one. Within a layer, earlier starts and then longer matches win; list order
+/// only breaks ties between identical ranges. Cross-layer conflicts depend on
+/// scope rather than match position or length.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum KeywordHighlightScope {
     /// A rule the user scoped to this terminal session.
