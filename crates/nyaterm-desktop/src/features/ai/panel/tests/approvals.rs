@@ -9,7 +9,7 @@ use std::sync::Arc;
 use super::{compact_draw, compact_host, edit_panel_snapshot, transcript_message};
 use crate::features::NyaTermApp;
 use crate::features::ai::panel::texts::TextOwner;
-use crate::features::ai::panel::transcript::{AiTranscriptRow, AiTranscriptUpdate};
+use crate::features::ai::panel::transcript::{AiTranscriptRow, transcript_update};
 use crate::features::capability_runtime::approvals::NativeCapabilityApproval;
 use crate::features::capability_runtime::{
     CapabilityApprovalRequest, CapabilityCaller, CapabilityRequest, PendingCapabilityApproval,
