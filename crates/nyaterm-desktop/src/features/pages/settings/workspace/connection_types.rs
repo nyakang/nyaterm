@@ -7,8 +7,8 @@ use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaIconButton, NyaSwitch, NyaToolt
 use rust_i18n::t;
 
 use crate::features::pages::settings::panel::SettingsPanel;
-use crate::features::pages::settings::settings_form_section_with_action;
 use crate::models::ConnectionKindTab;
+use nyaterm_ui::presentation::forms::{SettingsSectionStyle, settings_section_body};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::features::pages::settings) struct ConnectionTypeDropTarget {
@@ -150,6 +150,60 @@ impl SettingsPanel {
                 })),
             )
             .into_any_element();
+
+        let collapsed = self.connection_types_collapsed;
+        let default_name = kinds
+            .iter()
+            .find(|kind| Some(kind.persistence_id()) == default_visible_id)
+            .map(|kind| kind.display_label())
+            .unwrap_or_default();
+        let description = if collapsed {
+            t!(
+                "settings.connectionTypesSummary",
+                count = visible.len(),
+                kind = default_name
+            )
+        } else {
+            t!("settings.connectionTypesDescription")
+        };
+        let heading = div()
+            .debug_selector(|| "connection-types-disclosure".into())
+            .child(
+                NyaButton::new(
+                    "connection-types-disclosure",
+                    t!("settings.connectionTypes"),
+                )
+                .variant(NyaButtonVariant::Ghost)
+                .form_control()
+                .full_width()
+                .label_left()
+                .tooltip(t!("settings.connectionTypes"))
+                .text_size(px(14.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .icon(if collapsed {
+                    "icons/fe/forward.svg"
+                } else {
+                    "icons/chevron-down.svg"
+                })
+                .on_click(cx.listener(|panel, _, _, cx| {
+                    panel.connection_types_collapsed = !panel.connection_types_collapsed;
+                    panel.connection_type_drop_target = None;
+                    cx.notify();
+                })),
+            );
+        let section = |content: gpui::AnyElement| {
+            settings_section_body(
+                palette,
+                Some(heading.into_any_element()),
+                Some(description.into()),
+                (!collapsed).then_some(reset_action),
+                content,
+                SettingsSectionStyle::Plain,
+            )
+        };
+        if collapsed {
+            return section(div().into_any_element());
+        }
 
         let mut list = div()
             .debug_selector(|| "connection-types-list".to_string())
@@ -441,13 +495,7 @@ impl SettingsPanel {
             list = list.child(row);
         }
 
-        settings_form_section_with_action(
-            palette,
-            Some(t!("settings.connectionTypes")),
-            Some(t!("settings.connectionTypesDescription")),
-            Some(reset_action),
-            list,
-        )
+        section(list.into_any_element())
     }
 }
 
@@ -570,6 +618,29 @@ mod tests {
         // Initially SSH is first and carries the default badge.
         assert!(cx.debug_bounds("connection-type-default-ssh").is_some());
         assert!(cx.debug_bounds("connection-type-default-local").is_none());
+
+        // Disclosure is presentation state: it survives navigation and reopening,
+        // without creating an unsaved settings draft or losing the ordering.
+        let disclosure = cx.debug_bounds("connection-types-disclosure").unwrap();
+        cx.simulate_click(disclosure.center(), Modifiers::default());
+        draw_settings(&app, &panel, cx);
+        assert!(cx.debug_bounds("connection-types-list").is_none());
+        assert!(cx.debug_bounds("connection-types-reset").is_none());
+        app.update(cx, |app, cx| {
+            assert!(!app.settings_draft_dirty());
+            app.focus_settings_tab(SettingsTab::Appearance, cx);
+            app.focus_settings_tab(SettingsTab::General, cx);
+            app.cancel_settings(cx);
+            app.open_page(NavItem::Settings, cx);
+            app.focus_settings_tab(SettingsTab::General, cx);
+        });
+        draw_settings(&app, &panel, cx);
+        assert!(cx.debug_bounds("connection-types-list").is_none());
+        let disclosure = cx.debug_bounds("connection-types-disclosure").unwrap();
+        cx.simulate_click(disclosure.center(), Modifiers::default());
+        draw_settings(&app, &panel, cx);
+        assert!(cx.debug_bounds("connection-type-default-ssh").is_some());
+        app.read_with(cx, |app, _| assert!(!app.settings_draft_dirty()));
 
         // Hide SSH: the default badge immediately moves to Mosh.
         app.update(cx, |app, cx| {

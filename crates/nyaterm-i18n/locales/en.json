@@ -3383,6 +3383,7 @@
     "unread": "Unread"
   },
   "settings": {
+    "connectionTypesSummary": "Showing %{count} types · Default: %{kind}",
     "basicPreferences": "Basic settings",
     "windowConnectionBehavior": "Window and connection behavior",
     "sessionBehavior": "Session behavior",

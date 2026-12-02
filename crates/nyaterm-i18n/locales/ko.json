@@ -3383,6 +3383,7 @@
     "unread": "읽지 않음"
   },
   "settings": {
+    "connectionTypesSummary": "%{count}개 표시 · 기본값: %{kind}",
     "basicPreferences": "기본 설정",
     "windowConnectionBehavior": "창 및 연결 동작",
     "sessionBehavior": "세션 동작",

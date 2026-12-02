@@ -3383,6 +3383,7 @@
     "unread": "未読"
   },
   "settings": {
+    "connectionTypesSummary": "%{count} 種類を表示 · デフォルト: %{kind}",
     "basicPreferences": "基本設定",
     "windowConnectionBehavior": "ウィンドウと接続の動作",
     "sessionBehavior": "セッションの動作",

@@ -19,7 +19,7 @@ const DEFAULT_WIDE_BREAKPOINT: f32 = 1024.;
 const COMPACT_SIDEBAR_WIDTH: f32 = 56.;
 const MEDIUM_SIDEBAR_WIDTH: f32 = 192.;
 const WIDE_SIDEBAR_WIDTH: f32 = 208.;
-const DEFAULT_CONTENT_MAX_WIDTH: f32 = 900.;
+const DEFAULT_CONTENT_MAX_WIDTH: f32 = 760.;
 
 #[derive(Clone, Debug)]
 pub struct NyaSettingsNavItem {
@@ -192,6 +192,38 @@ impl NyaSettingsLayout {
         self
     }
 
+    /// Align a full-width footer's actions with the body using the default breakpoints.
+    /// Compact panes retain the whole footer width so actions remain reachable.
+    pub fn aligned_footer(
+        viewport_width: f32,
+        content_max_width: f32,
+        content: impl IntoElement,
+    ) -> gpui::Div {
+        let compact = viewport_width < DEFAULT_COMPACT_BREAKPOINT;
+        let padding = if compact { 16. } else { 24. };
+        let sidebar = if compact {
+            0.
+        } else {
+            settings_sidebar_width(
+                viewport_width,
+                DEFAULT_COMPACT_BREAKPOINT,
+                DEFAULT_WIDE_BREAKPOINT,
+            )
+        };
+        div()
+            .w_full()
+            .min_w_0()
+            .pl(px(sidebar + padding))
+            .pr(px(padding))
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .max_w(px(content_max_width))
+                    .child(content),
+            )
+    }
+
     /// Reports the laid-out body width after padding and the maximum-width cap.
     /// Called after layout; consumers should ignore unchanged measurements.
     pub fn on_content_width_changed(
@@ -240,14 +272,11 @@ impl RenderOnce for NyaSettingsLayout {
             .viewport_width
             .unwrap_or_else(|| f32::from(window.viewport_size().width));
         let compact = viewport_width < self.compact_breakpoint;
-        let wide = viewport_width >= self.wide_breakpoint;
-        let sidebar_width = if compact {
-            COMPACT_SIDEBAR_WIDTH
-        } else if wide {
-            WIDE_SIDEBAR_WIDTH
-        } else {
-            MEDIUM_SIDEBAR_WIDTH
-        };
+        let sidebar_width = settings_sidebar_width(
+            viewport_width,
+            self.compact_breakpoint,
+            self.wide_breakpoint,
+        );
         let palette = self.palette;
         let active_item_id = self.active_item_id.clone();
         let on_select = self.on_select.clone();
@@ -299,6 +328,16 @@ impl RenderOnce for NyaSettingsLayout {
                 content.into_any_element(),
                 self.content_scroll_handle,
             ))
+    }
+}
+
+fn settings_sidebar_width(width: f32, compact_breakpoint: f32, wide_breakpoint: f32) -> f32 {
+    if width < compact_breakpoint {
+        COMPACT_SIDEBAR_WIDTH
+    } else if width >= wide_breakpoint {
+        WIDE_SIDEBAR_WIDTH
+    } else {
+        MEDIUM_SIDEBAR_WIDTH
     }
 }
 
@@ -708,19 +747,19 @@ mod tests {
         let measured_width = Rc::new(Cell::new(0.));
         let (fixture, cx) = cx.add_window_view(|_, _| LayoutFixture {
             width: 395.,
-            max_width: 900.,
+            max_width: 760.,
             measured_width: measured_width.clone(),
         });
         cx.simulate_resize(size(px(1800.), px(960.)));
         for (width, sidebar, padding, cap) in [
-            (395., 56., 32., 900.),
-            (639., 56., 32., 900.),
-            (640., 192., 48., 900.),
-            (1023., 192., 48., 900.),
-            (1024., 208., 48., 900.),
-            (1600., 208., 48., 900.),
+            (395., 56., 32., 760.),
+            (639., 56., 32., 760.),
+            (640., 192., 48., 760.),
+            (1023., 192., 48., 760.),
+            (1024., 208., 48., 760.),
+            (1600., 208., 48., 760.),
             (1600., 208., 48., 1024.),
-            (395., 56., 32., 900.),
+            (395., 56., 32., 760.),
         ] {
             fixture.update(cx, |fixture, cx| {
                 fixture.width = width;

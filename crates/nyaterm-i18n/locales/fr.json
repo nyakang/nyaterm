@@ -3383,6 +3383,7 @@
     "unread": "Non lu"
   },
   "settings": {
+    "connectionTypesSummary": "%{count} types affichés · Par défaut : %{kind}",
     "basicPreferences": "Réglages de base",
     "windowConnectionBehavior": "Comportement des fenêtres et des connexions",
     "sessionBehavior": "Comportement des sessions",

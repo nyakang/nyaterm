@@ -3383,6 +3383,7 @@
     "unread": "未讀"
   },
   "settings": {
+    "connectionTypesSummary": "已顯示 %{count} 種 · 預設 %{kind}",
     "basicPreferences": "基本設定",
     "windowConnectionBehavior": "視窗與連線行為",
     "sessionBehavior": "工作階段行為",
