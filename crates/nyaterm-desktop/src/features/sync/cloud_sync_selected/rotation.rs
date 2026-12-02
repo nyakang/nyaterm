@@ -144,6 +144,18 @@ pub(in crate::features::sync) fn rotate_password(
                 &inputs,
                 control,
             )?;
+            let macro_target =
+                super::remote_destination(settings, &target_options, &remote_adapter)?;
+            super::macros::rotate(
+                store,
+                settings,
+                options,
+                &target_options,
+                &source,
+                &macro_target,
+                &remote_adapter,
+                control,
+            )?;
             for ticket in &staged.publications {
                 if !ticket.extensions && remote::snippet(settings) {
                     continue;

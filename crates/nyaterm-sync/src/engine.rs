@@ -351,6 +351,18 @@ impl SyncReplica {
         current: &SyncProjection,
         scope: &SyncScope,
     ) -> Result<bool, SyncError> {
+        self.capture_with_policy(baseline, current, &|field| {
+            scope.includes(&field.resource.kind)
+                && supports_field(&field.resource.kind, &field.field)
+        })
+    }
+
+    pub(crate) fn capture_with_policy(
+        &mut self,
+        baseline: &SyncValues,
+        current: &SyncProjection,
+        allows: &dyn Fn(&SyncFieldId) -> bool,
+    ) -> Result<bool, SyncError> {
         if current.edited.is_empty() && baseline == &current.values {
             return Ok(false);
         }
@@ -363,7 +375,7 @@ impl SyncReplica {
         for key in &keys {
             let field = SyncFieldId::from_key(key).ok_or(SyncError::InvalidReplica)?;
             if field.field != "$present"
-                || !scope.includes(&field.resource.kind)
+                || !allows(&field)
                 || (self.fixed && !fixed_cloud_sync_field(&field))
                 || (!current.complete.contains(&field.resource.kind)
                     && !current.explicitly_deleted(&field.resource))
@@ -377,9 +389,8 @@ impl SyncReplica {
         }
         for key in keys {
             let field = SyncFieldId::from_key(key).ok_or(SyncError::InvalidReplica)?;
-            if !scope.includes(&field.resource.kind)
+            if !allows(&field)
                 || (self.fixed && !fixed_cloud_sync_field(&field))
-                || !supports_field(&field.resource.kind, &field.field)
                 || (!current.complete.contains(&field.resource.kind)
                     && !current.values.contains_key(key))
                 || removed.contains(&field.resource)
@@ -420,16 +431,36 @@ impl SyncReplica {
         scope: &SyncScope,
         resources: &Registers,
     ) -> Result<SyncValues, SyncError> {
+        self.materialize_with_registers(local, resources, &|field| {
+            scope.includes(&field.resource.kind)
+                && supports_field(&field.resource.kind, &field.field)
+        })
+    }
+
+    pub(crate) fn materialize_with_policy(
+        &self,
+        local: &SyncValues,
+        allows: &dyn Fn(&SyncFieldId) -> bool,
+    ) -> Result<SyncValues, SyncError> {
+        self.materialize_with_registers(local, &self.registers()?, allows)
+    }
+
+    fn materialize_with_registers(
+        &self,
+        local: &SyncValues,
+        resources: &Registers,
+        allows: &dyn Fn(&SyncFieldId) -> bool,
+    ) -> Result<SyncValues, SyncError> {
         let mut result = local.clone();
         let conflicts = self.conflicts_from(resources)?;
         let blocked_new = conflicts
             .iter()
-            .filter(|conflict| supports_field(&conflict.field.resource.kind, &conflict.field.field))
+            .filter(|conflict| allows(&conflict.field))
             .map(|conflict| conflict.field.resource.clone())
             .collect::<BTreeSet<_>>();
         let mut deleted = BTreeSet::new();
         for (resource, fields) in resources {
-            if !scope.includes(&resource.kind)
+            if !allows(&SyncFieldId::presence(resource.clone()))
                 || (self.fixed && !fixed_cloud_sync_field(&SyncFieldId::presence(resource.clone())))
             {
                 continue;
@@ -447,7 +478,7 @@ impl SyncReplica {
                 continue;
             }
             for (name, candidates) in fields {
-                if !supports_field(&resource.kind, name) {
+                if !allows(&SyncFieldId::new(resource.clone(), name)) {
                     continue;
                 }
                 let field = SyncFieldId::new(resource.clone(), name);
@@ -474,10 +505,19 @@ impl SyncReplica {
         candidate: &SyncCandidate,
         scope: &SyncScope,
     ) -> Result<(), SyncError> {
-        if !scope.includes(&conflict.field.resource.kind)
-            || (self.fixed && !fixed_cloud_sync_field(&conflict.field))
-            || !supports_field(&conflict.field.resource.kind, &conflict.field.field)
-        {
+        self.resolve_with_policy(conflict, candidate, &|field| {
+            scope.includes(&field.resource.kind)
+                && supports_field(&field.resource.kind, &field.field)
+        })
+    }
+
+    pub(crate) fn resolve_with_policy(
+        &mut self,
+        conflict: &SyncConflict,
+        candidate: &SyncCandidate,
+        allows: &dyn Fn(&SyncFieldId) -> bool,
+    ) -> Result<(), SyncError> {
+        if !allows(&conflict.field) || (self.fixed && !fixed_cloud_sync_field(&conflict.field)) {
             return Err(SyncError::Excluded);
         }
         if self.candidates(&conflict.field)? != conflict.candidates

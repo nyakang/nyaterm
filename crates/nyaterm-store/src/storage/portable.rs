@@ -414,6 +414,9 @@ impl ConnectionStore {
         snapshot
             .entities
             .extend(self.load_opaque_portable_entities()?);
+        if snapshot_kind == PortableSnapshotKind::Sync {
+            snapshot.entities.remove("terminal_macros");
+        }
         let mut settings = self.load_settings_value()?;
         set_nested_json_value(
             &mut settings,
@@ -510,6 +513,12 @@ impl ConnectionStore {
                 serde_json::json!({"commands":[],"categories":[]}),
             )?)?,
         );
+        if snapshot_kind == PortableSnapshotKind::Backup {
+            snapshot.entities.insert(
+                "terminal_macros".into(),
+                serde_json::to_string(&self.load_terminal_macros()?)?,
+            );
+        }
         snapshot.entities.insert(
             "history".to_string(),
             serde_json::to_string(&if snapshot_kind == PortableSnapshotKind::Sync {
@@ -566,7 +575,9 @@ impl ConnectionStore {
         Ok(records)
     }
 
-    fn load_opaque_portable_entities(&self) -> Result<BTreeMap<String, String>, StorageError> {
+    pub(super) fn load_opaque_portable_entities(
+        &self,
+    ) -> Result<BTreeMap<String, String>, StorageError> {
         let txn = self.db.begin_read()?;
         let table = match txn.open_table(PORTABLE_OPAQUE_ENTITIES_TABLE) {
             Ok(table) => table,
@@ -793,6 +804,15 @@ impl ConnectionStore {
             }
         }
 
+        let terminal_macros: nyaterm_core::terminal_macro::MacroCatalog = snapshot
+            .entities
+            .get("terminal_macros")
+            .map(|raw| serde_json::from_str(raw))
+            .transpose()?
+            .unwrap_or_default();
+        terminal_macros
+            .validate()
+            .map_err(|_| StorageError::InvalidData("Invalid terminal macro backup".into()))?;
         let txn = self.db.begin_write()?;
         {
             let mut table = txn.open_table(PORTABLE_OPAQUE_ENTITIES_TABLE)?;
@@ -867,6 +887,14 @@ impl ConnectionStore {
             "quick_commands",
             std::convert::identity,
         )?;
+        if snapshot.meta.snapshot_kind == PortableSnapshotKind::Backup {
+            write_json_in_txn(
+                &txn,
+                SETTINGS_TABLE,
+                super::SETTINGS_TERMINAL_MACROS,
+                &terminal_macros,
+            )?;
+        }
         if snapshot.meta.snapshot_kind == PortableSnapshotKind::Backup {
             let history: Vec<CommandHistoryEntry> = read_snapshot_entity(snapshot, "history")?;
             replace_command_history_in_txn(&txn, &history)?;
@@ -1011,6 +1039,7 @@ fn is_known_portable_entity(entity: &str) -> bool {
             | "tunnels"
             | "tunnel_groups"
             | "quick_commands"
+            | "terminal_macros"
             | "history"
             | "master_key_token"
             | "known_hosts"

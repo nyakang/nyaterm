@@ -16,6 +16,14 @@ impl NyaTermApp {
             return false;
         }
 
+        if self.commands.macros.modal_open() {
+            if event.keystroke.key.as_str() == "escape" {
+                self.close_macro_panel(window, cx);
+                return true;
+            }
+            return false;
+        }
+
         if event.keystroke.key.as_str() == "escape" && self.dismiss_action_link_menu(window, cx) {
             return true;
         }

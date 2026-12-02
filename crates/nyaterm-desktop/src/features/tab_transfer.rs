@@ -248,6 +248,9 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) -> Result<WorkspaceTabTransferBundle, String> {
         let session_ids = self.can_transfer_tab_tree(root_tab_id, source_revision, cx)?;
+        for session_id in &session_ids {
+            self.stop_macros_for_session(session_id, cx);
+        }
         self.cancel_file_sudo_for_sessions(&session_ids, cx);
         let source_index = self.session.session_index(root_tab_id).unwrap_or(0);
         let source_active_id = self.session.active_id_owned();

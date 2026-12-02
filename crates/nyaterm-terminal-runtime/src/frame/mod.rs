@@ -4,6 +4,8 @@ mod frame_events;
 mod frame_pipeline;
 mod frame_search;
 mod frame_worker;
+mod observation;
+pub use observation::{OutputCondition, OutputObservation, OutputSubscription};
 
 pub use frame_commands::TerminalSelectionTextResult;
 pub use frame_events::{

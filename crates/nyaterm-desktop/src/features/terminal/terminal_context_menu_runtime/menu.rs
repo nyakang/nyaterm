@@ -114,6 +114,7 @@ impl NyaTermApp {
         highlight_text: String,
         cx: &mut Context<Self>,
     ) -> Vec<NyaMenuItem> {
+        let macro_session_id = session_id.clone();
         let owns_selection = self.terminal_has_selection_for_session(&session_id);
         let has_selection = !selected.is_empty() || owns_selection;
         let text_unavailable = selected.is_empty();
@@ -325,6 +326,11 @@ impl NyaTermApp {
                     this.clear_terminal(cx);
                 })),
             NyaMenuItem::separator(),
+            NyaMenuItem::action(t!("macro.record")).on_click(cx.listener(move |this, _, _, cx| {
+                this.start_macro_recording(macro_session_id.clone(), cx)
+            })),
+            NyaMenuItem::action(t!("macro.title"))
+                .on_click(cx.listener(|this, _, _, cx| this.open_terminal_macros(cx))),
             NyaMenuItem::submenu(t!("terminalCtx.recordingLogs"), recording_items)
                 .icon("icons/session/record.svg"),
             NyaMenuItem::separator(),

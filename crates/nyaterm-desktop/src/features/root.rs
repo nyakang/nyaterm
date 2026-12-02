@@ -1039,6 +1039,34 @@ impl NyaTermApp {
                     ))
                 },
             )
+            .when(
+                self.commands.macros.recording.is_some() || self.commands.macros.running.is_some(),
+                |this| {
+                    this.child(
+                        div()
+                            .absolute()
+                            .top(px(48.))
+                            .right(px(16.))
+                            .child(self.terminal_macro_controls(cx)),
+                    )
+                },
+            )
+            .when(
+                self.commands.macros.open
+                    || self.commands.macros.pending_run.is_some()
+                    || self
+                        .commands
+                        .macros
+                        .running
+                        .as_ref()
+                        .is_some_and(|run| run.prompt.is_some()),
+                |this| {
+                    this.child(full_window_overlay_layer(
+                        "terminal-macro-overlay",
+                        self.terminal_macro_overlay(cx),
+                    ))
+                },
+            )
             .when(overlay.quick_editor_open, |this| {
                 this.child(full_window_overlay_layer(
                     "quick-command-editor-input-layer",

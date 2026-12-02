@@ -3303,3 +3303,109 @@ fn mosh_frame_publishes_confirmed_text_with_separate_prediction_and_rejects_old_
     assert!(!all_text.contains('X'));
     assert!(!all_text.contains("stale"));
 }
+
+#[test]
+fn macro_observer_matches_before_visible_tail_truncation_without_a_visible_session() {
+    use super::observation::{OutputCondition, OutputObservation};
+    let pipeline = TerminalFramePipeline::default();
+    pipeline.submit_output("macro", b"old ready".to_vec(), "UTF-8", 100);
+    pipeline.finish_pending_output().unwrap();
+    let mut subscription =
+        pipeline.observe_output("macro".into(), OutputCondition::Text("中文ready".into()));
+    pipeline.finish_pending_output().unwrap();
+    assert_eq!(subscription.ready.try_recv().unwrap(), Some(true));
+    assert_eq!(subscription.result.try_recv().unwrap(), None);
+    pipeline.submit_output("macro", "\x1b[32m中".as_bytes().to_vec(), "UTF-8", 100);
+    pipeline.submit_output(
+        "macro",
+        format!(
+            "文\x1b[0mready{}",
+            "x".repeat(TERMINAL_FRAME_VISIBLE_TEXT_TAIL_CAP + 100)
+        )
+        .into_bytes(),
+        "UTF-8",
+        100,
+    );
+    pipeline.finish_pending_output().unwrap();
+    assert_eq!(
+        subscription.result.try_recv().unwrap(),
+        Some(OutputObservation::Matched)
+    );
+}
+
+#[test]
+fn macro_observer_preserves_parser_state_when_armed_inside_an_osc_sequence() {
+    use super::observation::{OutputCondition, OutputObservation};
+    let pipeline = TerminalFramePipeline::default();
+    pipeline.submit_output("macro", b"\x1b]0;".to_vec(), "UTF-8", 100);
+    pipeline.finish_pending_output().unwrap();
+    let mut subscription =
+        pipeline.observe_output("macro".into(), OutputCondition::Text("ready".into()));
+    pipeline.submit_output("macro", b"ready\x07".to_vec(), "UTF-8", 100);
+    pipeline.finish_pending_output().unwrap();
+    assert_eq!(subscription.result.try_recv().unwrap(), None);
+    pipeline.submit_output("macro", b"ready".to_vec(), "UTF-8", 100);
+    pipeline.finish_pending_output().unwrap();
+    assert_eq!(
+        subscription.result.try_recv().unwrap(),
+        Some(OutputObservation::Matched)
+    );
+}
+
+#[test]
+fn macro_command_observer_requires_ordered_genuine_start_and_finish() {
+    use super::observation::{OutputCondition, OutputObservation};
+    let pipeline = TerminalFramePipeline::default();
+    pipeline.submit_output("macro", b"$ ".to_vec(), "UTF-8", 100);
+    pipeline.finish_pending_output().unwrap();
+    let mut subscription = pipeline.observe_output("macro".into(), OutputCondition::Command);
+    pipeline.submit_output("macro", b"\x1b]133;D;0\x07$ ".to_vec(), "UTF-8", 100);
+    pipeline.finish_pending_output().unwrap();
+    assert_eq!(subscription.result.try_recv().unwrap(), None);
+    pipeline.submit_output(
+        "macro",
+        b"\x1b]133;C\x07output\x1b]133;D;7\x07\x1b]133;C\x07".to_vec(),
+        "UTF-8",
+        100,
+    );
+    pipeline.finish_pending_output().unwrap();
+    assert_eq!(
+        subscription.result.try_recv().unwrap(),
+        Some(OutputObservation::CommandFinished(Some(7)))
+    );
+}
+
+#[test]
+fn macro_observers_end_on_transfer_or_alternate_screen() {
+    use super::observation::{OutputCondition, OutputObservation};
+    let pipeline = TerminalFramePipeline::default();
+    pipeline.submit_output("macro", b"initial".to_vec(), "UTF-8", 100);
+    pipeline.finish_pending_output().unwrap();
+    let mut subscription =
+        pipeline.observe_output("macro".into(), OutputCondition::Text("ready".into()));
+    pipeline.submit_output("macro", b"\x1b[?1049hready".to_vec(), "UTF-8", 100);
+    pipeline.finish_pending_output().unwrap();
+    assert_eq!(
+        subscription.result.try_recv().unwrap(),
+        Some(OutputObservation::Lost)
+    );
+    let mut subscription = pipeline.observe_output("macro".into(), OutputCondition::Command);
+    let frame = pipeline.take_session_for_transfer("macro").unwrap();
+    assert!(frame.is_some());
+    assert!(subscription.result.try_recv().is_err());
+}
+
+#[test]
+fn macro_interactive_reply_can_wait_for_the_already_running_command() {
+    use super::observation::{OutputCondition, OutputObservation};
+    let pipeline = TerminalFramePipeline::default();
+    pipeline.submit_output("macro", b"\x1b]133;C\x07Password: ".to_vec(), "UTF-8", 100);
+    pipeline.finish_pending_output().unwrap();
+    let mut subscription = pipeline.observe_output("macro".into(), OutputCondition::RunningCommand);
+    pipeline.submit_output("macro", b"\x1b]133;D;0\x07".to_vec(), "UTF-8", 100);
+    pipeline.finish_pending_output().unwrap();
+    assert_eq!(
+        subscription.result.try_recv().unwrap(),
+        Some(OutputObservation::CommandFinished(Some(0)))
+    );
+}

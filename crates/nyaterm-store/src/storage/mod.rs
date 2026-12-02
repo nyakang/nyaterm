@@ -41,6 +41,7 @@ mod notes;
 mod portable;
 mod remote_file_backend;
 mod session_import;
+mod terminal_macros;
 mod themes;
 pub use themes::ThemeCommitOutcome;
 mod vault;
@@ -97,6 +98,7 @@ const SETTINGS_TUNNEL_GROUPS: &str = "settings/doc/tunnel-groups";
 const SETTINGS_PROXY_GROUPS: &str = "settings/doc/proxy-groups";
 const SETTINGS_CLOUD_SYNC: &str = "settings/doc/cloud-sync";
 const SETTINGS_QUICK_COMMANDS: &str = "settings/doc/quick-command";
+const SETTINGS_TERMINAL_MACROS: &str = "settings/doc/terminal-macros";
 const SETTINGS_CLOUD_SYNC_STATE: &str = "settings/doc/cloud-sync-state";
 const SETTINGS_REMOTE_FILE_BACKEND_CACHE: &str = "settings/doc/file-backend-cache";
 const SETTINGS_MAIN_WINDOW_STATE: &str = "settings/window_state";
@@ -1291,7 +1293,40 @@ impl ConnectionStore {
     }
 
     pub fn save_quick_commands(&self, config: QuickCommandsConfig) -> Result<(), StorageError> {
-        self.save_settings_doc_value(SETTINGS_QUICK_COMMANDS, &serde_json::to_value(config)?)?;
+        // Hold the writer lock across reads so category cleanup cannot overwrite a newer macro.
+        let txn = self.db.begin_write()?;
+        let previous = self.load_quick_commands()?;
+        let removed: std::collections::BTreeSet<_> = previous
+            .categories
+            .iter()
+            .filter(|old| {
+                !config
+                    .categories
+                    .iter()
+                    .any(|category| category.id == old.id)
+            })
+            .map(|category| category.id.as_str())
+            .collect();
+        let macros = if removed.is_empty() {
+            None
+        } else {
+            let mut catalog = self.load_terminal_macros()?;
+            for document in &mut catalog.macros {
+                if document
+                    .category_id
+                    .as_deref()
+                    .is_some_and(|id| removed.contains(id))
+                {
+                    document.category_id = None;
+                }
+            }
+            Some(catalog)
+        };
+        write_json_in_txn(&txn, SETTINGS_TABLE, SETTINGS_QUICK_COMMANDS, &config)?;
+        if let Some(catalog) = macros {
+            write_json_in_txn(&txn, SETTINGS_TABLE, SETTINGS_TERMINAL_MACROS, &catalog)?;
+        }
+        txn.commit()?;
         Ok(())
     }
 

@@ -31,6 +31,7 @@ pub mod local_mode;
 pub mod local_progress;
 pub mod logical_lines;
 pub mod navigation;
+pub mod observed_text;
 pub mod output;
 pub mod prediction;
 pub mod protocol;
@@ -65,6 +66,14 @@ pub enum ShellCommandMark {
         /// Exit status when the shell provided one (`OSC 133;D;code`).
         exit_code: Option<i32>,
     },
+}
+
+/// Ordered OSC lifecycle events; inferred prompt boundaries never emit these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellLifecycleEvent {
+    Started,
+    Finished { exit_code: Option<i32> },
+    Lost,
 }
 
 /// Stable identity for a rendered logical line within a terminal coordinate epoch.
@@ -572,6 +581,7 @@ pub struct TerminalEffects {
     pub cwd: Option<String>,
     pub shell_command_started: bool,
     pub shell_command_finished: bool,
+    pub shell_lifecycle: Vec<ShellLifecycleEvent>,
     pub pty_write: Vec<Vec<u8>>,
     /// OSC 52 clipboard store requests from the remote (decoded text).
     pub clipboard_store: Option<String>,
@@ -1601,6 +1611,9 @@ impl TerminalCore {
 
     pub fn take_effects(&mut self) -> TerminalEffects {
         self.drain_alacritty_events();
+        self.pending_effects
+            .shell_lifecycle
+            .append(&mut self.sidecar.pending_lifecycle);
         let effects = std::mem::take(&mut self.pending_effects);
         self.sidecar.pending_cwd = None;
         self.sidecar.pending_command_started = false;
@@ -3837,9 +3850,17 @@ struct NyaTermSidecar {
     command_running: bool,
     pending_command_started: bool,
     pending_command_finished: bool,
+    pending_lifecycle: Vec<ShellLifecycleEvent>,
 }
 
 impl NyaTermSidecar {
+    fn record_lifecycle(&mut self, event: ShellLifecycleEvent) {
+        if self.pending_lifecycle.len() < 1024 {
+            self.pending_lifecycle.push(event);
+        } else if self.pending_lifecycle.last() != Some(&ShellLifecycleEvent::Lost) {
+            self.pending_lifecycle.push(ShellLifecycleEvent::Lost);
+        }
+    }
     fn advance(&mut self, bytes: &[u8]) -> Vec<ShellBoundary> {
         let mut boundaries = Vec::new();
         for (offset, &byte) in bytes.iter().enumerate() {
@@ -3966,12 +3987,14 @@ impl NyaTermSidecar {
                 self.shell_integration_enabled = true;
                 self.command_running = true;
                 self.pending_command_started = true;
+                self.record_lifecycle(ShellLifecycleEvent::Started);
                 Some(ShellBoundaryKind::OutputStart)
             }
             'D' => {
                 self.shell_integration_enabled = true;
                 self.command_running = false;
                 self.pending_command_finished = true;
+                self.record_lifecycle(ShellLifecycleEvent::Finished { exit_code });
                 Some(ShellBoundaryKind::Finished { exit_code })
             }
             _ => None,

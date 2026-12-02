@@ -1,0 +1,90 @@
+use crate::terminal_macros::{MacroPublication, MacroSyncPlan, MacroSyncState};
+use nyaterm_core::terminal_macro::{MacroCatalog, MacroStep, TerminalMacro};
+use std::collections::BTreeMap;
+
+fn catalog(command: &str) -> MacroCatalog {
+    let mut document = TerminalMacro::new("macro".into(), "deploy".into());
+    document.steps = vec![
+        MacroStep::SendText {
+            text: command.into(),
+            enter: true,
+        }
+        .value(),
+    ];
+    MacroCatalog {
+        macros: vec![document],
+        extra: BTreeMap::new(),
+    }
+}
+
+fn committed(plan: &MacroSyncPlan) -> MacroSyncState {
+    let mut state = plan.expected_state.clone();
+    state.replica = Some(plan.replica.clone());
+    state.effective = plan.effective.clone();
+    state
+}
+
+#[test]
+fn concurrent_macro_programs_remain_atomic_and_deletion_is_causal() {
+    let base = MacroSyncPlan::prepare(MacroSyncState::default(), catalog("base"), &[]).unwrap();
+    let left = MacroSyncPlan::prepare(committed(&base), catalog("left"), &[]).unwrap();
+    let mut right_state = committed(&base);
+    right_state.writer = uuid::Uuid::new_v4();
+    let right = MacroSyncPlan::prepare(right_state, catalog("right"), &[]).unwrap();
+    let mut merged =
+        MacroSyncPlan::prepare(committed(&left), catalog("left"), &[right.replica]).unwrap();
+    assert_eq!(merged.conflicts.len(), 1);
+    assert_eq!(merged.conflicts[0].field.field, "document");
+    assert_eq!(merged.catalog().unwrap(), catalog("left"));
+    let conflict = merged.conflicts[0].clone();
+    let replica = crate::engine::SyncReplica::load(&merged.replica, uuid::Uuid::nil()).unwrap();
+    let choice = conflict
+        .candidates
+        .iter()
+        .find(|candidate| {
+            replica
+                .candidate_value(candidate)
+                .unwrap()
+                .decode()
+                .unwrap()["steps"][0]["text"]
+                == "right"
+        })
+        .unwrap();
+    merged.resolve(&conflict, choice).unwrap();
+    assert_eq!(merged.catalog().unwrap(), catalog("right"));
+    let removed = MacroSyncPlan::prepare(committed(&merged), MacroCatalog::default(), &[]).unwrap();
+    let pulled =
+        MacroSyncPlan::prepare(committed(&merged), catalog("right"), &[removed.replica]).unwrap();
+    assert_eq!(pulled.catalog().unwrap(), MacroCatalog::default());
+}
+
+#[test]
+fn macro_publications_are_encrypted_retry_stable_and_reject_wrong_password_or_corruption() {
+    let plan = MacroSyncPlan::prepare(
+        MacroSyncState::default(),
+        catalog("private-command-fixture"),
+        &[],
+    )
+    .unwrap();
+    let mut state = committed(&plan);
+    MacroPublication::reserve(&mut state, "test-password").unwrap();
+    let pending = state.pending.clone().unwrap();
+    MacroPublication::reserve(&mut state, "test-password").unwrap();
+    assert!(state.pending.as_ref() == Some(&pending));
+    assert!(!String::from_utf8_lossy(&pending.bytes).contains("private-command-fixture"));
+    let opened = MacroPublication::open(&pending.id, &pending.bytes, "test-password").unwrap();
+    let pulled = MacroSyncPlan::prepare(
+        MacroSyncState::default(),
+        MacroCatalog::default(),
+        &[opened.replica],
+    )
+    .unwrap();
+    assert_eq!(
+        pulled.catalog().unwrap(),
+        catalog("private-command-fixture")
+    );
+    assert!(MacroPublication::open(&pending.id, &pending.bytes, "wrong").is_err());
+    let mut corrupt = pending.bytes;
+    corrupt[10] ^= 1;
+    assert!(MacroPublication::open(&pending.id, &corrupt, "test-password").is_err());
+}

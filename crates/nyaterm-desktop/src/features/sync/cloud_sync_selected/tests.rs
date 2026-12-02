@@ -441,3 +441,148 @@ fn browser_upgrade_requires_a_new_preview_and_never_exports_browser_passwords() 
         })
         .unwrap();
 }
+
+#[test]
+fn macro_selected_sync_preserves_opt_out_and_rejects_stale_preview_atomically() {
+    use nyaterm_core::terminal_macro::{MacroStep, TerminalMacro};
+    let remote = TestConfigDir::new("nyaterm-macro-selected-remote");
+    let a_dir = TestConfigDir::new("nyaterm-macro-selected-a");
+    let b_dir = TestConfigDir::new("nyaterm-macro-selected-b");
+    let (a, settings, options) = setup(&a_dir, &remote);
+    let (b, mut b_settings, b_options) = setup(&b_dir, &remote);
+    assert!(settings.selection.enabled(CloudSyncCategory::Commands));
+    a.request_fn(StoreDomain::Commands, |store| {
+        let mut document = TerminalMacro::new("macro".into(), "Original".into());
+        document.steps.push(
+            MacroStep::SendText {
+                text: "macro-fixture".into(),
+                enter: true,
+            }
+            .value(),
+        );
+        store.upsert_terminal_macro(document, None).map(|_| ())
+    })
+    .unwrap();
+    sync(&a, &settings, &options);
+    b_settings.selection.set(CloudSyncCategory::Commands, false);
+    let saved = b_settings.clone();
+    b.request_fn(StoreDomain::CloudSync, move |store| {
+        store.save_cloud_sync_settings(saved)
+    })
+    .unwrap();
+    sync(&b, &b_settings, &b_options);
+    assert!(
+        b.request_fn(StoreDomain::Commands, |store| store.load_terminal_macros())
+            .unwrap()
+            .macros
+            .is_empty()
+    );
+    b_settings.selection.set(CloudSyncCategory::Commands, true);
+    let saved = b_settings.clone();
+    b.request_fn(StoreDomain::CloudSync, move |store| {
+        store.save_cloud_sync_settings(saved)
+    })
+    .unwrap();
+    sync(&b, &b_settings, &b_options);
+    assert_eq!(
+        b.request_fn(StoreDomain::Commands, |store| store.load_terminal_macros())
+            .unwrap()
+            .macros[0]
+            .name,
+        "Original"
+    );
+    a.request_fn(StoreDomain::Commands, |store| {
+        let old = store.load_terminal_macros()?.macros.remove(0);
+        let mut changed = old.clone();
+        changed.name = "Remote edit".into();
+        store.upsert_terminal_macro(changed, Some(&old)).map(|_| ())
+    })
+    .unwrap();
+    sync(&a, &settings, &options);
+    let control = Default::default();
+    let pending = preview(&b, &b_settings, &b_options, &control).unwrap();
+    b.request_fn(StoreDomain::Commands, |store| {
+        let old = store.load_terminal_macros()?.macros.remove(0);
+        let mut changed = old.clone();
+        changed.name = "Local edit".into();
+        store.upsert_terminal_macro(changed, Some(&old)).map(|_| ())
+    })
+    .unwrap();
+    assert!(apply_and_publish(&b, &b_settings, &b_options, pending, &control).is_err());
+    assert_eq!(
+        b.request_fn(StoreDomain::Commands, |store| store.load_terminal_macros())
+            .unwrap()
+            .macros[0]
+            .name,
+        "Local edit"
+    );
+    let mut pending = preview(&b, &b_settings, &b_options, &Default::default()).unwrap();
+    assert_eq!(pending.macros.as_ref().unwrap().plan.conflicts.len(), 1);
+    let summary = pending.presentation.conflicts.last().unwrap();
+    let choice = summary
+        .choices
+        .iter()
+        .position(|value| value.contains("Remote edit"))
+        .unwrap();
+    let index = summary.index;
+    pending
+        .resolve_batch(
+            &b,
+            b_options.master_password.expose_secret(),
+            &[(index, choice)],
+        )
+        .unwrap();
+    let report =
+        apply_and_publish(&b, &b_settings, &b_options, pending, &Default::default()).unwrap();
+    assert!(report.verified);
+    assert_eq!(
+        b.request_fn(StoreDomain::Commands, |store| store.load_terminal_macros())
+            .unwrap()
+            .macros[0]
+            .name,
+        "Remote edit"
+    );
+}
+
+#[test]
+fn macro_password_rotation_publishes_readable_history_to_the_new_destination() {
+    use nyaterm_core::terminal_macro::{MacroStep, TerminalMacro};
+    let remote = TestConfigDir::new("nyaterm-macro-rotation-remote");
+    let dir = TestConfigDir::new("nyaterm-macro-rotation-source");
+    let (store, settings, options) = setup(&dir, &remote);
+    store
+        .request_fn(StoreDomain::Commands, |store| {
+            let mut document = TerminalMacro::new("macro".into(), "Rotated".into());
+            document
+                .steps
+                .push(MacroStep::Delay { milliseconds: 100 }.value());
+            store.upsert_terminal_macro(document, None).map(|_| ())
+        })
+        .unwrap();
+    sync(&store, &settings, &options);
+    let rotated = super::rotation::rotate_password(
+        &store,
+        &settings,
+        &options,
+        "next-password".into(),
+        &Default::default(),
+    )
+    .unwrap();
+    let mut rotated_options = options.clone();
+    rotated_options.remote_root = rotated.remote_root.clone();
+    rotated_options.master_password = "next-password".into();
+    let key = destination(&rotated, &rotated_options);
+    let preview = super::macros::preview(
+        &store,
+        &rotated,
+        &rotated_options,
+        &key,
+        &Default::default(),
+    )
+    .unwrap();
+    assert!(!preview.signature.is_empty());
+    assert_eq!(preview.plan.catalog().unwrap().macros[0].name, "Rotated");
+    let mut wrong = rotated_options;
+    wrong.master_password = "password".into();
+    assert!(super::macros::preview(&store, &rotated, &wrong, &key, &Default::default()).is_err());
+}

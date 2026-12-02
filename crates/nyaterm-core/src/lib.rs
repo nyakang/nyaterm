@@ -50,6 +50,7 @@ pub mod ssh_keys;
 pub mod sync_schema;
 pub mod temporary_connection;
 pub mod terminal;
+pub mod terminal_macro;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub mod vnc_known_hosts;

@@ -105,6 +105,17 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn recording_input_is_sensitive(&self, session_id: &str) -> bool {
+        if self
+            .commands
+            .macros
+            .recording
+            .as_ref()
+            .is_some_and(|recording| {
+                recording.session == session_id && recording.recorder.sensitive()
+            })
+        {
+            return true;
+        }
         // Inspect this session's prompt; active-session suggestion state cannot classify peers.
         if self.recording.has_observed_prompt(session_id) {
             return self.recording.input_is_sensitive(session_id);

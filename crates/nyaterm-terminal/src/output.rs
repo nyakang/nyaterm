@@ -54,6 +54,13 @@ pub fn merge_terminal_effects(target: &mut TerminalEffects, mut incoming: Termin
     }
     target.shell_command_started |= incoming.shell_command_started;
     target.shell_command_finished |= incoming.shell_command_finished;
+    if target.shell_lifecycle.len() + incoming.shell_lifecycle.len() <= 1024 {
+        target.shell_lifecycle.append(&mut incoming.shell_lifecycle);
+    } else if target.shell_lifecycle.last() != Some(&crate::ShellLifecycleEvent::Lost) {
+        target
+            .shell_lifecycle
+            .push(crate::ShellLifecycleEvent::Lost);
+    }
     target.pty_write.append(&mut incoming.pty_write);
     if incoming.clipboard_store.is_some() {
         target.clipboard_store = incoming.clipboard_store.take();

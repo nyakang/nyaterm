@@ -19,6 +19,12 @@ pub(super) struct TerminalFrameScrollTarget {
 
 #[derive(Debug)]
 pub(super) enum TerminalFrameCommand {
+    ObserveOutput {
+        session_id: String,
+        condition: super::observation::OutputCondition,
+        ready: oneshot::Sender<bool>,
+        result: oneshot::Sender<super::observation::OutputObservation>,
+    },
     LocalProgress {
         session_id: String,
         command: Box<nyaterm_terminal::local_progress::LocalProgressCommand>,
