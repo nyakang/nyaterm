@@ -246,6 +246,9 @@ impl NyaTermApp {
         viewport.child(page).into_any_element()
     }
 
+    /// The toolbar state is deliberately flat; each value is a snapshot of the
+    /// same tab and not worth a wrapper struct at this call site.
+    #[expect(clippy::too_many_arguments)]
     fn browser_toolbar(
         &mut self,
         id: &str,
@@ -477,6 +480,10 @@ impl NyaTermApp {
 
     /// A small text button, used where an icon would be less legible than a
     /// character (zoom steps) or a number (the usage badge).
+    ///
+    /// The argument list mirrors the toolbar layout; grouping it would add
+    /// indirection at both call sites.
+    #[expect(clippy::too_many_arguments)]
     fn browser_text_button(
         &mut self,
         element_id: String,
@@ -845,18 +852,16 @@ impl NyaTermApp {
         if let Some(tab) = self.browser.get_mut(id)
             && let Some((origin, fingerprint)) = tab.certificate.clone()
             && let Some(helper) = tab.helper.as_ref()
-        {
-            if helper
+            && helper
                 .send(BrowserCommand::TrustCertificate {
                     origin,
                     fingerprint,
                 })
                 .is_ok()
-            {
-                tab.certificate = None;
-                tab.error = None;
-                tab.loading = true;
-            }
+        {
+            tab.certificate = None;
+            tab.error = None;
+            tab.loading = true;
         }
         cx.notify();
     }

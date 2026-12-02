@@ -167,7 +167,7 @@ pub(crate) struct AdbSessionAccess {
 }
 #[derive(Clone)]
 pub(crate) enum AndroidSessionAccess {
-    Adb(AdbSessionAccess),
+    Adb(Box<AdbSessionAccess>),
     Mtp(std::sync::Arc<nyaterm_files::mtp::MtpFileService>),
     DetachedMtp { generation: u64 },
 }
@@ -181,14 +181,14 @@ impl AndroidSessionConfig {
     }
     pub fn adb(&self) -> Option<&AdbSessionAccess> {
         if let AndroidSessionAccess::Adb(adb) = &self.access {
-            Some(adb)
+            Some(adb.as_ref())
         } else {
             None
         }
     }
     pub fn adb_mut(&mut self) -> Option<&mut AdbSessionAccess> {
         if let AndroidSessionAccess::Adb(adb) = &mut self.access {
-            Some(adb)
+            Some(adb.as_mut())
         } else {
             None
         }

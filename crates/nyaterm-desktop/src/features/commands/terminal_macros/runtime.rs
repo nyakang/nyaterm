@@ -115,10 +115,10 @@ impl NyaTermApp {
                         }) {
                             this.commands.macros.editor = None;
                             this.forget_text_inputs("macro.");
-                        } else if let Some(editor) = &mut this.commands.macros.editor {
-                            if editor.document.id == submitted.id {
-                                editor.expected = Some(submitted.clone());
-                            }
+                        } else if let Some(editor) = &mut this.commands.macros.editor
+                            && editor.document.id == submitted.id
+                        {
+                            editor.expected = Some(submitted.clone());
                         }
                         this.macro_status("macro.saved");
                     }
@@ -466,13 +466,12 @@ impl NyaTermApp {
             {
                 self.stop_macro_recording(cx);
                 self.macro_status("macro.recordingStopped");
-            } else if self.terminal.macro_alternate_screen(&recording.session) {
-                if let Some(recording) = &mut self.commands.macros.recording {
-                    if !recording.recorder.paused {
-                        recording.recorder.set_paused(true);
-                        cx.notify();
-                    }
-                }
+            } else if self.terminal.macro_alternate_screen(&recording.session)
+                && let Some(recording) = &mut self.commands.macros.recording
+                && !recording.recorder.paused
+            {
+                recording.recorder.set_paused(true);
+                cx.notify();
             }
         }
         let Some(mut run) = self.commands.macros.running.take() else {
