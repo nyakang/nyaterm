@@ -1,5 +1,6 @@
 use rust_i18n::t;
 
+use crate::models::security::SecurityPasswordSendRequest;
 use gpui::{Context, IntoElement as _, KeyDownEvent, Window};
 use nyaterm_core::SavedPassword;
 use nyaterm_core::models::credentials::PasswordUpdate;
@@ -9,6 +10,13 @@ use crate::features::{NyaTermApp, formatting::compact_id, runtime_jobs::await_bl
 use crate::models::{SecurityAuthTab, SecurityPasswordEditorState, SecurityUnlockAction};
 
 use super::jobs::{SecurityStoreLocation, load_security_catalog};
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum SecurityPasswordLoadAction {
+    Reveal,
+    Copy,
+    Send(SecurityPasswordSendRequest),
+}
 
 impl NyaTermApp {
     pub(in crate::features) fn open_connection_account_editor(
@@ -368,7 +376,7 @@ impl NyaTermApp {
         ) {
             return;
         }
-        self.load_security_password(password_id, false, cx);
+        self.load_security_password(password_id, SecurityPasswordLoadAction::Reveal, cx);
         cx.notify();
     }
 
@@ -405,11 +413,16 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
-        self.load_security_password(password_id, true, cx);
+        self.load_security_password(password_id, SecurityPasswordLoadAction::Copy, cx);
         cx.notify();
     }
 
-    fn load_security_password(&mut self, password_id: String, copy: bool, cx: &mut Context<Self>) {
+    pub(super) fn load_security_password(
+        &mut self,
+        password_id: String,
+        action: SecurityPasswordLoadAction,
+        cx: &mut Context<Self>,
+    ) {
         let editor_origin = self.security.account_editor_token();
         let request_password_id = password_id.clone();
         let request_id = self.security.begin_password_request(password_id.clone());
@@ -437,12 +450,16 @@ impl NyaTermApp {
                 {
                     return;
                 }
+                if let SecurityPasswordLoadAction::Send(request) = &action {
+                    this.finish_security_password_load(request, result, cx);
+                    return;
+                }
                 match result {
                     Ok(Some(entry)) => {
                         let value = entry.password.unwrap_or_default().into_secret();
                         if value.is_empty() {
                             this.security.set_status("password has no secret");
-                            if copy {
+                            if action == SecurityPasswordLoadAction::Copy {
                                 this.notify_operation_at(
                                     origin_window,
                                     "copy-password",
@@ -452,26 +469,32 @@ impl NyaTermApp {
                                 );
                             }
                         } else {
-                            if !copy {
-                                this.security
-                                    .reveal_password(request_password_id.clone(), value.clone());
-                            }
-                            if copy {
-                                this.copy_text_with_feedback_at(
-                                    origin_window,
-                                    "copy-password",
-                                    value,
-                                    cx,
-                                );
-                                this.security.set_status("password revealed and copied");
-                            } else {
-                                this.security.set_status("password revealed");
+                            match action {
+                                SecurityPasswordLoadAction::Reveal => {
+                                    this.security.reveal_password(
+                                        request_password_id.clone(),
+                                        value.clone(),
+                                    );
+                                    this.security.set_status("password revealed");
+                                }
+                                SecurityPasswordLoadAction::Copy => {
+                                    this.copy_text_with_feedback_at(
+                                        origin_window,
+                                        "copy-password",
+                                        value,
+                                        cx,
+                                    );
+                                    this.security.set_status("password revealed and copied");
+                                }
+                                SecurityPasswordLoadAction::Send(_) => {
+                                    unreachable!("send handled before revealing secrets")
+                                }
                             }
                         }
                     }
                     Ok(None) => {
                         this.security.set_status("password not found");
-                        if copy {
+                        if action == SecurityPasswordLoadAction::Copy {
                             this.notify_operation_at(
                                 origin_window,
                                 "copy-password",
@@ -483,7 +506,7 @@ impl NyaTermApp {
                     }
                     Err(error) => {
                         this.security.set_status(error);
-                        if copy {
+                        if action == SecurityPasswordLoadAction::Copy {
                             this.notify_operation_at(
                                 origin_window,
                                 "copy-password",
