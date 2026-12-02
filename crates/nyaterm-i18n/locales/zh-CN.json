@@ -2623,6 +2623,11 @@
     }
   },
   "passwordManager": {
+    "sendToSession": "发送密码到终端",
+    "sendUnavailable": "请先选择可用的终端会话再发送密码",
+    "sendCancelled": "会话或授权已变更，已取消发送密码",
+    "sendFailed": "密码发送失败",
+    "sendSucceeded": "密码已发送到终端",
     "reorderSuccess": "账户顺序已保存",
     "reorderFailed": "账户排序保存失败",
     "nameRequired": "请输入账户名称。",

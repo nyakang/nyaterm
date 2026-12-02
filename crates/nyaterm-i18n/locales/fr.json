@@ -2623,6 +2623,11 @@
     }
   },
   "passwordManager": {
+    "sendToSession": "Envoyer le mot de passe au terminal",
+    "sendUnavailable": "Sélectionnez une session de terminal disponible avant d’envoyer un mot de passe",
+    "sendCancelled": "Envoi du mot de passe annulé car la session ou l’autorisation a changé",
+    "sendFailed": "Impossible d’envoyer le mot de passe",
+    "sendSucceeded": "Mot de passe envoyé au terminal",
     "reorderSuccess": "Ordre des comptes enregistré",
     "reorderFailed": "Échec de l’enregistrement de l’ordre des comptes",
     "nameRequired": "Le nom du compte est requis.",

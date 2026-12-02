@@ -49,6 +49,8 @@ pub(super) struct SessionCatalogTransferEntry {
 #[derive(Default)]
 pub(super) struct ActiveSessionState {
     pub(super) id: Option<String>,
+    // Detect switching away and back while a secret-send authorization is pending.
+    selection_generation: u64,
     /// Previously activated sessions, least recent first, never containing `id`.
     /// Closing the active tab hands over to the last live entry so focus returns
     /// to where the user came from instead of the leftmost tab.
@@ -283,7 +285,7 @@ impl SessionFeatureState {
             .as_ref()
             .is_some_and(|id| selected.contains(id))
         {
-            self.active.id = None;
+            self.clear_active_session();
         }
         let mut pending_events = VecDeque::new();
         let mut retained_events = VecDeque::new();
@@ -549,6 +551,13 @@ impl SessionFeatureState {
         session_id: impl Into<String>,
     ) -> Option<String> {
         let session_id = session_id.into();
+        if self.active.id.as_deref() != Some(session_id.as_str()) {
+            self.active.selection_generation = self
+                .active
+                .selection_generation
+                .checked_add(1)
+                .expect("session selection generation exhausted");
+        }
         let previous = self.active.id.replace(session_id.clone());
         // Keep the stack free of the session that just became active, then record
         // the one it replaced as the newest fallback.
@@ -575,8 +584,20 @@ impl SessionFeatureState {
         true
     }
     pub(in crate::features) fn clear_active_session(&mut self) -> Option<String> {
+        if self.active.id.is_some() {
+            self.active.selection_generation = self
+                .active
+                .selection_generation
+                .checked_add(1)
+                .expect("session selection generation exhausted");
+        }
         self.active.id.take()
     }
+
+    pub(in crate::features) fn selection_generation(&self) -> u64 {
+        self.active.selection_generation
+    }
+
     pub(in crate::features) fn session_order(&self) -> &[String] {
         &self.order
     }

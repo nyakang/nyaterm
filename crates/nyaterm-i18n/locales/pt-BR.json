@@ -2623,6 +2623,11 @@
     }
   },
   "passwordManager": {
+    "sendToSession": "Enviar senha ao terminal",
+    "sendUnavailable": "Selecione uma sessão de terminal disponível antes de enviar uma senha",
+    "sendCancelled": "Envio da senha cancelado porque a sessão ou a autorização mudou",
+    "sendFailed": "Não foi possível enviar a senha",
+    "sendSucceeded": "Senha enviada ao terminal",
     "reorderSuccess": "Pedido de conta salvo",
     "reorderFailed": "Falha ao salvar o pedido da conta",
     "nameRequired": "O nome da conta é obrigatório.",

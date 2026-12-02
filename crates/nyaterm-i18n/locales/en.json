@@ -2623,6 +2623,11 @@
     }
   },
   "passwordManager": {
+    "sendToSession": "Send password to terminal",
+    "sendUnavailable": "Select an available terminal session before sending a password",
+    "sendCancelled": "Password sending cancelled because the session or authorization changed",
+    "sendFailed": "Could not send password",
+    "sendSucceeded": "Password sent to terminal",
     "reorderSuccess": "Account order saved",
     "reorderFailed": "Failed to save account order",
     "nameRequired": "Account name is required.",

@@ -48,6 +48,7 @@ impl NyaTermApp {
                 let delete_id = entry.id.clone();
                 let reveal_id = entry.id.clone();
                 let copy_id = entry.id.clone();
+                let send_id = entry.id.clone();
                 let revealed_value = self
                     .security
                     .revealed_password(&entry.id)
@@ -159,6 +160,22 @@ impl NyaTermApp {
                                 .flex()
                                 .items_center()
                                 .gap_1()
+                                .child(
+                                    nyaterm_ui::NyaIconButton::new(
+                                        format!("security-pw-send-{id}"),
+                                        "icons/play.svg",
+                                    )
+                                    .tooltip(t!("passwordManager.sendToSession"))
+                                    .on_click(cx.listener(
+                                        move |this, _, window, cx| {
+                                            this.send_security_password_to_session(
+                                                send_id.clone(),
+                                                window,
+                                                cx,
+                                            );
+                                        },
+                                    )),
+                                )
                                 .child(
                                     nyaterm_ui::NyaIconButton::new(
                                         format!("security-pw-show-{id}"),

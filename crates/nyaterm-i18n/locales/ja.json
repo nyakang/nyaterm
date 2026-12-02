@@ -2623,6 +2623,11 @@
     }
   },
   "passwordManager": {
+    "sendToSession": "パスワードをターミナルに送信",
+    "sendUnavailable": "パスワードを送信する前に、利用可能なターミナルセッションを選択してください",
+    "sendCancelled": "セッションまたは権限が変更されたため、パスワードの送信をキャンセルしました",
+    "sendFailed": "パスワードを送信できませんでした",
+    "sendSucceeded": "パスワードをターミナルに送信しました",
     "reorderSuccess": "アカウントの順序を保存しました",
     "reorderFailed": "アカウントの順序を保存できませんでした",
     "nameRequired": "アカウント名を入力してください。",
