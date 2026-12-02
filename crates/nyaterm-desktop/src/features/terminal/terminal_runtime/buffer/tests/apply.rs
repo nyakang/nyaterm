@@ -14,19 +14,14 @@ use super::super::requests::{
     terminal_view_has_cached_scrollback_snapshot_covering_offset,
 };
 use super::fixtures::{search_key, terminal_view_with_scrollback};
-use crate::features::NyaTermApp;
 use crate::models::{
-    TerminalFrameEvent, TerminalFrameSearchKey, TerminalFrameSearchPurpose,
-    TerminalFrameSearchResult, TerminalFrameSnapshotEvent, TerminalFrameSnapshotPurpose,
+    TerminalFrameSearchKey, TerminalFrameSearchPurpose, TerminalFrameSearchResult,
     TerminalPresentation, TerminalViewState, TerminalWindowNode, TerminalWorkPolicy,
     WorkspaceSplitDirection, terminal_action_link_matcher_key,
 };
 use nyaterm_core::ActionLinksMatcherSettings;
-use nyaterm_terminal::TerminalSnapshot;
 use nyaterm_terminal::action_links::prepare_terminal_frame_action_links;
-use std::collections::VecDeque;
 use std::sync::Arc;
-use std::time::Duration;
 
 #[test]
 fn late_folded_snapshot_cannot_hide_output_after_disabling_command_rail() {

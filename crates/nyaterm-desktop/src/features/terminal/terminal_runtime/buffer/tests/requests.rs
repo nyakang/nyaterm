@@ -9,7 +9,6 @@ use super::super::requests::{
     terminal_view_has_cached_scrollback_snapshot_covering_offset,
 };
 use super::fixtures::{search_key, terminal_view_with_scrollback};
-use crate::features::terminal::terminal_surface::terminal_snapshot_absolute_range;
 use crate::models::{
     TerminalFrameActionLinks, TerminalViewState, terminal_action_link_matcher_key,
 };
