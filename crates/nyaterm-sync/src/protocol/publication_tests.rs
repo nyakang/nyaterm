@@ -82,7 +82,7 @@ fn released_schema_four_five_and_six_envelopes_keep_separate_read_contracts() {
         };
         assert_eq!(decoded.writer, expected.writer);
         assert_eq!(decoded.sequence, expected.sequence);
-        assert_eq!(decoded.replica, expected.replica);
+        assert!(decoded.replica == expected.replica);
     }
 }
 
