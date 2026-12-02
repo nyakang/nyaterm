@@ -18,7 +18,7 @@ pub(in crate::features) use nyaterm_connections_gpui::editor_options::protocol::
     shell_choices, ssh_agent_endpoint_choices, ssh_agent_endpoint_value,
     ssh_agent_forwarding_policy_choices, ssh_algorithm_mode_choices, ssh_auth_choices,
     ssh_profile_choices, ssh_terminal_type_choices, stop_bits_choices, telnet_enter_choices,
-    terminal_type_values, vnc_scale_choices, vnc_security_choices,
+    vnc_scale_choices, vnc_security_choices,
 };
 
 fn account_options(accounts: &[SavedPassword]) -> Vec<AccountOption> {
