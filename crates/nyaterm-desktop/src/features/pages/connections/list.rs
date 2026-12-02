@@ -19,38 +19,7 @@ use nyaterm_ui::{
     NyaNumberInputState, NyaSelect, NyaSelectState,
 };
 
-#[derive(Clone)]
-pub(in crate::features) struct ConnectionEditorChoice {
-    pub value: Option<String>,
-    pub label: String,
-    pub search_text: Option<String>,
-    pub subtitle: Option<String>,
-    pub selected: bool,
-    pub disabled: bool,
-}
-
-impl ConnectionEditorChoice {
-    pub(super) fn new(value: Option<String>, label: impl Into<String>, selected: bool) -> Self {
-        Self {
-            value,
-            label: label.into(),
-            search_text: None,
-            subtitle: None,
-            selected,
-            disabled: false,
-        }
-    }
-
-    pub(super) fn search_text(mut self, search_text: impl Into<String>) -> Self {
-        self.search_text = Some(search_text.into());
-        self
-    }
-
-    pub(super) fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
-        self.subtitle = Some(subtitle.into());
-        self
-    }
-}
+pub(in crate::features) use nyaterm_connections_gpui::editor_options::ConnectionEditorChoice;
 
 pub(in crate::features) struct ConnectionEditorRenderContext<'a, 'cx> {
     pub palette: crate::theme::ThemePalette,

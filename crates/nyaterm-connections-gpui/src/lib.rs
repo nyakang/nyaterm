@@ -7,6 +7,7 @@ rust_i18n::i18n!(
 );
 pub mod details;
 pub mod editor_frame;
+pub mod editor_options;
 pub mod forms;
 pub mod hover_card;
 pub mod models;
