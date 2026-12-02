@@ -4,6 +4,7 @@ mod history_and_streaming;
 mod native_decisions;
 mod pickers;
 mod text_selection;
+mod transcript_invalidation;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
