@@ -1,14 +1,8 @@
 use rust_i18n::t;
 
-use gpui::{
-    Context, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div, px, rgb,
-};
+use gpui::{Context, IntoElement, ParentElement as _, Styled as _, div, px, rgb};
 
-use crate::features::{shell::gpui_code_font_family, view_widgets::panel_header_with_actions};
-use nyaterm_ui::{NyaScrollable, NyaTooltip};
-
-use super::helpers::{TransferJobRowLabels, queue_action_button, transfer_job_row};
+use super::helpers::{TransferJobRowLabels, transfer_job_row};
 use super::panel::TransferPanel;
 
 /// The transfer queue. Filtering and ordering happened here once, each with a deep
@@ -110,142 +104,22 @@ pub(in crate::features::pages::transfers) fn transfer_queue_view(
             .w_full();
             list = div().size_full().flex().flex_col().child(rows);
         }
-        div()
-            .id(SharedString::from("transfer-queue-panel"))
-            .size_full()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .bg(chrome.transparent_surface)
-            .track_focus(&queue.focus)
-            .on_click(cx.listener(|panel, _, window, cx| {
-                panel.with_app(cx, |this, cx| {
-                    window.focus(this.transfer.queue_focus(), cx);
-                    cx.notify();
-                })
-            }))
-            .on_key_down(cx.listener(|panel, event: &KeyDownEvent, window, cx| {
-                panel.with_app(cx, |this, cx| {
-                    this.handle_transfer_queue_key_down(event, window, cx);
-                })
-            }))
-            .child(panel_header_with_actions(
-                t!("panel.fileTransfer"),
-                "",
+        nyaterm_file_browser_gpui::transfer_view::queue::transfer_queue_shell(
+            nyaterm_file_browser_gpui::transfer_view::models::TransferQueuePresentation {
                 palette,
-                chrome.transparent_section_header,
-                Some(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(queue_action_button(
-                            palette,
-                            "transfer-pause-all",
-                            "icons/transfer/pause.svg",
-                            t!("fileTransfer.pauseAll"),
-                            has_running,
-                            cx.listener(|panel, _, _, cx| {
-                                panel.with_app(cx, |this, cx| {
-                                    this.pause_all_transfer_jobs(cx);
-                                })
-                            }),
-                        ))
-                        .child(queue_action_button(
-                            palette,
-                            "transfer-resume-all",
-                            "icons/transfer/play.svg",
-                            t!("fileTransfer.resumeAll"),
-                            has_paused,
-                            cx.listener(|panel, _, _, cx| {
-                                panel.with_app(cx, |this, cx| {
-                                    this.resume_all_transfer_jobs(cx);
-                                })
-                            }),
-                        ))
-                        .child(queue_action_button(
-                            palette,
-                            "transfer-cancel-all",
-                            "icons/transfer/stop.svg",
-                            t!("fileTransfer.cancelAll"),
-                            has_active,
-                            cx.listener(|panel, _, _, cx| {
-                                panel.with_app(cx, |this, cx| {
-                                    this.cancel_all_transfer_jobs(cx);
-                                })
-                            }),
-                        ))
-                        .child(queue_action_button(
-                            palette,
-                            "transfer-clear-completed",
-                            "icons/transfer/playlist-remove.svg",
-                            t!("fileTransfer.clearCompleted"),
-                            has_completed,
-                            cx.listener(|panel, _, _, cx| {
-                                panel.with_app(cx, |this, cx| {
-                                    this.clear_completed_transfer_jobs(cx);
-                                })
-                            }),
-                        ))
-                        .child(queue_action_button(
-                            palette,
-                            "transfer-clear-stopped",
-                            "icons/transfer/clear-all.svg",
-                            t!("fileTransfer.clearAll"),
-                            has_stopped,
-                            cx.listener(|panel, _, _, cx| {
-                                panel.with_app(cx, |this, cx| {
-                                    this.clear_stopped_transfer_jobs(cx);
-                                })
-                            }),
-                        ))
-                        .into_any_element(),
-                ),
-            ))
-            .child(
-                div()
-                    .id(SharedString::from("transfer-queue-scroll"))
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .relative()
-                    .overflow_hidden()
-                    .child(list)
-                    .vertical_scrollbar(&panel.queue_scroll),
-            )
-            .child(
-                div()
-                    .h(px(26.))
-                    .px_2()
-                    .border_t_1()
-                    .border_color(rgb(palette.border))
-                    .bg(chrome.transparent_surface)
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        div()
-                            .id(SharedString::from("transfer-download-path-footer"))
-                            .debug_selector(|| "transfer-download-path-footer".to_string())
-                            .min_w_0()
-                            .flex_1()
-                            .truncate()
-                            .font_family(gpui_code_font_family())
-                            .text_size(px(11.))
-                            .text_color(rgb(palette.text_muted))
-                            .cursor_pointer()
-                            .hover(|this| this.text_color(rgb(palette.text)))
-                            .tooltip({
-                                let label = t!("fileTransfer.downloadPath").to_string();
-                                move |window, cx| NyaTooltip::new(label.clone()).build(window, cx)
-                            })
-                            .child(download_path)
-                            .on_click(cx.listener(|panel, _, _, cx| {
-                                panel.with_app(cx, |this, cx| {
-                                    this.reveal_transfer_download_dir(cx);
-                                })
-                            })),
-                    ),
-            )
+                surface: chrome.transparent_surface,
+                section_header: chrome.transparent_section_header,
+                has_running,
+                has_paused,
+                has_active,
+                has_completed,
+                has_stopped,
+                download_path,
+                focus: queue.focus.clone(),
+                scroll: panel.queue_scroll.clone(),
+            },
+            list.into_any_element(),
+            cx,
+        )
     }
 }
