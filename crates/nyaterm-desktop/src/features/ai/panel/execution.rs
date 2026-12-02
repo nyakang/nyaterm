@@ -11,7 +11,6 @@ use crate::features::ai::panel::activity::{
 use crate::features::ai::panel::messages::disclosure;
 use crate::features::ai::panel::transcript::AiTranscriptRow;
 use crate::features::ai::panel::{AiPanel, AiPanelSnapshot};
-use crate::features::ai::presentation::AiResponsePhase;
 
 impl AiPanel {
     pub(super) fn ai_execution_header(
