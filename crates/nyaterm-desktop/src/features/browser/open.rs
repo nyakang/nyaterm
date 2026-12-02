@@ -504,16 +504,9 @@ impl NyaTermApp {
             self.apply_browser_credentials(id, None, cx);
             return;
         };
-        // The connection named no secret of its own, so the account's is the
-        // only candidate — and only the vault can decrypt it.
-        //
-        // The identity has to come from the same place as the secret. Pairing
-        // the connection's username with the account's password is a mismatch
-        // the server can only answer with `401`, and it looks exactly like a
-        // wrong password from here — which is why the account's username wins
-        // whenever its password is the one being used. The catalog username is
-        // only the fallback: the decrypted entry below still wins when it has a
-        // non-empty username, and the helper trims like the direct-password path.
+        // Reuse the direct-password username rule while the account secret is
+        // read off-thread. When following the account, its decrypted non-empty
+        // username takes precedence over this catalog/connection fallback.
         let initial_username = browser_login_username(connection, account_username.as_deref());
         let follow_account = connection
             .auth
@@ -589,3 +582,6 @@ impl NyaTermApp {
         cx.notify();
     }
 }
+
+#[cfg(test)]
+mod tests;
