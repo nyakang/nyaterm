@@ -45,7 +45,7 @@ impl NyaTermApp {
         target: Option<SettingsTab>,
         cx: &mut Context<Self>,
     ) {
-        if !self.shell.has_settings_draft() {
+        if !self.settings.has_settings_draft() {
             return;
         }
         let browser_was_visible = self.transfer_browser_is_visible();

@@ -1,5 +1,5 @@
 use crate::features::NyaTermApp;
-use crate::features::app_state::SettingsDraftSnapshot;
+use crate::features::settings::SettingsDraftSnapshot;
 use crate::models::TranslationSecretDraft;
 use gpui::Context;
 use nyaterm_core::AppSettingsSummary;
@@ -9,7 +9,7 @@ use rust_i18n::t;
 
 impl NyaTermApp {
     pub(in crate::features) fn begin_settings_draft(&mut self, cx: &mut Context<Self>) {
-        if self.shell.has_settings_draft() {
+        if self.settings.has_settings_draft() {
             return;
         }
         self.settings.clear_draft_dirty_domains();
@@ -21,7 +21,7 @@ impl NyaTermApp {
         let (ai_settings, ai_model_draft, ai_base_url_draft, ai_secret_draft) =
             self.ai.settings_draft_snapshot();
         let master_password = self.settings.master_password();
-        self.shell
+        self.settings
             .set_settings_draft_snapshot(SettingsDraftSnapshot {
                 revisions: self.process_state.read(cx).settings_draft_revisions(),
                 settings: self.settings.summary().clone(),
@@ -41,7 +41,7 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn settings_draft_dirty(&self) -> bool {
-        let Some(snapshot) = self.shell.settings_draft_snapshot() else {
+        let Some(snapshot) = self.settings.settings_draft_snapshot() else {
             return false;
         };
         let master_password = self.settings.master_password();
@@ -71,7 +71,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) -> bool {
         self.request_settings_panel_refresh(cx);
-        if !self.shell.has_settings_draft() {
+        if !self.settings.has_settings_draft() {
             return false;
         }
         self.settings
@@ -235,10 +235,10 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn rebase_open_settings_draft(&mut self, cx: &mut Context<Self>) {
-        if !self.shell.has_settings_draft() {
+        if !self.settings.has_settings_draft() {
             return;
         }
-        self.shell.clear_settings_draft_snapshot();
+        self.settings.clear_settings_draft_snapshot();
         self.settings.rebase_master_password();
         self.begin_settings_draft(cx);
     }
@@ -268,7 +268,7 @@ impl NyaTermApp {
             );
             return;
         }
-        if !self.shell.has_settings_draft() {
+        if !self.settings.has_settings_draft() {
             if close_after_apply {
                 self.finish_settings_page(cx);
             }
@@ -279,7 +279,7 @@ impl NyaTermApp {
         self.ai.invalidate_provider_jobs();
         let settings = self.settings.summary().clone();
         let base = self
-            .shell
+            .settings
             .settings_draft_snapshot()
             .expect("settings draft checked above")
             .clone();
@@ -544,7 +544,7 @@ impl NyaTermApp {
                     }
                     this.invalidate_terminal_cell_metrics(cx);
                     this.refresh_visible_terminal_surfaces(cx);
-                    this.shell.clear_settings_draft_snapshot();
+                    this.settings.clear_settings_draft_snapshot();
                     this.settings.clear_draft_dirty_domains();
                     this.settings
                         .update_store_status(t!("settings.applied").to_string(), true);
@@ -583,7 +583,7 @@ impl NyaTermApp {
         }
         self.settings.theme_designer_mut().reset();
         self.hide_ai_provider_secret(cx);
-        if let Some(mut snapshot) = self.shell.take_settings_draft_snapshot() {
+        if let Some(mut snapshot) = self.settings.take_settings_draft_snapshot() {
             copy_settings_shell_state(&mut snapshot.settings, self.settings.summary());
             self.apply_gpui_settings(snapshot.settings, cx);
             self.ai.restore_settings_draft(
@@ -629,7 +629,7 @@ impl NyaTermApp {
         if self.settings_draft_dirty() || self.settings.theme_designer().dirty() {
             self.apply_settings_draft(true, cx);
         } else {
-            self.shell.clear_settings_draft_snapshot();
+            self.settings.clear_settings_draft_snapshot();
             self.settings.clear_draft_dirty_domains();
             self.finish_settings_page(cx);
         }
@@ -2008,7 +2008,7 @@ mod tests {
             assert_eq!(stored.terminal_font_family, original_font);
             assert_eq!(draft_font, "Consolas");
             cx.update_entity(&app, |app, _| {
-                assert!(app.shell.has_settings_draft());
+                assert!(app.settings.has_settings_draft());
             });
         }
     }
@@ -2307,7 +2307,7 @@ mod tests {
                 saved.ui_activity_bar_hidden_items,
                 expected.ui_activity_bar_hidden_items
             );
-            cx.update_entity(&app, |app, _| assert!(app.shell.has_settings_draft()));
+            cx.update_entity(&app, |app, _| assert!(app.settings.has_settings_draft()));
         }
     }
 
@@ -2333,7 +2333,7 @@ mod tests {
         assert_eq!(stored_header_status(&app, &mut cx).0, "session");
         cx.update_entity(&app, |app, _| {
             assert!(
-                app.shell.has_settings_draft(),
+                app.settings.has_settings_draft(),
                 "the rejected draft must survive"
             );
         });
@@ -2459,7 +2459,7 @@ mod tests {
                 app.shell.status().contains("master password"),
                 "the block must report why settings did not apply"
             );
-            app.shell.has_settings_draft()
+            app.settings.has_settings_draft()
         });
         assert!(draft_survived, "the rejected draft must survive");
         let summary = cx.update_entity(&app, |app, _| {
@@ -2616,7 +2616,7 @@ mod tests {
                 "the block must explain itself once the draft is dirty"
             );
             app.apply_settings_draft(false, cx);
-            app.shell.has_settings_draft()
+            app.settings.has_settings_draft()
         });
         assert!(draft_survived, "the blocked draft must survive");
         let cloud = cx.update_entity(&app, |app, _| {
@@ -2829,7 +2829,7 @@ mod tests {
                 );
                 app.read_with(&cx, |app, _| {
                     assert!(app.settings_tab_is_open());
-                    assert!(app.shell.has_settings_draft());
+                    assert!(app.settings.has_settings_draft());
                     assert!(app.settings_draft_dirty());
                     assert_eq!(app.cloud_sync.settings().webdav.endpoint, "   ");
                     assert!(app.settings.master_password().enabled);
@@ -2872,7 +2872,7 @@ mod tests {
             assert_eq!(cloud.webdav.endpoint, "https://dav.example.com");
             app.read_with(&cx, |app, _| {
                 assert_eq!(app.settings_tab_is_open(), !close);
-                assert_eq!(app.shell.has_settings_draft(), !close);
+                assert_eq!(app.settings.has_settings_draft(), !close);
                 assert!(!app.settings_draft_dirty());
             });
         }

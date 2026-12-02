@@ -6,7 +6,7 @@ use gpui::Context;
 
 impl NyaTermApp {
     pub(crate) fn idle_lock_preview(&self) -> Option<IdleLockPolicy> {
-        self.shell
+        self.settings
             .has_settings_draft()
             .then(|| IdleLockPolicy::from_settings(self.settings.summary()))
     }

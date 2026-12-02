@@ -73,7 +73,8 @@ impl NyaTermApp {
             };
             let _ = this.update(cx, |app, cx| {
                 // Applying, cancelling, closing or editing invalidates an outstanding picker.
-                if !app.shell.has_settings_draft() || app.ai.agent_editor_generation() != generation
+                if !app.settings.has_settings_draft()
+                    || app.ai.agent_editor_generation() != generation
                 {
                     return;
                 }
