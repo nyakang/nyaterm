@@ -1,11 +1,9 @@
 use std::borrow::Cow;
 
-use gpui::{
-    App, ClickEvent, FontWeight, IntoElement, SharedString, Window, div, prelude::*, px, rgb, rgba,
-};
+use gpui::{App, ClickEvent, IntoElement, SharedString, Window, div, prelude::*, px};
 
 use crate::theme::ThemePalette;
-use nyaterm_ui::{NYA_FORM_CONTROL_HEIGHT_PX, NyaButton, NyaSwitch};
+use nyaterm_ui::{NyaButton, NyaSwitch};
 
 use super::super::NyaTermApp;
 
@@ -53,56 +51,13 @@ pub(super) fn settings_form_section_with_action(
     header_action: Option<gpui::AnyElement>,
     content: impl IntoElement,
 ) -> impl IntoElement {
-    let has_header = title.is_some() || desc.is_some() || header_action.is_some();
-    div()
-        .flex_none()
-        .rounded_lg()
-        .border_1()
-        .border_color(rgba((palette.border << 8) | 0xb3))
-        .bg(rgba((palette.surface << 8) | 0x99))
-        .overflow_hidden()
-        .when(has_header, |this| {
-            this.child(
-                div()
-                    .px_4()
-                    .py_4()
-                    .border_b_1()
-                    .border_color(rgba((palette.surface_elevated << 8) | 0x99))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .when_some(title, |this, title| {
-                                this.child(
-                                    div()
-                                        .text_size(px(14.))
-                                        .font_weight(FontWeight(600.))
-                                        .text_color(rgb(palette.text))
-                                        .child(title),
-                                )
-                            })
-                            .when_some(desc, |this, desc| {
-                                this.child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .text_color(rgb(palette.text_dimmed))
-                                        .child(desc),
-                                )
-                            }),
-                    )
-                    .when_some(header_action, |this, action| {
-                        this.child(div().flex_none().flex().items_center().child(action))
-                    }),
-            )
-        })
-        .child(div().px_4().py_4().flex().flex_col().gap_4().child(content))
+    nyaterm_ui::presentation::forms::settings_form_section_with_action_body(
+        palette,
+        title,
+        desc,
+        header_action,
+        content.into_any_element(),
+    )
 }
 
 /// Labels and controls stay centered, including rows without a description.
@@ -112,50 +67,13 @@ pub(super) fn settings_form_row(
     desc: Option<SharedString>,
     control: impl IntoElement,
 ) -> impl IntoElement {
-    let label = label.into();
-    div()
-        .flex()
-        .flex_wrap()
-        .min_h(px(NYA_FORM_CONTROL_HEIGHT_PX))
-        .items_center()
-        .justify_between()
-        .gap_4()
-        .child(
-            div()
-                .min_w_0()
-                .min_w(px(200.))
-                .flex_1()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div()
-                        .text_size(px(14.))
-                        .font_weight(FontWeight(500.))
-                        .text_color(rgb(palette.text))
-                        .child(label),
-                )
-                .when_some(desc, |this, desc| {
-                    this.child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(rgb(palette.text_dimmed))
-                            .child(desc),
-                    )
-                }),
-        )
-        .child(
-            div()
-                .w(px(SETTINGS_ROW_CONTROL_WIDTH_PX))
-                .flex_shrink_0()
-                .min_w_0()
-                .max_w_full()
-                .flex()
-                .items_center()
-                .justify_end()
-                .gap_2()
-                .child(control),
-        )
+    nyaterm_ui::presentation::forms::settings_form_row_body(
+        palette,
+        label.into(),
+        desc,
+        control.into_any_element(),
+        SETTINGS_ROW_CONTROL_WIDTH_PX,
+    )
 }
 
 /// Settings actions use the same height as neighboring inputs and selects.

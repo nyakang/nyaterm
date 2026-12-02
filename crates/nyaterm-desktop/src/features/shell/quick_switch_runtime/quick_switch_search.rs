@@ -17,88 +17,156 @@ enum SearchTerm {
     Port(u16),
 }
 
+#[derive(Default)]
+pub(in crate::features) struct QuickSwitchSearchIndex {
+    items: Vec<QuickSwitchItem>,
+    fields: Vec<SearchFields>,
+    titles: Vec<(String, String)>,
+}
+
+struct SearchFields {
+    title: String,
+    subtitle: String,
+    detail: Option<String>,
+    endpoint: Option<(String, u16)>,
+    ipv4_digits: Option<String>,
+    address: Option<IpAddr>,
+}
+
+impl QuickSwitchSearchIndex {
+    pub(in crate::features) fn new(items: Vec<QuickSwitchItem>) -> Self {
+        let fields = items
+            .iter()
+            .map(|item| {
+                let endpoint = item_endpoint(item);
+                SearchFields {
+                    title: item.title().to_lowercase(),
+                    subtitle: item.subtitle().to_lowercase(),
+                    detail: match item {
+                        QuickSwitchItem::Connection { connection, .. } => {
+                            connection.description.as_deref()
+                        }
+                        QuickSwitchItem::Pending { search_detail, .. } => search_detail.as_deref(),
+                        _ => None,
+                    }
+                    .map(str::to_lowercase),
+                    endpoint: endpoint.map(|(host, port)| (host.to_lowercase(), port)),
+                    ipv4_digits: endpoint.and_then(|(host, _)| {
+                        host.parse::<Ipv4Addr>()
+                            .ok()
+                            .map(|_| host.chars().filter(char::is_ascii_digit).collect())
+                    }),
+                    address: endpoint.and_then(|(host, _)| {
+                        host.trim_start_matches('[')
+                            .trim_end_matches(']')
+                            .parse()
+                            .ok()
+                    }),
+                }
+            })
+            .collect();
+        let titles = items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| (item.title().to_string(), index.to_string()))
+            .collect();
+        Self {
+            items,
+            fields,
+            titles,
+        }
+    }
+
+    pub(in crate::features) fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub(in crate::features) fn search(&self, query: &str) -> Vec<QuickSwitchItem> {
+        let items = &self.items;
+        let query = query.trim().to_lowercase();
+        if query.is_empty() {
+            return items.iter().take(RESULT_LIMIT).cloned().collect();
+        }
+
+        // Whitespace-separated terms are ANDed. Split "host:port" into separate
+        // address and port constraints, but do not mistake bare IPv6 for a port.
+        let terms = parse_terms(&query);
+        let title_refs = self
+            .titles
+            .iter()
+            .map(|(title, id)| (title.as_str(), id.as_str()))
+            .collect::<Vec<_>>();
+
+        // Keep the existing fuzzy implementation for names only. Each token is
+        // scored independently so a match cannot jump across unrelated fields.
+        let fuzzy_scores = terms
+            .iter()
+            .map(|term| match term {
+                SearchTerm::Text(text) => fuzzy_search_items(
+                    &title_refs,
+                    text,
+                    "sessionQuickSwitcher",
+                    items.len(),
+                    None,
+                    None,
+                )
+                .into_iter()
+                .filter_map(|result| {
+                    result
+                        .command
+                        .parse::<usize>()
+                        .ok()
+                        .map(|index| (index, result.score))
+                })
+                .collect::<HashMap<_, _>>(),
+                _ => HashMap::new(),
+            })
+            .collect::<Vec<_>>();
+
+        let mut matched = items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| {
+                let mut score = 0_u32;
+                for (term, fuzzy) in terms.iter().zip(&fuzzy_scores) {
+                    let term_score =
+                        score_term(&self.fields[index], term, fuzzy.get(&index).copied());
+                    if term_score == 0 {
+                        return None;
+                    }
+                    score = score.saturating_add(term_score);
+                }
+                let active = matches!(
+                    &item,
+                    QuickSwitchItem::Session { active: true, .. }
+                        | QuickSwitchItem::Pending { active: true, .. }
+                );
+                Some((score, active, index, item))
+            })
+            .collect::<Vec<_>>();
+
+        // Relevance precedes active status; original catalog order breaks ties.
+        matched.sort_by(|left, right| {
+            right
+                .0
+                .cmp(&left.0)
+                .then(right.1.cmp(&left.1))
+                .then(left.2.cmp(&right.2))
+        });
+        matched
+            .into_iter()
+            .take(RESULT_LIMIT)
+            .map(|(_, _, _, item)| item.clone())
+            .collect()
+    }
+}
+
+#[cfg(test)]
 pub(super) fn filter_quick_switch_items(
     items: Vec<QuickSwitchItem>,
     query: &str,
 ) -> Vec<QuickSwitchItem> {
-    let query = query.trim().to_lowercase();
-    if query.is_empty() {
-        return items.into_iter().take(RESULT_LIMIT).collect();
-    }
-
-    // Whitespace-separated terms are ANDed. Split "host:port" into separate
-    // address and port constraints, but do not mistake bare IPv6 for a port.
-    let terms = parse_terms(&query);
-    let titles = items
-        .iter()
-        .enumerate()
-        .map(|(index, item)| (item.title().to_string(), index.to_string()))
-        .collect::<Vec<_>>();
-    let title_refs = titles
-        .iter()
-        .map(|(title, id)| (title.as_str(), id.as_str()))
-        .collect::<Vec<_>>();
-
-    // Keep the existing fuzzy implementation for names only. Each token is
-    // scored independently so a match cannot jump across unrelated fields.
-    let fuzzy_scores = terms
-        .iter()
-        .map(|term| match term {
-            SearchTerm::Text(text) => fuzzy_search_items(
-                &title_refs,
-                text,
-                "sessionQuickSwitcher",
-                items.len(),
-                None,
-                None,
-            )
-            .into_iter()
-            .filter_map(|result| {
-                result
-                    .command
-                    .parse::<usize>()
-                    .ok()
-                    .map(|index| (index, result.score))
-            })
-            .collect::<HashMap<_, _>>(),
-            _ => HashMap::new(),
-        })
-        .collect::<Vec<_>>();
-
-    let mut matched = items
-        .into_iter()
-        .enumerate()
-        .filter_map(|(index, item)| {
-            let mut score = 0_u32;
-            for (term, fuzzy) in terms.iter().zip(&fuzzy_scores) {
-                let term_score = score_term(&item, term, fuzzy.get(&index).copied());
-                if term_score == 0 {
-                    return None;
-                }
-                score = score.saturating_add(term_score);
-            }
-            let active = matches!(
-                &item,
-                QuickSwitchItem::Session { active: true, .. }
-                    | QuickSwitchItem::Pending { active: true, .. }
-            );
-            Some((score, active, index, item))
-        })
-        .collect::<Vec<_>>();
-
-    // Relevance precedes active status; original catalog order breaks ties.
-    matched.sort_by(|left, right| {
-        right
-            .0
-            .cmp(&left.0)
-            .then(right.1.cmp(&left.1))
-            .then(left.2.cmp(&right.2))
-    });
-    matched
-        .into_iter()
-        .take(RESULT_LIMIT)
-        .map(|(_, _, _, item)| item)
-        .collect()
+    QuickSwitchSearchIndex::new(items).search(query)
 }
 
 fn parse_terms(query: &str) -> Vec<SearchTerm> {
@@ -136,30 +204,27 @@ fn classify_term(word: &str) -> SearchTerm {
     SearchTerm::Text(word.to_owned())
 }
 
-fn score_term(item: &QuickSwitchItem, term: &SearchTerm, fuzzy: Option<u32>) -> u32 {
-    let title = item.title().to_lowercase();
-    let endpoint = item_endpoint(item);
+fn score_term(fields: &SearchFields, term: &SearchTerm, fuzzy: Option<u32>) -> u32 {
+    let title = &fields.title;
+    let endpoint = fields
+        .endpoint
+        .as_ref()
+        .map(|(host, port)| (host.as_str(), *port));
     match term {
         SearchTerm::Port(port) => u32::from(endpoint.is_some_and(|(_, p)| p == *port)) * 900,
         SearchTerm::DottedAddress(query) => {
             let address_score = endpoint
-                .map(|(host, _)| match_string(&host.to_lowercase(), query, 950, 800, 650))
+                .map(|(host, _)| match_string(host, query, 950, 800, 650))
                 .unwrap_or(0);
-            address_score.max(match_string(&title, query, 600, 550, 500))
+            address_score.max(match_string(title, query, 600, 550, 500))
         }
         SearchTerm::Numeric(query) => {
-            let name_score = match_string(&title, query, 1000, 850, 700);
+            let name_score = match_string(title, query, 1000, 850, 700);
             let endpoint_score = endpoint
                 .map(|(host, port)| {
-                    let host_score = match host.parse::<Ipv4Addr>() {
-                        Ok(_) => {
-                            let digits = host
-                                .chars()
-                                .filter(char::is_ascii_digit)
-                                .collect::<String>();
-                            u32::from(digits.contains(query)) * 650
-                        }
-                        Err(_) => u32::from(host.contains(query)) * 550,
+                    let host_score = match &fields.ipv4_digits {
+                        Some(digits) => u32::from(digits.contains(query)) * 650,
+                        None => u32::from(host.contains(query)) * 550,
                     };
                     host_score.max(u32::from(query.parse::<u16>().ok() == Some(port)) * 720)
                 })
@@ -167,44 +232,26 @@ fn score_term(item: &QuickSwitchItem, term: &SearchTerm, fuzzy: Option<u32>) -> 
             name_score.max(endpoint_score)
         }
         SearchTerm::Text(query) => {
-            let name_score = match_string(&title, query, 1000, 850, 700);
+            let name_score = match_string(title, query, 1000, 850, 700);
             let host_score = endpoint
                 .map(|(host, _)| {
                     let parsed_query = query.parse::<IpAddr>().ok();
-                    let canonical_score = if parsed_query.is_some()
-                        && parsed_query
-                            == host
-                                .trim_start_matches('[')
-                                .trim_end_matches(']')
-                                .parse::<IpAddr>()
-                                .ok()
-                    {
-                        950
-                    } else {
-                        0
-                    };
-                    canonical_score.max(match_string(&host.to_lowercase(), query, 950, 800, 650))
+                    let canonical_score =
+                        if parsed_query.is_some() && parsed_query == fields.address {
+                            950
+                        } else {
+                            0
+                        };
+                    canonical_score.max(match_string(host, query, 950, 800, 650))
                 })
                 .unwrap_or(0);
-            let subtitle_score = u32::from(item.subtitle().to_lowercase().contains(query)) * 180;
-            let detail_score = match item {
-                QuickSwitchItem::Connection { connection, .. } => {
-                    u32::from(
-                        connection
-                            .description
-                            .as_deref()
-                            .is_some_and(|detail| detail.to_lowercase().contains(query)),
-                    ) * 160
-                }
-                QuickSwitchItem::Pending { search_detail, .. } => {
-                    u32::from(
-                        search_detail
-                            .as_deref()
-                            .is_some_and(|detail| detail.to_lowercase().contains(query)),
-                    ) * 160
-                }
-                QuickSwitchItem::Session { .. } | QuickSwitchItem::Extension { .. } => 0,
-            };
+            let subtitle_score = u32::from(fields.subtitle.contains(query)) * 180;
+            let detail_score = u32::from(
+                fields
+                    .detail
+                    .as_ref()
+                    .is_some_and(|detail| detail.contains(query)),
+            ) * 160;
             // A mixed name/number query must not fuzzy-match scattered digits.
             let fuzzy_score = if query.bytes().any(|ch| ch.is_ascii_digit()) {
                 0

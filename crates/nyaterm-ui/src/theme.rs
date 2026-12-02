@@ -46,21 +46,24 @@ impl ThemePalette {
         self.terminal_ansi[usize::from(index.min(15))]
     }
 
-    /// Text color for a solid accent fill such as a confirm button.
-    ///
-    /// White stays the default, so existing themes keep their look. It is only
-    /// replaced (by the darker of the theme's background and text color) when it
-    /// would be close to unreadable, as with the pale cyan and green of Dracula.
+    /// Select readable ordinary text without changing the persisted fill color.
     pub fn text_on_fill(self, fill: u32) -> u32 {
-        const WHITE: u32 = 0x00ff_ffff;
-        const MIN_WHITE_CONTRAST: f32 = 2.0;
-        if contrast_ratio(WHITE, fill) >= MIN_WHITE_CONTRAST {
+        const WHITE: u32 = 0xffffff;
+        const MIN_CONTRAST: f32 = 4.5;
+        if contrast_ratio(WHITE, fill) >= MIN_CONTRAST {
             return WHITE;
         }
-        if relative_luminance(self.bg) <= relative_luminance(self.text) {
+        let preferred = if contrast_ratio(self.bg, fill) >= contrast_ratio(self.text, fill) {
             self.bg
         } else {
             self.text
+        };
+        if contrast_ratio(preferred, fill) >= MIN_CONTRAST {
+            preferred
+        } else if contrast_ratio(0, fill) >= contrast_ratio(WHITE, fill) {
+            0
+        } else {
+            WHITE
         }
     }
 
@@ -1184,15 +1187,38 @@ mod tests {
         // Themes whose accents already take white keep it, so their look is unchanged.
         for id in super::APPEARANCE_THEME_IDS {
             let palette = theme_palette(id);
-            if super::contrast_ratio(0xffffff, palette.link) >= 2.0 {
+            if super::contrast_ratio(0xffffff, palette.link) >= 4.5 {
                 assert_eq!(palette.text_on_fill(palette.link), 0xffffff, "{id}");
             }
         }
     }
 
     #[test]
+    fn ordinary_accent_labels_meet_contrast_for_all_builtin_and_custom_fills() {
+        for id in super::APPEARANCE_THEME_IDS {
+            let palette = theme_palette(id);
+            for fill in [
+                palette.success,
+                palette.link,
+                palette.primary,
+                palette.danger,
+                0x777777,
+                0xffffff,
+                0,
+            ] {
+                let text = palette.text_on_fill(fill);
+                assert!(super::contrast_ratio(text, fill) >= 4.5, "{id}: {fill:#x}");
+                assert!(
+                    super::contrast_ratio(text, palette.hover_fill(fill)) >= 4.5,
+                    "{id} hover: {fill:#x}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn success_button_hover_keeps_dracula_labels_readable() {
-        for id in ["dracula", "dracula-light"] {
+        for id in super::APPEARANCE_THEME_IDS {
             let palette = theme_palette(id);
             let fill = palette.success;
             let hover_fill = palette.hover_fill(fill);

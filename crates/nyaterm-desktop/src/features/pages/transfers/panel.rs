@@ -13,7 +13,7 @@ use nyaterm_core::TransferBrowserViewMode;
 use nyaterm_files::file_browser::listing::{FileBrowserSortColumn, FileBrowserSortDirection};
 use nyaterm_files::sftp::SftpFileEntry;
 use nyaterm_ui::NyaInputState;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 /// Colours the transfers panel needs that are not on the palette itself.
@@ -117,6 +117,9 @@ pub(in crate::features) struct TransferPanel {
     /// Weak, so the panel does not keep the app alive.
     app: WeakEntity<NyaTermApp>,
     snapshot: Option<TransferSnapshot>,
+    pub(super) queue_scroll: gpui::ListState,
+    queue_positions: HashMap<String, usize>,
+    queue_updates: HashMap<String, TransferJobRowSnapshot>,
     #[cfg(test)]
     paint_count: usize,
     #[cfg(test)]
@@ -128,6 +131,9 @@ impl TransferPanel {
         Self {
             app,
             snapshot: None,
+            queue_scroll: gpui::ListState::new(0, gpui::ListAlignment::Top, gpui::px(100.)),
+            queue_positions: HashMap::new(),
+            queue_updates: HashMap::new(),
             #[cfg(test)]
             paint_count: 0,
             #[cfg(test)]
@@ -144,8 +150,55 @@ impl TransferPanel {
         snapshot: TransferSnapshot,
         cx: &mut Context<Self>,
     ) {
+        let offset = self.queue_scroll.logical_scroll_top();
+        let anchor = self
+            .snapshot
+            .as_ref()
+            .and_then(|old| old.queue.rows.get(offset.item_ix))
+            .map(|row| row.id.clone());
+        self.queue_positions = snapshot
+            .queue
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| (row.id.clone(), index))
+            .collect();
+        self.queue_updates.clear();
+        self.queue_scroll.reset(snapshot.queue.rows.len());
+        if let Some(index) = anchor.and_then(|id| self.queue_positions.get(&id).copied()) {
+            self.queue_scroll.scroll_to(gpui::ListOffset {
+                item_ix: index,
+                offset_in_item: offset.offset_in_item,
+            });
+        }
         self.snapshot = Some(snapshot);
         cx.notify();
+    }
+
+    pub(super) fn queue_row(&self, index: usize) -> Option<&TransferJobRowSnapshot> {
+        let row = self.snapshot.as_ref()?.queue.rows.get(index)?;
+        Some(self.queue_updates.get(&row.id).unwrap_or(row))
+    }
+
+    pub(in crate::features) fn update_queue_progress(
+        &mut self,
+        rows: Vec<TransferJobRowSnapshot>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut changed = false;
+        for mut row in rows {
+            if let Some(&index) = self.queue_positions.get(&row.id) {
+                if let Some(previous) = self.queue_row(index) {
+                    row.operation_label = previous.operation_label.clone();
+                }
+                self.queue_scroll.remeasure_items(index..index + 1);
+                self.queue_updates.insert(row.id.clone(), row);
+                changed = true;
+            }
+        }
+        if changed {
+            cx.notify();
+        }
     }
 
     /// The one hop from a panel interaction back to the owner.
@@ -2686,6 +2739,70 @@ mod tests {
     }
 
     #[test]
+    fn ten_thousand_queue_rows_only_build_the_viewport_and_patch_progress_in_place() {
+        use crate::models::{TransferJobKind, TransferJobRowSnapshot, TransferJobStatus};
+        let dir = TestConfigDir::new("nyaterm-queue-virtualization");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app(&mut cx, dir.path());
+        let panel = app.update(&mut cx, |app, cx| {
+            app.sync_component_theme(cx);
+            app.flush_transfer_panel_snapshot(cx);
+            app.transfer_panel.clone()
+        });
+        panel.update(&mut cx, |panel, cx| {
+            let mut snapshot = panel.snapshot.take().unwrap();
+            snapshot.has_session = true;
+            snapshot.queue.rows = (0..10_000)
+                .map(|index| TransferJobRowSnapshot {
+                    operation_label: None,
+                    source_type: None,
+                    id: format!("job-{index}"),
+                    kind: TransferJobKind::Download {
+                        remote_path: "/file".into(),
+                        raw_path_token: None,
+                        local_path: "file".into(),
+                    },
+                    status: TransferJobStatus::Running,
+                    display_name: "file".into(),
+                    detail: "running".into(),
+                    created_at_ms: 0,
+                    progress: None,
+                    summary: None,
+                    speed_bytes_per_sec: 0.,
+                })
+                .collect();
+            panel.set_snapshot(snapshot, cx);
+        });
+        let host_panel = panel.clone();
+        let (_, vcx) = cx.add_window_view(move |_, _| QueueHost {
+            panel: host_panel,
+            width: 400.,
+        });
+        vcx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+        });
+        panel.read_with(vcx, |panel, _| {
+            assert!(panel.rows_built() > 0 && panel.rows_built() < 100)
+        });
+        panel.update(vcx, |panel, cx| {
+            let original = panel.snapshot.as_ref().unwrap().queue.rows.clone();
+            let mut changed = original[0].clone();
+            changed.speed_bytes_per_sec = 42.;
+            panel.update_queue_progress(vec![changed], cx);
+            assert!(std::sync::Arc::ptr_eq(
+                &original,
+                &panel.snapshot.as_ref().unwrap().queue.rows
+            ));
+            assert_eq!(panel.queue_row(0).unwrap().speed_bytes_per_sec, 42.);
+            assert_eq!(panel.queue_row(1).unwrap().speed_bytes_per_sec, 0.);
+        });
+        vcx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+        });
+    }
+
+    #[test]
     fn long_transfer_text_shrinks_without_displacing_status_when_panel_resizes() {
         use crate::models::{TransferJobKind, TransferJobRowSnapshot, TransferJobStatus};
         use std::path::PathBuf;
@@ -2734,7 +2851,8 @@ mod tests {
                         summary: None,
                         speed_bytes_per_sec: 1024. * 1024. * 128.,
                     }]);
-                    cx.notify();
+                    let snapshot = panel.snapshot.take().unwrap();
+                    panel.set_snapshot(snapshot, cx);
                 });
             });
             let mut previous_name_width = px(0.);

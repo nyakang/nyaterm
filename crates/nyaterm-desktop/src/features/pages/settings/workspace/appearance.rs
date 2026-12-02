@@ -5,7 +5,7 @@ use rust_i18n::t;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, SharedString, Window, div,
-    prelude::*, px, rgb, rgba,
+    prelude::*, px, rgb,
 };
 use nyaterm_ui::{NYA_FORM_CONTROL_HEIGHT_PX, NyaSelectOption};
 
@@ -678,47 +678,13 @@ fn appearance_form_section_with_action(
     action: impl IntoElement,
     content: impl IntoElement,
 ) -> impl IntoElement {
-    let title: SharedString = title.into();
-    div()
-        .rounded_lg()
-        .border_1()
-        .border_color(rgba((palette.border << 8) | 0xb3))
-        .bg(rgba((palette.surface << 8) | 0x99))
-        .overflow_hidden()
-        .child(
-            div()
-                .px_4()
-                .py_4()
-                .border_b_1()
-                .border_color(rgba((palette.surface_elevated << 8) | 0x99))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .child(
-                            div()
-                                .text_size(px(14.))
-                                .font_weight(FontWeight(600.))
-                                .text_color(rgb(palette.text))
-                                .child(title),
-                        )
-                        .when_some(desc, |this, desc| {
-                            this.child(
-                                div()
-                                    .mt_1()
-                                    .text_size(px(12.))
-                                    .text_color(rgb(palette.text_dimmed))
-                                    .child(desc),
-                            )
-                        }),
-                )
-                .child(action),
-        )
-        .child(div().px_4().py_4().child(content))
+    nyaterm_ui::presentation::forms::appearance_form_section_with_action_body(
+        palette,
+        title.into(),
+        desc,
+        action.into_any_element(),
+        content.into_any_element(),
+    )
 }
 
 fn appearance_settings_field(
@@ -727,26 +693,12 @@ fn appearance_settings_field(
     desc: Option<SharedString>,
     control: impl IntoElement,
 ) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(
-            div()
-                .text_size(px(13.))
-                .font_weight(FontWeight(500.))
-                .text_color(rgb(palette.text))
-                .child(label.into()),
-        )
-        .when_some(desc, |this, desc| {
-            this.child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(rgb(palette.text_dimmed))
-                    .child(desc),
-            )
-        })
-        .child(div().w_full().max_w(px(576.)).child(control))
+    nyaterm_ui::presentation::forms::appearance_settings_field_body(
+        palette,
+        label.into(),
+        desc,
+        control.into_any_element(),
+    )
 }
 
 fn appearance_icon_text_button(

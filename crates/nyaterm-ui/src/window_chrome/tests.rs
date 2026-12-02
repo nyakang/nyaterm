@@ -471,3 +471,75 @@ fn child_window_controls_dispatch_clicks(cx: &mut TestAppContext) {
         assert_eq!(clicks[index].load(Ordering::SeqCst), 1);
     }
 }
+
+struct HeaderFixture {
+    close: Rc<RefCell<usize>>,
+    zoom: Rc<RefCell<usize>>,
+}
+
+impl Render for HeaderFixture {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let close = self.close.clone();
+        let zoom = self.zoom.clone();
+        let header = div()
+            .w(px(360.))
+            .child(crate::window_chrome::child_window_header(
+                theme_palette("github-dark"),
+                "Independent window",
+                None,
+                crate::window_chrome::ChildWindowPresentation {
+                    show_child_header: true,
+                    minimize: true,
+                    maximize: true,
+                    close: true,
+                    restore: false,
+                    native_button_gutter: false,
+                    drag: TitleDragBehavior::Native,
+                },
+                window,
+                cx,
+                crate::window_chrome::ChildWindowActions {
+                    on_close: move |_: &gpui::ClickEvent, _: &mut Window, _: &mut gpui::App| {
+                        *close.borrow_mut() += 1;
+                    },
+                    on_zoom: move |_: &mut Window, _: &mut gpui::App| *zoom.borrow_mut() += 1,
+                },
+            ))
+            .debug_selector(|| "whole-header".into());
+        div().child(header)
+    }
+}
+
+#[gpui::test]
+fn whole_child_headers_keep_layout_and_window_specific_close_and_zoom(cx: &mut TestAppContext) {
+    let first_close = Rc::new(RefCell::new(0));
+    let first_zoom = Rc::new(RefCell::new(0));
+    let second_close = Rc::new(RefCell::new(0));
+    let second_zoom = Rc::new(RefCell::new(0));
+    let (_, first) = cx.add_window_view(|_, _| HeaderFixture {
+        close: first_close.clone(),
+        zoom: first_zoom.clone(),
+    });
+    let mut first = first.clone();
+    let (_, second) = cx.add_window_view(|_, _| HeaderFixture {
+        close: second_close.clone(),
+        zoom: second_zoom.clone(),
+    });
+    draw(&mut first);
+    draw(second);
+    assert_eq!(
+        first.debug_bounds("whole-header").unwrap().size.height,
+        px(40.)
+    );
+    first.simulate_click(point(px(291.), px(20.)), Modifiers::none());
+    first.simulate_click(point(px(337.), px(20.)), Modifiers::none());
+    assert_eq!(*first_zoom.borrow(), 1);
+    assert_eq!(*first_close.borrow(), 1);
+    assert_eq!(*second_zoom.borrow(), 0);
+    assert_eq!(*second_close.borrow(), 0);
+    // A close callback that cancels leaves the same header usable.
+    first.simulate_click(point(px(337.), px(20.)), Modifiers::none());
+    second.simulate_click(point(px(291.), px(20.)), Modifiers::none());
+    assert_eq!(*first_close.borrow(), 2);
+    assert_eq!(*second_zoom.borrow(), 1);
+}

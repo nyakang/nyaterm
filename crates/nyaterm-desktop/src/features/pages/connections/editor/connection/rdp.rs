@@ -29,38 +29,12 @@ fn rdp_switch_row(
     on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
     let label: SharedString = label.into();
-    div()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .px_3()
-        .py_2()
-        .flex()
-        .items_start()
-        .justify_between()
-        .gap_3()
-        .child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .child(div().text_xs().font_weight(FontWeight(500.)).child(label))
-                .when_some(description, |this, description| {
-                    this.child(
-                        div()
-                            .mt_1()
-                            .text_size(px(10.))
-                            .text_color(rgb(palette.text_muted))
-                            .child(description),
-                    )
-                }),
-        )
-        .child(
-            NyaSwitch::new(id)
-                .checked(checked)
-                .on_click(move |_, window, cx| {
-                    on_click(&gpui::ClickEvent::default(), window, cx);
-                }),
-        )
+    let control = NyaSwitch::new(id)
+        .checked(checked)
+        .on_click(move |_, window, cx| {
+            on_click(&gpui::ClickEvent::default(), window, cx);
+        });
+    nyaterm_connections_gpui::forms::rdp_switch_row_body(palette, label, description, control)
 }
 
 /// A button that opens the native directory picker. The selected path is shown

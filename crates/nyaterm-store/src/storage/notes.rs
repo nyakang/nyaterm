@@ -20,6 +20,11 @@ const DEFAULT_FOLDER_NAME: &str = "新建文件夹";
 const MAX_NOTE_NAME_CHARS: usize = 120;
 const NOTE_SUMMARY_INDEX_VERSION: u32 = 1;
 
+#[cfg(test)]
+std::thread_local! {
+    static NOTE_INDEX_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 trait NoteListItem {
     fn id(&self) -> &str;
     fn parent_id(&self) -> Option<&str>;
@@ -89,7 +94,7 @@ impl ConnectionStore {
     }
 
     pub fn get_note(&self, note_id: &str) -> Result<Option<NoteDocument>, StorageError> {
-        self.ensure_notes_ready()?;
+        self.prepare_note_access()?;
         self.read_json_table(NOTES_TABLE, &entity_key(NOTE_DOCUMENT_PREFIX, note_id))
     }
 
@@ -161,10 +166,8 @@ impl ConnectionStore {
         expected_revision: u64,
         force: bool,
     ) -> Result<NoteUpdateResult, StorageError> {
-        self.ensure_notes_ready()?;
+        self.prepare_note_access()?;
         let txn = self.db.begin_write()?;
-        let folders = read_note_folders_in_txn(&txn)?;
-        let notes = read_note_summaries_in_txn(&txn)?;
         let mut note = read_note_in_txn(&txn, note_id)?
             .ok_or_else(|| invalid(format!("Note '{note_id}' does not exist")))?;
         if !force && note.revision != expected_revision {
@@ -175,13 +178,15 @@ impl ConnectionStore {
         }
 
         let title = normalize_note_name(&title)?;
-        validate_unique_sibling_name(
-            &folders,
-            &notes,
-            note.parent_id.as_deref(),
-            &title,
-            Some((NoteNodeKind::Note, note_id)),
-        )?;
+        if note.title != title {
+            validate_unique_sibling_name(
+                &read_note_folders_in_txn(&txn)?,
+                &read_note_summaries_in_txn(&txn)?,
+                note.parent_id.as_deref(),
+                &title,
+                Some((NoteNodeKind::Note, note_id)),
+            )?;
+        }
         let changed = note.title != title || note.markdown != markdown;
         let tree_changed = note.title != title;
         if changed {
@@ -189,8 +194,12 @@ impl ConnectionStore {
             note.markdown = markdown;
             note.revision = note.revision.saturating_add(1);
             note.updated_at_ms = current_time_ms();
-            let summary =
-                summary_from_document(&note, notes.iter().find(|item| item.id == note.id));
+            let previous = txn
+                .open_table(NOTE_SUMMARIES_TABLE)?
+                .get(entity_key(NOTE_SUMMARY_PREFIX, note_id).as_str())?
+                .map(|raw| deserialize_json::<NoteSummary>(raw.value()))
+                .transpose()?;
+            let summary = summary_from_document(&note, previous.as_ref());
             write_note_in_txn(&txn, &note)?;
             write_note_summary_in_txn(&txn, &summary)?;
         }
@@ -540,6 +549,23 @@ impl ConnectionStore {
         self.load_notes_ui_state()
     }
 
+    /// Point reads and autosaves only need format preparation. Catalog reads
+    /// retain the full consistency check, including current-version missing rows.
+    fn prepare_note_access(&self) -> Result<(), StorageError> {
+        self.migrate_opaque_notes()?;
+        let version = {
+            let txn = self.db.begin_read()?;
+            txn.open_table(META_TABLE)?
+                .get(META_NOTE_SUMMARY_INDEX_VERSION)?
+                .and_then(|raw| raw.value().parse::<u32>().ok())
+                .unwrap_or(0)
+        };
+        if version < NOTE_SUMMARY_INDEX_VERSION {
+            self.ensure_note_summary_index()?;
+        }
+        Ok(())
+    }
+
     fn ensure_notes_ready(&self) -> Result<(), StorageError> {
         self.migrate_opaque_notes()?;
         self.ensure_note_summary_index()
@@ -574,6 +600,8 @@ impl ConnectionStore {
     }
 
     fn ensure_note_summary_index(&self) -> Result<(), StorageError> {
+        #[cfg(test)]
+        NOTE_INDEX_SCANS.with(|count| count.set(count.get() + 1));
         let (version, document_ids, summary_ids) = {
             let txn = self.db.begin_read()?;
             let meta = txn.open_table(META_TABLE)?;
@@ -1276,6 +1304,37 @@ mod tests {
             store.get_note(&existing.id).expect("load existing"),
             Some(existing)
         );
+    }
+
+    #[test]
+    fn point_reads_and_body_saves_skip_catalog_scans_and_preserve_summary_extensions() {
+        let store = temp_store();
+        let note = store
+            .create_note(None, Some("Indexed".into()), Some("body".into()))
+            .unwrap();
+        let txn = store.db.begin_write().unwrap();
+        let mut summary = super::read_note_summaries_in_txn(&txn).unwrap().remove(0);
+        summary
+            .extra
+            .insert("future".into(), serde_json::json!({"keep": true}));
+        super::write_note_summary_in_txn(&txn, &summary).unwrap();
+        txn.commit().unwrap();
+        let scans = super::NOTE_INDEX_SCANS.with(std::cell::Cell::get);
+        assert!(store.get_note(&note.id).unwrap().is_some());
+        let result = store
+            .update_note(
+                &note.id,
+                note.title.clone(),
+                "new body".into(),
+                note.revision,
+                false,
+            )
+            .unwrap();
+        assert!(result.changed && !result.tree_changed);
+        assert_eq!(super::NOTE_INDEX_SCANS.with(std::cell::Cell::get), scans);
+        let summaries = store.list_note_summaries().unwrap();
+        assert_eq!(summaries[0].extra, summary.extra);
+        assert_eq!(summaries[0].revision, result.note.revision);
     }
 
     #[test]
