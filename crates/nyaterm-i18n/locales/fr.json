@@ -1046,7 +1046,10 @@
   },
   "connection": {
     "encoding": "Encodage",
-    "encodingFollowGlobal": "Suivre les paramètres globaux"
+    "encodingFollowGlobal": "Suivre les paramètres globaux",
+    "browserOpened": "%{host} ouvert dans le navigateur système",
+    "browserOpenFailed": "Impossible d'ouvrir %{name} : %{error}",
+    "skippedUnsupported": "%{count} connection records could not be read. Their original data is retained. Upgrade the app or restore a valid backup; complete backup export is blocked."
   },
   "credentialAutofill": {
     "dismiss": "Ignorer",
@@ -1443,6 +1446,13 @@
     "ftpTls12": "TLS 1.2",
     "ftpTls13": "TLS 1.3",
     "ftpTlsVersionHint": "SSL 2.0 n'est pas pris en charge. SSL 3.0, TLS 1.0 et TLS 1.1 sont obsolètes et peuvent être refusés par la stratégie du système.",
+    "browserAddress": "Adresse",
+    "browserOpenMode": "Ouvrir avec",
+    "browserOpenModeAuto": "Automatique",
+    "browserOpenModeEmbedded": "Onglet intégré",
+    "browserOpenModeExternal": "Navigateur système",
+    "browserOpenModeHint": "Embedded mode on Windows uses an independently installed browser component. The system browser opens only the URL and cannot apply connection settings.",
+    "browserEmbeddedUnavailable": "Embedded browsing is unavailable on this system. The system browser can open plain URLs but cannot apply connection proxy, authentication or certificate settings.",
     "ftpNetworkRouteDescription": "Lorsqu'un hôte de rebond est sélectionné, il est prioritaire et le proxy de cette page n'est pas utilisé. Configurez le proxy nécessaire sur cette connexion SSH.",
     "ftpNetworkPlaintextDescription": "Les paramètres de proxy et de rebond sont enregistrés avec la connexion.",
     "ftpSecurityModeInvalid": "Le mode de sécurité FTP est invalide.",
@@ -1619,7 +1629,11 @@
     "dynamicTabTitle": "Titre d’onglet dynamique",
     "dynamicTabTitleDesc": "Actualiser le titre de l’onglet et de la fenêtre selon l’application ou le dossier actuel. Prend effet à la prochaine connexion.",
     "dynamicTabTitleCustomArgsHint": "Les options de shell personnalisées peuvent empêcher le suivi automatique du dossier.",
-    "x11ForwardingDesc": "Autoriser les applications graphiques distantes à s'afficher sur votre serveur X local via SSH."
+    "x11ForwardingDesc": "Autoriser les applications graphiques distantes à s'afficher sur votre serveur X local via SSH.",
+    "browserAllowInvalidCertificates": "Accepter les certificats non fiables",
+    "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
+    "browserAddressSchemeHint": "Un hôte seul s'ouvre en https (par exemple esxi.lan:8443). Écrivez http:// pour un équipement qui n'écoute que le port 80.",
+    "browserAuthenticationLimits": "Saved accounts answer HTTP authentication only for the initial site origin. Form auto-login, SSH jump hosts and authenticated proxies are not supported; existing auto-type settings are retained."
   },
   "dockerManager": {
     "actionRunning": "Action Docker en cours…",
@@ -3007,6 +3021,7 @@
     "usersMeaning": "Sessions enregistrées par le système, pas toutes les connexions SSH."
   },
   "savedConnections": {
+    "address": "Adresse",
     "openFileManager": "Ouvrir le gestionnaire de fichiers",
     "openFileManagerSftpDisabled": "Ouvrir le gestionnaire de fichiers (SFTP désactivé)",
     "fileManagerConnectionUnavailable": "Cette connexion enregistrée n’est plus disponible.",
@@ -3256,6 +3271,7 @@
     "manualPortHint": "Les périphériques non listés peuvent être saisis, p. ex. /dev/serial/by-id/…",
     "noWindow": "Aucune fenêtre disponible pour afficher la sélection de port.",
     "portPathPlaceholder": "COM1 ou /dev/ttyUSB0",
+    "searchPorts": "Rechercher par nom de port, fabricant, VID:PID, numéro de série…",
     "portRequired": "Choisissez ou saisissez un périphérique série.",
     "portRequiredUnattended": "« %{name} » demande son port à la connexion, ce que cette requête ne permet pas.",
     "selectionRequiredUnattended": "« %{name} » nécessite de choisir le périphérique série ou le débit de manière interactive. Cette demande automatique ne peut pas le démarrer.",
@@ -4398,7 +4414,8 @@
     "keywordHighlightMatchCaseSensitive": "Sensible à la casse",
     "keywordHighlightMatchWholeWord": "Mot entier",
     "keywordHighlightMatchRegex": "Expression régulière",
-    "keywordHighlightMatchOptions": "Options de correspondance"
+    "keywordHighlightMatchOptions": "Options de correspondance",
+    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded."
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "Les identités de connexion SSH Agent sélectionnées sont indisponibles ou invalides",
@@ -5185,7 +5202,8 @@
       "rdp": "RDP intégré",
       "vnc": "VNC",
       "android": "Android",
-      "x11": "X11 Server"
+      "x11": "X11 Server",
+      "browser": "Browser"
     },
     "nativeDescriptions": {
       "mtp": "Navigation et transfert de fichiers USB sans débogage USB.",
@@ -5193,7 +5211,8 @@
       "rdp": "Moteur de bureau à distance multiplateforme (IronRDP)",
       "vnc": "Bureau à distance RFB et synchronisation du presse-papiers",
       "android": "Recopie d’écran et contrôle d’appareils ADB (scrcpy)",
-      "x11": "Afficher les applications graphiques distantes via SSH"
+      "x11": "Afficher les applications graphiques distantes via SSH",
+      "browser": "Isolated Windows WebView2 browser component"
     },
     "capabilities": {
       "network": "Access a website",
@@ -5565,5 +5584,52 @@
     "completeFields": "Renseignez les identifiants requis pour tester ce service.",
     "testHint": "Le test envoie « Hello » avec les réglages actuels sans les enregistrer.",
     "failureHint": "Échec du test. Vérifiez les identifiants, le réseau et la disponibilité du service, puis réessayez."
+  },
+  "browser": {
+    "back": "Précédent",
+    "forward": "Suivant",
+    "reload": "Recharger",
+    "openExternal": "Ouvrir dans le navigateur système",
+    "retry": "Recharger la page",
+    "helperExited": "Le processus du navigateur s'est arrêté de façon inattendue.",
+    "addressPlaceholder": "Saisissez une adresse",
+    "addressInvalid": "Cette adresse ne peut pas être ouverte : %{error}",
+    "find": "Rechercher dans la page",
+    "findPlaceholder": "Rechercher dans cette page",
+    "findNext": "Occurrence suivante",
+    "findPrevious": "Occurrence précédente",
+    "findMatch": "Occurrence trouvée",
+    "findNoMatch": "Aucune occurrence dans cette page",
+    "zoomIn": "Zoom avant",
+    "zoomOut": "Zoom arrière",
+    "zoomReset": "Rétablir le zoom à 100 %",
+    "usageHint": "Pages intégrées et mémoire approximative",
+    "usageLive": "en cours",
+    "usageStopped": "arrêtée",
+    "usageIdle": "démarrage",
+    "usageSummary": "%{live} pages en cours sur %{open}",
+    "usageBudget": "limite %{budget}",
+    "budgetEvicted": "La page la moins récemment utilisée a été arrêtée pour respecter la limite de pages intégrées.",
+    "errorCertificate": "Le certificat de ce site n'est pas fiable (auto-signé, expiré ou émis pour un autre nom), la page a donc été bloquée. Pour un équipement de votre réseau, activez « Accepter les certificats non fiables » dans les réglages de la connexion, enregistrez, puis relancez depuis l'onglet.",
+    "errorHostNotFound": "Le nom d'hôte n'a pas pu être résolu. Vérifiez l'adresse, le DNS et le proxy.",
+    "errorCannotConnect": "Serveur injoignable : connexion refusée, réinitialisée ou fermée. Vérifiez que l'équipement est en ligne et que son port est accessible, ainsi que le schéma — un hôte seul s'ouvre en https, un équipement limité au port 80 exige http://.",
+    "errorTimeout": "Délai de connexion dépassé : le serveur n'a pas répondu à temps.",
+    "errorCredentialsRequired": "Cette page demande une authentification HTTP (Basic/Digest) et la connexion ne fournit pas d'identifiant utilisable. Renseignez le nom d'utilisateur et le mot de passe dans les réglages de la connexion (ou choisissez un compte enregistré), enregistrez, puis relancez ici. S'ils sont déjà renseignés, vérifiez le mot de passe.",
+    "errorProxyAuthRequired": "Le proxy exige une authentification. Renseignez le compte du proxy dans les réglages réseau.",
+    "errorLoadFailed": "La page ne s'est pas chargée. Réessayez, ou ouvrez l'adresse dans votre navigateur.",
+    "trustCertificateOnce": "Accepter ce certificat et réessayer (cet onglet uniquement)",
+    "opening": "Ouverture de la page…",
+    "errorWindowsIntegratedAuth": "Cet équipement utilise l'authentification de domaine Windows (NTLM/Negotiate). Un identifiant enregistré ne peut pas répondre à ce défi : il est refusé même lorsque le mot de passe est correct. Utilisez « Ouvrir dans le navigateur système » dans la barre d'outils, où votre compte Windows se connecte automatiquement, ou demandez à l'administrateur de passer la console en authentification Basic.",
+    "errorCredentialsRejected": "Le serveur a refusé la connexion pour « {username} ». Vérifiez l'identifiant et le mot de passe dans les réglages de la connexion — l'identifiant envoyé était « {username} », donc s'il est faux, c'est la cause. Enregistrez, puis relancez ici. S'ils sont corrects, le serveur exige peut-être l'authentification de domaine Windows (NTLM), où un mot de passe ne fonctionne pas : utilisez « Ouvrir dans le navigateur système ».",
+    "errorCredentialsRejectedAnonymous": "Le serveur a refusé cette connexion, mais la connexion ne contient qu'un mot de passe, sans identifiant. Ajoutez l'identifiant, enregistrez, puis relancez. Si le serveur exige l'authentification de domaine Windows (NTLM), un mot de passe ne suffira pas non plus : utilisez « Ouvrir dans le navigateur système ».",
+    "embeddedUnavailableFellBack": "L'ouverture intégrée est indisponible (runtime WebView2 absent ou plateforme non prise en charge). La page a été ouverte dans le navigateur système.",
+    "stop": "Arrêter le chargement",
+    "jumpHostNotUsedForPages": "Cette connexion est liée à un tunnel d'hôte de rebond, qu'une page intégrée ne peut pas encore utiliser. Choisissez un proxy dans les réglages réseau de la connexion, ou ouvrez la page dans le navigateur système.",
+    "errorProcessExited": "Le processus de la page s'est arrêté et la page a été fermée. Rechargez-la pour l'ouvrir à nouveau.",
+    "actionBlocked": "This browser action is not supported: %{action}",
+    "credentialsUnavailable": "Cannot read the selected browser credentials. Check the connection account and retry.",
+    "preparingComponent": "Preparing browser component…",
+    "preparingCredentials": "Reading browser credentials…",
+    "waitingForSlot": "Waiting for an available browser slot…"
   }
 }

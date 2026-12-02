@@ -337,7 +337,7 @@ impl NyaTermApp {
         }
         self.remote_desktop.spice_routes.remove(id);
         let _ = self.remote_desktop.spice_manager.close_detached(id);
-        self.ensure_remote_desktop_periodic_clock(cx);
+        self.ensure_presentation_clock(cx);
         cx.notify();
     }
 }

@@ -427,6 +427,15 @@ impl ConnectionStore {
         snapshot
             .entities
             .insert("settings".to_string(), serde_json::to_string(&settings)?);
+        // Display may skip unknown protocols; a successful backup may not.
+        let (_, skipped) = self.list_connections_with_report()?;
+        if !skipped.is_empty() {
+            return Err(nyaterm_core::PortableSnapshotError::Codec(format!(
+                "Cannot export an incomplete backup: {} unreadable connection records",
+                skipped.len()
+            ))
+            .into());
+        }
         let sessions = if let Some(sessions) = sessions_override {
             sessions
         } else {
@@ -434,7 +443,13 @@ impl ConnectionStore {
             if snapshot_kind == PortableSnapshotKind::Sync {
                 strip_device_local_ssh_agent_settings(&mut sessions);
             }
-            serde_json::to_value(sessions)?
+            let mut value = serde_json::to_value(sessions)?;
+            // Typed readers perform compatibility migrations. Merge unknown
+            // fields by record identity without replacing their current values.
+            if snapshot_kind == PortableSnapshotKind::Backup {
+                merge_unknown_json(&self.v4_backup_sessions()?, &mut value);
+            }
+            value
         };
         snapshot
             .entities
@@ -521,6 +536,11 @@ impl ConnectionStore {
             "notes".to_string(),
             serde_json::to_string(&self.load_notes_snapshot()?)?,
         );
+        // The entities are complete here, which is the first moment the version
+        // can be decided: a backup that carries a browser connection declares a
+        // newer schema so an older build refuses it instead of dropping the
+        // record on the floor.
+        snapshot.declare_backup_schema();
         Ok(snapshot)
     }
 
@@ -574,9 +594,7 @@ impl ConnectionStore {
         snapshot_password: Option<&str>,
     ) -> Result<(), StorageError> {
         validate_raw_snapshot(snapshot)?;
-        if snapshot.meta.schema_version
-            == nyaterm_core::portable_snapshot::FIXED_SYNC_SNAPSHOT_SCHEMA_VERSION
-        {
+        if nyaterm_core::portable_snapshot::is_fixed_sync_schema(snapshot.meta.schema_version) {
             return Err(StorageError::InvalidData(
                 "Cloud sync snapshots require fixed-scope application".into(),
             ));

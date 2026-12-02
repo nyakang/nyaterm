@@ -4,6 +4,7 @@ use crate::features::ai::{
     AiFeatureFocus, AiFeatureInit, AiFeatureState, AiPanel, ai_active_profile_drafts,
 };
 use crate::features::assets::StartWorkspaceFeatureState;
+use crate::features::browser::BrowserFeature;
 use crate::features::commands::{
     CommandFeatureInit, CommandFeatureState, QuickCommandFeatureFocus,
     quick_command_sort_mode_from_setting, quick_command_view_mode_from_setting,
@@ -94,6 +95,7 @@ impl NyaTermApp {
             database_path,
             custom_icons,
             connections,
+            skipped_connections,
             connection_groups,
             ssh_keys: connection_ssh_keys,
             otp_entries: connection_otp_entries,
@@ -142,7 +144,11 @@ impl NyaTermApp {
         }
         let store_status = (
             database_path.display().to_string(),
-            t!("settings.redbStoreOnline").to_string(),
+            if skipped_connections > 0 {
+                t!("connection.skippedUnsupported", count = skipped_connections).to_string()
+            } else {
+                t!("settings.redbStoreOnline").to_string()
+            },
             true,
         );
         let otp_provider = Arc::new(NativeOtpProvider::new(store_blocking.clone()));
@@ -456,6 +462,7 @@ impl NyaTermApp {
             host_tool_panels,
             networktools,
             remote_desktop: RemoteDesktopFeatureState::new(cx.focus_handle()),
+            browser: BrowserFeature::default(),
             android: crate::features::android::AndroidFeatureState::new(android_devices),
             ftp: crate::features::ftp::FtpFeatureState::default(),
             translation: TranslationFeatureState::new(translation_settings),
@@ -538,6 +545,12 @@ impl NyaTermApp {
             #[cfg(test)]
             _test_config_dir: None,
         };
+        if skipped_connections > 0 {
+            app.shell.set_status(
+                t!("connection.skippedUnsupported", count = skipped_connections).to_string(),
+            );
+        }
+
         app.update_custom_icons(custom_icons, cx);
         app.ensure_networktools_pump(cx);
         // The cached settings panel starts on General, even before navigation

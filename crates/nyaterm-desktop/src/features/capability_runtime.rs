@@ -1608,7 +1608,8 @@ pub(in crate::features) fn connection_type_name(
         ConnectionType::Rdp { .. }
         | ConnectionType::Vnc { .. }
         | ConnectionType::Spice { .. }
-        | ConnectionType::Ftp { .. } => None,
+        | ConnectionType::Ftp { .. }
+        | ConnectionType::Browser { .. } => None,
     }
 }
 

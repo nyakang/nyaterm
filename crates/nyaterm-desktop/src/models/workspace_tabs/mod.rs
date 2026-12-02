@@ -12,6 +12,10 @@ pub(crate) enum WorkspaceTabId {
     Editor(String),
     Note(String),
     FileManager(String),
+    /// An embedded browser page. Keyed by connection id, so opening the same
+    /// saved connection twice focuses its existing tab instead of stacking two
+    /// webviews of the same management page.
+    Browser(String),
     /// The single settings surface. It is a transient tab: it is opened by
     /// `open settings`, closed when the draft ends, and never persisted in a
     /// restored workspace layout.
@@ -23,6 +27,7 @@ impl WorkspaceTabId {
     const NOTE_PREFIX: &str = "\0note:";
     const EDITOR_PREFIX: &str = "\0editor:";
     const FILE_MANAGER_PREFIX: &str = "\0filemgr:";
+    const BROWSER_PREFIX: &str = "\0browser:";
     const PLUGIN_PREFIX: &str = "\0plugin:";
     const SETTINGS_KEY: &str = "\0settings:";
 
@@ -35,6 +40,9 @@ impl WorkspaceTabId {
         }
         if let Some(id) = key.strip_prefix(Self::FILE_MANAGER_PREFIX) {
             return Self::FileManager(id.to_string());
+        }
+        if let Some(id) = key.strip_prefix(Self::BROWSER_PREFIX) {
+            return Self::Browser(id.to_string());
         }
         if let Some(id) = key.strip_prefix(Self::PLUGIN_PREFIX) {
             return Self::Plugin(nyaterm_core::plugins::management::PluginKey::from_id(id));
@@ -55,6 +63,7 @@ impl WorkspaceTabId {
             Self::Note(id) => format!("{}{id}", Self::NOTE_PREFIX),
             Self::Editor(id) => format!("{}{id}", Self::EDITOR_PREFIX),
             Self::FileManager(id) => format!("{}{id}", Self::FILE_MANAGER_PREFIX),
+            Self::Browser(id) => format!("{}{id}", Self::BROWSER_PREFIX),
             Self::Settings => Self::SETTINGS_KEY.to_string(),
             Self::Plugin(key) => format!("{}{}", Self::PLUGIN_PREFIX, key.id()),
         }

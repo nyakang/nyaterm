@@ -18,6 +18,7 @@ use uuid::Uuid;
 pub(super) struct Preview {
     pub apply: PreparedSelectedApply,
     pub migration: bool,
+    browser_upgrade: bool,
     signature: Vec<(String, String)>,
     legacy_inputs: Vec<String>,
     presentation: PreviewSummary,
@@ -42,6 +43,7 @@ impl Preview {
             .map_err(store_error)?;
         let mut summary = PreviewSummary {
             migration: self.migration,
+            browser_upgrade: self.browser_upgrade,
             resources: self
                 .apply
                 .plan
@@ -416,8 +418,16 @@ pub(super) fn preview(
             platform,
         )
         .map_err(|_| invalid())?;
+    let browser_upgrade = plan.categories.values().any(|p| p.replica.schema == 6)
+        && !view
+            .record
+            .state
+            .0
+            .values()
+            .any(|b| b.replica.as_ref().is_some_and(|r| r.schema == 6));
     let mut preview = Preview {
-        migration: !view.record.migration_complete,
+        migration: !view.record.migration_complete || browser_upgrade,
+        browser_upgrade,
         apply: PreparedSelectedApply {
             destination: target,
             expected_record: view.record_hash,

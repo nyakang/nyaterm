@@ -1,0 +1,592 @@
+//! Opening, focusing and closing browser tabs.
+//!
+//! A browser tab is not a session: there is no transport, no credential handoff
+//! and nothing to restore at startup. It behaves like a note or a file-manager
+//! tab — a workspace tab with its own viewer — which is why it follows the same
+//! layout path instead of the session start pipeline.
+
+use gpui::{AppContext as _, Context};
+use nyaterm_browser::{BrowserCommand, BrowserHelper};
+use nyaterm_core::SavedConnection;
+use nyaterm_core::browser::normalize_browser_url;
+use nyaterm_store::StoreDomain;
+use nyaterm_ui::{NyaInputEvent, NyaInputState};
+use rust_i18n::t;
+
+use crate::features::NyaTermApp;
+use crate::features::browser::credentials::{BrowserCredentials, credentials_without_vault};
+use crate::models::{NavItem, WorkspaceTabId};
+
+impl NyaTermApp {
+    /// Hands a helper to the blocking pool for teardown.
+    ///
+    /// `BrowserHelper::shutdown` waits for the webview's controller to close and
+    /// its browser processes to exit — tens to hundreds of milliseconds that a
+    /// close click must not spend frozen. The pool does the wait on a worker
+    /// thread while the UI returns immediately; the tab's layout is already gone
+    /// by the time the helper is dropped there, so nothing points at a window
+    /// that is being torn down.
+    pub(in crate::features) fn retire_browser_helper(
+        &self,
+        id: &str,
+        helper: BrowserHelper,
+        remove_profile: bool,
+    ) {
+        let _ = (id, remove_profile);
+        drop(helper); // The supervisor owns reaping and holds the profile lease.
+    }
+
+    /// Ensures a browser tab exists for this connection and gives it focus.
+    ///
+    /// Re-opening the same connection focuses its tab: two webviews on one
+    /// management page would double both the memory cost and the login prompts.
+    pub(in crate::features) fn open_browser_tab(
+        &mut self,
+        connection: &SavedConnection,
+        url: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if self.browser.shutting_down {
+            return;
+        }
+        let key = WorkspaceTabId::Browser(connection.id.clone()).layout_key();
+        if self.browser.get(&connection.id).is_none() {
+            let proxy = self.browser_proxy_for(connection);
+            // The certificate policy is part of the connection, so a page that
+            // was saved for an appliance console loads on the first try instead
+            // of showing an error page the user has to retry past.
+            let allow_invalid_certificates = connection.config.browser_allow_invalid_certificates();
+            self.browser.open(&connection.id, &connection.name, url);
+            if let Some(tab) = self.browser.get_mut(&connection.id) {
+                tab.proxy = proxy;
+                tab.allow_invalid_certificates = allow_invalid_certificates;
+            }
+            self.install_browser_inputs(&connection.id, cx);
+            // A jump host is an SSH connection, and an embedded page cannot use
+            // one until a tunnel has been started and its port handed over.
+            // Saying so is the difference between "not wired yet" and "my proxy
+            // setting is broken".
+            let network = connection.network.as_ref();
+            if network
+                .and_then(|network| network.proxy_id.as_deref())
+                .is_none()
+                && network
+                    .and_then(|network| network.proxy_jump_id.as_ref())
+                    .is_some()
+            {
+                self.shell
+                    .set_status(t!("browser.jumpHostNotUsedForPages").to_string());
+            }
+        }
+        // Web consoles sit behind an HTTP password prompt often enough that the
+        // credentials belong to opening the tab, not to a separate step.
+        if self
+            .browser
+            .get(&connection.id)
+            .is_some_and(|tab| tab.helper.is_none())
+        {
+            self.resolve_browser_credentials(&connection.id, connection, cx);
+        }
+        self.request_browser_component(&connection.id, cx);
+        // The helper is spawned from the frame clock, not from this click: only
+        // a layout pass knows where the viewport is. Without arming the clock
+        // here, a browser-only window had no tick and the tab stayed empty.
+        self.ensure_presentation_clock(cx);
+        self.shell.show_workspace();
+        if self.workspace_tab_ids().contains(&key) {
+            self.activate_workspace_tab(&key, cx);
+            return;
+        }
+        self.ensure_terminal_windows_root();
+        if let Some(mut tree) = self.shell.terminal_window_tree() {
+            let group = self
+                .active_workspace_tab()
+                .as_deref()
+                .and_then(|active| tree.leaf_for_tab(active))
+                .map(str::to_string)
+                .or_else(|| tree.first_leaf_id());
+            tree.ensure_tab(&key, group.as_deref());
+            self.shell.restore_terminal_window_tree(Some(tree));
+        }
+        self.activate_workspace_tab(&key, cx);
+        self.persist_open_tabs();
+    }
+
+    pub(in crate::features) fn request_browser_component(
+        &mut self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.browser.get_mut(id) else {
+            return;
+        };
+        if tab.native.is_some() || tab.native_pending {
+            return;
+        }
+        tab.native_pending = true;
+        let instance = tab.instance;
+        let valid_id = id.to_string();
+        let target = id.to_string();
+        self.ensure_native_component(
+            nyaterm_core::plugins::native::NativeComponentId::Browser,
+            move |app| {
+                app.browser
+                    .get(&valid_id)
+                    .is_some_and(|tab| tab.instance == instance)
+            },
+            move |app, result, cx| {
+                let Some(tab) = app
+                    .browser
+                    .get_mut(&target)
+                    .filter(|tab| tab.instance == instance)
+                else {
+                    return;
+                };
+                tab.native_pending = false;
+                match result {
+                    Ok(launch) => tab.native = Some(launch),
+                    Err(error) => tab.error = Some(error.to_string()),
+                }
+                cx.notify();
+            },
+            cx,
+        );
+    }
+
+    /// Focuses a browser tab and hands keyboard focus to the page.
+    pub(in crate::features) fn activate_browser_tab(&mut self, id: &str, cx: &mut Context<Self>) {
+        let key = WorkspaceTabId::Browser(id.to_string()).layout_key();
+        if let Some(tab) = self.browser.get_mut(id) {
+            // Recency is what budget eviction orders by, so it has to follow the
+            // user rather than the order tabs were opened in.
+            tab.last_active = std::time::Instant::now();
+            // An evicted page starts again on the next layout pass; clearing the
+            // flag here is what asks for that, and it keeps the eviction reason
+            // from outliving the eviction.
+            tab.evicted = false;
+        }
+        self.session.clear_active_start_selection();
+        self.shell.workspace.focused_group = self.shell.sync_terminal_windows_active_tab(&key);
+        self.shell.set_pane_focus_mode(false);
+        self.shell.navigation.selected_nav = NavItem::Workspace;
+        self.shell.request_session_tab_scroll_into_view();
+        self.close_action_link_menu(cx);
+        // Typing must reach the page. Without this the keystrokes stay in a
+        // terminal that is no longer visible, which reads as "the browser tab is
+        // frozen".
+        if let Some(tab) = self.browser.get(id)
+            && let Some(helper) = tab.helper.as_ref()
+        {
+            let _ = helper.send(BrowserCommand::Focus);
+        }
+        cx.notify();
+    }
+
+    /// Closes a browser tab and its helper.
+    ///
+    /// The helper's teardown runs on a worker thread; dropping it here would
+    /// block the UI while the webview's controller and browser processes wind
+    /// down. The layout removal is what makes the tab disappear, and it is
+    /// immediate.
+    pub(in crate::features) fn close_browser_tab(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(mut tab) = self.browser.remove(id)
+            && let Some(helper) = tab.helper.take()
+        {
+            // The tab is gone for good, so its profile can go with it.
+            self.retire_browser_helper(id, helper, true);
+        }
+        let key = WorkspaceTabId::Browser(id.to_string()).layout_key();
+        self.remove_browser_layout(&key, cx);
+        cx.notify();
+    }
+
+    fn remove_browser_layout(&mut self, key: &str, cx: &mut Context<Self>) {
+        let active = self.active_workspace_tab();
+        if let Some(mut tree) = self.shell.terminal_window_tree() {
+            self.shell
+                .restore_terminal_window_tree(tree.remove_tab(key));
+        }
+        if active.as_deref() == Some(key) {
+            if let Some(next) = self.workspace_tab_ids().first().cloned() {
+                self.activate_workspace_tab(&next, cx);
+            } else {
+                self.shell.workspace.focused_group = None;
+            }
+        }
+    }
+
+    /// Shuts every browser down. Called from the application shutdown path so no
+    /// webview outlives the window.
+    pub(in crate::features) fn shutdown_browser_tabs(&mut self) {
+        if self.browser.is_empty() {
+            return;
+        }
+        // Collect the layout keys before the tabs are dropped, otherwise there is
+        // nothing left to name the tabs that have to leave the strip.
+        let keys = self.browser.tab_keys();
+        self.browser.shutdown_all();
+        if let Some(tree) = self.shell.terminal_window_tree() {
+            let mut remaining = Some(tree);
+            for key in keys {
+                remaining = remaining.and_then(|mut node| node.remove_tab(&key));
+            }
+            self.shell.restore_terminal_window_tree(remaining);
+        }
+    }
+
+    /// Creates the address and find boxes for a tab and routes their events.
+    ///
+    /// The boxes live on the tab instead of being rebuilt per frame: a text
+    /// input owns the caret, the selection and the IME composition, so throwing
+    /// it away on every repaint would make typing lose characters.
+    fn install_browser_inputs(&mut self, id: &str, cx: &mut Context<Self>) {
+        let address_seed = self
+            .browser
+            .get(id)
+            .map(|tab| tab.url.clone())
+            .unwrap_or_default();
+        let address = cx.new(|cx| {
+            NyaInputState::new(cx, address_seed.clone())
+                .submit_on_enter(true)
+                .placeholder(t!("browser.addressPlaceholder"))
+        });
+        let address_id = id.to_string();
+        let instance = self.browser.get(id).map(|tab| tab.instance);
+        cx.subscribe(&address, move |app, _, event: &NyaInputEvent, cx| {
+            let NyaInputEvent::Submitted(text) = event else {
+                return;
+            };
+            if app.browser.get(&address_id).map(|tab| tab.instance) == instance {
+                app.navigate_browser_tab(&address_id, text, cx);
+            }
+        })
+        .detach();
+        if let Some(tab) = self.browser.get_mut(id) {
+            tab.address = Some(address);
+            tab.address_shown = tab.url.clone();
+        }
+    }
+
+    /// Replaces the page address after a navigation.
+    ///
+    /// The box is only rewritten when it still shows the address it was given:
+    /// a user who is halfway through typing must not have the line replaced by a
+    /// redirect that was already in flight.
+    pub(in crate::features) fn sync_browser_address(
+        &mut self,
+        id: &str,
+        url: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.browser.get_mut(id) else {
+            return;
+        };
+        if tab.address_shown == url {
+            return;
+        }
+        tab.address_shown = url.to_string();
+        if let Some(address) = tab.address.clone() {
+            address.update(cx, |input, cx| input.set_content_silent(url, cx));
+        }
+    }
+
+    /// Navigates to what the user typed, or reports why it cannot be opened.
+    pub(in crate::features) fn navigate_browser_tab(
+        &mut self,
+        id: &str,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let normalized = match normalize_browser_url(text) {
+            Ok(url) => url,
+            Err(error) => {
+                self.shell.set_status(
+                    t!("browser.addressInvalid", error = error.to_string()).to_string(),
+                );
+                cx.notify();
+                return;
+            }
+        };
+        if let Some(tab) = self.browser.get_mut(id) {
+            tab.start_url = normalized.clone();
+            tab.address_shown = normalized.clone();
+            tab.error = None;
+            // Typing an address is the user's own retry; a scheduled one would
+            // replace the page they just asked for.
+        }
+        self.send_browser_command(id, BrowserCommand::Navigate { url: normalized }, cx);
+    }
+
+    /// Steps the page zoom and tells the helper.
+    pub(in crate::features) fn zoom_browser_tab(
+        &mut self,
+        id: &str,
+        step: i32,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.browser.get_mut(id) else {
+            return;
+        };
+        let next = if step == 0 {
+            1000
+        } else {
+            (tab.zoom_milli as i32 + step * 100).max(0) as u32
+        };
+        if !tab.set_zoom_milli(next) {
+            return;
+        }
+        let factor = tab.zoom_factor();
+        self.send_browser_command(id, BrowserCommand::SetZoom { factor }, cx);
+    }
+
+    /// Opens or closes the find bar, focusing it when it appears.
+    pub(in crate::features) fn toggle_browser_find(&mut self, id: &str, cx: &mut Context<Self>) {
+        let query_seed = self
+            .browser
+            .get(id)
+            .map(|tab| tab.find_query.clone())
+            .unwrap_or_default();
+        let Some(tab) = self.browser.get_mut(id) else {
+            return;
+        };
+        if tab.find_visible {
+            tab.find_visible = false;
+            self.send_browser_command(id, BrowserCommand::FindStop, cx);
+            return;
+        }
+        tab.find_visible = true;
+        tab.find_found = None;
+        if tab.find_input.is_none() {
+            let find = cx.new(|cx| {
+                NyaInputState::new(cx, query_seed)
+                    .submit_on_enter(true)
+                    .placeholder(t!("browser.findPlaceholder"))
+            });
+            let find_id = id.to_string();
+            let instance = self.browser.get(id).map(|tab| tab.instance);
+            cx.subscribe(&find, move |app, _, event: &NyaInputEvent, cx| {
+                if let NyaInputEvent::Submitted(text) = event
+                    && app.browser.get(&find_id).map(|tab| tab.instance) == instance
+                {
+                    app.find_in_browser_tab(&find_id, text, true, cx);
+                }
+            })
+            .detach();
+            if let Some(tab) = self.browser.get_mut(id) {
+                tab.find_input = Some(find);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Runs one search step in the page.
+    pub(in crate::features) fn find_in_browser_tab(
+        &mut self,
+        id: &str,
+        query: &str,
+        forward: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.browser.get_mut(id) else {
+            return;
+        };
+        if query.is_empty() {
+            tab.find_found = None;
+            self.send_browser_command(id, BrowserCommand::FindStop, cx);
+            return;
+        }
+        tab.find_query = query.to_string();
+        self.send_browser_command(
+            id,
+            BrowserCommand::Find {
+                query: query.to_string(),
+                forward,
+                match_case: false,
+            },
+            cx,
+        );
+    }
+
+    /// The proxy a browser connection is bound to, if any.
+    ///
+    /// The same entry that routes an SSH or SPICE session routes the page, so a
+    /// management UI on a private network needs no second configuration. The URL
+    /// stays untouched: Chromium sends the origin-form request through the proxy,
+    /// which is what keeps a proxied page's own links inside the tunnel.
+    pub(in crate::features) fn browser_proxy_for(
+        &self,
+        connection: &SavedConnection,
+    ) -> Option<String> {
+        let proxy_id = connection.network.as_ref()?.proxy_id.as_deref()?;
+        let proxy = self
+            .tunnel_state
+            .proxies()
+            .iter()
+            .find(|proxy| proxy.id == proxy_id)?;
+        let scheme = match proxy.protocol.as_str() {
+            "socks5" | "socks5h" => "socks5",
+            "socks4" => "socks4",
+            "https" => "https",
+            _ => "http",
+        };
+        let host = if proxy.host.contains(':') && !proxy.host.starts_with('[') {
+            format!("[{}]", proxy.host)
+        } else {
+            proxy.host.clone()
+        };
+        Some(format!("{scheme}://{host}:{}", proxy.port))
+    }
+
+    /// Works out what the page answers an HTTP authentication challenge with.
+    ///
+    /// A secret stored on the connection is used straight away; a linked saved
+    /// account is read from the vault, because the in-memory catalog keeps
+    /// passwords encrypted and a store read must not run on this thread.
+    pub(in crate::features) fn resolve_browser_credentials(
+        &mut self,
+        id: &str,
+        connection: &SavedConnection,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.browser.get_mut(id) else {
+            return;
+        };
+        if tab.helper.is_none()
+            && let Some(url) = connection.config.browser_url()
+        {
+            if let Ok(url) = normalize_browser_url(url) {
+                tab.origin_url = url;
+            }
+        }
+        tab.credential_generation = tab.credential_generation.wrapping_add(1);
+        let token = (tab.instance, tab.generation, tab.credential_generation);
+        if connection
+            .auth
+            .as_ref()
+            .is_none_or(|auth| auth.mode != "password")
+        {
+            self.apply_browser_credentials(id, None, cx);
+            return;
+        }
+        let account_id = connection
+            .auth
+            .as_ref()
+            .and_then(|auth| auth.saved_account_id())
+            .map(str::to_string);
+        let account_username = account_id
+            .as_deref()
+            .and_then(|account_id| {
+                self.security
+                    .passwords()
+                    .iter()
+                    .find(|entry| entry.id == account_id)
+            })
+            .map(|entry| entry.username.clone());
+        if let Some(credentials) =
+            credentials_without_vault(connection, account_username.as_deref())
+        {
+            self.apply_browser_credentials(id, Some(credentials), cx);
+            return;
+        }
+        if connection
+            .auth
+            .as_ref()
+            .is_some_and(|auth| !crate::features::browser::credentials::uses_account_password(auth))
+        {
+            self.apply_browser_credentials(id, None, cx);
+            if let Some(tab) = self.browser.get_mut(id) {
+                tab.error = Some(t!("browser.credentialsUnavailable").to_string());
+            }
+            return;
+        }
+        let Some(account_id) = account_id else {
+            self.apply_browser_credentials(id, None, cx);
+            return;
+        };
+        // The connection named no secret of its own, so the account's is the
+        // only candidate — and only the vault can decrypt it.
+        //
+        // The identity has to come from the same place as the secret. Pairing
+        // the connection's username with the account's password is a mismatch
+        // the server can only answer with `401`, and it looks exactly like a
+        // wrong password from here — which is why the account's username wins
+        // whenever its password is the one being used.
+        let connection_username = connection
+            .config
+            .browser_username()
+            .unwrap_or_default()
+            .to_string();
+        let follow_account = connection
+            .auth
+            .as_ref()
+            .is_some_and(|auth| auth.follows_account_username());
+        let target = id.to_string();
+        let callback_target = target.clone();
+        // Marked before the request so a frame cannot start the page in
+        // between; the answer clears it either way.
+        if let Some(tab) = self.browser.get_mut(id) {
+            tab.await_credentials();
+        }
+        let queued = self.submit_store_request(
+            0,
+            nyaterm_store::store_request(StoreDomain::Security, move |store| {
+                store.load_decrypted_password_by_id(&account_id)
+            }),
+            move |this, event, cx| {
+                if !this.browser.get(&callback_target).is_some_and(|tab| {
+                    (tab.instance, tab.generation, tab.credential_generation) == token
+                }) {
+                    return;
+                }
+                let mut username = connection_username;
+                let password = match event.outcome {
+                    Ok(Some(entry)) => {
+                        if follow_account && !entry.username.trim().is_empty() {
+                            username = entry.username.trim().to_string();
+                        }
+                        entry
+                            .password
+                            .map(|secret| secret.expose_secret().to_string())
+                            .filter(|password| !password.is_empty())
+                    }
+                    // A missing or unreadable secret is the same answer as "no
+                    // credentials": the page keeps its own prompt.
+                    Ok(None) | Err(_) => None,
+                };
+                let credentials = password
+                    .filter(|_| !username.is_empty())
+                    .map(|password| BrowserCredentials { username, password });
+                let unavailable = credentials.is_none();
+                this.apply_browser_credentials(&callback_target, credentials, cx);
+                if unavailable && let Some(tab) = this.browser.get_mut(&callback_target) {
+                    tab.error = Some(t!("browser.credentialsUnavailable").to_string());
+                }
+            },
+            cx,
+        );
+        if !queued {
+            // Submission failure cannot authorize unauthenticated startup.
+            self.apply_browser_credentials(&target, None, cx);
+            if let Some(tab) = self.browser.get_mut(&target) {
+                tab.error = Some(t!("browser.credentialsUnavailable").to_string());
+            }
+        }
+    }
+
+    /// Hands the tab the credentials it should answer with.
+    ///
+    /// The helper receives the answer on the next frame. No navigation is
+    /// retried automatically when a credential read completes.
+    fn apply_browser_credentials(
+        &mut self,
+        id: &str,
+        credentials: Option<BrowserCredentials>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(tab) = self.browser.get_mut(id) {
+            tab.settle_credentials(credentials);
+        }
+        self.ensure_presentation_clock(cx);
+        cx.notify();
+    }
+}

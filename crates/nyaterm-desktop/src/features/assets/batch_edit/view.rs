@@ -65,15 +65,14 @@ impl NyaTermApp {
     ) -> AnyElement {
         let palette = self.theme_palette();
         let draft = self.start_workspace.asset_batch();
+        // Tabs and the click handler must index the same list, so both read the
+        // filtered scope list rather than the full protocol catalog.
         let selected = draft
             .display_kind()
-            .and_then(|kind| {
-                crate::models::ConnectionKindTab::from_batch_kind(kind).position_in_all()
-            })
+            .and_then(|kind| super::batch_editable_kinds().position(|tab| tab.batch_kind() == kind))
             .map(|index| index + 1)
             .unwrap_or(0);
-        let mut tabs = crate::models::ConnectionKindTab::ALL
-            .into_iter()
+        let mut tabs = super::batch_editable_kinds()
             .map(|tab| {
                 let count = draft
                     .counts()
@@ -96,7 +95,7 @@ impl NyaTermApp {
                 .on_select(cx.listener(move |this, index: &usize, _, cx| {
                     let kind = index
                         .checked_sub(1)
-                        .and_then(|index| crate::models::ConnectionKindTab::ALL.get(index))
+                        .and_then(|index| super::batch_editable_kinds().nth(index))
                         .map(|tab| tab.batch_kind());
                     this.set_asset_batch_scope(kind, cx);
                 }))

@@ -12,6 +12,9 @@ pub fn supports_automatic_start(config: &ConnectionType) -> bool {
     match config {
         ConnectionType::Rdp { backend, .. } => backend != "mstsc",
         ConnectionType::Serial { connect_prompt, .. } => !connect_prompt.asks_anything(),
+        // A browser connection leaves the application entirely, so there is no
+        // session to restore and nothing to put back on the next launch.
+        ConnectionType::Browser { .. } => false,
         _ => true,
     }
 }

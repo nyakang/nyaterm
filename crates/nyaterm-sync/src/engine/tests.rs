@@ -428,7 +428,7 @@ fn partition_schedules_keep_all_candidates_and_resolutions_survive_old_replica_r
 fn corrupt_or_future_replica_is_rejected() {
     let (mut a, _, _) = seeded();
     let mut snapshot = a.snapshot();
-    snapshot.schema = 6;
+    snapshot.schema = 7;
     assert!(SyncReplica::load(&snapshot, Uuid::new_v4()).is_err());
     snapshot.schema = 4;
     snapshot.values.clear();
@@ -654,4 +654,38 @@ fn an_incomplete_category_can_publish_readable_edits_without_inferring_absence()
         result.get(&field("description").key()),
         baseline.values.get(&field("description").key())
     );
+}
+
+#[test]
+fn browser_publications_upgrade_and_never_downgrade_after_deletion() {
+    use crate::protocol::PublishedReplica;
+    let mut source = SyncReplica::new(Uuid::new_v4());
+    let old = source.fixed_snapshot().unwrap();
+    assert_eq!(old.schema, 5);
+    let mut browser = SyncProjection::default();
+    browser.complete.insert("connection".into());
+    browser.record("connection", "web", &json!({"name":"Console","endpoint":{"type":"browser","url":"https://example.test/","open_mode":"embedded"}})).unwrap();
+    source
+        .capture(&SyncValues::new(), &browser, &SyncScope::default())
+        .unwrap();
+    let publication = PublishedReplica::fixed(Uuid::new_v4(), 1, &source.snapshot()).unwrap();
+    assert_eq!(publication.schema, 6);
+    publication.validate_fixed().unwrap();
+    let mut forged = publication.clone();
+    forged.schema = 5;
+    forged.replica.schema = 5;
+    assert!(forged.validate_fixed().is_err());
+    let mut empty = SyncProjection::default();
+    empty.complete.insert("connection".into());
+    source
+        .capture(&browser.values, &empty, &SyncScope::default())
+        .unwrap();
+    let deleted = source.fixed_snapshot().unwrap();
+    assert_eq!(deleted.schema, 6);
+    let mut restarted = SyncReplica::load(&deleted, Uuid::new_v4()).unwrap();
+    assert_eq!(restarted.fixed_snapshot().unwrap().schema, 6);
+    assert!(crate::engine::causally_contains(&deleted, &publication.replica).unwrap());
+    let mut receiver = SyncReplica::new(Uuid::new_v4());
+    receiver.merge(&deleted).unwrap();
+    assert_eq!(receiver.fixed_snapshot().unwrap().schema, 6);
 }

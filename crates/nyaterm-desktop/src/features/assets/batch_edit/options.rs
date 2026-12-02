@@ -288,6 +288,7 @@ pub(super) fn batch_kind_label(kind: ConnectionBatchKind) -> SharedString {
         ConnectionBatchKind::LocalTerminal => t!("dialog.localTerminal").into(),
         ConnectionBatchKind::Serial => t!("dialog.serial").into(),
         ConnectionBatchKind::Ftp => "FTP".into(),
+        ConnectionBatchKind::Browser => "Browser".into(),
     }
 }
 pub(super) fn scope_select_options(draft: &AssetBatchEditDraft) -> Vec<NyaSelectOption> {
@@ -295,23 +296,19 @@ pub(super) fn scope_select_options(draft: &AssetBatchEditDraft) -> Vec<NyaSelect
         "common",
         t!("assets.batch.scopeCommon"),
     ))
-    .chain(
-        crate::models::ConnectionKindTab::ALL
-            .into_iter()
-            .map(|tab| {
-                let count = draft
-                    .counts()
-                    .iter()
-                    .find(|(kind, _)| *kind == tab.batch_kind())
-                    .map(|(_, count)| *count)
-                    .unwrap_or(0);
-                NyaSelectOption::new(
-                    batch_kind_value(tab.batch_kind()),
-                    format!("{} ({count})", tab.label()),
-                )
-                .disabled(count == 0)
-            }),
-    )
+    .chain(super::batch_editable_kinds().map(|tab| {
+        let count = draft
+            .counts()
+            .iter()
+            .find(|(kind, _)| *kind == tab.batch_kind())
+            .map(|(_, count)| *count)
+            .unwrap_or(0);
+        NyaSelectOption::new(
+            batch_kind_value(tab.batch_kind()),
+            format!("{} ({count})", tab.label()),
+        )
+        .disabled(count == 0)
+    }))
     .collect()
 }
 

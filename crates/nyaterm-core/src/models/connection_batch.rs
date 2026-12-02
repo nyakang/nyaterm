@@ -56,6 +56,7 @@ pub enum ConnectionBatchKind {
     Vnc,
     Spice,
     Ftp,
+    Browser,
 }
 
 impl ConnectionBatchKind {
@@ -72,6 +73,7 @@ impl ConnectionBatchKind {
             ConnectionType::Vnc { .. } => Self::Vnc,
             ConnectionType::Spice { .. } => Self::Spice,
             ConnectionType::Ftp { .. } => Self::Ftp,
+            ConnectionType::Browser { .. } => Self::Browser,
         }
     }
 
@@ -83,6 +85,9 @@ impl ConnectionBatchKind {
             Self::Vnc => super::default_vnc_port(),
             Self::Spice => 5901,
             Self::Ftp => super::default_ftp_port(),
+            // A browser connection has no port field of its own; 443 is the
+            // only value a batch edit could sensibly apply.
+            Self::Browser => 443,
             Self::LocalTerminal | Self::Serial | Self::Adb => 0,
         }
     }
@@ -534,6 +539,7 @@ fn endpoint_port_default(config: &ConnectionType) -> u16 {
             }
         }
         ConnectionType::Ftp { .. } => super::default_ftp_port(),
+        ConnectionType::Browser { .. } => 443,
         ConnectionType::LocalTerminal { .. } | ConnectionType::Serial { .. } => 0,
     }
 }

@@ -101,7 +101,8 @@ impl NyaTermApp {
             WorkspaceTabId::FileManager(_)
             | WorkspaceTabId::Settings
             | WorkspaceTabId::Plugin(_)
-            | WorkspaceTabId::Note(_) => None,
+            | WorkspaceTabId::Note(_)
+            | WorkspaceTabId::Browser(_) => None,
         }
     }
 
@@ -159,6 +160,7 @@ impl NyaTermApp {
             WorkspaceTabId::Settings => self.activate_settings_workspace_tab(cx),
             WorkspaceTabId::Plugin(id) => self.activate_plugin_tab(&id, cx),
             WorkspaceTabId::Note(id) => self.activate_note_tab(&id, cx),
+            WorkspaceTabId::Browser(id) => self.activate_browser_tab(&id, cx),
         }
     }
 
@@ -402,6 +404,7 @@ impl NyaTermApp {
                     WorkspaceTabId::Settings => {}
                     WorkspaceTabId::Plugin(id) => self.close_plugin_details(&id, cx),
                     WorkspaceTabId::Note(id) => self.remove_note_editor(&id, cx),
+                    WorkspaceTabId::Browser(id) => self.close_browser_tab(&id, cx),
                 }
             }
             self.release_unreferenced_editor_sessions(cx);

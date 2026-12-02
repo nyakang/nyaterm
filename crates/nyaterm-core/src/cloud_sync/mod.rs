@@ -704,6 +704,7 @@ pub fn publish_merged_sync_snapshot(
     {
         pointers.push(pointer.clone());
     }
+    let mut browser_schema = snapshot.meta.schema_version == 6;
     let mut fingerprints = Vec::new();
     let mut current_content = None;
     for pointer in &pointers {
@@ -712,6 +713,7 @@ pub fn publish_merged_sync_snapshot(
             | protocol::RemoteSnapshotResolution::LegacyMigrated(raw) => raw,
             _ => return Err(CloudSyncError::StaleRemoteRevision),
         };
+        browser_schema |= raw.meta.schema_version == 6;
         fingerprints.push(raw.source_payload_hash().to_owned());
         current_content = Some(raw.sync_content_hash()?);
     }
@@ -722,6 +724,9 @@ pub fn publish_merged_sync_snapshot(
         return Err(CloudSyncError::StaleRemoteRevision);
     }
     let mut snapshot = crate::portable_snapshot::project_fixed_sync_snapshot(snapshot)?;
+    if browser_schema {
+        snapshot.meta.schema_version = 6;
+    }
     snapshot.recalculate_hash()?;
     let content = snapshot.sync_content_hash()?;
     let mut next = normalized_state(state, &options.device_id);
@@ -1031,6 +1036,29 @@ fn push_snapshot_prepared(
         }
     }
 
+    // A legacy/forced push must retain the remote format floor even after the
+    // final Browser definition was deleted locally.
+    if remote_snapshot
+        .as_ref()
+        .is_some_and(|remote| remote.meta.schema_version == 6)
+    {
+        snapshot.meta.schema_version = 6;
+    }
+    if force && heads.concurrent {
+        for pointer in heads.maximal() {
+            if latest
+                .as_ref()
+                .is_some_and(|latest| latest.revision_id == pointer.revision_id)
+            {
+                continue;
+            }
+            let other =
+                protocol::read_snapshot_for_pointer(local_store, remote, options, &pointer)?;
+            if other.meta.schema_version == 6 {
+                snapshot.meta.schema_version = 6;
+            }
+        }
+    }
     snapshot.meta.device_name = options.device_name.clone();
     snapshot.meta.sync_clock =
         Some(heads.next_clock(state.last_synced_clock.as_ref(), &options.device_id)?);

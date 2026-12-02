@@ -104,13 +104,13 @@ impl NyaTermApp {
                 }
                 // A session without a helper produces no protocol events, and the
                 // fallback deadline is only checked by the maintenance clock.
-                self.ensure_remote_desktop_periodic_clock(cx);
+                self.ensure_presentation_clock(cx);
             }
             RdpStartPlan::Connect(display) => {
                 let panel_desktop = metrics.filter(|_| display.mode == RdpDisplayMode::FitWindow);
                 config.display = display;
                 self.launch_rdp_runtime(session_id, config, cx);
-                self.ensure_remote_desktop_periodic_clock(cx);
+                self.ensure_presentation_clock(cx);
                 if let Some(session) = self.remote_desktop.sessions.get_mut(session_id)
                     && let Some(metrics) = panel_desktop
                 {

@@ -1449,6 +1449,7 @@ pub(in crate::features) fn batch_kind_value(kind: ConnectionBatchKind) -> &'stat
         ConnectionBatchKind::LocalTerminal => "local",
         ConnectionBatchKind::Serial => "serial",
         ConnectionBatchKind::Ftp => "ftp",
+        ConnectionBatchKind::Browser => "browser",
     }
 }
 

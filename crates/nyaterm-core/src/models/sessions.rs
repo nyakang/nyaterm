@@ -166,6 +166,7 @@ impl SavedConnection {
             ConnectionType::Vnc { .. } => "VNC",
             ConnectionType::Spice { .. } => "SPICE",
             ConnectionType::Ftp { .. } => "FTP",
+            ConnectionType::Browser { .. } => "Browser",
         }
     }
 
@@ -250,6 +251,16 @@ impl SavedConnection {
                     format!("{host}:{port}")
                 } else {
                     format!("{username}@{host}:{port}")
+                }
+            }
+            // Only the host is shown: the path and query of a management URL
+            // routinely carry session tokens and must not sit in a list column.
+            ConnectionType::Browser { url, username, .. } => {
+                let host = crate::browser::browser_url_host(url).unwrap_or(url.as_str());
+                if username.is_empty() {
+                    host.to_string()
+                } else {
+                    format!("{username}@{host}")
                 }
             }
         }

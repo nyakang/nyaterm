@@ -12,13 +12,14 @@ pub enum ConnectionKindTab {
     Spice,
     Adb,
     Ftp,
+    Browser,
 }
 
 impl ConnectionKindTab {
     pub fn is_ssh_backed(self) -> bool {
         matches!(self, Self::Ssh | Self::Mosh | Self::Et)
     }
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Ssh,
         Self::Mosh,
         Self::Et,
@@ -30,6 +31,7 @@ impl ConnectionKindTab {
         Self::Spice,
         Self::Adb,
         Self::Ftp,
+        Self::Browser,
     ];
 
     pub const fn persistence_id(self) -> &'static str {
@@ -45,6 +47,7 @@ impl ConnectionKindTab {
             Self::Spice => "spice",
             Self::Adb => "adb",
             Self::Ftp => "ftp",
+            Self::Browser => "browser",
         }
     }
 
@@ -77,6 +80,13 @@ impl ConnectionKindTab {
                     .find(|kind| kind.persistence_id() == id)
             })
             .filter(|kind| {
+                // Default session settings are per-protocol parameters other
+                // connections inherit. A browser connection has none, and its
+                // single tab is the connection itself, so it is not offered
+                // there.
+                if defaults_mode && *kind == Self::Browser {
+                    return false;
+                }
                 defaults_mode || visible.contains(&kind.persistence_id()) || retained.contains(kind)
             })
             .collect()
@@ -95,6 +105,7 @@ impl ConnectionKindTab {
             Self::Spice => "SPICE",
             Self::Adb => "ADB",
             Self::Ftp => "FTP",
+            Self::Browser => "Browser",
         }
     }
 
@@ -115,6 +126,7 @@ impl ConnectionKindTab {
             nyaterm_core::ConnectionType::Spice { .. } => Self::Spice,
             nyaterm_core::ConnectionType::Adb { .. } => Self::Adb,
             nyaterm_core::ConnectionType::Ftp { .. } => Self::Ftp,
+            nyaterm_core::ConnectionType::Browser { .. } => Self::Browser,
         }
     }
 
@@ -132,6 +144,7 @@ impl ConnectionKindTab {
             Self::Spice => ConnectionBatchKind::Spice,
             Self::Adb => ConnectionBatchKind::Adb,
             Self::Ftp => ConnectionBatchKind::Ftp,
+            Self::Browser => ConnectionBatchKind::Browser,
         }
     }
 
@@ -151,6 +164,7 @@ impl ConnectionKindTab {
             ConnectionBatchKind::Spice => Self::Spice,
             ConnectionBatchKind::Adb => Self::Adb,
             ConnectionBatchKind::Ftp => Self::Ftp,
+            ConnectionBatchKind::Browser => Self::Browser,
         }
     }
 }
@@ -176,7 +190,10 @@ mod connection_type_layout_tests {
                 ConnectionKindTab::Mosh,
                 ConnectionKindTab::Et,
                 ConnectionKindTab::Rdp,
-                ConnectionKindTab::Spice
+                ConnectionKindTab::Spice,
+                // Not named by the stored layout, so it keeps the catalog order
+                // and lands last.
+                ConnectionKindTab::Browser
             ]
         );
         assert_eq!(
@@ -193,11 +210,15 @@ mod connection_type_layout_tests {
                 ConnectionKindTab::Mosh,
                 ConnectionKindTab::Et,
                 ConnectionKindTab::Rdp,
-                ConnectionKindTab::Spice
+                ConnectionKindTab::Spice,
+                ConnectionKindTab::Browser
             ]
         );
         let defaults = ConnectionKindTab::editor_types(&layout, true, &[]);
-        assert_eq!(defaults.len(), ConnectionKindTab::ALL.len());
+        // Every protocol but Browser offers reusable defaults; a browser
+        // connection has nothing to share.
+        assert_eq!(defaults.len(), ConnectionKindTab::ALL.len() - 1);
+        assert!(!defaults.contains(&ConnectionKindTab::Browser));
         assert_eq!(defaults[0], ConnectionKindTab::Ftp);
     }
 }
@@ -232,6 +253,11 @@ impl ConnectionEditorSection {
         if defaults_mode {
             match kind {
                 ConnectionKindTab::Serial => &[Self::Serial, Self::Terminal],
+                // Nothing in a browser connection carries over between
+                // connections — the address is the connection. `editor_types`
+                // keeps the kind out of the defaults editor; this arm only
+                // keeps the slice non-empty for a direct call.
+                ConnectionKindTab::Browser => &[Self::Basic],
                 _ => &sections[1..],
             }
         } else {
@@ -276,6 +302,10 @@ impl ConnectionEditorSection {
             ConnectionKindTab::Serial => &[Self::Basic, Self::Terminal],
             ConnectionKindTab::Local => &[Self::Basic, Self::Terminal],
             ConnectionKindTab::Ftp => &[Self::Basic, Self::Charset, Self::Advanced],
+            // A browser connection is an address, an optional account and the
+            // choice of where it opens: nothing else is configurable yet, so a
+            // second tab would be empty.
+            ConnectionKindTab::Browser => &[Self::Basic],
         }
     }
 

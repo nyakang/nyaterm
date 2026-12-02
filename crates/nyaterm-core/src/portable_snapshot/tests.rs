@@ -349,3 +349,57 @@ fn custom_adb_executable_is_device_local_in_legacy_sync_snapshots() {
     preserve_device_local_sync_settings(&mut remote, &current);
     assert_eq!(remote["android"], current["android"]);
 }
+
+#[test]
+fn a_backup_with_a_browser_connection_declares_the_newer_schema() {
+    let mut snapshot = RawPortableSnapshot::backup("device", "1.0");
+    snapshot.entities.insert(
+        "sessions".to_string(),
+        serde_json::json!({
+            "connections": [
+                {"id": "ssh-1", "type": "ssh"},
+                {"id": "web-1", "type": "browser"}
+            ]
+        })
+        .to_string(),
+    );
+    snapshot.declare_backup_schema();
+    // An older build can only refuse the file if the number tells it to; the
+    // alternative is losing the record without a word.
+    assert_eq!(snapshot.meta.schema_version, 5);
+    snapshot.recalculate_hash().expect("hash");
+    assert!(
+        validate_raw_snapshot(&snapshot).is_ok(),
+        "this build reads it"
+    );
+}
+
+#[test]
+fn a_backup_without_one_keeps_the_older_schema_readable_everywhere() {
+    let mut snapshot = RawPortableSnapshot::backup("device", "1.0");
+    snapshot.entities.insert(
+        "sessions".to_string(),
+        serde_json::json!({
+            "connections": [{"id": "ssh-1", "type": "ssh"}]
+        })
+        .to_string(),
+    );
+    snapshot.declare_backup_schema();
+    // Raising the number unconditionally would make every backup unreadable to
+    // older builds, which is a worse trade than the one this version is for.
+    assert_eq!(snapshot.meta.schema_version, 3);
+}
+
+#[test]
+fn a_sync_snapshot_keeps_the_version_the_wire_format_asks_for() {
+    let mut snapshot = RawPortableSnapshot::sync("device", "1.0");
+    snapshot.entities.insert(
+        "sessions".to_string(),
+        serde_json::json!({"connections": [{"id": "web-1", "type": "browser"}]}).to_string(),
+    );
+    let before = snapshot.meta.schema_version;
+    snapshot.declare_backup_schema();
+    // Sync snapshots carry their own fixed version; a connection that never
+    // reaches them must not move it.
+    assert_eq!(snapshot.meta.schema_version, before);
+}

@@ -25,6 +25,8 @@ pub(super) enum ConnectionEditorValidationError {
     MoshInvalid(&'static str),
     SpiceInvalid(&'static str),
     AndroidSettings(nyaterm_core::models::android::AndroidScreenValidationError),
+    /// A browser start address that is empty or uses a disallowed scheme.
+    BrowserUrl(String),
     AndroidDeviceRequired,
     AndroidUnsupported,
     AndroidHostInvalid,
@@ -180,6 +182,13 @@ pub(super) fn connection_editor_from_saved(
         ConnectionEditorPasswordSource::Ask
     };
     let icon_auto_detect = connection.icon_auto_detect_enabled();
+    let (browser_url, browser_open_mode) = match &connection.config {
+        ConnectionType::Browser { url, open_mode, .. } => (url.clone(), open_mode.clone()),
+        _ => (
+            String::new(),
+            nyaterm_core::browser::BrowserOpenMode::STORED_AUTO.to_string(),
+        ),
+    };
     let mut editor = ConnectionEditorState {
         et: Default::default(),
         mosh: Default::default(),
@@ -202,6 +211,10 @@ pub(super) fn connection_editor_from_saved(
         pending_group_parent_id: None,
         host: String::new(),
         port: String::new(),
+        browser_url,
+        browser_open_mode,
+        // Restored from the connection below, when there is one.
+        browser_allow_invalid_certificates: false,
         username: "root".to_string(),
         domain: String::new(),
         auth_mode: auth.mode.clone(),
@@ -350,6 +363,19 @@ pub(super) fn connection_editor_from_saved(
     };
 
     match connection.config {
+        // Browser fields are read before the literal above: a URL has no
+        // counterpart among the generic host/port fields. The identity is the
+        // page's login rather than a transport user, and it is stored, so it
+        // must be restored here — the generic default is `root`, which is what
+        // made a saved console reopen with the wrong account.
+        ConnectionType::Browser {
+            username,
+            allow_invalid_certificates,
+            ..
+        } => {
+            editor.username = username;
+            editor.browser_allow_invalid_certificates = allow_invalid_certificates;
+        }
         ConnectionType::Adb {
             device,
             directory,
@@ -740,6 +766,19 @@ pub(super) fn build_saved_connection_from_editor(
     }
     let config = match editor.kind {
         ConnectionKindTab::Et | ConnectionKindTab::Mosh => unreachable!("handled above"),
+        ConnectionKindTab::Browser => {
+            // Validation happens here rather than in the UI so an imported or
+            // pasted address can never reach storage unnormalized.
+            let url = nyaterm_core::browser::normalize_browser_url(&editor.browser_url)
+                .map_err(|error| ConnectionEditorValidationError::BrowserUrl(error.to_string()))?;
+            ConnectionType::Browser {
+                url,
+                open_mode: editor.browser_open_mode.clone(),
+                username: editor.username.trim().to_string(),
+                auto_type: Default::default(),
+                allow_invalid_certificates: editor.browser_allow_invalid_certificates,
+            }
+        }
         ConnectionKindTab::Ssh => {
             let host = editor.host.trim().to_string();
             if host.is_empty() {
@@ -1166,6 +1205,11 @@ pub(super) fn build_saved_connection_from_editor(
                 format!("{host}:{port}")
             }
             ConnectionType::LocalTerminal { .. } => "Local Terminal".to_string(),
+            // A browser connection is titled by the host it opens, never by the
+            // full address: the path and query routinely carry session tokens.
+            ConnectionType::Browser { url, .. } => nyaterm_core::browser::browser_url_host(url)
+                .map(str::to_string)
+                .unwrap_or_else(|| "Web console".to_string()),
             // The device and rate name the connection, the same way a quick
             // serial link is titled. A connection that asks for the device when
             // connecting has none yet, and an empty title would leave the list
@@ -1184,12 +1228,17 @@ pub(super) fn build_saved_connection_from_editor(
     };
 
     let auth = match editor.kind {
+        // A browser connection carries the same two answers every other kind
+        // does — which method signs in, and where the secret lives — so it
+        // shares this arm instead of dropping both on save. Its only modes are
+        // `password` and `none`; the arms below filter the rest out by kind.
         ConnectionKindTab::Ssh
         | ConnectionKindTab::Telnet
         | ConnectionKindTab::Rdp
         | ConnectionKindTab::Vnc
         | ConnectionKindTab::Spice
-        | ConnectionKindTab::Ftp => {
+        | ConnectionKindTab::Ftp
+        | ConnectionKindTab::Browser => {
             // Whitespace is part of the secret, including at either end.
             let entered_password = editor.password.clone();
             let existing = editor.existing_password.clone();
@@ -2652,6 +2701,64 @@ mod tests {
     }
 
     #[test]
+    fn a_browser_connection_keeps_its_login_certificate_policy_and_auth_mode() {
+        // A saved console: an identity, a chosen saved password, and a
+        // self-signed certificate the page needs accepted.
+        let connection = serde_json::from_value::<SavedConnection>(serde_json::json!({
+            "id": "browser-login",
+            "name": "switch",
+            "type": "browser",
+            "url": "https://192.168.1.1/",
+            "username": "admin",
+            "allow_invalid_certificates": true,
+            "auth": { "mode": "password", "password_id": "ops" }
+        }))
+        .expect("decode");
+
+        let mut editor = connection_editor_from_saved(connection, false);
+        assert_eq!(editor.kind, ConnectionKindTab::Browser);
+        // The generic default is `root`, which is what a saved console used to
+        // reopen with no matter what was stored.
+        assert_eq!(editor.username, "admin");
+        assert_eq!(editor.auth_mode, "password");
+        assert_eq!(editor.password_id.as_deref(), Some("ops"));
+        assert!(editor.browser_allow_invalid_certificates);
+
+        // An edit to the identity has to reach storage, and has to come back.
+        editor.username = "operator".to_string();
+        let saved = build_saved_connection_from_editor(&editor).expect("save");
+        let ConnectionType::Browser {
+            username,
+            allow_invalid_certificates,
+            ..
+        } = &saved.config
+        else {
+            panic!("expected a browser connection");
+        };
+        assert_eq!(username, "operator");
+        assert!(allow_invalid_certificates);
+        let auth = saved.auth.clone().expect("auth settings");
+        assert_eq!(auth.mode, "password");
+        assert_eq!(auth.password_id.as_deref(), Some("ops"));
+
+        let reopened = connection_editor_from_saved(saved, false);
+        assert_eq!(reopened.username, "operator");
+        assert_eq!(reopened.password_id.as_deref(), Some("ops"));
+
+        // Turning authentication off keeps the identity but drops the password
+        // reference: the record must not point at a secret the page no longer
+        // uses.
+        editor.auth_mode = "none".to_string();
+        let saved = build_saved_connection_from_editor(&editor).expect("save");
+        let auth = saved.auth.clone().expect("auth settings");
+        assert_eq!(auth.mode, "none");
+        assert!(auth.password_id.is_none());
+        let reopened = connection_editor_from_saved(saved, false);
+        assert_eq!(reopened.auth_mode, "none");
+        assert_eq!(reopened.username, "operator");
+    }
+
+    #[test]
     fn connection_editor_round_trip_preserves_vnc_settings_and_auth_mode() {
         let expected_security = VncSecuritySettings {
             mode: "vnc-auth".to_string(),
@@ -2967,6 +3074,8 @@ pub(in crate::features) enum ConnectionEditorToggle {
     SshCompatibilityMode,
     AllowShortRsaHostKeys,
     RawTcp,
+    /// Accept the page's certificate even when the platform does not trust it.
+    BrowserAllowInvalidCertificates,
     LocalEcho,
     LocalLineEdit,
     ForceCharacterAtATime,

@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use crate::portable_snapshot::{
-    FIXED_SYNC_SNAPSHOT_SCHEMA_VERSION, PortableSnapshotError, PortableSnapshotKind,
-    RawPortableSnapshot,
+    BROWSER_SYNC_SNAPSHOT_SCHEMA_VERSION, FIXED_SYNC_SNAPSHOT_SCHEMA_VERSION,
+    PortableSnapshotError, PortableSnapshotKind, RawPortableSnapshot, is_fixed_sync_schema,
 };
 use crate::sync_schema::{
     CORE_KINDS, FIXED_CLOUD_SYNC_SCOPE, SyncFieldId, SyncProjection, apply_record, project_entities,
@@ -23,7 +23,7 @@ pub fn project_fixed_sync_entities(
             return Err(PortableSnapshotError::CorruptPayload);
         }
     }
-    if source.meta.schema_version == FIXED_SYNC_SNAPSHOT_SCHEMA_VERSION {
+    if is_fixed_sync_schema(source.meta.schema_version) {
         let raw = source
             .entities
             .get(COMPLETE_KINDS_ENTITY)
@@ -108,7 +108,13 @@ pub fn project_fixed_sync_snapshot(
     let mut result = RawPortableSnapshot::sync(&source.meta.device_id, &source.meta.app_version);
     result.meta = source.meta.clone();
     result.meta.snapshot_kind = PortableSnapshotKind::Sync;
-    result.meta.schema_version = FIXED_SYNC_SNAPSHOT_SCHEMA_VERSION;
+    result.meta.schema_version = if source.contains_browser_connection()
+        || source.meta.schema_version == BROWSER_SYNC_SNAPSHOT_SCHEMA_VERSION
+    {
+        BROWSER_SYNC_SNAPSHOT_SCHEMA_VERSION
+    } else {
+        FIXED_SYNC_SNAPSHOT_SCHEMA_VERSION
+    };
     result.entities.extend(
         entities
             .into_iter()
@@ -229,5 +235,38 @@ mod tests {
                 .to_string(),
         );
         assert!(source.has_user_content());
+    }
+}
+
+#[cfg(test)]
+mod browser_tests {
+    use crate::portable_snapshot::{
+        RawPortableSnapshot, project_fixed_sync_snapshot, validate_raw_snapshot,
+    };
+    use serde_json::json;
+    #[test]
+    fn browser_sync_requires_schema_six_and_preserves_the_upgrade_without_records() {
+        let mut backup = RawPortableSnapshot::backup("test", "test");
+        backup.entities.insert("sessions".into(), json!({"connections":[{"id":"web","name":"Console","type":"browser","url":"https://example.test/","password":"excluded-secret","allow_invalid_certificates":true}],"groups":[],"custom_icons":[]}).to_string());
+        let mut sync = project_fixed_sync_snapshot(&backup).unwrap();
+        assert_eq!(sync.meta.schema_version, 6);
+        validate_raw_snapshot(&sync).unwrap();
+        let serialized = serde_json::to_string(&sync).unwrap();
+        assert!(!serialized.contains("excluded-secret"));
+        assert!(!serialized.contains("allow_invalid_certificates"));
+        sync.meta.schema_version = 4;
+        assert!(validate_raw_snapshot(&sync).is_err());
+        sync.meta.schema_version = 6;
+        sync.entities.insert(
+            "sessions".into(),
+            json!({"connections":[],"groups":[],"custom_icons":[]}).to_string(),
+        );
+        assert_eq!(
+            project_fixed_sync_snapshot(&sync)
+                .unwrap()
+                .meta
+                .schema_version,
+            6
+        );
     }
 }

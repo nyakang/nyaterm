@@ -3,6 +3,7 @@ use nyaterm_store::{StoreBlockingClient, StoreUiClient};
 
 use super::ai::{AiFeatureState, AiPanel};
 use super::assets::StartWorkspaceFeatureState;
+use super::browser::BrowserFeature;
 use super::commands::CommandFeatureState;
 use super::connections::ConnectionFeatureState;
 use super::file_manager::FileManagerFeatureState;
@@ -108,6 +109,7 @@ pub struct NyaTermApp {
     pub(in crate::features) host_tool_panels: crate::features::remote::HostToolPanels,
     pub(in crate::features) networktools: NetworkToolsFeatureState,
     pub(in crate::features) remote_desktop: RemoteDesktopFeatureState,
+    pub(in crate::features) browser: BrowserFeature,
     pub(in crate::features) android: crate::features::android::AndroidFeatureState,
     pub(in crate::features) ftp: FtpFeatureState,
     pub(in crate::features) security: SecurityFeatureState,

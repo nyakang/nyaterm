@@ -1,0 +1,384 @@
+//! Keeping each browser tab's helper in step with the layout.
+//!
+//! This runs from the same per-frame hook as the remote-desktop driver, but does
+//! almost nothing per frame: it compares the desired surface state with what the
+//! helper already knows and sends a command only when they differ. A page has its
+//! own compositor, so unlike a remote framebuffer there is nothing to push while
+//! it sits still — and a hidden tab sends nothing at all.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use futures::StreamExt as _;
+use gpui::{Context, Window};
+use nyaterm_browser::{
+    BrowserCommand, BrowserHelper, PROTOCOL_VERSION, PhysicalRect, SpawnOptions,
+};
+use raw_window_handle::RawWindowHandle;
+use rust_i18n::t;
+
+use crate::features::NyaTermApp;
+use crate::features::browser::{BrowserFeature, BrowserTab};
+use crate::models::WorkspaceTabId;
+
+/// Initial surface size used before the first layout pass reports real bounds.
+const PLACEHOLDER_BOUNDS: PhysicalRect = PhysicalRect::new(0, 0, 1024, 720);
+
+/// How long a tab may hold the page back while its sign-in answer is read.
+///
+/// The wait exists to avoid a `401`, not to hold the page hostage: a slow store
+/// read must not leave the tab blank forever. Reaching this limit reports an
+/// explicit failure; only a user retry may start another credential read.
+const CREDENTIAL_WAIT_LIMIT: Duration = Duration::from_secs(5);
+
+impl NyaTermApp {
+    pub(in crate::features) fn start_browser_event_drain(&mut self, cx: &mut Context<Self>) {
+        let Some(mut wake_rx) = self.browser.take_wake_receiver() else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            loop {
+                // Arm before draining: an event enqueued in between must signal
+                // rather than wait for the next one.
+                let _ = this.update(cx, |this, _| this.browser.arm_event_wake());
+                if this
+                    .update(cx, |this, cx| this.drain_browser_events(cx))
+                    .is_err()
+                {
+                    break;
+                }
+                if wake_rx.next().await.is_none() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Applies every queued helper event. Returns whether a repaint is needed.
+    pub(in crate::features) fn drain_browser_events(&mut self, cx: &mut Context<Self>) -> bool {
+        let mut dirty = false;
+        let mut notice = None;
+        for (_, tab) in self.browser.tabs_mut() {
+            let Some(helper) = tab.helper.as_ref() else {
+                continue;
+            };
+            // Drain first: holding the helper borrow across a mutation of the
+            // tab would be a double borrow, and the events are already queued.
+            let events = helper.drain_events();
+            let closed = helper.is_closed();
+            let evicted = helper.was_evicted();
+            for event in events {
+                // A shortcut the page took cannot be acted on here: this runs
+                // inside a `&mut self` borrow and closing a tab or switching one
+                // would re-enter it. The frame driver, which owns a window, does
+                // it a moment later.
+                if let nyaterm_browser::BrowserEvent::AcceleratorKey { key, modifiers } = event {
+                    tab.pending_accelerators.push((key, modifiers));
+                    dirty = true;
+                    continue;
+                }
+                if let nyaterm_browser::BrowserEvent::ActionBlocked { action } = event {
+                    notice = Some(t!("browser.actionBlocked", action = action).to_string());
+                    dirty = true;
+                    continue;
+                }
+                let fatal = event.is_fatal();
+                dirty |= BrowserFeature::apply_event(tab, event);
+                if fatal || tab.helper.is_none() {
+                    break;
+                }
+            }
+            // A helper whose pipes are gone will never report again. Drop the
+            // handle so the next drive either restarts it or shows the error,
+            // instead of queueing commands into a dead process.
+            if closed {
+                tab.helper = None;
+                tab.initialized = false;
+                tab.credentials_sent = false;
+                tab.sync.forget();
+                tab.evicted = evicted;
+                if !evicted && tab.error.is_none() {
+                    tab.error = Some(t!("browser.helperExited").to_string());
+                }
+                dirty = true;
+            }
+        }
+        if let Some(notice) = notice {
+            self.shell.set_status(notice);
+        }
+        if dirty {
+            // The page may have redirected or been driven back; the address box
+            // follows only when the user is not the one writing in it.
+            self.sync_browser_addresses(cx);
+            cx.notify();
+        }
+        dirty
+    }
+
+    /// Pushes every tab's current address into its address box.
+    fn sync_browser_addresses(&mut self, cx: &mut Context<Self>) {
+        let ids: Vec<(String, String)> = self
+            .browser
+            .tabs()
+            .map(|(id, tab)| (id.clone(), tab.url.clone()))
+            .collect();
+        for (id, url) in ids {
+            self.sync_browser_address(&id, &url, cx);
+        }
+    }
+
+    /// Ensures every tab has a live helper and a correct viewport.
+    pub(in crate::features) fn drive_browser_tabs(
+        &mut self,
+        window: &mut Window,
+        obscured: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.browser.is_empty() || self.browser.shutting_down {
+            return false;
+        }
+        // Native child windows are only supported on the main window, which is
+        // the same rule the remote-desktop surfaces follow.
+        if self
+            .shell
+            .main_window()
+            .is_some_and(|main| gpui::AnyWindowHandle::from(main) != window.window_handle())
+        {
+            return false;
+        }
+        let Some(parent) = parent_window_handle(window) else {
+            return false;
+        };
+        let scale_milli = (window.scale_factor() * 1000.).round().clamp(100., 5000.) as u32;
+        let window_visible = window.is_visible() && !obscured;
+        let active = self.active_workspace_tab();
+        let wake = self.browser.wake_handle();
+        let shutting_down = self.browser.shutting_down;
+
+        let ids: Vec<String> = self.browser.tabs().map(|(id, _)| id.clone()).collect();
+        let mut dirty = false;
+        // Shortcuts taken from the page are acted on after the loop: switching
+        // or closing a tab mutates the very map being iterated.
+        let mut shortcuts: Vec<(u32, u32)> = Vec::new();
+        for id in ids {
+            let visible = window_visible
+                && active.as_deref()
+                    == Some(WorkspaceTabId::Browser(id.clone()).layout_key().as_str());
+            let Some(tab) = self.browser.get_mut(&id) else {
+                continue;
+            };
+            let now = Instant::now();
+            shortcuts.extend(std::mem::take(&mut tab.pending_accelerators));
+            // Do not silently downgrade an unanswered credential read to an
+            // unauthenticated navigation.
+            if tab.credentials_pending
+                && tab
+                    .credentials_pending_since
+                    .is_some_and(|since| now.duration_since(since) >= CREDENTIAL_WAIT_LIMIT)
+            {
+                tab.credentials_pending_since = None;
+                tab.error = Some("Timed out reading browser credentials; retry to continue".into());
+                dirty = true;
+            }
+            // A page starts only when its tab is on screen. Opening five
+            // management pages at once must not start five browsers: the
+            // unopened ones stay stopped until the user switches to them, and an
+            // evicted one is simply one that was stopped the same way.
+            let restart_allowed = visible;
+            if tab.helper.is_none()
+                && !shutting_down
+                && tab.error.is_none()
+                // A page that starts before its sign-in answer is known is a
+                // page that paints `401`, then reloads once the secret lands.
+                // Not starting it is the whole fix: the vault read finishes in
+                // the time the helper would have spent creating its webview.
+                && !tab.waits_for_credentials()
+                && tab.native.is_some()
+                && restart_allowed
+            {
+                match launch_helper(parent, &wake, &id, tab) {
+                    Ok(helper) => {
+                        tab.helper = Some(helper);
+                        tab.navigation = 0;
+                        tab.initialized = false;
+                        tab.credentials_sent = false;
+                        tab.sync.forget();
+                        tab.evicted = false;
+                        dirty = true;
+                    }
+                    Err(nyaterm_browser::HelperError::Budget) => {}
+                    Err(message) => {
+                        tab.error = Some(message.to_string());
+                        dirty = true;
+                    }
+                }
+            }
+            if tab.helper.is_none() {
+                continue;
+            }
+            // Answering a challenge needs the secret before the first request
+            // leaves, so credentials go out ahead of `Initialize`.
+            let credentials = (!tab.credentials_sent).then(|| {
+                let stored = tab.credentials.clone();
+                BrowserCommand::SetCredentials {
+                    username: stored
+                        .as_ref()
+                        .map(|value| value.username.clone())
+                        .unwrap_or_default(),
+                    password: stored
+                        .as_ref()
+                        .map(|value| value.password.clone())
+                        .unwrap_or_default(),
+                }
+            });
+            if credentials.is_some() {
+                tab.credentials_sent = true;
+            }
+            let initialize = (!tab.initialized).then(|| BrowserCommand::Initialize {
+                protocol: PROTOCOL_VERSION,
+                url: tab.start_url.clone(),
+                origin_url: tab.origin_url.clone(),
+                rect: if tab.rect.is_empty() {
+                    PLACEHOLDER_BOUNDS
+                } else {
+                    tab.rect
+                },
+                scale_milli,
+            });
+            // Zoom belongs to the controller, so a restarted helper needs it
+            // again even when the user never touched the buttons this time.
+            let zoom = initialize
+                .as_ref()
+                .filter(|_| tab.zoom_milli != 1000)
+                .map(|_| BrowserCommand::SetZoom {
+                    factor: tab.zoom_factor(),
+                });
+            if initialize.is_some() {
+                tab.initialized = true;
+            }
+            // Event-driven: `plan_surface` returns `None` on every frame that
+            // changed nothing, which is the whole point of not copying the
+            // remote-desktop frame driver.
+            let surface =
+                BrowserFeature::plan_surface(tab, scale_milli, visible && tab.error.is_none(), now);
+            let commands: Vec<BrowserCommand> = credentials
+                .into_iter()
+                .chain(initialize.into_iter())
+                .chain(zoom.into_iter())
+                .chain(surface.into_iter().flat_map(|state| {
+                    [
+                        BrowserCommand::SetBounds { rect: state.rect },
+                        BrowserCommand::SetVisible {
+                            visible: state.visible,
+                        },
+                    ]
+                }))
+                .collect();
+            if commands.is_empty() {
+                continue;
+            }
+            if let Some(helper) = tab.helper.as_ref() {
+                for command in commands {
+                    let _ = helper.send(command);
+                }
+            }
+        }
+        // A page with focus owns the keyboard, so these arrive here instead of
+        // the keymap. Running the same actions keeps the shortcut behaving the
+        // same whether a terminal or a web console is in front.
+        for (key, modifiers) in shortcuts {
+            let shift = modifiers & nyaterm_browser::protocol::modifier::SHIFT != 0;
+            match key {
+                // VK_TAB
+                0x09 => {
+                    self.select_relative_session(if shift { -1 } else { 1 }, cx);
+                    self.focus_active_workspace_surface(window, cx);
+                }
+                // VK_W
+                0x57 => self.close_active_session(window, cx),
+                _ => {}
+            }
+        }
+        if dirty {
+            cx.notify();
+        }
+        dirty
+    }
+}
+
+/// The parent HWND a helper window can be created inside, if this window exposes
+/// one and the platform can host native children at all.
+fn parent_window_handle(window: &Window) -> Option<u64> {
+    if !nyaterm_core::browser::platform_supports_embedded(nyaterm_core::browser::host_platform()) {
+        return None;
+    }
+    let handle = raw_window_handle::HasWindowHandle::window_handle(window).ok()?;
+    match handle.as_raw() {
+        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as u64),
+        _ => None,
+    }
+}
+
+fn launch_helper(
+    parent: u64,
+    wake: &nyaterm_core::runtime::wake::EventWake,
+    id: &str,
+    tab: &BrowserTab,
+) -> Result<BrowserHelper, nyaterm_browser::HelperError> {
+    let _ = id;
+    let launch = tab
+        .native
+        .as_ref()
+        .ok_or(nyaterm_browser::HelperError::Closed)?;
+    let options = SpawnOptions {
+        parent,
+        // One profile per tab: WebView2 keeps one browser process per user
+        // data folder, so a shared folder would tie every tab to one process
+        // and closing a tab would close all of them. It also keeps the
+        // environment-level flags below honest — they only apply to the
+        // process this helper creates.
+        user_data_dir: tab.profile.path().to_path_buf(),
+        // A connection bound to a proxy keeps that route here too: the page is
+        // the only thing that knows nothing about it, and the environment-level
+        // argument is per helper, so two tabs on different routes do not collide.
+        proxy: tab.proxy.clone(),
+        // Certificate trust is also per helper, so accepting a self-signed
+        // appliance certificate never relaxes any other page in the app.
+        allow_invalid_certificates: tab.allow_invalid_certificates,
+        label: tab.name.clone(),
+    };
+    let helper = BrowserHelper::spawn_managed(
+        &launch.executable,
+        options,
+        Some(tab.profile.clone()),
+        launch.lease.clone(),
+    )?;
+    let wake = wake.clone();
+    helper.set_waker(Arc::new(move || {
+        wake.signal(nyaterm_core::runtime::wake::ANY_INTEREST);
+    }));
+    Ok(helper)
+}
+
+/// Takes keyboard focus back from the page's native child window.
+///
+/// The webview is a real HWND, so Windows delivers keystrokes to it even after
+/// GPUI focuses one of its own inputs. Without this, typing an address or a
+/// search term lands in the page and the field looks broken.
+pub(in crate::features) fn focus_browser_chrome(window: &Window) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+
+        if let Some(parent) = parent_window_handle(window) {
+            unsafe {
+                SetFocus(parent as *mut std::ffi::c_void);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+    }
+}
