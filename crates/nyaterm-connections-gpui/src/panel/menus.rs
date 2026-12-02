@@ -1,0 +1,399 @@
+//! Menu presentation with frozen targets. The host revalidates them on activation.
+use gpui::{App, ClickEvent, Window};
+use nyaterm_core::{ConnectionType, Group, SavedConnection};
+use nyaterm_ui::NyaMenuItem;
+use rust_i18n::t;
+use std::rc::Rc;
+
+#[derive(Clone)]
+pub enum ConnectionMenuAction {
+    Connect(Vec<String>),
+    FileManager(String),
+    Edit(String),
+    Copy {
+        ids: Vec<String>,
+        clear_selection: bool,
+    },
+    MoveToGroup {
+        ids: Vec<String>,
+        parent: Option<String>,
+    },
+    Delete(Vec<String>),
+    NewConnection(Option<String>),
+    EditGroup {
+        id: Option<String>,
+        parent: Option<String>,
+    },
+    OpenGroup(String),
+    DeleteGroup(String),
+    ExpandAll(bool),
+    Export,
+    Import,
+    ClearAll,
+}
+pub type ConnectionMenuHandler = Rc<dyn Fn(ConnectionMenuAction, &mut Window, &mut App)>;
+
+pub struct ConnectionMenus {
+    groups: Vec<(Group, usize)>,
+    handler: ConnectionMenuHandler,
+}
+impl ConnectionMenus {
+    pub fn new(groups: Vec<(Group, usize)>, handler: ConnectionMenuHandler) -> Self {
+        Self { groups, handler }
+    }
+    fn listener(
+        &self,
+        action: ConnectionMenuAction,
+    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + use<> {
+        let handler = self.handler.clone();
+        move |_, window, cx| handler(action.clone(), window, cx)
+    }
+    fn connection_move_to_group_menu_items(&mut self, move_ids: Vec<String>) -> Vec<NyaMenuItem> {
+        let ungrouped_ids = move_ids.clone();
+        let mut items = vec![
+            NyaMenuItem::action(t!("savedConnections.ungroupedConnections"))
+                .icon("icons/conn/connect.svg")
+                .on_click(self.listener(ConnectionMenuAction::MoveToGroup {
+                    ids: ungrouped_ids.clone(),
+                    parent: None,
+                })),
+        ];
+
+        let groups = self.groups.clone();
+        if !groups.is_empty() {
+            items.push(NyaMenuItem::separator());
+        }
+        for (group, depth) in groups {
+            let group_id = group.id.clone();
+            let ids = move_ids.clone();
+            let label = format!("{:indent$}{}", "", group.name, indent = depth * 2);
+            items.push(
+                NyaMenuItem::action(label)
+                    .icon("icons/conn/folder.svg")
+                    .on_click(self.listener(ConnectionMenuAction::MoveToGroup {
+                        ids: ids.clone(),
+                        parent: Some(group_id.clone()),
+                    })),
+            );
+        }
+        items
+    }
+
+    pub fn build_connection_target_menu_items(
+        &mut self,
+        connection: &SavedConnection,
+        target_ids: Vec<String>,
+        clear_selection_after_copy: bool,
+    ) -> Vec<NyaMenuItem> {
+        let connection_id = connection.id.clone();
+        let selected_count = target_ids.len();
+        let file_manager_enabled = (selected_count == 1
+            && target_ids.first() == Some(&connection_id)
+            && matches!(connection.config, ConnectionType::Ssh { .. }))
+        .then_some(connection.sftp.enabled);
+        let connect_label = if selected_count > 1 {
+            format!(
+                "{} ({selected_count})",
+                t!("savedConnections.connectSelected")
+            )
+        } else {
+            t!("savedConnections.connect").to_string()
+        };
+        let copy_label = if selected_count > 1 {
+            t!("savedConnections.copySelected")
+        } else {
+            t!("savedConnections.copy")
+        };
+        let connect_ids = target_ids.clone();
+        let copy_ids = target_ids.clone();
+        let edit_id = connection_id.clone();
+        let rename_id = connection_id.clone();
+        let move_items = self.connection_move_to_group_menu_items(target_ids.clone());
+
+        let mut items = vec![
+            NyaMenuItem::action(connect_label)
+                .icon("icons/conn/connect.svg")
+                .on_click(self.listener(ConnectionMenuAction::Connect(connect_ids.clone()))),
+        ];
+        if let Some(enabled) = file_manager_enabled {
+            let label = if enabled {
+                t!("savedConnections.openFileManager")
+            } else {
+                t!("savedConnections.openFileManagerSftpDisabled")
+            };
+            items.push(
+                NyaMenuItem::action(label)
+                    .icon("icons/file-manager.svg")
+                    .disabled(!enabled)
+                    .on_click(
+                        self.listener(ConnectionMenuAction::FileManager(connection_id.clone())),
+                    ),
+            );
+        }
+        items.extend([
+            NyaMenuItem::action(t!("savedConnections.edit"))
+                .icon("icons/net/edit.svg")
+                .on_click(self.listener(ConnectionMenuAction::Edit(edit_id.clone()))),
+            NyaMenuItem::separator(),
+            NyaMenuItem::action(t!("savedConnections.rename"))
+                .icon("icons/session/rename.svg")
+                .on_click(self.listener(ConnectionMenuAction::Edit(rename_id.clone()))),
+            NyaMenuItem::action(copy_label)
+                .icon("icons/copy.svg")
+                .on_click(self.listener(ConnectionMenuAction::Copy {
+                    ids: copy_ids.clone(),
+                    clear_selection: clear_selection_after_copy,
+                })),
+            NyaMenuItem::submenu(t!("savedConnections.moveToGroup"), move_items)
+                .icon("icons/net/move.svg"),
+            NyaMenuItem::separator(),
+            NyaMenuItem::action(t!("savedConnections.delete"))
+                .icon("icons/net/delete.svg")
+                .danger()
+                .on_click(self.listener(ConnectionMenuAction::Delete(target_ids.clone()))),
+        ]);
+        items
+    }
+
+    pub fn connection_group_context_menu_items(
+        &mut self,
+        group_id: String,
+        total_in_group: usize,
+    ) -> Vec<NyaMenuItem> {
+        let group_id_new = group_id.clone();
+        let group_id_folder = group_id.clone();
+        let group_id_open = group_id.clone();
+        let group_id_edit = group_id.clone();
+        let group_id_delete = group_id.clone();
+
+        let mut items = vec![
+            NyaMenuItem::action(t!("savedConnections.newConnection"))
+                .icon("icons/conn/add.svg")
+                .on_click(self.listener(ConnectionMenuAction::NewConnection(Some(
+                    group_id_new.clone(),
+                )))),
+            NyaMenuItem::action(t!("savedConnections.newFolder"))
+                .icon("icons/fe/new-folder.svg")
+                .on_click(self.listener(ConnectionMenuAction::EditGroup {
+                    id: None,
+                    parent: Some(group_id_folder.clone()),
+                })),
+        ];
+        if total_in_group > 0 {
+            items.extend([
+                NyaMenuItem::separator(),
+                NyaMenuItem::action(t!("savedConnections.openAllConnections"))
+                    .icon("icons/fe/forward.svg")
+                    .on_click(
+                        self.listener(ConnectionMenuAction::OpenGroup(group_id_open.clone())),
+                    ),
+            ]);
+        }
+        items.extend([
+            NyaMenuItem::separator(),
+            NyaMenuItem::action(t!("savedConnections.renameFolder"))
+                .icon("icons/session/rename.svg")
+                .on_click(self.listener(ConnectionMenuAction::EditGroup {
+                    id: Some(group_id_edit.clone()),
+                    parent: None,
+                })),
+            NyaMenuItem::action(t!("savedConnections.deleteFolder"))
+                .icon("icons/net/delete.svg")
+                .danger()
+                .on_click(
+                    self.listener(ConnectionMenuAction::DeleteGroup(group_id_delete.clone())),
+                ),
+        ]);
+        items
+    }
+
+    fn connection_selected_menu_items(&mut self, selected: Vec<String>) -> Vec<NyaMenuItem> {
+        let selected_count = selected.len();
+        let move_ids = selected;
+        let connect_label = if selected_count > 1 {
+            format!(
+                "{} ({selected_count})",
+                t!("savedConnections.connectSelected")
+            )
+        } else {
+            t!("savedConnections.connect").to_string()
+        };
+        let connect_ids = move_ids.clone();
+        let copy_ids = move_ids.clone();
+        let delete_ids = move_ids.clone();
+        let move_items = self.connection_move_to_group_menu_items(move_ids);
+
+        vec![
+            NyaMenuItem::action(connect_label)
+                .icon("icons/conn/connect.svg")
+                .on_click(self.listener(ConnectionMenuAction::Connect(connect_ids.clone()))),
+            NyaMenuItem::action(t!("savedConnections.copySelected"))
+                .icon("icons/copy.svg")
+                .on_click(self.listener(ConnectionMenuAction::Copy {
+                    ids: copy_ids.clone(),
+                    clear_selection: true,
+                })),
+            NyaMenuItem::submenu(t!("savedConnections.moveToGroup"), move_items)
+                .icon("icons/net/move.svg"),
+            NyaMenuItem::action(t!("savedConnections.delete"))
+                .icon("icons/net/delete.svg")
+                .danger()
+                .on_click(self.listener(ConnectionMenuAction::Delete(delete_ids.clone()))),
+        ]
+    }
+
+    pub fn connection_list_context_menu_items(
+        &mut self,
+        selected: Vec<String>,
+    ) -> Vec<NyaMenuItem> {
+        let mut items = if selected.is_empty() {
+            Vec::new()
+        } else {
+            let mut items = self.connection_selected_menu_items(selected);
+            items.push(NyaMenuItem::separator());
+            items
+        };
+        items.extend([
+            NyaMenuItem::action(t!("savedConnections.newConnection"))
+                .icon("icons/conn/add.svg")
+                .on_click(self.listener(ConnectionMenuAction::NewConnection(None))),
+            NyaMenuItem::action(t!("savedConnections.newFolder"))
+                .icon("icons/fe/new-folder.svg")
+                .on_click(self.listener(ConnectionMenuAction::EditGroup {
+                    id: None,
+                    parent: None,
+                })),
+            NyaMenuItem::separator(),
+            NyaMenuItem::action(t!("settings.importConfig"))
+                .icon("icons/import.svg")
+                .on_click(self.listener(ConnectionMenuAction::Import)),
+        ]);
+        items
+    }
+
+    pub fn connection_more_menu_items(
+        &mut self,
+        selected: Vec<String>,
+        has_connections: bool,
+    ) -> Vec<NyaMenuItem> {
+        let mut items = Vec::new();
+        if !&self.groups.is_empty() {
+            items.extend([
+                NyaMenuItem::action(t!("savedConnections.expandAllFolders"))
+                    .icon("icons/conn/unfold-more.svg")
+                    .on_click(self.listener(ConnectionMenuAction::ExpandAll(true))),
+                NyaMenuItem::action(t!("savedConnections.collapseAllFolders"))
+                    .icon("icons/conn/unfold-less.svg")
+                    .on_click(self.listener(ConnectionMenuAction::ExpandAll(false))),
+                NyaMenuItem::separator(),
+            ]);
+        }
+        items.extend([
+            NyaMenuItem::action(t!("settings.exportConfig"))
+                .icon("icons/menu/export.svg")
+                .on_click(self.listener(ConnectionMenuAction::Export)),
+            NyaMenuItem::action(t!("settings.importConfig"))
+                .icon("icons/import.svg")
+                .on_click(self.listener(ConnectionMenuAction::Import)),
+        ]);
+        if !selected.is_empty() {
+            items.push(NyaMenuItem::separator());
+            items.extend(self.connection_selected_menu_items(selected));
+        }
+        if has_connections {
+            items.extend([
+                NyaMenuItem::separator(),
+                NyaMenuItem::action(t!("savedConnections.clearAll"))
+                    .icon("icons/transfer/clear-all.svg")
+                    .danger()
+                    .on_click(self.listener(ConnectionMenuAction::ClearAll)),
+            ]);
+        }
+        items
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::panel::menus::{ConnectionMenuAction, ConnectionMenus};
+    use gpui::{Context, IntoElement, Render, TestAppContext, Window, div};
+    use nyaterm_core::SavedConnection;
+    use std::{cell::RefCell, rc::Rc};
+
+    fn connection(kind: &str, sftp: bool) -> SavedConnection {
+        serde_json::from_value(serde_json::json!({
+            "id": "first", "name": "First", "type": kind, "host": "localhost",
+            "sftp": { "enabled": sftp }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn file_manager_menu_is_only_offered_for_single_ssh_targets() {
+        let mut menus = ConnectionMenus::new(Vec::new(), Rc::new(|_, _, _| {}));
+        for (kind, enabled, ids, present) in [
+            ("ssh", true, vec!["first"], true),
+            ("ssh", false, vec!["first"], true),
+            ("local_terminal", true, vec!["first"], false),
+            ("ssh", true, vec!["first", "second"], false),
+            ("ssh", true, vec!["second"], false),
+        ] {
+            let items = menus.build_connection_target_menu_items(
+                &connection(kind, enabled),
+                ids.into_iter().map(str::to_string).collect(),
+                true,
+            );
+            let item = items.iter().find(|item| {
+                item.test_label() == rust_i18n::t!("savedConnections.openFileManager")
+                    || item.test_label()
+                        == rust_i18n::t!("savedConnections.openFileManagerSftpDisabled")
+            });
+            assert_eq!(item.is_some(), present);
+            if let Some(item) = item {
+                assert_eq!(item.test_presentation().3, !enabled);
+            }
+        }
+    }
+
+    struct MenuHost;
+    impl Render for MenuHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    #[gpui::test]
+    fn menu_click_keeps_its_original_targets_and_copy_selection_policy(cx: &mut TestAppContext) {
+        let received = Rc::new(RefCell::new(Vec::new()));
+        let sink = received.clone();
+        let mut menus = ConnectionMenus::new(
+            Vec::new(),
+            Rc::new(move |action, _, _| sink.borrow_mut().push(action)),
+        );
+        let original = menus.build_connection_target_menu_items(
+            &connection("ssh", true),
+            vec!["first".into()],
+            false,
+        );
+        // Opening another menu must not retarget a callback already handed to GPUI.
+        let _later = menus.build_connection_target_menu_items(
+            &connection("ssh", true),
+            vec!["first".into(), "second".into()],
+            true,
+        );
+        let copy = original
+            .iter()
+            .find(|item| item.test_label() == rust_i18n::t!("savedConnections.copy"))
+            .unwrap();
+        let (_, vcx) = cx.add_window_view(|_, _| MenuHost);
+        vcx.update(|window, cx| {
+            original[0].test_on_click().unwrap()(&Default::default(), window, cx);
+            copy.test_on_click().unwrap()(&Default::default(), window, cx);
+        });
+        let received = received.borrow();
+        assert!(matches!(&received[0], ConnectionMenuAction::Connect(ids) if ids == &["first"]));
+        assert!(
+            matches!(&received[1], ConnectionMenuAction::Copy { ids, clear_selection: false } if ids == &["first"])
+        );
+    }
+}

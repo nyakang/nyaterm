@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, FocusHandle, Pixels, SharedString, Subscription,
 };
+pub(in crate::features) use nyaterm_core::connection_list::ConnectionListRowsKey;
+use nyaterm_core::connection_list::ConnectionListSectionKey;
 use nyaterm_core::connection_search::normalize_connection_search_query;
 use nyaterm_core::{AppSettingsSummary, ConnectionType, Group, SavedConnection};
 use nyaterm_ui::{ChildWindowSlot, NyaWindowHandle};
@@ -114,28 +116,6 @@ pub(in crate::features) struct ConnectionListModelSnapshot {
     pub rows: Arc<[ConnectionListRow]>,
     pub widest_row: Option<usize>,
     pub stats: ConnectionListModelStats,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct ConnectionListSectionKey {
-    connections_revision: u64,
-    groups_revision: u64,
-    search_revision: u64,
-    sort_revision: u64,
-    query: String,
-    sort_mode: ConnectionSortMode,
-}
-
-/// The flat-row cache key, also the backbone of the panel snapshot key.
-///
-/// Complete by construction for what it covers: the catalog keeps its vectors
-/// private behind two mutators that both bump, and the four list revisions are
-/// bumped by the only methods that can change what they stand for.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(in crate::features) struct ConnectionListRowsKey {
-    section_key: ConnectionListSectionKey,
-    expanded_groups_revision: u64,
-    group_editor_revision: u64,
 }
 
 #[derive(Default)]

@@ -1,314 +1,6 @@
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-
-use gpui::{Context, Entity, FocusHandle, IntoElement, Render, Rgba, WeakEntity, Window};
-use nyaterm_core::SavedConnection;
-use nyaterm_ui::NyaInputState;
-
-use crate::features::NyaTermApp;
-use crate::features::connections::{
-    ConnectionDragKind, ConnectionDropPosition, ConnectionDropTarget, ConnectionImportReportView,
-    ConnectionListRowsKey,
+pub(in crate::features) use nyaterm_connections_gpui::panel::{
+    ConnectionChrome, ConnectionListKey, ConnectionListSnapshot, ConnectionPanel,
 };
-use crate::models::{ConnectionGroupEditorMode, ConnectionGroupEditorState, ConnectionSortMode};
-use crate::theme::ThemePalette;
-
-use super::list::ConnectionListRow;
-
-/// Colours the list needs that are not on the palette itself.
-///
-/// Both are wallpaper-dependent, so they cannot be derived from the palette
-/// alone and have to be resolved where the shell settings live.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(in crate::features) struct ConnectionChrome {
-    pub palette: ThemePalette,
-    pub transparent_surface: Rgba,
-    pub transparent_section_header: Rgba,
-}
-
-/// What has to differ before the panel is worth rebuilding.
-///
-/// Most of it is already maintained: `ConnectionListRowsKey` has keyed the
-/// flat-row cache for a long time and is complete by construction, because the
-/// catalog keeps its vectors private behind two mutators that both bump.
-///
-/// The rest is what that key never covered, because it keys the *row list* and
-/// these change *row content*: which rows are selected, which one the arrow keys
-/// are on, which folder is hovered, and where a drag is currently pointing. None
-/// of them gets a counter. The two collections carry their own signal in their
-/// representation (see the `PartialEq` impl below) and the rest are small enough
-/// to compare as values, so no mutator anywhere has to remember to mark them.
-///
-/// **This is a safety net for a flush that runs, not a replacement for the
-/// boundaries.** A boundary that is never reached never compares anything, so a
-/// missed boundary is still a stale panel. The freshness tests drive the
-/// boundaries rather than trusting this.
-#[derive(Clone, Debug)]
-pub(in crate::features) struct ConnectionListKey {
-    rows: ConnectionListRowsKey,
-    selection: Arc<HashSet<String>>,
-    keyboard_active: Option<String>,
-    hovered_group: Option<String>,
-    drop_target: Option<ConnectionDropTarget>,
-    search_expanded: bool,
-    import_report: Option<ConnectionImportReportView>,
-    chrome: ConnectionChrome,
-}
-
-impl ConnectionListKey {
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::features) fn new(
-        rows: ConnectionListRowsKey,
-        selection: Arc<HashSet<String>>,
-        keyboard_active: Option<String>,
-        hovered_group: Option<String>,
-        drop_target: Option<ConnectionDropTarget>,
-        search_expanded: bool,
-        import_report: Option<ConnectionImportReportView>,
-        chrome: ConnectionChrome,
-    ) -> Self {
-        Self {
-            rows,
-            selection,
-            keyboard_active,
-            hovered_group,
-            drop_target,
-            search_expanded,
-            import_report,
-            chrome,
-        }
-    }
-
-    pub(in crate::features) fn chrome(&self) -> ConnectionChrome {
-        self.chrome
-    }
-}
-
-impl PartialEq for ConnectionListKey {
-    fn eq(&self, other: &Self) -> bool {
-        // `selection` compares by pointer, not contents. Every write goes through
-        // `Arc::make_mut` or replaces the whole set, and the live snapshot always
-        // holds a clone, so a mutation cannot leave the pointer alone. That makes
-        // this O(1) and, more to the point, impossible for a new mutator to get
-        // wrong -- there is no counter to forget. A pointer that moved without the
-        // contents changing costs one redundant rebuild, which is the safe direction
-        // to be wrong in.
-        Arc::ptr_eq(&self.selection, &other.selection)
-            && self.rows == other.rows
-            && self.keyboard_active == other.keyboard_active
-            && self.hovered_group == other.hovered_group
-            && self.drop_target == other.drop_target
-            && self.search_expanded == other.search_expanded
-            && self.import_report == other.import_report
-            && self.chrome == other.chrome
-    }
-}
-
-/// Everything the panel draws from: data, never elements.
-///
-/// The list is virtualised, so this deliberately stops at what a row is built
-/// *from*. Prebuilding rows here would materialise the whole catalog in order to
-/// draw the twenty rows actually on screen.
-pub(in crate::features) struct ConnectionListSnapshot {
-    pub(in crate::features::pages::connections) custom_icons:
-        Arc<HashMap<String, Arc<gpui::RenderImage>>>,
-    pub(in crate::features::pages::connections) key: ConnectionListKey,
-    pub(in crate::features::pages::connections) chrome: ConnectionChrome,
-    pub(in crate::features::pages::connections) rows: Arc<[ConnectionListRow]>,
-    pub(in crate::features::pages::connections) widest_row: Option<usize>,
-    /// Keyed, because the row builder used to reach for `connection_by_id`, which
-    /// scans the catalog. Twenty visible rows meant twenty scans per frame.
-    pub(in crate::features::pages::connections) connections_by_id:
-        Arc<HashMap<String, SavedConnection>>,
-    pub(in crate::features::pages::connections) selection: Arc<HashSet<String>>,
-    pub(in crate::features::pages::connections) expanded_groups: Arc<HashSet<String>>,
-    pub(in crate::features::pages::connections) keyboard_active: Option<String>,
-    pub(in crate::features::pages::connections) hovered_group: Option<String>,
-    pub(in crate::features::pages::connections) drop_target: Option<ConnectionDropTarget>,
-    pub(in crate::features::pages::connections) group_editor: Option<ConnectionGroupEditorState>,
-    pub(in crate::features::pages::connections) group_editor_field: Option<Entity<NyaInputState>>,
-    pub(in crate::features::pages::connections) search_field: Entity<NyaInputState>,
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(in crate::features::pages::connections) search_is_empty: bool,
-    pub(in crate::features::pages::connections) search_expanded: bool,
-    pub(in crate::features::pages::connections) sort_mode: ConnectionSortMode,
-    pub(in crate::features::pages::connections) store_is_empty: bool,
-    pub(super) tree_nodes: Vec<nyaterm_core::connection_tree::Node>,
-    /// Outcome of the last import, shown as an inline banner above the list.
-    pub(in crate::features::pages::connections) import_report: Option<ConnectionImportReportView>,
-}
-
-impl ConnectionListSnapshot {
-    pub(in crate::features::pages::connections) fn connection(
-        &self,
-        connection_id: &str,
-    ) -> Option<&SavedConnection> {
-        self.connections_by_id.get(connection_id)
-    }
-
-    pub(in crate::features::pages::connections) fn is_selected(&self, connection_id: &str) -> bool {
-        self.selection.contains(connection_id)
-    }
-
-    pub(in crate::features::pages::connections) fn is_keyboard_active(
-        &self,
-        connection_id: &str,
-    ) -> bool {
-        self.keyboard_active.as_deref() == Some(connection_id)
-    }
-
-    pub(in crate::features::pages::connections) fn group_is_expanded(
-        &self,
-        group_id: Option<&str>,
-    ) -> bool {
-        group_id.is_none_or(|id| self.expanded_groups.contains(id))
-    }
-
-    pub(in crate::features::pages::connections) fn group_is_hovered(
-        &self,
-        group_id: Option<&str>,
-    ) -> bool {
-        group_id.is_some() && self.hovered_group.as_deref() == group_id
-    }
-
-    pub(in crate::features::pages::connections) fn drop_position_for_kind_target(
-        &self,
-        kind: ConnectionDragKind,
-        target_id: Option<&str>,
-    ) -> Option<ConnectionDropPosition> {
-        self.drop_target.as_ref().and_then(|target| {
-            (target.kind == kind && target.id.as_deref() == target_id).then_some(target.position)
-        })
-    }
-
-    pub(in crate::features::pages::connections) fn group_editor_is_renaming(
-        &self,
-        group_id: &str,
-    ) -> bool {
-        self.group_editor.as_ref().is_some_and(|draft| {
-            draft.mode == ConnectionGroupEditorMode::Rename && draft.id.as_deref() == Some(group_id)
-        })
-    }
-}
-
-pub(in crate::features) struct ConnectionPanel {
-    /// Weak, so the panel does not keep the app alive. A strong handle here plus
-    /// the app's strong handle to the panel is a cycle neither side can break.
-    app: WeakEntity<NyaTermApp>,
-    snapshot: Option<ConnectionListSnapshot>,
-    focus: FocusHandle,
-    pub(super) tree_drag: super::drag::TreeDragState,
-    #[cfg(test)]
-    paint_count: usize,
-    #[cfg(test)]
-    rows_built: std::cell::Cell<usize>,
-}
-
-impl ConnectionPanel {
-    pub(in crate::features) fn new(app: WeakEntity<NyaTermApp>, focus: FocusHandle) -> Self {
-        Self {
-            app,
-            tree_drag: Default::default(),
-            snapshot: None,
-            focus,
-            #[cfg(test)]
-            paint_count: 0,
-            #[cfg(test)]
-            rows_built: std::cell::Cell::new(0),
-        }
-    }
-
-    pub(in crate::features::pages::connections) fn focus_handle(&self) -> &FocusHandle {
-        &self.focus
-    }
-
-    #[cfg(test)]
-    pub(in crate::features) fn paint_count(&self) -> usize {
-        self.paint_count
-    }
-
-    /// How many rows the virtualised list has actually materialised.
-    #[cfg(test)]
-    pub(in crate::features::pages::connections) fn note_rows_built(&self, count: usize) {
-        self.rows_built.set(self.rows_built.get() + count);
-    }
-
-    #[cfg(test)]
-    fn rows_built(&self) -> usize {
-        self.rows_built.get()
-    }
-
-    pub(in crate::features::pages::connections) fn snapshot(
-        &self,
-    ) -> Option<&ConnectionListSnapshot> {
-        self.snapshot.as_ref()
-    }
-
-    pub(in crate::features) fn snapshot_key(&self) -> Option<&ConnectionListKey> {
-        self.snapshot.as_ref().map(|snapshot| &snapshot.key)
-    }
-
-    pub(in crate::features) fn icon_images_are_current(
-        &self,
-        images: &Arc<HashMap<String, Arc<gpui::RenderImage>>>,
-    ) -> bool {
-        self.snapshot
-            .as_ref()
-            .is_some_and(|snapshot| Arc::ptr_eq(&snapshot.custom_icons, images))
-    }
-
-    pub(in crate::features) fn set_snapshot(
-        &mut self,
-        snapshot: ConnectionListSnapshot,
-        cx: &mut Context<Self>,
-    ) {
-        self.snapshot = Some(snapshot);
-        cx.notify();
-    }
-
-    /// The single entry point from a panel interaction back to authoritative app state.
-    ///
-    /// `cx.listener` still leases `ConnectionPanel` while the callback runs. Update
-    /// `NyaTermApp` first, then defer the snapshot flush until the current GPUI effect
-    /// cycle ends and the panel lease has been returned, avoiding re-entrant entity access.
-    ///
-    /// The return value is passed back because some event handlers decide whether to
-    /// stop propagation based on the mutation result.
-    pub(in crate::features::pages::connections) fn with_app<R: Default>(
-        &self,
-        cx: &mut Context<Self>,
-        f: impl FnOnce(&mut NyaTermApp, &mut Context<NyaTermApp>) -> R,
-    ) -> R {
-        let Some(app) = self.app.upgrade() else {
-            return R::default();
-        };
-        app.update(cx, |app, cx| {
-            let result = f(app, cx);
-            app.defer_connection_panel_snapshot_flush(cx);
-            result
-        })
-    }
-
-    /// A weak handle for a deferred callback -- a menu builder, a drop handler.
-    ///
-    /// Only for closures that run on an interaction. Render must not use it.
-    pub(in crate::features::pages::connections) fn app_handle(&self) -> WeakEntity<NyaTermApp> {
-        self.app.clone()
-    }
-}
-
-impl Render for ConnectionPanel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        #[cfg(test)]
-        {
-            self.paint_count += 1;
-        }
-        // Renders with **zero** `NyaTermApp` access, diagnostics included: GPUI
-        // records every entity read during a draw, so one app read here would put
-        // this panel back on the app's invalidation path.
-        super::view::page::connections_panel(self, window, cx)
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -546,28 +238,24 @@ mod tests {
         });
         let panel = cx.read(|cx| app.read(cx).connection_panel.clone());
         panel.update(cx, |panel, cx| {
-            panel.release_tree_drag(target, cx);
-            assert!(panel.tree_drag.busy);
-            assert!(!panel.tree_drag.active());
-            assert!(panel.tree_drag.has_preview());
+            panel.test_release_tree_drag(target, cx);
+            assert!(panel.test_drag_busy());
+            assert!(!panel.test_drag_active());
+            assert!(panel.test_drag_has_preview());
             // The persisted snapshot is still old while the displayed rows have
             // already moved. Ending the GPUI drag must not cancel this preview.
             assert_eq!(
                 panel.snapshot().unwrap().rows[0].tree_key().unwrap().id,
                 "g"
             );
-            panel.cancel_tree_drag(cx);
-            let rows = panel.drag_rows();
-            let super::super::drag::DragRow::Item(first) = &rows[0] else {
-                panic!("pending preview must display the actual item");
-            };
-            assert_eq!(first.tree_key().unwrap().id, "b");
+            panel.test_cancel_tree_drag(cx);
+            assert_eq!(panel.test_drag_row_key(0).unwrap().id, "b");
         });
         cx.simulate_mouse_up(target, MouseButton::Left, Modifiers::none());
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             cx.run_until_parked();
-            if cx.read(|cx| !app.read(cx).connection_panel.read(cx).tree_drag.busy) {
+            if cx.read(|cx| !app.read(cx).connection_panel.read(cx).test_drag_busy()) {
                 break;
             }
             assert!(Instant::now() < deadline, "tree move timed out");
@@ -575,7 +263,7 @@ mod tests {
         }
         cx.read(|cx| {
             let app = app.read(cx);
-            assert!(!app.connection_panel.read(cx).tree_drag.has_preview());
+            assert!(!app.connection_panel.read(cx).test_drag_has_preview());
             if !success {
                 let rows = &app.connection_panel.read(cx).snapshot().unwrap().rows;
                 assert_eq!(rows[0].tree_key().unwrap().id, "g");
@@ -927,7 +615,7 @@ mod tests {
                 assert_eq!(snapshot.group_is_expanded(Some("child")), expanded);
                 assert_eq!(
                     snapshot.rows.iter().any(|row| {
-                        matches!(row, super::ConnectionListRow::Connection { connection_id, .. } if connection_id == "a")
+                        matches!(row, nyaterm_core::connection_list::ConnectionListRow::Connection { connection_id, .. } if connection_id == "a")
                     }),
                     expanded
                 );
@@ -1061,15 +749,17 @@ mod tests {
 
         vcx.update(|_, cx| {
             panel.update(cx, |panel, cx| {
-                panel.with_app(cx, |app, _| {
-                    app.connection_state
-                        .set_list_search_text("Alpha".to_string());
-                });
-                assert!(
+                panel.dispatch(
+                    nyaterm_connections_gpui::panel::actions::ConnectionPanelAction::CycleSort,
+                    None,
+                    cx,
+                );
+                assert_eq!(
                     panel
                         .snapshot()
                         .expect("the hosted panel should have a snapshot")
-                        .search_is_empty,
+                        .sort_mode,
+                    nyaterm_core::connection_list::ConnectionSortMode::Default,
                     "the snapshot must remain unchanged until the panel lease is released"
                 );
             });
@@ -1078,12 +768,13 @@ mod tests {
 
         vcx.update(|_, cx| {
             let panel = app.read(cx).connection_panel.read(cx);
-            assert!(
-                !panel
+            assert_eq!(
+                panel
                     .snapshot()
                     .expect("the hosted panel should have a snapshot")
-                    .search_is_empty,
-                "the deferred interaction flush must publish the changed search state"
+                    .sort_mode,
+                nyaterm_core::connection_list::ConnectionSortMode::NameAsc,
+                "the deferred interaction flush must publish the changed sort mode"
             );
         });
     }
@@ -1104,10 +795,18 @@ mod tests {
         vcx.update(|window, cx| {
             panel.update(cx, |panel, cx| {
                 let restore_focus = panel.focus_handle().clone();
-                panel.with_app(cx, |app, cx| {
-                    app.connection_state.expand_list_search();
-                    app.clear_connection_search(&restore_focus, window, cx);
-                });
+                panel.dispatch(
+                    nyaterm_connections_gpui::panel::actions::ConnectionPanelAction::FocusSearch,
+                    Some(window),
+                    cx,
+                );
+                panel.dispatch(
+                    nyaterm_connections_gpui::panel::actions::ConnectionPanelAction::ClearSearch(
+                        restore_focus,
+                    ),
+                    Some(window),
+                    cx,
+                );
             });
         });
         vcx.run_until_parked();
