@@ -2258,6 +2258,8 @@
     "moveToGroup": "Déplacer vers le groupe",
     "newGroup": "Nouveau groupe",
     "newProxy": "Nouveau proxy",
+    "copyTunnel": "Dupliquer le tunnel",
+    "copyTunnelPortHint": "Vérifiez le port d’écoute avant d’enregistrer. Utiliser le même port qu’un autre tunnel peut provoquer un conflit lorsque les deux sont ouverts.",
     "newTunnel": "Nouveau tunnel",
     "noConnections": "Aucune connexion",
     "noConnectionsHint": "Créez d'abord une connexion, puis ajoutez des tunnels.",

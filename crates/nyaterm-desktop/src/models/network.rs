@@ -1,3 +1,5 @@
+use nyaterm_core::models::network::TunnelConfig;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NetworkTab {
     Tunnels,
@@ -31,6 +33,7 @@ pub(crate) enum NetworkTunnelEditorField {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NetworkTunnelEditorState {
+    pub(crate) is_copy: bool,
     pub(crate) id: Option<String>,
     pub(crate) is_open: bool,
     pub(crate) name: String,
@@ -47,6 +50,50 @@ pub(crate) struct NetworkTunnelEditorState {
 }
 
 impl NetworkTunnelEditorState {
+    pub(crate) fn from_tunnel(tunnel: TunnelConfig, id: Option<String>) -> Self {
+        Self {
+            is_copy: false,
+            id,
+            is_open: tunnel.is_open,
+            name: tunnel.name,
+            tunnel_type: match tunnel.tunnel_type.as_str() {
+                "remote" | "dynamic" => tunnel.tunnel_type,
+                _ => "local".to_string(),
+            },
+            connection_id: tunnel.connection_id,
+            listen_port: if tunnel.listen_port == 0 {
+                String::new()
+            } else {
+                tunnel.listen_port.to_string()
+            },
+            target_host: if tunnel.target_host.trim().is_empty() {
+                "127.0.0.1".to_string()
+            } else {
+                tunnel.target_host
+            },
+            target_port: if tunnel.target_port == 0 {
+                String::new()
+            } else {
+                tunnel.target_port.to_string()
+            },
+            auto_open: tunnel.auto_open,
+            bind_localhost: tunnel.bind_localhost,
+            group_id: tunnel.group_id,
+            focused_field: NetworkTunnelEditorField::Name,
+            error: None,
+        }
+    }
+
+    pub(crate) fn for_copy(tunnel: TunnelConfig) -> Self {
+        let mut editor = Self::from_tunnel(tunnel, None);
+        editor.is_copy = true;
+        editor.name = format!("{} (copy)", editor.name);
+        // A copy is an independent draft, even when its source is running.
+        editor.is_open = false;
+        editor.auto_open = false;
+        editor
+    }
+
     pub(crate) fn is_dynamic(&self) -> bool {
         self.tunnel_type == "dynamic"
     }
@@ -108,7 +155,68 @@ impl NetworkProxyEditorState {
 
 #[cfg(test)]
 mod tests {
-    use super::{NetworkProxyEditorField, NetworkProxyEditorState};
+    use nyaterm_core::models::network::TunnelConfig;
+
+    use super::{NetworkProxyEditorField, NetworkProxyEditorState, NetworkTunnelEditorState};
+
+    #[test]
+    fn tunnel_copy_preserves_configuration_without_identity_or_activation() {
+        for tunnel_type in ["local", "remote", "dynamic"] {
+            let source = TunnelConfig {
+                id: "source".into(),
+                name: "Development".into(),
+                tunnel_type: tunnel_type.into(),
+                connection_id: Some("gateway".into()),
+                listen_port: 8080,
+                target_host: "10.0.0.5".into(),
+                target_port: if tunnel_type == "dynamic" { 0 } else { 80 },
+                is_open: true,
+                auto_open: true,
+                bind_localhost: false,
+                group_id: Some("development".into()),
+            };
+            let mut copy = NetworkTunnelEditorState::for_copy(source.clone());
+            assert!(copy.is_copy);
+            assert_eq!(copy.id, None);
+            assert!(!copy.is_open);
+            assert!(!copy.auto_open);
+            assert_eq!(copy.name, "Development (copy)");
+            assert_eq!(copy.tunnel_type, source.tunnel_type);
+            assert_eq!(copy.connection_id, source.connection_id);
+            assert_eq!(copy.listen_port, "8080");
+            assert_eq!(copy.target_host, source.target_host);
+            assert_eq!(
+                copy.target_port,
+                if tunnel_type == "dynamic" { "" } else { "80" }
+            );
+            assert_eq!(copy.bind_localhost, source.bind_localhost);
+            assert_eq!(copy.group_id, source.group_id);
+            copy.name = "Edited copy".into();
+            copy.target_host = "10.0.0.6".into();
+            assert_eq!(source.name, "Development");
+            assert_eq!(source.target_host, "10.0.0.5");
+        }
+    }
+
+    #[test]
+    fn tunnel_editor_keeps_existing_identity_and_flags_but_new_draft_has_no_identity() {
+        let source = TunnelConfig {
+            id: "existing".into(),
+            is_open: true,
+            auto_open: true,
+            ..TunnelConfig::default()
+        };
+        let edit = NetworkTunnelEditorState::from_tunnel(source, Some("existing".into()));
+        assert_eq!(edit.id.as_deref(), Some("existing"));
+        assert!(edit.is_open && edit.auto_open);
+        assert!(!edit.is_copy);
+        let new = NetworkTunnelEditorState::from_tunnel(TunnelConfig::default(), None);
+        assert_eq!(new.id, None);
+        assert!(!new.is_copy && !new.is_open && !new.auto_open);
+        assert!(new.listen_port.is_empty());
+        assert!(new.target_port.is_empty());
+        assert_eq!(new.target_host, "127.0.0.1");
+    }
 
     #[test]
     fn proxy_editor_debug_output_redacts_password_and_command() {

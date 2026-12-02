@@ -2608,6 +2608,7 @@ fn connection_editor_state_with_secret_draft() -> ConnectionEditorState {
 
 fn network_tunnel_editor(id: &str) -> NetworkTunnelEditorState {
     NetworkTunnelEditorState {
+        is_copy: false,
         id: Some(id.to_string()),
         is_open: false,
         name: "Tunnel".to_string(),

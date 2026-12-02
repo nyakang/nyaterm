@@ -118,6 +118,7 @@ pub(in crate::features::pages::tunnels) fn tunnel_section(
             let tunnel_for_open = tunnel.clone();
             let tunnel_id_for_close = tunnel.id.clone();
             let tunnel_id_for_edit = tunnel.id.clone();
+            let tunnel_id_for_copy = tunnel.id.clone();
             let tunnel_id_for_delete = tunnel.id.clone();
             let tunnel_label_for_delete = tunnel_name(&tunnel);
             rows = rows.child(
@@ -137,6 +138,17 @@ pub(in crate::features::pages::tunnels) fn tunnel_section(
                             closed_status_label: t!("network.tunnelClosed"),
                             mode_label,
                             menu: NetworkItemMenuConfig {
+                                extra_actions: vec![
+                                    NyaMenuItem::action(t!("network.copyTunnel"))
+                                        .icon("icons/copy.svg")
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.copy_network_tunnel(
+                                                tunnel_id_for_copy.clone(),
+                                                window,
+                                                cx,
+                                            );
+                                        })),
+                                ],
                                 palette,
                                 id: format!("network-tunnel-actions-{}", tunnel.id),
                                 more_label: t!("common.more"),

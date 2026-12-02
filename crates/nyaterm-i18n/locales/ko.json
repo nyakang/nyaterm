@@ -2258,6 +2258,8 @@
     "moveToGroup": "그룹으로 이동",
     "newGroup": "새 그룹",
     "newProxy": "새 프록시",
+    "copyTunnel": "터널 복제",
+    "copyTunnelPortHint": "저장하기 전에 수신 포트를 확인하세요. 다른 터널과 같은 포트를 사용하면 동시에 열 때 충돌할 수 있습니다.",
     "newTunnel": "새 터널",
     "noConnections": "연결 없음",
     "noConnectionsHint": "먼저 연결을 생성한 다음 터널을 추가하세요.",

@@ -57,37 +57,46 @@ impl NyaTermApp {
             return;
         };
 
-        self.connection_state
-            .begin_network_tunnel_edit(NetworkTunnelEditorState {
-                id: tunnel_id,
-                is_open: tunnel.is_open,
-                name: tunnel.name,
-                tunnel_type: match tunnel.tunnel_type.as_str() {
-                    "remote" | "dynamic" => tunnel.tunnel_type,
-                    _ => "local".to_string(),
-                },
-                connection_id: tunnel.connection_id,
-                listen_port: if tunnel.listen_port == 0 {
-                    String::new()
-                } else {
-                    tunnel.listen_port.to_string()
-                },
-                target_host: if tunnel.target_host.trim().is_empty() {
-                    "127.0.0.1".to_string()
-                } else {
-                    tunnel.target_host
-                },
-                target_port: if tunnel.target_port == 0 {
-                    String::new()
-                } else {
-                    tunnel.target_port.to_string()
-                },
-                auto_open: tunnel.auto_open,
-                bind_localhost: tunnel.bind_localhost,
-                group_id: tunnel.group_id,
-                focused_field: NetworkTunnelEditorField::Name,
-                error: None,
-            });
+        self.open_network_tunnel_draft(
+            NetworkTunnelEditorState::from_tunnel(tunnel, tunnel_id),
+            if editing {
+                t!("network.editTunnel").to_string()
+            } else {
+                t!("network.newTunnel").to_string()
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub(in crate::features) fn copy_network_tunnel(
+        &mut self,
+        tunnel_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tunnel) = self.tunnel_state.tunnel(&tunnel_id).cloned() else {
+            self.shell
+                .set_status("tunnel profile is no longer available".to_string());
+            cx.notify();
+            return;
+        };
+        self.open_network_tunnel_draft(
+            NetworkTunnelEditorState::for_copy(tunnel),
+            t!("network.copyTunnel").to_string(),
+            window,
+            cx,
+        );
+    }
+
+    fn open_network_tunnel_draft(
+        &mut self,
+        editor: NetworkTunnelEditorState,
+        title: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.connection_state.begin_network_tunnel_edit(editor);
         // The dialog's boxes own their text, so they have to be dropped for the
         // next tunnel to seed from its own values.
         self.forget_text_inputs("network.tunnel-editor.");
@@ -95,11 +104,7 @@ impl NyaTermApp {
         cx.notify();
         self.open_async_form_dialog(
             (
-                if editing {
-                    t!("network.editTunnel").to_string()
-                } else {
-                    t!("network.newTunnel").to_string()
-                },
+                title,
                 640.,
                 t!("common.save").to_string(),
                 |app, _, cx| app.network_tunnel_editor_dialog_content(cx),

@@ -2258,6 +2258,8 @@
     "moveToGroup": "Move to Group",
     "newGroup": "New Group",
     "newProxy": "New Proxy",
+    "copyTunnel": "Copy tunnel",
+    "copyTunnelPortHint": "Check the listen port before saving. Using the same port as another tunnel may cause a conflict when both are open.",
     "newTunnel": "New Tunnel",
     "noConnections": "No connections",
     "noConnectionsHint": "Create a connection first, then add tunnels.",
