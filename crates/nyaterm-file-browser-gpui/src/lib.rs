@@ -13,3 +13,4 @@ pub mod preview;
 pub mod preview_controls;
 pub mod queue;
 pub mod table;
+pub mod transfer_view;
