@@ -946,6 +946,8 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         self.shell.clear_terminal_file_drop_hover();
+        // Hide the drop overlay while protocol file validation runs in the background.
+        cx.notify();
         if session_id.is_empty() || paths.is_empty() {
             cx.notify();
             return;
@@ -962,55 +964,40 @@ impl NyaTermApp {
             .into_iter()
             .find(|s| s.id == session_id)
             .map(|s| s.kind);
-        let path_strings: Vec<String> = paths
-            .iter()
-            .filter_map(|p| {
-                if p.is_dir() {
-                    None
-                } else {
-                    Some(p.display().to_string())
-                }
-            })
-            .collect();
-        let has_dirs = paths.iter().any(|p| p.is_dir());
         match kind {
             Some(SessionKind::AdbShell | SessionKind::AdbFiles | SessionKind::AdbScreen) => {
                 self.shell
                     .set_status(rust_i18n::t!("android.uploadUsingBrowser").into_owned());
                 cx.notify();
             }
-            Some(SessionKind::LocalPty) | None => {
-                if path_strings.is_empty() {
-                    self.shell
-                        .set_status("folders cannot be dropped into a local terminal".to_string());
-                    cx.notify();
-                    return;
-                }
+            None => {}
+            Some(SessionKind::LocalPty) => {
+                let path_strings: Vec<String> = paths
+                    .iter()
+                    .map(|path| path.display().to_string())
+                    .collect();
                 // Activate target session if needed.
                 if self.session.active_id() != Some(session_id.as_str()) {
                     self.activate_session_id_with_surface_sync(&session_id, cx);
                 }
                 let text = nyaterm_core::format_local_terminal_drop_input(&path_strings);
                 if self.send_terminal_input(text.into_bytes(), cx) {
-                    self.shell.set_status(format!(
-                        "inserted {} path(s) into terminal",
-                        path_strings.len()
-                    ));
+                    self.shell.set_status(
+                        t!("terminal.dropPathsInserted", count = path_strings.len()).to_string(),
+                    );
                     cx.notify();
                 }
             }
-            Some(SessionKind::Serial) => {
-                if has_dirs {
-                    self.shell
-                        .set_status(t!("terminalCtx.serialFoldersUnsupported").to_string());
-                    cx.notify();
-                    return;
-                }
-                let files = path_strings
-                    .into_iter()
-                    .map(std::path::PathBuf::from)
-                    .collect();
-                self.open_serial_upload_protocol_dialog(session_id, files, window, cx);
+            Some(
+                SessionKind::Serial | SessionKind::Ssh | SessionKind::Telnet | SessionKind::RawTcp,
+            ) => {
+                self.probe_terminal_drop_files(
+                    session_id,
+                    paths,
+                    kind == Some(SessionKind::Serial),
+                    window,
+                    cx,
+                );
             }
             Some(SessionKind::Et) => {
                 self.shell.set_status(t!("et.terminal").to_string());
@@ -1019,25 +1006,6 @@ impl NyaTermApp {
             Some(SessionKind::Mosh) => {
                 self.shell.set_status(t!("mosh.terminal").to_string());
                 cx.notify();
-            }
-            Some(SessionKind::Ssh | SessionKind::Telnet | SessionKind::RawTcp) => {
-                if has_dirs {
-                    self.shell.set_status(
-                        "folders cannot be uploaded via ZMODEM; use the remote file browser"
-                            .to_string(),
-                    );
-                    cx.notify();
-                    return;
-                }
-                if path_strings.is_empty() {
-                    cx.notify();
-                    return;
-                }
-                let files: Vec<std::path::PathBuf> = path_strings
-                    .into_iter()
-                    .map(std::path::PathBuf::from)
-                    .collect();
-                self.start_zmodem_upload(session_id, files, cx);
             }
             Some(SessionKind::Ftp) => {
                 self.shell
@@ -1051,6 +1019,45 @@ impl NyaTermApp {
                 cx.notify();
             }
         }
+    }
+
+    fn probe_terminal_drop_files(
+        &mut self,
+        session_id: String,
+        paths: Vec<std::path::PathBuf>,
+        serial: bool,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(instance) = self.session.input_instance(&session_id) else {
+            return;
+        };
+        let scheduler = self.blocking_jobs.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = crate::features::runtime_jobs::await_blocking_result(
+                scheduler.submit_task("terminal-drop-files", move |_| {
+                    validate_terminal_drop_files(&paths, serial)?;
+                    Ok::<_, String>(paths)
+                }),
+            )
+            .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.session.input_instance(&session_id) != Some(instance) {
+                    return;
+                }
+                match result {
+                    Ok(paths) if serial => {
+                        this.open_serial_upload_protocol_dialog(session_id, paths, window, cx)
+                    }
+                    Ok(paths) => this.start_zmodem_upload(session_id, paths, cx),
+                    Err(error) => {
+                        this.shell.set_status(error);
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     pub(in crate::features) fn set_terminal_file_drop_hover(
@@ -1769,6 +1776,26 @@ impl NyaTermApp {
     }
 }
 
+/// Runs only on the blocking executor; retain native paths for protocol upload.
+fn validate_terminal_drop_files(paths: &[std::path::PathBuf], serial: bool) -> Result<(), String> {
+    for path in paths {
+        let metadata =
+            std::fs::metadata(path).map_err(|_| t!("terminal.dropProbeFailed").to_string())?;
+        if metadata.is_dir() {
+            return Err(t!(if serial {
+                "terminalCtx.serialFoldersUnsupported"
+            } else {
+                "terminal.dropFoldersZmodemOnly"
+            })
+            .to_string());
+        }
+        if !metadata.is_file() {
+            return Err(t!("terminal.dropProbeFailed").to_string());
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -1811,6 +1838,29 @@ mod tests {
             TerminalViewportInsets::symmetric(padding),
             gutter_width,
         )
+    }
+
+    #[test]
+    fn upload_drop_probe_accepts_native_file_paths_and_rejects_directories_and_missing_files() {
+        let dir = nyaterm_core::test_support::TestTempDir::new("nyaterm-terminal-drop-probe");
+        std::fs::create_dir_all(dir.path()).unwrap();
+        let file = dir.path().join("file 猫 with space.txt");
+        std::fs::write(&file, b"payload").unwrap();
+        for serial in [false, true] {
+            assert!(
+                super::validate_terminal_drop_files(std::slice::from_ref(&file), serial).is_ok()
+            );
+            assert!(
+                super::validate_terminal_drop_files(
+                    &[file.clone(), dir.path().to_path_buf()],
+                    serial
+                )
+                .is_err()
+            );
+            assert!(
+                super::validate_terminal_drop_files(&[dir.path().join("missing")], serial).is_err()
+            );
+        }
     }
 
     #[test]

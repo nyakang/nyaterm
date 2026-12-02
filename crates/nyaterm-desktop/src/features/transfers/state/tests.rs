@@ -54,6 +54,33 @@ fn transfer_state(cx: &TestAppContext) -> TransferFeatureState {
 }
 
 #[test]
+fn queue_id_index_survives_event_removal_restore_and_history_cleanup() {
+    let cx = TestAppContext::single();
+    let mut queue = transfer_queue(&cx);
+    for index in 0..100 {
+        queue.enqueue(transfer_job(
+            &format!("job-{index}"),
+            "session",
+            TransferJobStatus::Running,
+            true,
+        ));
+    }
+    let taken = queue.take_job("job-40").unwrap();
+    assert!(queue.job("job-40").is_none());
+    assert_eq!(queue.job("job-41").unwrap().id, "job-41");
+    queue.restore_job(taken);
+    assert_eq!(queue.job("job-40").unwrap().id, "job-40");
+    queue.remove_job("job-2");
+    queue.job_mut("job-99").unwrap().status = TransferJobStatus::Completed;
+    queue.clear_completed_jobs(Some("session"));
+    assert!(queue.job("job-99").is_none());
+    for (index, job) in queue.jobs.iter().enumerate() {
+        assert_eq!(queue.positions[&job.id], index);
+        assert_eq!(queue.job(&job.id).unwrap().id, job.id);
+    }
+}
+
+#[test]
 fn dropping_transfer_state_cancels_jobs_and_defers_joining_to_its_cleanup_owner() {
     use std::sync::mpsc;
     use std::time::Duration;

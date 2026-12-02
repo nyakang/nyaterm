@@ -28,8 +28,8 @@ pub fn format_local_terminal_drop_input(paths: &[String]) -> String {
 pub fn terminal_drop_overlay_copy(session_kind: &str) -> (&'static str, &'static str) {
     match session_kind {
         "Local" | "local" | "LocalPty" => (
-            "Drop to insert file paths",
-            "File paths will be inserted into the command line",
+            "Drop to insert file or folder paths",
+            "File and folder paths will be inserted into the command line",
         ),
         _ => ("Drop files to upload", "Files only, uploaded via ZMODEM"),
     }
@@ -38,6 +38,14 @@ pub fn terminal_drop_overlay_copy(session_kind: &str) -> (&'static str, &'static
 #[cfg(test)]
 mod tests {
     use super::{format_local_terminal_drop_input, quote_local_path, terminal_drop_overlay_copy};
+
+    #[test]
+    fn local_directory_paths_use_the_same_quoting_as_files_without_metadata() {
+        assert_eq!(
+            format_local_terminal_drop_input(&["/tmp/目录 with space/".into(), "/tmp/file".into()]),
+            "'/tmp/目录 with space/' /tmp/file"
+        );
+    }
 
     #[test]
     fn quotes_paths_with_spaces() {

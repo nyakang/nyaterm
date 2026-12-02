@@ -12,6 +12,31 @@ pub(in crate::features) struct FileManagerSeed {
     pub right_path: Option<RemoteFilePath>,
 }
 
+/// Derived queue rows and viewport; transfer jobs remain owned by the app.
+pub(super) struct FileManagerQueuePresentation {
+    pub rows: Vec<nyaterm_file_browser_gpui::queue::QueueRow>,
+    pub visible: Vec<usize>,
+    pub positions: std::collections::HashMap<String, usize>,
+    pub scroll: gpui::ListState,
+    pub dirty: bool,
+    pub active_count: usize,
+    pub failed_count: usize,
+}
+
+impl Default for FileManagerQueuePresentation {
+    fn default() -> Self {
+        Self {
+            rows: Vec::new(),
+            visible: Vec::new(),
+            positions: Default::default(),
+            scroll: gpui::ListState::new(0, gpui::ListAlignment::Top, gpui::px(100.)),
+            dirty: true,
+            active_count: 0,
+            failed_count: 0,
+        }
+    }
+}
+
 pub(in crate::features) struct FileManagerWorkspace {
     pub(in crate::features) app: WeakEntity<NyaTermApp>,
     pub id: String,
@@ -20,6 +45,7 @@ pub(in crate::features) struct FileManagerWorkspace {
     pub active: PaneId,
     pub split_percent: u8,
     pub queue_expanded: bool,
+    pub(super) queue_presentation: FileManagerQueuePresentation,
     pub queue_height: f32,
     pub queue_filter: FileManagerQueueFilter,
     pub show_all_jobs: bool,
@@ -61,6 +87,7 @@ impl FileManagerWorkspace {
     ) -> Self {
         let observation =
             cx.observe(&app, |this, app, cx| {
+                this.queue_presentation.dirty = true;
                 for pane in [&mut this.left, &mut this.right] {
                     if pane.completion.source.as_ref().is_some_and(
                         |(endpoint, access, generation)| {
@@ -115,6 +142,7 @@ impl FileManagerWorkspace {
             active: PaneId::Left,
             split_percent: 50,
             queue_expanded: false,
+            queue_presentation: FileManagerQueuePresentation::default(),
             queue_height: 160.,
             queue_filter: FileManagerQueueFilter::All,
             show_all_jobs: false,
