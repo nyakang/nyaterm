@@ -21,19 +21,23 @@ pub enum NyaButtonVariant {
 pub struct NyaButton {
     id: SharedString,
     label: SharedString,
+    rich_label: Option<AnyElement>,
     icon_path: Option<SharedString>,
     content: Option<AnyElement>,
     variant: NyaButtonVariant,
     height: Option<Pixels>,
+    width: Option<Pixels>,
     radius: Option<Pixels>,
     text_color: Option<Hsla>,
     text_size: Option<Pixels>,
+    font_family: Option<SharedString>,
     font_weight: Option<FontWeight>,
     small: bool,
     compact: bool,
     form_control: bool,
     input_surface: bool,
     full_width: bool,
+    cursor_pointer: bool,
     label_left: bool,
     selected: bool,
     disabled: bool,
@@ -50,19 +54,23 @@ impl NyaButton {
         Self {
             id: id.into(),
             label: label.into(),
+            rich_label: None,
             icon_path: None,
             content: None,
             variant: NyaButtonVariant::Secondary,
             height: None,
+            width: None,
             radius: None,
             text_color: None,
             text_size: None,
+            font_family: None,
             font_weight: None,
             small: false,
             compact: false,
             form_control: false,
             input_surface: false,
             full_width: false,
+            cursor_pointer: false,
             label_left: false,
             selected: false,
             disabled: false,
@@ -77,6 +85,15 @@ impl NyaButton {
 
     pub fn content(mut self, content: impl IntoElement) -> Self {
         self.content = Some(content.into_any_element());
+        self
+    }
+
+    /// Replace the visible label with composed content, e.g. several styled
+    /// text runs. Unlike `content()` this is still the label's single flex
+    /// child, so it never adds a trailing gap, and the plain `label` stays the
+    /// accessible fallback.
+    pub fn rich_label(mut self, content: impl IntoElement) -> Self {
+        self.rich_label = Some(content.into_any_element());
         self
     }
 
@@ -95,6 +112,13 @@ impl NyaButton {
         self
     }
 
+    /// Pin the button to an exact width so rows with different label lengths
+    /// still share one hit target and one hover surface.
+    pub fn width(mut self, width: Pixels) -> Self {
+        self.width = Some(width);
+        self
+    }
+
     pub fn radius(mut self, radius: Pixels) -> Self {
         self.radius = Some(radius);
         self
@@ -107,6 +131,12 @@ impl NyaButton {
 
     pub fn text_size(mut self, size: Pixels) -> Self {
         self.text_size = Some(size);
+        self
+    }
+
+    /// Render the label in a caller-chosen font, e.g. monospace for addresses.
+    pub fn font_family(mut self, family: impl Into<SharedString>) -> Self {
+        self.font_family = Some(family.into());
         self
     }
 
@@ -139,6 +169,13 @@ impl NyaButton {
 
     pub fn full_width(mut self) -> Self {
         self.full_width = true;
+        self
+    }
+
+    /// Show the hand cursor over this button. Kit buttons default to the arrow
+    /// cursor except for link variants, so actionable ghost buttons opt in.
+    pub fn cursor_pointer(mut self) -> Self {
+        self.cursor_pointer = true;
         self
     }
 
@@ -221,27 +258,33 @@ impl RenderOnce for NyaButton {
             }
         } else if self.text_color.is_some()
             || self.text_size.is_some()
+            || self.font_family.is_some()
             || self.font_weight.is_some()
             || self.label_left
+            || self.rich_label.is_some()
         {
             // Kit's label container sets its own size. Style the label itself,
-            // retaining one visible label and its accessible name.
+            // retaining one visible label and its accessible name. A rich label
+            // replaces only the text runs, never the flex slot they live in.
+            let label_view = div()
+                .min_w_0()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .when(self.label_left, |this| this.flex_1().text_left())
+                .when_some(self.text_color, |this, color| this.text_color(color))
+                .when_some(self.text_size, |this, size| this.text_size(size))
+                .when_some(self.font_family, |this, family| this.font_family(family))
+                .when_some(self.font_weight, |this, weight| this.font_weight(weight));
+            let label_view = match self.rich_label {
+                Some(content) => label_view.child(content),
+                None => label_view.child(self.label.clone()),
+            };
             button = button
                 .accessibility_label(
                     self.accessibility_label
                         .unwrap_or_else(|| self.label.clone()),
                 )
-                .child(
-                    div()
-                        .min_w_0()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .when(self.label_left, |this| this.flex_1().text_left())
-                        .when_some(self.text_color, |this, color| this.text_color(color))
-                        .when_some(self.text_size, |this, size| this.text_size(size))
-                        .when_some(self.font_weight, |this, weight| this.font_weight(weight))
-                        .child(self.label),
-                );
+                .child(label_view);
         } else {
             if let Some(label) = self.accessibility_label {
                 button = button.accessibility_label(label);
@@ -272,6 +315,9 @@ impl RenderOnce for NyaButton {
         if self.full_width {
             button = button.w_full();
         }
+        if self.cursor_pointer {
+            button = button.cursor_pointer();
+        }
         if self.selected {
             button = button.selected(true);
         }
@@ -289,6 +335,9 @@ impl RenderOnce for NyaButton {
         }
         if let Some(height) = self.height {
             button = button.h(height);
+        }
+        if let Some(width) = self.width {
+            button = button.w(width);
         }
         if self.input_surface {
             button = button.bg(crate::theme_bridge::input_surface_color(cx));

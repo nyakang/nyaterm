@@ -437,6 +437,7 @@ impl NyaTermApp {
                 label: action.label,
                 target: action.target,
                 mac_format: action.mac_format,
+                mac_case: action.mac_case,
                 is_default: action.is_default,
             })
             .collect::<Vec<_>>();
@@ -811,6 +812,7 @@ mod tests {
                     "https://example.com".into(),
                 ),
                 mac_format: None,
+                mac_case: None,
                 is_default: true,
             },
             has_more_actions: false,

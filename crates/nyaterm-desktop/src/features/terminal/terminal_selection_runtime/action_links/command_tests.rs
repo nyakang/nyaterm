@@ -53,6 +53,7 @@ fn action_link_command_dispatch_and_menu_follow_current_insert_setting(cx: &mut 
                             label: "Fixture command".into(),
                             target: target.clone(),
                             mac_format: None,
+                            mac_case: None,
                             is_default: true,
                         }],
                     };
