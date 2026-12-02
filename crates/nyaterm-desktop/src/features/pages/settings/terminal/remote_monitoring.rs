@@ -37,7 +37,7 @@ impl SettingsPanel {
             )
             .into_any_element();
 
-        let mut rows = div().flex().flex_col().gap_3();
+        let mut rows = div().flex().flex_col();
         for (label, description, input) in [
             (
                 "settings.remoteStatsInterval",

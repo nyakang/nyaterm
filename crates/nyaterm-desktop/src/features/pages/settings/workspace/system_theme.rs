@@ -34,7 +34,7 @@ impl SettingsPanel {
                         panel.with_app(cx, |app, cx| app.update_theme_mode(mode, cx));
                     })),
             );
-        let mut content = div().flex().flex_col().gap_3().child(settings_form_row(
+        let mut content = div().flex().flex_col().gap_0().child(settings_form_row(
             palette,
             t!("settings.themeMode"),
             None,

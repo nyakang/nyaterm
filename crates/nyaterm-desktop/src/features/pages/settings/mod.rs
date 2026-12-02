@@ -21,7 +21,8 @@ mod workspace;
 
 // Row controls share one width regardless of their component type. Stacked
 // fields and toolbar controls take their width from their own containers.
-const SETTINGS_ROW_CONTROL_WIDTH_PX: f32 = 260.;
+const SETTINGS_ROW_CONTROL_WIDTH_PX: f32 =
+    nyaterm_ui::presentation::forms::SETTINGS_CONTROL_WIDTH_PX;
 
 impl NyaTermApp {
     pub(in crate::features) fn settings_view(
@@ -66,7 +67,7 @@ pub(super) fn settings_form_row(
     label: impl Into<SharedString>,
     desc: Option<SharedString>,
     control: impl IntoElement,
-) -> impl IntoElement {
+) -> gpui::Div {
     nyaterm_ui::presentation::forms::settings_form_row_body(
         palette,
         label.into(),

@@ -3383,6 +3383,13 @@
     "unread": "읽지 않음"
   },
   "settings": {
+    "basicPreferences": "기본 설정",
+    "windowConnectionBehavior": "창 및 연결 동작",
+    "sessionBehavior": "세션 동작",
+    "cursorSettings": "커서",
+    "fileTransferSettings": "파일 및 편집기",
+    "transferPerformance": "전송 성능",
+    "hostVerification": "호스트 확인",
     "connectionTypes": "연결 유형 표시 및 순서",
     "connectionTypesDescription": "드래그하여 정렬합니다. 첫 항목이 기본 유형이며, 숨겨도 기존 연결에는 영향을 주지 않습니다.",
     "connectionTypesDefaultBadge": "기본",

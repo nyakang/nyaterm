@@ -1,7 +1,19 @@
 //! Concrete layout boundaries shared by settings pages.
-use crate::{NYA_FORM_CONTROL_HEIGHT_PX, ThemePalette};
+use crate::ThemePalette;
 use gpui::{FontWeight, SharedString, div, prelude::*, px, rgb, rgba};
 use std::borrow::Cow;
+
+pub const SETTINGS_LABEL_WIDTH_PX: f32 = 360.;
+pub const SETTINGS_CONTROL_WIDTH_PX: f32 = 260.;
+pub const SETTINGS_COLUMN_GAP_PX: f32 = 16.;
+pub const SETTINGS_GROUP_GAP_PX: f32 = 24.;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum SettingsSectionStyle {
+    #[default]
+    Plain,
+    Contained,
+}
 
 #[inline(never)]
 pub fn settings_form_row_body(
@@ -14,15 +26,18 @@ pub fn settings_form_row_body(
     div()
         .flex()
         .flex_wrap()
-        .min_h(px(NYA_FORM_CONTROL_HEIGHT_PX))
+        .min_w_0()
+        .min_h(px(if desc.is_some() { 56. } else { 44. }))
+        .py_1p5()
         .items_center()
-        .justify_between()
-        .gap_4()
+        .gap_x(px(SETTINGS_COLUMN_GAP_PX))
+        .gap_y_2()
         .child(
             div()
                 .min_w_0()
-                .min_w(px(200.))
-                .flex_1()
+                .w(px(SETTINGS_LABEL_WIDTH_PX))
+                .max_w_full()
+                .flex_shrink_0()
                 .flex()
                 .flex_col()
                 .gap_1()
@@ -37,7 +52,7 @@ pub fn settings_form_row_body(
                     this.child(
                         div()
                             .text_size(px(12.))
-                            .text_color(rgb(palette.text_dimmed))
+                            .text_color(rgb(palette.text_muted))
                             .child(desc),
                     )
                 }),
@@ -50,7 +65,7 @@ pub fn settings_form_row_body(
                 .max_w_full()
                 .flex()
                 .items_center()
-                .justify_end()
+                .justify_start()
                 .gap_2()
                 .child(control),
         )
@@ -64,28 +79,56 @@ pub fn settings_form_section_with_action_body(
     header_action: Option<gpui::AnyElement>,
     content: gpui::AnyElement,
 ) -> gpui::Div {
+    settings_section_body(
+        palette,
+        title.map(|title| div().child(title).into_any_element()),
+        desc.map(SharedString::from),
+        header_action,
+        content,
+        SettingsSectionStyle::Plain,
+    )
+}
+
+/// A section owns the heading and spacing; only complex editors need a surface.
+#[inline(never)]
+pub fn settings_section_body(
+    palette: ThemePalette,
+    title: Option<gpui::AnyElement>,
+    desc: Option<SharedString>,
+    header_action: Option<gpui::AnyElement>,
+    content: gpui::AnyElement,
+    style: SettingsSectionStyle,
+) -> gpui::Div {
     let has_header = title.is_some() || desc.is_some() || header_action.is_some();
+    let contained = style == SettingsSectionStyle::Contained;
     div()
+        .min_w_0()
         .flex_none()
-        .rounded_lg()
-        .border_1()
-        .border_color(rgba((palette.border << 8) | 0xb3))
-        .bg(rgba((palette.surface << 8) | 0x99))
-        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .when(contained, |this| {
+            this.rounded(px(6.))
+                .border_1()
+                .border_color(rgba((palette.border << 8) | 0x80))
+                .p_3()
+        })
         .when(has_header, |this| {
             this.child(
                 div()
-                    .px_4()
-                    .py_4()
+                    .min_w_0()
+                    .pb_3()
                     .border_b_1()
-                    .border_color(rgba((palette.surface_elevated << 8) | 0x99))
+                    .border_color(rgba((palette.border << 8) | 0x66))
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
                     .gap_3()
                     .child(
                         div()
-                            .min_w_0()
+                            .min_w(px(200.))
+                            .max_w_full()
                             .flex_1()
                             .flex()
                             .flex_col()
@@ -94,7 +137,7 @@ pub fn settings_form_section_with_action_body(
                                 this.child(
                                     div()
                                         .text_size(px(14.))
-                                        .font_weight(FontWeight(600.))
+                                        .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(rgb(palette.text))
                                         .child(title),
                                 )
@@ -103,17 +146,17 @@ pub fn settings_form_section_with_action_body(
                                 this.child(
                                     div()
                                         .text_size(px(12.))
-                                        .text_color(rgb(palette.text_dimmed))
+                                        .text_color(rgb(palette.text_muted))
                                         .child(desc),
                                 )
                             }),
                     )
                     .when_some(header_action, |this, action| {
-                        this.child(div().flex_none().flex().items_center().child(action))
+                        this.child(div().max_w_full().flex().items_center().child(action))
                     }),
             )
         })
-        .child(div().px_4().py_4().flex().flex_col().gap_4().child(content))
+        .child(div().min_w_0().child(content))
 }
 
 #[inline(never)]
@@ -123,34 +166,14 @@ pub fn ai_card_body(
     action: gpui::AnyElement,
     content: gpui::AnyElement,
 ) -> gpui::Div {
-    div()
-        .min_w_0()
-        .rounded_xl()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .bg(rgb(palette.surface))
-        .overflow_hidden()
-        .child(
-            div()
-                .px_5()
-                .py_4()
-                .border_b_1()
-                .border_color(rgb(palette.border))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .text_size(px(14.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                )
-                .child(action),
-        )
-        .child(div().px_5().py_5().min_w_0().child(content))
+    settings_section_body(
+        palette,
+        Some(title),
+        None,
+        Some(action),
+        content,
+        SettingsSectionStyle::Contained,
+    )
 }
 
 #[inline(never)]
@@ -196,46 +219,14 @@ pub fn appearance_form_section_with_action_body(
     action: gpui::AnyElement,
     content: gpui::AnyElement,
 ) -> gpui::Div {
-    div()
-        .rounded_lg()
-        .border_1()
-        .border_color(rgba((palette.border << 8) | 0xb3))
-        .bg(rgba((palette.surface << 8) | 0x99))
-        .overflow_hidden()
-        .child(
-            div()
-                .px_4()
-                .py_4()
-                .border_b_1()
-                .border_color(rgba((palette.surface_elevated << 8) | 0x99))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .child(
-                            div()
-                                .text_size(px(14.))
-                                .font_weight(FontWeight(600.))
-                                .text_color(rgb(palette.text))
-                                .child(title),
-                        )
-                        .when_some(desc, |this, desc| {
-                            this.child(
-                                div()
-                                    .mt_1()
-                                    .text_size(px(12.))
-                                    .text_color(rgb(palette.text_dimmed))
-                                    .child(desc),
-                            )
-                        }),
-                )
-                .child(action),
-        )
-        .child(div().px_4().py_4().child(content))
+    settings_section_body(
+        palette,
+        Some(div().child(title).into_any_element()),
+        desc,
+        Some(action),
+        content,
+        SettingsSectionStyle::Plain,
+    )
 }
 
 #[inline(never)]
@@ -245,26 +236,7 @@ pub fn appearance_settings_field_body(
     desc: Option<SharedString>,
     control: gpui::AnyElement,
 ) -> gpui::Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(
-            div()
-                .text_size(px(13.))
-                .font_weight(FontWeight(500.))
-                .text_color(rgb(palette.text))
-                .child(label),
-        )
-        .when_some(desc, |this, desc| {
-            this.child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(rgb(palette.text_dimmed))
-                    .child(desc),
-            )
-        })
-        .child(div().w_full().max_w(px(576.)).child(control))
+    settings_form_row_body(palette, label, desc, control, SETTINGS_CONTROL_WIDTH_PX)
 }
 
 #[inline(never)]
@@ -318,7 +290,7 @@ pub fn terminal_action_matcher_row_body(
                     div()
                         .mt_1()
                         .text_size(px(11.))
-                        .text_color(rgb(palette.text_dimmed))
+                        .text_color(rgb(palette.text_muted))
                         .child(description),
                 ),
         )

@@ -266,7 +266,7 @@ impl SettingsPanel {
             )
             .child(self.mcp_setup_content(cx))
             .child(self.mcp_activity_content(cx));
-        div().flex().flex_col().gap_5().child(local).child(ai_card(
+        div().flex().flex_col().gap_6().child(local).child(ai_card(
             palette,
             div().child(t!("ai.externalMcp")),
             div(),

@@ -10,7 +10,7 @@ use crate::features::translation::state::settings::{
 };
 use crate::models::TranslateInputField;
 
-use super::settings_form_section;
+use super::{settings_form_row, settings_form_section};
 
 #[derive(Default)]
 pub(super) struct TranslationPanelFocus {
@@ -49,7 +49,7 @@ impl SettingsPanel {
             .min_w_0()
             .flex()
             .flex_col()
-            .gap_3()
+            .gap_6()
             .child(
                 div()
                     .text_sm()
@@ -60,29 +60,12 @@ impl SettingsPanel {
                 palette,
                 Some(t!("translationPreferences.general")),
                 None,
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .flex()
-                    .gap_4()
-                    .when(compact, |row| row.flex_col())
-                    .when(!compact, |row| row.items_center().justify_between())
-                    .child(
-                        div()
-                            .min_w_0()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(div().text_sm().child(t!("settings.targetLanguage")))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(palette.text_muted))
-                                    .child(t!("translationPreferences.targetHint")),
-                            ),
-                    )
-                    .child(div().w(px(200.)).max_w_full().flex_none().child(select)),
+                settings_form_row(
+                    palette,
+                    t!("settings.targetLanguage"),
+                    Some(t!("translationPreferences.targetHint").into()),
+                    select,
+                ),
             ))
             .child(settings_form_section(
                 palette,

@@ -23,14 +23,14 @@ impl SettingsPanel {
             .existing_text_input_box("settings.transfer.default-permissions", false)
             .into_any_element();
 
-        div().flex().flex_col().gap_3().child(settings_form_section(
+        div().flex().flex_col().gap_6().child(settings_form_section(
             palette,
-            None,
+            Some(t!("settings.transferPerformance")),
             None,
             div()
                 .flex()
                 .flex_col()
-                .gap_3()
+                .gap_0()
                 .child(settings_form_row(
                     palette,
                     t!("settings.downloadConcurrentTasks"),

@@ -32,7 +32,7 @@ impl SettingsPanel {
             debug_assert!(false, "the keybindings search input was never built");
             return div().into_any_element();
         };
-        let mut groups = div().flex().flex_col().gap_3();
+        let mut groups = div().flex().flex_col().gap_6();
         for category in SHORTCUT_CATEGORIES {
             groups = groups.child(self.shortcut_category_group(category, &search, &resolved, cx));
         }

@@ -76,7 +76,7 @@ impl SettingsPanel {
             choice.map(|choice| self.data_directory_confirm_block(palette, choice, cx));
         let auto_hint = div()
             .text_size(px(12.))
-            .text_color(rgb(palette.text_dimmed))
+            .text_color(rgb(palette.text_muted))
             .child(SharedString::from(
                 t!(
                     "settings.dataDirectoryAutoHint",
@@ -182,7 +182,7 @@ impl SettingsPanel {
             .child(
                 div()
                     .text_size(px(12.))
-                    .text_color(rgb(palette.text_dimmed))
+                    .text_color(rgb(palette.text_muted))
                     .child(description.to_string()),
             )
             .children(sync_warning.map(|warning| {

@@ -26,7 +26,7 @@ impl SettingsPanel {
         div()
             .flex()
             .flex_col()
-            .gap_3()
+            .gap_0()
             .child(settings_form_row(
                 palette,
                 t!("settings.editorType"),

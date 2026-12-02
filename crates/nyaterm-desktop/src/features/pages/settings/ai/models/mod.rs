@@ -1,5 +1,5 @@
 use super::super::settings_switch;
-use super::{ai_card, ai_provider_row};
+use super::{ai_card, ai_provider_row, ai_section};
 use crate::features::ai::ConnectionStatus;
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::theme::ThemePalette;
@@ -209,7 +209,7 @@ impl SettingsPanel {
                 );
             }
         }
-        let mut page = div().flex().flex_col().gap_5().child(ai_card(
+        let mut page = div().flex().flex_col().gap_6().child(ai_section(
             palette,
             div()
                 .flex()

@@ -52,15 +52,15 @@ impl SettingsPanel {
         div()
             .flex()
             .flex_col()
-            .gap_3()
+            .gap_6()
             .child(settings_form_section(
                 palette,
-                None,
+                Some(t!("settings.basicPreferences")),
                 None,
                 div()
                     .flex()
                     .flex_col()
-                    .gap_3()
+                    .gap_0()
                     .child(settings_form_row(
                         palette,
                         t!("settings.language"),
@@ -95,12 +95,12 @@ impl SettingsPanel {
             ))
             .child(settings_form_section(
                 palette,
-                None,
+                Some(t!("settings.windowConnectionBehavior")),
                 None,
                 div()
                     .flex()
                     .flex_col()
-                    .gap_3()
+                    .gap_0()
                     .child(settings_form_row(
                         palette,
                         t!("settings.minimizeToTray"),
@@ -151,7 +151,7 @@ impl SettingsPanel {
                 div()
                     .flex()
                     .flex_col()
-                    .gap_3()
+                    .gap_0()
                     .child(settings_form_row(
                         palette,
                         t!("settings.logLevel"),

@@ -45,14 +45,14 @@ impl SettingsPanel {
             ExistingFileBehavior::Unique => "unique",
         };
 
-        div().flex().flex_col().gap_3().child(settings_form_section(
+        div().flex().flex_col().gap_6().child(settings_form_section(
             palette,
             Some(t!("settings.recordingSettings")),
             None,
             div()
                 .flex()
                 .flex_col()
-                .gap_3()
+                .gap_0()
                 .child(settings_form_row(
                     palette,
                     t!("settings.recordingDefaultMode"),
