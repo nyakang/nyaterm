@@ -10,10 +10,6 @@
 //! so the interesting rules (an event updates exactly one tab, a hidden tab goes
 //! quiet, a dead helper is reported once) can be tested without a window.
 
-// The embedded runtime is wired on Windows; the shared state machine is still
-// compiled elsewhere, so its Windows-only helpers are not dead code there.
-#![cfg_attr(not(windows), allow(dead_code))]
-
 mod credentials;
 mod drive;
 mod open;
@@ -269,6 +265,7 @@ impl BrowserTab {
     }
 
     /// Whether the view can be shown, as opposed to merely existing.
+    #[cfg(any(windows, test))]
     pub fn is_displayable(&self) -> bool {
         self.helper.is_some() && self.error.is_none() && !self.rect.is_empty()
     }
@@ -346,6 +343,7 @@ impl BrowserFeature {
     /// Whether any tab currently needs the native child-window presentation
     /// scope. False when every tab is hidden or failed, which is what lets the
     /// scope be dropped instead of staying on top of every window.
+    #[cfg(any(windows, test))]
     pub fn native_surface_needed(&self) -> bool {
         self.tabs
             .values()

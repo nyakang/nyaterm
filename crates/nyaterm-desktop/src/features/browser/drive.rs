@@ -129,6 +129,13 @@ impl NyaTermApp {
     }
 
     /// Ensures every tab has a live helper and a correct viewport.
+    #[cfg_attr(
+        not(windows),
+        allow(
+            dead_code,
+            reason = "the native frame hook is Windows-only; keep the driver type-checked elsewhere"
+        )
+    )]
     pub(in crate::features) fn drive_browser_tabs(
         &mut self,
         window: &mut Window,
