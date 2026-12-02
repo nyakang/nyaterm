@@ -530,6 +530,8 @@ pub(in crate::features) struct SettingsPanel {
         super::workspace::theme_designer::ThemePickerControls,
     pub(in crate::features::pages::settings) keyword_color_pickers:
         super::terminal::keywords::KeywordColorPickerControls,
+    /// Presentation only: retained for this window across category and tab changes.
+    pub(in crate::features::pages::settings) connection_types_collapsed: bool,
     pub(in crate::features::pages::settings) connection_type_drop_target:
         Option<super::workspace::connection_types::ConnectionTypeDropTarget>,
     pub(in crate::features::pages::settings) connection_type_drop_clock_armed: bool,
@@ -618,6 +620,7 @@ impl SettingsPanel {
             ],
             theme_picker_controls: Default::default(),
             keyword_color_pickers: Default::default(),
+            connection_types_collapsed: false,
             connection_type_drop_target: None,
             connection_type_drop_clock_armed: false,
             selects: SelectRegistry::default(),
@@ -1245,14 +1248,7 @@ impl SettingsPanel {
         .sidebar_title(t!("settings.title"))
         .content_scroll_handle(scroll_handle)
         .viewport_width(self.pane_width)
-        .content_max_width(match snapshot.active_tab {
-            SettingsTab::Appearance
-            | SettingsTab::Keybindings
-            | SettingsTab::AiModels
-            | SettingsTab::AiAgents
-            | SettingsTab::SyncBackup => 1024.,
-            _ => 900.,
-        })
+        .content_max_width(settings_content_max_width(snapshot.active_tab))
         .on_content_width_changed(move |width, _, cx| {
             let _ = measured_panel.update(cx, |panel, cx| {
                 if panel.content_width != width {
@@ -1383,8 +1379,8 @@ impl SettingsPanel {
         let apply_label = t!("common.apply");
         let confirm_label = t!("common.confirm");
 
-        div()
-            .debug_selector(|| "settings-footer".into())
+        let content = div()
+            .debug_selector(|| "settings-footer-content".into())
             .min_h(px(48.))
             .flex_none()
             .flex()
@@ -1394,14 +1390,7 @@ impl SettingsPanel {
             .when(self.pane_width < 640. && !status.is_empty(), |this| {
                 this.flex_col().items_stretch()
             })
-            .px(if self.pane_width < 640. {
-                px(16.)
-            } else {
-                px(24.)
-            })
             .py_2()
-            .border_t_1()
-            .border_color(gpui::rgba((palette.border << 8) | 0x66))
             .when(!status.is_empty(), |this| {
                 this.child(
                     div()
@@ -1460,7 +1449,16 @@ impl SettingsPanel {
                             .variant(nyaterm_ui::NyaButtonVariant::Primary),
                         ),
                     ),
-            )
+            );
+        NyaSettingsLayout::aligned_footer(
+            self.pane_width,
+            settings_content_max_width(snapshot.active_tab),
+            content,
+        )
+        .debug_selector(|| "settings-footer".into())
+        .flex_none()
+        .border_t_1()
+        .border_color(gpui::rgba((palette.border << 8) | 0x66))
     }
 }
 
@@ -1469,6 +1467,17 @@ impl SettingsSnapshot {
         self.expanded_groups
             .iter()
             .any(|expanded| expanded == group)
+    }
+}
+
+fn settings_content_max_width(tab: SettingsTab) -> f32 {
+    match tab {
+        SettingsTab::Appearance
+        | SettingsTab::Keybindings
+        | SettingsTab::AiModels
+        | SettingsTab::AiAgents
+        | SettingsTab::SyncBackup => 1024.,
+        _ => 760.,
     }
 }
 
@@ -2631,7 +2640,7 @@ mod tests {
                 vcx.update(|_, cx| {
                     let panel = app.read(cx).settings_panel.read(cx);
                     assert_eq!(panel.pane_width, width);
-                    assert_eq!(panel.content_width, width - sidebar - padding);
+                    assert_eq!(panel.content_width, (width - sidebar - padding).min(760.));
                 });
                 let before = vcx.update(|_, cx| paints(&app, cx));
                 for _ in 0..3 {
@@ -2725,7 +2734,7 @@ mod tests {
             width: 395.,
         });
         vcx.simulate_resize(gpui::size(px(1400.), px(900.)));
-        for width in [300., 395., 639., 640., 1024.] {
+        for width in [300., 395., 639., 640., 1024., 1600.] {
             host.update(vcx, |host, cx| {
                 host.width = width;
                 cx.notify();
@@ -2734,6 +2743,12 @@ mod tests {
                 draw(&app, vcx);
             }
             let footer = vcx.debug_bounds("settings-footer").unwrap();
+            let footer_content = vcx.debug_bounds("settings-footer-content").unwrap();
+            if width >= 640. {
+                let body = vcx.debug_bounds("settings-content-body").unwrap();
+                assert_eq!(footer_content.left(), body.left());
+                assert_eq!(footer_content.right(), body.right());
+            }
             let status = vcx.debug_bounds("settings-footer-status").unwrap();
             let apply = vcx.debug_bounds("settings-apply").unwrap();
             let confirm = vcx.debug_bounds("settings-confirm").unwrap();
@@ -3886,6 +3901,36 @@ mod native_probe {
                             })
                             .await;
                     }
+                    cx.update(|cx| {
+                        app.update(cx, |app, cx| {
+                            app.update_ui_language("zh-CN", cx);
+                            app.update_appearance_theme("github-dark", cx);
+                            app.focus_settings_tab(SettingsTab::General, cx);
+                            app.flush_settings_panel_snapshots(cx);
+                            app.settings_panel.update(cx, |panel, cx| {
+                                panel.connection_types_collapsed = true;
+                                cx.notify();
+                            });
+                        })
+                    });
+                    cx.update_window(window.into(), |_, window, _| {
+                        window.resize(size(px(1600.), px(960.)))
+                    })
+                    .unwrap();
+                    cx.background_executor()
+                        .timer(Duration::from_millis(600))
+                        .await;
+                    let image = cx
+                        .update_window(window.into(), |_, window, _| {
+                            window.render_to_image().unwrap()
+                        })
+                        .unwrap();
+                    let file = std::path::Path::new(&output).join("settings-General-collapsed.png");
+                    cx.background_executor()
+                        .spawn(async move {
+                            image.save(file).unwrap();
+                        })
+                        .await;
                     cx.update(|cx| cx.quit());
                 })
                 .detach();

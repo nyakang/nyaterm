@@ -3383,6 +3383,7 @@
     "unread": "Não lido"
   },
   "settings": {
+    "connectionTypesSummary": "%{count} tipos visíveis · Padrão: %{kind}",
     "basicPreferences": "Configurações básicas",
     "windowConnectionBehavior": "Comportamento de janelas e conexões",
     "sessionBehavior": "Comportamento da sessão",

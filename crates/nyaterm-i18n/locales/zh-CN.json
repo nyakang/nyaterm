@@ -3383,6 +3383,7 @@
     "unread": "未读"
   },
   "settings": {
+    "connectionTypesSummary": "已显示 %{count} 种 · 默认 %{kind}",
     "basicPreferences": "基础设置",
     "windowConnectionBehavior": "窗口与连接行为",
     "sessionBehavior": "会话行为",

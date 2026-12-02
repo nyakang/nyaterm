@@ -3,7 +3,7 @@ use crate::ThemePalette;
 use gpui::{FontWeight, SharedString, div, prelude::*, px, rgb, rgba};
 use std::borrow::Cow;
 
-pub const SETTINGS_LABEL_WIDTH_PX: f32 = 360.;
+pub const SETTINGS_LABEL_WIDTH_PX: f32 = 280.;
 pub const SETTINGS_CONTROL_WIDTH_PX: f32 = 260.;
 pub const SETTINGS_COLUMN_GAP_PX: f32 = 16.;
 pub const SETTINGS_GROUP_GAP_PX: f32 = 24.;
@@ -44,7 +44,7 @@ pub fn settings_form_row_body(
                 .child(
                     div()
                         .text_size(px(14.))
-                        .font_weight(FontWeight(500.))
+                        .font_weight(FontWeight::NORMAL)
                         .text_color(rgb(palette.text))
                         .child(label),
                 )
@@ -196,7 +196,7 @@ pub fn ai_field_body(
                 .child(
                     div()
                         .text_size(px(14.))
-                        .font_weight(FontWeight::MEDIUM)
+                        .font_weight(FontWeight::NORMAL)
                         .child(label),
                 )
                 .when_some(desc, |body, desc| {
@@ -270,7 +270,7 @@ pub fn terminal_action_matcher_row_body(
                         .child(
                             div()
                                 .text_size(px(12.))
-                                .font_weight(FontWeight(500.))
+                                .font_weight(FontWeight::NORMAL)
                                 .text_color(rgb(palette.text))
                                 .child(label),
                         )

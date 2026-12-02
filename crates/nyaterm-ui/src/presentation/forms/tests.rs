@@ -37,7 +37,7 @@ fn settings_rows_align_controls_and_wrap_without_clipping_text(cx: &mut TestAppC
         description: false,
     });
     cx.simulate_resize(size(px(1200.), px(900.)));
-    for width in [900., 636., 635., 300., 220.] {
+    for width in [760., 556., 555., 300., 220.] {
         for switch in [false, true] {
             for description in [false, true] {
                 fixture.update(cx, |fixture, cx| {
@@ -60,8 +60,8 @@ fn settings_rows_align_controls_and_wrap_without_clipping_text(cx: &mut TestAppC
                 assert!(control.right() <= row.right());
                 assert!(control.bottom() <= row.bottom());
                 assert!(row.size.height >= px(if description { 56. } else { 44. }));
-                if width >= 636. {
-                    assert_eq!(control.left() - row.left(), px(376.));
+                if width >= 556. {
+                    assert_eq!(control.left() - row.left(), px(296.));
                 } else {
                     assert_eq!(control.left(), row.left());
                     assert!(
