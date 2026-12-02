@@ -62,9 +62,9 @@ pub(super) fn run_connection_test(
         // A browser connection has no transport to authenticate against: the
         // address is validated by the editor and opened by the desktop, so a
         // "connection test" has nothing to measure.
-        ConnectionType::Browser { .. } => {
-            Err("browser connections have no connection test".to_string().into())
-        }
+        ConnectionType::Browser { .. } => Err("browser connections have no connection test"
+            .to_string()
+            .into()),
         ConnectionType::Ssh { host, port, .. } | ConnectionType::Mosh { host, port, .. } => {
             // The builder normally refreshes a saved connection by id. A test
             // must use the draft, including unsaved edits, so give it an id

@@ -7,13 +7,11 @@
 
 use gpui::{
     Bounds, Context, InteractiveElement as _, IntoElement, ParentElement as _, Point,
-    StatefulInteractiveElement as _, Styled as _, canvas, div,
-    prelude::FluentBuilder as _, px, rgb,
+    StatefulInteractiveElement as _, Styled as _, canvas, div, prelude::FluentBuilder as _, px,
+    rgb,
 };
 use nyaterm_browser::{BrowserCommand, PhysicalRect};
-use nyaterm_ui::{
-    NyaButton, NyaContextMenu, NyaIconButton, NyaInput, NyaMenuItem, NyaTooltip,
-};
+use nyaterm_ui::{NyaButton, NyaContextMenu, NyaIconButton, NyaInput, NyaMenuItem, NyaTooltip};
 use rust_i18n::t;
 
 use crate::features::NyaTermApp;
@@ -67,9 +65,7 @@ fn browser_error_text(error: &str, context: FailureContext<'_>) -> String {
         // three different answers: nothing to send, a secret that was refused,
         // and a domain logon that no password can satisfy.
         "authentication_credentials_required" => match context.challenge {
-            Some("negotiate" | "ntlm") => {
-                t!("browser.errorWindowsIntegratedAuth").to_string()
-            }
+            Some("negotiate" | "ntlm") => t!("browser.errorWindowsIntegratedAuth").to_string(),
             // Naming the identity is what turns "check your password" into
             // something the user can verify: a connection that still holds the
             // old default username looks identical to a wrong password
@@ -122,8 +118,8 @@ impl NyaTermApp {
         // An authentication failure that this build cannot answer has one way
         // forward, and it is the system browser: it can use the Windows account
         // that a stored password could never stand in for.
-        let authentication_error = error_code.as_deref()
-            == Some(nyaterm_browser::error::AUTHENTICATION_REQUIRED);
+        let authentication_error =
+            error_code.as_deref() == Some(nyaterm_browser::error::AUTHENTICATION_REQUIRED);
         let login = tab
             .credentials
             .as_ref()
@@ -183,9 +179,11 @@ impl NyaTermApp {
                                             format!("browser-external-error-{id}"),
                                             t!("browser.openExternal"),
                                         )
-                                        .on_click(cx.listener(move |app, _, _, cx| {
-                                            app.open_browser_tab_externally(&external_id, cx);
-                                        })),
+                                        .on_click(
+                                            cx.listener(move |app, _, _, cx| {
+                                                app.open_browser_tab_externally(&external_id, cx);
+                                            }),
+                                        ),
                                     )
                                 })
                                 .when(certificate_error, |row| {
@@ -198,9 +196,11 @@ impl NyaTermApp {
                                             format!("browser-trust-{id}"),
                                             t!("browser.trustCertificateOnce"),
                                         )
-                                        .on_click(cx.listener(move |app, _, _, cx| {
-                                            app.trust_browser_certificate(&trust_id, cx);
-                                        })),
+                                        .on_click(
+                                            cx.listener(move |app, _, _, cx| {
+                                                app.trust_browser_certificate(&trust_id, cx);
+                                            }),
+                                        ),
                                     )
                                 })
                                 .child(
@@ -211,9 +211,11 @@ impl NyaTermApp {
                                     .size(px(32.))
                                     .icon_size(px(18.))
                                     .tooltip(t!("browser.retry"))
-                                    .on_click(cx.listener(move |app, _, _, cx| {
-                                        app.retry_browser_tab(&retry_id, cx);
-                                    })),
+                                    .on_click(cx.listener(
+                                        move |app, _, _, cx| {
+                                            app.retry_browser_tab(&retry_id, cx);
+                                        },
+                                    )),
                                 ),
                         ),
                 )
@@ -328,10 +330,7 @@ impl NyaTermApp {
         // The address is an input, not a label: a management page that only
         // accepts a different path must not force the user back to the
         // connections list to change one segment.
-        let address = self
-            .browser
-            .get(id)
-            .and_then(|tab| tab.address.clone());
+        let address = self.browser.get(id).and_then(|tab| tab.address.clone());
         let address_row = match address {
             Some(address) => div()
                 .flex_1()
@@ -421,17 +420,15 @@ impl NyaTermApp {
             .flex()
             .items_center()
             .gap_0p5()
-            .child(
-                self.browser_text_button(
-                    format!("browser-zoom-out-{id}"),
-                    "\u{2212}",
-                    t!("browser.zoomOut").to_string(),
-                    zoom_milli > MIN_ZOOM_MILLI,
-                    palette.text_muted,
-                    cx,
-                    move |app, cx| app.zoom_browser_tab(&zoom_out, -1, cx),
-                ),
-            )
+            .child(self.browser_text_button(
+                format!("browser-zoom-out-{id}"),
+                "\u{2212}",
+                t!("browser.zoomOut").to_string(),
+                zoom_milli > MIN_ZOOM_MILLI,
+                palette.text_muted,
+                cx,
+                move |app, cx| app.zoom_browser_tab(&zoom_out, -1, cx),
+            ))
             .child(
                 div()
                     .id(gpui::SharedString::from(format!("browser-zoom-reset-{id}")))
@@ -453,17 +450,15 @@ impl NyaTermApp {
                     }))
                     .child(format!("{}%", zoom_milli / 10)),
             )
-            .child(
-                self.browser_text_button(
-                    format!("browser-zoom-in-{id}"),
-                    "+",
-                    t!("browser.zoomIn").to_string(),
-                    zoom_milli < MAX_ZOOM_MILLI,
-                    palette.text_muted,
-                    cx,
-                    move |app, cx| app.zoom_browser_tab(&zoom_in, 1, cx),
-                ),
-            )
+            .child(self.browser_text_button(
+                format!("browser-zoom-in-{id}"),
+                "+",
+                t!("browser.zoomIn").to_string(),
+                zoom_milli < MAX_ZOOM_MILLI,
+                palette.text_muted,
+                cx,
+                move |app, cx| app.zoom_browser_tab(&zoom_in, 1, cx),
+            ))
             .into_any_element()
     }
 
@@ -526,9 +521,7 @@ impl NyaTermApp {
             }))
             .cursor_pointer()
             .hover(move |this| this.bg(rgb(palette.hover)))
-            .tooltip(move |window, cx| {
-                NyaTooltip::new(t!("browser.usageHint")).build(window, cx)
-            })
+            .tooltip(move |window, cx| NyaTooltip::new(t!("browser.usageHint")).build(window, cx))
             .child(format!("{}/{}", usage.live, usage.budget));
         NyaContextMenu::new_dynamic(badge, move |_, cx| {
             let Some(app) = app.upgrade() else {
@@ -547,10 +540,7 @@ impl NyaTermApp {
                         } else {
                             t!("browser.usageIdle").to_string()
                         };
-                        (
-                            id.clone(),
-                            format!("{}  ·  {}", tab.display_title(), state),
-                        )
+                        (id.clone(), format!("{}  ·  {}", tab.display_title(), state))
                     })
                     .collect();
                 (items, app.browser.usage())
@@ -640,18 +630,21 @@ impl NyaTermApp {
                 })),
         )
         .child(
-            NyaIconButton::new(format!("browser-find-next-{id}"), "icons/fe/arrow-right.svg")
-                .size(px(22.))
-                .icon_size(px(12.))
-                .tooltip(t!("browser.findNext"))
-                .on_click(cx.listener(move |app, _, _, cx| {
-                    let query = app
-                        .browser
-                        .get(&next_id)
-                        .map(|tab| tab.find_query.clone())
-                        .unwrap_or_default();
-                    app.find_in_browser_tab(&next_id, &query, true, cx);
-                })),
+            NyaIconButton::new(
+                format!("browser-find-next-{id}"),
+                "icons/fe/arrow-right.svg",
+            )
+            .size(px(22.))
+            .icon_size(px(12.))
+            .tooltip(t!("browser.findNext"))
+            .on_click(cx.listener(move |app, _, _, cx| {
+                let query = app
+                    .browser
+                    .get(&next_id)
+                    .map(|tab| tab.find_query.clone())
+                    .unwrap_or_default();
+                app.find_in_browser_tab(&next_id, &query, true, cx);
+            })),
         )
         .child(
             NyaIconButton::new(format!("browser-find-close-{id}"), "icons/fe/delete.svg")
@@ -688,10 +681,8 @@ impl NyaTermApp {
             .child(
                 canvas(
                     move |bounds, window, cx| {
-                        let clipped = bounds.intersect(&Bounds::new(
-                            Point::default(),
-                            window.viewport_size(),
-                        ));
+                        let clipped = bounds
+                            .intersect(&Bounds::new(Point::default(), window.viewport_size()));
                         let rect = browser_phys_rect(clipped, window.scale_factor());
                         let app = app.clone();
                         let session = session.clone();
@@ -727,12 +718,7 @@ impl NyaTermApp {
             .into_any_element()
     }
 
-    fn update_browser_viewport(
-        &mut self,
-        id: &str,
-        rect: PhysicalRect,
-        cx: &mut Context<Self>,
-    ) {
+    fn update_browser_viewport(&mut self, id: &str, rect: PhysicalRect, cx: &mut Context<Self>) {
         let Some(tab) = self.browser.get_mut(id) else {
             return;
         };
@@ -770,9 +756,7 @@ impl NyaTermApp {
         let connection = self.connection_state.connection_by_id(id).cloned();
         let policy = connection.as_ref().map(|connection| {
             (
-                connection
-                    .config
-                    .browser_allow_invalid_certificates(),
+                connection.config.browser_allow_invalid_certificates(),
                 self.browser_proxy_for(connection),
             )
         });
@@ -863,9 +847,8 @@ impl NyaTermApp {
             };
             let _ = this.update(cx, |this, cx| {
                 if let Err(error) = result {
-                    this.shell.set_status(
-                        t!("browser.addressInvalid", error = error).to_string(),
-                    );
+                    this.shell
+                        .set_status(t!("browser.addressInvalid", error = error).to_string());
                     cx.notify();
                 }
             });

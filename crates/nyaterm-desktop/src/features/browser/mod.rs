@@ -523,7 +523,9 @@ impl BrowserFeature {
     /// scope. False when every tab is hidden or failed, which is what lets the
     /// scope be dropped instead of staying on top of every window.
     pub fn native_surface_needed(&self) -> bool {
-        self.tabs.values().any(|tab| tab.visible && tab.is_displayable())
+        self.tabs
+            .values()
+            .any(|tab| tab.visible && tab.is_displayable())
     }
 
     /// Opens the tab for a connection. `None` when one is already open, so the
@@ -620,8 +622,7 @@ impl BrowserFeature {
                     // the next, unrelated failure read as a domain logon.
                     tab.auth_scheme = None;
                 } else {
-                    let error =
-                        error.unwrap_or_else(|| "the page did not load".to_string());
+                    let error = error.unwrap_or_else(|| "the page did not load".to_string());
                     // A challenge is not a verdict while the identity question
                     // is still open: the answer may be one store read away, and
                     // painting the error would flash a failure the user cannot
@@ -651,10 +652,9 @@ impl BrowserFeature {
                         tab.net_retries_left -= 1;
                         tab.retry_not_before = Some(
                             Instant::now()
-                                + TRANSIENT_RETRY_DELAYS
-                                    .get(attempt)
-                                    .copied()
-                                    .unwrap_or(TRANSIENT_RETRY_DELAYS[TRANSIENT_RETRY_DELAYS.len() - 1]),
+                                + TRANSIENT_RETRY_DELAYS.get(attempt).copied().unwrap_or(
+                                    TRANSIENT_RETRY_DELAYS[TRANSIENT_RETRY_DELAYS.len() - 1],
+                                ),
                         );
                         tab.loading = true;
                     } else if tab.credentials.is_some()
@@ -939,7 +939,10 @@ mod tests {
                 message: "the WebView2 runtime is missing".to_string(),
             }
         ));
-        assert_eq!(tab.error.as_deref(), Some("the WebView2 runtime is missing"));
+        assert_eq!(
+            tab.error.as_deref(),
+            Some("the WebView2 runtime is missing")
+        );
     }
 
     #[test]
@@ -1066,7 +1069,10 @@ mod tests {
         );
         assert!(!tab.credentials_pending);
         assert!(tab.deferred_auth_error.is_none(), "the reload consumes it");
-        assert!(tab.error.is_none(), "the caller clears the page for a retry");
+        assert!(
+            tab.error.is_none(),
+            "the caller clears the page for a retry"
+        );
     }
 
     #[test]

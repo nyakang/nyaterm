@@ -96,7 +96,10 @@ fn a_failed_challenge_with_the_answer_already_in_the_vault_is_a_reload() {
     let mut tab = BrowserTab::new("switch".to_string(), "http://10.11.8.60/".to_string());
     tab.await_credentials();
     refused(&mut tab);
-    assert_eq!(tab.deferred_auth_error.as_deref(), Some(AUTHENTICATION_REQUIRED));
+    assert_eq!(
+        tab.deferred_auth_error.as_deref(),
+        Some(AUTHENTICATION_REQUIRED)
+    );
     let outcome = tab.settle_credentials(Some(BrowserCredentials {
         username: "admin".to_string(),
         password: "s3cret".to_string(),

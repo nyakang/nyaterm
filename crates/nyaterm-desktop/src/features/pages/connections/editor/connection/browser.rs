@@ -155,5 +155,7 @@ fn browser_basic(
         body = body.child(authentication::saved_password_account(section, cx));
     }
     body.child(authentication::login_identity_without_account(section, cx))
-        .child(authentication::password_authentication_after_account(section, cx))
+        .child(authentication::password_authentication_after_account(
+            section, cx,
+        ))
 }

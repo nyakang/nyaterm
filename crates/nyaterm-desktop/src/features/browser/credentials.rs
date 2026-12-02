@@ -45,7 +45,11 @@ pub(crate) fn credentials_without_vault(
     if !is_browser_connection(connection) {
         return None;
     }
-    let username = connection.config.browser_username().unwrap_or_default().trim();
+    let username = connection
+        .config
+        .browser_username()
+        .unwrap_or_default()
+        .trim();
     let auth = connection.auth.as_ref()?;
     if auth.mode == "none" {
         return None;
@@ -62,7 +66,10 @@ pub(crate) fn credentials_without_vault(
         return None;
     }
     let password = direct_password(auth)?;
-    Some(BrowserCredentials::new(username.to_string(), password.to_string()))
+    Some(BrowserCredentials::new(
+        username.to_string(),
+        password.to_string(),
+    ))
 }
 
 /// Username the page should be signed in as.
@@ -76,9 +83,16 @@ pub(crate) fn browser_login_username(
     if !is_browser_connection(connection) {
         return String::new();
     }
-    let username = connection.config.browser_username().unwrap_or_default().trim();
+    let username = connection
+        .config
+        .browser_username()
+        .unwrap_or_default()
+        .trim();
     if username.is_empty() {
-        account_username.map(str::trim).unwrap_or_default().to_string()
+        account_username
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string()
     } else {
         username.to_string()
     }
@@ -188,7 +202,10 @@ mod tests {
         let connection = console(serde_json::json!({
             "auth": { "mode": "password", "password_id": "ops" }
         }));
-        assert_eq!(browser_login_username(&connection, Some("deploy")), "deploy");
+        assert_eq!(
+            browser_login_username(&connection, Some("deploy")),
+            "deploy"
+        );
         // The connection's own spelling wins when it has one.
         let named = console(serde_json::json!({
             "username": "admin",

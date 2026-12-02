@@ -874,5 +874,4 @@ impl NyaTermApp {
         })
         .into_any_element()
     }
-
 }

@@ -56,8 +56,9 @@ pub(crate) fn open_url(url: &str) -> Result<(), String> {
     {
         match spawn_launcher("xdg-open", &[], url) {
             Ok(()) => Ok(()),
-            Err(first) => spawn_launcher("gio", &["open"], url)
-                .map_err(|second| format!("{first}; {second}")),
+            Err(first) => {
+                spawn_launcher("gio", &["open"], url).map_err(|second| format!("{first}; {second}"))
+            }
         }
     }
 
