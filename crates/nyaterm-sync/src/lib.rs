@@ -4,6 +4,7 @@ pub mod engine;
 pub mod extensions;
 pub mod protocol;
 pub mod selection;
+pub mod terminal_macros;
 pub mod trust;
 
 pub mod auto_sync;

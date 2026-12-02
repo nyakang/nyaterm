@@ -262,6 +262,7 @@ impl NyaTermApp {
                             &mut pending_frame_outputs,
                             &mut drain_timings,
                         );
+                        self.macro_output_boundary(&session_id, &token);
                         if let Some(event) = self
                             .mcp
                             .capabilities
@@ -564,6 +565,7 @@ impl NyaTermApp {
         {
             return false;
         }
+        self.stop_macros_for_session(&session_id, cx);
         self.note_trzsz_output_discontinuity(&session_id);
         self.cancel_xymodem_transfer(&session_id);
         let mut root_chrome_dirty = self.note_zmodem_output_discontinuity(&session_id, bytes, cx);

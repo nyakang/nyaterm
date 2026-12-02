@@ -272,10 +272,29 @@ impl ConnectionStore {
         self.apply_selected_observed(prepared, password, |_| {})
     }
 
+    pub fn apply_selected_plan_with_macros(
+        &self,
+        prepared: PreparedSelectedApply,
+        password: &str,
+        macros: Option<&nyaterm_sync::terminal_macros::MacroSyncPlan>,
+    ) -> Result<SelectedReplica, StorageError> {
+        self.apply_selected_and_macros_observed(prepared, password, macros, |_| {})
+    }
+
     fn apply_selected_observed(
+        &self,
+        prepared: PreparedSelectedApply,
+        password: &str,
+        observe: impl FnMut(ApplyPoint),
+    ) -> Result<SelectedReplica, StorageError> {
+        self.apply_selected_and_macros_observed(prepared, password, None, observe)
+    }
+
+    fn apply_selected_and_macros_observed(
         &self,
         mut prepared: PreparedSelectedApply,
         password: &str,
+        macros: Option<&nyaterm_sync::terminal_macros::MacroSyncPlan>,
         mut observe: impl FnMut(ApplyPoint),
     ) -> Result<SelectedReplica, StorageError> {
         prepared.plan.validate().map_err(|_| invalid())?;
@@ -325,6 +344,9 @@ impl ConnectionStore {
             return Err(StorageError::CloudSyncLocalChanged);
         }
         observe(ApplyPoint::Locked);
+        if let Some(plan) = macros {
+            self.write_macro_sync_plan(&txn, &prepared.destination, password, plan)?;
+        }
         let effective = write_sync_business(
             &txn,
             &snapshot,

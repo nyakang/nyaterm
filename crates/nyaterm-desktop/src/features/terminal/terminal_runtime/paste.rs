@@ -263,7 +263,18 @@ impl NyaTermApp {
             self.scroll_terminal_to_bottom(cx);
         }
 
-        let peers = self.sync_peer_session_ids(&session_id);
+        let peers = if self
+            .commands
+            .macros
+            .recording
+            .as_ref()
+            .is_some_and(|recording| {
+                recording.session == session_id && recording.recorder.sensitive()
+            }) {
+            Vec::new()
+        } else {
+            self.sync_peer_session_ids(&session_id)
+        };
         let mut ok_sessions = Vec::new();
         let recording_bytes = text.as_bytes();
         let primary_bytes = match self.wrap_terminal_paste_bytes_for_session(&session_id, text) {

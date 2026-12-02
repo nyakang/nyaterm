@@ -2472,3 +2472,104 @@ fn wrap_changes_invalidate_retained_and_cached_history_even_when_text_is_identic
         ));
     }
 }
+
+#[test]
+fn macro_accepted_transport_input_uses_confirmed_shell_text_without_prompt_or_automation() {
+    use crate::features::terminal::terminal_runtime::StagedCommandInput;
+    use crate::models::SessionLaunchConfig;
+    use nyaterm_core::terminal::editing::{EditCapability, EditPhase};
+    use nyaterm_core::terminal_macro::MacroStep;
+    use nyaterm_terminal::editing::InputMapping;
+    use nyaterm_transport::TelnetSessionConfig;
+    use std::net::TcpListener;
+
+    let root = TestConfigDir::new("nyaterm-macro-accepted-wire");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "fixture");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let config = TelnetSessionConfig {
+        host: "127.0.0.1".into(),
+        port: listener.local_addr().unwrap().port(),
+        raw_tcp: true,
+        send_naws: false,
+        keep_alive_interval_secs: 0,
+        auto_login: nyaterm_transport::TelnetAutoLoginConfig {
+            enabled: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let (manager, id) = cx.update_entity(&app, |app, _| {
+        let manager = app.session.manager_handle();
+        let info = manager.create_telnet_session(config.clone()).unwrap();
+        let mut metadata = app.session.metadata("fixture").unwrap().clone();
+        metadata.launch_config = SessionLaunchConfig::Telnet(config);
+        app.session.register_session_metadata(&info.id, metadata);
+        app.session.select_active_session(&info.id);
+        app.terminal
+            .seed_session_view(info.id.clone(), "$ echo hi".into(), "UTF-8");
+        app.terminal.editing.activate(&info.id);
+        (manager, info.id)
+    });
+    let (_peer, _) = listener.accept().unwrap();
+    cx.update_entity(&app, |app, cx| {
+        app.start_macro_recording(id.clone(), cx);
+        app.write_session_input_recorded(&id, b"ec").unwrap();
+        app.write_session_input_recorded(&id, b"\t").unwrap();
+        let state = app.terminal.editing.state_mut();
+        state.model.input.value = "echo hi".into();
+        state.model.input.cursor = 7;
+        state.model.phase = EditPhase::Ready;
+        state.capability = EditCapability::MarkedShell;
+        state.awaiting_snapshot = false;
+        state.mapping = Some(InputMapping {
+            cells: vec![],
+            end: (0, 9),
+            row_revisions: vec![],
+            anchor: None,
+        });
+        app.write_session_input_recorded(&id, b"\r").unwrap();
+        let run_id = app.commands.staged.begin(std::slice::from_ref(&id));
+        assert!(
+            app.try_write_staged_quick_command_input(
+                &id,
+                b"automated-fixture",
+                run_id,
+                StagedCommandInput::Literal,
+            )
+            .is_ok()
+        );
+        app.commands.staged.end_run(run_id);
+        app.write_session_sensitive_input(&id, b"secret-fixture\r")
+            .unwrap();
+        app.stop_macro_recording(cx);
+        let program = app
+            .commands
+            .macros
+            .editor
+            .as_ref()
+            .unwrap()
+            .document
+            .program()
+            .unwrap();
+        assert_eq!(
+            program[0],
+            MacroStep::SendText {
+                text: "echo hi".into(),
+                enter: true
+            }
+        );
+        let serialized = serde_json::to_string(&program).unwrap();
+        assert!(!serialized.contains("automated-fixture"));
+        assert!(!serialized.contains("secret-fixture"));
+        assert!(program.iter().any(|step| matches!(
+            step,
+            MacroStep::RequestInput {
+                sensitive: true,
+                ..
+            }
+        )));
+    });
+    manager.close(&id).unwrap();
+}

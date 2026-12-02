@@ -117,6 +117,21 @@ pub(super) struct TerminalInputState {
 }
 
 impl TerminalFeatureState {
+    pub(in crate::features) fn observe_macro_output(
+        &self,
+        session: String,
+        condition: nyaterm_terminal_runtime::frame::OutputCondition,
+    ) -> nyaterm_terminal_runtime::frame::OutputSubscription {
+        self.view.frame_pipeline.observe_output(session, condition)
+    }
+
+    pub(in crate::features) fn macro_alternate_screen(&self, session: &str) -> bool {
+        self.view
+            .views
+            .get(session)
+            .is_some_and(|view| view.screen.alternate_screen())
+    }
+
     pub(in crate::features) fn begin_serial_reconnect_enter(&mut self, session_id: String) -> u64 {
         self.input.next_serial_reconnect_enter =
             self.input.next_serial_reconnect_enter.wrapping_add(1);

@@ -32,6 +32,11 @@ struct StagedRun {
 }
 
 impl StagedQuickCommands {
+    pub(in crate::features) fn has_owner(&self, session: &str) -> bool {
+        self.owners
+            .get(session)
+            .is_some_and(|owners| !owners.is_empty())
+    }
     pub(in crate::features) fn begin(&mut self, targets: &[String]) -> u64 {
         self.register(targets, false)
     }

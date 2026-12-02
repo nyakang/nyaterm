@@ -332,6 +332,12 @@ impl NyaTermApp {
                             .text_color(rgb(palette.text_muted))
                             .child(t!("panel.quickCommands")),
                     )
+                    .child(small_button(
+                        palette,
+                        "terminal-macros-open",
+                        t!("macro.title"),
+                        cx.listener(|this, _, _, cx| this.open_terminal_macros(cx)),
+                    ))
                     .when(total_commands > 0, |this| {
                         this.child(
                             div()

@@ -242,7 +242,7 @@ fn acknowledge(record: &mut SelectedReplica, ticket: &SelectedPublication) {
     }
 }
 
-fn ensure_settings(
+pub(super) fn ensure_settings(
     store: &StoreBlockingClient,
     settings: &CloudSyncSettings,
     control: &CloudSyncOperationControl,

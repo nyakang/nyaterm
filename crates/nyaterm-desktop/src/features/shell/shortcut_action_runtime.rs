@@ -117,6 +117,9 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.commands.macros.modal_open() && invocation.id != ShortcutId::LockScreen {
+            return true;
+        }
         // Native menu accelerators use the same semantic actions as the keymap.
         // Recheck lifecycle and lock state before either dispatch path executes.
         if cfg!(target_os = "macos")

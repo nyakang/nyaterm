@@ -1074,6 +1074,24 @@ impl NyaTermApp {
                 "terminal output frame geometry"
             );
         }
+        if let Some(recording) = self
+            .commands
+            .macros
+            .recording
+            .as_mut()
+            .filter(|recording| recording.session == session_id)
+        {
+            if effects.shell_command_finished {
+                recording.recorder.command_finished();
+            }
+            if skipped_output_bytes > 0
+                || effects
+                    .shell_lifecycle
+                    .contains(&nyaterm_terminal::ShellLifecycleEvent::Lost)
+            {
+                recording.recorder.set_paused(true);
+            }
+        }
         self.observe_recording_prompt_output(&session_id, &visible_text);
         let is_active = self.session.active_id() == Some(session_id.as_str());
         if is_active

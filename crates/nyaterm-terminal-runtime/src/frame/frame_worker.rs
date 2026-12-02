@@ -37,6 +37,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 pub struct TerminalFrameSession {
+    observed_text: nyaterm_terminal::observed_text::ObservedText,
+    output_watch: Option<super::observation::OutputWatch>,
     prediction: Option<std::sync::Arc<nyaterm_terminal::prediction::TerminalPrediction>>,
     mosh_sequence: u64,
     pub(super) screen: TerminalScreen,
@@ -84,6 +86,8 @@ impl TerminalFrameSession {
             tracing::warn!(%error, "terminal encoding configuration rejected");
         }
         Self {
+            observed_text: Default::default(),
+            output_watch: None,
             screen,
             prediction: None,
             mosh_sequence: 0,
@@ -115,6 +119,8 @@ impl TerminalFrameSession {
         self.screen.retire_local_progress();
         self.prediction = None;
         self.mosh_sequence = 0;
+        self.output_watch = None;
+        self.observed_text = Default::default();
         self.screen.reset_stream_state();
         self.screen.reset_session_input_protocols();
         self.output_decoder.reset_decoder();
@@ -214,6 +220,8 @@ impl TerminalFrameSession {
             session_id,
             data,
             recording_writer,
+            &mut self.output_watch,
+            &mut self.observed_text,
         );
         self.revision = self.revision.saturating_add(1);
         result
@@ -456,10 +464,11 @@ pub(super) fn terminal_advance_result(
     session_id: &str,
     data: &[u8],
     recording_writer: &RecordingWriteHandle,
+    watch: &mut Option<super::observation::OutputWatch>,
+    observed_text: &mut nyaterm_terminal::observed_text::ObservedText,
 ) -> TerminalAdvanceResult {
     let recording_text = recording_decoder.decode_output_text(data);
     let recording_text_bytes = recording_text.len();
-    recording_writer.write_output(session_id.to_string(), recording_text);
     let (feed, skipped_output_bytes) = protect_terminal_output_burst(screen, output_decoder, data);
     screen.advance(feed);
     // Only the tail is ever kept, so cap inside the decoder rather than
@@ -467,6 +476,17 @@ pub(super) fn terminal_advance_result(
     let visible_text =
         output_decoder.decode_output_text_tail(feed, TERMINAL_FRAME_VISIBLE_TEXT_TAIL_CAP);
     let effects = screen.take_effects();
+    if let Some(watch) = watch {
+        watch.observe(
+            observed_text,
+            &recording_text,
+            &effects.shell_lifecycle,
+            skipped_output_bytes > 0 || screen.alternate_screen(),
+        );
+    } else {
+        observed_text.feed(&recording_text, |_| {});
+    }
+    recording_writer.write_output(session_id.to_string(), recording_text);
     TerminalAdvanceResult {
         visible_text,
         recording_text_bytes,
@@ -551,6 +571,23 @@ pub(super) fn run_terminal_frame_processor(
             push_terminal_frame_worker_event(queue, event);
         };
         match command {
+            TerminalFrameCommand::ObserveOutput {
+                session_id,
+                condition,
+                ready,
+                result,
+            } => {
+                if let Some(session) = sessions.get_mut(&session_id) {
+                    session.output_watch = Some(super::observation::OutputWatch::new(
+                        condition,
+                        result,
+                        session.screen.command_running(),
+                    ));
+                    let _ = ready.send(true);
+                } else {
+                    let _ = ready.send(false);
+                }
+            }
             TerminalFrameCommand::SetColorPalette { palette } => {
                 if color_palette != palette {
                     color_palette = palette;
@@ -695,6 +732,8 @@ pub(super) fn run_terminal_frame_processor(
                     let started_at = Instant::now();
                     // Application presentation is never source output: no recording,
                     // prompt observation, credentials, or transport side effects.
+                    session.output_watch = None;
+                    session.observed_text = Default::default();
                     session.screen.reset_stream_state();
                     session.screen.advance_decoded_text(&text);
                     session.screen.take_effects();
@@ -724,6 +763,8 @@ pub(super) fn run_terminal_frame_processor(
             TerminalFrameCommand::AppendLocalText { session_id, text } => {
                 if let Some(session) = sessions.get_mut(&session_id) {
                     let started_at = Instant::now();
+                    session.output_watch = None;
+                    session.observed_text = Default::default();
                     session.screen.reset_stream_state();
                     session.output_decoder.reset_decoder();
                     session.recording_decoder.reset_decoder();
@@ -868,6 +909,9 @@ pub(super) fn run_terminal_frame_processor(
                     push_event(&event_queue, TerminalFrameEvent::Search(stale));
                 }
                 snapshot_priority.remove(&session_id);
+                if let Some(session) = sessions.get_mut(&session_id) {
+                    session.output_watch = None;
+                }
                 if let Err(std::sync::mpsc::SendError(Some(session))) =
                     response_tx.send(sessions.remove(&session_id))
                 {

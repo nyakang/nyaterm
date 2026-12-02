@@ -79,6 +79,21 @@ pub(super) fn terminal_frame_output_commands(
 }
 
 impl TerminalFramePipeline {
+    pub fn observe_output(
+        &self,
+        session_id: String,
+        condition: super::OutputCondition,
+    ) -> super::OutputSubscription {
+        let (ready_tx, ready) = futures::channel::oneshot::channel();
+        let (result_tx, result) = futures::channel::oneshot::channel();
+        let _ = self.command_tx.send(TerminalFrameCommand::ObserveOutput {
+            session_id,
+            condition,
+            ready: ready_tx,
+            result: result_tx,
+        });
+        super::OutputSubscription { ready, result }
+    }
     pub fn submit_mosh_frame(
         &self,
         session_id: String,

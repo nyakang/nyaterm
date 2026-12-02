@@ -495,6 +495,10 @@ impl NyaTermApp {
     fn on_text_input_changed(&mut self, id: SharedString, text: String, cx: &mut Context<Self>) {
         // Remote panels render cached snapshots, so their input subscriptions need the
         // same deferred flush boundary as panel event handlers.
+        if let Some(field) = id.strip_prefix("macro.") {
+            self.apply_macro_input(field, text, cx);
+            return;
+        }
         let remote_panel_input = id.starts_with("remote.");
         if let Some(host) = id.strip_prefix("tmux.command.") {
             self.on_tmux_command_draft(host, text, cx);

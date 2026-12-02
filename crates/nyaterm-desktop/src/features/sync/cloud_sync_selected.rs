@@ -1,4 +1,5 @@
 //! Selected synchronization owns orchestration; Store owns the atomic apply.
+mod macros;
 mod publication;
 mod remote;
 mod rotation;
@@ -16,6 +17,7 @@ use std::collections::BTreeSet;
 use uuid::Uuid;
 
 pub(super) struct Preview {
+    macros: Option<macros::Preview>,
     pub apply: PreparedSelectedApply,
     pub migration: bool,
     browser_upgrade: bool,
@@ -219,6 +221,93 @@ impl Preview {
                     .collect(),
             });
         }
+        if let Some(macros) = &self.macros {
+            let replica =
+                SyncReplica::load(&macros.plan.replica, Uuid::nil()).map_err(|_| invalid())?;
+            let current = nyaterm_sync::terminal_macros::project(&macros.plan.expected_catalog)
+                .map_err(|_| invalid())?;
+            let resources = macros
+                .plan
+                .effective
+                .keys()
+                .filter_map(|key| SyncFieldId::from_key(key))
+                .filter(|field| field.field == "$present")
+                .count();
+            summary.resources += resources;
+            if let Some(category) = summary
+                .categories
+                .iter_mut()
+                .find(|item| item.category == CloudSyncCategory::Commands)
+            {
+                category.resources += resources;
+                category.conflicts += macros.plan.conflicts.len();
+                for document in macros.plan.catalog().map_err(|_| invalid())?.macros {
+                    match macros
+                        .plan
+                        .expected_catalog
+                        .macros
+                        .iter()
+                        .find(|old| old.id == document.id)
+                    {
+                        None => category.added += 1,
+                        Some(old) if old != &document => category.modified += 1,
+                        _ => {}
+                    }
+                }
+                let next = macros.plan.catalog().map_err(|_| invalid())?;
+                category.deleted += macros
+                    .plan
+                    .expected_catalog
+                    .macros
+                    .iter()
+                    .filter(|old| !next.macros.iter().any(|item| item.id == old.id))
+                    .count();
+            }
+            for (offset, conflict) in macros.plan.conflicts.iter().enumerate() {
+                let expected = current.values.get(&conflict.field.key());
+                summary.conflicts.push(ConflictSummary {
+                    index: self.apply.plan.conflicts.len() + offset,
+                    field: field_label(&conflict.field),
+                    local_candidate: conflict.candidates.iter().position(|candidate| {
+                        if candidate.value == "deleted" {
+                            expected.is_none()
+                        } else {
+                            expected.is_some_and(|expected| {
+                                replica
+                                    .candidate_value(candidate)
+                                    .is_ok_and(|value| value == expected)
+                            })
+                        }
+                    }),
+                    candidate_ids: conflict
+                        .candidates
+                        .iter()
+                        .map(|candidate| candidate.value.clone())
+                        .collect(),
+                    operation_ids: conflict
+                        .candidates
+                        .iter()
+                        .map(|candidate| candidate.operation.clone())
+                        .collect(),
+                    choices: conflict
+                        .candidates
+                        .iter()
+                        .map(|candidate| {
+                            if candidate.value == "deleted" {
+                                "∅".into()
+                            } else {
+                                replica
+                                    .candidate_value(candidate)
+                                    .ok()
+                                    .and_then(|value| value.decode().ok())
+                                    .map(|value| value.to_string())
+                                    .unwrap_or_default()
+                            }
+                        })
+                        .collect(),
+                });
+            }
+        }
         self.presentation = summary;
         Ok(())
     }
@@ -230,9 +319,27 @@ impl Preview {
         decisions: &[(usize, usize)],
     ) -> Result<usize, CloudSyncError> {
         let conflicts = self.apply.plan.conflicts.clone();
+        let macro_conflicts = self
+            .macros
+            .as_ref()
+            .map(|value| value.plan.conflicts.clone())
+            .unwrap_or_default();
         let mut seen = BTreeSet::new();
         for (index, choice) in decisions {
             if !seen.insert(*index) {
+                continue;
+            }
+            if *index >= conflicts.len() {
+                let conflict = macro_conflicts
+                    .get(*index - conflicts.len())
+                    .ok_or_else(invalid)?;
+                let candidate = conflict.candidates.get(*choice).ok_or_else(invalid)?;
+                self.macros
+                    .as_mut()
+                    .ok_or_else(invalid)?
+                    .plan
+                    .resolve(conflict, candidate)
+                    .map_err(|_| invalid())?;
                 continue;
             }
             let conflict = conflicts.get(*index).ok_or_else(invalid)?;
@@ -425,7 +532,13 @@ pub(super) fn preview(
             .0
             .values()
             .any(|b| b.replica.as_ref().is_some_and(|r| r.schema == 6));
+    let macro_preview = if settings.selection.enabled(CloudSyncCategory::Commands) {
+        Some(macros::preview(store, settings, options, &target, control)?)
+    } else {
+        None
+    };
     let mut preview = Preview {
+        macros: macro_preview,
         migration: !view.record.migration_complete || browser_upgrade,
         browser_upgrade,
         apply: PreparedSelectedApply {
@@ -451,6 +564,10 @@ pub(super) fn needs_remote(
 ) -> Result<bool, CloudSyncError> {
     if settings.selection.is_empty() {
         return Ok(false);
+    }
+    // Macro publications have independent heads; the basic-channel cache cannot prove them unchanged.
+    if settings.selection.enabled(CloudSyncCategory::Commands) {
+        return Ok(true);
     }
     if drive_provider(settings) {
         return Ok(true);
@@ -547,6 +664,9 @@ pub(super) fn apply_and_publish(
             Ok(())
         },
     )?;
+    if let Some(macros) = &preview.macros {
+        macros::verify(store, settings, options, macros, control)?;
+    }
     if preview.migration {
         store
             .export_verified_v4_safety_backup(
@@ -567,13 +687,22 @@ pub(super) fn apply_and_publish(
                 | nyaterm_store::safety_backup::VerifiedBackupError::Read(_) => invalid(),
             })?;
     }
-    let conflicts = preview.apply.plan.conflicts.len();
+    let conflicts = preview.apply.plan.conflicts.len()
+        + preview
+            .macros
+            .as_ref()
+            .map_or(0, |macros| macros.plan.conflicts.len());
+    let macro_plan = preview.macros.map(|value| value.plan);
     let key = preview.apply.destination.clone();
     let password = options.master_password.clone();
     control.begin_commit()?;
     let record = store
         .request_fn(StoreDomain::CloudSync, move |store| {
-            store.apply_selected_plan(preview.apply, password.expose_secret())
+            store.apply_selected_plan_with_macros(
+                preview.apply,
+                password.expose_secret(),
+                macro_plan.as_ref(),
+            )
         })
         .map_err(store_error)?;
     let deferred = record.deferred.iter().map(field_label).collect();
@@ -586,6 +715,18 @@ pub(super) fn apply_and_publish(
             if remote_destination(settings, options, &control.remote(remote))? != key {
                 return Err(CloudSyncError::CredentialsChanged);
             }
+            let macros_published = if settings.selection.enabled(CloudSyncCategory::Commands) {
+                macros::publish(
+                    store,
+                    settings,
+                    options,
+                    &key,
+                    &control.remote(remote),
+                    control,
+                )?
+            } else {
+                false
+            };
             publication::publish(
                 store,
                 settings,
@@ -595,6 +736,7 @@ pub(super) fn apply_and_publish(
                 &preview.legacy_inputs,
                 control,
             )
+            .map(|published| published || macros_published)
         },
     );
     let mut report = SyncReport {
