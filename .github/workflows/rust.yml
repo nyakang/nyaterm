@@ -207,9 +207,10 @@ jobs:
           --locked -- --ignored --test-threads=1
 
       # --no-fail-fast so one crate's failure stops masking every crate after it.
+      # Keep integration tests and doctests alongside the desktop unit tests.
       - name: Test desktop workspace
         if: matrix.suite == 'desktop'
-        run: cargo test -p nyaterm-desktop --lib --locked --no-fail-fast
+        run: cargo test -p nyaterm-desktop --locked --no-fail-fast
 
       # The application crate is the composition root: its tests link the
       # desktop library, so run them beside the desktop suite instead of
@@ -222,11 +223,14 @@ jobs:
       # slow crate no longer blocks the others the way cargo test's serial
       # binary loop does. nyaterm-app has a custom panic-report harness that
       # answers --list by running its scenarios, so nextest cannot enumerate it.
+      # Desktop's dev-dependency normally enables the ACP integration fixtures;
+      # preserve that feature explicitly when desktop is excluded.
       - name: Test workspace excluding desktop
         if: matrix.suite == 'rest'
         run: >-
           cargo nextest run --workspace --locked --no-fail-fast
           --exclude nyaterm-desktop --exclude nyaterm-app
+          --features nyaterm-agent-client/test-support
 
       # Keep the nyaterm-app unit, panic-report, and doctest coverage that the
       # nextest step cannot discover.
