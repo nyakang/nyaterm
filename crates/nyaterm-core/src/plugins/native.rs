@@ -41,14 +41,16 @@ impl NativeComponentId {
         Self::Browser,
     ];
     pub fn supported(self) -> bool {
-        match self {
-            Self::X11 => cfg!(all(windows, target_arch = "x86_64")),
-            Self::Browser => cfg!(all(
+        if self == Self::X11 {
+            return cfg!(all(windows, target_arch = "x86_64"));
+        }
+        if self == Self::Browser {
+            return cfg!(all(
                 windows,
                 any(target_arch = "x86_64", target_arch = "aarch64")
-            )),
-            _ => true,
+            ));
         }
+        true
     }
     pub fn ipc_version(self) -> u32 {
         match self {

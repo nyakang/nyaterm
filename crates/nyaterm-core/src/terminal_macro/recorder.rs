@@ -226,12 +226,10 @@ impl MacroRecorder {
         if self
             .command_start
             .is_some_and(|(index, _)| index == self.steps.len())
+            && let Some((index, last)) = self.command_delay
+            && let Some(MacroStep::Delay { milliseconds }) = self.steps.get_mut(index)
         {
-            if let Some((index, last)) = self.command_delay {
-                if let Some(MacroStep::Delay { milliseconds }) = self.steps.get_mut(index) {
-                    *milliseconds = now.saturating_sub(last).min(super::MAX_WAIT_MS);
-                }
-            }
+            *milliseconds = now.saturating_sub(last).min(super::MAX_WAIT_MS);
         }
         if self.sensitive_pending {
             self.append(MacroStep::RequestInput {
