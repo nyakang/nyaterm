@@ -922,6 +922,7 @@
     "riskUnrated": "未评估",
     "thoughtComplete": "已思考",
     "timeoutMs": "请求超时时间 ms",
+    "timeoutHint": "限制内置 AI 请求和外部 Agent 的初始化时间。外部 Agent 开始执行后，整轮任务（含工具调用和等待审批）不设总时限，可手动停止。",
     "title": "AI",
     "refreshProviders": "测试所有供应商连接并刷新模型",
     "providerProtocolChatCompletions": "/chat/completions（OpenAI 兼容格式）",

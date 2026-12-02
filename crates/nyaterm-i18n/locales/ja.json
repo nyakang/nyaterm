@@ -935,6 +935,7 @@
     "riskUnrated": "未評価",
     "thoughtComplete": "思考",
     "timeoutMs": "タイムアウト (ms)",
+    "timeoutHint": "内蔵 AI のリクエストと外部 Agent の初期化に適用されます。外部 Agent の実行開始後は、ツールの使用や承認待ちを含め、ターン全体の制限時間はありません。手動で停止できます。",
     "title": "AI",
     "refreshProviders": "供給元を更新",
     "providerProtocolChatCompletions": "OpenAI Chat Completions",

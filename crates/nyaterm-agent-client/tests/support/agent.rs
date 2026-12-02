@@ -68,6 +68,9 @@ fn main() {
                 response
             }
             Some("session/set_config_option" | "session/set_model") => {
+                if scenario == "model-timeout" {
+                    continue;
+                }
                 if scenario == "legacy-model" {
                     assert_eq!(request["method"], "session/set_model");
                     assert_eq!(params["modelId"], "fixture");
@@ -78,6 +81,15 @@ fn main() {
             }
             Some("session/prompt") => {
                 prompt = id.clone();
+                if scenario == "quiet-turn" {
+                    std::thread::sleep(std::time::Duration::from_millis(2500));
+                }
+                if scenario == "streaming-turn" {
+                    for _ in 0..10 {
+                        delta("fixture-session", "working;");
+                        std::thread::sleep(std::time::Duration::from_millis(250));
+                    }
+                }
                 if scenario == "images" {
                     assert_eq!(params["prompt"][1]["type"], "text");
                     assert!(

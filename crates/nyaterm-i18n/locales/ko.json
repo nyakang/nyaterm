@@ -935,6 +935,7 @@
     "riskUnrated": "미평가",
     "thoughtComplete": "생각 완료",
     "timeoutMs": "제한 시간(ms)",
+    "timeoutHint": "내장 AI 요청과 외부 Agent 초기화에 적용됩니다. 외부 Agent 실행이 시작되면 도구 사용과 승인 대기를 포함한 전체 작업에는 시간 제한이 없으며 수동으로 중지할 수 있습니다.",
     "title": "AI",
     "refreshProviders": "모든 공급자 연결 테스트 및 모델 새로고침",
     "providerProtocolChatCompletions": "/chat/completions (OpenAI 호환 형식)",

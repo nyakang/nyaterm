@@ -258,3 +258,97 @@ fn image_prompt_reaches_capable_agent_and_is_rejected_before_incapable_agent_tur
         }
     }
 }
+
+#[test]
+fn quiet_and_streaming_turns_can_finish_after_the_setup_deadline() {
+    let directory = tempfile::tempdir().unwrap();
+    for scenario in ["quiet-turn", "streaming-turn"] {
+        let profile = profile(scenario, directory.path());
+        let mut revoked = false;
+        let result = run(
+            &profile,
+            prompt(None),
+            Some(Path::new(&profile.executable)),
+            HashMap::from([("REQUEST_TOKEN".into(), "fresh".into())]),
+            &AtomicBool::new(false),
+            Duration::from_secs(2),
+            &mut |_| Ok(()),
+            &mut || revoked = true,
+        )
+        .unwrap();
+        assert!(result.text.ends_with("fresh"), "{scenario}");
+        assert!(!revoked, "{scenario}");
+    }
+}
+
+#[test]
+fn approval_waits_outlive_setup_deadline_and_remain_cancellable() {
+    let directory = tempfile::tempdir().unwrap();
+    for cancel_turn in [false, true] {
+        let profile = profile("deny", directory.path());
+        let cancel = AtomicBool::new(false);
+        let mut revoked = false;
+        std::thread::scope(|scope| {
+            let mut decision = None;
+            let cancel = &cancel;
+            let result = run(
+                &profile,
+                prompt(None),
+                Some(Path::new(&profile.executable)),
+                HashMap::from([("REQUEST_TOKEN".into(), "fresh".into())]),
+                cancel,
+                Duration::from_secs(2),
+                &mut |event| {
+                    if let AgentEvent::Permission(request) = event {
+                        decision = Some(scope.spawn(move || {
+                            std::thread::sleep(Duration::from_millis(2500));
+                            assert!(request.is_pending());
+                            if cancel_turn {
+                                cancel.store(true, Ordering::Release);
+                            } else {
+                                assert!(request.respond(false));
+                            }
+                            request
+                        }));
+                    }
+                    Ok(())
+                },
+                &mut || revoked = true,
+            );
+            if cancel_turn {
+                assert!(matches!(result, Err(AgentError::Cancelled)));
+                assert!(revoked);
+            } else {
+                assert_eq!(result.unwrap().text, "waiting;done");
+                assert!(!revoked);
+            }
+            let request = decision.unwrap().join().unwrap();
+            assert!(!request.is_pending());
+            assert!(!request.respond(true));
+        });
+    }
+}
+
+#[test]
+fn model_selection_still_times_out_after_session_is_published() {
+    let directory = tempfile::tempdir().unwrap();
+    let profile = profile("model-timeout", directory.path());
+    let mut session_seen = false;
+    let mut revoked = false;
+    let result = run(
+        &profile,
+        prompt(None),
+        Some(Path::new(&profile.executable)),
+        HashMap::from([("REQUEST_TOKEN".into(), "fresh".into())]),
+        &AtomicBool::new(false),
+        Duration::from_secs(2),
+        &mut |event| {
+            session_seen |= matches!(event, AgentEvent::Session(_));
+            Ok(())
+        },
+        &mut || revoked = true,
+    );
+    assert!(matches!(result, Err(AgentError::Timeout)));
+    assert!(session_seen);
+    assert!(revoked);
+}

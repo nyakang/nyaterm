@@ -79,6 +79,9 @@ impl std::fmt::Debug for AgentRunResult {
 }
 
 /// All callbacks run on the caller-owned worker, never an SDK reader thread.
+/// `setup_timeout` bounds ACP initialization, session restoration and model selection.
+/// Prompt execution has no total deadline; callers retain explicit cancellation.
+/// Inspect, authentication and logout remain bounded for their entire operation.
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     profile: &ExternalAgentProfile,
@@ -86,7 +89,7 @@ pub fn run(
     helper: Option<&Path>,
     mcp_environment: HashMap<String, String>,
     cancel: &AtomicBool,
-    timeout: Duration,
+    setup_timeout: Duration,
     on_event: &mut dyn FnMut(AgentEvent) -> Result<(), String>,
     on_cancel: &mut dyn FnMut(),
 ) -> Result<AgentRunResult, AgentError> {
@@ -125,7 +128,7 @@ pub fn run(
         helper,
         mcp_environment,
         cancel,
-        timeout,
+        setup_timeout,
         on_event,
         on_cancel,
     )
@@ -140,7 +143,7 @@ fn run_resolved(
     helper: Option<&Path>,
     mcp_environment: HashMap<String, String>,
     cancel: &AtomicBool,
-    timeout: Duration,
+    setup_timeout: Duration,
     on_event: &mut dyn FnMut(AgentEvent) -> Result<(), String>,
     on_cancel: &mut dyn FnMut(),
 ) -> Result<AgentRunResult, AgentError> {
@@ -241,6 +244,8 @@ fn run_resolved(
     let permission_session = active_session.clone();
     let shared_peer = peer.clone();
     let shared_outcome = outcome.clone();
+    let prompt_started = Arc::new(AtomicBool::new(false));
+    let exchange_prompt_started = prompt_started.clone();
     let profile = profile.clone();
     let cwd = cwd.to_string_lossy().into_owned();
     let server = helper.map(|helper| {
@@ -337,6 +342,7 @@ fn run_resolved(
                     server,
                     event_tx,
                     shared_session,
+                    exchange_prompt_started,
                 )
                 .await;
                 *shared_outcome.lock().unwrap() = Some(result);
@@ -349,7 +355,7 @@ fn run_resolved(
         .map_err(|_| AgentError::Transport)?;
     let result = runtime.block_on(async {
         tokio::pin!(connection);
-        let deadline = tokio::time::Instant::now() + timeout;
+        let deadline = tokio::time::Instant::now() + setup_timeout;
         let mut cancelled_at = None;
         let mut timed_out = false;
         let mut result = AgentRunResult::default();
@@ -368,8 +374,9 @@ fn run_resolved(
                 Some(event) = event_rx.next() => apply_event(event, &mut result, on_event)?,
                 _ = tick.tick() => {
                     let now = tokio::time::Instant::now();
-                    if (now >= deadline || cancel.load(Ordering::Acquire)) && cancelled_at.is_none() {
-                        timed_out = now >= deadline;
+                    let setup_expired = !prompt_started.load(Ordering::Acquire) && now >= deadline;
+                    if (setup_expired || cancel.load(Ordering::Acquire)) && cancelled_at.is_none() {
+                        timed_out = setup_expired;
                         stopped.store(true, Ordering::Release);
                         on_cancel();
                         cancelled_at = Some(now);
@@ -487,6 +494,7 @@ async fn exchange(
     server: Option<Value>,
     mut events: futures::channel::mpsc::Sender<AgentEvent>,
     active_session: Arc<Mutex<Option<String>>>,
+    prompt_started: Arc<AtomicBool>,
 ) -> Result<(), AgentError> {
     let init = peer.send_request(decode::<InitializeRequest>(json!({
         "protocolVersion":1, "clientInfo":{"name":"nyaterm","version":env!("CARGO_PKG_VERSION")},
@@ -755,10 +763,12 @@ async fn exchange(
         }
     }
 
+    let request = decode::<PromptRequest>(json!({"sessionId":session_id,"prompt":prompt}))?;
+    // Finish all setup, including model selection, before lifting the deadline.
+    // A turn can spend arbitrarily long thinking, running tools or awaiting approval.
+    prompt_started.store(true, Ordering::Release);
     let response = peer
-        .send_request(decode::<PromptRequest>(
-            json!({"sessionId":session_id,"prompt":prompt}),
-        )?)
+        .send_request(request)
         .block_task()
         .await
         .map_err(|_| AgentError::Protocol("prompt"))?;

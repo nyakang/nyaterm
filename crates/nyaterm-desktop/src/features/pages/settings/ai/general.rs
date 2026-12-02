@@ -74,7 +74,7 @@ impl SettingsPanel {
                 settings_form_row(
                     palette,
                     t!("ai.timeoutMs"),
-                    None,
+                    Some(t!("ai.timeoutHint").into()),
                     self.existing_number_input_box("ai.number.timeout-ms"),
                 )
                 .debug_selector(|| "ai-general-timeout-field".into()),
