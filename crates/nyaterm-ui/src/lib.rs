@@ -15,6 +15,7 @@ pub mod hex_editor;
 mod hover_card;
 pub mod icons;
 mod input;
+pub mod input_chrome;
 mod input_focus;
 pub mod markdown;
 mod menu;

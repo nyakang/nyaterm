@@ -1,4 +1,5 @@
 //! The panel owns one drag session. Immutable snapshots remain the catalog authority.
+use crate::panel::actions::ConnectionPanelAction as A;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
@@ -8,13 +9,13 @@ use nyaterm_core::connection_tree::{
     project_drop,
 };
 
-use super::list::ConnectionListRow;
-use super::panel::ConnectionPanel;
-use crate::features::connections::state::list_model::{
+use crate::panel::ConnectionPanel;
+use crate::panel::interaction::{ConnectionDragKind, ConnectionDragPayload};
+use nyaterm_core::connection_list::ConnectionListRow;
+use nyaterm_core::connection_list::ConnectionSortMode;
+use nyaterm_core::connection_list::{
     apply_mixed_order, connection_sections, flatten_connection_rows,
 };
-use crate::features::connections::{ConnectionDragKind, ConnectionDragPayload};
-use crate::models::ConnectionSortMode;
 
 const ROW: f32 = 34.;
 
@@ -63,7 +64,7 @@ impl TreeDragState {
 }
 
 impl ConnectionPanel {
-    pub(in crate::features) fn drag_preview_label(&self) -> Option<String> {
+    pub fn drag_preview_label(&self) -> Option<String> {
         self.tree_drag
             .active
             .as_ref()
@@ -78,16 +79,16 @@ impl ConnectionPanel {
             .and_then(|drag| drag.projection.as_ref())
             .is_some_and(|p| p.inside && p.destination.parent.is_none())
     }
-    #[cfg(test)]
-    pub(super) fn tree_projection(&self) -> Option<&DropProjection> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn tree_projection(&self) -> Option<&DropProjection> {
         self.tree_drag
             .active
             .as_ref()
             .and_then(|drag| drag.projection.as_ref())
     }
 
-    #[cfg(test)]
-    pub(super) fn tree_scroll_offset(&self) -> Option<Point<Pixels>> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn tree_scroll_offset(&self) -> Option<Point<Pixels>> {
         self.tree_drag
             .active
             .as_ref()
@@ -106,7 +107,7 @@ impl ConnectionPanel {
             * (1. - t).powi(3)
     }
 
-    pub(in crate::features) fn finish_tree_move(&mut self, success: bool, cx: &mut Context<Self>) {
+    pub fn finish_tree_move(&mut self, success: bool, cx: &mut Context<Self>) {
         self.tree_drag.busy = false;
         self.tree_drag.pending_rows = None;
         let opened = std::mem::take(&mut self.tree_drag.pending_opened);
@@ -126,16 +127,7 @@ impl ConnectionPanel {
         }
         self.tree_drag.pending_parent = None;
         if !opened.is_empty() {
-            self.with_app(cx, |app, cx| {
-                for id in opened {
-                    if !keep.contains(&id)
-                        && app.connection_state.list_expanded_group_ids().contains(&id)
-                    {
-                        app.connection_state.toggle_list_group_expanded(id);
-                    }
-                }
-                cx.notify();
-            });
+            self.dispatch(A::RestoreExpandedGroups { opened, keep }, None, cx);
         }
         cx.notify();
     }
@@ -539,10 +531,7 @@ impl ConnectionPanel {
             }
         }
         if let Some(id) = open {
-            self.with_app(cx, |app, cx| {
-                app.connection_state.expand_list_group(id);
-                cx.notify();
-            });
+            self.dispatch(A::ExpandGroup(id), None, cx);
         }
         self.project_tree_drag();
         cx.notify();
@@ -551,14 +540,14 @@ impl ConnectionPanel {
     pub(super) fn cancel_tree_drag(&mut self, cx: &mut Context<Self>) {
         self.tree_drag.shifts.clear();
         if let Some(drag) = self.tree_drag.active.take() {
-            self.with_app(cx, |app, cx| {
-                for id in drag.opened {
-                    if app.connection_state.list_expanded_group_ids().contains(&id) {
-                        app.connection_state.toggle_list_group_expanded(id);
-                    }
-                }
-                cx.notify();
-            });
+            self.dispatch(
+                A::RestoreExpandedGroups {
+                    opened: drag.opened,
+                    keep: HashSet::new(),
+                },
+                None,
+                cx,
+            );
             cx.notify();
         }
     }
@@ -639,9 +628,7 @@ impl ConnectionPanel {
         }
         self.tree_drag.busy = true;
         let panel = cx.weak_entity();
-        self.with_app(cx, |app, cx| {
-            app.submit_connection_tree_move(request, panel, cx)
-        });
+        self.dispatch(A::MoveTree { request, panel }, None, cx);
         cx.notify();
     }
 }

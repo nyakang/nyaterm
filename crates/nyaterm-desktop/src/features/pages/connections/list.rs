@@ -19,12 +19,6 @@ use nyaterm_ui::{
     NyaNumberInputState, NyaSelect, NyaSelectState,
 };
 
-pub(in crate::features) use crate::features::connections::state::list_model::{
-    ConnectionListRow, ConnectionSectionHeader,
-};
-
-pub(in crate::features) use nyaterm_connections_gpui::forms::connection_tree_indent_px;
-
 #[derive(Clone)]
 pub(in crate::features) struct ConnectionEditorChoice {
     pub value: Option<String>,
@@ -428,14 +422,3 @@ fn editor_stepper_field_body(
             )
         })
 }
-
-pub(in crate::features) use nyaterm_connections_gpui::forms::icon_action_button;
-
-/// [`icon_action_button`] with the two knobs the sort control needs: a tint that
-/// marks the button as active, and a vertical flip that turns an ascending glyph
-/// into a descending one.
-pub(in crate::features) use nyaterm_connections_gpui::forms::icon_action_button_styled;
-
-pub(super) use nyaterm_connections_gpui::details::{
-    ConnectionDetailRow, connection_detail_rows, connection_share_text,
-};

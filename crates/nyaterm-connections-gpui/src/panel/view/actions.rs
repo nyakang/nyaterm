@@ -8,11 +8,10 @@ use gpui::{
 };
 use rust_i18n::t;
 
-use crate::features::pages::connections::{
-    list::{ConnectionListRow, icon_action_button},
-    panel::ConnectionPanel,
-};
-use crate::theme::ThemePalette;
+use crate::forms::icon_action_button;
+use crate::panel::{ConnectionPanel, actions::ConnectionPanelAction as A};
+use nyaterm_core::connection_list::ConnectionListRow;
+use nyaterm_ui::ThemePalette;
 
 use super::CONNECTION_ACTION_CLEARANCE_PX;
 
@@ -106,18 +105,7 @@ impl UniformListDecoration for ConnectionRowActionsDecoration {
                                 return;
                             };
                             panel.update(cx, |panel, cx| {
-                                panel.with_app(cx, |app, cx| {
-                                    let Some(connection) = app
-                                        .connection_state
-                                        .connections()
-                                        .iter()
-                                        .find(|connection| connection.id == connect_id)
-                                        .cloned()
-                                    else {
-                                        return;
-                                    };
-                                    app.start_saved_connection(connection, window, cx);
-                                });
+                                panel.dispatch(A::Connect(connect_id.clone()), Some(window), cx);
                             });
                         },
                     ))
@@ -132,15 +120,7 @@ impl UniformListDecoration for ConnectionRowActionsDecoration {
                                 return;
                             };
                             panel.update(cx, |panel, cx| {
-                                panel.with_app(cx, |app, cx| {
-                                    app.open_connection_editor(
-                                        Some(edit_id.clone()),
-                                        None,
-                                        false,
-                                        window,
-                                        cx,
-                                    );
-                                });
+                                panel.dispatch(A::Edit(edit_id.clone()), Some(window), cx);
                             });
                         },
                     )),
@@ -207,7 +187,7 @@ mod tests {
 
     use gpui::{Bounds, point, px, size};
 
-    use crate::features::pages::connections::list::ConnectionListRow;
+    use nyaterm_core::connection_list::ConnectionListRow;
 
     use super::{action_left_in_decoration, hovered_connection, hovered_row_index};
 

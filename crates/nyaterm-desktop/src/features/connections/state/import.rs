@@ -2,8 +2,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use nyaterm_core::{
-    SavedPassword, SecretString, WindtermAccountAction, WindtermAccountDecision,
-    WindtermImportReport, WindtermOneKeyConfigState, WindtermPreview, WindtermUnlinkedReason,
+    SavedPassword, SecretString, WindtermAccountAction, WindtermAccountDecision, WindtermPreview,
 };
 
 use crate::models::ConnectionImportSource;
@@ -97,82 +96,7 @@ impl WindtermAccountDraft {
     }
 }
 
-/// Presentation-neutral summary shown in the connections panel after any
-/// import. WindTerm fills the OneKey specific fields; other sources leave them
-/// empty so the same banner can present success/failure without fabricating
-/// OneKey information.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(in crate::features) struct ConnectionImportReportView {
-    pub imported: usize,
-    pub skipped: usize,
-    pub failed: usize,
-    pub missing_one_key: Vec<String>,
-    pub skipped_account_sessions: Vec<String>,
-    pub unsupported_one_key_sessions: Vec<String>,
-    pub notice_messages: Vec<String>,
-    pub one_key_state: Option<WindtermOneKeyConfigState>,
-    pub expanded: bool,
-}
-
-impl ConnectionImportReportView {
-    pub(in crate::features) fn from_windterm(report: &WindtermImportReport) -> Self {
-        let mut skipped_account_sessions = Vec::new();
-        let mut unsupported_one_key_sessions = Vec::new();
-        for unlinked in &report.unlinked_sessions {
-            match unlinked.reason {
-                WindtermUnlinkedReason::SkippedByUser => {
-                    skipped_account_sessions.push(unlinked.session_name.clone());
-                }
-                WindtermUnlinkedReason::UnsupportedType => {
-                    unsupported_one_key_sessions.push(unlinked.session_name.clone());
-                }
-                WindtermUnlinkedReason::MissingDefinition => {}
-            }
-        }
-        Self {
-            imported: report.imported_sessions,
-            skipped: report.skipped_sessions,
-            failed: report.credential_warning_sessions,
-            missing_one_key: report
-                .missing_one_keys
-                .iter()
-                .map(|missing| missing.session_name.clone())
-                .collect(),
-            skipped_account_sessions,
-            unsupported_one_key_sessions,
-            notice_messages: Vec::new(),
-            one_key_state: Some(report.one_key_state),
-            expanded: false,
-        }
-    }
-
-    pub(in crate::features) fn from_basic(
-        imported: usize,
-        failed: usize,
-        skipped: usize,
-        notice_messages: Vec<String>,
-    ) -> Self {
-        Self {
-            imported,
-            failed,
-            skipped,
-            notice_messages,
-            ..Self::default()
-        }
-    }
-
-    pub(in crate::features) fn has_details(&self) -> bool {
-        !self.missing_one_key.is_empty()
-            || !self.skipped_account_sessions.is_empty()
-            || !self.unsupported_one_key_sessions.is_empty()
-            || !self.notice_messages.is_empty()
-    }
-
-    #[cfg(test)]
-    pub(in crate::features) fn result_count(&self) -> usize {
-        self.imported + self.skipped + self.failed
-    }
-}
+pub(in crate::features) use nyaterm_core::connection_list::ConnectionImportReportView;
 
 pub(in crate::features) struct WindtermAccountsContext {
     pub preview: WindtermPreview,

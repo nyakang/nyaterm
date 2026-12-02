@@ -1,3 +1,6 @@
+pub(crate) use nyaterm_core::connection_list::{
+    ConnectionGroupEditorMode, ConnectionGroupEditorState, ConnectionSortMode,
+};
 pub(crate) mod et;
 pub(crate) mod mosh;
 pub(crate) mod spice;
@@ -627,21 +630,6 @@ pub(crate) enum ConnectionListContextTarget {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ConnectionGroupEditorMode {
-    Create,
-    Rename,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ConnectionGroupEditorState {
-    pub(crate) mode: ConnectionGroupEditorMode,
-    pub(crate) id: Option<String>,
-    pub(crate) name: String,
-    pub(crate) parent_id: Option<String>,
-    pub(crate) error: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ActionLinkMenuAction {
     pub(crate) id: String,
     pub(crate) label: String,
@@ -950,47 +938,6 @@ mod credential_autofill_match_tests {
                 if key.request_id == 3 && key.session_id == "s2"
         ));
         assert!(queue.try_recv().is_none());
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ConnectionSortMode {
-    Default,
-    NameAsc,
-    NameDesc,
-}
-
-impl ConnectionSortMode {
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Default => "Default",
-            Self::NameAsc => "Name A-Z",
-            Self::NameDesc => "Name Z-A",
-        }
-    }
-
-    pub(crate) fn from_setting(value: &str) -> Self {
-        match value.trim() {
-            "name-asc" => Self::NameAsc,
-            "name-desc" => Self::NameDesc,
-            _ => Self::Default,
-        }
-    }
-
-    pub(crate) fn persistence_id(self) -> &'static str {
-        match self {
-            Self::Default => "default",
-            Self::NameAsc => "name-asc",
-            Self::NameDesc => "name-desc",
-        }
-    }
-
-    pub(crate) fn next(self) -> Self {
-        match self {
-            Self::Default => Self::NameAsc,
-            Self::NameAsc => Self::NameDesc,
-            Self::NameDesc => Self::Default,
-        }
     }
 }
 
