@@ -59,6 +59,9 @@ impl NyaTermApp {
         } else {
             self.security.activate_screen_lock(String::new());
         }
+        if self.commands.automation.window.is_open_or_pending() {
+            self.close_automation_window(cx);
+        }
         self.reconcile_command_suggestion_availability(cx);
         self.forget_text_inputs("security.unlock.password");
         self.forget_text_inputs("security.editor.");

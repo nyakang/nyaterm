@@ -15,7 +15,8 @@ mod view;
 #[derive(Default)]
 pub(in crate::features) struct MacroFeatureState {
     pub catalog: MacroCatalog,
-    pub open: bool,
+    pub loading: bool,
+    pub load_error: bool,
     pub editor: Option<MacroEditor>,
     pub recording: Option<Recording>,
     pub running: Option<Running>,
@@ -30,19 +31,9 @@ pub(in crate::features) struct MacroFeatureState {
     pub ticker: Option<Task<()>>,
 }
 
-impl MacroFeatureState {
-    pub(in crate::features) fn modal_open(&self) -> bool {
-        self.open
-            || self.pending_run.is_some()
-            || self
-                .running
-                .as_ref()
-                .is_some_and(|run| run.prompt.is_some())
-    }
-}
-
 pub(in crate::features) struct MacroEditor {
     pub document: TerminalMacro,
+    pub baseline: TerminalMacro,
     pub expected: Option<TerminalMacro>,
     pub selected: usize,
     pub step_draft: Option<MacroStep>,

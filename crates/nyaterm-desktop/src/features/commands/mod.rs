@@ -1,5 +1,6 @@
 //! Command history/suggestion runtime and quick command runtime.
 
+pub(in crate::features) mod automation;
 mod command_runtime;
 pub(in crate::features) mod completion_runtime;
 mod quick_command_runtime;

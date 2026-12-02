@@ -1,0 +1,201 @@
+use std::rc::Rc;
+
+use gpui::{
+    App, AppContext as _, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window,
+    div, prelude::*, px, rgb,
+};
+use nyaterm_ui::{NyaDialogWindowExt as _, NyaWindowHandle, nya_root};
+use rust_i18n::t;
+
+use super::AutomationPage;
+use crate::features::NyaTermApp;
+use crate::features::view_widgets::{
+    ChildWindowChrome, ChildWindowCloseHandler, ChildWindowSpec, child_window_header,
+    child_window_options, child_window_root, focus_child_window_shell_if_idle,
+};
+
+struct AutomationWindow {
+    app: Entity<NyaTermApp>,
+    focus: FocusHandle,
+    chrome: ChildWindowChrome,
+    rendered_page: Option<AutomationPage>,
+    _subscription: Subscription,
+}
+
+impl Render for AutomationWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self
+            .app
+            .read(cx)
+            .commands
+            .automation
+            .window
+            .is_open_or_pending()
+        {
+            return div().into_any_element();
+        }
+        let (palette, font, font_size, page) = self.app.read_with(cx, |app, _| {
+            (
+                app.theme_palette(),
+                app.gpui_ui_font().font(),
+                app.settings.summary().ui_font_size.clamp(12, 24) as f32,
+                app.commands.automation.page,
+            )
+        });
+        let changed_page = self.rendered_page != Some(page);
+        if changed_page {
+            window.focus(&self.focus, cx);
+            self.rendered_page = Some(page);
+        }
+        let content = self.app.update(cx, |app, cx| match page {
+            AutomationPage::Library => app.macro_library_view(cx),
+            AutomationPage::MacroEditor if app.commands.macros.editor.is_some() => {
+                app.macro_editor_view(cx)
+            }
+            AutomationPage::ScriptEditor if app.commands.scripts.ui.editor.is_some() => {
+                app.mount_script_editor(window, cx);
+                app.script_editor_view(window, cx)
+            }
+            AutomationPage::MacroVariables if app.commands.macros.pending_run.is_some() => {
+                app.macro_variables_view(cx)
+            }
+            AutomationPage::MacroInput if app.macro_prompt_identity().is_some() => {
+                app.macro_input_view(cx)
+            }
+            AutomationPage::ScriptBindings if app.commands.scripts.ui.pending.is_some() => {
+                app.script_bindings_view(cx)
+            }
+            AutomationPage::Runs => app.script_runs_view(cx),
+            _ => app.macro_library_view(cx),
+        });
+        if changed_page {
+            self.app.update(cx, |app, cx| {
+                if page == AutomationPage::ScriptEditor {
+                    app.focus_script_editor(window, cx);
+                } else {
+                    let field = match page {
+                        AutomationPage::MacroEditor => Some("macro.name"),
+                        AutomationPage::MacroInput => Some("macro.input"),
+                        AutomationPage::MacroVariables => Some("macro.variable.0"),
+                        AutomationPage::Library => Some("macro.search"),
+                        _ => None,
+                    }
+                    .and_then(|id| app.existing_text_input(id));
+                    if let Some(field) = field {
+                        let focus = field.read(cx).focus_handle();
+                        window.focus(&focus, cx);
+                    }
+                }
+            });
+        }
+        let close_app = self.app.clone();
+        let on_close: ChildWindowCloseHandler = Rc::new(move |window, cx| {
+            if !window.has_active_nya_dialog(cx) {
+                close_window(&close_app, window, cx);
+                window.remove_window();
+            }
+        });
+        let header_close = on_close.clone();
+        let title = t!("automation.title").into_owned();
+        window.set_window_title(&title);
+        focus_child_window_shell_if_idle(&self.focus, window, cx);
+        child_window_root(&self.focus, !page.is_editor(), on_close)
+            .id("automation-window")
+            .bg(rgb(palette.bg))
+            .text_color(rgb(palette.text))
+            .font(font)
+            .text_size(px(font_size))
+            .child(child_window_header(
+                palette,
+                title,
+                None,
+                self.chrome,
+                window,
+                cx,
+                move |_, window, cx| header_close(window, cx),
+            ))
+            .child(
+                div()
+                    .id("automation-content")
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(content),
+            )
+            .into_any_element()
+    }
+}
+
+pub(super) fn close_window(app: &Entity<NyaTermApp>, window: &Window, cx: &mut App) {
+    let id = window.window_handle().window_id();
+    app.update(cx, |app, cx| {
+        if app
+            .commands
+            .automation
+            .window
+            .handle()
+            .is_some_and(|handle| handle.window_id() == id)
+        {
+            app.finish_automation_window_close(false, cx);
+        }
+    });
+}
+
+pub(super) fn open_window(app: Entity<NyaTermApp>, cx: &mut App) {
+    let spec = ChildWindowSpec::modal_editor(t!("automation.title").into_owned(), 1040., 720.)
+        .min_size(760., 520.);
+    let chrome = spec.chrome();
+    let options = child_window_options(&spec, app.read(cx).shell.main_window(), cx);
+    let close_app = app.clone();
+    let view_app = app.clone();
+    let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
+        window.on_window_should_close(cx, move |window, cx| {
+            if window.has_active_nya_dialog(cx) {
+                return false;
+            }
+            close_window(&close_app, window, cx);
+            true
+        });
+        let view = cx.new(|cx| {
+            let subscription = cx.observe(&view_app, |_, _, cx| cx.notify());
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            AutomationWindow {
+                app: view_app,
+                focus,
+                chrome,
+                rendered_page: None,
+                _subscription: subscription,
+            }
+        });
+        cx.new(|cx| nya_root(view, window, cx))
+    });
+    app.update(cx, |app, cx| {
+        match result {
+            Ok(handle) => app.commands.automation.window.finish_open(handle),
+            Err(_) => {
+                app.commands.automation.window.fail_open();
+                app.commands.automation.failed_prompt = app.macro_prompt_identity();
+                app.commands.macros.pending_run = None;
+                app.commands.macros.pending_target = None;
+                app.commands.macros.variables.clear();
+                app.commands.scripts.ui.pending = None;
+                app.commands.scripts.ui.generation += 1;
+                app.commands.scripts.ui.busy = false;
+                if let Some(input) = app.commands.automation.input.take() {
+                    app.commands.automation.page =
+                        input.return_page.unwrap_or(AutomationPage::Library);
+                } else if matches!(
+                    app.commands.automation.page,
+                    AutomationPage::MacroVariables | AutomationPage::ScriptBindings
+                ) {
+                    app.commands.automation.page = app.commands.automation.return_page;
+                }
+                app.shell
+                    .set_status(t!("automation.openFailed").into_owned());
+            }
+        }
+        cx.notify();
+    });
+}

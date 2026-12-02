@@ -117,7 +117,7 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if (self.commands.macros.modal_open() || self.commands.scripts.ui.open)
+        if self.commands.automation.window.is_open_or_pending()
             && invocation.id != ShortcutId::LockScreen
         {
             return true;

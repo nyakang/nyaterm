@@ -9,7 +9,7 @@ use super::{
     ScriptBindings, ScriptTarget,
     ui_state::{BindingChoice, BindingValue, ScriptBindingRow, ScriptRunPrompt},
 };
-use crate::features::NyaTermApp;
+use crate::features::{NyaTermApp, commands::automation::AutomationPage};
 use crate::models::{
     CredentialAutofillTarget, SessionLaunchConfig, credential_autofill_target_display_name,
 };
@@ -38,10 +38,11 @@ impl NyaTermApp {
             rows,
             batch: false,
             concurrency: "4".into(),
+            target_query: String::new(),
         });
-        self.commands.scripts.ui.open = true;
         self.forget_text_inputs("script.concurrency");
-        cx.notify();
+        self.forget_text_inputs("script.target_query");
+        self.open_automation_page(AutomationPage::ScriptBindings, cx);
     }
 
     fn script_binding_choices(&self, kind: BindingKind) -> Vec<BindingChoice> {
@@ -121,9 +122,13 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if field == "category" {
-            if let Some(editor) = &mut self.commands.scripts.ui.editor {
-                editor.document.category_id = (value != "uncategorized").then(|| value.to_owned());
+            let category = (value != "uncategorized").then(|| value.to_owned());
+            if let Some(editor) = &mut self.commands.scripts.ui.editor
+                && editor.document.category_id != category
+            {
+                editor.document.category_id = category;
                 editor.dirty = true;
+                self.commands.scripts.ui.invalidate_check();
             }
         } else if let Some(index) = field
             .strip_prefix("binding.")
@@ -201,12 +206,19 @@ impl NyaTermApp {
             return;
         }
         let document = prompt.document.clone();
-        self.commands.scripts.ui.pending = None;
         if let Some(targets) = batch {
-            self.queue_script_batch(document, bindings, targets, concurrency.unwrap_or(4), cx);
+            self.commands.scripts.ui.status.clear();
+            if self.queue_script_batch(document, bindings, targets, concurrency.unwrap_or(4), cx) {
+                self.commands.scripts.ui.pending = None;
+                self.close_automation_window(cx);
+            }
         } else {
             match self.run_terminal_script(document, bindings, cx) {
-                Ok(_) => self.commands.scripts.ui.status.clear(),
+                Ok(_) => {
+                    self.commands.scripts.ui.status.clear();
+                    self.commands.scripts.ui.pending = None;
+                    self.close_automation_window(cx);
+                }
                 Err(error) => self.commands.scripts.ui.status = error,
             }
         }

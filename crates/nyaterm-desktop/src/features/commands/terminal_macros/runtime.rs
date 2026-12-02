@@ -1,9 +1,10 @@
 use super::{MacroEditor, Recording, Running};
 use crate::features::NyaTermApp;
+use crate::features::commands::automation::{AutomationPage, MacroPromptIdentity};
 use crate::features::terminal::terminal_runtime::{
     StagedCommandInput, StagedQuickCommandWriteError,
 };
-use gpui::{Context, KeyDownEvent, Keystroke, Modifiers, Window};
+use gpui::{Context, KeyDownEvent, Keystroke, Modifiers};
 use nyaterm_core::terminal_macro::{
     MacroKey, MacroStep, TerminalMacro,
     recorder::MacroRecorder,
@@ -38,18 +39,26 @@ impl NyaTermApp {
 
     pub(in crate::features) fn open_terminal_macros(&mut self, cx: &mut Context<Self>) {
         self.activate_terminal_macro_sync(cx);
-        self.commands.macros.open = true;
         self.refresh_terminal_macros(cx);
-        cx.notify();
+        self.open_automation_window(cx);
     }
     pub(in crate::features) fn refresh_terminal_macros(&mut self, cx: &mut Context<Self>) {
+        if self.commands.macros.loading {
+            return;
+        }
+        self.commands.macros.loading = true;
+        self.commands.macros.load_error = false;
         self.submit_store_request(
             0,
             store_request(StoreDomain::Commands, |store| store.load_terminal_macros()),
             |this, event, cx| {
+                this.commands.macros.loading = false;
                 match event.outcome {
                     Ok(catalog) => this.commands.macros.catalog = catalog,
-                    Err(_) => this.macro_status("macro.failed"),
+                    Err(_) => {
+                        this.commands.macros.load_error = true;
+                        this.macro_status("macro.failed");
+                    }
                 }
                 cx.notify();
             },
@@ -58,6 +67,9 @@ impl NyaTermApp {
     }
     fn macro_status(&mut self, key: &'static str) {
         self.commands.macros.status = rust_i18n::t!(key).into_owned();
+        if !self.commands.scripts.ui.busy {
+            self.commands.scripts.ui.status.clear();
+        }
     }
     pub(in crate::features) fn new_terminal_macro(&mut self, cx: &mut Context<Self>) {
         let document = TerminalMacro::new(
@@ -72,19 +84,30 @@ impl NyaTermApp {
         expected: Option<TerminalMacro>,
         cx: &mut Context<Self>,
     ) {
+        self.request_automation_edit(document, expected, cx);
+    }
+    pub(in crate::features) fn edit_terminal_macro_now(
+        &mut self,
+        document: TerminalMacro,
+        expected: Option<TerminalMacro>,
+        cx: &mut Context<Self>,
+    ) {
         self.forget_text_inputs("macro.");
+        self.commands.macros.status.clear();
+        self.commands.scripts.ui.status.clear();
         self.activate_terminal_macro_sync(cx);
         self.commands.macros.editor = Some(MacroEditor {
+            baseline: document.clone(),
             document,
             expected,
             selected: 0,
             step_draft: None,
             number: String::new(),
         });
-        self.commands.macros.open = true;
-        cx.notify();
+        self.open_automation_page(AutomationPage::MacroEditor, cx);
     }
     pub(in crate::features) fn save_terminal_macro(&mut self, cx: &mut Context<Self>) {
+        self.commands.scripts.ui.status.clear();
         if self.commands.macros.busy {
             return;
         }
@@ -110,19 +133,19 @@ impl NyaTermApp {
                 match event.outcome {
                     Ok(catalog) => {
                         this.commands.macros.catalog = catalog;
-                        if this.commands.macros.editor.as_ref().is_some_and(|editor| {
-                            editor.document == submitted && editor.step_draft.is_none()
-                        }) {
-                            this.commands.macros.editor = None;
-                            this.forget_text_inputs("macro.");
-                        } else if let Some(editor) = &mut this.commands.macros.editor
+                        if let Some(editor) = &mut this.commands.macros.editor
                             && editor.document.id == submitted.id
                         {
                             editor.expected = Some(submitted.clone());
+                            editor.baseline = submitted.clone();
                         }
                         this.macro_status("macro.saved");
+                        this.automation_save_completed(&submitted, cx);
                     }
-                    Err(_) => this.macro_status("macro.saveFailed"),
+                    Err(_) => {
+                        this.macro_status("macro.saveFailed");
+                        this.automation_save_failed();
+                    }
                 }
                 cx.notify();
             },
@@ -134,6 +157,7 @@ impl NyaTermApp {
         document: TerminalMacro,
         cx: &mut Context<Self>,
     ) {
+        self.commands.scripts.ui.status.clear();
         if self.commands.macros.busy {
             return;
         }
@@ -204,6 +228,13 @@ impl NyaTermApp {
         session: String,
         cx: &mut Context<Self>,
     ) {
+        self.request_macro_recording_for_session(session, cx);
+    }
+    pub(in crate::features) fn start_macro_recording_now(
+        &mut self,
+        session: String,
+        cx: &mut Context<Self>,
+    ) {
         if self.commands.macros.recording.is_some() || self.commands.macros.running.is_some() {
             return;
         }
@@ -228,7 +259,7 @@ impl NyaTermApp {
             started: Instant::now(),
             recorder: MacroRecorder::default(),
         });
-        self.commands.macros.open = false;
+        self.close_automation_window(cx);
         self.start_macro_clock(cx);
         cx.notify();
     }
@@ -320,6 +351,7 @@ impl NyaTermApp {
         document: TerminalMacro,
         cx: &mut Context<Self>,
     ) {
+        self.commands.scripts.ui.status.clear();
         if self.commands.macros.running.is_some() || self.commands.macros.recording.is_some() {
             return;
         }
@@ -349,15 +381,17 @@ impl NyaTermApp {
         self.commands.macros.pending_run = Some(document);
         if self.commands.macros.variables.is_empty() {
             self.start_macro_run(cx);
+        } else {
+            self.open_automation_page(AutomationPage::MacroVariables, cx);
         }
         cx.notify();
     }
     pub(in crate::features) fn start_macro_run(&mut self, cx: &mut Context<Self>) {
         cx.notify();
-        let Some(document) = self.commands.macros.pending_run.take() else {
+        let Some(document) = self.commands.macros.pending_run.clone() else {
             return;
         };
-        let Some((session, instance)) = self.commands.macros.pending_target.take() else {
+        let Some((session, instance)) = self.commands.macros.pending_target.clone() else {
             return;
         };
         if !self.macro_session_available(&session)
@@ -380,6 +414,8 @@ impl NyaTermApp {
             self.macro_status("macro.invalid");
             return;
         };
+        self.commands.macros.pending_run = None;
+        self.commands.macros.pending_target = None;
         self.commands.macros.variables.clear();
         self.forget_text_inputs("macro.variable.");
         let run_id = self.commands.staged.begin(std::slice::from_ref(&session));
@@ -396,7 +432,7 @@ impl NyaTermApp {
             result: None,
             prompt: None,
         });
-        self.commands.macros.open = false;
+        self.close_automation_window(cx);
         self.start_macro_clock(cx);
         cx.notify();
     }
@@ -409,6 +445,7 @@ impl NyaTermApp {
         self.commands.macros.input_ready = false;
         self.macro_status("macro.stopped");
         self.forget_text_inputs("macro.input");
+        self.reconcile_automation_input(cx);
         cx.notify();
     }
     pub(in crate::features) fn macro_output_boundary(&mut self, session: &str, token: &str) {
@@ -460,6 +497,14 @@ impl NyaTermApp {
             let _ = this.update(cx, |this, _| this.commands.macros.ticker = None);
         }));
     }
+    #[cfg(test)]
+    pub(in crate::features) fn tick_terminal_macro_for_test(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.tick_terminal_macro(cx)
+    }
+
     fn tick_terminal_macro(&mut self, cx: &mut Context<Self>) -> bool {
         if let Some(recording) = &self.commands.macros.recording {
             if self.session.input_instance(&recording.session) != Some(recording.instance)
@@ -653,6 +698,7 @@ impl NyaTermApp {
         if changed || done {
             cx.notify();
         }
+        self.reconcile_automation_input(cx);
         self.commands.macros.running.is_some() || self.commands.macros.recording.is_some()
     }
     pub(in crate::features) fn toggle_macro_pause(&mut self, cx: &mut Context<Self>) {
@@ -684,27 +730,15 @@ impl NyaTermApp {
         }
         cx.notify();
     }
-    pub(in crate::features) fn close_macro_panel(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self
-            .commands
-            .macros
-            .running
-            .as_ref()
-            .is_some_and(|run| run.prompt.is_some())
-        {
-            self.stop_macro_run(cx);
-        }
-        self.commands.macros.pending_run = None;
-        self.commands.macros.pending_target = None;
-        self.commands.macros.variables.clear();
-        self.forget_text_inputs("macro.variable.");
-        self.commands.macros.open = false;
-        self.focus_terminal_input(window, cx);
-        cx.notify();
+    pub(in crate::features) fn macro_prompt_identity(&self) -> Option<MacroPromptIdentity> {
+        let run = self.commands.macros.running.as_ref()?;
+        run.prompt.as_ref()?;
+        Some(MacroPromptIdentity {
+            run: run.run_id,
+            session: run.session.clone(),
+            instance: run.instance,
+            step: run.runner.cursor(),
+        })
     }
 }
 
