@@ -7,6 +7,7 @@ use serde_json::Value;
 
 pub mod recorder;
 pub mod runner;
+pub mod script;
 
 pub const MAX_STEPS: usize = 1_000;
 pub const MAX_PROGRAM_BYTES: usize = 1024 * 1024;

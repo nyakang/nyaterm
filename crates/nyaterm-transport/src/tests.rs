@@ -768,6 +768,46 @@ fn telnet_local_line_edit_buffers_until_enter_and_echoes_locally() {
 }
 
 #[test]
+fn cancelling_telnet_auto_login_sends_nothing_and_ignores_later_prompts() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let manager = SessionManager::new();
+    let info = manager
+        .create_telnet_session(TelnetSessionConfig {
+            host: "127.0.0.1".into(),
+            port: listener.local_addr().unwrap().port(),
+            username: "saved-user".into(),
+            send_naws: false,
+            send_sga: false,
+            ..Default::default()
+        })
+        .unwrap();
+    let (mut peer, _) = listener.accept().unwrap();
+    peer.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    manager.cancel_telnet_auto_login(&info.id).unwrap();
+    peer.write_all(b"Press RETURN to get started\r\nUsername:")
+        .unwrap();
+    let mut visible = Vec::new();
+    wait_for_queue_state(
+        || {
+            for event in manager.drain_events(64).unwrap().events {
+                if let SessionEvent::Output { data, .. } = event {
+                    visible.extend(data);
+                }
+            }
+            visible.ends_with(b"Username:")
+        },
+        "delayed login prompt",
+    );
+    // The reader queues any automatic reply before publishing visible output.
+    // This marker would therefore follow an incorrect wake or saved username.
+    manager.write_raw(&info.id, b"owned").unwrap();
+    let mut actual = [0; 5];
+    peer.read_exact(&mut actual).unwrap();
+    assert_eq!(&actual, b"owned");
+    manager.close_detached(&info.id).unwrap();
+}
+
+#[test]
 fn telnet_probe_reports_reachable_without_auto_login() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();

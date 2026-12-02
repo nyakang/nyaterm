@@ -56,6 +56,7 @@ impl OutputWatch {
         text: &str,
         events: &[ShellLifecycleEvent],
         lost: bool,
+        mut output: impl FnMut(&str),
     ) {
         if self
             .sender
@@ -63,21 +64,22 @@ impl OutputWatch {
             .is_none_or(oneshot::Sender::is_canceled)
         {
             self.sender = None;
-            parser.feed(text, |_| {});
+            parser.feed(text, output);
             return;
         }
         let mut outcome = None;
         if lost || events.contains(&ShellLifecycleEvent::Lost) {
-            parser.feed(text, |_| {});
+            parser.feed(text, output);
             outcome = Some(OutputObservation::Lost);
         } else if let Some(matcher) = &mut self.text {
             parser.feed(text, |part| {
+                output(part);
                 if matcher.push(part.as_bytes()) {
                     outcome = Some(OutputObservation::Matched);
                 }
             });
         } else {
-            parser.feed(text, |_| {});
+            parser.feed(text, output);
             for event in events {
                 match event {
                     ShellLifecycleEvent::Started => self.started = true,

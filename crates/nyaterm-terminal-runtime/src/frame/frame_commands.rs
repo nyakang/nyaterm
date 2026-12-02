@@ -19,6 +19,21 @@ pub(super) struct TerminalFrameScrollTarget {
 
 #[derive(Debug)]
 pub(super) enum TerminalFrameCommand {
+    AttachOutputStream {
+        session_id: String,
+        stream: super::output_stream::OutputStreamProducer,
+        ready: oneshot::Sender<Result<u64, nyaterm_core::automation::stream::StreamEndReason>>,
+    },
+    DiscardOutputStream {
+        session_id: String,
+        stream_id: nyaterm_core::automation::stream::StreamId,
+        cursor: oneshot::Sender<Result<u64, nyaterm_core::automation::stream::StreamEndReason>>,
+    },
+    DetachOutputStream {
+        session_id: String,
+        stream_id: nyaterm_core::automation::stream::StreamId,
+        reason: nyaterm_core::automation::stream::StreamEndReason,
+    },
     ObserveOutput {
         session_id: String,
         condition: super::observation::OutputCondition,
@@ -568,6 +583,9 @@ pub(super) fn terminal_frame_command_is_fence(_command: &TerminalFrameCommand) -
     if matches!(
         _command,
         TerminalFrameCommand::RekeySession { .. }
+            | TerminalFrameCommand::AttachOutputStream { .. }
+            | TerminalFrameCommand::DiscardOutputStream { .. }
+            | TerminalFrameCommand::DetachOutputStream { .. }
             | TerminalFrameCommand::LocalProgress { .. }
             | TerminalFrameCommand::SetColorPalette { .. }
             | TerminalFrameCommand::SetCollapsedCommands { .. }

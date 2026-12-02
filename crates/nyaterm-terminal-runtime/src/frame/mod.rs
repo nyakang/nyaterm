@@ -5,7 +5,9 @@ mod frame_pipeline;
 mod frame_search;
 mod frame_worker;
 mod observation;
+mod output_stream;
 pub use observation::{OutputCondition, OutputObservation, OutputSubscription};
+pub use output_stream::{OutputStreamReceiver, OutputStreamSubscription};
 
 pub use frame_commands::TerminalSelectionTextResult;
 pub use frame_events::{
@@ -63,3 +65,6 @@ mod wrapping_tests;
 
 #[cfg(test)]
 mod local_progress_tests;
+
+#[cfg(test)]
+mod output_stream_tests;

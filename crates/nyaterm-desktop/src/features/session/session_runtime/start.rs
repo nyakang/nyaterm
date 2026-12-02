@@ -329,6 +329,36 @@ impl NyaTermApp {
         )
     }
 
+    /// A script controls text login and post-login commands, while SSH keeps its
+    /// normal authentication, host-key and credential providers.
+    pub(in crate::features) fn start_script_saved_connection(
+        &mut self,
+        mut connection: SavedConnection,
+        operation: u64,
+        cx: &mut Context<Self>,
+    ) {
+        connection.post_login = None;
+        if let ConnectionType::Telnet { auto_login, .. } = &mut connection.config {
+            auto_login.enabled = false;
+            auto_login.send_wake_enter = false;
+            connection.auth = None;
+        }
+        let mut options = self.prepare_session_start_options(SavedConnectionStartOptions {
+            ssh_runtime_mode: Some(nyaterm_core::models::ssh_runtime::SshRuntimeMode::Terminal),
+            suppress_serial_prompt: true,
+            ..Default::default()
+        });
+        let request = self
+            .session
+            .start
+            .begin_saved_preparation(&connection, &options);
+        options.request_id = Some(request.clone());
+        self.bind_script_start(operation, request.clone());
+        if !self.continue_saved_connection_start(connection, options, cx) {
+            self.complete_script_start(&request, None, cx);
+        }
+    }
+
     fn continue_saved_connection_start_with_launcher(
         &mut self,
         connection: SavedConnection,

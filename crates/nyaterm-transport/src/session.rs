@@ -1009,6 +1009,26 @@ impl SessionManager {
         })
     }
 
+    /// Stop Telnet's prompt-driven credentials before another input owner takes
+    /// over. The reader holds this same lock while queueing automatic replies,
+    /// so no later prompt can enqueue credentials once this returns.
+    pub fn cancel_telnet_auto_login(&self, session_id: &str) -> Result<(), SessionError> {
+        let sessions = self
+            .sessions
+            .lock()
+            .map_err(|_| SessionError::LockPoisoned)?;
+        let session = sessions
+            .get(session_id)
+            .ok_or_else(|| SessionError::NotFound(session_id.to_string()))?;
+        if let ManagedSession::Tcp(transport) = session
+            && let Some(auto_login) = transport.auto_login.as_ref()
+        {
+            let mut auto_login = auto_login.lock().map_err(|_| SessionError::LockPoisoned)?;
+            let _ = auto_login.handle_user_input(false);
+        }
+        Ok(())
+    }
+
     /// Software flow control may consume XON/XOFF in binary transfer payloads.
     pub fn supports_modem_transfer(&self, session_id: &str) -> bool {
         self.sessions.lock().is_ok_and(|sessions| {

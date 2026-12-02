@@ -157,6 +157,12 @@ impl Drop for TrzszSessionState {
 }
 
 impl NyaTermApp {
+    pub(in crate::features) fn trzsz_transfer_active(&self, session_id: &str) -> bool {
+        self.session
+            .trzsz_state(session_id)
+            .is_some_and(|state| state.protocol_active)
+    }
+
     fn trzsz_state_mut(&mut self, session_id: &str) -> &mut TrzszSessionState {
         self.session.trzsz_state_mut_or_default(session_id)
     }
@@ -201,9 +207,28 @@ impl NyaTermApp {
         now: Instant,
         cx: &mut Context<Self>,
     ) -> (Vec<(String, Vec<u8>)>, bool) {
+        self.drain_trzsz_idle_output_matching(None, now, cx)
+    }
+
+    pub(in crate::features) fn drain_trzsz_idle_output_for_session(
+        &mut self,
+        session: &str,
+        now: Instant,
+        cx: &mut Context<Self>,
+    ) -> (Vec<(String, Vec<u8>)>, bool) {
+        self.drain_trzsz_idle_output_matching(Some(session), now, cx)
+    }
+
+    fn drain_trzsz_idle_output_matching(
+        &mut self,
+        only_session: Option<&str>,
+        now: Instant,
+        cx: &mut Context<Self>,
+    ) -> (Vec<(String, Vec<u8>)>, bool) {
         let expired = self
             .session
             .trzsz_states_mut()
+            .filter(|(session, _)| only_session.is_none_or(|only| only == session.as_str()))
             .filter_map(|(session_id, state)| {
                 let bytes = state.detector.flush_pending_if_idle(now);
                 (!bytes.is_empty()).then(|| (session_id.clone(), bytes))

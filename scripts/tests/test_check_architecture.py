@@ -18,7 +18,7 @@ class PluginDependencyTests(unittest.TestCase):
             crates = (
                 "nyaterm-executor", "nyaterm-host-tools-gpui",
                 "nyaterm-terminal-gpui", "nyaterm-terminal-runtime",
-                "nyaterm-i18n", "nyaterm-completion-runtime",
+                "nyaterm-i18n", "nyaterm-completion-runtime", "nyaterm-automation-runtime",
                 "nyaterm-files", "nyaterm-recording", "nyaterm-remote-ops",
                 "nyaterm-core", "nyaterm-android", "nyaterm-x11", "nyaterm-browser", "nyaterm-mosh", "nyaterm-et",
                 "nyaterm-transport", "nyaterm-terminal", "nyaterm-store", "nyaterm-sync",
@@ -64,19 +64,25 @@ class PluginDependencyTests(unittest.TestCase):
                 '[dev-dependencies]\nhidden-transport.workspace = true\n'}),
                 [f"crate_boundary: {source} must not depend on nyaterm-transport"])
 
-    def test_catalog_and_completion_dependencies_include_aliased_dev_and_target_entries(self):
-        for source in ["nyaterm-i18n", "nyaterm-mosh", "nyaterm-et", "nyaterm-completion-runtime"]:
-            for target in ["nyaterm-core", "nyaterm-desktop", "nyaterm-store", "nyaterm-ui", "nyaterm-i18n", "nyaterm-completion-runtime", "gpui_platform"]:
+    def test_catalog_and_runtime_dependencies_include_aliased_dev_and_target_entries(self):
+        runtimes = {"nyaterm-completion-runtime", "nyaterm-automation-runtime"}
+        for source in ["nyaterm-i18n", "nyaterm-mosh", "nyaterm-et", *sorted(runtimes)]:
+            for target in ["nyaterm-core", "nyaterm-desktop", "nyaterm-store", "nyaterm-ui", "nyaterm-i18n", *sorted(runtimes), "gpui_platform"]:
                 for section in ["dependencies", "dev-dependencies", "build-dependencies", "target.'cfg(windows)'.dev-dependencies"]:
                     with self.subTest(source=source, target=target, section=section):
                         errors = self.check_dependencies("", "", {source:
                             f'[{section}]\nhidden = {{ package = "{target}", version = "1" }}\n'})
-                        allowed = source == "nyaterm-completion-runtime" and target == "nyaterm-core"
+                        allowed = source in runtimes and target == "nyaterm-core"
                         expected = [] if allowed else [f"crate_boundary: {source} must not depend on {target.replace('_', '-')}" ]
                         self.assertEqual(errors, expected)
             self.assertEqual(self.check_dependencies("", "", {source:
                 '[dev-dependencies]\nhidden-transport.workspace = true\n'}),
                 [f"crate_boundary: {source} must not depend on nyaterm-transport"])
+
+        for runtime in sorted(runtimes):
+            self.assertEqual(self.check_dependencies("", "", {"nyaterm-core":
+                f'[dev-dependencies]\nhidden = {{ package = "{runtime}", version = "1" }}\n'}),
+                [f"crate_boundary: nyaterm-core must not depend on {runtime}"])
 
     def test_terminal_runtime_accepts_only_its_four_workspace_dependencies(self):
         allowed = {"nyaterm-core", "nyaterm-terminal", "nyaterm-transport", "nyaterm-recording"}

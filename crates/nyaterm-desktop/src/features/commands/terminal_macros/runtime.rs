@@ -14,7 +14,7 @@ use nyaterm_terminal_runtime::frame::{OutputCondition, OutputObservation};
 use std::time::{Duration, Instant};
 
 impl NyaTermApp {
-    fn activate_terminal_macro_sync(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::features) fn activate_terminal_macro_sync(&mut self, cx: &mut Context<Self>) {
         if self.cloud_sync.settings().selection != Default::default() || self.settings_draft_dirty()
         {
             return;
@@ -156,17 +156,19 @@ impl NyaTermApp {
     }
     fn macro_session_available(&self, session: &str) -> bool {
         use crate::models::SessionLaunchConfig;
-        self.session.metadata(session).is_some_and(|metadata| {
-            matches!(
-                metadata.launch_config,
-                SessionLaunchConfig::Local(_)
-                    | SessionLaunchConfig::Ssh(_)
-                    | SessionLaunchConfig::Et(_)
-                    | SessionLaunchConfig::Telnet(_)
-                    | SessionLaunchConfig::Serial(_)
-                    | SessionLaunchConfig::AdbShell(_)
-            )
-        }) && self.session.input_instance(session).is_some()
+        !self.script_owns_terminal(session)
+            && self.session.metadata(session).is_some_and(|metadata| {
+                matches!(
+                    metadata.launch_config,
+                    SessionLaunchConfig::Local(_)
+                        | SessionLaunchConfig::Ssh(_)
+                        | SessionLaunchConfig::Et(_)
+                        | SessionLaunchConfig::Telnet(_)
+                        | SessionLaunchConfig::Serial(_)
+                        | SessionLaunchConfig::AdbShell(_)
+                )
+            })
+            && self.session.input_instance(session).is_some()
             && !self.security.screen_locked()
             && self.ensure_terminal_input_allowed(session).is_ok()
             && !self.terminal.macro_alternate_screen(session)

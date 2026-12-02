@@ -7447,6 +7447,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nyaterm-automation-runtime"
+version = "2.0.9"
+dependencies = [
+ "futures",
+ "nyaterm-core",
+ "regex",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "nyaterm-browser"
 version = "2.0.9"
 dependencies = [
@@ -7580,6 +7591,7 @@ dependencies = [
  "nyaterm-ai-client",
  "nyaterm-ai-gpui",
  "nyaterm-android",
+ "nyaterm-automation-runtime",
  "nyaterm-browser",
  "nyaterm-cloud-storage",
  "nyaterm-completion-runtime",

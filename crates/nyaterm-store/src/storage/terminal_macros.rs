@@ -271,6 +271,69 @@ mod tests {
     use nyaterm_core::test_support::TestTempDir;
 
     #[test]
+    fn script_sources_survive_legacy_catalog_export_backup_and_stale_edits() {
+        let source_dir = TestTempDir::new("nyaterm-script-source");
+        let target_dir = TestTempDir::new("nyaterm-script-target");
+        let source = ConnectionStore::open(source_dir.path()).unwrap();
+        let target = ConnectionStore::open(target_dir.path()).unwrap();
+        // This fixture deliberately uses the released catalog reader, not a script
+        // compiler. Older readers must preserve even unsupported source extensions.
+        let raw = serde_json::json!({
+            "id": "script", "name": "巡检", "version": 2,
+            "description": "", "category_id": null,
+            "steps": [{"type": "script", "language": "nyascript", "language_version": 1,
+                "source": "let unfinished =", "future_source_field": {"keep": true}}],
+            "future_document_field": [1, 2, 3]
+        });
+        let script: TerminalMacro = serde_json::from_value(raw.clone()).unwrap();
+        assert!(script.program().is_err());
+        let legacy = TerminalMacro::new("legacy".into(), "Legacy".into());
+        source.upsert_terminal_macro(legacy.clone(), None).unwrap();
+        source.upsert_terminal_macro(script.clone(), None).unwrap();
+        let export = source.export_terminal_macros(None).unwrap();
+        let imported = target.import_terminal_macros(&export).unwrap();
+        assert_eq!(imported.macros.len(), 2);
+        let mut imported_legacy = imported.macros[0].clone();
+        let mut imported_script = imported.macros[1].clone();
+        // Import intentionally creates fresh identities; program contents remain opaque.
+        assert_ne!(imported_script.id, script.id);
+        imported_legacy.id = legacy.id.clone();
+        imported_script.id = script.id.clone();
+        assert_eq!(imported_legacy, legacy);
+        assert_eq!(serde_json::to_value(imported_script).unwrap(), raw);
+
+        let mut changed = script.clone();
+        changed.name = "Changed".into();
+        source
+            .upsert_terminal_macro(changed, Some(&script))
+            .unwrap();
+        assert!(
+            source
+                .upsert_terminal_macro(script.clone(), Some(&script))
+                .is_err()
+        );
+        let mut backup = target
+            .build_raw_portable_snapshot(
+                nyaterm_core::PortableSnapshotKind::Backup,
+                "test",
+                "2.0.9",
+            )
+            .unwrap();
+        backup.recalculate_hash().unwrap();
+        source.apply_raw_portable_snapshot(&backup).unwrap();
+        assert_eq!(source.load_terminal_macros().unwrap(), imported);
+
+        let mut invalid: serde_json::Value = serde_json::from_slice(&export).unwrap();
+        invalid["macros"][1]["version"] = serde_json::json!(0);
+        assert!(
+            target
+                .import_terminal_macros(&serde_json::to_vec(&invalid).unwrap())
+                .is_err()
+        );
+        assert_eq!(target.load_terminal_macros().unwrap(), imported);
+    }
+
+    #[test]
     fn macro_storage_preserves_future_programs_and_rejects_stale_edits() {
         let dir = TestTempDir::new("nyaterm-terminal-macro-storage");
         let store = ConnectionStore::open(dir.path()).unwrap();

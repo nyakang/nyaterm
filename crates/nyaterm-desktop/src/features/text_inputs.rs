@@ -493,6 +493,10 @@ impl NyaTermApp {
     /// ignored rather than panicking — a field can outlive one frame of the
     /// panel that made it.
     fn on_text_input_changed(&mut self, id: SharedString, text: String, cx: &mut Context<Self>) {
+        if let Some(field) = id.strip_prefix("script.") {
+            self.apply_script_input(field, text, cx);
+            return;
+        }
         // Remote panels render cached snapshots, so their input subscriptions need the
         // same deferred flush boundary as panel event handlers.
         if let Some(field) = id.strip_prefix("macro.") {

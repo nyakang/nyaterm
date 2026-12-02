@@ -12,6 +12,7 @@ members = [
     "crates/nyaterm-android",
     "crates/nyaterm-app",
     "crates/nyaterm-browser",
+    "crates/nyaterm-automation-runtime",
     "crates/nyaterm-cloud-storage",
     "crates/nyaterm-completion-runtime",
     "crates/nyaterm-core",
@@ -77,6 +78,7 @@ nyaterm-notes-gpui = { path = "crates/nyaterm-notes-gpui" }
 nyaterm-host-tools-gpui = { path = "crates/nyaterm-host-tools-gpui" }
 nyaterm-executor = { path = "crates/nyaterm-executor" }
 nyaterm-completion-runtime = { path = "crates/nyaterm-completion-runtime" }
+nyaterm-automation-runtime = { path = "crates/nyaterm-automation-runtime" }
 nyaterm-i18n = { path = "crates/nyaterm-i18n" }
 nyaterm-android = { path = "crates/nyaterm-android" }
 nucleo-matcher = "0.3.1"

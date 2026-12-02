@@ -146,6 +146,13 @@ impl NyaTermApp {
     }
 
     fn credential_autofill_enabled(&self) -> bool {
+        if self
+            .session
+            .active_id()
+            .is_some_and(|id| self.script_owns_terminal(id))
+        {
+            return false;
+        }
         self.settings
             .summary()
             .interaction_credential_autofill_enabled
@@ -570,6 +577,13 @@ impl NyaTermApp {
     }
 
     fn send_credential_input(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) -> bool {
+        if self
+            .session
+            .active_id()
+            .is_some_and(|id| self.script_owns_terminal(id))
+        {
+            return false;
+        }
         // Credential fills must never enter sync fanout, history, or recording,
         // even when terminal output has not identified a sensitive prompt.
         if !self.send_sensitive_input_to_active_session(bytes, cx) {

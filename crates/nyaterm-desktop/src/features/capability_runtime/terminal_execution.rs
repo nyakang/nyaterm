@@ -780,6 +780,10 @@ impl NyaTermApp {
             reject(self, request, "permission_denied", "Screen is locked.");
             return;
         }
+        if self.script_owns_terminal(&request.session_id) {
+            reject(self, request, "target_busy", "A script owns this terminal.");
+            return;
+        }
         if self
             .mcp
             .capabilities

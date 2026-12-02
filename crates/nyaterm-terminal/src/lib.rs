@@ -1561,6 +1561,12 @@ impl TerminalCore {
         self.term.mode().contains(TermMode::ALT_SCREEN)
     }
 
+    /// Detects transitions even when one input chunk both enters and leaves the
+    /// alternate screen. Continuous automation cannot treat that as plain text.
+    pub fn alternate_screen_generation(&self) -> u64 {
+        self.term.alternate_screen_generation()
+    }
+
     pub fn scroll_region(&self) -> (usize, usize) {
         self.scroll_region_tracker.bounds()
     }

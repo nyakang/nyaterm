@@ -79,6 +79,59 @@ pub(super) fn terminal_frame_output_commands(
 }
 
 impl TerminalFramePipeline {
+    /// Install a bounded continuous observer before allowing new session output
+    /// to enter this pipeline. Existing sessions require a source-queue fence.
+    pub fn attach_output_stream(
+        &self,
+        session_id: String,
+        stream_id: nyaterm_core::automation::stream::StreamId,
+    ) -> super::OutputStreamSubscription {
+        let (stream, output) = super::output_stream::OutputStreamProducer::channel(stream_id);
+        let (ready_tx, ready) = oneshot::channel();
+        let _ = self
+            .command_tx
+            .send(TerminalFrameCommand::AttachOutputStream {
+                session_id,
+                stream,
+                ready: ready_tx,
+            });
+        super::OutputStreamSubscription { ready, output }
+    }
+
+    /// Return the cursor after preceding frame output. The consumer discards
+    /// through this position, retaining output arriving after the boundary.
+    pub fn discard_output_stream(
+        &self,
+        session_id: String,
+        stream_id: nyaterm_core::automation::stream::StreamId,
+    ) -> oneshot::Receiver<Result<u64, nyaterm_core::automation::stream::StreamEndReason>> {
+        let (cursor, receiver) = oneshot::channel();
+        let _ = self
+            .command_tx
+            .send(TerminalFrameCommand::DiscardOutputStream {
+                session_id,
+                stream_id,
+                cursor,
+            });
+        receiver
+    }
+
+    /// A stale cancellation cannot remove a newer stream on the same session.
+    pub fn detach_output_stream(
+        &self,
+        session_id: String,
+        stream_id: nyaterm_core::automation::stream::StreamId,
+        reason: nyaterm_core::automation::stream::StreamEndReason,
+    ) {
+        let _ = self
+            .command_tx
+            .send(TerminalFrameCommand::DetachOutputStream {
+                session_id,
+                stream_id,
+                reason,
+            });
+    }
+
     pub fn observe_output(
         &self,
         session_id: String,
