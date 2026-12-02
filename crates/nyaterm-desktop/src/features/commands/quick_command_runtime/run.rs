@@ -17,7 +17,7 @@ use super::escapes::{
 use super::helpers::{
     ai_command_card_category_name, unique_quick_command_category_id, validated_quick_command_text,
 };
-use super::variables::parse_quick_command_variables;
+use nyaterm_core::quick_command_script::variables::parse_quick_command_variables;
 
 #[derive(Clone)]
 pub(super) struct QuickCommandSendOptions {

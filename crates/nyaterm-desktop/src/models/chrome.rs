@@ -1,4 +1,5 @@
 use gpui::Pixels;
+use nyaterm_core::quick_command_script::variables::QuickCommandVariableDef;
 use nyaterm_core::{AiAction, AiContext, QuickCommand, QuickCommandCategory};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -191,14 +192,6 @@ pub(crate) struct QuickCommandCategoryCreateState {
     pub(crate) parent_id: Option<String>,
     pub(crate) draft: String,
     pub(crate) error: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct QuickCommandVariableDef {
-    pub(crate) raw: String,
-    pub(crate) name: String,
-    pub(crate) options: Vec<String>,
-    pub(crate) value: String,
 }
 
 #[derive(Debug, Clone)]

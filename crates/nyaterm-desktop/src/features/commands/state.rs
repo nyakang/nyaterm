@@ -1624,6 +1624,7 @@ impl QuickCommandFeatureState {
 
 #[cfg(test)]
 mod tests {
+    use nyaterm_core::quick_command_script::variables::QuickCommandVariableDef;
     use std::{path::Path, sync::Arc};
 
     use gpui::TestAppContext;
@@ -1632,7 +1633,7 @@ mod tests {
     use crate::blocking_jobs::BlockingJobScheduler;
     use crate::models::{
         QuickCommandEditorState, QuickCommandImportPathPromptKind, QuickCommandSortMode,
-        QuickCommandVariableDef, QuickCommandVariablePromptState, QuickCommandViewMode,
+        QuickCommandVariablePromptState, QuickCommandViewMode,
     };
     use crate::test_support::{TestConfigDir, blocking_test_store};
 
