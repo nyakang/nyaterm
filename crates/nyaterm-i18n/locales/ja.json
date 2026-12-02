@@ -2258,6 +2258,8 @@
     "moveToGroup": "グループに移動",
     "newGroup": "新しいグループ",
     "newProxy": "新しいプロキシ",
+    "copyTunnel": "トンネルを複製",
+    "copyTunnelPortHint": "保存前に待ち受けポートを確認してください。他のトンネルと同じポートを使用すると、同時に開いたときに競合する場合があります。",
     "newTunnel": "新しいトンネル",
     "noConnections": "接続がありません",
     "noConnectionsHint": "先に接続を作成してからトンネルを追加してください。",

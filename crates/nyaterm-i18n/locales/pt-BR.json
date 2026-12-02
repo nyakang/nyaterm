@@ -2258,6 +2258,8 @@
     "moveToGroup": "Mover para grupo",
     "newGroup": "Novo grupo",
     "newProxy": "Novo proxy",
+    "copyTunnel": "Duplicar túnel",
+    "copyTunnelPortHint": "Verifique a porta de escuta antes de salvar. Usar a mesma porta de outro túnel pode causar um conflito quando ambos estiverem abertos.",
     "newTunnel": "Novo túnel",
     "noConnections": "Sem conexões",
     "noConnectionsHint": "Crie uma conexão primeiro e depois adicione túneis.",

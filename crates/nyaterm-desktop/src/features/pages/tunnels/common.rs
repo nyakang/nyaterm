@@ -17,6 +17,7 @@ pub(super) struct NetworkItemMenuConfig {
     pub(super) move_label: Cow<'static, str>,
     pub(super) delete_label: Cow<'static, str>,
     pub(super) move_items: Vec<NyaMenuItem>,
+    pub(super) extra_actions: Vec<NyaMenuItem>,
 }
 
 pub(super) fn network_item_overflow_menu(
@@ -31,6 +32,7 @@ pub(super) fn network_item_overflow_menu(
         move_label,
         delete_label,
         move_items,
+        extra_actions,
         ..
     } = config;
     let mut items = vec![
@@ -38,6 +40,7 @@ pub(super) fn network_item_overflow_menu(
             .icon("icons/net/edit.svg")
             .on_click(on_edit),
     ];
+    items.extend(extra_actions);
     if !move_items.is_empty() {
         items.push(NyaMenuItem::submenu(move_label, move_items).icon("icons/net/move.svg"));
     }

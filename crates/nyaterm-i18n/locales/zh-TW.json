@@ -2258,6 +2258,8 @@
     "moveToGroup": "移動到分類",
     "newGroup": "新增分類",
     "newProxy": "新增代理",
+    "copyTunnel": "複製隧道",
+    "copyTunnelPortHint": "儲存前請檢查監聽連接埠，與其他隧道使用相同連接埠可能導致同時開啟時衝突。",
     "newTunnel": "新增隧道",
     "noConnections": "暫無可用連線",
     "noConnectionsHint": "請先建立連線，再設定隧道。",

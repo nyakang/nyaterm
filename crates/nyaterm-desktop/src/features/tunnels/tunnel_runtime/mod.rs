@@ -8,3 +8,6 @@ mod tunnel_editor;
 
 #[cfg(test)]
 mod group_tests;
+
+#[cfg(test)]
+mod tunnel_editor_tests;

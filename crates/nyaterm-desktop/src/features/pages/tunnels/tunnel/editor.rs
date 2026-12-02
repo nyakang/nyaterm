@@ -155,6 +155,14 @@ pub(in crate::features::pages::tunnels) fn network_tunnel_editor_content(
                     this.children(target_port_input)
                 }),
         )
+        .when(editor.is_copy, |this| {
+            this.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(palette.text_muted))
+                    .child(t!("network.copyTunnelPortHint")),
+            )
+        })
         .when(!editor.is_dynamic(), |this| {
             this.children(target_host_input)
         })

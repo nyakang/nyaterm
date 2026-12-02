@@ -178,6 +178,7 @@ pub(in crate::features::pages::tunnels) fn proxy_section(
                     let delete_label = group.name.clone();
                     this.child(network_item_overflow_menu(
                         NetworkItemMenuConfig {
+                            extra_actions: Vec::new(),
                             palette,
                             id: format!("proxy-group-actions-{}", group.id),
                             more_label: t!("common.more"),

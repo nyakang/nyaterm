@@ -77,6 +77,7 @@ pub(in crate::features::pages::tunnels) fn proxy_network_row(
         )
         .child(network_item_overflow_menu(
             NetworkItemMenuConfig {
+                extra_actions: Vec::new(),
                 palette,
                 id: format!("proxy-actions-{}", proxy.id),
                 more_label: t!("common.more"),
