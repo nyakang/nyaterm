@@ -85,38 +85,14 @@ impl NyaTermApp {
             );
             return;
         }
-        let entries = if source.kind() == FileBrowserBackendKind::Local {
-            entries
-                .iter()
-                .filter(|entry| {
-                    !entries.iter().any(|parent| {
-                        parent.path != entry.path
-                            && parent.is_directory()
-                            && nyaterm_files::file_browser::file_browser_copy_destination_invalid(
-                                FileBrowserBackendKind::Local,
-                                &parent.path,
-                                &entry.path,
-                                true,
-                            )
-                    })
-                })
-                .cloned()
-                .collect()
-        } else {
-            entries
-        };
-        // Local listings carry a local identity token, not a base64 SFTP wire path.
-        let entries = if source.kind() == FileBrowserBackendKind::Local {
-            entries
-        } else {
-            match nyaterm_files::drag_export::tree::prune_nested_roots(entries) {
+        let entries =
+            match nyaterm_files::drag_export::tree::prune_nested_roots(source.kind(), entries) {
                 Ok(entries) => entries,
                 Err(error) => {
                     self.report_browser_transfer_error("file-clipboard", &error, cx);
                     return;
                 }
-            }
-        };
+            };
         if entries.iter().any(|entry| {
             !matches!(
                 entry.file_type,
