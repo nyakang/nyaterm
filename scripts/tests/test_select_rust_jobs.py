@@ -450,7 +450,22 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("cargo test --workspace --locked --no-fail-fast", jobs["test"])
         self.assertIn("cargo test -p nyaterm-desktop --lib --locked --no-fail-fast", jobs["test"])
         self.assertIn(
-            "cargo test --workspace --locked --no-fail-fast --exclude nyaterm-desktop",
+            "cargo nextest run --workspace --locked --no-fail-fast\n"
+            "          --exclude nyaterm-desktop --exclude nyaterm-app",
+            jobs["test"],
+        )
+        self.assertIn("cargo test -p nyaterm-app --locked --no-fail-fast", jobs["test"])
+        self.assertIn(
+            "cargo test --workspace --locked --exclude nyaterm-desktop\n"
+            "          --exclude nyaterm-app --doc",
+            jobs["test"],
+        )
+        self.assertIn(
+            "      - name: Install nextest\n"
+            "        if: matrix.suite == 'rest'\n"
+            "        uses: taiki-e/install-action@v2\n"
+            "        with:\n"
+            "          tool: nextest",
             jobs["test"],
         )
         self.assertIn("          - label: windows-desktop", jobs["test"])
