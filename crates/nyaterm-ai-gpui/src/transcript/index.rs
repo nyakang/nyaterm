@@ -3,12 +3,12 @@ use std::sync::Arc;
 
 use nyaterm_core::ai::AiMessage;
 
-use crate::features::ai::panel::{AiAgentStepPresentation, AiPanelSnapshot};
-use crate::features::ai::presentation::AiAgentStepKind;
+use super::view::{AiAgentStepPresentation, TranscriptView};
+use crate::presentation::AiAgentStepKind;
 
 /// Derived lookups; the immutable snapshot remains the sole data source.
 #[derive(Default)]
-pub(super) struct AiSnapshotIndex {
+pub struct TranscriptIndex {
     messages: Arc<[Arc<AiMessage>]>,
     steps: Arc<[AiAgentStepPresentation]>,
     running: bool,
@@ -20,13 +20,13 @@ pub(super) struct AiSnapshotIndex {
     message_steps: HashMap<String, Vec<usize>>,
 }
 
-impl AiSnapshotIndex {
-    pub(super) fn build(snapshot: &AiPanelSnapshot) -> Self {
+impl TranscriptIndex {
+    pub fn build(snapshot: &TranscriptView<'_>) -> Self {
         let mut index = Self {
             messages: Arc::clone(&snapshot.messages),
             steps: Arc::clone(&snapshot.agent_steps),
             running: snapshot.running,
-            streaming_id: snapshot.streaming_assistant_id.clone(),
+            streaming_id: (*snapshot.streaming_assistant_id).clone(),
             ..Self::default()
         };
         let mut owned_cards = HashSet::new();
@@ -85,18 +85,14 @@ impl AiSnapshotIndex {
         index
     }
 
-    pub(super) fn matches(&self, snapshot: &AiPanelSnapshot) -> bool {
+    pub fn matches(&self, snapshot: &TranscriptView<'_>) -> bool {
         Arc::ptr_eq(&self.messages, &snapshot.messages)
             && Arc::ptr_eq(&self.steps, &snapshot.agent_steps)
             && self.running == snapshot.running
-            && self.streaming_id == snapshot.streaming_assistant_id
+            && self.streaming_id == *snapshot.streaming_assistant_id
     }
 
-    pub(super) fn message<'a>(
-        &self,
-        snapshot: &'a AiPanelSnapshot,
-        id: &str,
-    ) -> Option<&'a AiMessage> {
+    pub fn message<'a>(&self, snapshot: &TranscriptView<'a>, id: &str) -> Option<&'a AiMessage> {
         if self.matches(snapshot) {
             self.message_ids
                 .get(id)
@@ -110,16 +106,16 @@ impl AiSnapshotIndex {
         }
     }
 
-    pub(super) fn card_step(&self, id: &str) -> Option<usize> {
+    pub fn card_step(&self, id: &str) -> Option<usize> {
         self.card_steps.get(id).copied()
     }
-    pub(super) fn step_position(&self, id: u16) -> Option<usize> {
+    pub fn step_position(&self, id: u16) -> Option<usize> {
         self.step_positions.get(&id).copied()
     }
-    pub(super) fn card_owner(&self, id: &str) -> Option<usize> {
+    pub fn card_owner(&self, id: &str) -> Option<usize> {
         self.card_owners.get(id).copied()
     }
-    pub(super) fn steps(&self, id: &str) -> &[usize] {
+    pub fn steps(&self, id: &str) -> &[usize] {
         self.message_steps
             .get(id)
             .map(Vec::as_slice)

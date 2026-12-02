@@ -23,7 +23,6 @@ use crate::theme::ThemePalette;
 use crate::widgets::{small_button, svg_icon_button};
 
 use super::presentation::AiResponsePhase;
-use crate::features::runtime_jobs::AiAgentStepView;
 
 mod actions;
 mod activity;
@@ -36,7 +35,6 @@ mod content;
 mod context_bar;
 mod execution;
 pub(super) mod harness;
-mod index;
 pub(super) mod layout;
 mod messages;
 mod reasoning;
@@ -46,7 +44,7 @@ mod tool_call;
 mod transcript;
 use components::ai_setup_step;
 use layout::{AiComposerLayout, AiPanelLayout, COMPOSER_HEIGHT_MAX};
-use transcript::{AiTranscriptRow, AiTranscriptUpdate};
+use transcript::{AiTranscriptRow, transcript_update};
 
 /// Handle id shared by the snapshot chrome flags and the shell's delayed-hover
 /// machinery, which lives on the app rather than inside this entity.
@@ -83,16 +81,11 @@ pub(in crate::features) struct AiTargetSession {
     pub label: String,
 }
 
-#[derive(Clone, PartialEq, Eq)]
-pub(in crate::features) struct AiAgentStepPresentation {
-    pub step: AiAgentStepView,
-    pub thought_open: bool,
-    pub output_open: bool,
-}
+pub(in crate::features) use nyaterm_ai_gpui::transcript::AiAgentStepPresentation;
 
 #[derive(Clone)]
 pub(in crate::features) struct AiPanelSnapshot {
-    index: Arc<index::AiSnapshotIndex>,
+    index: Arc<nyaterm_ai_gpui::transcript::TranscriptIndex>,
     pub native_run: Option<super::state::harness::NativeRunView>,
     pub native_approvals: Arc<[NativeCapabilityApproval]>,
     pub acp_approvals: Arc<[nyaterm_core::ai::external_agents::AcpPermissionView]>,
@@ -240,12 +233,14 @@ impl AiPanel {
                 Some(cx.observe(&snapshot.prompt_input, |_, _, cx| cx.notify()));
         }
         self.sync_reasoning_slider(&snapshot, cx);
-        snapshot.index = Arc::new(index::AiSnapshotIndex::build(&snapshot));
+        snapshot.index = Arc::new(nyaterm_ai_gpui::transcript::TranscriptIndex::build(
+            &snapshot.transcript_view(),
+        ));
         self.refresh_content(&snapshot, cx);
         self.refresh_command_syntax(&snapshot, cx);
         self.refresh_texts(&snapshot, cx);
-        let rows = AiTranscriptRow::project(&snapshot);
-        let update = AiTranscriptUpdate::between(
+        let rows = AiTranscriptRow::project(&snapshot.transcript_view());
+        let update = transcript_update(
             self.snapshot.as_ref(),
             &snapshot,
             &self.transcript_rows,

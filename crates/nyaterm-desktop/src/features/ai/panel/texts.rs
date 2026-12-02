@@ -313,7 +313,7 @@ impl AiPanel {
                 },
             );
         }
-        let rows = AiTranscriptRow::project(snapshot);
+        let rows = AiTranscriptRow::project(&snapshot.transcript_view());
         let sequence = self.transcript_text_order(snapshot, &rows);
         self.texts.rows.clear();
         let visible: HashSet<_> = sequence.iter().map(|(_, key)| key.clone()).collect();
