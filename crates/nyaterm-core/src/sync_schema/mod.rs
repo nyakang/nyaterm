@@ -440,6 +440,7 @@ fn project_connection(source: &Value) -> Result<Value, String> {
         "vnc" => &["type", "host", "port", "username"],
         "spice" => &["type", "endpoint", "username"],
         "ftp" => &["type", "host", "port", "username"],
+        "browser" => &["type", "url", "username", "open_mode"],
         "adb" => &["type", "device"],
         "local" | "local_terminal" | "serial" => &["type"],
         _ => return Err("Unsupported connection protocol".into()),
@@ -509,7 +510,9 @@ fn project_connection(source: &Value) -> Result<Value, String> {
         result["icon"] = pick(source, &["icon", "icon_auto_detect"]);
     }
     // Local credential material and agent endpoints are never embedded here.
-    if let Some(auth) = source.get("auth").filter(|value| !value.is_null()) {
+    if kind != "browser"
+        && let Some(auth) = source.get("auth").filter(|value| !value.is_null())
+    {
         result["authentication"] = pick(
             auth,
             &[
@@ -788,7 +791,15 @@ fn connection_fields(field: &str) -> &'static [&'static str] {
             "ftp_tls_version",
         ],
         "endpoint" => &[
-            "type", "host", "port", "username", "domain", "device", "endpoint",
+            "type",
+            "host",
+            "port",
+            "username",
+            "domain",
+            "device",
+            "endpoint",
+            "url",
+            "open_mode",
         ],
         "android" => &["directory", "screen"],
         "placement" => &["group_id", "sort_order", "tree_order"],

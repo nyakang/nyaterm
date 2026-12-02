@@ -7447,6 +7447,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nyaterm-browser"
+version = "2.0.9"
+dependencies = [
+ "nyaterm-native-protocol",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+ "uuid",
+ "windows 0.62.2",
+ "zeroize",
+]
+
+[[package]]
 name = "nyaterm-cloud-storage"
 version = "2.0.9"
 dependencies = [
@@ -7566,6 +7580,7 @@ dependencies = [
  "nyaterm-ai-client",
  "nyaterm-ai-gpui",
  "nyaterm-android",
+ "nyaterm-browser",
  "nyaterm-cloud-storage",
  "nyaterm-completion-runtime",
  "nyaterm-connections-gpui",
@@ -7795,7 +7810,7 @@ dependencies = [
 [[package]]
 name = "nyaterm-native-protocol"
 version = "1.0.0"
-source = "git+https://github.com/nyakang/nyaterm-plugins?rev=f009e4d2ecfba9ef7d5bf9ed26b8749b77f50f6f#f009e4d2ecfba9ef7d5bf9ed26b8749b77f50f6f"
+source = "git+https://github.com/nyakang/nyaterm-plugins?rev=8347b1dfd1126e2c06143b3efdc49a9b32b0835b#8347b1dfd1126e2c06143b3efdc49a9b32b0835b"
 dependencies = [
  "serde",
  "serde_json",

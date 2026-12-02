@@ -63,7 +63,7 @@ pub(super) fn upload_sync_snapshot(
     snapshot: &RawPortableSnapshot,
     expected: Option<&RemoteSyncPointer>,
 ) -> Result<Vec<u8>, CloudSyncError> {
-    if snapshot.meta.schema_version != crate::portable_snapshot::FIXED_SYNC_SNAPSHOT_SCHEMA_VERSION
+    if !crate::portable_snapshot::is_fixed_sync_schema(snapshot.meta.schema_version)
         || crate::portable_snapshot::project_fixed_sync_snapshot(snapshot)?.entities
             != snapshot.entities
     {
@@ -339,8 +339,7 @@ pub(super) fn resolve_remote_snapshot(
         Err(error) => return Err(error),
     };
     if validate_snapshot_against_pointer(pointer, &current).is_ok()
-        && current.meta.schema_version
-            == crate::portable_snapshot::FIXED_SYNC_SNAPSHOT_SCHEMA_VERSION
+        && crate::portable_snapshot::is_fixed_sync_schema(current.meta.schema_version)
         && crate::portable_snapshot::project_fixed_sync_snapshot(&current)?.entities
             == current.entities
     {

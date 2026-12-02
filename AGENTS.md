@@ -96,6 +96,11 @@ must include explicit conversion logic and tests.
   cancellation and helper progress execution are injected through callbacks.
   These adapter crates may depend on `nyaterm-core`, but not GPUI, desktop,
   store, other business crates, or each other, including in development dependencies.
+* `crates/nyaterm-browser`: UI-independent asynchronous helper supervision,
+  bounded IPC queues, process-wide admission, watchdogs and ephemeral profile
+  leases. It may depend on the pinned native protocol, never GPUI or desktop.
+  Desktop owns tabs, credential resolution, component installation and presentation.
+  WebView2 lives in the independent Browser helper in `nyaterm-plugins`.
 * `crates/nyaterm-terminal`: terminal state machine, snapshots,
   control-sequence handling, encoding, and graphics protocols. It must remain
   independent of UI frameworks.

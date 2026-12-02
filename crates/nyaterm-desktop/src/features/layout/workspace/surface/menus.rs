@@ -74,6 +74,7 @@ fn new_session_connection_protocol(connection: &SavedConnection) -> &'static str
         ConnectionType::Spice { .. } => "spice",
         ConnectionType::Adb { .. } => "adb",
         ConnectionType::Ftp { .. } => "ftp",
+        ConnectionType::Browser { .. } => "browser",
     }
 }
 
@@ -342,6 +343,24 @@ impl NyaTermApp {
                                 .text_xs()
                                 .cursor_pointer()
                                 .child(if dirty { format!("● {name}") } else { name })
+                                .on_click(cx.listener(move |app, _, window, cx| {
+                                    app.activate_workspace_tab(&key, cx);
+                                    app.shell.close_root_menus();
+                                    app.focus_active_workspace_surface(window, cx);
+                                })),
+                        );
+                        continue;
+                    }
+                    crate::models::WorkspaceTabId::Browser(id) => {
+                        let title = self.browser_tab_title(&id);
+                        list = list.child(
+                            div()
+                                .id(gpui::SharedString::from(format!("open-browser-{id}")))
+                                .px_3()
+                                .py_2()
+                                .text_xs()
+                                .cursor_pointer()
+                                .child(title)
                                 .on_click(cx.listener(move |app, _, window, cx| {
                                     app.activate_workspace_tab(&key, cx);
                                     app.shell.close_root_menus();

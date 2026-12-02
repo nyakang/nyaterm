@@ -39,6 +39,7 @@ impl NyaTermApp {
                     }
                 }
                 ConnectionType::Ftp { .. } => "ftp",
+                ConnectionType::Browser { .. } => "browser",
             };
             tabs.push(RestorableOpenTab::with_leaf_root(
                 connection.name.clone(),

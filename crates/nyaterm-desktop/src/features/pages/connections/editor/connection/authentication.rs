@@ -19,6 +19,27 @@ pub(super) fn login_identity(
     section: ConnectionEditorSectionContext<'_>,
     cx: &mut Context<NyaTermApp>,
 ) -> Div {
+    login_identity_rows(section, true, cx)
+}
+
+/// The username field and its account-following hints, without the saved-account
+/// picker.
+///
+/// A browser connection draws that picker next to the password instead, because
+/// its identity and its secret are chosen together; drawing it here too is what
+/// put two identical "账户" dropdowns in one form.
+pub(super) fn login_identity_without_account(
+    section: ConnectionEditorSectionContext<'_>,
+    cx: &mut Context<NyaTermApp>,
+) -> Div {
+    login_identity_rows(section, false, cx)
+}
+
+fn login_identity_rows(
+    section: ConnectionEditorSectionContext<'_>,
+    show_account: bool,
+    cx: &mut Context<NyaTermApp>,
+) -> Div {
     let ConnectionEditorSectionContext {
         palette,
         editor,
@@ -59,8 +80,9 @@ pub(super) fn login_identity(
         .debug_selector(|| "connection-login-identity".to_string())
         .flex()
         .flex_col()
-        .gap_2()
-        .child(
+        .gap_2();
+    if show_account {
+        body = body.child(
             div()
                 .flex()
                 .flex_wrap()
@@ -92,13 +114,14 @@ pub(super) fn login_identity(
                         })),
                 ),
         );
-    if editor.account_id.is_some() && fields.account.is_none() {
-        body = body.child(
-            div()
-                .text_xs()
-                .text_color(rgb(palette.danger))
-                .child(t!("passwordManager.missingAccount")),
-        );
+        if editor.account_id.is_some() && fields.account.is_none() {
+            body = body.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(palette.danger))
+                    .child(t!("passwordManager.missingAccount")),
+            );
+        }
     }
     let mut username_row = div().flex().flex_wrap().items_end().gap_2().child(
         div()
@@ -185,8 +208,67 @@ fn account_password_prompt(fields: &ConnectionEditorFields, has_password: bool) 
     }
 }
 
+/// The saved-password picker and its manage button, on their own.
+///
+/// Shared by the forms that draw the picker next to the password field and by
+/// the browser form, which draws it above the username and must not draw it a
+/// second time below.
+pub(super) fn saved_password_account(
+    section: ConnectionEditorSectionContext<'_>,
+    cx: &mut Context<NyaTermApp>,
+) -> Div {
+    let ConnectionEditorSectionContext {
+        palette,
+        editor,
+        fields,
+        ..
+    } = section;
+    let mut row = div()
+        .flex()
+        .flex_wrap()
+        .items_end()
+        .gap_2()
+        .child(connection_editor_select(
+            ConnectionEditorRenderContext {
+                palette,
+                fields,
+                cx,
+            },
+            "connection-editor-saved-password",
+            t!("dialog.account"),
+            ConnectionEditorSelect::SavedPassword,
+        ))
+        .child(
+            NyaButton::new("connection-manage-accounts", t!("dialog.managePasswords"))
+                .form_control()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.set_connection_editor_credential_overlay(
+                        Some(ConnectionEditorCredentialOverlay::Passwords),
+                        cx,
+                    )
+                })),
+        );
+    if editor.password_account_id().is_some() && fields.account.is_none() {
+        row = row.child(
+            div()
+                .text_xs()
+                .text_color(rgb(palette.danger))
+                .child(t!("passwordManager.missingAccount")),
+        );
+    }
+    row
+}
+
 pub(super) fn password_source(
     section: ConnectionEditorSectionContext<'_>,
+    cx: &mut Context<NyaTermApp>,
+) -> Div {
+    password_source_rows(section, true, cx)
+}
+
+fn password_source_rows(
+    section: ConnectionEditorSectionContext<'_>,
+    show_account: bool,
     cx: &mut Context<NyaTermApp>,
 ) -> Div {
     let ConnectionEditorSectionContext {
@@ -208,33 +290,8 @@ pub(super) fn password_source(
         .flex()
         .flex_col()
         .gap_2();
-    if !uses_identity {
-        body = body.child(
-            div()
-                .flex()
-                .items_end()
-                .gap_2()
-                .child(connection_editor_select(
-                    ConnectionEditorRenderContext {
-                        palette,
-                        fields,
-                        cx,
-                    },
-                    "connection-editor-saved-password",
-                    t!("dialog.account"),
-                    ConnectionEditorSelect::SavedPassword,
-                ))
-                .child(
-                    NyaButton::new("connection-manage-accounts", t!("dialog.managePasswords"))
-                        .form_control()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.set_connection_editor_credential_overlay(
-                                Some(ConnectionEditorCredentialOverlay::Passwords),
-                                cx,
-                            )
-                        })),
-                ),
-        );
+    if show_account && !uses_identity {
+        body = body.child(saved_password_account(section, cx));
     }
     if let Some(input) = fields.get(&ConnectionEditorField::Password) {
         body = body.child(
@@ -327,9 +384,27 @@ pub(super) fn password_authentication(
     password_authentication_with_none_label(section, None, cx)
 }
 
+/// Authentication mode and password for a form that already drew the account
+/// picker itself, so the password block does not draw a second one.
+pub(super) fn password_authentication_after_account(
+    section: ConnectionEditorSectionContext<'_>,
+    cx: &mut Context<NyaTermApp>,
+) -> Div {
+    password_authentication_rows(section, None, false, cx)
+}
+
 pub(super) fn password_authentication_with_none_label(
     section: ConnectionEditorSectionContext<'_>,
     none_label: Option<&str>,
+    cx: &mut Context<NyaTermApp>,
+) -> Div {
+    password_authentication_rows(section, none_label, true, cx)
+}
+
+fn password_authentication_rows(
+    section: ConnectionEditorSectionContext<'_>,
+    none_label: Option<&str>,
+    show_account: bool,
     cx: &mut Context<NyaTermApp>,
 ) -> Div {
     let editor = section.editor;
@@ -371,7 +446,7 @@ pub(super) fn password_authentication_with_none_label(
     if editor.auth_mode == "password"
         && !(editor.kind == ConnectionKindTab::Vnc && editor.vnc_security.mode == "none")
     {
-        body.child(password_source(section, cx))
+        body.child(password_source_rows(section, show_account, cx))
     } else {
         body
     }

@@ -175,6 +175,13 @@ impl SettingsPanel {
                 conflicts = category.conflicts
             )));
         }
+        if summary.browser_upgrade {
+            content = content.child(
+                div()
+                    .text_sm()
+                    .child(t!("settings.syncBrowserUpgradeNotice")),
+            );
+        }
         if summary.migration {
             content = content.child(div().text_sm().child(t!("settings.syncV3MigrationNotice")));
         }

@@ -95,6 +95,10 @@ impl NyaTermApp {
     ) {
         if let Some(key) = self.active_workspace_tab() {
             match crate::models::WorkspaceTabId::from_layout_key(&key) {
+                // The page owns its own keyboard focus; activating the tab is
+                // all the application can do, and `activate_browser_tab` already
+                // forwards focus to the helper.
+                crate::models::WorkspaceTabId::Browser(_) => {}
                 crate::models::WorkspaceTabId::Editor(id) => {
                     if let Some(view) = self.transfer.workspace_editor_view(&id) {
                         view.update(cx, |view, cx| view.focus(window, cx));
@@ -246,6 +250,15 @@ impl NyaTermApp {
                             .map(|(_, _, title)| title)
                             .unwrap_or_else(|| t!("panel.notes").to_string()),
                         subtitle: t!("panel.notes").to_string(),
+                        endpoint: None,
+                    });
+                }
+                crate::models::WorkspaceTabId::Browser(id) => {
+                    session_items.push(QuickSwitchItem::Session {
+                        active: active_tab.as_deref() == Some(&key),
+                        id: key,
+                        title: self.browser_tab_title(&id),
+                        subtitle: t!("browser.openExternal").to_string(),
                         endpoint: None,
                     });
                 }

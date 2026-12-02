@@ -88,7 +88,7 @@ impl NyaTermApp {
         );
         self.activate_session_id(&id, cx);
         self.prepare_and_launch_spice(&id, config, None, cx);
-        self.ensure_remote_desktop_periodic_clock(cx);
+        self.ensure_presentation_clock(cx);
         if fullscreen && !window.is_fullscreen() {
             window.toggle_fullscreen();
         }
@@ -179,7 +179,7 @@ impl NyaTermApp {
             session.spice = Some(Default::default());
         }
         self.prepare_and_launch_spice(&id, config, Some(connection), cx);
-        self.ensure_remote_desktop_periodic_clock(cx);
+        self.ensure_presentation_clock(cx);
         id
     }
 

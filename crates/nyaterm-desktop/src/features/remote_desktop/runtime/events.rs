@@ -56,7 +56,7 @@ impl NyaTermApp {
                     NyaTermApp::update_in_remote_desktop_windows(&this, cx, |this, window, cx| {
                         // Any event means a session exists; the periodic clock is scoped
                         // to that, and every reconnect is scheduled from an event handler.
-                        this.ensure_remote_desktop_periodic_clock(cx);
+                        this.ensure_presentation_clock(cx);
                         this.drain_remote_desktop_queues(window, cx)
                     });
                 match drained {
@@ -210,30 +210,32 @@ impl NyaTermApp {
         dirty
     }
 
-    /// The time-based half, still driven by the runtime tick.
+    /// Whether the shared frame clock has any owner left.
     ///
-    /// None of these is a queue read: a pointer batch flushes after a hold, a
-    /// resize is debounced, the reconnect ladder waits out a backoff, the
-    /// clipboard is polled on an interval, and metrics report on one. Giving each
-    /// its own timer is Phase 2 of the runtime-tick plan.
-    /// Drive remote-desktop maintenance on its own cadence while a session exists.
+    /// The clock was born as the remote-desktop maintenance pass: a pointer
+    /// batch flushes after a hold, a resize is debounced, the reconnect ladder
+    /// waits out a backoff, and the clipboard and metrics report on intervals.
+    /// All of that is genuinely time-based, so it stays a poll rather than
+    /// becoming event-driven.
     ///
-    /// These six are all genuinely time-based -- a coalesced pointer move flushes after
-    /// a hold, a resize is debounced, the reconnect ladder waits out a backoff, and
-    /// the clipboard and metrics report on intervals -- so this stays a poll. What was
-    /// wrong was *whose* cadence it used: `runtime_quiet_tick_allowed` has no
-    /// remote-desktop term, so an otherwise-idle app with a live RDP session ran this
-    /// at the 500ms quiet interval, and the trailing pointer move of a gesture --
-    /// budgeted at `POINTER_MOVE_INTERVAL`, 8ms -- landed up to half a second late.
+    /// An embedded browser needs the same tick — its helper is spawned from a
+    /// layout pass and its viewport is corrected there — so the clock belongs to
+    /// whichever feature still has a native surface. Gating it on RDP sessions
+    /// alone left a browser-only window with no tick at all: the tab appeared,
+    /// and nothing ever started the webview behind it.
+    pub(in crate::features) fn presentation_clock_needed(&self) -> bool {
+        self.remote_desktop.has_sessions() || !self.browser.is_empty()
+    }
+
+    /// Arms the frame clock if a feature needs it and it is not running.
     ///
-    /// Armed from the remote-desktop event drain. Every reconnect is scheduled by an
-    /// event handler, and a connecting session always reports at least one state
-    /// change, so an event is a reliable point to start from.
-    pub(in crate::features) fn ensure_remote_desktop_periodic_clock(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) {
-        if self.remote_desktop.periodic_clock_is_armed() || !self.remote_desktop.has_sessions() {
+    /// Armed from the remote-desktop event drain and from opening a browser tab.
+    /// A reconnect is scheduled by an event handler and a connecting session
+    /// always reports a state change, so an event is a reliable point to start
+    /// from; a browser tab has no such event, which is why its open path calls
+    /// this directly.
+    pub(in crate::features) fn ensure_presentation_clock(&mut self, cx: &mut Context<Self>) {
+        if self.remote_desktop.periodic_clock_is_armed() || !self.presentation_clock_needed() {
             return;
         }
         self.remote_desktop.set_periodic_clock_armed(true);
@@ -259,7 +261,7 @@ impl NyaTermApp {
                         if this.drive_remote_desktop_periodic(window, cx) {
                             cx.notify();
                         }
-                        this.remote_desktop.has_sessions()
+                        this.presentation_clock_needed()
                     })
                 else {
                     break;
@@ -366,7 +368,10 @@ impl NyaTermApp {
                 window.has_active_nya_dialog(cx) || nyaterm_ui::nya_popup_is_active(window, cx);
             let overlay = self.native_rdp_overlay_state(dialog_open, cx);
             let visible_tab_roots = self.native_rdp_visible_tab_roots();
-            self.drive_native_rdp_sessions(window, &visible_tab_roots, overlay.obscured, cx)
+            let mut dirty =
+                self.drive_native_rdp_sessions(window, &visible_tab_roots, overlay.obscured, cx);
+            dirty |= self.drive_browser_tabs(window, overlay.obscured, cx);
+            dirty
         };
         #[cfg(not(windows))]
         let mut dirty = false;

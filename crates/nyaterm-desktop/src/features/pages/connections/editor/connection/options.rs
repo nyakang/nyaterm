@@ -647,6 +647,39 @@ pub(in crate::features) fn ftp_tls_version_choices(selected: &str) -> Vec<Connec
     .collect()
 }
 
+pub(in crate::features) fn browser_open_mode_choices(
+    selected: &str,
+) -> Vec<ConnectionEditorChoice> {
+    use nyaterm_core::browser::BrowserOpenMode;
+    // The parsed enum decides the selection, but the stored string is what the
+    // draft keeps: an unknown value from a newer build still reads as `auto`
+    // here without being rewritten.
+    let effective = BrowserOpenMode::from_stored(selected);
+    [
+        (
+            BrowserOpenMode::STORED_AUTO,
+            t!("dialog.browserOpenModeAuto"),
+        ),
+        (
+            BrowserOpenMode::STORED_EMBEDDED,
+            t!("dialog.browserOpenModeEmbedded"),
+        ),
+        (
+            BrowserOpenMode::STORED_EXTERNAL,
+            t!("dialog.browserOpenModeExternal"),
+        ),
+    ]
+    .into_iter()
+    .map(|(value, label)| {
+        ConnectionEditorChoice::new(
+            Some(value.to_string()),
+            label,
+            effective.as_stored() == value,
+        )
+    })
+    .collect()
+}
+
 pub(in crate::features) fn ftp_filename_encoding_choices(
     selected: &str,
 ) -> Vec<ConnectionEditorChoice> {

@@ -9,7 +9,30 @@ use thiserror::Error;
 use zip::write::SimpleFileOptions;
 
 const PORTABLE_SNAPSHOT_SCHEMA_VERSION: u32 = 3;
+
+/// Schema a backup declares once it carries a record older builds cannot read.
+///
+/// A browser connection is the first such record. An older build that met one
+/// would either drop it silently or refuse the whole file; refusing is the
+/// honest answer, and it only ever happens for a file that actually contains
+/// one — a backup without a browser connection keeps the older number and stays
+/// readable everywhere.
+///
+/// Five, not four: four already means "fixed sync snapshot", and a fixed sync
+/// snapshot is deliberately *not* a complete backup — it carries no vault and no
+/// local settings. Reusing the number would let one be read as a full backup and
+/// wipe what it never contained.
+const BACKUP_SCHEMA_VERSION_WITH_LOCAL_RECORDS: u32 = 5;
 pub const FIXED_SYNC_SNAPSHOT_SCHEMA_VERSION: u32 = 4;
+/// Browser definitions require readers that understand the Browser discriminator.
+pub const BROWSER_SYNC_SNAPSHOT_SCHEMA_VERSION: u32 = 6;
+
+pub const fn is_fixed_sync_schema(version: u32) -> bool {
+    matches!(
+        version,
+        FIXED_SYNC_SNAPSHOT_SCHEMA_VERSION | BROWSER_SYNC_SNAPSHOT_SCHEMA_VERSION
+    )
+}
 const SNAPSHOT_ZIP_MANIFEST_NAME: &str = "manifest.json";
 const SNAPSHOT_ZIP_PAYLOAD_NAME: &str = "snapshot.redb";
 const MAX_COMPRESSED_SNAPSHOT_PAYLOAD_BYTES: u64 = 50 * 1024 * 1024;
@@ -106,6 +129,38 @@ impl RawPortableSnapshot {
             device_id.into(),
             app_version.into(),
         )
+    }
+
+    /// Raises the declared schema when this backup carries a local-only record.
+    ///
+    /// Called by the store right after the entities are filled, because that is
+    /// the first moment the answer is known. Sync snapshots are unaffected: their
+    /// version is fixed by the sync wire format, not by what they contain.
+    pub fn declare_backup_schema(&mut self) {
+        if self.meta.snapshot_kind != PortableSnapshotKind::Backup {
+            return;
+        }
+        if self.contains_browser_connection() {
+            self.meta.schema_version = BACKUP_SCHEMA_VERSION_WITH_LOCAL_RECORDS;
+        }
+    }
+
+    /// Whether any stored connection is a page rather than a transport.
+    pub fn contains_browser_connection(&self) -> bool {
+        let Some(raw) = self.entities.get("sessions") else {
+            return false;
+        };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else {
+            return false;
+        };
+        value
+            .get("connections")
+            .and_then(|connections| connections.as_array())
+            .is_some_and(|records| {
+                records.iter().any(|record| {
+                    record.get("type").and_then(|kind| kind.as_str()) == Some("browser")
+                })
+            })
     }
 
     pub fn sync(device_id: impl Into<String>, app_version: impl Into<String>) -> Self {
@@ -374,10 +429,23 @@ pub fn decode_compressed_snapshot_payload(bytes: &[u8]) -> Result<Vec<u8>, Porta
 
 #[doc(hidden)]
 pub fn validate_raw_snapshot(snapshot: &RawPortableSnapshot) -> Result<(), PortableSnapshotError> {
-    if snapshot.meta.schema_version != PORTABLE_SNAPSHOT_SCHEMA_VERSION
-        && !(snapshot.meta.snapshot_kind == PortableSnapshotKind::Sync
-            && snapshot.meta.schema_version == FIXED_SYNC_SNAPSHOT_SCHEMA_VERSION)
+    if snapshot.meta.snapshot_kind == PortableSnapshotKind::Sync
+        && snapshot.contains_browser_connection()
+        && snapshot.meta.schema_version != BROWSER_SYNC_SNAPSHOT_SCHEMA_VERSION
     {
+        return Err(PortableSnapshotError::UnsupportedVersion(
+            snapshot.meta.schema_version,
+        ));
+    }
+    let supported = snapshot.meta.schema_version == PORTABLE_SNAPSHOT_SCHEMA_VERSION
+        || (snapshot.meta.snapshot_kind == PortableSnapshotKind::Sync
+            && is_fixed_sync_schema(snapshot.meta.schema_version))
+        // A backup that carried a browser connection was written with the newer
+        // number so that an older build refuses it instead of losing the record
+        // quietly. This build reads both.
+        || (snapshot.meta.snapshot_kind == PortableSnapshotKind::Backup
+            && snapshot.meta.schema_version == BACKUP_SCHEMA_VERSION_WITH_LOCAL_RECORDS);
+    if !supported {
         return Err(PortableSnapshotError::UnsupportedVersion(
             snapshot.meta.schema_version,
         ));

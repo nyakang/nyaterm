@@ -49,7 +49,7 @@ impl NyaTermApp {
     }
 }
 
-pub(super) fn connection_editor_select_keys() -> [ConnectionEditorSelect; 37] {
+pub(super) fn connection_editor_select_keys() -> [ConnectionEditorSelect; 38] {
     [
         ConnectionEditorSelect::Group,
         ConnectionEditorSelect::SavedPassword,
@@ -88,6 +88,7 @@ pub(super) fn connection_editor_select_keys() -> [ConnectionEditorSelect; 37] {
         ConnectionEditorSelect::FtpFilenameEncoding,
         ConnectionEditorSelect::FtpSecurityMode,
         ConnectionEditorSelect::FtpTlsVersion,
+        ConnectionEditorSelect::BrowserOpenMode,
     ]
 }
 
@@ -135,6 +136,7 @@ pub(super) fn connection_editor_select_id(select: ConnectionEditorSelect) -> &'s
         ConnectionEditorSelect::FtpFilenameEncoding => "connection-editor-ftp-filename-encoding",
         ConnectionEditorSelect::FtpSecurityMode => "connection-editor-ftp-security-mode",
         ConnectionEditorSelect::FtpTlsVersion => "connection-editor-ftp-tls-version",
+        ConnectionEditorSelect::BrowserOpenMode => "connection-editor-browser-open-mode",
     }
 }
 

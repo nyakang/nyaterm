@@ -212,6 +212,21 @@ pub fn connection_detail_rows(
             }
             rows
         }
+        // A browser target is a URL, not host/port. Only the whole address is
+        // useful here, and it is copyable so it can be pasted elsewhere.
+        nyaterm_core::ConnectionType::Browser { url, username, .. } => {
+            let mut rows = vec![copyable_text_detail_row(
+                t!("savedConnections.address").to_string(),
+                url,
+            )];
+            if let Some(user) = non_empty_detail_value(username) {
+                rows.push(copyable_text_detail_row(
+                    t!("savedConnections.user").to_string(),
+                    &user,
+                ));
+            }
+            rows
+        }
     };
 
     if matches!(&connection.config, nyaterm_core::ConnectionType::Ssh { .. })

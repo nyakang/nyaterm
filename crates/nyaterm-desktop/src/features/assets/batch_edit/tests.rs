@@ -244,10 +244,12 @@ fn allow_short_rsa_host_keys_builds_a_boolean_patch() {
 fn batch_field_table_covers_every_editable_field_once() {
     use super::basis::batch_field_in_kind;
     use super::fields::{BatchFieldKey, DISPLAY_FIELDS, EDITABLE_FIELDS, batch_rows};
-    use crate::models::{ConnectionEditorSection, ConnectionKindTab};
+    use crate::models::ConnectionEditorSection;
 
     let mut covered: Vec<BatchFieldKey> = Vec::new();
-    for tab in ConnectionKindTab::ALL {
+    // Browser is excluded on purpose: one address per connection is not a field
+    // a selection shares.
+    for tab in super::batch_editable_kinds() {
         for section in ConnectionEditorSection::for_kind(tab, false) {
             let rows = batch_rows(tab, *section);
             assert!(!rows.is_empty(), "{tab:?} {section:?} has no batch rows");

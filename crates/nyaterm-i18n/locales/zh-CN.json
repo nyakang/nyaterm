@@ -1046,7 +1046,10 @@
   },
   "connection": {
     "encoding": "数据编码",
-    "encodingFollowGlobal": "跟随全局设置"
+    "encodingFollowGlobal": "跟随全局设置",
+    "browserOpened": "已在系统浏览器中打开 %{host}",
+    "browserOpenFailed": "无法打开 %{name}：%{error}",
+    "skippedUnsupported": "有 %{count} 条连接记录无法读取，原始数据仍保留。请升级应用或恢复有效备份；完整备份已被阻止。"
   },
   "credentialAutofill": {
     "dismiss": "关闭",
@@ -1443,6 +1446,13 @@
     "ftpTls12": "TLS 1.2",
     "ftpTls13": "TLS 1.3",
     "ftpTlsVersionHint": "SSL 2.0 不受支持；SSL 3.0、TLS 1.0 与 TLS 1.1 已废弃，可能被系统策略拒绝。",
+    "browserAddress": "地址",
+    "browserOpenMode": "打开方式",
+    "browserOpenModeAuto": "自动",
+    "browserOpenModeEmbedded": "内嵌标签页",
+    "browserOpenModeExternal": "系统浏览器",
+    "browserOpenModeHint": "Windows 内嵌模式使用独立安装的浏览器组件。系统浏览器仅打开网址，不能应用连接设置。",
+    "browserEmbeddedUnavailable": "此系统不支持内嵌浏览器。可选择系统浏览器打开普通网址，但它无法应用连接的代理、认证或证书设置。",
     "ftpNetworkRouteDescription": "选择跳板机时优先使用跳板，本页代理不参与连接。访问跳板所需的代理请在该 SSH 连接上配置。",
     "ftpNetworkPlaintextDescription": "代理与跳板设置会随连接一起保存。",
     "ftpSecurityModeInvalid": "FTP 安全模式无效。",
@@ -1619,7 +1629,11 @@
     "dynamicTabTitle": "动态标签标题",
     "dynamicTabTitleDesc": "随当前应用或目录更新标签和窗口标题，下次连接生效。",
     "dynamicTabTitleCustomArgsHint": "使用自定义终端参数时，目录可能无法自动跟随。",
-    "x11ForwardingDesc": "允许远端图形程序通过 SSH 显示到本机 X server。"
+    "x11ForwardingDesc": "允许远端图形程序通过 SSH 显示到本机 X server。",
+    "browserAllowInvalidCertificates": "信任不受信任的证书",
+    "browserAllowInvalidCertificatesHint": "仅对初始网址的 origin（协议、主机和端口）放宽证书检查，不适用于跳转后的其他站点。此设置不会同步。",
+    "browserAddressSchemeHint": "只输入主机名时按 https 打开（例如 esxi.lan:8443）。设备只开放 80 端口时请写全 http://。",
+    "browserAuthenticationLimits": "保存的账户仅用于初始网址同源的 HTTP 认证。网页表单自动填写、SSH 跳板和需要认证的代理暂不支持；现有自动填写设置仍会保留。"
   },
   "dockerManager": {
     "actionRunning": "正在执行 Docker 操作...",
@@ -3007,6 +3021,7 @@
     "usersMeaning": "系统记录的登录会话，不代表所有 SSH 连接。"
   },
   "savedConnections": {
+    "address": "地址",
     "openFileManager": "打开文件管理器",
     "openFileManagerSftpDisabled": "打开文件管理器（SFTP 已禁用）",
     "fileManagerConnectionUnavailable": "该已保存的连接已不可用。",
@@ -3256,6 +3271,7 @@
     "manualPortHint": "未列出的设备可直接填写路径，例如 /dev/serial/by-id/…",
     "noWindow": "没有可用的窗口来显示串口选择。",
     "portPathPlaceholder": "COM1 或 /dev/ttyUSB0",
+    "searchPorts": "搜索端口名、厂商、VID:PID、序列号…",
     "portRequired": "请选择或填写串口设备。",
     "portRequiredUnattended": "「%{name}」需要在连接时选择串口，此操作无法完成。",
     "selectionRequiredUnattended": "「%{name}」需要交互选择串口设备或波特率，无法自动启动。",
@@ -4398,7 +4414,8 @@
     "keywordHighlightMatchCaseSensitive": "区分大小写",
     "keywordHighlightMatchWholeWord": "全词匹配",
     "keywordHighlightMatchRegex": "使用正则表达式",
-    "keywordHighlightMatchOptions": "匹配选项"
+    "keywordHighlightMatchOptions": "匹配选项",
+    "syncBrowserUpgradeNotice": "首次同步浏览器连接将升级此同步目标的数据格式，并先验证安全备份。所有设备须升级 NyaTerm；删除浏览器连接后也不会降级。密码、Cookie、浏览器配置目录和本地证书例外不会同步。"
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "所选 SSH Agent 登录身份不可用或无效",
@@ -5185,7 +5202,8 @@
       "rdp": "内置 RDP",
       "vnc": "VNC",
       "android": "Android",
-      "x11": "X11 Server"
+      "x11": "X11 Server",
+      "browser": "浏览器"
     },
     "nativeDescriptions": {
       "mtp": "无需 USB 调试的 USB 文件浏览与传输。",
@@ -5193,7 +5211,8 @@
       "rdp": "跨平台独立远程桌面引擎（IronRDP）",
       "vnc": "RFB 图形远程桌面连接与剪贴板同步",
       "android": "ADB 设备投屏与交互控制（scrcpy）",
-      "x11": "SSH 远程图形应用显示支持"
+      "x11": "SSH 远程图形应用显示支持",
+      "browser": "隔离运行的 Windows WebView2 浏览器组件"
     },
     "capabilities": {
       "network": "访问指定网站",
@@ -5565,5 +5584,52 @@
     "completeFields": "填写完整凭据后即可测试此服务。",
     "testHint": "测试使用当前配置发送“Hello”，不会保存配置。",
     "failureHint": "测试失败。请检查凭据、网络及服务可用性，然后重试。"
+  },
+  "browser": {
+    "back": "后退",
+    "forward": "前进",
+    "reload": "重新加载",
+    "openExternal": "在系统浏览器中打开",
+    "retry": "重新加载页面",
+    "helperExited": "浏览器进程意外退出。",
+    "addressPlaceholder": "输入地址",
+    "addressInvalid": "无法打开该地址：%{error}",
+    "find": "在页面中查找",
+    "findPlaceholder": "在此页面查找",
+    "findNext": "下一个匹配",
+    "findPrevious": "上一个匹配",
+    "findMatch": "已找到匹配",
+    "findNoMatch": "此页面没有匹配",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "zoomReset": "缩放恢复到 100%",
+    "usageHint": "内嵌页面及其大致内存占用",
+    "usageLive": "运行中",
+    "usageStopped": "已停止",
+    "usageIdle": "启动中",
+    "usageSummary": "%{open} 个页面中 %{live} 个在运行",
+    "usageBudget": "预算 %{budget}",
+    "budgetEvicted": "为控制内嵌页面数量，已停止最久未使用的页面。",
+    "errorCertificate": "此站点的证书不受信任（自签名、已过期或域名不匹配），页面被拦截。若这是内网设备，请在连接设置里勾选「信任不受信任的证书」，保存后回到标签页点重试。",
+    "errorHostNotFound": "域名解析失败：找不到这台主机。请检查地址拼写、DNS 或代理设置。",
+    "errorCannotConnect": "无法连接到服务器：连接被拒绝、被重置或已断开。请确认设备在线、端口可访问，并核对协议——只输入主机名时按 https 打开，设备只有 80 端口时请写 http://。",
+    "errorTimeout": "连接超时：服务器没有在预期时间内响应。",
+    "errorCredentialsRequired": "此页面要求 HTTP 登录（Basic/Digest），但连接里没有可用的用户名和密码。请在连接设置里填写用户名和密码（或选择一个已保存的账户），保存后回到这里点重试。若已填写，请确认密码是否正确。",
+    "errorProxyAuthRequired": "代理要求身份验证，请在网络设置里填写代理账号和密码。",
+    "errorLoadFailed": "页面加载失败。可点重试重新加载，或用系统浏览器打开。",
+    "trustCertificateOnce": "信任此证书并重试（仅本次）",
+    "opening": "正在打开页面…",
+    "errorWindowsIntegratedAuth": "这台设备要求的是 Windows 域认证（NTLM/Negotiate），连接里保存的用户名和密码无法回答这种质询——即使密码正确也会被拒绝。请点工具栏的「用系统浏览器打开」，那里的 Windows 账户可以直接登录；或者请管理员把管理页改成 Basic 认证。",
+    "errorCredentialsRejected": "服务器拒绝了用户名「{username}」的登录。请核对连接设置里的用户名和密码——用户名现在是「{username}」，如果这不对，就是它；保存后回到这里点重试。若确认无误，可能是服务器要求 Windows 域认证（NTLM），那样用户名密码无效，请改用「用系统浏览器打开」。",
+    "errorCredentialsRejectedAnonymous": "服务器拒绝了这次登录，但连接里只有密码、没有用户名。请补上用户名后保存，再点重试；若服务器要求 Windows 域认证（NTLM），用户名密码同样无效，请改用「用系统浏览器打开」。",
+    "embeddedUnavailableFellBack": "内嵌打开不可用（未检测到 WebView2 运行库，或当前平台不支持），已改用系统浏览器打开。",
+    "stop": "停止加载",
+    "jumpHostNotUsedForPages": "这个连接绑定的是跳板机隧道，内嵌页面暂时不会自动走它。请在连接的网络设置里改用「代理」，或先用系统浏览器打开。",
+    "errorProcessExited": "页面进程已退出，页面被关闭了。点刷新可重新打开。",
+    "actionBlocked": "此浏览器操作暂不支持：%{action}",
+    "credentialsUnavailable": "无法读取所选浏览器凭据，请检查连接账户后重试。",
+    "preparingComponent": "正在准备浏览器组件…",
+    "preparingCredentials": "正在读取浏览器凭据…",
+    "waitingForSlot": "正在等待可用的浏览器运行名额…"
   }
 }

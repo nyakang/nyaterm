@@ -769,6 +769,68 @@ pub enum ConnectionType {
         #[serde(default = "default_ftp_connect_timeout_ms")]
         connect_timeout_ms: u64,
     },
+    /// A saved web console address.
+    ///
+    /// Every field except `url` is optional so a record written before a field
+    /// existed still decodes, and `open_mode` keeps unknown values verbatim the
+    /// same way `Rdp::backend` does.
+    Browser {
+        url: String,
+        /// `auto` | `embedded` | `external`. Unknown values resolve to `auto`.
+        #[serde(default)]
+        open_mode: String,
+        #[serde(default)]
+        username: String,
+        #[serde(default)]
+        auto_type: BrowserAutoType,
+        /// Accept the server certificate even though the platform does not
+        /// trust its issuer.
+        ///
+        /// Appliance consoles (switches, BMCs, hypervisor hosts) routinely
+        /// serve a self-signed certificate, and WebView2 refuses those outright
+        /// with `CERTIFICATE_IS_INVALID`, leaving a blank page and no way in.
+        /// Opt-in per connection: accepting an untrusted certificate is a
+        /// decision about one site, never a default for every page.
+        #[serde(default, skip_serializing_if = "is_false")]
+        allow_invalid_certificates: bool,
+    },
+}
+
+fn default_browser_auto_type_sequence() -> String {
+    "{USERNAME}{TAB}{PASSWORD}{ENTER}".to_string()
+}
+
+fn default_browser_auto_type_delay_ms() -> u64 {
+    2000
+}
+
+/// Auto-Type settings for a browser connection opened in the system browser.
+///
+/// Embedded sessions are driven by the host webview instead, so this only
+/// applies to the external path.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BrowserAutoType {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_browser_auto_type_sequence")]
+    pub sequence: String,
+    /// Countdown before the first keystroke, giving the user time to cancel.
+    #[serde(default = "default_browser_auto_type_delay_ms")]
+    pub delay_ms: u64,
+    /// Fallback channel for keyboard layouts where synthesized keys land wrong.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub use_clipboard: bool,
+}
+
+impl Default for BrowserAutoType {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            sequence: default_browser_auto_type_sequence(),
+            delay_ms: default_browser_auto_type_delay_ms(),
+            use_clipboard: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1109,6 +1171,61 @@ impl ConnectionType {
                 dynamic_tab_title, ..
             } => *dynamic_tab_title,
             _ => false,
+        }
+    }
+
+    /// Start URL of a browser connection, already stored normalized.
+    pub fn browser_url(&self) -> Option<&str> {
+        match self {
+            Self::Browser { url, .. } => Some(url.as_str()),
+            _ => None,
+        }
+    }
+
+    /// How a browser connection asked to be opened, before platform resolution.
+    ///
+    /// Unknown stored values resolve to `auto` rather than failing: a record
+    /// written by a newer build must still open somewhere sensible.
+    pub fn browser_open_mode(&self) -> Option<crate::browser::BrowserOpenMode> {
+        match self {
+            Self::Browser { open_mode, .. } => {
+                Some(crate::browser::BrowserOpenMode::from_stored(open_mode))
+            }
+            _ => None,
+        }
+    }
+
+    /// Auto-Type settings of a browser connection.
+    pub fn browser_auto_type(&self) -> Option<&BrowserAutoType> {
+        match self {
+            Self::Browser { auto_type, .. } => Some(auto_type),
+            _ => None,
+        }
+    }
+
+    /// Whether a browser connection accepted an untrusted server certificate.
+    ///
+    /// Anything that is not a browser connection answers `false`: the setting
+    /// only ever relaxes certificate checking for a page, and no other kind of
+    /// connection has a certificate to relax.
+    pub fn browser_allow_invalid_certificates(&self) -> bool {
+        match self {
+            Self::Browser {
+                allow_invalid_certificates,
+                ..
+            } => *allow_invalid_certificates,
+            _ => false,
+        }
+    }
+
+    /// Identity a browser connection signs in to the page with, as stored.
+    ///
+    /// Empty for every other kind of connection: this is the page's login, not a
+    /// transport user.
+    pub fn browser_username(&self) -> Option<&str> {
+        match self {
+            Self::Browser { username, .. } => Some(username.as_str()),
+            _ => None,
         }
     }
 }

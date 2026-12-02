@@ -1046,7 +1046,10 @@
   },
   "connection": {
     "encoding": "Encoding",
-    "encodingFollowGlobal": "Follow Global Settings"
+    "encodingFollowGlobal": "Follow Global Settings",
+    "browserOpened": "Opened %{host} in the system browser",
+    "browserOpenFailed": "Could not open %{name}: %{error}",
+    "skippedUnsupported": "%{count} connection records could not be read. Their original data is retained. Upgrade the app or restore a valid backup; complete backup export is blocked."
   },
   "credentialAutofill": {
     "dismiss": "Dismiss",
@@ -1443,6 +1446,13 @@
     "ftpTls12": "TLS 1.2",
     "ftpTls13": "TLS 1.3",
     "ftpTlsVersionHint": "SSL 2.0 is not supported. SSL 3.0, TLS 1.0 and TLS 1.1 are deprecated and may be rejected by system policy.",
+    "browserAddress": "Address",
+    "browserOpenMode": "Open with",
+    "browserOpenModeAuto": "Automatic",
+    "browserOpenModeEmbedded": "Embedded tab",
+    "browserOpenModeExternal": "System browser",
+    "browserOpenModeHint": "Embedded mode on Windows uses an independently installed browser component. The system browser opens only the URL and cannot apply connection settings.",
+    "browserEmbeddedUnavailable": "Embedded browsing is unavailable on this system. The system browser can open plain URLs but cannot apply connection proxy, authentication or certificate settings.",
     "ftpNetworkRouteDescription": "When a jump host is selected it takes precedence and the proxy on this page is not used. Configure the proxy needed to reach the jump host on that SSH connection.",
     "ftpNetworkPlaintextDescription": "Proxy and jump settings are saved with the connection.",
     "ftpSecurityModeInvalid": "The FTP security mode is invalid.",
@@ -1619,7 +1629,11 @@
     "dynamicTabTitle": "Dynamic tab title",
     "dynamicTabTitleDesc": "Update the tab and window title with the current app or folder. Applies on the next connection.",
     "dynamicTabTitleCustomArgsHint": "Custom shell options may prevent automatic folder tracking.",
-    "x11ForwardingDesc": "Allow remote graphical applications to display on your local X server through SSH."
+    "x11ForwardingDesc": "Allow remote graphical applications to display on your local X server through SSH.",
+    "browserAllowInvalidCertificates": "Trust untrusted certificates",
+    "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
+    "browserAddressSchemeHint": "A bare host opens over https (for example esxi.lan:8443). Write http:// explicitly for a device that only serves port 80.",
+    "browserAuthenticationLimits": "Saved accounts answer HTTP authentication only for the initial site origin. Form auto-login, SSH jump hosts and authenticated proxies are not supported; existing auto-type settings are retained."
   },
   "dockerManager": {
     "actionRunning": "Running Docker action...",
@@ -3007,6 +3021,7 @@
     "usersMeaning": "System-recorded login sessions; not every SSH connection."
   },
   "savedConnections": {
+    "address": "Address",
     "openFileManager": "Open File Manager",
     "openFileManagerSftpDisabled": "Open File Manager (SFTP disabled)",
     "fileManagerConnectionUnavailable": "This saved connection is no longer available.",
@@ -3256,6 +3271,7 @@
     "manualPortHint": "Devices that are not listed can be typed in, e.g. /dev/serial/by-id/…",
     "noWindow": "No window is available to show the serial prompt.",
     "portPathPlaceholder": "COM1 or /dev/ttyUSB0",
+    "searchPorts": "Search port name, vendor, VID:PID, serial…",
     "portRequired": "Choose or enter a serial device.",
     "portRequiredUnattended": "\"%{name}\" asks for its serial port on connect, which this request cannot do.",
     "selectionRequiredUnattended": "\"%{name}\" requires choosing its serial device or baud rate interactively. This unattended request cannot start it.",
@@ -4398,7 +4414,8 @@
     "keywordHighlightMatchCaseSensitive": "Case sensitive",
     "keywordHighlightMatchWholeWord": "Whole word",
     "keywordHighlightMatchRegex": "Regular expression",
-    "keywordHighlightMatchOptions": "Match options"
+    "keywordHighlightMatchOptions": "Match options",
+    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded."
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "Selected SSH Agent login identities are unavailable or invalid",
@@ -5185,7 +5202,8 @@
       "rdp": "Built-in RDP",
       "vnc": "VNC",
       "android": "Android",
-      "x11": "X11 Server"
+      "x11": "X11 Server",
+      "browser": "Browser"
     },
     "nativeDescriptions": {
       "mtp": "USB file browsing and transfer without USB debugging.",
@@ -5193,7 +5211,8 @@
       "rdp": "Cross-platform IronRDP remote desktop engine",
       "vnc": "RFB remote desktop viewing and clipboard sync",
       "android": "ADB device screen mirroring and input control (scrcpy)",
-      "x11": "Display remote graphical applications over SSH"
+      "x11": "Display remote graphical applications over SSH",
+      "browser": "Isolated Windows WebView2 browser component"
     },
     "capabilities": {
       "network": "Access a website",
@@ -5565,5 +5584,52 @@
     "completeFields": "Complete the required credentials to test this service.",
     "testHint": "Tests send “Hello” using the current settings without saving them.",
     "failureHint": "Test failed. Check the credentials, network and service availability, then try again."
+  },
+  "browser": {
+    "back": "Back",
+    "forward": "Forward",
+    "reload": "Reload",
+    "openExternal": "Open in system browser",
+    "retry": "Reload page",
+    "helperExited": "The browser process stopped unexpectedly.",
+    "addressPlaceholder": "Enter an address",
+    "addressInvalid": "That address cannot be opened: %{error}",
+    "find": "Find in page",
+    "findPlaceholder": "Find on this page",
+    "findNext": "Next match",
+    "findPrevious": "Previous match",
+    "findMatch": "Match found",
+    "findNoMatch": "No match on this page",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "zoomReset": "Reset zoom to 100%",
+    "usageHint": "Embedded pages and their approximate memory",
+    "usageLive": "running",
+    "usageStopped": "stopped",
+    "usageIdle": "starting",
+    "usageSummary": "%{live} of %{open} pages running",
+    "usageBudget": "budget %{budget}",
+    "budgetEvicted": "The least recently used page was stopped to stay within the embedded-page budget.",
+    "errorCertificate": "This site's certificate is not trusted (self-signed, expired or issued for another name), so the page was blocked. For a device on your own network, enable “Trust untrusted certificates” in the connection settings, save, and press retry on the tab.",
+    "errorHostNotFound": "The host name did not resolve. Check the address, DNS and proxy settings.",
+    "errorCannotConnect": "Cannot reach the server: the connection was refused, reset or closed. Check that the device is online and its port is reachable, and check the scheme — a bare host opens over https, so a device serving only port 80 needs an explicit http://.",
+    "errorTimeout": "The connection timed out: the server did not answer in time.",
+    "errorCredentialsRequired": "This page asks for HTTP authentication (Basic/Digest) and the connection supplied no usable username and password. Fill them in the connection settings (or pick a saved account), save, then press retry here. If they are already filled in, check that the password is correct.",
+    "errorProxyAuthRequired": "The proxy requires authentication. Fill in the proxy account in the network settings.",
+    "errorLoadFailed": "The page did not load. Retry it, or open the address in your system browser.",
+    "trustCertificateOnce": "Trust this certificate and retry (this tab only)",
+    "opening": "Opening the page…",
+    "errorWindowsIntegratedAuth": "This device uses Windows domain authentication (NTLM/Negotiate). A stored username and password cannot answer that challenge — it is refused even when the password is correct. Use \\u201cOpen in system browser\\u201d from the toolbar, where your Windows account signs in for you, or ask the administrator to switch the console to Basic authentication.",
+    "errorCredentialsRejected": "The server refused the sign-in for \\u201c{username}\\u201d. Check the username and password in the connection settings — the username it sent was \\u201c{username}\\u201d, so if that is wrong, that is the problem. Save, then press retry here. If they are definitely correct, the server may require Windows domain authentication (NTLM), where a password cannot work; use \\u201cOpen in system browser\\u201d instead.",
+    "errorCredentialsRejectedAnonymous": "The server refused this sign-in, but the connection holds a password without a username. Add the username, save, then press retry. If the server requires Windows domain authentication (NTLM), a password cannot work there either — use \\u201cOpen in system browser\\u201d.",
+    "embeddedUnavailableFellBack": "Embedded open is unavailable (no WebView2 runtime detected, or this platform cannot host one). The page was opened in your system browser instead.",
+    "stop": "Stop loading",
+    "jumpHostNotUsedForPages": "This connection is bound to a jump-host tunnel, which an embedded page cannot use yet. Pick a proxy in the connection's network settings, or open the page in your system browser.",
+    "errorProcessExited": "The page's process exited, so the page was closed. Reload to open it again.",
+    "actionBlocked": "This browser action is not supported: %{action}",
+    "credentialsUnavailable": "Cannot read the selected browser credentials. Check the connection account and retry.",
+    "preparingComponent": "Preparing browser component…",
+    "preparingCredentials": "Reading browser credentials…",
+    "waitingForSlot": "Waiting for an available browser slot…"
   }
 }

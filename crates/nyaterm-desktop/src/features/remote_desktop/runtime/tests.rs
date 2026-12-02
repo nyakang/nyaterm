@@ -1930,3 +1930,33 @@ fn temporary_rdp_retry_rejects_a_stale_relay_without_falling_back_to_direct() {
         assert!(config.relay.is_some());
     });
 }
+
+/// The frame clock used to be gated on RDP sessions alone, so a window with only
+/// an embedded browser tab had no tick and never started its webview.
+#[test]
+fn a_browser_tab_keeps_the_shared_frame_clock_alive() {
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::test_support::{TestAppCleanup, TestConfigDir};
+
+    let root = TestConfigDir::new("nyaterm-browser-frame-clock");
+    let mut cx = gpui::TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "remote");
+    app.update(&mut cx, |app, _| {
+        assert!(!app.remote_desktop.has_sessions());
+        assert!(
+            !app.presentation_clock_needed(),
+            "an idle app must not keep ticking"
+        );
+        app.browser.open("switch", "switch", "https://192.168.1.1/");
+        assert!(
+            app.presentation_clock_needed(),
+            "the browser driver rides the same clock as remote desktop"
+        );
+        app.browser.remove("switch");
+        assert!(
+            !app.presentation_clock_needed(),
+            "the clock may stop once the last native surface is gone"
+        );
+    });
+}

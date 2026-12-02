@@ -367,3 +367,77 @@ fn closed_category_reopens_with_conflict_instead_of_overwriting_remote_edit() {
 }
 
 mod publication;
+
+#[test]
+fn browser_upgrade_requires_a_new_preview_and_never_exports_browser_passwords() {
+    let remote = TestConfigDir::new("nyaterm-browser-sync-remote");
+    let source_dir = TestConfigDir::new("nyaterm-browser-sync-source");
+    let target_dir = TestConfigDir::new("nyaterm-browser-sync-target");
+    let (source, settings, options) = setup(&source_dir, &remote);
+    let (target, target_settings, target_options) = setup(&target_dir, &remote);
+    sync(&source, &settings, &options);
+    assert!(
+        !preview(&source, &settings, &options, &Default::default())
+            .unwrap()
+            .migration
+    );
+    source.request_fn(StoreDomain::CloudSync, |store| {
+        let connection: SavedConnection = serde_json::from_value(json!({
+            "id":"browser", "name":"Console", "type":"browser", "url":"https://example.test/", "username":"admin",
+            "allow_invalid_certificates":true, "auth":{"mode":"password","password":" browser-local-secret "}
+        }))?;
+        store.save_connection(&connection)
+    }).unwrap();
+    let upgrade = preview(&source, &settings, &options, &Default::default()).unwrap();
+    assert!(upgrade.migration);
+    assert!(upgrade.summary().browser_upgrade);
+    let report =
+        apply_and_publish(&source, &settings, &options, upgrade, &Default::default()).unwrap();
+    assert!(report.verified, "{:?}", report.publication_error);
+    assert!(
+        std::fs::read_dir(source_dir.path())
+            .unwrap()
+            .flatten()
+            .any(|entry| entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("cloud-sync-selection-safety-"))
+    );
+    sync(&target, &target_settings, &target_options);
+    target
+        .request_fn(StoreDomain::CloudSync, |store| {
+            let connection = store.get_connection("browser")?.unwrap();
+            assert_eq!(
+                connection.config.browser_url(),
+                Some("https://example.test/")
+            );
+            assert!(!connection.config.browser_allow_invalid_certificates());
+            assert!(
+                connection
+                    .auth
+                    .as_ref()
+                    .is_none_or(|auth| !auth.has_password && auth.password.is_none())
+            );
+            Ok(())
+        })
+        .unwrap();
+    assert!(
+        !preview(&source, &settings, &options, &Default::default())
+            .unwrap()
+            .migration
+    );
+    source
+        .request_fn(StoreDomain::CloudSync, |store| {
+            store.delete_connection("browser")
+        })
+        .unwrap();
+    sync(&source, &settings, &options);
+    let key = destination(&settings, &options);
+    source
+        .request_fn(StoreDomain::CloudSync, move |store| {
+            let (record, _) = store.load_selected_replica(&key, "password")?.unwrap();
+            assert_eq!(record.state.publication(false).unwrap().schema, 6);
+            Ok(())
+        })
+        .unwrap();
+}
