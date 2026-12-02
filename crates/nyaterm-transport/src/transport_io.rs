@@ -6,9 +6,7 @@ use crate::session::{ManagedSession, local_pty_size};
 use crate::session_event_queue::SessionEventQueue;
 use crate::ssh_shell_integration::SshIntegrationOutput;
 use crate::ssh_worker::{SshCommand, TmuxCommandSender, send_session_error};
-use crate::telnet_codec::{
-    DO, DONT, OPT_NAWS, TelnetCommandDecoder, negotiate_response, unescape_iac_iac,
-};
+use crate::telnet_codec::{DO, DONT, OPT_NAWS, TelnetCommandDecoder, negotiate_response};
 use crate::telnet_input::{TelnetInputState, telnet_auto_login_line_bytes};
 use crate::telnet_prompts::{
     compile_optional_regex, default_failure_regex, default_password_regex, default_success_regex,
@@ -832,7 +830,9 @@ pub(crate) fn spawn_tcp_reader_thread(
                 }
                 Ok(read) => {
                     let visible = if config.raw_tcp {
-                        unescape_iac_iac(&buffer[..read])
+                        // Raw TCP has no Telnet escaping: repeated 0xff bytes
+                        // are payload (including ZMODEM data and checksums).
+                        buffer[..read].to_vec()
                     } else {
                         decoder.decode(&buffer[..read], &mut |command, option| {
                             if lifecycle.is_stopped() {
@@ -1247,7 +1247,7 @@ pub fn probe_telnet_connection(
             Ok(read) => {
                 let mut responses: Vec<Vec<u8>> = Vec::new();
                 let visible = if config.raw_tcp {
-                    unescape_iac_iac(&buffer[..read])
+                    buffer[..read].to_vec()
                 } else {
                     decoder.decode(&buffer[..read], &mut |command, option| {
                         let payload = if !config.raw_tcp && config.send_naws {

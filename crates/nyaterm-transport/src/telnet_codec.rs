@@ -112,21 +112,6 @@ impl TelnetNawsState {
     }
 }
 
-pub(super) fn unescape_iac_iac(data: &[u8]) -> Vec<u8> {
-    let mut visible = Vec::with_capacity(data.len());
-    let mut index = 0;
-    while index < data.len() {
-        if data[index] == IAC && index + 1 < data.len() && data[index + 1] == IAC {
-            visible.push(IAC);
-            index += 2;
-        } else {
-            visible.push(data[index]);
-            index += 1;
-        }
-    }
-    visible
-}
-
 #[derive(Default)]
 enum DecodeState {
     #[default]

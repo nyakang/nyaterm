@@ -3,8 +3,81 @@ use std::io::{BufWriter, Write};
 
 use super::{
     TransferState, ZmodemAction, ZmodemDirection, ZmodemEvent, ZmodemTransfer,
-    ZmodemTransferOptions, validate_file_size,
+    ZmodemTransferOptions, find_cancel_end, validate_file_size,
 };
+
+#[test]
+fn download_replies_once_to_fragmented_initialization_and_answers_retries() {
+    let request = b"**\x18B00000000000000\r\n\x11";
+    let root = tempfile::tempdir().unwrap();
+    for split in 0..=request.len() {
+        let mut transfer = ZmodemTransfer::new(ZmodemDirection::Download, &request[..split]);
+        let mut actions = transfer.accept_download(root.path().into());
+        actions.extend(transfer.feed_incoming(&request[split..]));
+        let replies = |actions: Vec<ZmodemAction>| {
+            actions
+                .into_iter()
+                .filter_map(|action| match action {
+                    ZmodemAction::SendToRemote(bytes) => Some(bytes),
+                    _ => None,
+                })
+                .flatten()
+                .collect::<Vec<_>>()
+                .windows(6)
+                .filter(|bytes| *bytes == b"**\x18B01")
+                .count()
+        };
+        assert_eq!(replies(actions), 1, "split at {split}");
+        assert_eq!(replies(transfer.feed_incoming(request)), 1);
+    }
+}
+
+#[test]
+fn cancellation_search_matches_bytewise_detection_across_all_short_inputs() {
+    for prefix in 0..5 {
+        for length in 0..=12 {
+            for bits in 0..(1 << length) {
+                let data: Vec<u8> = (0..length)
+                    .map(|index| if bits & (1 << index) == 0 { 0x18 } else { b'x' })
+                    .collect();
+                let mut count = prefix;
+                let expected = data
+                    .iter()
+                    .position(|byte| {
+                        count = if *byte == 0x18 { count + 1 } else { 0 };
+                        count == 5
+                    })
+                    .map(|index| index + 1);
+                assert_eq!(find_cancel_end(&data, prefix), expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn remote_cancellation_survives_every_input_chunk_size_and_leaves_prompt_unconsumed() {
+    let wire = b"ordinary\x18\x18x\x18\x18\x18\x18\x18prompt";
+    let cancel_end = wire.len() - b"prompt".len();
+    for chunk_size in 1..=wire.len() {
+        let mut transfer = ZmodemTransfer::new(ZmodemDirection::Download, &[]);
+        let mut offset = 0;
+        while !transfer.is_done() {
+            let end = (offset + chunk_size).min(wire.len());
+            let advance = transfer.advance(&wire[offset..end]);
+            offset += advance.consumed;
+            assert!(advance.consumed > 0);
+            if transfer.is_done() {
+                assert!(advance.actions.iter().any(|action| matches!(
+                    action,
+                    ZmodemAction::EmitEvent(ZmodemEvent::Failed { reason })
+                        if reason == "Remote cancelled transfer"
+                )));
+            }
+        }
+        assert_eq!(offset, cancel_end);
+        assert_eq!(transfer.advance(&wire[offset..]).consumed, 0);
+    }
+}
 
 #[test]
 fn file_size_boundary_rejects_four_gib_and_larger_without_clamping() {
@@ -36,7 +109,7 @@ fn missing_later_file_rejects_the_batch_before_any_file_is_announced() {
 
 #[test]
 fn streaming_windows_round_trip_multiple_binary_files_with_fragmented_input() {
-    for window in [10, 64, 256, 1024] {
+    for window in [10, 64, 256, 1024, 4096, 8192] {
         for nonstop in [false, true] {
             round_trip(window, nonstop, false);
         }
@@ -87,7 +160,7 @@ fn round_trip_fault(window: usize, nonstop: bool, fault: u8) {
     let payloads = [
         vec![],
         (0..if window >= 1024 {
-            1_100_003
+            window * 1024 + 137
         } else if fault == 2 {
             600_003
         } else {
@@ -193,6 +266,12 @@ fn round_trip_fault(window: usize, nonstop: bool, fault: u8) {
             let input: Vec<u8> = queues[index].iter().take(137).copied().collect();
             if !input.is_empty() || more[index] {
                 let step = transfers[index].advance(&input);
+                if !nonstop {
+                    assert!(
+                        !step.more,
+                        "bounded peers must retain their small ACK window"
+                    );
+                }
                 assert!(
                     step.actions
                         .iter()

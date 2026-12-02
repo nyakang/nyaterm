@@ -7,6 +7,9 @@ use nyaterm_transport::zmodem::{
 };
 use sha2::{Digest, Sha256};
 
+#[cfg(unix)]
+mod zmodem_peer;
+
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let value = |name: &str, default: &str| {
@@ -52,6 +55,8 @@ fn main() -> anyhow::Result<()> {
                 download: value("--direction", "upload") == "download",
                 delay_ms: value("--delay-ms", "0").parse()?,
                 rate_kib: value("--rate-kib", "0").parse()?,
+                lrzsz: value("--peer", "internal") == "lrzsz",
+                reply_delay_ms: value("--reply-delay-ms", "0").parse()?,
             },
         );
     }
@@ -133,6 +138,8 @@ struct PeerOptions {
     download: bool,
     delay_ms: u64,
     rate_kib: u64,
+    lrzsz: bool,
+    reply_delay_ms: u64,
 }
 
 fn runtime_bench(
@@ -147,7 +154,17 @@ fn runtime_bench(
         download,
         delay_ms,
         rate_kib,
+        lrzsz,
+        reply_delay_ms,
     } = peer_options;
+    anyhow::ensure!(
+        !lrzsz || (delay_ms == 0 && rate_kib == 0),
+        "lrzsz supports --reply-delay-ms, not --delay-ms or --rate-kib"
+    );
+    anyhow::ensure!(
+        !download || reply_delay_ms == 0,
+        "--reply-delay-ms applies only to upload receiver responses"
+    );
     use nyaterm_transport::zmodem::runtime::ZmodemRuntime;
     use nyaterm_transport::{SessionManager, TelnetSessionConfig};
     use std::io::{Read, Write};
@@ -162,6 +179,22 @@ fn runtime_bench(
         let (mut stream, _) = listener.accept()?;
         stream.set_nodelay(true)?;
         stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+        stream.set_write_timeout(Some(Duration::from_secs(30)))?;
+        if lrzsz {
+            #[cfg(unix)]
+            {
+                zmodem_peer::run(
+                    stream,
+                    &peer_source,
+                    &peer_destination,
+                    download,
+                    Duration::from_millis(reply_delay_ms),
+                )?;
+                return Ok(0);
+            }
+            #[cfg(not(unix))]
+            anyhow::bail!("the lrzsz benchmark requires Unix");
+        }
         let direction = if download {
             ZmodemDirection::Upload
         } else {
@@ -189,6 +222,9 @@ fn runtime_bench(
                             std::thread::sleep(Duration::from_secs_f64(
                                 bytes.len() as f64 / (rate_kib * 1024) as f64,
                             ));
+                        }
+                        if !download && reply_delay_ms > 0 {
+                            std::thread::sleep(Duration::from_millis(reply_delay_ms));
                         }
                         stream.write_all(&bytes)?;
                     }
@@ -276,9 +312,7 @@ fn runtime_bench(
     if !completed {
         manager.close(&info.id)?;
     }
-    let peer_waits = peer
-        .join()
-        .map_err(|_| anyhow::anyhow!("peer panicked"))??;
+    let peer_result = peer.join().map_err(|_| anyhow::anyhow!("peer panicked"));
     if completed {
         manager.close(&info.id)?;
     }
@@ -286,6 +320,7 @@ fn runtime_bench(
         failure.is_none() && completed,
         "runtime failed: {failure:?}"
     );
+    let peer_waits = peer_result??;
     let received = std::fs::read(destination.join("payload.bin"))?;
     anyhow::ensure!(received == payload, "runtime payload mismatch");
     println!(
@@ -296,7 +331,9 @@ fn runtime_bench(
             "window": options.streaming_window, "nonstop_receive": options.nonstop_receive,
             "buffered_files": options.buffered_files,
             "peer_delivery_delay_ms": delay_ms, "peer_rate_kib": rate_kib,
-            "sender_ack_waits": stats.sender_ack_waits + peer_waits,
+            "peer": if lrzsz { "lrzsz" } else { "internal" },
+            "receiver_reply_delay_ms": reply_delay_ms,
+            "sender_ack_waits": if lrzsz && download { None } else { Some(stats.sender_ack_waits + peer_waits) },
             "stats": stats, "sha256": Sha256::digest(&received).iter().map(|b| format!("{b:02x}")).collect::<String>(), "success": true,
         })
     );
