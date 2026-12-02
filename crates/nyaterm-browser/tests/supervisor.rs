@@ -24,6 +24,24 @@ fn spawn_shell(profile: &str) -> BrowserHelper {
     )
     .unwrap()
 }
+
+#[cfg(unix)]
+fn process_exists(pid: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        PathBuf::from(format!("/proc/{pid}")).exists()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        std::process::Command::new("kill")
+            .args(["-0", pid])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    }
+}
 #[test]
 fn shutdown_is_nonblocking_and_the_worker_reaps_before_releasing_its_slot() {
     let mut helper = spawn_shell("shutdown");
@@ -74,16 +92,15 @@ fn dropping_a_live_silent_helper_reaps_it_in_the_background() {
         std::thread::sleep(Duration::from_millis(10));
     }
     let pid = std::fs::read_to_string(&pid_file).unwrap();
-    let process = PathBuf::from(format!("/proc/{}", pid.trim()));
-    assert!(process.exists());
+    assert!(process_exists(pid.trim()));
     let started = Instant::now();
     drop(helper);
     assert!(started.elapsed() < Duration::from_millis(100));
-    while process.exists() && Instant::now() < deadline {
+    while process_exists(pid.trim()) && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(
-        !process.exists(),
+        !process_exists(pid.trim()),
         "worker must reap even if UI stops polling"
     );
     std::fs::remove_dir_all(root).unwrap();
