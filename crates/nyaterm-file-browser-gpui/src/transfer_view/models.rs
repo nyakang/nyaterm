@@ -99,3 +99,43 @@ pub struct TransferTreePresentation {
     pub focused: Option<String>,
     pub scroll: UniformListScrollHandle,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TransferDirection {
+    Upload,
+    Download,
+    SendTo,
+}
+impl TransferDirection {
+    pub fn icon_path(self) -> &'static str {
+        match self {
+            Self::Upload => "icons/fe/upload.svg",
+            Self::Download => "icons/fe/download.svg",
+            Self::SendTo => "icons/send.svg",
+        }
+    }
+}
+pub struct TransferQueueRow {
+    pub id: String,
+    pub file_name: String,
+    pub detail: String,
+    pub right_label: String,
+    pub status: crate::queue::QueueStatus,
+    pub source_type: Option<nyaterm_files::sftp::SftpFileType>,
+    pub direction: TransferDirection,
+    pub progress_fraction: Option<f32>,
+    pub indeterminate: bool,
+}
+pub struct TransferQueuePresentation {
+    pub palette: nyaterm_ui::ThemePalette,
+    pub surface: gpui::Rgba,
+    pub section_header: gpui::Rgba,
+    pub has_running: bool,
+    pub has_paused: bool,
+    pub has_active: bool,
+    pub has_completed: bool,
+    pub has_stopped: bool,
+    pub download_path: String,
+    pub focus: gpui::FocusHandle,
+    pub scroll: gpui::ListState,
+}

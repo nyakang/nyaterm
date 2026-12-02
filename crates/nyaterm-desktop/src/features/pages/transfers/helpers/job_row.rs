@@ -1,18 +1,12 @@
 use super::transfer_progress_ratio;
 use crate::features::formatting::format_rate;
 use crate::features::pages::transfers::panel::TransferPanel;
-use crate::features::shell::gpui_code_font_family;
 use crate::features::transfers::format_file_size;
 use crate::models::{TransferJobKind, TransferJobRowSnapshot, TransferJobStatus};
 use crate::theme::ThemePalette;
-use gpui::{
-    Animation, AnimationExt as _, Context, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, MouseDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, div, prelude::FluentBuilder as _, px, relative, rgb, svg,
-};
+use gpui::{Context, IntoElement};
 use nyaterm_core::truncate_preview;
-use nyaterm_ui::NyaTooltip;
-use std::time::Duration;
+use nyaterm_file_browser_gpui::transfer_view::models::{TransferDirection, TransferQueueRow};
 
 #[derive(Clone)]
 pub(in crate::features::pages::transfers) struct TransferJobRowLabels {
@@ -35,19 +29,16 @@ pub(in crate::features::pages::transfers) fn transfer_job_row(
     selected_job_id: Option<String>,
     cx: &mut Context<TransferPanel>,
 ) -> impl IntoElement {
-    let status_color = match job.status {
-        TransferJobStatus::Queued => rgb(palette.text_muted),
-        TransferJobStatus::Running => rgb(palette.warning),
-        TransferJobStatus::Paused => rgb(palette.link),
-        TransferJobStatus::Cancelling => rgb(palette.warning),
-        TransferJobStatus::Cancelled => rgb(palette.text_muted),
-        TransferJobStatus::Completed => rgb(0x34d399),
-        TransferJobStatus::Failed => rgb(0xfb7185),
+    let status = match job.status {
+        TransferJobStatus::Queued => nyaterm_file_browser_gpui::queue::QueueStatus::Queued,
+        TransferJobStatus::Running => nyaterm_file_browser_gpui::queue::QueueStatus::Running,
+        TransferJobStatus::Paused => nyaterm_file_browser_gpui::queue::QueueStatus::Paused,
+        TransferJobStatus::Cancelling => nyaterm_file_browser_gpui::queue::QueueStatus::Cancelling,
+        TransferJobStatus::Cancelled => nyaterm_file_browser_gpui::queue::QueueStatus::Cancelled,
+        TransferJobStatus::Completed => nyaterm_file_browser_gpui::queue::QueueStatus::Completed,
+        TransferJobStatus::Failed => nyaterm_file_browser_gpui::queue::QueueStatus::Failed,
     };
-    let job_selected = selected_job_id.as_deref() == Some(job.id.as_str());
     let file_name = transfer_job_file_name(&job);
-    let icon_path = transfer_job_icon_path(&job.kind, &job);
-    let direction_color = transfer_job_direction_color(&job.kind);
     let detail = transfer_job_detail(&job, directory_progress, &labels);
     let detail = job
         .operation_label
@@ -61,163 +52,24 @@ pub(in crate::features::pages::transfers) fn transfer_job_row(
         TransferJobStatus::Queued | TransferJobStatus::Running | TransferJobStatus::Paused
     ) && job.progress.is_some()
         && progress_percent.is_none();
-    let context_job_id = job.id.clone();
+    let direction = transfer_job_direction(&job.kind);
 
-    div()
-        .id(SharedString::from(format!("transfer-job-row-{}", job.id)))
-        .debug_selector(|| format!("transfer-job-row-{}", job.id))
-        .w_full()
-        .min_w_0()
-        .rounded_sm()
-        .bg(if job_selected {
-            rgb(palette.hover)
-        } else {
-            rgb(palette.surface)
-        })
-        .border_1()
-        .border_color(if job_selected {
-            rgb(palette.link)
-        } else {
-            rgb(palette.surface)
-        })
-        .px_2()
-        .py(px(6.))
-        .cursor_pointer()
-        .on_click({
-            let job_id = job.id.clone();
-            cx.listener(move |panel, _, window, cx| {
-                panel.with_app(cx, |this, cx| {
-                    window.focus(this.transfer.queue_focus(), cx);
-                    this.select_transfer_job(job_id.clone(), cx);
-                })
-            })
-        })
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |panel, event: &MouseDownEvent, window, cx| {
-                panel.with_app(cx, |this, cx| {
-                    cx.stop_propagation();
-                    this.open_transfer_job_menu(context_job_id.clone(), event, window, cx);
-                })
-            }),
-        )
-        .child(
-            div()
-                .w_full()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(nyaterm_ui::icons::transfer_entry_icon(
-                    palette,
-                    &file_name,
-                    transfer_job_is_directory(&job),
-                    job.source_type == Some(nyaterm_files::sftp::SftpFileType::Symlink),
-                    job_selected,
-                ))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .overflow_hidden()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("transfer-job-name-{}", job.id)))
-                                .debug_selector(|| format!("transfer-job-name-{}", job.id))
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(12.))
-                                .text_color(rgb(palette.text))
-                                .tooltip({
-                                    let file_name = file_name.clone();
-                                    move |window, cx| {
-                                        NyaTooltip::new(file_name.clone()).build(window, cx)
-                                    }
-                                })
-                                .child(file_name),
-                        )
-                        .child(
-                            div()
-                                .debug_selector(|| format!("transfer-job-detail-{}", job.id))
-                                .min_w_0()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .text_size(px(10.))
-                                .text_color(rgb(palette.text_muted))
-                                .child(
-                                    svg()
-                                        .size(px(12.))
-                                        .flex_none()
-                                        .path(icon_path)
-                                        .text_color(direction_color),
-                                )
-                                .child(div().min_w_0().truncate().child(detail)),
-                        ),
-                )
-                .child(
-                    div()
-                        .debug_selector(|| format!("transfer-job-status-{}", job.id))
-                        .flex_none()
-                        .min_w(px(68.))
-                        .whitespace_nowrap()
-                        .when(job.status == TransferJobStatus::Running, |this| {
-                            this.font_family(gpui_code_font_family())
-                        })
-                        .text_align(gpui::TextAlign::Right)
-                        .text_size(px(10.))
-                        .font_weight(FontWeight(700.))
-                        .text_color(status_color)
-                        .child(progress_label),
-                ),
-        )
-        .when(indeterminate, |this| {
-            let indicator = div()
-                .h_full()
-                .w(relative(0.3))
-                .rounded_full()
-                .bg(direction_color);
-            let indicator = if job.status == TransferJobStatus::Running {
-                indicator
-                    .with_animation(
-                        SharedString::from(format!("copy-progress-{}", job.id)),
-                        Animation::new(Duration::from_secs(2)).repeat(),
-                        |bar, progress| bar.ml(relative(0.7 * progress)),
-                    )
-                    .into_any_element()
-            } else {
-                indicator.into_any_element()
-            };
-            this.child(
-                div()
-                    .mt_1()
-                    .h(px(4.))
-                    .rounded_full()
-                    .overflow_hidden()
-                    .bg(rgb(palette.border))
-                    .child(indicator),
-            )
-        })
-        .when_some(progress_percent, |this, percent| {
-            this.child(
-                div()
-                    .mt_1()
-                    .h(px(4.))
-                    .rounded_full()
-                    .overflow_hidden()
-                    .bg(rgb(palette.border))
-                    .child(
-                        div()
-                            .h_full()
-                            .w(relative(percent))
-                            .rounded_full()
-                            .bg(direction_color),
-                    ),
-            )
-        })
+    nyaterm_file_browser_gpui::transfer_view::queue::transfer_job_row(
+        palette,
+        TransferQueueRow {
+            id: job.id,
+            file_name,
+            detail,
+            right_label: progress_label,
+            status,
+            source_type: job.source_type,
+            direction,
+            progress_fraction: progress_percent,
+            indeterminate,
+        },
+        selected_job_id.as_deref(),
+        cx,
+    )
 }
 
 fn transfer_job_right_label(job: &TransferJobRowSnapshot, labels: &TransferJobRowLabels) -> String {
@@ -348,31 +200,24 @@ fn format_transfer_row_time(created_at_ms: u128) -> String {
         .unwrap_or_else(|_| "--:--:--".to_string())
 }
 
-fn transfer_job_icon_path(kind: &TransferJobKind, _job: &TransferJobRowSnapshot) -> &'static str {
+fn transfer_job_direction(kind: &TransferJobKind) -> TransferDirection {
     match kind {
         TransferJobKind::Upload { .. }
         | TransferJobKind::ZmodemUpload { .. }
         | TransferJobKind::XmodemUpload { .. }
         | TransferJobKind::YmodemUpload { .. }
-        | TransferJobKind::TrzszUpload { .. } => "icons/fe/upload.svg",
-        TransferJobKind::SendTo { .. } => "icons/send.svg",
-        _ => "icons/fe/download.svg",
+        | TransferJobKind::TrzszUpload { .. } => TransferDirection::Upload,
+        TransferJobKind::SendTo { .. } => TransferDirection::SendTo,
+        _ => TransferDirection::Download,
     }
 }
-
+#[cfg(test)]
+fn transfer_job_icon_path(kind: &TransferJobKind, _job: &TransferJobRowSnapshot) -> &'static str {
+    transfer_job_direction(kind).icon_path()
+}
+#[cfg(test)]
 fn transfer_job_is_directory(job: &TransferJobRowSnapshot) -> bool {
     job.source_type == Some(nyaterm_files::sftp::SftpFileType::Directory)
-}
-
-fn transfer_job_direction_color(kind: &TransferJobKind) -> gpui::Rgba {
-    match kind {
-        TransferJobKind::Upload { .. }
-        | TransferJobKind::ZmodemUpload { .. }
-        | TransferJobKind::XmodemUpload { .. }
-        | TransferJobKind::YmodemUpload { .. }
-        | TransferJobKind::TrzszUpload { .. } => rgb(0x4ade80),
-        _ => rgb(0x60a5fa),
-    }
 }
 
 fn remote_file_name(path: &str) -> String {

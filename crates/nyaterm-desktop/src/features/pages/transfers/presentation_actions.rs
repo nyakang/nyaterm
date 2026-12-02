@@ -95,3 +95,44 @@ impl BrowserViewHost for TransferPanel {
         });
     }
 }
+
+use nyaterm_file_browser_gpui::transfer_view::actions::{TransferQueueAction, TransferQueueHost};
+impl TransferQueueHost for TransferPanel {
+    fn dispatch_queue(
+        &mut self,
+        action: TransferQueueAction<'_>,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        self.with_app(cx, |app, cx| match action {
+            TransferQueueAction::PauseAll => app.pause_all_transfer_jobs(cx),
+            TransferQueueAction::ResumeAll => app.resume_all_transfer_jobs(cx),
+            TransferQueueAction::CancelAll => app.cancel_all_transfer_jobs(cx),
+            TransferQueueAction::ClearCompleted => app.clear_completed_transfer_jobs(cx),
+            TransferQueueAction::ClearStopped => app.clear_stopped_transfer_jobs(cx),
+            TransferQueueAction::RevealDownloadDirectory => app.reveal_transfer_download_dir(cx),
+            action => {
+                let Some(window) = window else {
+                    return;
+                };
+                match action {
+                    TransferQueueAction::Focus => {
+                        window.focus(app.transfer.queue_focus(), cx);
+                        cx.notify();
+                    }
+                    TransferQueueAction::Select(id) => {
+                        window.focus(app.transfer.queue_focus(), cx);
+                        app.select_transfer_job(id.to_owned(), cx);
+                    }
+                    TransferQueueAction::Context { id, event } => {
+                        app.open_transfer_job_menu(id.to_owned(), event, window, cx)
+                    }
+                    TransferQueueAction::KeyDown(event) => {
+                        app.handle_transfer_queue_key_down(event, window, cx)
+                    }
+                    _ => unreachable!("windowless actions handled above"),
+                }
+            }
+        });
+    }
+}

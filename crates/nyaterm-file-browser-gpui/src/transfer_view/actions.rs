@@ -59,3 +59,27 @@ pub trait BrowserViewHost: Sized + 'static {
         cx: &mut Context<Self>,
     );
 }
+
+pub enum TransferQueueAction<'a> {
+    Focus,
+    KeyDown(&'a KeyDownEvent),
+    Select(&'a str),
+    Context {
+        id: &'a str,
+        event: &'a MouseDownEvent,
+    },
+    PauseAll,
+    ResumeAll,
+    CancelAll,
+    ClearCompleted,
+    ClearStopped,
+    RevealDownloadDirectory,
+}
+pub trait TransferQueueHost: Sized + 'static {
+    fn dispatch_queue(
+        &mut self,
+        action: TransferQueueAction<'_>,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    );
+}
