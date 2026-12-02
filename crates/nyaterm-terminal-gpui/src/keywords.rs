@@ -4236,3 +4236,5 @@ mod configuration_tests {
 }
 mod matching;
 pub mod validation;
+
+pub mod window;
