@@ -9,8 +9,7 @@ use crate::features::session::session_runtime::start::config::ssh::{
 use crate::models::SessionLaunchConfig;
 use futures::channel::oneshot;
 use gpui::Context;
-use nyaterm_core::{AiExecutionProfile, ConnectionType, SavedConnection, SftpCwdFollowMode, uuid};
-use nyaterm_store::StoreDomain;
+use nyaterm_core::{AiExecutionProfile, ConnectionType, SavedConnection, uuid};
 use nyaterm_transport::{SessionKind, SshAgentStoredKeyProvider, open_ssh_multiplex_handle};
 use std::sync::Arc;
 

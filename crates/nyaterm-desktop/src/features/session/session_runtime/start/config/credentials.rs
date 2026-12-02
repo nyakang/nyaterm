@@ -4,7 +4,6 @@ use nyaterm_store::{StoreBlockingClient, StoreDomain};
 use nyaterm_transport::{
     SshAgentStoredKey, SshAgentStoredKeyProvider, SshAgentStoredKeySnapshot, SshKeyAuthConfig,
 };
-use rust_i18n::t;
 
 pub(in crate::features::session::session_runtime::start) fn load_ssh_account_auth_with_context(
     context: &SshSessionConfigBuildContext,
@@ -133,8 +132,8 @@ pub(in crate::features::session::session_runtime::start) fn load_ssh_key_auth_wi
 }
 /// Loads stored SSH keys only when the transport broker needs identities.
 #[derive(Clone)]
-pub(super) struct StoreSshAgentKeyProvider {
-    pub(super) store: StoreBlockingClient,
+pub(in crate::features::session::session_runtime::start) struct StoreSshAgentKeyProvider {
+    pub(in crate::features::session::session_runtime::start) store: StoreBlockingClient,
 }
 
 impl SshAgentStoredKeyProvider for StoreSshAgentKeyProvider {

@@ -13,6 +13,7 @@ use gpui::{
     rgba, svg,
 };
 use nyaterm_core::{CredentialPromptKind, truncate_preview};
+use nyaterm_ui::NyaScrollable;
 use rust_i18n::t;
 
 impl NyaTermApp {
