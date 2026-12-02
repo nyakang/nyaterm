@@ -1,5 +1,5 @@
-use gpui::{Context, IntoElement, MouseButton, SharedString, div, prelude::*, px, rgb};
-use nyaterm_core::mac_address::MacAddressFormat;
+use gpui::{Context, FontWeight, IntoElement, MouseButton, SharedString, div, prelude::*, px, rgb};
+use nyaterm_core::mac_address::{MacAddressCase, MacAddressFormat};
 use nyaterm_core::truncate_preview;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaScrollable, NyaTooltip};
 
@@ -7,6 +7,33 @@ use crate::action_links::ActionLinkTarget;
 use crate::features::NyaTermApp;
 
 use super::helpers::{clamp_menu_position, terminal_ctx_item_with_icon};
+
+/// The five MAC format samples run from 12 to 17 characters. At 12px mono the
+/// longest natural button is 135px; pinning all rows to 144px keeps one hit
+/// target and one hover surface, with slack for a different mono fallback.
+const MAC_SAMPLE_WIDTH: f32 = 144.;
+
+/// Split a MAC format sample into hex runs and separator runs so the
+/// separators can be highlighted. Samples are pure ASCII, so byte offsets are
+/// always char boundaries.
+fn mac_sample_runs(sample: &str) -> Vec<(&str, bool)> {
+    if sample.is_empty() {
+        return Vec::new();
+    }
+    let mut runs = Vec::new();
+    let mut start = 0;
+    let mut is_separator = matches!(sample.as_bytes()[0], b'-' | b':' | b'.');
+    for (index, byte) in sample.bytes().enumerate().skip(1) {
+        let next_is_separator = matches!(byte, b'-' | b':' | b'.');
+        if next_is_separator != is_separator {
+            runs.push((&sample[start..index], is_separator));
+            start = index;
+            is_separator = next_is_separator;
+        }
+    }
+    runs.push((&sample[start..], is_separator));
+    runs
+}
 
 impl NyaTermApp {
     pub(in crate::features) fn action_link_menu_overlay(
@@ -24,7 +51,9 @@ impl NyaTermApp {
             .actions
             .iter()
             .any(|action| action.mac_format.is_some());
-        let menu_width = if is_mac { 420. } else { 260. };
+        // MAC rows fit the shared menu width: the long sample sits on the left
+        // and only a single `aa` chip sits on the right.
+        let menu_width = 260.;
         let (viewport_w, viewport_h) = self.shell.viewport_size();
         let (menu_x, menu_y) = clamp_menu_position(
             f32::from(menu.x),
@@ -62,52 +91,124 @@ impl NyaTermApp {
                     ),
             );
         if is_mac {
+            let mono = crate::features::shell::gpui_code_font_family();
             for (index, format) in MacAddressFormat::ALL.into_iter().enumerate() {
                 let actions = menu
                     .actions
                     .iter()
                     .filter(|action| action.mac_format == Some(format))
                     .collect::<Vec<_>>();
-                let Some(first) = actions.first() else {
+                let Some(upper) = actions
+                    .iter()
+                    .find(|action| action.mac_case == Some(MacAddressCase::Upper))
+                else {
                     continue;
                 };
-                let text = first.target.text().to_owned();
-                let mut row = div().px_3().py_1().flex().items_center().gap_2().child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .font_family(crate::features::shell::gpui_code_font_family())
+                let Some(lower) = actions
+                    .iter()
+                    .find(|action| action.mac_case == Some(MacAddressCase::Lower))
+                else {
+                    continue;
+                };
+                // The sample is itself the uppercase copy button: a click on the
+                // text writes exactly the characters shown on the text.
+                let sample = upper.target.text().to_owned();
+                // Hex digits keep the ordinary text color; separators are red
+                // and bold so the five formats read apart at a glance. The
+                // composed runs replace only the visible label, so the button
+                // keeps its pinned width, hit target and accessible name.
+                let mut sample_runs = div()
+                    .flex()
+                    .items_center()
+                    .debug_selector(move || format!("mac-sample-runs-{index}"));
+                for (chunk, is_separator) in mac_sample_runs(&sample) {
+                    let run = div()
+                        .font_family(mono)
                         .text_size(px(12.))
-                        .text_color(rgb(palette.text))
-                        .child(text.clone()),
-                );
-                for action in actions {
-                    let target = action.target.clone();
-                    let origin = menu.clone();
-                    let selector = format!("action-link-menu-{}", action.id);
-                    let button = NyaButton::new(
-                        SharedString::from(format!("action-link-menu-{}", action.id)),
-                        action.label.clone(),
-                    )
+                        .when(is_separator, |run| {
+                            run.text_color(rgb(palette.danger))
+                                .font_weight(FontWeight(700.))
+                        })
+                        .when(!is_separator, |run| run.text_color(rgb(palette.text)))
+                        .child(chunk.to_owned());
+                    sample_runs = sample_runs.child(run);
+                }
+                let upper_target = upper.target.clone();
+                let upper_origin = menu.clone();
+                let upper_hint = format!("{} {}", upper.label, upper_target.text());
+                let upper_selector = format!("action-link-menu-{}", upper.id);
+                let upper_button = NyaButton::new(
+                    SharedString::from(upper_selector.clone()),
+                    SharedString::from(sample),
+                )
+                .small()
+                .compact()
+                .variant(NyaButtonVariant::Ghost)
+                .width(px(MAC_SAMPLE_WIDTH))
+                .label_left()
+                .cursor_pointer()
+                .font_family(mono)
+                .text_size(px(12.))
+                .text_color(rgb(palette.text))
+                .rich_label(sample_runs)
+                .accessibility_label(upper_hint.clone())
+                .tooltip(upper_hint)
+                .when(index == 0, |button| button.autofocus())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.execute_action_link_menu_action(
+                        &upper_origin,
+                        upper_target.clone(),
+                        window,
+                        cx,
+                    );
+                }));
+                let lower_target = lower.target.clone();
+                let lower_origin = menu.clone();
+                let lower_hint = format!("{} {}", lower.label, lower_target.text());
+                let lower_selector = format!("action-link-menu-{}", lower.id);
+                // The chip carries a copy icon so a lone `aa` is not mistaken for
+                // a case toggle; the hint names the exact lowercase string.
+                let lower_button = NyaButton::new(SharedString::from(lower_selector.clone()), "aa")
                     .small()
                     .compact()
                     .variant(NyaButtonVariant::Ghost)
-                    .tooltip(format!("{} {text}", action.label))
-                    .when(
-                        index == 0 && matches!(action.target, ActionLinkTarget::CopyText(_)),
-                        |button| button.autofocus(),
-                    )
+                    .icon("icons/copy.svg")
+                    .cursor_pointer()
+                    .font_family(mono)
+                    .text_size(px(10.))
+                    .text_color(rgb(palette.text_muted))
+                    .accessibility_label(lower_hint.clone())
+                    .tooltip(lower_hint)
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.execute_action_link_menu_action(&origin, target.clone(), window, cx);
+                        this.execute_action_link_menu_action(
+                            &lower_origin,
+                            lower_target.clone(),
+                            window,
+                            cx,
+                        );
                     }));
-                    row = row.child(
-                        div()
-                            .flex_none()
-                            .debug_selector(move || selector.clone())
-                            .child(button),
-                    );
-                }
-                items = items.child(row);
+                items = items.child(
+                    div()
+                        .px_3()
+                        .py_1()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_none()
+                                .debug_selector(move || upper_selector.clone())
+                                .child(upper_button),
+                        )
+                        // The click target hugs the sample; the gap stays inert.
+                        .child(div().flex_1())
+                        .child(
+                            div()
+                                .flex_none()
+                                .debug_selector(move || lower_selector.clone())
+                                .child(lower_button),
+                        ),
+                );
             }
         } else {
             for action in &menu.actions {
@@ -195,5 +296,47 @@ impl NyaTermApp {
                     .child(items),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mac_sample_runs;
+
+    #[test]
+    fn mac_sample_runs_keep_every_character_and_mark_only_separators() {
+        for sample in [
+            "AA-BB-CC-DD-EE-FF",
+            "AABB-CCDD-EEFF",
+            "AABB.CCDD.EEFF",
+            "AA:BB:CC:DD:EE:FF",
+            "AABBCCDDEEFF",
+        ] {
+            let runs = mac_sample_runs(sample);
+            assert_eq!(
+                runs.iter().map(|(chunk, _)| *chunk).collect::<String>(),
+                sample,
+                "{sample}"
+            );
+            for (chunk, is_separator) in runs {
+                let all_separators = chunk.bytes().all(|byte| matches!(byte, b'-' | b':' | b'.'));
+                assert_eq!(is_separator, all_separators, "run {chunk:?} in {sample}");
+            }
+        }
+        assert!(mac_sample_runs("").is_empty());
+        assert_eq!(
+            mac_sample_runs("AA-BB-CC-DD-EE-FF")
+                .iter()
+                .filter(|(_, is_separator)| *is_separator)
+                .count(),
+            5
+        );
+        assert_eq!(
+            mac_sample_runs("AABBCCDDEEFF")
+                .iter()
+                .filter(|(_, is_separator)| *is_separator)
+                .count(),
+            0
+        );
     }
 }

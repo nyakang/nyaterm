@@ -8,7 +8,7 @@ pub(crate) mod spice;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::Pixels;
 use nyaterm_core::CredentialPromptKind;
-use nyaterm_core::mac_address::MacAddressFormat;
+use nyaterm_core::mac_address::{MacAddressCase, MacAddressFormat};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -635,6 +635,9 @@ pub(crate) struct ActionLinkMenuAction {
     pub(crate) label: String,
     pub(crate) target: ActionLinkTarget,
     pub(crate) mac_format: Option<MacAddressFormat>,
+    /// Rendered as an `AA`/`aa` token after the verb; never part of the label
+    /// or the hover hint, which stay `verb + actual string`.
+    pub(crate) mac_case: Option<MacAddressCase>,
     pub(crate) is_default: bool,
 }
 
