@@ -142,14 +142,17 @@ impl AiPanel {
         }
         if let Some(thought) = step.thought.as_ref().filter(|text| !text.trim().is_empty()) {
             let duplicate = step.source_message_id.as_ref().is_some_and(|id| {
-                snapshot.index.message(snapshot, id).is_some_and(|message| {
-                    self.prepared_message(id)
-                        .is_some_and(|prepared| prepared.display.trim() == thought.trim())
-                        || message
-                            .reasoning_content
-                            .as_deref()
-                            .is_some_and(|text| text.trim() == thought.trim())
-                })
+                snapshot
+                    .index
+                    .message(&snapshot.transcript_view(), id)
+                    .is_some_and(|message| {
+                        self.prepared_message(id)
+                            .is_some_and(|prepared| prepared.display.trim() == thought.trim())
+                            || message
+                                .reasoning_content
+                                .as_deref()
+                                .is_some_and(|text| text.trim() == thought.trim())
+                    })
             });
             if if activity {
                 step.kind != AiAgentStepKind::Planning && !duplicate
@@ -210,12 +213,15 @@ impl AiPanel {
                 keys.push((owner.clone(), "detail".into()));
             }
             let thought_in_message = step.source_message_id.as_ref().is_some_and(|id| {
-                snapshot.index.message(snapshot, id).is_some_and(|message| {
-                    message.reasoning_content.is_some()
-                        || self
-                            .prepared_message(id)
-                            .is_some_and(|prepared| prepared.reasoning.is_some())
-                })
+                snapshot
+                    .index
+                    .message(&snapshot.transcript_view(), id)
+                    .is_some_and(|message| {
+                        message.reasoning_content.is_some()
+                            || self
+                                .prepared_message(id)
+                                .is_some_and(|prepared| prepared.reasoning.is_some())
+                    })
             });
             if !activity
                 && !thought_in_message

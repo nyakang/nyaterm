@@ -37,10 +37,10 @@ impl NyaTermApp {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
-                if let Some(mut snapshot) = this.shell.settings_draft_snapshot().cloned() {
+                if let Some(mut snapshot) = this.settings.settings_draft_snapshot().cloned() {
                     this.cloud_sync
                         .rebase_credential_rotation(&mut snapshot.cloud_sync_settings, &current);
-                    this.shell.set_settings_draft_snapshot(snapshot);
+                    this.settings.set_settings_draft_snapshot(snapshot);
                 } else {
                     let mut base = this.cloud_sync.settings().clone();
                     this.cloud_sync

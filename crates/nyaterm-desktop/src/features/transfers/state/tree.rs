@@ -15,28 +15,9 @@ mod requests;
 use navigation::TreeNavigationCheckpoint;
 use requests::TreeListingRequest;
 
-#[derive(Clone)]
-pub(in crate::features) struct TransferTreeRow {
-    pub key: String,
-    pub path: RemoteFilePath,
-    pub label: String,
-    pub depth: usize,
-    pub directory: bool,
-    pub expandable: bool,
-    pub root: bool,
-    pub expanded: bool,
-    pub loading: bool,
-    pub error: Option<String>,
-    pub entry: Option<SftpFileEntry>,
-}
-
-#[derive(Clone)]
-pub(in crate::features) struct TransferTreePresentation {
-    pub rows: Arc<[TransferTreeRow]>,
-    pub selected: Arc<HashSet<String>>,
-    pub focused: Option<String>,
-    pub scroll: UniformListScrollHandle,
-}
+pub(in crate::features) use nyaterm_file_browser_gpui::transfer_view::models::{
+    TransferTreePresentation, TransferTreeRow,
+};
 
 struct DirectoryNode {
     path: RemoteFilePath,

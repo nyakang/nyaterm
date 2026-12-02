@@ -1,0 +1,208 @@
+use super::{CapabilityCaller, CapabilityRequest, CapabilityRuntimeState, mcp_grant_key};
+use gpui::AppContext as _;
+use nyaterm_core::{AiPermissionMode, CapabilityScope};
+use nyaterm_mcp_protocol::{MAX_INLINE_OUTPUT_BYTES, OutputReadArgs, tool};
+use serde_json::json;
+
+fn request(owner: &str, caller: CapabilityCaller, command: &str) -> CapabilityRequest {
+    let (reply, _) = tokio::sync::oneshot::channel();
+    CapabilityRequest {
+        terminal_plan: None,
+        extended_results: true,
+        resolved_session_id: None,
+        connection_id: owner.into(),
+        request_id: format!("{owner}:call"),
+        generation: "generation".into(),
+        client: "fixture".into(),
+        permission_mode: AiPermissionMode::Confirm,
+        scope: CapabilityScope::AllSessions,
+        tool: tool::TERMINAL_EXECUTE.into(),
+        arguments: json!({"sessionId":"s","command":command}),
+        cancellation: tokio_util::sync::CancellationToken::new(),
+        approved: false,
+        approval_decision: None,
+        caller,
+        reply,
+    }
+}
+
+#[gpui::test]
+fn approval_rechecks_live_scope_and_execution_disabled_before_dispatch(
+    cx: &mut gpui::TestAppContext,
+) {
+    use super::CapabilityApprovalOutcome;
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_core::ai::harness::AgentToolRegistry;
+    use nyaterm_core::{AgentCommandExecutionMode, AiExecutionProfile};
+    cx.executor().allow_parking();
+    let directory = TestConfigDir::new("nyaterm-capability-approval-revalidation");
+    let app = app_with_visible_local_session(cx, directory.path(), "s");
+    let mut receiver = cx.update_entity(&app,|app,cx| {
+        let mut settings = app.ai.settings_config_cloned();
+        settings.agent_command_execution_mode = AgentCommandExecutionMode::ConfirmEach;
+        app.ai.replace_settings_config(settings,true);
+        app.ai.begin_native_run(serde_json::from_value(json!({"action":"generate_command","mode":"agent","userInput":"inspect","targets":[{"terminalSessionId":"s","label":"fixture","sessionType":"local"}]})).unwrap());
+        let call = AgentToolRegistry::parse(&[],r#"{"action":"terminal_execute","arguments":{"sessionId":"s","command":"echo private-command"}}"#).unwrap();
+        let call_id = call.id.clone();
+        let (run_id,scope,cancellation) = app.ai.begin_native_call(call).unwrap();
+        let (reply,receiver) = tokio::sync::oneshot::channel();
+        let request_id = format!("native:{run_id}:{call_id}");
+        let mut invocation = request(&format!("native:{run_id}"),CapabilityCaller::Native{run_id,ai_session_id:app.ai.chat_session_id().into(),model_risk:None},"echo private-command");
+        invocation.request_id = request_id.clone();
+        invocation.scope = scope;
+        invocation.cancellation = cancellation;
+        invocation.reply = reply;
+        app.dispatch_capability_request(invocation,cx);
+        let approvals = app.mcp.capabilities.pending_approval_requests();
+        assert_eq!(approvals.len(),1);
+        assert!(!approvals[0].allow_session);
+        let CapabilityApprovalOutcome::Dispatch(approved) = app.mcp.capabilities.decide_approval(&request_id,nyaterm_core::capabilities::AgentApprovalDecision::AllowOnce).unwrap() else { panic!("approved invocation"); };
+        app.session.metadata_mut("s").unwrap().ai_execution_profile = AiExecutionProfile::Disabled;
+        app.dispatch_capability_request(approved,cx);
+        assert!(app.ai.agent_loop_snapshot().is_none());
+        receiver
+    });
+    assert_eq!(
+        receiver.try_recv().unwrap().unwrap_err().code,
+        "permission_denied"
+    );
+    let mut receiver = cx.update_entity(&app, |app, cx| {
+        let native = app.ai.native_run_view().unwrap();
+        let (reply, receiver) = tokio::sync::oneshot::channel();
+        let mut invocation = request(
+            &format!("native:{}", native.run_id),
+            CapabilityCaller::Native {
+                run_id: native.run_id,
+                ai_session_id: app.ai.chat_session_id().into(),
+                model_risk: None,
+            },
+            "echo private-command",
+        );
+        invocation.scope = CapabilityScope::explicit(["outside".into()], Some("outside".into()));
+        invocation.approved = true;
+        invocation.reply = reply;
+        app.dispatch_capability_request(invocation, cx);
+        receiver
+    });
+    assert_eq!(
+        receiver.try_recv().unwrap().unwrap_err().code,
+        "scope_denied"
+    );
+    let (credential, mut receiver) = cx.update_entity(&app, |app, cx| {
+        let credential = app
+            .create_ephemeral_mcp_credential(
+                vec!["s".into()],
+                Some("s".into()),
+                AiPermissionMode::FullAccess,
+                super::terminal_execution::TerminalExecutionPolicy {
+                    background: false,
+                    max_lines: 10,
+                },
+            )
+            .unwrap();
+        let generation = credential
+            .environment()
+            .remove("NYATERM_MCP_GENERATION")
+            .unwrap();
+        let (reply, receiver) = tokio::sync::oneshot::channel();
+        let mut invocation = request("external", CapabilityCaller::Mcp, "echo private-command");
+        invocation.generation = generation;
+        invocation.permission_mode = AiPermissionMode::FullAccess;
+        invocation.scope = CapabilityScope::explicit(["s".into()], Some("s".into()));
+        invocation.reply = reply;
+        app.dispatch_capability_request(invocation, cx);
+        (credential, receiver)
+    });
+    assert_eq!(
+        receiver.try_recv().unwrap().unwrap_err().code,
+        "permission_denied"
+    );
+    drop(credential);
+    let cleanup = cx.update_entity(&app, |app, cx| app.shutdown_blocking_jobs(cx));
+    cx.foreground_executor().block_test(cleanup);
+    cx.run_until_parked();
+}
+
+#[test]
+fn runtime_pages_utf8_output_per_owner_and_revokes_only_expired_credentials() {
+    let mut state = CapabilityRuntimeState::default();
+    let value = json!({"output":"猫".repeat(MAX_INLINE_OUTPUT_BYTES),"exitCode":null,"durationMs":1,"timedOut":false,"sourceTruncated":false});
+    let protected = state
+        .protect_output("native:run", tool::TERMINAL_EXECUTE, value.clone())
+        .unwrap();
+    assert_eq!(protected["truncated"], true);
+    let output_id = protected["outputId"].as_str().unwrap().to_string();
+    let args = || OutputReadArgs {
+        output_id: output_id.clone(),
+        offset: 0,
+        max_bytes: Some(7),
+    };
+    let chunk = state.read_output("native:run", args()).unwrap();
+    assert!(chunk["data"].as_str().unwrap().len() <= 7);
+    assert_eq!(
+        state.read_output("other-owner", args()).unwrap_err().code,
+        "output_not_found"
+    );
+    state.owners.insert(
+        "native:run".into(),
+        (
+            CapabilityCaller::Native {
+                run_id: "run".into(),
+                ai_session_id: "chat".into(),
+                model_risk: None,
+            },
+            String::new(),
+        ),
+    );
+    state
+        .owners
+        .insert("mcp".into(), (CapabilityCaller::Mcp, "expired".into()));
+    state
+        .protect_output("mcp", tool::TERMINAL_EXECUTE, value)
+        .unwrap();
+    let active = request("mcp", CapabilityCaller::Mcp, "pwd");
+    let cancellation = active.cancellation.clone();
+    state.active_requests.insert(
+        active.request_id.clone(),
+        ("mcp".into(), cancellation.clone()),
+    );
+    state.revoke_generation("expired");
+    assert!(cancellation.is_cancelled());
+    assert!(!state.outputs.contains_key("mcp"));
+    assert!(state.read_output("native:run", args()).is_ok());
+    state.connection_disconnected("native:run");
+    assert_eq!(
+        state.read_output("native:run", args()).unwrap_err().code,
+        "output_not_found"
+    );
+    assert!(
+        state
+            .protect_output("owner", tool::TERMINAL_EXECUTE, json!({"output":"invalid"}))
+            .is_err()
+    );
+}
+
+#[test]
+fn native_grants_bind_run_target_tool_and_identical_arguments_while_mcp_retains_tool_granularity() {
+    let caller = CapabilityCaller::Native {
+        run_id: "run".into(),
+        ai_session_id: "chat".into(),
+        model_risk: None,
+    };
+    let first = request("native:run", caller.clone(), "pwd");
+    let mut changed = request("native:run", caller.clone(), "ls");
+    assert_ne!(mcp_grant_key(&first), mcp_grant_key(&changed));
+    changed.arguments = first.arguments.clone();
+    assert_eq!(mcp_grant_key(&first), mcp_grant_key(&changed));
+    changed.arguments["sessionId"] = json!("other");
+    assert_ne!(mcp_grant_key(&first), mcp_grant_key(&changed));
+    assert_ne!(
+        mcp_grant_key(&first),
+        mcp_grant_key(&request("native:other-run", caller, "pwd"))
+    );
+    assert_eq!(
+        mcp_grant_key(&request("mcp", CapabilityCaller::Mcp, "pwd")),
+        mcp_grant_key(&request("mcp", CapabilityCaller::Mcp, "ls"))
+    );
+}

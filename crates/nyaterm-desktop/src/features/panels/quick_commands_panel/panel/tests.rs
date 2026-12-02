@@ -3,6 +3,7 @@ use gpui::{
     MouseDownEvent, MouseUpEvent, Render, TestAppContext, VisualTestContext, Window, div, point,
     prelude::*, px,
 };
+use nyaterm_core::quick_command_script::variables::QuickCommandVariableDef;
 use nyaterm_core::{
     AppRuntime, QuickCommand, QuickCommandCategory, RuntimeMode, test_support::TestTempDir,
 };
@@ -480,7 +481,7 @@ fn variable_prompt_state() -> crate::models::QuickCommandVariablePromptState {
         segmented_send: None,
         variables: ["host", "user"]
             .into_iter()
-            .map(|name| crate::models::QuickCommandVariableDef {
+            .map(|name| QuickCommandVariableDef {
                 raw: format!("{{{{{name}}}}}"),
                 name: name.into(),
                 options: Vec::new(),
@@ -490,8 +491,8 @@ fn variable_prompt_state() -> crate::models::QuickCommandVariablePromptState {
     }
 }
 
-fn text_variable(name: &str, value: &str) -> crate::models::QuickCommandVariableDef {
-    crate::models::QuickCommandVariableDef {
+fn text_variable(name: &str, value: &str) -> QuickCommandVariableDef {
+    QuickCommandVariableDef {
         raw: format!("{{{{{name}}}}}"),
         name: name.into(),
         options: Vec::new(),
@@ -499,8 +500,8 @@ fn text_variable(name: &str, value: &str) -> crate::models::QuickCommandVariable
     }
 }
 
-fn select_variable(name: &str, options: &[&str]) -> crate::models::QuickCommandVariableDef {
-    crate::models::QuickCommandVariableDef {
+fn select_variable(name: &str, options: &[&str]) -> QuickCommandVariableDef {
+    QuickCommandVariableDef {
         raw: format!("{{{{{name}}}}}"),
         name: name.into(),
         options: options.iter().map(ToString::to_string).collect(),
@@ -509,7 +510,7 @@ fn select_variable(name: &str, options: &[&str]) -> crate::models::QuickCommandV
 }
 
 fn variable_prompt_with(
-    variables: Vec<crate::models::QuickCommandVariableDef>,
+    variables: Vec<QuickCommandVariableDef>,
 ) -> crate::models::QuickCommandVariablePromptState {
     crate::models::QuickCommandVariablePromptState {
         command_id: "cmd".into(),

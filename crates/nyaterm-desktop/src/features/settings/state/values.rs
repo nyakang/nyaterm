@@ -11,7 +11,7 @@ impl SettingsFeatureState {
         &mut self,
         domain: SettingsPersistenceDomain,
     ) {
-        self.draft_dirty_domains.insert(domain);
+        self.draft.dirty_domains.insert(domain);
     }
     pub(in crate::features) fn set_connection_type_visible(
         &mut self,

@@ -117,7 +117,7 @@ impl SettingsFeatureState {
             .dirty = true;
     }
     pub(in crate::features) fn clear_draft_dirty_domains(&mut self) {
-        self.draft_dirty_domains.clear();
+        self.draft.dirty_domains.clear();
     }
     pub(in crate::features) fn draft_dirty_domains(&self) -> Vec<SettingsPersistenceDomain> {
         const DOMAINS: [SettingsPersistenceDomain; 14] = [
@@ -138,7 +138,7 @@ impl SettingsFeatureState {
         ];
         DOMAINS
             .into_iter()
-            .filter(|domain| self.draft_dirty_domains.contains(domain))
+            .filter(|domain| self.draft.dirty_domains.contains(domain))
             .collect()
     }
     pub(in crate::features) fn dirty_persistence_domains(&self) -> Vec<SettingsPersistenceDomain> {

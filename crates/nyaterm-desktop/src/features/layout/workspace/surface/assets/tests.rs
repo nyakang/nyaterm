@@ -1017,7 +1017,9 @@ fn batch_text_events_update_apply_state_and_undo_removes_patch() {
     app.update(cx, |app, cx| {
         assert!(!app.start_workspace.asset_batch().has_edits());
         let input = app
-            .existing_text_input(BatchFieldKey::Description.text_input_id())
+            .existing_text_input(crate::features::assets::batch_field_text_input_id(
+                BatchFieldKey::Description,
+            ))
             .unwrap();
         input.update(cx, |_, cx| {
             cx.emit(NyaInputEvent::Changed("description".into()))
@@ -1036,7 +1038,9 @@ fn batch_text_events_update_apply_state_and_undo_removes_patch() {
     let password = app.update(cx, |app, cx| {
         app.set_asset_batch_scope(Some(nyaterm_core::ConnectionBatchKind::Ssh), cx);
         let input = app
-            .existing_text_input(BatchFieldKey::Password.text_input_id())
+            .existing_text_input(crate::features::assets::batch_field_text_input_id(
+                BatchFieldKey::Password,
+            ))
             .unwrap();
         input.update(cx, |state, cx| {
             // This offscreen field has not mounted its component yet. Queue its
@@ -1180,7 +1184,11 @@ fn narrow_batch_form_retains_zero_applicability_rows_and_enables_them_after_back
         assert_eq!((state.applicable, state.total), (0, 1));
     });
     app.update(visual, |app, cx| {
-        app.apply_asset_batch_select(&BatchFieldKey::RdpBackend.select_id(), "builtin", cx);
+        app.apply_asset_batch_select(
+            &crate::features::assets::batch_field_select_id(BatchFieldKey::RdpBackend),
+            "builtin",
+            cx,
+        );
     });
     draw(visual);
     app.read_with(visual, |app, _| {

@@ -71,7 +71,7 @@ fn cross_window_settings_request_reveals_existing_tab_without_replacing_its_draf
                 scrollback
             );
             assert!(owner.settings_draft_dirty());
-            assert!(!other.read(cx).shell.has_settings_draft());
+            assert!(!other.read(cx).settings.has_settings_draft());
             assert!(!other.read(cx).settings_tab_is_open());
         });
     });
@@ -95,7 +95,7 @@ fn settings_shortcuts_forward_the_target_page_to_the_existing_editor() {
                 owner.read(cx).active_workspace_tab(),
                 Some(WorkspaceTabId::settings_key())
             );
-            assert!(!other.read(cx).shell.has_settings_draft());
+            assert!(!other.read(cx).settings.has_settings_draft());
         });
         other.update(cx, |app, cx| {
             app.open_settings_page(Some(SettingsTab::TerminalGeneral), cx);
@@ -124,13 +124,13 @@ fn deferred_settings_activation_does_not_reopen_a_released_editor() {
         });
         cx.run_until_parked();
         cx.read(|cx| {
-            assert!(!owner.read(cx).shell.has_settings_draft());
+            assert!(!owner.read(cx).settings.has_settings_draft());
             assert!(!owner.read(cx).settings_tab_is_open());
             assert_eq!(
                 owner.read(cx).active_workspace_tab().as_deref(),
                 Some("first")
             );
-            assert!(other.read(cx).shell.has_settings_draft());
+            assert!(other.read(cx).settings.has_settings_draft());
             assert_eq!(
                 other.read(cx).active_workspace_tab(),
                 Some(WorkspaceTabId::settings_key())

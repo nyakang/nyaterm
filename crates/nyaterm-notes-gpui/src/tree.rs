@@ -1,3 +1,6 @@
+mod projection;
+pub use projection::visible_note_rows;
+
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, IntoElement, MouseButton, MouseDownEvent,
     Render, SharedString, Window, div, prelude::*, px, rgb, rgba,

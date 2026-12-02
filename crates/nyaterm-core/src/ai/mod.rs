@@ -12,7 +12,7 @@ use thiserror::Error;
 
 use crate::{SecretString, cloud_sync::MASKED_SECRET_VALUE};
 
-mod agent;
+pub mod agent;
 mod claude_code;
 mod codex;
 mod diagnostics;
