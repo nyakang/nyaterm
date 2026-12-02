@@ -9,6 +9,7 @@ impl NyaTermApp {
             return;
         }
         self.commands.macros.busy = true;
+        self.commands.scripts.ui.status.clear();
         let picker = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -69,6 +70,7 @@ impl NyaTermApp {
             return;
         }
         self.commands.macros.busy = true;
+        self.commands.scripts.ui.status.clear();
         let picker = cx.prompt_for_new_path(self.runtime.config_dir(), Some("nyaterm-macros.json"));
         let store = self.store_blocking_client();
         let scheduler = self.blocking_jobs.clone();

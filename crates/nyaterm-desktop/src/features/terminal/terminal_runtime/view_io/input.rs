@@ -163,7 +163,7 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn active_terminal_input_blocked(&self) -> bool {
-        if self.commands.macros.open
+        if self.commands.automation.window.is_open_or_pending()
             || self.commands.macros.pending_run.is_some()
             || self
                 .commands

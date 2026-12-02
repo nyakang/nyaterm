@@ -18,10 +18,10 @@ impl NyaTermApp {
         targets: Vec<ScriptTarget>,
         concurrency: usize,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         if self.commands.scripts.ui.batch.is_some() || targets.len() > 256 {
             self.commands.scripts.ui.status = t!("script.batchBusy").into_owned();
-            return;
+            return false;
         }
         let connections = match self
             .snapshot_script_connections(bindings.targets.values().chain(targets.iter()))
@@ -29,7 +29,7 @@ impl NyaTermApp {
             Ok(connections) => connections,
             Err(error) => {
                 self.commands.scripts.ui.status = error;
-                return;
+                return false;
             }
         };
         // Every queued root uses the same run-click snapshot, including roots
@@ -53,6 +53,7 @@ impl NyaTermApp {
             concurrency: concurrency.clamp(1, 16),
         });
         self.pump_script_batch(cx);
+        true
     }
 
     pub(in crate::features) fn pump_script_batch(&mut self, cx: &mut Context<Self>) {

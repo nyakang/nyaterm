@@ -1046,7 +1046,9 @@ impl NyaTermApp {
                 },
             )
             .when(
-                self.commands.macros.recording.is_some() || self.commands.macros.running.is_some(),
+                self.commands.macros.recording.is_some()
+                    || self.commands.macros.running.is_some()
+                    || self.commands.scripts.runs.iter().any(|run| !run.finished),
                 |this| {
                     this.child(
                         div()
@@ -1057,28 +1059,6 @@ impl NyaTermApp {
                     )
                 },
             )
-            .when(
-                self.commands.macros.open
-                    || self.commands.macros.pending_run.is_some()
-                    || self
-                        .commands
-                        .macros
-                        .running
-                        .as_ref()
-                        .is_some_and(|run| run.prompt.is_some()),
-                |this| {
-                    this.child(full_window_overlay_layer(
-                        "terminal-macro-overlay",
-                        self.terminal_macro_overlay(cx),
-                    ))
-                },
-            )
-            .when(self.commands.scripts.ui.open, |this| {
-                this.child(full_window_overlay_layer(
-                    "terminal-script-overlay",
-                    self.terminal_script_overlay(cx),
-                ))
-            })
             .when(overlay.quick_editor_open, |this| {
                 this.child(full_window_overlay_layer(
                     "quick-command-editor-input-layer",
@@ -1303,7 +1283,8 @@ impl NyaTermApp {
     /// callback, and without it the main window would be live for the frames in
     /// between.
     pub(in crate::features) fn modal_child_window_is_open_or_pending(&self) -> bool {
-        self.connection_state.editor_window_is_open_or_pending()
+        self.commands.automation.window.is_open_or_pending()
+            || self.connection_state.editor_window_is_open_or_pending()
             || self.commands.quick_editor_window_is_open_or_pending()
             || self.sync_input.window_is_open_or_pending()
             || self.networktools.config_window_is_open_or_pending()

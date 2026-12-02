@@ -3,14 +3,13 @@ use std::collections::{BTreeSet, VecDeque};
 use gpui::{Entity, Subscription};
 use nyaterm_automation_runtime::syntax::{BindingRequirement, Diagnostic};
 use nyaterm_core::terminal_macro::TerminalMacro;
-use nyaterm_ui::NyaInputState;
+use nyaterm_ui::NyaDocumentEditorState;
 
 use super::ScriptBindings;
 use crate::models::CredentialAutofillTarget;
 
 #[derive(Default)]
 pub(in crate::features) struct ScriptUiState {
-    pub open: bool,
     pub busy: bool,
     pub status: String,
     pub generation: u64,
@@ -21,14 +20,33 @@ pub(in crate::features) struct ScriptUiState {
     pub batch_summary: ScriptBatchSummary,
 }
 
+impl ScriptUiState {
+    pub(super) fn invalidate_check(&mut self) {
+        self.generation += 1;
+        self.busy = false;
+        self.status.clear();
+        if let Some(editor) = &mut self.editor {
+            editor.diagnostics.clear();
+        }
+    }
+}
+
 pub(in crate::features) struct ScriptEditor {
     pub document: TerminalMacro,
     pub expected: Option<TerminalMacro>,
-    /// The entity is the sole owner of editable source; document is a saved snapshot.
-    pub source: Entity<NyaInputState>,
+    /// A mounted editor is tied to its native window. Only one variant owns the
+    /// editable source; the document is metadata and a persistence snapshot.
+    pub source: ScriptSource,
     pub diagnostics: Vec<Diagnostic>,
     pub dirty: bool,
-    pub _subscription: Subscription,
+}
+
+pub(in crate::features) enum ScriptSource {
+    Dormant(String),
+    Mounted {
+        entity: Entity<NyaDocumentEditorState>,
+        _subscription: Subscription,
+    },
 }
 
 #[derive(Clone)]
@@ -55,6 +73,7 @@ pub(in crate::features) struct ScriptRunPrompt {
     pub rows: Vec<ScriptBindingRow>,
     pub batch: bool,
     pub concurrency: String,
+    pub target_query: String,
 }
 
 pub(in crate::features) struct ScriptBatch {

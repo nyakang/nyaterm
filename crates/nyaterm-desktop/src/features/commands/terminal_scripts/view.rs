@@ -1,108 +1,53 @@
-use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px, rgb, rgba};
+use gpui::{AnyElement, Context, IntoElement, SharedString, Window, div, prelude::*, px, rgb};
 use nyaterm_automation_runtime::syntax::BindingKind;
-use nyaterm_ui::{NyaCheckbox, NyaInputShell, NyaScrollable, NyaSelectOption};
+use nyaterm_ui::{
+    NyaButton, NyaButtonVariant, NyaCheckbox, NyaDocumentEditor, NyaScrollable, NyaSelectOption,
+};
 use rust_i18n::t;
 
+use super::ui_state::{ScriptRunPrompt, ScriptSource};
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job, text_inputs::TextInputSetup};
-use crate::widgets::small_button;
 
 impl NyaTermApp {
-    pub(in crate::features) fn terminal_script_overlay(
+    pub(in crate::features) fn script_editor_view(
         &mut self,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.mount_script_editor(window, cx);
         let palette = self.theme_palette();
-        let mut content = div().flex().flex_col().gap_3();
-        if self.commands.scripts.ui.pending.is_some() {
-            content = content.child(self.script_bindings_view(cx));
-        } else {
-            if self.commands.scripts.ui.editor.is_some() {
-                content = content.child(self.script_editor_view(cx));
-            }
-            content = content.child(self.script_runs_view(cx));
-        }
-        let status = self.commands.scripts.ui.status.clone();
-        div()
-            .absolute()
-            .inset_0()
-            .bg(rgba(0x00000080))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                div()
-                    .id("script-dialog")
-                    .occlude()
-                    .w(px((self.shell.viewport_size().0 - 32.).clamp(280., 1040.)))
-                    .max_h(px((self.shell.viewport_size().1 - 64.).max(180.)))
-                    .flex()
-                    .flex_col()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(rgb(palette.border))
-                    .bg(rgb(palette.bg))
-                    .text_color(rgb(palette.text))
-                    .text_sm()
-                    .shadow_lg()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .px_4()
-                            .py_2()
-                            .child("NyaScript")
-                            .child(div().flex_1())
-                            .child(small_button(
-                                palette,
-                                "script-library",
-                                t!("macro.title"),
-                                cx.listener(|this, _, window, cx| {
-                                    this.close_script_panel(window, cx);
-                                    this.open_terminal_macros(cx);
-                                }),
-                            ))
-                            .child(small_button(
-                                palette,
-                                "script-close",
-                                t!("macro.close"),
-                                cx.listener(|this, _, window, cx| {
-                                    this.close_script_panel(window, cx)
-                                }),
-                            )),
-                    )
-                    .child(
-                        div()
-                            .id("script-dialog-content")
-                            .min_h_0()
-                            .flex_1()
-                            .p_4()
-                            .overflow_y_scrollbar()
-                            .child(content),
-                    )
-                    .child(div().px_4().py_2().text_xs().child(status)),
-            )
-            .into_any_element()
-    }
-
-    fn script_editor_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let palette = self.theme_palette();
-        let editor = self
-            .commands
-            .scripts
-            .ui
-            .editor
-            .as_ref()
-            .expect("script editor");
+        let Some(editor) = &self.commands.scripts.ui.editor else {
+            return div().into_any_element();
+        };
         let name = editor.document.name.clone();
         let description = editor.document.description.clone();
         let category = editor
             .document
             .category_id
             .clone()
+            .filter(|id| {
+                self.commands
+                    .quick_command_categories()
+                    .iter()
+                    .any(|category| &category.id == id)
+            })
             .unwrap_or_else(|| "uncategorized".into());
-        let source = editor.source.clone();
-        let dirty = editor.dirty;
+        let ScriptSource::Mounted { entity: source, .. } = &editor.source else {
+            return div().into_any_element();
+        };
+        let source = source.clone();
+        let source_font = self.gpui_configured_terminal_font().font();
+        let source_font_size = self.settings.summary().ui_font_size.clamp(12, 24) as f32;
+        source.update(cx, |source, cx| {
+            source.set_font(source_font, cx);
+            source.set_font_size(source_font_size, cx);
+        });
+        let (line, column) = source.read(cx).cursor_position(cx);
+        let dirty = editor.dirty || editor.expected.is_none();
+        let diagnostics = editor.diagnostics.clone();
+        let checking = self.commands.scripts.ui.busy;
+        let saving = self.commands.macros.busy;
+        let status = self.commands.scripts.ui.status.clone();
         let categories = std::iter::once(NyaSelectOption::new(
             "uncategorized",
             t!("quickCommands.uncategorized"),
@@ -129,68 +74,204 @@ impl NyaTermApp {
         let category_select =
             self.form_select_control("script.category", categories, Some(category), false, cx);
         div()
+            .size_full()
             .flex()
             .flex_col()
-            .gap_2()
+            .min_h_0()
             .child(
                 div()
                     .flex()
-                    .gap_2()
-                    .child(div().flex_1().min_w_0().child(name_input))
-                    .child(div().w(px(220.)).child(category_select)),
-            )
-            .child(description_input)
-            .child(
-                div().w_full().child(
-                    NyaInputShell::new("script-source", &source)
-                        .multi_line()
-                        .height(px(300.)),
-                ),
+                    .flex_col()
+                    .gap_3()
+                    .p_4()
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .flex()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(palette.text_muted))
+                                            .child(t!("macro.name")),
+                                    )
+                                    .child(name_input),
+                            )
+                            .child(
+                                div()
+                                    .w(px(220.))
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(palette.text_muted))
+                                            .child(t!("automation.category")),
+                                    )
+                                    .child(category_select),
+                            ),
+                    )
+                    .child(description_input),
             )
             .child(
                 div()
+                    .mx_4()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
                     .flex()
-                    .flex_wrap()
+                    .flex_col()
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .rounded_md()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .h(px(34.))
+                            .px_3()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .flex_shrink_0()
+                            .bg(rgb(palette.surface))
+                            .border_b_1()
+                            .border_color(rgb(palette.border))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child("NyaScript"),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette.text_muted))
+                                    .child(t!("automation.scriptSource")),
+                            )
+                            .child(div().flex_1())
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette.text_muted))
+                                    .child(format!("{} {line}:{column}", t!("script.line"))),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .child(NyaDocumentEditor::new(&source)),
+                    ),
+            )
+            .when(!diagnostics.is_empty(), |view| {
+                view.child(
+                    div()
+                        .id("script-diagnostics")
+                        .mx_4()
+                        .mt_2()
+                        .max_h(px(100.))
+                        .overflow_y_scrollbar()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .text_xs()
+                                .text_color(rgb(palette.danger))
+                                .children(diagnostics.into_iter().map(|d| {
+                                    div().child(format!("{}:{}  {}", d.line, d.column, d.message))
+                                })),
+                        ),
+                )
+            })
+            .child(
+                div()
+                    .flex()
                     .items_center()
                     .gap_2()
-                    .child(small_button(
-                        palette,
-                        "script-save",
-                        t!("macro.save"),
-                        cx.listener(|this, _, _, cx| this.save_terminal_script(cx)),
-                    ))
-                    .child(small_button(
-                        palette,
-                        "script-check",
-                        t!("script.check"),
-                        cx.listener(|this, _, _, cx| this.check_script_editor(false, cx)),
-                    ))
-                    .child(small_button(
-                        palette,
-                        "script-run",
-                        t!("macro.run"),
-                        cx.listener(|this, _, _, cx| this.check_script_editor(true, cx)),
-                    ))
-                    .when(dirty, |row| row.child(t!("script.unsaved"))),
+                    .p_4()
+                    .flex_shrink_0()
+                    .child(
+                        NyaButton::new("script-back", t!("macro.back"))
+                            .icon("icons/fe/arrow-left.svg")
+                            .variant(NyaButtonVariant::Ghost)
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.show_automation_library(cx)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().text_xs().text_color(rgb(palette.text_muted)).child(
+                                if dirty {
+                                    t!("script.unsaved")
+                                } else {
+                                    t!("automation.saved")
+                                },
+                            ))
+                            .when(!status.is_empty(), |view| {
+                                view.child(div().text_xs().truncate().child(status))
+                            }),
+                    )
+                    .child(
+                        NyaButton::new("script-check", t!("script.check"))
+                            .icon("icons/check.svg")
+                            .variant(NyaButtonVariant::Ghost)
+                            .loading(checking)
+                            .disabled(checking)
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.check_script_editor(false, cx)),
+                            ),
+                    )
+                    .child(
+                        NyaButton::new("script-run", t!("macro.run"))
+                            .icon("icons/play.svg")
+                            .disabled(checking || name.trim().is_empty())
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.check_script_editor(true, cx)),
+                            ),
+                    )
+                    .child(
+                        NyaButton::new("script-save", t!("macro.save"))
+                            .icon("icons/session/save.svg")
+                            .variant(NyaButtonVariant::Primary)
+                            .loading(saving)
+                            .disabled(saving || name.trim().is_empty())
+                            .on_click(cx.listener(|this, _, _, cx| this.save_terminal_script(cx))),
+                    ),
             )
             .into_any_element()
     }
 
-    fn script_bindings_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::features) fn script_bindings_view(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let palette = self.theme_palette();
-        let prompt = self
-            .commands
-            .scripts
-            .ui
-            .pending
-            .as_ref()
-            .expect("script bindings");
+        let Some(prompt) = &self.commands.scripts.ui.pending else {
+            return div().into_any_element();
+        };
         let batch = prompt.batch;
         let has_batch_target = prompt.rows.iter().any(|row| {
             row.requirement.alias == "target" && row.requirement.kind != BindingKind::Secret
         });
         let concurrency = prompt.concurrency.clone();
+        let query = prompt.target_query.clone();
         let document_name = prompt.document.name.clone();
+        let valid = script_bindings_are_complete(prompt);
         let rows = prompt
             .rows
             .iter()
@@ -206,12 +287,32 @@ impl NyaTermApp {
                 )
             })
             .collect::<Vec<_>>();
-        let mut form = div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(document_name)
-            .child(t!("script.bindingsHelp"));
+        let mut form = div().flex().flex_col().gap_4().child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(document_name),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(palette.text_muted))
+                        .child(t!("script.bindingsHelp")),
+                ),
+        );
+        if rows.is_empty() {
+            form = form.child(
+                div()
+                    .p_4()
+                    .rounded_md()
+                    .bg(rgb(palette.surface))
+                    .child(t!("automation.noBindings")),
+            );
+        }
         if has_batch_target {
             form = form.child(
                 NyaCheckbox::new("script-batch-mode")
@@ -231,41 +332,86 @@ impl NyaTermApp {
                 "{} · {}",
                 requirement.alias,
                 match requirement.kind {
-                    BindingKind::Connection => t!("script.connection").into_owned(),
-                    BindingKind::Session => t!("script.session").into_owned(),
-                    BindingKind::Secret => t!("script.credential").into_owned(),
+                    BindingKind::Connection => t!("script.connection"),
+                    BindingKind::Session => t!("script.session"),
+                    BindingKind::Secret => t!("script.credential"),
                 }
             );
-            form = form.child(caption);
+            let mut field = div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(div().text_sm().child(caption));
             if batch && requirement.alias == "target" && requirement.kind != BindingKind::Secret {
+                let search = self.text_input_box(
+                    "script.target_query",
+                    &query,
+                    TextInputSetup::placeholder(t!("automation.searchTargets")),
+                    cx,
+                );
+                field = field.child(search).child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(palette.text_muted))
+                        .child(t!(
+                            "automation.selectedTargets",
+                            count = selected_many.len()
+                        )),
+                );
+                let query = query.to_lowercase();
                 let mut choices = div().flex().flex_col().gap_1();
-                for (choice, label) in labels.into_iter().enumerate() {
+                let mut count = 0;
+                for (choice, label) in labels
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, label)| label.to_lowercase().contains(&query))
+                {
+                    count += 1;
                     choices = choices.child(
-                        NyaCheckbox::new(format!("script-batch-{index}-{choice}"))
-                            .label(label)
-                            .checked(selected_many.contains(&choice))
-                            .on_click(cx.listener(move |this, checked, _, cx| {
-                                if let Some(row) = this
-                                    .commands
-                                    .scripts
-                                    .ui
-                                    .pending
-                                    .as_mut()
-                                    .and_then(|p| p.rows.get_mut(index))
-                                {
-                                    if *checked {
-                                        row.batch_selected.insert(choice);
-                                    } else {
-                                        row.batch_selected.remove(&choice);
+                        div().px_2().py_1().child(
+                            NyaCheckbox::new(format!("script-batch-{index}-{choice}"))
+                                .label(label)
+                                .checked(selected_many.contains(&choice))
+                                .on_click(cx.listener(move |this, checked, _, cx| {
+                                    if let Some(row) = this
+                                        .commands
+                                        .scripts
+                                        .ui
+                                        .pending
+                                        .as_mut()
+                                        .and_then(|p| p.rows.get_mut(index))
+                                    {
+                                        if *checked {
+                                            row.batch_selected.insert(choice);
+                                        } else {
+                                            row.batch_selected.remove(&choice);
+                                        }
                                     }
-                                }
-                                cx.notify();
-                            })),
+                                    cx.notify();
+                                })),
+                        ),
                     );
                 }
-                form = form.child(choices);
+                if count == 0 {
+                    choices = choices.child(
+                        div()
+                            .p_3()
+                            .text_color(rgb(palette.text_muted))
+                            .child(t!("automation.noTargets")),
+                    );
+                }
+                field = field.child(
+                    div()
+                        .id(SharedString::from(format!("script-targets-{index}")))
+                        .max_h(px(210.))
+                        .border_1()
+                        .border_color(rgb(palette.border))
+                        .rounded_md()
+                        .overflow_y_scrollbar()
+                        .child(choices),
+                );
             } else {
-                form = form.child(
+                field = field.child(
                     self.form_select_control_with_search(
                         format!("script.binding.{index}"),
                         labels
@@ -280,176 +426,369 @@ impl NyaTermApp {
                     ),
                 );
             }
+            form = form.child(field);
         }
         if batch {
-            form = form
-                .child(t!("script.concurrency"))
-                .child(self.text_input_box(
-                    "script.concurrency",
-                    &concurrency,
-                    TextInputSetup::default(),
-                    cx,
-                ));
+            let input = self.text_input_box(
+                "script.concurrency",
+                &concurrency,
+                TextInputSetup::default(),
+                cx,
+            );
+            form = form.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(div().flex_1().child(t!("script.concurrency")))
+                    .child(div().w(px(100.)).child(input)),
+            );
         }
-        form.child(
-            div()
-                .flex()
-                .gap_2()
-                .child(small_button(
-                    palette,
-                    "script-bind-run",
-                    t!("macro.run"),
-                    cx.listener(|this, _, _, cx| this.submit_script_bindings(cx)),
-                ))
-                .child(small_button(
-                    palette,
-                    "script-bind-cancel",
-                    t!("macro.cancel"),
-                    cx.listener(|this, _, _, cx| {
-                        this.commands.scripts.ui.pending = None;
-                        cx.notify();
-                    }),
-                )),
-        )
-        .into_any_element()
+        let status = self.commands.scripts.ui.status.clone();
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .child(
+                div()
+                    .id("script-bindings-content")
+                    .flex_1()
+                    .min_h_0()
+                    .p_5()
+                    .overflow_y_scrollbar()
+                    .child(form),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .p_4()
+                    .border_t_1()
+                    .border_color(rgb(palette.border))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(rgb(palette.text_muted))
+                            .child(status),
+                    )
+                    .child(
+                        NyaButton::new("script-bind-cancel", t!("macro.cancel"))
+                            .variant(NyaButtonVariant::Ghost)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.cancel_automation_prompt(cx);
+                            })),
+                    )
+                    .child(
+                        NyaButton::new("script-bind-run", t!("macro.run"))
+                            .icon("icons/play.svg")
+                            .variant(NyaButtonVariant::Primary)
+                            .disabled(!valid)
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.submit_script_bindings(cx)),
+                            ),
+                    ),
+            )
+            .into_any_element()
     }
 
-    fn script_runs_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::features) fn script_runs_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let palette = self.theme_palette();
         let selected = self
             .commands
             .scripts
             .ui
             .selected_run
-            .or_else(|| self.commands.scripts.runs.last().map(|r| r.id));
-        let rows = self
-            .commands
-            .scripts
-            .runs
-            .iter()
-            .map(|r| {
-                (
-                    r.id,
-                    r.document_name.clone(),
-                    r.target_label.clone(),
-                    r.status.clone(),
-                    r.paused,
-                    r.step,
-                    r.finished,
-                )
-            })
-            .collect::<Vec<_>>();
-        let mut list = div().flex().flex_col().gap_2().child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(t!("script.runs"))
-                .child(div().flex_1())
-                .child(small_button(
-                    palette,
-                    "script-stop-all",
-                    t!("script.stopAll"),
-                    cx.listener(|this, _, _, cx| this.stop_all_terminal_scripts(cx)),
-                )),
-        );
-        if let Some(batch) = &self.commands.scripts.ui.batch {
-            list = list.child(format!("{}: {}", t!("script.queued"), batch.queued.len()));
-        }
+            .filter(|id| self.commands.scripts.runs.iter().any(|run| run.id == *id))
+            .or_else(|| self.commands.scripts.runs.last().map(|run| run.id));
+        let has_active = self.commands.scripts.runs.iter().any(|run| !run.finished)
+            || self.commands.scripts.ui.batch.is_some();
         let summary = &self.commands.scripts.ui.batch_summary;
+        let mut header = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_3()
+            .p_4()
+            .border_b_1()
+            .border_color(rgb(palette.border))
+            .child(
+                NyaButton::new("script-runs-back", t!("macro.back"))
+                    .icon("icons/fe/arrow-left.svg")
+                    .variant(NyaButtonVariant::Ghost)
+                    .on_click(cx.listener(|this, _, _, cx| this.show_automation_library(cx))),
+            )
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(t!("script.runs")),
+            )
+            .child(div().flex_1());
         if summary.total > 0 {
-            list = list.child(format!(
-                "{}: {} · {}: {} · {}: {} · {}: {}",
-                t!("script.total"),
-                summary.total,
-                t!("script.succeeded"),
-                summary.succeeded,
-                t!("script.failed"),
-                summary.failed,
-                t!("script.cancelled"),
-                summary.cancelled
+            header = header.child(div().text_xs().text_color(rgb(palette.text_muted)).child(
+                format!(
+                    "{} {} · {} {} · {} {} · {} {}",
+                    t!("script.total"),
+                    summary.total,
+                    t!("script.succeeded"),
+                    summary.succeeded,
+                    t!("script.failed"),
+                    summary.failed,
+                    t!("script.cancelled"),
+                    summary.cancelled,
+                ),
             ));
         }
-        for (id, name, target, status, paused, step, finished) in rows {
-            let status = script_status_label(&status);
-            list = list.child(
+        if let Some(batch) = &self.commands.scripts.ui.batch {
+            header = header.child(div().text_xs().child(format!(
+                "{} {}",
+                t!("script.queued"),
+                batch.queued.len()
+            )));
+        }
+        header = header.child(
+            NyaButton::new("script-stop-all", t!("script.stopAll"))
+                .variant(NyaButtonVariant::Danger)
+                .disabled(!has_active)
+                .on_click(cx.listener(|this, _, _, cx| this.stop_all_terminal_scripts(cx))),
+        );
+        let mut body = div().flex_1().min_h_0().flex().overflow_hidden();
+        if self.commands.scripts.runs.is_empty() {
+            body = body.items_center().justify_center().child(
                 div()
                     .flex()
+                    .flex_col()
                     .items_center()
                     .gap_2()
-                    .child(div().flex_1().min_w_0().truncate().child(format!(
-                        "{name} · {target} · {status} · {} {step}",
-                        t!("script.line")
-                    )))
-                    .child(small_button(
-                        palette,
-                        format!("script-log-{id}"),
-                        t!("script.logs"),
-                        cx.listener(move |this, _, _, cx| {
+                    .p_6()
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(t!("automation.noRuns")),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(palette.text_muted))
+                            .child(t!("automation.noRunsHint")),
+                    ),
+            );
+        } else {
+            let mut rows = div().flex().flex_col().gap_1().p_2();
+            for run in self.commands.scripts.runs.iter().rev() {
+                let id = run.id;
+                let active = selected == Some(id);
+                let color = script_status_color(&run.status, palette);
+                let label = div()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child(run.document_name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(color))
+                                    .child(script_status_label(&run.status)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(palette.text_muted))
+                            .truncate()
+                            .child(run.target_label.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(palette.text_dimmed))
+                            .child(format!("{} {}", t!("script.line"), run.step)),
+                    );
+                rows = rows.child(
+                    NyaButton::new(format!("script-run-{id}"), run.document_name.clone())
+                        .rich_label(label)
+                        .full_width()
+                        .height(px(88.))
+                        .label_left()
+                        .variant(NyaButtonVariant::Ghost)
+                        .selected(active)
+                        .on_click(cx.listener(move |this, _, _, cx| {
                             this.commands.scripts.ui.selected_run = Some(id);
                             cx.notify();
-                        }),
-                    ))
-                    .when(!finished, |row| {
-                        row.child(small_button(
-                            palette,
-                            format!("script-pause-{id}"),
-                            if paused {
-                                t!("macro.resume")
-                            } else {
-                                t!("macro.pause")
-                            },
-                            cx.listener(move |this, _, _, cx| {
-                                this.pause_terminal_script(id, !paused, cx)
-                            }),
-                        ))
-                        .child(small_button(
-                            palette,
-                            format!("script-stop-{id}"),
-                            t!("macro.stop"),
-                            cx.listener(move |this, _, _, cx| this.stop_terminal_script(id, cx)),
-                        ))
-                    }),
-            );
-        }
-        if let Some(id) = selected
-            && let Some(run) = self.commands.scripts.runs.iter().find(|r| r.id == id)
-        {
-            for (task_id, task) in &run.tasks {
-                list = list.child(div().text_xs().child(format!(
-                    "{} {task_id} · {} · {} {}:{}",
-                    t!("script.task"),
-                    script_status_label(&task.status),
-                    t!("script.line"),
-                    task.line,
-                    task.column
-                )));
+                        })),
+                );
             }
-            let logs = run.logs.iter().cloned().collect::<Vec<_>>();
-            list = list
-                .child(
+            body = body.child(
+                div()
+                    .id("script-runs-list")
+                    .w(px(320.))
+                    .h_full()
+                    .flex_shrink_0()
+                    .border_r_1()
+                    .border_color(rgb(palette.border))
+                    .overflow_y_scrollbar()
+                    .child(rows),
+            );
+            if let Some(run) =
+                selected.and_then(|id| self.commands.scripts.runs.iter().find(|run| run.id == id))
+            {
+                let id = run.id;
+                let paused = run.paused;
+                let mut details_header = div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .px_4()
+                    .py_3()
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(run.document_name.clone()),
+                    );
+                if !run.finished {
+                    details_header = details_header
+                        .child(
+                            NyaButton::new(
+                                "script-selected-pause",
+                                if paused {
+                                    t!("macro.resume")
+                                } else {
+                                    t!("macro.pause")
+                                },
+                            )
+                            .variant(NyaButtonVariant::Ghost)
+                            .icon(if paused {
+                                "icons/play.svg"
+                            } else {
+                                "icons/transfer/pause.svg"
+                            })
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| this.pause_terminal_script(id, !paused, cx),
+                            )),
+                        )
+                        .child(
+                            NyaButton::new("script-selected-stop", t!("macro.stop"))
+                                .variant(NyaButtonVariant::Danger)
+                                .icon("icons/stop.svg")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.stop_terminal_script(id, cx)
+                                })),
+                        );
+                }
+                details_header = details_header.child(
+                    NyaButton::new("script-export-log", t!("script.exportLog"))
+                        .variant(NyaButtonVariant::Ghost)
+                        .icon("icons/fe/download.svg")
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.export_script_run_log(id, cx)),
+                        ),
+                );
+                let mut tasks = div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .px_4()
+                    .py_2()
+                    .text_xs()
+                    .text_color(rgb(palette.text_muted));
+                for (task_id, task) in &run.tasks {
+                    tasks = tasks.child(div().child(format!(
+                        "{} {task_id} · {} · {} {}:{}",
+                        t!("script.task"),
+                        script_status_label(&task.status),
+                        t!("script.line"),
+                        task.line,
+                        task.column
+                    )));
+                }
+                let mut logs = div().flex().flex_col().gap_1().p_4().text_xs();
+                if run.logs.is_empty() {
+                    logs = logs.child(
+                        div()
+                            .text_color(rgb(palette.text_muted))
+                            .child(t!("automation.noLogs")),
+                    );
+                } else {
+                    logs = logs.children(run.logs.iter().cloned().map(|text| div().child(text)));
+                }
+                body = body.child(
                     div()
-                        .id("script-run-log")
-                        .h(px(180.))
-                        .w_full()
-                        .overflow_y_scrollbar()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .child(details_header)
                         .child(
                             div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
+                                .id("script-run-tasks")
+                                .max_h(px(110.))
+                                .overflow_y_scrollbar()
+                                .child(tasks),
+                        )
+                        .child(
+                            div()
+                                .px_4()
+                                .py_2()
                                 .text_xs()
-                                .children(logs.into_iter().map(|text| div().child(text))),
+                                .text_color(rgb(palette.text_muted))
+                                .border_b_1()
+                                .border_color(rgb(palette.border))
+                                .child(t!("script.logs")),
+                        )
+                        .child(
+                            div()
+                                .id("script-run-log")
+                                .flex_1()
+                                .min_h_0()
+                                .bg(rgb(palette.input))
+                                .overflow_y_scrollbar()
+                                .child(logs),
                         ),
-                )
-                .child(small_button(
-                    palette,
-                    "script-export-log",
-                    t!("script.exportLog"),
-                    cx.listener(move |this, _, _, cx| this.export_script_run_log(id, cx)),
-                ));
+                );
+            }
         }
-        list.into_any_element()
+        div()
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(header)
+            .child(body)
+            .when(!self.commands.scripts.ui.status.is_empty(), |view| {
+                view.child(
+                    div()
+                        .px_4()
+                        .py_2()
+                        .text_xs()
+                        .border_t_1()
+                        .border_color(rgb(palette.border))
+                        .child(self.commands.scripts.ui.status.clone()),
+                )
+            })
+            .into_any_element()
     }
 
     fn export_script_run_log(&mut self, id: u64, cx: &mut Context<Self>) {
@@ -481,6 +820,43 @@ impl NyaTermApp {
     }
 }
 
+fn script_bindings_are_complete(prompt: &ScriptRunPrompt) -> bool {
+    let has_batch_target = prompt.rows.iter().any(|row| {
+        row.requirement.alias == "target" && row.requirement.kind != BindingKind::Secret
+    });
+    (!prompt.batch
+        || (has_batch_target
+            && prompt
+                .concurrency
+                .parse::<usize>()
+                .is_ok_and(|n| (1..=16).contains(&n))))
+        && prompt.rows.iter().all(|row| {
+            if prompt.batch
+                && row.requirement.alias == "target"
+                && row.requirement.kind != BindingKind::Secret
+            {
+                !row.batch_selected.is_empty()
+                    && row.batch_selected.len() <= 256
+                    && row
+                        .batch_selected
+                        .iter()
+                        .all(|index| *index < row.choices.len())
+            } else {
+                row.selected.is_some_and(|index| index < row.choices.len())
+            }
+        })
+}
+
+fn script_status_color(status: &str, palette: nyaterm_ui::ThemePalette) -> u32 {
+    match status {
+        "succeeded" => palette.success,
+        "failed" | "compile_failed" => palette.danger,
+        "paused" | "waiting" => palette.warning,
+        "running" | "compiling" => palette.primary,
+        _ => palette.text_muted,
+    }
+}
+
 fn script_status_label(status: &str) -> String {
     match status {
         "compiling" => t!("script.checking").into_owned(),
@@ -491,5 +867,68 @@ fn script_status_label(status: &str) -> String {
         "failed" | "compile_failed" => t!("script.failed").into_owned(),
         "cancelled" => t!("script.cancelled").into_owned(),
         _ => status.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use nyaterm_automation_runtime::syntax::{BindingKind, BindingRequirement};
+    use nyaterm_core::terminal_macro::TerminalMacro;
+
+    use super::script_bindings_are_complete;
+    use crate::features::commands::terminal_scripts::{
+        ScriptTarget,
+        ui_state::{BindingChoice, BindingValue, ScriptBindingRow, ScriptRunPrompt},
+    };
+
+    #[test]
+    fn run_form_requires_a_valid_target_and_batch_concurrency() {
+        let mut prompt = ScriptRunPrompt {
+            document: TerminalMacro::new_script("script".into(), "Test".into(), "sleep(1);".into()),
+            rows: Vec::new(),
+            batch: false,
+            concurrency: "4".into(),
+            target_query: String::new(),
+        };
+        assert!(script_bindings_are_complete(&prompt));
+        prompt.rows.push(ScriptBindingRow {
+            requirement: BindingRequirement {
+                alias: "target".into(),
+                kind: BindingKind::Session,
+            },
+            choices: (0..2)
+                .map(|id| BindingChoice {
+                    label: format!("session-{id}"),
+                    value: BindingValue::Target(ScriptTarget::Existing {
+                        session_id: id.to_string(),
+                        instance: 1,
+                    }),
+                })
+                .collect(),
+            selected: None,
+            batch_selected: BTreeSet::new(),
+        });
+        assert!(!script_bindings_are_complete(&prompt));
+        prompt.rows[0].selected = Some(0);
+        assert!(script_bindings_are_complete(&prompt));
+        prompt.rows[0].selected = Some(2);
+        assert!(!script_bindings_are_complete(&prompt));
+        prompt.batch = true;
+        assert!(!script_bindings_are_complete(&prompt));
+        prompt.rows[0].batch_selected.insert(1);
+        assert!(script_bindings_are_complete(&prompt));
+        // Filtering hides rows without removing the user's chosen target.
+        prompt.target_query = "no matching sessions".into();
+        assert!(script_bindings_are_complete(&prompt));
+        for value in ["", "0", "17", "four"] {
+            prompt.concurrency = value.into();
+            assert!(!script_bindings_are_complete(&prompt));
+        }
+        prompt.concurrency = "16".into();
+        assert!(script_bindings_are_complete(&prompt));
+        prompt.rows[0].batch_selected.insert(2);
+        assert!(!script_bindings_are_complete(&prompt));
     }
 }

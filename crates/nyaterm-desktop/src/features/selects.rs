@@ -250,6 +250,10 @@ impl NyaTermApp {
             self.apply_script_select(field, value, cx);
             return;
         }
+        if let Some(field) = id.strip_prefix("macro.") {
+            self.apply_macro_select(field, value, cx);
+            return;
+        }
 
         if id.starts_with("networktools.") && id.ends_with(".bind") {
             self.networktools.tftp_draft_mut().bind_address = value.to_string();

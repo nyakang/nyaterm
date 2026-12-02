@@ -14,7 +14,10 @@ use crate::features::{
 };
 use crate::models::{QuickCommandSortMode, QuickCommandViewMode};
 use crate::widgets::small_button;
-use nyaterm_ui::{NyaContextMenu, NyaDropdownMenu, NyaMenuItem, NyaScrollable, NyaSearchInput};
+use nyaterm_ui::{
+    NyaButton, NyaButtonVariant, NyaContextMenu, NyaDropdownMenu, NyaMenuItem, NyaScrollable,
+    NyaSearchInput,
+};
 
 mod command_bar;
 mod rows;
@@ -332,12 +335,6 @@ impl NyaTermApp {
                             .text_color(rgb(palette.text_muted))
                             .child(t!("panel.quickCommands")),
                     )
-                    .child(small_button(
-                        palette,
-                        "terminal-macros-open",
-                        t!("macro.title"),
-                        cx.listener(|this, _, _, cx| this.open_terminal_macros(cx)),
-                    ))
                     .when(total_commands > 0, |this| {
                         this.child(
                             div()
@@ -351,6 +348,13 @@ impl NyaTermApp {
                         )
                     })
                     .child(div().flex_1())
+                    .child(
+                        NyaButton::new("terminal-macros-open", t!("automation.title"))
+                            .icon("icons/file/code.svg")
+                            .variant(NyaButtonVariant::Ghost)
+                            .height(px(28.))
+                            .on_click(cx.listener(|this, _, _, cx| this.open_terminal_macros(cx))),
+                    )
                     .child(
                         div()
                             .w(px(144.))

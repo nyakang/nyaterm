@@ -29,6 +29,7 @@ use nyaterm_core::completion::types::ShellCommandContext;
 use std::collections::HashMap;
 
 pub(in crate::features) struct CommandFeatureState {
+    pub(in crate::features) automation: super::automation::AutomationUiState,
     pub(in crate::features) macros: super::terminal_macros::MacroFeatureState,
     pub(in crate::features) scripts: super::terminal_scripts::ScriptFeatureState,
     catalog: CommandCatalogState,
@@ -122,6 +123,7 @@ impl CommandFeatureState {
             init.completion_specs_dir,
         );
         Self {
+            automation: Default::default(),
             macros: Default::default(),
             scripts: Default::default(),
             catalog,
