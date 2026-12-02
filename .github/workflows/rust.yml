@@ -143,6 +143,15 @@ jobs:
         with:
           extra_packages: zsh fish
 
+      # Cargo runs test binaries one at a time. nextest schedules tests from all
+      # rest-suite binaries on the same runner instead. Desktop stays on cargo
+      # test: it is a single heavy binary whose tests already run in-process.
+      - name: Install nextest
+        if: matrix.suite == 'rest'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+
       - name: Test Windows local shell lifecycle
         if: runner.os == 'Windows' && matrix.suite == 'rest'
         shell: pwsh
@@ -202,9 +211,28 @@ jobs:
         if: matrix.suite == 'desktop'
         run: cargo test -p nyaterm-desktop --lib --locked --no-fail-fast
 
+      # nextest schedules tests from every remaining binary on one runner, so a
+      # slow crate no longer blocks the others the way cargo test's serial
+      # binary loop does. nyaterm-app has a custom panic-report harness that
+      # answers --list by running its scenarios, so nextest cannot enumerate it.
       - name: Test workspace excluding desktop
         if: matrix.suite == 'rest'
-        run: cargo test --workspace --locked --no-fail-fast --exclude nyaterm-desktop
+        run: >-
+          cargo nextest run --workspace --locked --no-fail-fast
+          --exclude nyaterm-desktop --exclude nyaterm-app
+
+      # Keep the nyaterm-app unit, panic-report, and doctest coverage that the
+      # nextest step cannot discover.
+      - name: Test application crate
+        if: matrix.suite == 'rest'
+        run: cargo test -p nyaterm-app --locked --no-fail-fast
+
+      # nextest does not run doctests for the remaining crates either.
+      - name: Test workspace doctests excluding desktop
+        if: matrix.suite == 'rest'
+        run: >-
+          cargo test --workspace --locked --exclude nyaterm-desktop
+          --exclude nyaterm-app --doc
 
       - name: Test workspace
         if: matrix.suite == 'full'
