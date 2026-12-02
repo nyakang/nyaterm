@@ -1612,6 +1612,57 @@ mod tests {
     }
 
     #[test]
+    fn repeated_zmodem_startup_after_direct_output_never_reaches_the_terminal() {
+        use nyaterm_transport::{ZmodemDetectResult, ZmodemDetector};
+
+        let mut fixture = BridgeFixture::new();
+        let mut detector = ZmodemDetector::new();
+        let now = Instant::now();
+        for (round, (command, startup)) in [
+            (b"sz file\r\n".as_slice(), b"rz\r**\x18B00".as_slice()),
+            (b"rz -e -y\r\n", b"rz waiting to receive.**\x18B01"),
+            (b"sz file\r\n", b"rz\r**\x18B00"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let now = now + Duration::from_secs(round as u64 + 1);
+            detector.note_passthrough(b"shell> ");
+            // The command echo can go straight to the frame worker. Its line
+            // ending never updates the detector that last saw the prompt.
+            fixture.output("s1", command, now);
+            fixture.flush();
+            for byte in startup {
+                fixture.output("s1", &[*byte], now);
+            }
+            fixture.flush();
+            let drain = fixture
+                .state
+                .ui_queue
+                .drain_with_output_budget(100, usize::MAX);
+            let mut detected = false;
+            for event in drain.events {
+                let SessionEvent::Output { data, .. } = event else {
+                    panic!("expected output")
+                };
+                match detector.feed(&data) {
+                    ZmodemDetectResult::NoMatch { passthrough } => assert!(passthrough.is_empty()),
+                    ZmodemDetectResult::Detected { passthrough, .. } => {
+                        assert!(passthrough.is_empty());
+                        detected = true;
+                    }
+                }
+            }
+            assert!(detected);
+            assert!(!fixture.text("s1").contains("waiting to receive"));
+            fixture.state.complete_ui_drain(&HashSet::new());
+            detector.reset();
+        }
+        assert!(fixture.state.direct_output_events.load(Ordering::Relaxed) > 0);
+        assert_eq!(fixture.text("s1"), "sz file\nrz -e -y\nsz file");
+    }
+
+    #[test]
     fn bridge_direct_policy_rejects_sideband_triggers() {
         let control = SessionEventBridgeControl {
             ui_routed_sessions: HashSet::new(),

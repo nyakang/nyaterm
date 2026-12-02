@@ -774,59 +774,68 @@ fn strip_finish_trailer_with(
     mut drain: impl FnMut() -> Option<VecDeque<SessionEvent>>,
 ) -> Vec<u8> {
     let mut trailer = FinishTrailer::new(direction);
+    let mut inspected = 0;
     loop {
         if !keep_waiting() {
             break;
         }
-        if pending.is_empty() {
+        if inspected == pending.len() {
             let Some(events) = drain() else {
                 break;
             };
             pending.extend(events);
             continue;
         }
-        let Some(SessionEvent::Output { session_id, data }) = pending.front() else {
-            break;
+        let data = match &pending[inspected] {
+            SessionEvent::Output { session_id, data } if session_id == session => data,
+            // Shell integration publishes metadata before the visible bytes of
+            // its packet. A cwd notification can therefore precede CR/LF/OO
+            // even though the peer wrote those bytes before its next prompt.
+            SessionEvent::CwdChanged { session_id, .. }
+            | SessionEvent::CommandAccepted { session_id, .. }
+            | SessionEvent::CommandContext { session_id, .. }
+            | SessionEvent::Notice { session_id, .. }
+                if session_id == session =>
+            {
+                inspected += 1;
+                continue;
+            }
+            // Discontinuities and explicit ordering fences still end matching.
+            _ => break,
         };
-        if session_id != session {
-            break;
-        }
-        let mut used = 0;
         let mut done = false;
         for byte in data {
             match trailer.push(*byte) {
-                FinishStep::Pending => used += 1,
-                FinishStep::Complete => {
-                    used += 1;
-                    done = true;
-                    break;
-                }
-                FinishStep::Mismatch => {
+                FinishStep::Pending => {}
+                FinishStep::Complete | FinishStep::Mismatch => {
                     done = true;
                     break;
                 }
             }
         }
-        if used == data.len() {
-            pending.pop_front();
-        } else if used > 0
-            && let Some(SessionEvent::Output { data, .. }) = pending.front_mut()
-        {
-            data.drain(..used);
-        }
+        inspected += 1;
         if done {
             break;
         }
     }
-    // Upload may have a complete newline while waiting for optional XON.
-    // Download commits nothing until both O bytes have arrived.
-    let replay = trailer.bytes.split_off(trailer.matched);
-    if !replay.is_empty() {
-        pending.push_front(SessionEvent::Output {
-            session_id: session.into(),
-            data: replay,
-        });
-    }
+    // Commit only a proven trailer. Leaving speculative bytes in their original
+    // events preserves their order around metadata on timeout or mismatch.
+    let mut remaining = trailer.matched;
+    pending.retain_mut(|event| {
+        if remaining == 0 {
+            return true;
+        }
+        if let SessionEvent::Output { session_id, data } = event
+            && session_id == session
+        {
+            let used = remaining.min(data.len());
+            data.drain(..used);
+            remaining -= used;
+            return !data.is_empty();
+        }
+        true
+    });
+    trailer.bytes.truncate(trailer.matched);
     trailer.bytes
 }
 #[cfg(test)]
