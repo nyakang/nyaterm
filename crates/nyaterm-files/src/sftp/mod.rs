@@ -900,6 +900,7 @@ impl SftpService {
             let session = factory.open().await?;
             let sftp = &session.sftp;
             let mut entries = Vec::new();
+            let mut symlink_targets: Vec<(usize, Vec<u8>)> = Vec::new();
             for entry in sftp.read_dir_bytes(remote_path_bytes).await? {
                 let name_bytes = entry.file_name_bytes();
                 let name = codec.decode_path_lossy(name_bytes);
@@ -915,14 +916,9 @@ impl SftpService {
                     russh_sftp::protocol::FileType::Symlink => SftpFileType::Symlink,
                     russh_sftp::protocol::FileType::Other => SftpFileType::Other,
                 };
-                let symlink_target_is_directory = file_type == SftpFileType::Symlink
-                    && sftp
-                        .metadata_bytes(raw_path.clone())
-                        .await
-                        .ok()
-                        .is_some_and(|attrs| {
-                            attrs.file_type() == russh_sftp::protocol::FileType::Dir
-                        });
+                if file_type == SftpFileType::Symlink {
+                    symlink_targets.push((entries.len(), raw_path.clone()));
+                }
                 entries.push(SftpFileEntry {
                     mtp_object: None,
                     name,
@@ -934,8 +930,30 @@ impl SftpService {
                     group: metadata.gid.map(|gid| gid.to_string()).unwrap_or_default(),
                     modified_at: metadata.mtime,
                     raw_path_token: Some(URL_SAFE_NO_PAD.encode(raw_path)),
-                    symlink_target_is_directory,
+                    symlink_target_is_directory: false,
                 });
+            }
+            // Symlink targets used to be resolved one round trip at a time,
+            // so a link-heavy directory such as /etc paid one SSH round
+            // trip per link before it could render. Resolve them
+            // concurrently instead: the server still answers each request
+            // in turn, but the round trips overlap instead of adding up.
+            let resolved =
+                futures::future::join_all(symlink_targets.iter().map(|(_, raw_path)| {
+                    let sftp = std::sync::Arc::clone(sftp);
+                    let raw_path = raw_path.clone();
+                    async move {
+                        sftp.metadata_bytes(raw_path)
+                            .await
+                            .ok()
+                            .is_some_and(|attrs| {
+                                attrs.file_type() == russh_sftp::protocol::FileType::Dir
+                            })
+                    }
+                }))
+                .await;
+            for ((index, _), is_directory) in symlink_targets.into_iter().zip(resolved) {
+                entries[index].symlink_target_is_directory = is_directory;
             }
             entries.sort_by(|left, right| {
                 (!left.is_directory())
@@ -3169,6 +3187,8 @@ mod download_symlink_tests;
 mod editor_save_tests;
 #[cfg(test)]
 mod filename_tests;
+#[cfg(test)]
+mod listing_tests;
 #[cfg(test)]
 mod overwrite_tests;
 #[cfg(test)]

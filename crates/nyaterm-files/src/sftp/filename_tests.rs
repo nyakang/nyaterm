@@ -32,6 +32,8 @@ pub(super) struct Files {
     pub(super) read_paths: HashSet<Vec<u8>>,
     pub(super) active_reads: usize,
     pub(super) max_active_reads: usize,
+    pub(super) active_stats: usize,
+    pub(super) max_active_stats: usize,
     pub(super) read_delay: std::time::Duration,
     pub(super) read_limit: Option<usize>,
     pub(super) read_gate: Option<Arc<tokio::sync::Semaphore>>,
@@ -608,11 +610,17 @@ pub(super) fn service_with_config(
                     }
                     let is_read = packet[0] == 5;
                     let is_write = packet[0] == 6;
+                    let is_stat = packet[0] == 17;
                     let request_kind = packet[0];
                     if is_write {
                         let mut files = peer_files.lock().unwrap();
                         files.active_writes += 1;
                         files.max_active_writes = files.max_active_writes.max(files.active_writes);
+                    }
+                    if is_stat {
+                        let mut files = peer_files.lock().unwrap();
+                        files.active_stats += 1;
+                        files.max_active_stats = files.max_active_stats.max(files.active_stats);
                     }
                     let delay = if is_read {
                         let mut files = peer_files.lock().unwrap();
@@ -669,6 +677,9 @@ pub(super) fn service_with_config(
                         }
                         if is_write {
                             files.lock().unwrap().active_writes -= 1;
+                        }
+                        if is_stat {
+                            files.lock().unwrap().active_stats -= 1;
                         }
                         let mut writer = writer.lock().await;
                         async {
