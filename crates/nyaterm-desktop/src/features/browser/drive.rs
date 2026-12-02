@@ -12,13 +12,13 @@ use std::time::{Duration, Instant};
 use futures::StreamExt as _;
 use gpui::{Context, Window};
 use nyaterm_browser::{
-    BrowserCommand, BrowserHelper, PhysicalRect, PROTOCOL_VERSION, SpawnOptions,
+    BrowserCommand, BrowserHelper, PROTOCOL_VERSION, PhysicalRect, SpawnOptions,
 };
 use raw_window_handle::RawWindowHandle;
 use rust_i18n::t;
 
-use crate::features::browser::{BrowserFeature, BrowserTab};
 use crate::features::NyaTermApp;
+use crate::features::browser::{BrowserFeature, BrowserTab};
 use crate::models::WorkspaceTabId;
 
 /// Initial surface size used before the first layout pass reports real bounds.
@@ -277,16 +277,16 @@ impl NyaTermApp {
             // Event-driven: `plan_surface` returns `None` on every frame that
             // changed nothing, which is the whole point of not copying the
             // remote-desktop frame driver.
-            let surface = BrowserFeature::plan_surface(
-                tab,
-                scale_milli,
-                visible && tab.error.is_none(),
-                now,
-            );
+            let surface =
+                BrowserFeature::plan_surface(tab, scale_milli, visible && tab.error.is_none(), now);
             let commands: Vec<BrowserCommand> = credentials
                 .into_iter()
                 .chain(initialize.into_iter())
-                .chain(auth_retry.into_iter().map(|url| BrowserCommand::Navigate { url }))
+                .chain(
+                    auth_retry
+                        .into_iter()
+                        .map(|url| BrowserCommand::Navigate { url }),
+                )
                 .chain(zoom.into_iter())
                 .chain(surface.into_iter().flat_map(|state| {
                     [
@@ -332,8 +332,7 @@ impl NyaTermApp {
 /// The parent HWND a helper window can be created inside, if this window exposes
 /// one and the platform can host native children at all.
 fn parent_window_handle(window: &Window) -> Option<u64> {
-    if !nyaterm_core::browser::platform_supports_embedded(nyaterm_core::browser::host_platform())
-    {
+    if !nyaterm_core::browser::platform_supports_embedded(nyaterm_core::browser::host_platform()) {
         return None;
     }
     let handle = raw_window_handle::HasWindowHandle::window_handle(window).ok()?;

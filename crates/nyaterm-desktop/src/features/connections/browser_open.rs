@@ -65,11 +65,9 @@ impl NyaTermApp {
         let name = connection.name.clone();
         let request_id = options.request_id.clone();
         let url = normalized.clone();
-        let task = self
-            .blocking_jobs
-            .submit_task("browser-open", move |_| {
-                crate::platform::external::open_url(&url)
-            });
+        let task = self.blocking_jobs.submit_task("browser-open", move |_| {
+            crate::platform::external::open_url(&url)
+        });
         cx.spawn(async move |this, cx| {
             let result = match await_blocking_job(task).await {
                 Ok(result) => result,
@@ -141,8 +139,9 @@ impl NyaTermApp {
         self.open_browser_tab(connection, url, cx);
         self.start_browser_event_drain(cx);
         self.settle_session_start_tab_placements_if_idle();
-        self.shell
-            .set_status(t!("connection.browserOpened", host = connection.name.as_str()).to_string());
+        self.shell.set_status(
+            t!("connection.browserOpened", host = connection.name.as_str()).to_string(),
+        );
         cx.notify();
     }
 

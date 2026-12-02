@@ -3264,6 +3264,7 @@
     "manualPortHint": "Les périphériques non listés peuvent être saisis, p. ex. /dev/serial/by-id/…",
     "noWindow": "Aucune fenêtre disponible pour afficher la sélection de port.",
     "portPathPlaceholder": "COM1 ou /dev/ttyUSB0",
+    "searchPorts": "Rechercher par nom de port, fabricant, VID:PID, numéro de série…",
     "portRequired": "Choisissez ou saisissez un périphérique série.",
     "portRequiredUnattended": "« %{name} » demande son port à la connexion, ce que cette requête ne permet pas.",
     "selectionRequiredUnattended": "« %{name} » nécessite de choisir le périphérique série ou le débit de manière interactive. Cette demande automatique ne peut pas le démarrer.",

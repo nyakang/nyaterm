@@ -3264,6 +3264,7 @@
     "manualPortHint": "Dispositivos que não estão listados podem ser digitados, por ex. /dev/serial/por-id/…",
     "noWindow": "Nenhuma janela está disponível para mostrar o prompt serial.",
     "portPathPlaceholder": "COM1 ou /dev/ttyUSB0",
+    "searchPorts": "Pesquisar por nome da porta, fabricante, VID:PID, serial…",
     "portRequired": "Escolha ou insira um dispositivo serial.",
     "portRequiredUnattended": "\"%{name}\" solicita sua porta serial na conexão, o que esta solicitação não pode fazer.",
     "selectionRequiredUnattended": "\"%{name}\" requer a escolha interativa de seu dispositivo serial ou taxa de transmissão. Esta solicitação autônoma não pode ser iniciada.",

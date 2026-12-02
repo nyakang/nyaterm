@@ -4,6 +4,7 @@ use crate::features::ai::{
     AiFeatureFocus, AiFeatureInit, AiFeatureState, AiPanel, ai_active_profile_drafts,
 };
 use crate::features::assets::StartWorkspaceFeatureState;
+use crate::features::browser::BrowserFeature;
 use crate::features::commands::{
     CommandFeatureInit, CommandFeatureState, QuickCommandFeatureFocus,
     quick_command_sort_mode_from_setting, quick_command_view_mode_from_setting,
@@ -19,7 +20,6 @@ use crate::features::pages::transfers::panel::TransferPanel;
 use crate::features::panels::SendCommandFeatureState;
 use crate::features::recording::RecordingFeatureState;
 use crate::features::remote::{RemoteOpsFeatureFocus, RemoteOpsFeatureState};
-use crate::features::browser::BrowserFeature;
 use crate::features::remote_desktop::RemoteDesktopFeatureState;
 use crate::features::selects::SelectRegistry;
 use crate::features::session::{NativeOtpProvider, SessionFeatureFocus, SessionFeatureState};

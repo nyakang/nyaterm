@@ -15,11 +15,11 @@ use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::browser::BrowserFeature;
+use crate::features::browser::CredentialOutcome;
 use crate::features::browser::MAX_EMBEDDED_TABS;
 use crate::features::browser::credentials::{
     BrowserCredentials, browser_login_username, credentials_without_vault,
 };
-use crate::features::browser::CredentialOutcome;
 use crate::models::{NavItem, WorkspaceTabId};
 
 impl NyaTermApp {
@@ -79,9 +79,7 @@ impl NyaTermApp {
             // The certificate policy is part of the connection, so a page that
             // was saved for an appliance console loads on the first try instead
             // of showing an error page the user has to retry past.
-            let allow_invalid_certificates = connection
-                .config
-                .browser_allow_invalid_certificates();
+            let allow_invalid_certificates = connection.config.browser_allow_invalid_certificates();
             self.enforce_browser_budget(&connection.id, cx);
             self.browser.open(&connection.id, &connection.name, url);
             if let Some(tab) = self.browser.get_mut(&connection.id) {
@@ -94,7 +92,9 @@ impl NyaTermApp {
             // Saying so is the difference between "not wired yet" and "my proxy
             // setting is broken".
             let network = connection.network.as_ref();
-            if network.and_then(|network| network.proxy_id.as_deref()).is_none()
+            if network
+                .and_then(|network| network.proxy_id.as_deref())
+                .is_none()
                 && network
                     .and_then(|network| network.proxy_jump_id.as_ref())
                     .is_some()
@@ -274,8 +274,9 @@ impl NyaTermApp {
         let normalized = match normalize_browser_url(text) {
             Ok(url) => url,
             Err(error) => {
-                self.shell
-                    .set_status(t!("browser.addressInvalid", error = error.to_string()).to_string());
+                self.shell.set_status(
+                    t!("browser.addressInvalid", error = error.to_string()).to_string(),
+                );
                 cx.notify();
                 return;
             }
@@ -293,7 +294,12 @@ impl NyaTermApp {
     }
 
     /// Steps the page zoom and tells the helper.
-    pub(in crate::features) fn zoom_browser_tab(&mut self, id: &str, step: i32, cx: &mut Context<Self>) {
+    pub(in crate::features) fn zoom_browser_tab(
+        &mut self,
+        id: &str,
+        step: i32,
+        cx: &mut Context<Self>,
+    ) {
         let Some(tab) = self.browser.get_mut(id) else {
             return;
         };
@@ -380,12 +386,13 @@ impl NyaTermApp {
     /// address and the search box survive and the page reloads on return.
     fn enforce_browser_budget(&mut self, opening: &str, cx: &mut Context<Self>) {
         let active = self.active_workspace_tab();
-        let active_id = active
-            .as_deref()
-            .and_then(|key| match WorkspaceTabId::from_layout_key(key) {
-                WorkspaceTabId::Browser(id) => Some(id),
-                _ => None,
-            });
+        let active_id =
+            active
+                .as_deref()
+                .and_then(|key| match WorkspaceTabId::from_layout_key(key) {
+                    WorkspaceTabId::Browser(id) => Some(id),
+                    _ => None,
+                });
         if self.browser.usage().open < MAX_EMBEDDED_TABS {
             return;
         }

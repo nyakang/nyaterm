@@ -3,6 +3,7 @@ use nyaterm_store::{StoreBlockingClient, StoreUiClient};
 
 use super::ai::{AiFeatureState, AiPanel};
 use super::assets::StartWorkspaceFeatureState;
+use super::browser::BrowserFeature;
 use super::commands::CommandFeatureState;
 use super::connections::ConnectionFeatureState;
 use super::file_manager::FileManagerFeatureState;
@@ -17,7 +18,6 @@ use super::pages::transfers::panel::TransferPanel;
 use super::panels::SendCommandFeatureState;
 use super::recording::RecordingFeatureState;
 use super::remote::RemoteOpsFeatureState;
-use super::browser::BrowserFeature;
 use super::remote_desktop::RemoteDesktopFeatureState;
 use super::selects::SelectRegistry;
 use super::session::SessionFeatureState;

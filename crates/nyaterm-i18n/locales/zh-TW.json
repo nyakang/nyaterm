@@ -3264,6 +3264,7 @@
     "manualPortHint": "未列出的裝置可直接填寫路徑，例如 /dev/serial/by-id/…",
     "noWindow": "沒有可用視窗顯示序列埠選擇。",
     "portPathPlaceholder": "COM1 或 /dev/ttyUSB0",
+    "searchPorts": "搜尋連接埠名稱、廠商、VID:PID、序號…",
     "portRequired": "請選擇或填寫序列埠裝置。",
     "portRequiredUnattended": "「%{name}」需要在連線時選擇序列埠，此操作無法完成。",
     "selectionRequiredUnattended": "「%{name}」需要互動選擇串口裝置或鮑率，無法自動啟動。",

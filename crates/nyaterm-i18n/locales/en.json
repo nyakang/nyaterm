@@ -3264,6 +3264,7 @@
     "manualPortHint": "Devices that are not listed can be typed in, e.g. /dev/serial/by-id/…",
     "noWindow": "No window is available to show the serial prompt.",
     "portPathPlaceholder": "COM1 or /dev/ttyUSB0",
+    "searchPorts": "Search port name, vendor, VID:PID, serial…",
     "portRequired": "Choose or enter a serial device.",
     "portRequiredUnattended": "\"%{name}\" asks for its serial port on connect, which this request cannot do.",
     "selectionRequiredUnattended": "\"%{name}\" requires choosing its serial device or baud rate interactively. This unattended request cannot start it.",
