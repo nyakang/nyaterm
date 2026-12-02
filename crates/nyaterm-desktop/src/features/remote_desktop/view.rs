@@ -18,9 +18,14 @@ use nyaterm_ui::NyaSelectableText;
 use crate::features::NyaTermApp;
 use crate::widgets::small_button;
 
-use super::runtime::format_remote_desktop_error;
+use super::runtime::lifecycle::RemoteDesktopRecovery;
+use super::runtime::{
+    format_remote_desktop_error, rdp_error_is_logon_failure, rdp_error_requires_nla,
+    sanitize_error_message,
+};
 use super::state::RdpCertificatePrompt;
 use super::{REMOTE_DESKTOP_KEY_CONTEXT, RemoteDesktopShiftTab, RemoteDesktopTab};
+use nyaterm_ui::chat::NyaDisclosure;
 
 #[cfg(test)]
 mod keyboard_tests;
@@ -146,10 +151,29 @@ impl NyaTermApp {
             && matches!(session.state, RemoteDesktopViewState::Failed)
         {
             let builtin_id = session_id.clone();
-            let native_backend = self.session.metadata(&session_id).is_some_and(|metadata| {
+            let metadata = self.session.metadata(&session_id);
+            let native_backend = metadata.is_some_and(|metadata| {
                 matches!(&metadata.launch_config, crate::models::SessionLaunchConfig::Rdp(config)
                     if config.backend == nyaterm_remote_desktop::RdpBackend::Windows)
             });
+            let source_connection_id =
+                metadata.and_then(|metadata| metadata.source_connection_id.clone());
+            let rdp = metadata.is_some_and(|metadata| {
+                matches!(
+                    metadata.launch_config,
+                    crate::models::SessionLaunchConfig::Rdp(_)
+                )
+            });
+            let auth_disabled =
+                rdp && !native_backend && self.rdp_session_auth_disabled(&session_id);
+            let nla_required = rdp && rdp_error_requires_nla(&error.message);
+            let logon_failed = rdp && rdp_error_is_logon_failure(&error.message);
+            let no_auth_nla = nla_required && auth_disabled && !native_backend;
+            let edit_auth = auth_disabled && (nla_required || logon_failed) && !native_backend;
+            let reenter_password = logon_failed && !auth_disabled && !native_backend;
+            let details_open = session.error_details_open;
+            let details_id = session_id.clone();
+            let technical_detail = sanitize_error_message(&error.message);
             let retry_id = session_id.clone();
             let close_id = session_id.clone();
             return div()
@@ -174,56 +198,148 @@ impl NyaTermApp {
                         .text_center()
                         .text_size(px(12.))
                         .text_color(rgb(palette.text_dimmed))
-                        // Selectable, because the protocol reason is exactly what gets
-                        // pasted into a bug report; the window root turns Ctrl+C into a
-                        // copy of the selection and propagates it when there is none.
-                        .child(NyaSelectableText::new(
-                            format!("rdp-error-{session_id}"),
-                            format_remote_desktop_error(&error),
-                        )),
+                        .child(format_remote_desktop_error(&error, auth_disabled)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            NyaDisclosure::new(
+                                format!("rdp-error-details-{session_id}"),
+                                t!("remoteDesktop.rdpTechnicalDetails"),
+                                details_open,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    if let Some(session) =
+                                        this.remote_desktop.sessions.get_mut(&details_id)
+                                    {
+                                        session.error_details_open = !session.error_details_open;
+                                    }
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                        .when(details_open, |details| {
+                            details.child(
+                                div()
+                                    .max_w(px(520.))
+                                    .px_6()
+                                    .text_size(px(11.))
+                                    .text_color(rgb(palette.text_dimmed))
+                                    // Selectable, because the protocol reason is exactly what
+                                    // gets pasted into a bug report; the window root turns
+                                    // Ctrl+C into a copy of the selection when there is none.
+                                    .child(NyaSelectableText::new(
+                                        format!("rdp-error-{session_id}"),
+                                        technical_detail,
+                                    )),
+                            )
+                        }),
                 )
                 .child(
                     div()
                         .flex()
                         .gap_2()
-                        .child(small_button(
-                            palette,
-                            format!("rdp-retry-{session_id}"),
-                            if temporary_spice {
-                                t!("spice.openFile")
-                            } else {
-                                t!("remoteDesktop.retry")
-                            },
-                            cx.listener(move |this, _, _, cx| {
-                                if temporary_spice {
-                                    this.prompt_spice_connection_file(cx);
-                                } else {
-                                    this.retry_rdp_runtime(&retry_id, cx);
-                                }
-                                cx.notify();
-                            }),
-                        ))
-                        .when(native_backend, |row| {
+                        // A no-auth session cannot satisfy a server that demands NLA;
+                        // retrying just replays the same rejected negotiation.
+                        .when(!edit_auth, |row| {
+                            row.child(
+                                div()
+                                    .debug_selector(|| format!("rdp-retry-{session_id}"))
+                                    .child(small_button(
+                                        palette,
+                                        format!("rdp-retry-{session_id}"),
+                                        if temporary_spice {
+                                            t!("spice.openFile")
+                                        } else if reenter_password {
+                                            t!("remoteDesktop.rdpReenterPassword")
+                                        } else {
+                                            t!("remoteDesktop.retry")
+                                        },
+                                        cx.listener(move |this, _, _, cx| {
+                                            if temporary_spice {
+                                                this.prompt_spice_connection_file(cx);
+                                            } else {
+                                                this.recover_remote_desktop(
+                                                    &retry_id,
+                                                    if reenter_password {
+                                                        RemoteDesktopRecovery::RdpPassword
+                                                    } else {
+                                                        RemoteDesktopRecovery::Retry
+                                                    },
+                                                    cx,
+                                                );
+                                            }
+                                            cx.notify();
+                                        }),
+                                    )),
+                            )
+                        })
+                        .when(edit_auth && source_connection_id.is_some(), |row| {
+                            let connection_id =
+                                source_connection_id.clone().expect("checked above");
                             row.child(small_button(
                                 palette,
-                                format!("rdp-builtin-{session_id}"),
-                                "Switch to Builtin",
-                                cx.listener(move |this, _, _, cx| {
-                                    if let Some(metadata) = this.session.metadata_mut(&builtin_id)
-                                        && let crate::models::SessionLaunchConfig::Rdp(config) =
-                                            &mut metadata.launch_config
-                                    {
-                                        config.backend =
-                                            nyaterm_remote_desktop::RdpBackend::Builtin;
-                                    }
-                                    // This explicit action changes this session only. Saved
-                                    // connection/authentication and resource grants are preserved.
-                                    this.remote_desktop.sessions.remove(&builtin_id);
-                                    this.remote_desktop.insert_connecting(builtin_id.clone());
-                                    this.retry_rdp_runtime(&builtin_id, cx);
+                                format!("rdp-edit-{session_id}"),
+                                t!("remoteDesktop.rdpSwitchToPasswordAuth"),
+                                cx.listener(move |this, _, window, cx| {
+                                    this.open_connection_editor(
+                                        Some(connection_id.clone()),
+                                        None,
+                                        false,
+                                        window,
+                                        cx,
+                                    );
                                     cx.notify();
                                 }),
                             ))
+                        })
+                        .when(no_auth_nla && cfg!(windows), |row| {
+                            let native_id = session_id.clone();
+                            row.child(
+                                div()
+                                    .debug_selector(|| format!("rdp-native-{session_id}"))
+                                    .child(small_button(
+                                        palette,
+                                        format!("rdp-native-{session_id}"),
+                                        t!("remoteDesktop.rdpSwitchToNativeBackend"),
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.recover_remote_desktop(
+                                                &native_id,
+                                                RemoteDesktopRecovery::RdpBackend(
+                                                    nyaterm_remote_desktop::RdpBackend::Windows,
+                                                ),
+                                                cx,
+                                            );
+                                            cx.notify();
+                                        }),
+                                    )),
+                            )
+                        })
+                        .when(native_backend, |row| {
+                            row.child(
+                                div()
+                                    .debug_selector(|| format!("rdp-builtin-{session_id}"))
+                                    .child(small_button(
+                                        palette,
+                                        format!("rdp-builtin-{session_id}"),
+                                        t!("remoteDesktop.rdpSwitchToBuiltinBackend"),
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.recover_remote_desktop(
+                                                &builtin_id,
+                                                RemoteDesktopRecovery::RdpBackend(
+                                                    nyaterm_remote_desktop::RdpBackend::Builtin,
+                                                ),
+                                                cx,
+                                            );
+                                            cx.notify();
+                                        }),
+                                    )),
+                            )
                         })
                         .child(small_button(
                             palette,

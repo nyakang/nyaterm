@@ -280,7 +280,7 @@ impl NyaTermApp {
                         text: text.to_string(),
                     }],
                 )
-                .map_err(|error| format_rdp_error(&error))
+                .map_err(|error| format_rdp_error(&error, false))
         };
         match result {
             Ok(()) => true,

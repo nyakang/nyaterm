@@ -5056,7 +5056,15 @@
     "secureAttention": "Séquence de sécurité (Ctrl+Alt+Suppr)",
     "trustAndRemember": "Approuver et se souvenir",
     "trustOnce": "Approuver une fois",
-    "waitingFrame": "Préparation de l’image du bureau…"
+    "waitingFrame": "Préparation de l’image du bureau…",
+    "rdpNlaRequired": "La négociation RDP a échoué : l’hôte cible exige l’authentification au niveau du réseau (NLA). Activez NLA et fournissez un mot de passe pour cette connexion.",
+    "rdpNlaRequiredNoAuth": "L’hôte cible exige NLA, mais cette connexion utilise le mode Sans authentification. Utilisez un mot de passe ou le moteur natif Windows (ActiveX).",
+    "rdpLogonFailed": "L’authentification RDP a échoué : l’hôte cible a refusé le nom d’utilisateur ou le mot de passe.",
+    "rdpSwitchToPasswordAuth": "Utiliser un mot de passe",
+    "rdpSwitchToNativeBackend": "Utiliser le moteur natif Windows",
+    "rdpSwitchToBuiltinBackend": "Utiliser le moteur intégré",
+    "rdpReenterPassword": "Saisir à nouveau le mot de passe",
+    "rdpTechnicalDetails": "Détails techniques"
   },
   "updater": {
     "packageAuthorizing": "En attente de l’authentification système ou installation de la mise à jour…",
