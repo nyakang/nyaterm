@@ -448,10 +448,18 @@ class WorkflowWiringTests(unittest.TestCase):
         jobs = workflow_jobs("rust.yml")
         self.assertIn("cargo clippy --workspace --all-targets --locked -- -D warnings", jobs["lint"])
         self.assertIn("cargo test --workspace --locked --no-fail-fast", jobs["test"])
-        self.assertIn("cargo test -p nyaterm-desktop --lib --locked --no-fail-fast", jobs["test"])
+        # Selecting only --lib would silently omit desktop integration tests and doctests.
+        self.assertIn(
+            "      - name: Test desktop workspace\n"
+            "        if: matrix.suite == 'desktop'\n"
+            "        run: cargo test -p nyaterm-desktop --locked --no-fail-fast\n",
+            jobs["test"],
+        )
+        # ACP integration tests need the feature previously enabled by desktop's dev-dependency.
         self.assertIn(
             "cargo nextest run --workspace --locked --no-fail-fast\n"
-            "          --exclude nyaterm-desktop --exclude nyaterm-app",
+            "          --exclude nyaterm-desktop --exclude nyaterm-app\n"
+            "          --features nyaterm-agent-client/test-support\n",
             jobs["test"],
         )
         self.assertIn(
