@@ -50,6 +50,7 @@ pub(super) struct Files {
     pub(super) fail_read_at: Option<u64>,
     pub(super) fail_read_once_at: Option<u64>,
     pub(super) fail_read_paths: HashSet<Vec<u8>>,
+    pub(super) fail_stat_paths: HashSet<Vec<u8>>,
     pub(super) transient_read_failure: bool,
     pub(super) fail_write_once_at: Option<u64>,
     pub(super) fail_write_paths: HashSet<Vec<u8>>,
@@ -391,6 +392,7 @@ fn reply(
         }
         7 | 8 | 17 => {
             let path = string(&mut input);
+            let requested_path = path.clone();
             let path = if kind == 8 {
                 handles[&path].clone()
             } else {
@@ -404,6 +406,11 @@ fn reply(
             } else {
                 path
             };
+            // A per-path STAT failure: the client must treat one failed
+            // target as "not a directory" without affecting the others.
+            if files.fail_stat_paths.contains(&requested_path) {
+                return status(id, 4);
+            }
             if let Some(error) = files.stat_error {
                 return status(id, error);
             }
