@@ -125,45 +125,47 @@ fn linked_command_step(status: AiAgentStepStatus) -> AiAgentStepPresentation {
 
 #[test]
 fn mixed_transcript_preserves_card_indices_and_remeasures_changed_agent_details() {
-    let mut previous = Fixture::default();
-    previous.messages = (0..2).map(transcript_message).collect::<Vec<_>>().into();
-    previous.agent_steps = (0..20)
-        .map(|step_index| AiAgentStepPresentation {
-            step: AiAgentStepView {
-                kind: crate::presentation::AiAgentStepKind::Command,
-                source_message_id: None,
-                command_card_id: None,
-                exit_code: None,
-                step_index,
-                status: AiAgentStepStatus::Completed,
-                title: "Fixture step".to_string(),
-                detail: String::new(),
-                thought: None,
-                command: None,
-                observation: Some("Fixture output".to_string()),
-            },
-            thought_open: false,
-            output_open: false,
-        })
-        .collect::<Vec<_>>()
-        .into();
-    previous.command_cards = (0..10)
-        .map(|index| AiCommandCard {
-            id: format!("card-{index}"),
-            title: "Fixture command".to_string(),
-            command: "echo fixture".to_string(),
-            explanation: String::new(),
-            risk_level: None,
-            risk_reason: None,
-            expected_effect: String::new(),
-            rollback: None,
-            category: None,
-            references: Vec::new(),
-            target_terminal_session_id: None,
-            target: None,
-        })
-        .collect::<Vec<_>>()
-        .into();
+    let previous = Fixture {
+        messages: (0..2).map(transcript_message).collect::<Vec<_>>().into(),
+        agent_steps: (0..20)
+            .map(|step_index| AiAgentStepPresentation {
+                step: AiAgentStepView {
+                    kind: crate::presentation::AiAgentStepKind::Command,
+                    source_message_id: None,
+                    command_card_id: None,
+                    exit_code: None,
+                    step_index,
+                    status: AiAgentStepStatus::Completed,
+                    title: "Fixture step".to_string(),
+                    detail: String::new(),
+                    thought: None,
+                    command: None,
+                    observation: Some("Fixture output".to_string()),
+                },
+                thought_open: false,
+                output_open: false,
+            })
+            .collect::<Vec<_>>()
+            .into(),
+        command_cards: (0..10)
+            .map(|index| AiCommandCard {
+                id: format!("card-{index}"),
+                title: "Fixture command".to_string(),
+                command: "echo fixture".to_string(),
+                explanation: String::new(),
+                risk_level: None,
+                risk_reason: None,
+                expected_effect: String::new(),
+                rollback: None,
+                category: None,
+                references: Vec::new(),
+                target_terminal_session_id: None,
+                target: None,
+            })
+            .collect::<Vec<_>>()
+            .into(),
+        ..Fixture::default()
+    };
     let old_rows = AiTranscriptRow::project(&previous.transcript_view());
     assert_eq!(old_rows.len(), 26);
     assert!(matches!(
@@ -342,7 +344,7 @@ fn execution_groups_do_not_merge_requests_or_promote_tool_narration_to_final_ans
     assert_eq!(groups[0].final_message, Some(2));
     assert_eq!(groups[1].id, "message-3");
     assert_eq!(groups[1].final_message, Some(5));
-    snapshot.expanded_execution_groups = vec!["message-0".into()].into();
+    snapshot.expanded_execution_groups = vec!["message-0".into()];
     let rows = AiTranscriptRow::project(&snapshot.transcript_view());
     assert!(
         rows.iter()

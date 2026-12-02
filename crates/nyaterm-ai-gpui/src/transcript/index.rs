@@ -23,8 +23,8 @@ pub struct TranscriptIndex {
 impl TranscriptIndex {
     pub fn build(snapshot: &TranscriptView<'_>) -> Self {
         let mut index = Self {
-            messages: Arc::clone(&snapshot.messages),
-            steps: Arc::clone(&snapshot.agent_steps),
+            messages: Arc::clone(snapshot.messages),
+            steps: Arc::clone(snapshot.agent_steps),
             running: snapshot.running,
             streaming_id: (*snapshot.streaming_assistant_id).clone(),
             ..Self::default()
@@ -86,8 +86,8 @@ impl TranscriptIndex {
     }
 
     pub fn matches(&self, snapshot: &TranscriptView<'_>) -> bool {
-        Arc::ptr_eq(&self.messages, &snapshot.messages)
-            && Arc::ptr_eq(&self.steps, &snapshot.agent_steps)
+        Arc::ptr_eq(&self.messages, snapshot.messages)
+            && Arc::ptr_eq(&self.steps, snapshot.agent_steps)
             && self.running == snapshot.running
             && self.streaming_id == *snapshot.streaming_assistant_id
     }
