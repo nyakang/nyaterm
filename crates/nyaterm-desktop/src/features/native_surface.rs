@@ -13,6 +13,10 @@
 //! native child window registers here; forgetting to would let one site think
 //! the scope is free while another still owns a child window.
 
+// The scope is only toggled by Windows components; keep the shared state
+// compiled elsewhere without treating its helpers as dead code.
+#![cfg_attr(not(windows), allow(dead_code))]
+
 use crate::features::NyaTermApp;
 
 /// A feature that can require the native child-window presentation scope.

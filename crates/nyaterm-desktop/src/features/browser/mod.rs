@@ -10,6 +10,10 @@
 //! so the interesting rules (an event updates exactly one tab, a hidden tab goes
 //! quiet, a dead helper is reported once) can be tested without a window.
 
+// The embedded runtime is wired on Windows; the shared state machine is still
+// compiled elsewhere, so its Windows-only helpers are not dead code there.
+#![cfg_attr(not(windows), allow(dead_code))]
+
 mod credentials;
 mod drive;
 mod open;
