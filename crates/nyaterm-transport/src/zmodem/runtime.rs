@@ -19,6 +19,9 @@ const INPUT_BATCH: usize = 128 * 1024;
 const EVENT_CAPACITY: usize = 256;
 const IDLE_WAIT: Duration = Duration::from_millis(25);
 const FINISH_WAIT: Duration = Duration::from_millis(250);
+// Allow writer scheduling and a network round trip for the peer's OO reply to
+// our queued ZFIN before returning to the shell.
+const DOWNLOAD_FINISH_WAIT: Duration = Duration::from_secs(5);
 
 pub type RuntimeWake = Arc<dyn Fn() + Send + Sync>;
 type InputObserver = Arc<dyn Fn(&str, &[u8]) + Send + Sync>;
@@ -682,6 +685,14 @@ impl FinishTrailer {
         let tokens: &[&[u8]] = match self.direction {
             ZmodemDirection::Upload => &[b"\r\n", b"\r\n\x11", b"\n", b"\n\x11"],
             ZmodemDirection::Download => &[
+                // The header's newline is proven independently of OO. lrzsz
+                // 0.12.21rc flushes its tty queues on exit, which can discard
+                // OO even after a successful transfer over a PTY.
+                b"\r\n",
+                b"\r\n\x11",
+                b"\n",
+                b"\n\x11",
+                b"\x11",
                 b"OO",
                 b"\r\nOO",
                 b"\r\n\x11OO",
@@ -744,8 +755,13 @@ fn strip_finish_trailer(
     direction: ZmodemDirection,
     pending: &mut VecDeque<SessionEvent>,
 ) -> Vec<u8> {
-    let deadline = Instant::now() + FINISH_WAIT;
-    strip_finish_trailer_with(
+    let started = Instant::now();
+    let max_wait = match direction {
+        ZmodemDirection::Download => DOWNLOAD_FINISH_WAIT,
+        ZmodemDirection::Upload => FINISH_WAIT,
+    };
+    let deadline = started + max_wait;
+    let consumed = strip_finish_trailer_with(
         session,
         direction,
         pending,
@@ -761,7 +777,30 @@ fn strip_finish_trailer(
                 .ok()
                 .map(|drain| drain.events.into())
         },
-    )
+    );
+    let mut pending_output_bytes = 0;
+    let mut pending_high_bit_lf_bytes = 0;
+    for event in pending.iter() {
+        if let SessionEvent::Output { data, .. } = event {
+            pending_output_bytes += data.len();
+            pending_high_bit_lf_bytes += data.iter().filter(|byte| **byte == 0x8a).count();
+        }
+    }
+    // Only protocol counters are recorded: never filenames, commands, or the
+    // terminal bytes whose classification is needed to diagnose a failed tail.
+    tracing::info!(
+        diagnostic = "zmodem_finish",
+        direction = ?direction,
+        elapsed_ms = started.elapsed().as_millis(),
+        max_wait_ms = max_wait.as_millis(),
+        protocol_bytes_consumed = consumed.len(),
+        finish_oo_received = consumed.ends_with(b"OO"),
+        pending_output_bytes,
+        pending_high_bit_lf_bytes,
+        session_active = finish_wait_active(manager, session, shared),
+        "ZMODEM finish handling"
+    );
+    consumed
 }
 
 // Inject waiting and event delivery so fragmented arrivals can be tested without
