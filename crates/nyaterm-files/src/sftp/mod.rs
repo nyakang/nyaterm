@@ -83,6 +83,7 @@ pub const SFTP_TRANSFER_CANCELLED: &str = "SFTP transfer cancelled";
 const SFTP_SMALL_FILE_THRESHOLD: u64 = 512 * 1024;
 const SFTP_DEFAULT_SMALL_FILE_CONCURRENCY: usize = 16;
 const SFTP_MAX_SMALL_FILE_CONCURRENCY: usize = 16;
+const SFTP_SYMLINK_STAT_CONCURRENCY: usize = 16;
 const SFTP_SMALL_FILE_WORKERS_PER_SESSION: usize = 8;
 const SFTP_DEFAULT_SESSION_POOL_SIZE: usize = 2;
 const SFTP_MAX_SESSION_POOL_SIZE: usize = 4;
@@ -938,21 +939,30 @@ impl SftpService {
             // trip per link before it could render. Resolve them
             // concurrently instead: the server still answers each request
             // in turn, but the round trips overlap instead of adding up.
-            let resolved =
-                futures::future::join_all(symlink_targets.iter().map(|(_, raw_path)| {
+            // Concurrency is bounded: an unbounded join_all would submit
+            // one in-flight STAT per link, which can exhaust a server's
+            // request queue or this client's connection window on
+            // link-heavy directories.
+            let resolved = {
+                use futures::StreamExt as _;
+                futures::stream::iter(symlink_targets.into_iter().map(|(index, raw_path)| {
                     let sftp = std::sync::Arc::clone(sftp);
-                    let raw_path = raw_path.clone();
                     async move {
-                        sftp.metadata_bytes(raw_path)
-                            .await
-                            .ok()
-                            .is_some_and(|attrs| {
-                                attrs.file_type() == russh_sftp::protocol::FileType::Dir
-                            })
+                        let is_directory =
+                            sftp.metadata_bytes(raw_path)
+                                .await
+                                .ok()
+                                .is_some_and(|attrs| {
+                                    attrs.file_type() == russh_sftp::protocol::FileType::Dir
+                                });
+                        (index, is_directory)
                     }
                 }))
-                .await;
-            for ((index, _), is_directory) in symlink_targets.into_iter().zip(resolved) {
+                .buffer_unordered(SFTP_SYMLINK_STAT_CONCURRENCY)
+                .collect::<Vec<_>>()
+                .await
+            };
+            for (index, is_directory) in resolved {
                 entries[index].symlink_target_is_directory = is_directory;
             }
             entries.sort_by(|left, right| {
