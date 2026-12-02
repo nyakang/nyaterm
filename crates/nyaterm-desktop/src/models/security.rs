@@ -19,7 +19,7 @@ pub(crate) enum SecurityUnlockAction {
     CopyPublicKey(String),
     RevealPassword(String),
     CopyPassword(String),
-    SendPassword(String),
+    SendPassword(SecurityPasswordSendRequest),
     DeletePassword(String),
     OpenCredentialEditor(Option<String>),
     CreateAccountCredential(String),
@@ -131,4 +131,15 @@ pub(crate) struct SecurityCredentialEditorState {
     pub(crate) enabled: bool,
     pub(crate) has_password: bool,
     pub(crate) error: Option<String>,
+}
+
+/// Immutable authorization captured by an explicit password-send click. No secret is stored here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SecurityPasswordSendRequest {
+    pub request_id: u64,
+    pub password_id: String,
+    pub session_id: String,
+    pub input_instance: u64,
+    pub selection_generation: u64,
+    pub access_stamp: (u64, u64),
 }

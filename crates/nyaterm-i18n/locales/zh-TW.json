@@ -2623,6 +2623,11 @@
     }
   },
   "passwordManager": {
+    "sendToSession": "傳送密碼到終端",
+    "sendUnavailable": "請先選擇可用的終端工作階段再傳送密碼",
+    "sendCancelled": "工作階段或授權已變更，已取消傳送密碼",
+    "sendFailed": "密碼傳送失敗",
+    "sendSucceeded": "密碼已傳送到終端",
     "reorderSuccess": "帳戶順序已儲存",
     "reorderFailed": "帳戶排序儲存失敗",
     "nameRequired": "請輸入帳戶名稱。",

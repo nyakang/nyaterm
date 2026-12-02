@@ -1,5 +1,6 @@
 use rust_i18n::t;
 
+use crate::models::security::SecurityPasswordSendRequest;
 use gpui::{Context, IntoElement as _, KeyDownEvent, Window};
 use nyaterm_core::SavedPassword;
 use nyaterm_core::models::credentials::PasswordUpdate;
@@ -10,11 +11,11 @@ use crate::models::{SecurityAuthTab, SecurityPasswordEditorState, SecurityUnlock
 
 use super::jobs::{SecurityStoreLocation, load_security_catalog};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SecurityPasswordLoadAction {
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum SecurityPasswordLoadAction {
     Reveal,
     Copy,
-    Send,
+    Send(SecurityPasswordSendRequest),
 }
 
 impl NyaTermApp {
@@ -416,53 +417,7 @@ impl NyaTermApp {
         cx.notify();
     }
 
-    pub(in crate::features) fn send_security_password_to_session(
-        &mut self,
-        password_id: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.require_security_secrets_unlocked(
-            window,
-            cx,
-            Some(SecurityUnlockAction::SendPassword(password_id.clone())),
-        ) {
-            return;
-        }
-        if let Some(value) = self
-            .security
-            .revealed_password(&password_id)
-            .map(str::to_string)
-        {
-            self.send_security_password_value(value, cx);
-            return;
-        }
-        self.load_security_password(password_id, SecurityPasswordLoadAction::Send, cx);
-        cx.notify();
-    }
-
-    fn send_security_password_value(&mut self, value: String, cx: &mut Context<Self>) {
-        if value.is_empty() {
-            self.security.set_status("password has no secret");
-            cx.notify();
-            return;
-        }
-        if self.session.active_id().is_none() {
-            self.security
-                .set_status("start a terminal session before sending a password");
-            cx.notify();
-            return;
-        }
-        let sent = self.send_terminal_literal_input(value.into_bytes(), cx);
-        self.security.set_status(if sent {
-            "password sent to session"
-        } else {
-            "password not sent"
-        });
-        cx.notify();
-    }
-
-    fn load_security_password(
+    pub(super) fn load_security_password(
         &mut self,
         password_id: String,
         action: SecurityPasswordLoadAction,
@@ -493,6 +448,10 @@ impl NyaTermApp {
                     .security
                     .finish_password_request(request_id, &request_password_id)
                 {
+                    return;
+                }
+                if let SecurityPasswordLoadAction::Send(request) = &action {
+                    this.finish_security_password_load(request, result, cx);
                     return;
                 }
                 match result {
@@ -527,8 +486,8 @@ impl NyaTermApp {
                                     );
                                     this.security.set_status("password revealed and copied");
                                 }
-                                SecurityPasswordLoadAction::Send => {
-                                    this.send_security_password_value(value, cx);
+                                SecurityPasswordLoadAction::Send(_) => {
+                                    unreachable!("send handled before revealing secrets")
                                 }
                             }
                         }

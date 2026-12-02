@@ -11,7 +11,7 @@ mod network;
 mod prompts;
 pub(crate) mod recording;
 mod remote;
-mod security;
+pub(crate) mod security;
 pub(crate) mod session;
 mod session_event_bridge;
 pub(crate) mod terminal;

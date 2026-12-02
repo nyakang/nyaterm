@@ -1380,12 +1380,22 @@ impl NyaTermApp {
         let Some(session_id) = self.session.active_id_owned() else {
             return false;
         };
-        if self.session.is_disconnected(&session_id) {
+        self.send_sensitive_input_to_session(&session_id, &bytes, cx)
+    }
+
+    /// Explicit target adapter for secret fills whose authorization survives asynchronous work.
+    pub(in crate::features) fn send_sensitive_input_to_session(
+        &mut self,
+        session_id: &str,
+        bytes: &[u8],
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if bytes.is_empty() || self.session.is_disconnected(session_id) {
             return false;
         }
         let is_terminal = self
             .session
-            .session_info(&session_id)
+            .session_info(session_id)
             .is_some_and(|session| {
                 !matches!(
                     session.kind,
@@ -1398,7 +1408,7 @@ impl NyaTermApp {
             return false;
         }
         self.terminal.view.frame_pipeline.arm_output_event_wake();
-        match self.write_session_sensitive_input(&session_id, &bytes) {
+        match self.write_session_sensitive_input(session_id, bytes) {
             Ok(()) => {
                 self.arm_terminal_input_wake(cx);
                 true
