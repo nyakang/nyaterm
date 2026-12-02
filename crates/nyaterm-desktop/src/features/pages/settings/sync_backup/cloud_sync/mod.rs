@@ -64,11 +64,18 @@ impl SettingsPanel {
         let label: SharedString = label.into();
         let enabled = self.cloud_sync_form_enabled();
         let _ = (value, cx);
-        let input = self.existing_text_input_field(
-            format!("cloud-sync.input.{}", field.input_key()),
-            label,
-            false,
-        );
+        let input_id = format!("cloud-sync.input.{}", field.input_key());
+        // These fields already receive their labels from the shared settings row.
+        let input = if matches!(
+            field,
+            CloudSyncInputField::DeviceName | CloudSyncInputField::RemoteRoot
+        ) {
+            self.existing_text_input_box(input_id, false)
+                .into_any_element()
+        } else {
+            self.existing_text_input_field(input_id, label, false)
+                .into_any_element()
+        };
         settings_input_control(input)
             .opacity(if enabled { 1.0 } else { 0.45 })
             .into_any_element()
@@ -424,7 +431,7 @@ impl SettingsPanel {
         div()
             .flex()
             .flex_col()
-            .gap_5()
+            .gap_6()
             .child(settings_form_section(
                 palette,
                 Some(t!("settings.syncProviderConfig")),
@@ -432,7 +439,7 @@ impl SettingsPanel {
                 div()
                     .flex()
                     .flex_col()
-                    .gap_3()
+                    .gap_0()
                     .child(settings_form_row(
                         palette,
                         t!("settings.enableCloudSync"),
@@ -533,7 +540,7 @@ impl SettingsPanel {
                 div()
                     .flex()
                     .flex_col()
-                    .gap_3()
+                    .gap_0()
                     .child(settings_form_row(
                         palette,
                         t!("settings.autoCheckOnStartup"),

@@ -3383,6 +3383,13 @@
     "unread": "未读"
   },
   "settings": {
+    "basicPreferences": "基础设置",
+    "windowConnectionBehavior": "窗口与连接行为",
+    "sessionBehavior": "会话行为",
+    "cursorSettings": "光标",
+    "fileTransferSettings": "文件与编辑器",
+    "transferPerformance": "传输性能",
+    "hostVerification": "主机验证",
     "connectionTypes": "连接类型显示与排序",
     "connectionTypesDescription": "拖动排序，首项为默认类型。隐藏类型不影响已有连接。",
     "connectionTypesDefaultBadge": "默认",

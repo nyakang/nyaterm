@@ -17,9 +17,9 @@ use crate::models::{
 };
 use crate::theme::ThemePalette;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable, FontWeight,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, WeakEntity, Window, canvas, div, prelude::*, px, rgb,
+    AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString, Styled as _, Subscription,
+    WeakEntity, Window, canvas, div, prelude::*, px, rgb,
 };
 use nyaterm_core::{
     AiSettings, AppSettingsSummary, CloudSyncHistoryEntry, CloudSyncSettings, CloudSyncState,
@@ -912,37 +912,12 @@ impl SettingsPanel {
     {
         let (options, selected_value, disabled) = select;
         let palette = self.theme_palette();
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight(500.))
-                    .text_color(rgb(palette.text))
-                    .child(label.into()),
-            )
-            .when_some(desc, |this, desc| {
-                this.child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(rgb(palette.text_dimmed))
-                        .child(desc),
-                )
-            })
-            .child(
-                div()
-                    .w_full()
-                    .max_w(px(576.))
-                    .child(self.form_select_control(
-                        id,
-                        options,
-                        Some(selected_value.into()),
-                        disabled,
-                        cx,
-                    )),
-            )
+        super::settings_form_row(
+            palette,
+            label,
+            desc,
+            self.form_select_control(id, options, Some(selected_value.into()), disabled, cx),
+        )
     }
 
     pub(in crate::features) fn theme_palette(&self) -> ThemePalette {
@@ -1270,6 +1245,14 @@ impl SettingsPanel {
         .sidebar_title(t!("settings.title"))
         .content_scroll_handle(scroll_handle)
         .viewport_width(self.pane_width)
+        .content_max_width(match snapshot.active_tab {
+            SettingsTab::Appearance
+            | SettingsTab::Keybindings
+            | SettingsTab::AiModels
+            | SettingsTab::AiAgents
+            | SettingsTab::SyncBackup => 1024.,
+            _ => 900.,
+        })
         .on_content_width_changed(move |width, _, cx| {
             let _ = measured_panel.update(cx, |panel, cx| {
                 if panel.content_width != width {
@@ -1401,34 +1384,47 @@ impl SettingsPanel {
         let confirm_label = t!("common.confirm");
 
         div()
-            .h(px(52.))
+            .debug_selector(|| "settings-footer".into())
+            .min_h(px(48.))
             .flex_none()
             .flex()
             .items_center()
-            .justify_between()
-            .gap_3()
-            .px_5()
+            .justify_end()
+            .gap_2()
+            .when(self.pane_width < 640. && !status.is_empty(), |this| {
+                this.flex_col().items_stretch()
+            })
+            .px(if self.pane_width < 640. {
+                px(16.)
+            } else {
+                px(24.)
+            })
             .py_2()
             .border_t_1()
-            .border_color(rgb(palette.border))
-            .bg(snapshot.chrome.transparent_section_header)
-            .child(
-                div()
-                    .min_w_0()
-                    .text_size(px(11.))
-                    .text_color(if validation_error.is_some() {
-                        rgb(palette.warning)
-                    } else {
-                        rgb(palette.text_muted)
-                    })
-                    .child(status),
-            )
+            .border_color(gpui::rgba((palette.border << 8) | 0x66))
+            .when(!status.is_empty(), |this| {
+                this.child(
+                    div()
+                        .debug_selector(|| "settings-footer-status".into())
+                        .min_w_0()
+                        .flex_1()
+                        .text_size(px(12.))
+                        .text_color(if validation_error.is_some() {
+                            rgb(palette.warning)
+                        } else {
+                            rgb(palette.text_muted)
+                        })
+                        .child(status),
+                )
+            })
             .child(
                 div()
                     .flex_none()
                     .flex()
                     .items_center()
                     .gap_2()
+                    .flex_wrap()
+                    .justify_end()
                     .child(super::settings_button(
                         "settings-cancel",
                         cancel_label,
@@ -2541,7 +2537,7 @@ mod tests {
                 SettingsTab::AiGeneral,
                 "ai-general-context-field",
                 "ai-general-timeout-field",
-                1024.,
+                f32::INFINITY,
             ),
             (
                 SettingsTab::AiAgents,
@@ -2618,7 +2614,7 @@ mod tests {
                 (639., 56., 32.),
                 (640., 192., 48.),
                 (1023., 192., 48.),
-                (1024., 224., 64.),
+                (1024., 208., 48.),
                 (395., 56., 32.),
             ] {
                 host.update(vcx, |host, cx| {
@@ -2710,6 +2706,49 @@ mod tests {
             .expect("settings footer button is drawn");
         vcx.simulate_click(bounds.center(), Modifiers::default());
         draw(app, vcx);
+    }
+
+    #[test]
+    fn settings_footer_wraps_validation_and_keeps_actions_inside_narrow_panes() {
+        let dir = TestConfigDir::new("nyaterm-settings-footer-layout");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app(&mut cx, dir.path());
+        cx.update_entity(&app, |app, cx| {
+            app.sync_component_theme(cx);
+            app.open_page(NavItem::Settings, cx);
+            app.toggle_settings_master_password(cx);
+            app.flush_settings_panel_snapshots(cx);
+        });
+        let (host, vcx) = cx.add_window_view(|_, _| ResizablePanelHost {
+            app: app.clone(),
+            width: 395.,
+        });
+        vcx.simulate_resize(gpui::size(px(1400.), px(900.)));
+        for width in [300., 395., 639., 640., 1024.] {
+            host.update(vcx, |host, cx| {
+                host.width = width;
+                cx.notify();
+            });
+            for _ in 0..4 {
+                draw(&app, vcx);
+            }
+            let footer = vcx.debug_bounds("settings-footer").unwrap();
+            let status = vcx.debug_bounds("settings-footer-status").unwrap();
+            let apply = vcx.debug_bounds("settings-apply").unwrap();
+            let confirm = vcx.debug_bounds("settings-confirm").unwrap();
+            assert!(status.size.height > px(0.));
+            assert!(status.left() >= footer.left());
+            assert!(status.right() <= footer.right());
+            assert!(confirm.right() <= footer.right());
+            assert!(confirm.bottom() <= footer.bottom());
+            assert!(apply.right() <= confirm.left());
+            if width < 640. {
+                assert!(status.bottom() <= apply.top());
+            } else {
+                assert!(status.right() <= apply.left());
+            }
+        }
     }
 
     #[test]
@@ -3744,8 +3783,116 @@ mod native_probe {
         }
     }
 
-    /// Render the keyword highlight section of the settings page into a PNG so
-    /// the matching options of the pattern box can be inspected.
+    /// Render every settings category plus narrow, light and high-contrast layouts.
+    #[test]
+    #[ignore = "native settings visual fixture; run alone with NYATERM_SETTINGS_PROBE_OUTPUT"]
+    fn settings_layout_native_probe() {
+        crate::preload_i18n().unwrap();
+        let output = std::env::var("NYATERM_SETTINGS_PROBE_OUTPUT").unwrap();
+        let root = TestConfigDir::new("nyaterm-settings-layout-probe");
+        let path = root.path().to_path_buf();
+        gpui_platform::application()
+            .with_assets(crate::test_support::ProbeAssets::new())
+            .run(move |cx: &mut App| {
+                let runtime = AppRuntime::from_parts_for_test(
+                    RuntimeMode::Portable,
+                    path.clone(),
+                    path.join("config"),
+                    path.join("logs"),
+                    path.join("cache"),
+                    None,
+                );
+                let stores = UiStoreHandles {
+                    startup_restore: cx.new(|_| StartupRestoreStore::default()),
+                    overlays: cx.new(|_| OverlayStore::default()),
+                };
+                let app = cx.new(|cx| NyaTermApp::new(runtime, stores, cx));
+                app.update(cx, |app, cx| {
+                    app.open_page(NavItem::Settings, cx);
+                    app.sync_component_theme(cx);
+                });
+                cx.spawn(async move |cx| {
+                    let host_app = app.clone();
+                    let window = cx.update(|cx| {
+                        cx.open_window(
+                            WindowOptions {
+                                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                                    None,
+                                    size(px(1280.), px(960.)),
+                                    cx,
+                                ))),
+                                show: true,
+                                focus: false,
+                                ..Default::default()
+                            },
+                            move |window, cx| {
+                                let panel = host_app.read(cx).settings_panel.clone();
+                                cx.new(|cx| nyaterm_ui::nya_root(panel, window, cx))
+                            },
+                        )
+                        .unwrap()
+                    });
+                    let tabs = [
+                        SettingsTab::General,
+                        SettingsTab::Appearance,
+                        SettingsTab::Interaction,
+                        SettingsTab::Keybindings,
+                        SettingsTab::TerminalGeneral,
+                        SettingsTab::Search,
+                        SettingsTab::Translation,
+                        SettingsTab::RemoteMonitoring,
+                        SettingsTab::AiGeneral,
+                        SettingsTab::AiModels,
+                        SettingsTab::AiAgents,
+                        SettingsTab::AiRules,
+                        SettingsTab::Transfer,
+                        SettingsTab::Security,
+                        SettingsTab::SyncBackup,
+                    ];
+                    let cases = tabs
+                        .into_iter()
+                        .map(|tab| (tab, 1280., "github-dark", "zh-CN"))
+                        .chain([
+                            (SettingsTab::General, 395., "github-dark", "en"),
+                            (SettingsTab::General, 1600., "github-light", "en"),
+                            (SettingsTab::General, 1024., "nya-high-contrast", "en"),
+                        ]);
+                    for (tab, width, theme, locale) in cases {
+                        cx.update(|cx| {
+                            app.update(cx, |app, cx| {
+                                app.update_ui_language(locale, cx);
+                                app.update_appearance_theme(theme, cx);
+                                app.focus_settings_tab(tab, cx);
+                                app.flush_settings_panel_snapshots(cx);
+                            })
+                        });
+                        cx.update_window(window.into(), |_, window, _| {
+                            window.resize(size(px(width), px(960.)));
+                        })
+                        .unwrap();
+                        cx.background_executor()
+                            .timer(Duration::from_millis(600))
+                            .await;
+                        let image = cx
+                            .update_window(window.into(), |_, window, _| {
+                                window.render_to_image().unwrap()
+                            })
+                            .unwrap();
+                        let file = std::path::Path::new(&output)
+                            .join(format!("settings-{tab:?}-{width}-{theme}-{locale}.png"));
+                        cx.background_executor()
+                            .spawn(async move {
+                                image.save(file).unwrap();
+                            })
+                            .await;
+                    }
+                    cx.update(|cx| cx.quit());
+                })
+                .detach();
+            });
+        drop(root);
+    }
+
     #[test]
     #[ignore = "native settings visual fixture; run alone with NYATERM_SETTINGS_PROBE_OUTPUT"]
     fn keyword_highlight_settings_native_probe() {

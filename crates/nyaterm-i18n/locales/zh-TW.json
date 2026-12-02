@@ -3383,6 +3383,13 @@
     "unread": "未讀"
   },
   "settings": {
+    "basicPreferences": "基本設定",
+    "windowConnectionBehavior": "視窗與連線行為",
+    "sessionBehavior": "工作階段行為",
+    "cursorSettings": "游標",
+    "fileTransferSettings": "檔案與編輯器",
+    "transferPerformance": "傳輸效能",
+    "hostVerification": "主機驗證",
     "connectionTypes": "連線類型顯示與排序",
     "connectionTypesDescription": "拖曳排序，首項為預設類型。隱藏類型不影響現有連線。",
     "connectionTypesDefaultBadge": "預設",

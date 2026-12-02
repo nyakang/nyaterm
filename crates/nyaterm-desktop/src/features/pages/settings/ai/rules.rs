@@ -1,5 +1,5 @@
-use super::super::settings_switch;
-use super::{ai_card, ai_field};
+use super::super::{settings_form_row, settings_switch};
+use super::ai_section;
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::models::{AiActionEditorField, AiActionListKind};
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px, rgb};
@@ -12,7 +12,7 @@ impl SettingsPanel {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let palette = self.theme_palette();
-        let limit = ai_field(
+        let limit = settings_form_row(
             palette,
             format!("{} (MiB)", t!("ai.maxAiFileSize")),
             Some(t!("ai.maxAiFileSizeDesc").into()),
@@ -24,8 +24,13 @@ impl SettingsPanel {
         div()
             .flex()
             .flex_col()
-            .gap_5()
-            .child(ai_card(palette, div().child(t!("ai.rules")), div(), limit))
+            .gap_6()
+            .child(ai_section(
+                palette,
+                div().child(t!("ai.rules")),
+                div(),
+                limit,
+            ))
             .child(terminal)
             .child(file)
     }
@@ -65,7 +70,7 @@ impl SettingsPanel {
                 );
                 div()
                     .id(format!("ai-action-{}", action.id))
-                    .rounded_lg()
+                    .rounded(px(6.))
                     .border_1()
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.bg))
@@ -110,6 +115,6 @@ impl SettingsPanel {
                     )
                     .child(div().w_full().min_w_0().child(prompt))
             }));
-        ai_card(palette, div().child(title), add, rows).into_any_element()
+        ai_section(palette, div().child(title), add, rows).into_any_element()
     }
 }

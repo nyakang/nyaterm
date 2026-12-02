@@ -44,7 +44,7 @@ impl SettingsPanel {
         div()
             .flex()
             .flex_col()
-            .gap_5()
+            .gap_6()
             .child(appearance_form_section_with_action(
                 palette,
                 t!("themeDesigner.sectionTitle"),
@@ -53,7 +53,7 @@ impl SettingsPanel {
                 div()
                     .flex()
                     .flex_col()
-                    .gap_5()
+                    .gap_0()
                     .child(self.appearance_theme_settings(cx))
                     .child(appearance_settings_field(
                         palette,
@@ -184,12 +184,12 @@ impl SettingsPanel {
             .child(self.appearance_font_stack_settings_section(true, cx))
             .child(settings_form_section(
                 palette,
-                None,
+                Some(t!("settings.cursorSettings")),
                 None,
                 div()
                     .flex()
                     .flex_col()
-                    .gap_5()
+                    .gap_0()
                     .child(appearance_settings_field(
                         palette,
                         t!("settings.cursorStyle"),

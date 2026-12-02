@@ -3383,6 +3383,13 @@
     "unread": "未読"
   },
   "settings": {
+    "basicPreferences": "基本設定",
+    "windowConnectionBehavior": "ウィンドウと接続の動作",
+    "sessionBehavior": "セッションの動作",
+    "cursorSettings": "カーソル",
+    "fileTransferSettings": "ファイルとエディター",
+    "transferPerformance": "転送パフォーマンス",
+    "hostVerification": "ホストの検証",
     "connectionTypes": "接続タイプの表示と順序",
     "connectionTypesDescription": "ドラッグして並べ替えます。先頭が既定の種類です。非表示にしても既存の接続には影響しません。",
     "connectionTypesDefaultBadge": "既定",

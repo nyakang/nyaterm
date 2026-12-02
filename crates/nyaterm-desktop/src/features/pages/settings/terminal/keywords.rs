@@ -261,12 +261,12 @@ impl SettingsPanel {
 
         settings_form_section(
             palette,
-            None,
+            Some(t!("settings.keywordHighlighting")),
             None,
             div()
                 .flex()
                 .flex_col()
-                .gap_4()
+                .gap_0()
                 .child(settings_form_row(
                     palette,
                     t!("settings.keywordHighlighting"),
@@ -400,7 +400,7 @@ impl SettingsPanel {
                                         .child(
                                             div()
                                                 .text_size(px(12.))
-                                                .text_color(rgb(palette.text_dimmed))
+                                                .text_color(rgb(palette.text_muted))
                                                 .child(t!(
                                                     "settings.keywordHighlightNoRules",
                                                 )),

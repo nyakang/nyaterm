@@ -3383,6 +3383,13 @@
     "unread": "Non lu"
   },
   "settings": {
+    "basicPreferences": "Réglages de base",
+    "windowConnectionBehavior": "Comportement des fenêtres et des connexions",
+    "sessionBehavior": "Comportement des sessions",
+    "cursorSettings": "Curseur",
+    "fileTransferSettings": "Fichiers et éditeurs",
+    "transferPerformance": "Performances des transferts",
+    "hostVerification": "Vérification des hôtes",
     "connectionTypes": "Affichage et ordre des types de connexion",
     "connectionTypesDescription": "Glissez pour réordonner ; le premier type est utilisé par défaut. Masquer un type n’affecte pas les connexions existantes.",
     "connectionTypesDefaultBadge": "Par défaut",

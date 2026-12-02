@@ -42,15 +42,15 @@ impl SettingsPanel {
         div()
             .flex()
             .flex_col()
-            .gap_3()
+            .gap_6()
             .child(settings_form_section(
                 palette,
-                None,
+                Some(t!("settings.sessionBehavior")),
                 None,
                 div()
                     .flex()
                     .flex_col()
-                    .gap_3()
+                    .gap_0()
                     .child(settings_form_row(
                         palette,
                         t!("settings.scrollbackLines"),
@@ -298,12 +298,12 @@ impl SettingsPanel {
             ))
             .child(settings_form_section(
                 palette,
-                None,
+                Some(t!("settings.actionLinks")),
                 None,
                 div()
                     .flex()
                     .flex_col()
-                    .gap_3()
+                    .gap_0()
                     .child(settings_form_row(
                         palette,
                         t!("settings.actionLinks"),

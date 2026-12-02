@@ -1,5 +1,5 @@
 use super::super::{settings_form_row, settings_switch};
-use super::{ai_card, ai_field};
+use super::ai_section;
 use crate::features::pages::settings::panel::SettingsPanel;
 use gpui::{Context, IntoElement, div, prelude::*, px, rgb, svg};
 use nyaterm_ui::{NyaSelectOption, NyaTooltip};
@@ -12,7 +12,7 @@ impl SettingsPanel {
         let switches = div()
             .flex()
             .flex_col()
-            .gap_4()
+            .gap_0()
             .child(settings_form_row(
                 palette,
                 t!("ai.enabled"),
@@ -58,11 +58,11 @@ impl SettingsPanel {
                 ),
             ));
         let fields = div()
-            .grid()
-            .grid_cols(if self.content_width >= 1024. { 2 } else { 1 })
-            .gap_4()
+            .flex()
+            .flex_col()
+            .gap_0()
             .child(
-                ai_field(
+                settings_form_row(
                     palette,
                     t!("ai.contextLineLimit"),
                     None,
@@ -71,7 +71,7 @@ impl SettingsPanel {
                 .debug_selector(|| "ai-general-context-field".into()),
             )
             .child(
-                ai_field(
+                settings_form_row(
                     palette,
                     t!("ai.timeoutMs"),
                     None,
@@ -121,8 +121,8 @@ impl SettingsPanel {
         let proxy_fields = div()
             .flex()
             .flex_col()
-            .gap_4()
-            .child(ai_field(
+            .gap_0()
+            .child(settings_form_row(
                 palette,
                 t!("ai.proxyMode"),
                 Some(t!("ai.proxyDescription").into()),
@@ -130,37 +130,37 @@ impl SettingsPanel {
             ))
             .when(settings.proxy.mode == AiProxyMode::Custom, |fields| {
                 fields
-                    .child(ai_field(
+                    .child(settings_form_row(
                         palette,
                         t!("ai.proxyProtocol"),
                         None,
                         proxy_protocol,
                     ))
-                    .child(ai_field(
+                    .child(settings_form_row(
                         palette,
                         t!("ai.proxyHost"),
                         None,
                         self.existing_text_input_box("ai.input.proxy-host", false),
                     ))
-                    .child(ai_field(
+                    .child(settings_form_row(
                         palette,
                         t!("ai.proxyPort"),
                         None,
                         self.existing_text_input_box("ai.input.proxy-port", false),
                     ))
-                    .child(ai_field(
+                    .child(settings_form_row(
                         palette,
                         t!("ai.proxyUsername"),
                         None,
                         self.existing_text_input_box("ai.input.proxy-username", false),
                     ))
-                    .child(ai_field(
+                    .child(settings_form_row(
                         palette,
                         t!("ai.proxyPassword"),
                         Some(t!("ai.proxyPasswordDescription").into()),
                         self.existing_text_input_box("ai.input.proxy-password", true),
                     ))
-                    .child(ai_field(
+                    .child(settings_form_row(
                         palette,
                         t!("ai.proxyBypass"),
                         Some(t!("ai.proxyBypassDescription").into()),
@@ -170,9 +170,9 @@ impl SettingsPanel {
         let general = div()
             .flex()
             .flex_col()
-            .gap_4()
+            .gap_0()
             .child(switches)
-            .child(ai_field(
+            .child(settings_form_row(
                 palette,
                 t!("ai.requestUserAgent"),
                 None,
@@ -202,22 +202,22 @@ impl SettingsPanel {
             cx,
         );
         let params = div()
-            .grid()
-            .grid_cols(if self.content_width >= 1024. { 2 } else { 1 })
-            .gap_4()
-            .child(ai_field(
+            .flex()
+            .flex_col()
+            .gap_0()
+            .child(settings_form_row(
                 palette,
                 t!("ai.agentMaxSteps"),
                 None,
                 self.existing_number_input_box("ai.number.agent-steps"),
             ))
-            .child(ai_field(
+            .child(settings_form_row(
                 palette,
                 t!("ai.agentStepTimeout"),
                 None,
                 self.existing_number_input_box("ai.number.agent-step-timeout-ms"),
             ))
-            .child(ai_field(
+            .child(settings_form_row(
                 palette,
                 t!("ai.terminalOutputLines"),
                 None,
@@ -226,12 +226,13 @@ impl SettingsPanel {
         let agent = div()
             .flex()
             .flex_col()
-            .gap_4()
-            .child(ai_field(
+            .gap_0()
+            .child(settings_form_row(
                 palette,
                 t!("ai.smartAutoExecuteMaxRisk"),
                 Some(t!("ai.smartAutoExecuteMaxRiskDesc").into()),
                 div()
+                    .w_full()
                     .flex()
                     .items_center()
                     .gap_2()
@@ -262,14 +263,14 @@ impl SettingsPanel {
         div()
             .flex()
             .flex_col()
-            .gap_5()
-            .child(ai_card(
+            .gap_6()
+            .child(ai_section(
                 palette,
                 div().child(t!("ai.general")),
                 div(),
                 general,
             ))
-            .child(ai_card(
+            .child(ai_section(
                 palette,
                 div().child(t!("ai.agentSettings")),
                 div(),

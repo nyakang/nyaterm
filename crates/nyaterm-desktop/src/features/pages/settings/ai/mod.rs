@@ -24,6 +24,22 @@ fn ai_card(
     )
 }
 
+fn ai_section(
+    palette: ThemePalette,
+    title: impl IntoElement,
+    action: impl IntoElement,
+    content: impl IntoElement,
+) -> gpui::Div {
+    nyaterm_ui::presentation::forms::settings_section_body(
+        palette,
+        Some(title.into_any_element()),
+        None,
+        Some(action.into_any_element()),
+        content.into_any_element(),
+        nyaterm_ui::presentation::forms::SettingsSectionStyle::Plain,
+    )
+}
+
 fn ai_provider_row(
     palette: ThemePalette,
     label: impl Into<SharedString>,

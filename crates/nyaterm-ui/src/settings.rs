@@ -18,7 +18,8 @@ const DEFAULT_COMPACT_BREAKPOINT: f32 = 640.;
 const DEFAULT_WIDE_BREAKPOINT: f32 = 1024.;
 const COMPACT_SIDEBAR_WIDTH: f32 = 56.;
 const MEDIUM_SIDEBAR_WIDTH: f32 = 192.;
-const WIDE_SIDEBAR_WIDTH: f32 = 224.;
+const WIDE_SIDEBAR_WIDTH: f32 = 208.;
+const DEFAULT_CONTENT_MAX_WIDTH: f32 = 900.;
 
 #[derive(Clone, Debug)]
 pub struct NyaSettingsNavItem {
@@ -110,6 +111,7 @@ pub struct NyaSettingsLayout {
     palette: ThemePalette,
     content_background: Option<Rgba>,
     viewport_width: Option<f32>,
+    content_max_width: f32,
     on_content_width_changed: Option<NyaSettingsContentWidthHandler>,
     content_scroll_handle: Option<ScrollHandle>,
     compact_breakpoint: f32,
@@ -145,6 +147,7 @@ impl NyaSettingsLayout {
             palette: theme_palette("github-dark"),
             content_background: None,
             viewport_width: None,
+            content_max_width: DEFAULT_CONTENT_MAX_WIDTH,
             on_content_width_changed: None,
             content_scroll_handle: None,
             compact_breakpoint: DEFAULT_COMPACT_BREAKPOINT,
@@ -180,6 +183,12 @@ impl NyaSettingsLayout {
     /// Embedded layouts should pass their pane width rather than the window width.
     pub fn viewport_width(mut self, width: f32) -> Self {
         self.viewport_width = Some(width);
+        self
+    }
+
+    /// Maximum body width; wide editors can opt in without widening ordinary rows.
+    pub fn content_max_width(mut self, width: f32) -> Self {
+        self.content_max_width = width;
         self
     }
 
@@ -285,7 +294,7 @@ impl RenderOnce for NyaSettingsLayout {
                 palette,
                 self.content_background.unwrap_or_else(|| rgb(palette.bg)),
                 compact,
-                wide,
+                self.content_max_width,
                 self.active_title,
                 content.into_any_element(),
                 self.content_scroll_handle,
@@ -365,7 +374,7 @@ fn settings_sidebar_header(
     sidebar_title: SharedString,
 ) -> impl IntoElement {
     div()
-        .h(px(64.))
+        .min_h(px(52.))
         .flex_none()
         .flex()
         .items_center()
@@ -376,7 +385,7 @@ fn settings_sidebar_header(
         .border_color(rgba((palette.border << 8) | 0xb3))
         .child(
             svg()
-                .size(px(if compact { 22. } else { 24. }))
+                .size(px(20.))
                 .flex_none()
                 .path("icons/settings.svg")
                 .text_color(rgb(palette.primary)),
@@ -387,7 +396,7 @@ fn settings_sidebar_header(
                     .min_w_0()
                     .overflow_hidden()
                     .text_size(px(16.))
-                    .font_weight(FontWeight(700.))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(palette.text))
                     .child(sidebar_title),
             )
@@ -415,12 +424,7 @@ fn settings_nav_group(
             let children = div()
                 .flex()
                 .flex_col()
-                .when(nested && !compact, |this| {
-                    this.ml_4()
-                        .pl_3()
-                        .border_l_1()
-                        .border_color(rgba((palette.border << 8) | 0xb3))
-                })
+                .when(nested && !compact, |this| this.pl_4())
                 .children(items.into_iter().map(|item| {
                     settings_nav_item(
                         palette,
@@ -452,19 +456,19 @@ fn group_header(
     Some(
         div()
             .id(SharedString::from(format!("settings-group-{id}")))
-            .mt_1()
-            .mb_1()
-            .h(px(40.))
+            .mt(px(2.))
+            .h(px(36.))
             .when(!compact, |this| this.px_3())
             .flex()
             .items_center()
             .when(compact, |this| this.justify_center())
             .when(!compact, |this| this.justify_between())
-            .rounded_lg()
+            .rounded(px(4.))
             .cursor_pointer()
             .hover(move |this| this.bg(rgb(palette.hover)))
             .child(
                 div()
+                    .min_w_0()
                     .flex()
                     .items_center()
                     .gap_2()
@@ -473,16 +477,19 @@ fn group_header(
                     .text_color(rgb(palette.text_muted))
                     .child(
                         svg()
-                            .size(px(18.))
+                            .size(px(16.))
+                            .flex_none()
                             .path(icon_path)
                             .text_color(rgb(palette.text_muted)),
                     )
-                    .when(!compact, |this| this.child(title.clone())),
+                    .when(!compact, |this| {
+                        this.child(div().truncate().child(title.clone()))
+                    }),
             )
             .when(!compact, |this| {
                 this.child(
                     svg()
-                        .size(px(18.))
+                        .size(px(16.))
                         .flex_none()
                         .path(if expanded {
                             "icons/chevron-down.svg"
@@ -492,10 +499,7 @@ fn group_header(
                         .text_color(rgb(palette.text_dimmed)),
                 )
             })
-            .when(compact, |this| {
-                let title = title.clone();
-                this.tooltip(move |window, cx| NyaTooltip::new(title.clone()).build(window, cx))
-            })
+            .tooltip(move |window, cx| NyaTooltip::new(title.clone()).build(window, cx))
             .on_click(move |_: &ClickEvent, window, cx| {
                 if let Some(on_toggle) = &on_toggle {
                     on_toggle(toggle_id.clone(), window, cx);
@@ -521,17 +525,17 @@ fn settings_nav_item(
 
     div()
         .id(item.id)
-        .mt(if nested { px(4.) } else { px(8.) })
-        .h(px(if nested { 34. } else { 40. }))
+        .mt(px(2.))
+        .h(px(if nested { 32. } else { 36. }))
         .when(!compact, |this| this.px_3())
         .flex()
         .items_center()
         .when(compact, |this| this.justify_center())
         .gap_2()
-        .rounded_lg()
-        .border_1()
+        .rounded(px(4.))
+        .border_l_2()
         .border_color(if selected {
-            rgba((palette.primary << 8) | 0x33)
+            rgb(palette.primary)
         } else {
             rgba(0x00000000)
         })
@@ -562,7 +566,7 @@ fn settings_nav_item(
         })
         .child(
             svg()
-                .size(px(if nested { 16. } else { 18. }))
+                .size(px(16.))
                 .flex_none()
                 .path(icon_path)
                 .text_color(if selected {
@@ -572,18 +576,9 @@ fn settings_nav_item(
                 }),
         )
         .when(!compact, |this| {
-            this.child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .overflow_hidden()
-                    .child(label.clone()),
-            )
+            this.child(div().min_w_0().flex_1().truncate().child(label.clone()))
         })
-        .when(compact, |this| {
-            let label = label.clone();
-            this.tooltip(move |window, cx| NyaTooltip::new(label.clone()).build(window, cx))
-        })
+        .tooltip(move |window, cx| NyaTooltip::new(label.clone()).build(window, cx))
         .on_click(move |_: &ClickEvent, window, cx| {
             if let Some(on_select) = &on_select {
                 on_select(item_id.clone(), window, cx);
@@ -595,7 +590,7 @@ fn settings_content_panel(
     palette: ThemePalette,
     background: Rgba,
     compact: bool,
-    wide: bool,
+    content_max_width: f32,
     active_title: SharedString,
     content: AnyElement,
     scroll_handle: Option<ScrollHandle>,
@@ -617,8 +612,10 @@ fn settings_content_panel(
                 .child(
                     div()
                         .flex_none()
-                        .when(compact, |this| this.px_4().py_4())
-                        .when(!compact, |this| this.px_6().py_5())
+                        .min_h(px(52.))
+                        .py_2()
+                        .when(compact, |this| this.px_4())
+                        .when(!compact, |this| this.px_6())
                         .border_b_1()
                         .border_color(rgb(palette.border))
                         .flex()
@@ -628,8 +625,8 @@ fn settings_content_panel(
                         .child(
                             div()
                                 .min_w_0()
-                                .text_size(px(if compact { 18. } else { 24. }))
-                                .font_weight(FontWeight(700.))
+                                .text_size(px(20.))
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(palette.text))
                                 .child(active_title),
                         ),
@@ -651,19 +648,17 @@ fn settings_content_panel(
                                 .overflow_y_scroll()
                                 .track_scroll(&handle)
                                 .when(compact, |this| this.px_4().py_4())
-                                .when(!compact && !wide, |this| this.px_6().py_6())
-                                .when(wide, |this| this.px_8().py_8())
+                                .when(!compact, |this| this.px_6().py_6())
                                 .child(
                                     div()
                                         .debug_selector(|| "settings-content-body".into())
                                         .w_full()
                                         .min_w_0()
                                         .flex_none()
-                                        .max_w(px(1024.))
-                                        .mx_auto()
+                                        .max_w(px(content_max_width))
                                         .flex()
                                         .flex_col()
-                                        .gap(if compact { px(20.) } else { px(24.) })
+                                        .gap(px(crate::presentation::forms::SETTINGS_GROUP_GAP_PX))
                                         .child(content),
                                 ),
                         ),
@@ -682,6 +677,7 @@ mod tests {
 
     struct LayoutFixture {
         width: f32,
+        max_width: f32,
         measured_width: Rc<Cell<f32>>,
     }
 
@@ -700,6 +696,7 @@ mod tests {
                     div().h(px(1200.)),
                 )
                 .viewport_width(self.width)
+                .content_max_width(self.max_width)
                 .on_content_width_changed(move |width, _, _| measured.set(width)),
             )
         }
@@ -711,20 +708,23 @@ mod tests {
         let measured_width = Rc::new(Cell::new(0.));
         let (fixture, cx) = cx.add_window_view(|_, _| LayoutFixture {
             width: 395.,
+            max_width: 900.,
             measured_width: measured_width.clone(),
         });
         cx.simulate_resize(size(px(1800.), px(960.)));
-        for (width, sidebar, padding) in [
-            (395., 56., 32.),
-            (639., 56., 32.),
-            (640., 192., 48.),
-            (1023., 192., 48.),
-            (1024., 224., 64.),
-            (1600., 224., 64.),
-            (395., 56., 32.),
+        for (width, sidebar, padding, cap) in [
+            (395., 56., 32., 900.),
+            (639., 56., 32., 900.),
+            (640., 192., 48., 900.),
+            (1023., 192., 48., 900.),
+            (1024., 208., 48., 900.),
+            (1600., 208., 48., 900.),
+            (1600., 208., 48., 1024.),
+            (395., 56., 32., 900.),
         ] {
             fixture.update(cx, |fixture, cx| {
                 fixture.width = width;
+                fixture.max_width = cap;
                 cx.notify();
             });
             cx.update(|window, cx| {
@@ -733,11 +733,11 @@ mod tests {
             cx.run_until_parked();
             let nav = cx.debug_bounds("settings-sidebar").unwrap();
             let body = cx.debug_bounds("settings-content-body").unwrap();
-            let expected = (width - sidebar - padding).min(1024.);
+            let expected = (width - sidebar - padding).min(cap);
             assert_eq!(nav.size.width, px(sidebar), "host width {width}");
             assert_eq!(body.size.width, px(expected), "host width {width}");
             assert_eq!(measured_width.get(), expected);
-            assert!(body.left() >= nav.right());
+            assert_eq!(body.left(), nav.right() + px(padding / 2.));
             assert!(body.right() <= px(width));
             assert_eq!(
                 body.size.height,

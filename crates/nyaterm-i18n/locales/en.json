@@ -3383,6 +3383,13 @@
     "unread": "Unread"
   },
   "settings": {
+    "basicPreferences": "Basic settings",
+    "windowConnectionBehavior": "Window and connection behavior",
+    "sessionBehavior": "Session behavior",
+    "cursorSettings": "Cursor",
+    "fileTransferSettings": "Files and editors",
+    "transferPerformance": "Transfer performance",
+    "hostVerification": "Host verification",
     "connectionTypes": "Connection type visibility and order",
     "connectionTypesDescription": "Drag to reorder; the first type is the default. Hiding types does not affect existing connections.",
     "connectionTypesDefaultBadge": "Default",

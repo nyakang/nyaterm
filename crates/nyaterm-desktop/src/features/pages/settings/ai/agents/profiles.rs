@@ -1,7 +1,7 @@
 use crate::features::ai::agent_management::AgentManagementView;
 use crate::features::ai::agent_settings::status::{ProfileAction, project};
 use crate::features::ai::agent_settings::{default_selectable, execution_unavailable_key};
-use crate::features::pages::settings::ai::{ai_card, ai_field};
+use crate::features::pages::settings::ai::{ai_field, ai_section};
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::pages::settings::settings_form_row;
 use gpui::{Context, FontWeight, div, prelude::*, px, rgb};
@@ -109,7 +109,7 @@ impl SettingsPanel {
             content = content.child(div().text_color(rgb(palette.warning)).child(error.clone()));
         }
         // Unknown strategies remain editable for compatibility, but are not offered as runnable agents.
-        ai_card(palette, div().child(t!("ai.localAgents")), div(), content)
+        ai_section(palette, div().child(t!("ai.localAgents")), div(), content)
     }
 
     fn ai_agent_profile_card(

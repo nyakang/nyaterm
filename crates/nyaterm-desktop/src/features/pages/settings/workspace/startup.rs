@@ -1,4 +1,4 @@
-use gpui::{Context, IntoElement, div, prelude::*, px, rgb};
+use gpui::{Context, IntoElement, div, prelude::*, px, rgb, rgba};
 use nyaterm_core::connection_tree::NodeKind;
 use nyaterm_core::models::sessions::{Group, SavedConnection};
 use nyaterm_core::models::startup::{StartupMode, supports_automatic_start};
@@ -197,7 +197,15 @@ impl SettingsPanel {
                 content = content.child(t!("settings.startupEmpty").to_string());
             }
             content = content
-                .child(rows.overflow_y_scrollbar())
+                .child(
+                    div()
+                        .min_w_0()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(rgba((palette.border << 8) | 0x80))
+                        .p_3()
+                        .child(rows.overflow_y_scrollbar()),
+                )
                 .child(settings_form_row(
                     palette,
                     t!("settings.startupAdd"),
@@ -212,7 +220,7 @@ impl SettingsPanel {
                 .child(
                     div()
                         .text_size(px(12.))
-                        .text_color(rgb(palette.text_dimmed))
+                        .text_color(rgb(palette.text_muted))
                         .child(t!("settings.startupTargetsHint").to_string()),
                 );
         } else if matches!(mode, StartupMode::Unknown(_)) {
