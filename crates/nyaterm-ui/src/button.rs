@@ -233,7 +233,10 @@ impl NyaButton {
 
 impl RenderOnce for NyaButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let icon_only = self.label.is_empty() && self.icon_path.is_some() && self.content.is_none();
+        let icon_only = self.label.is_empty()
+            && self.rich_label.is_none()
+            && self.icon_path.is_some()
+            && self.content.is_none();
         if self.autofocus && !self.disabled && !self.loading {
             // Initialize the same keyed focus state used by gpui-kit's Button.
             // Render it in this scope below so its focus ring and keyboard clicks
@@ -487,7 +490,7 @@ mod tests {
     use gpui::{
         Context, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent,
         Keystroke, ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext,
-        Window, div,
+        Window, div, px,
     };
 
     use super::NyaButton;
@@ -496,6 +499,68 @@ mod tests {
         show_button: bool,
         other_focus: FocusHandle,
         clicks: usize,
+    }
+
+    struct RichLabelHost {
+        form_control: bool,
+        clicks: usize,
+    }
+
+    impl Render for RichLabelHost {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let mut button = NyaButton::new("rich-label-button", "")
+                .icon("icons/copy.svg")
+                .rich_label(
+                    div()
+                        .w(px(96.))
+                        .h(px(16.))
+                        .debug_selector(|| "rich-label-content".into())
+                        .child("Copy address"),
+                )
+                .accessibility_label("Copy address")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.clicks += 1;
+                    cx.notify();
+                }));
+            if self.form_control {
+                button = button.form_control();
+            }
+            div().size_full().child(
+                div().flex().child(
+                    div()
+                        .debug_selector(|| "rich-label-button-bounds".into())
+                        .child(button),
+                ),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn icon_with_rich_label_renders_and_clicks_without_a_plain_label(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (host, cx) = cx.add_window_view(|_, _| RichLabelHost {
+            form_control: false,
+            clicks: 0,
+        });
+        for (index, form_control) in [false, true].into_iter().enumerate() {
+            host.update(cx, |host, cx| {
+                host.form_control = form_control;
+                cx.notify();
+            });
+            cx.update(|window, cx| {
+                let _ = window.draw(cx);
+            });
+            let label = cx
+                .debug_bounds("rich-label-content")
+                .expect("rich label must render even when the plain label is empty");
+            let button = cx.debug_bounds("rich-label-button-bounds").unwrap();
+            assert_eq!(label.size.width, px(96.));
+            assert!(label.origin.x >= button.origin.x);
+            assert!(label.right() <= button.right());
+            assert!(button.size.width > label.size.width);
+            cx.simulate_click(label.center(), gpui::Modifiers::default());
+            assert_eq!(host.read_with(cx, |host, _| host.clicks), index + 1);
+        }
     }
 
     fn press_enter(cx: &mut VisualTestContext) {
