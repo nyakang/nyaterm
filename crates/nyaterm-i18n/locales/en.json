@@ -922,6 +922,7 @@
     "riskUnrated": "Unrated",
     "thoughtComplete": "Thought",
     "timeoutMs": "Timeout (ms)",
+    "timeoutHint": "Limits built-in AI requests and external Agent setup. External Agent turns, including tool use and approval waits, have no total time limit and can be stopped manually.",
     "title": "AI",
     "refreshProviders": "Test all provider connections and refresh models",
     "providerProtocolChatCompletions": "/chat/completions (OpenAI-compatible)",

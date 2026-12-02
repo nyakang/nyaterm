@@ -922,6 +922,7 @@
     "riskUnrated": "Sem classificação",
     "thoughtComplete": "Pensamento",
     "timeoutMs": "Tempo limite (ms)",
+    "timeoutHint": "Limita as solicitações da IA integrada e a inicialização de Agents externos. Após o início da execução, a tarefa inteira, incluindo ferramentas e espera por aprovação, não tem limite total de tempo e pode ser interrompida manualmente.",
     "title": "IA",
     "refreshProviders": "Teste todas as conexões do provedor e atualize os modelos",
     "providerProtocolChatCompletions": "/chat/completions (compatível com OpenAI)",

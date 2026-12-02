@@ -54,6 +54,19 @@ Codex permission requests reference partial tool updates. The client records pen
 
 The retained private app-server client also accepts only current-thread NyaTerm MCP tool confirmations with an empty form schema. Resuming refreshes the MCP credential and approval policy, fixing #1318 for backports to the pre-ACP integration.
 
+## Request timeouts
+
+The configured AI request timeout bounds external ACP setup through initialization,
+session creation/restoration, approval-mode negotiation and model selection. Once
+`session/prompt` begins, the turn has no total deadline: reasoning, tool execution
+and permission waits may continue until completion or explicit cancellation.
+Cancellation still revokes pending approvals and MCP credentials, notifies the
+Agent, and terminates its owned process tree after the existing grace period.
+Inspect, authentication and logout operations retain their deadlines. Version and
+Codex configuration probes retain their separate startup limits. Built-in AI
+request and tool-step timeout policies are unchanged; no settings format changes
+are required.
+
 ## Compatibility
 
 Settings schema 8 adds `external_agents`. An absent field migrates legacy Codex and Claude settings exactly once to `builtin-codex` and `builtin-claude`; an empty list means intentionally deleted profiles and is not reseeded. Old executable paths remain legacy engine hints, never ACP adapter commands. Unknown strategy IDs and profile extension fields survive saves. Legacy fields remain serialized for supported-data compatibility.

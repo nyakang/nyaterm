@@ -935,6 +935,7 @@
     "riskUnrated": "Non évalué",
     "thoughtComplete": "Réflexion",
     "timeoutMs": "Délai d'expiration (ms)",
+    "timeoutHint": "Limite les requêtes de l’IA intégrée et l’initialisation des Agents externes. Une fois lancée, une tâche d’Agent externe, y compris les outils et l’attente d’approbation, n’a pas de durée maximale et peut être arrêtée manuellement.",
     "title": "IA",
     "refreshProviders": "Actualiser les fournisseurs",
     "providerProtocolChatCompletions": "OpenAI Chat Completions",
