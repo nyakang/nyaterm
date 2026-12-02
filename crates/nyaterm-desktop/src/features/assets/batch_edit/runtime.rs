@@ -180,14 +180,19 @@ impl NyaTermApp {
         }
         .to_string();
         let selected = select_initial_value(draft, field);
-        if let Some(input) = self.existing_text_input(field.text_input_id()) {
+        if let Some(input) = self.existing_text_input(
+            crate::features::assets::batch_edit::field_policy::batch_field_text_input_id(field),
+        ) {
             input.update(cx, |state, cx| {
                 if state.value(cx) != value {
                     state.set_content_silent(&value, cx);
                 }
             });
         }
-        if let Some(select) = self.selects.field(&field.select_id()) {
+        if let Some(select) = self
+            .selects
+            .field(&crate::features::assets::batch_edit::field_policy::batch_field_select_id(field))
+        {
             select.update(cx, |state, cx| state.set_selected_value(selected, cx));
         }
     }
@@ -253,7 +258,11 @@ impl NyaTermApp {
     /// Close without touching the native window; used by the window's own
     /// close handler, which removes the window itself.
     pub(in crate::features) fn dismiss_asset_batch_edit(&mut self, cx: &mut Context<Self>) {
-        if let Some(input) = self.existing_text_input(BatchFieldKey::Password.text_input_id()) {
+        if let Some(input) = self.existing_text_input(
+            crate::features::assets::batch_edit::field_policy::batch_field_text_input_id(
+                BatchFieldKey::Password,
+            ),
+        ) {
             input.update(cx, |state, cx| state.discard_content(cx));
         }
         self.start_workspace.clear_asset_batch_edit();
@@ -437,7 +446,7 @@ impl NyaTermApp {
                 }
             };
             let input = self.text_input(
-                field.text_input_id(),
+                crate::features::assets::batch_edit::field_policy::batch_field_text_input_id(field),
                 &seed,
                 TextInputSetup::placeholder(placeholder),
                 cx,
@@ -469,7 +478,14 @@ impl NyaTermApp {
                 .asset_batch()
                 .replacement_password()
                 .to_string();
-            let input = self.text_input(BatchFieldKey::Password.text_input_id(), &seed, setup, cx);
+            let input = self.text_input(
+                crate::features::assets::batch_edit::field_policy::batch_field_text_input_id(
+                    BatchFieldKey::Password,
+                ),
+                &seed,
+                setup,
+                cx,
+            );
             let disabled = disabled || self.start_workspace.asset_batch_saving();
             input.update(cx, |state, cx| state.set_disabled(disabled, cx));
         }
@@ -765,7 +781,13 @@ impl NyaTermApp {
         let disabled = disabled
             || !self.start_workspace.asset_batch().field_available(field)
             || self.start_workspace.asset_batch_saving();
-        let select = self.select_entity(field.select_id(), options, selected, disabled, cx);
+        let select = self.select_entity(
+            crate::features::assets::batch_edit::field_policy::batch_field_select_id(field),
+            options,
+            selected,
+            disabled,
+            cx,
+        );
         select.update(cx, |state, cx| {
             state.set_placeholder(gpui::SharedString::from(placeholder), cx);
         });
@@ -816,7 +838,9 @@ impl NyaTermApp {
             )),
         };
         let cancelled_status = t!("dialog.rdpCustomDriveSelectionCancelled").to_string();
-        let input = self.existing_text_input(field.text_input_id());
+        let input = self.existing_text_input(
+            crate::features::assets::batch_edit::field_policy::batch_field_text_input_id(field),
+        );
         let receiver = cx.prompt_for_paths(options);
         self.shell
             .set_status(t!("dialog.rdpCustomDriveSelecting").to_string());
@@ -1116,12 +1140,12 @@ mod tests {
                 BatchFieldKey::SpiceReconnectAttempts,
             ] {
                 assert!(
-                    app.existing_text_input(field.text_input_id()).is_some(),
+                    app.existing_text_input(crate::features::assets::batch_edit::field_policy::batch_field_text_input_id(field)).is_some(),
                     "{field:?}"
                 );
             }
             let field = BatchFieldKey::SpiceTlsPort;
-            let input = app.existing_text_input(field.text_input_id()).unwrap();
+            let input = app.existing_text_input(crate::features::assets::batch_edit::field_policy::batch_field_text_input_id(field)).unwrap();
             assert_eq!(input.read(cx).value(cx), "5901");
             input.update(cx, |state, cx| state.set_content_silent("5999", cx));
             app.start_workspace
@@ -1130,7 +1154,7 @@ mod tests {
             app.undo_asset_batch_field(field, cx);
             assert_eq!(input.read(cx).value(cx), "5901");
             let ca = app
-                .existing_text_input(BatchFieldKey::SpiceCaPem.text_input_id())
+                .existing_text_input(crate::features::assets::batch_edit::field_policy::batch_field_text_input_id(BatchFieldKey::SpiceCaPem))
                 .unwrap();
             assert_eq!(ca.read(cx).value(cx), "certificate\nsecond line");
         });
