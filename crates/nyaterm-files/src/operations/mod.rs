@@ -214,7 +214,7 @@ pub fn execute_file_operation(
                         {
                             return Err(error);
                         }
-                        reject_existing(&target_service, &intent.target_directory, &target)?;
+                        reject_existing(&target_service, &target)?;
                     }
                 }
             }
@@ -256,13 +256,13 @@ pub fn execute_file_operation(
                 FileMutation::CreateFile(name) => {
                     validate_name(source_service.kind(), &name)?;
                     let target = source_service.child_path(&directory, &name)?;
-                    reject_existing(&source_service, &directory, &target.display_path)?;
+                    reject_existing(&source_service, &target.display_path)?;
                     source_service.create_file_remote_path(&target, Some(0o644))
                 }
                 FileMutation::Rename { source, name } => {
                     validate_name(source_service.kind(), &name)?;
                     let target = source_service.child_path(&directory, &name)?;
-                    reject_existing(&source_service, &directory, &target.display_path)?;
+                    reject_existing(&source_service, &target.display_path)?;
                     source_service.rename_remote_paths_no_replace(&source, &target)
                 }
             };
@@ -287,22 +287,45 @@ fn validate_name(kind: FileBrowserBackendKind, name: &str) -> anyhow::Result<()>
     }
 }
 
-fn reject_existing(
-    service: &FileBrowserService,
-    directory: &RemoteFilePath,
-    target: &str,
-) -> anyhow::Result<()> {
-    if service
-        .list_dir_path(directory)?
-        .iter()
-        .any(|entry| crate::file_browser::file_browser_path_eq(service.kind(), &entry.path, target))
-    {
-        Err(anyhow::anyhow!(
+fn reject_existing(service: &FileBrowserService, target: &str) -> anyhow::Result<()> {
+    // A single stat of the destination is enough. The previous full
+    // directory listing cost a round trip per symlink plus identity
+    // lookups on SFTP, and any transient listing failure aborted an
+    // otherwise valid rename, copy or create. The probe uses lstat
+    // semantics (see `remote_file_properties`), so even a dangling
+    // link at the destination is still detected as existing.
+    match service.remote_file_properties(&RemoteFilePath::new(target)) {
+        Ok(_) => Err(anyhow::anyhow!(
             "destination already exists; source was kept"
-        ))
-    } else {
-        Ok(())
+        )),
+        Err(error) if file_error_is_not_found(&error) => Ok(()),
+        Err(error) => Err(error),
     }
+}
+
+/// True when the error means "no such file": the destination is absent
+/// and the operation may proceed. Any other probe failure is reported
+/// instead of being mistaken for an absent destination.
+fn file_error_is_not_found(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        matches!(
+            cause.downcast_ref::<russh_sftp::client::error::Error>(),
+            Some(russh_sftp::client::error::Error::Status(status))
+                if status.status_code == russh_sftp::protocol::StatusCode::NoSuchFile
+        ) || matches!(
+            cause
+                .downcast_ref::<std::io::Error>()
+                .map(std::io::Error::kind),
+            Some(std::io::ErrorKind::NotFound)
+        ) || matches!(
+            cause.downcast_ref::<nyaterm_android::error::AdbError>(),
+            Some(nyaterm_android::error::AdbError::FileMissing)
+        ) || matches!(
+            cause.downcast_ref::<nyaterm_android::mtp::ErrorCode>(),
+            Some(nyaterm_android::mtp::ErrorCode::NotFound)
+        )
+    }) || error.to_string().contains("No such file")
+        || error.to_string().contains("no such file")
 }
 
 #[cfg(test)]
