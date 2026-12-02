@@ -3281,6 +3281,29 @@
     "title": "Porta serial"
   },
   "serialSend": {
+    "targets": {
+      "visible": "Visível",
+      "background": "Segundo plano",
+      "active": "Terminal ativo",
+      "count": "Enviar para %{count} sessões",
+      "current": "Atual: %{target}",
+      "includesBackground": "Este espaço, incluindo sessões em segundo plano",
+      "unavailable": "%{count} indisponíveis",
+      "running": "Enviando: %{target}",
+      "left": "Esquerda",
+      "right": "Direita",
+      "top": "Acima",
+      "bottom": "Abaixo",
+      "workspace": "Espaço de trabalho",
+      "tab": "Aba %{number}",
+      "unplaced": "Fora do layout visível",
+      "closed": "Fechada",
+      "lastLocation": "Última posição: %{location}",
+      "interrupted": "Interrompida",
+      "paused": "Pausada / excluída",
+      "locate": "Localizar",
+      "marker": "Destino do envio"
+    },
     "tabs": {
       "add": "Adicionar aba de envio",
       "close": "Fechar aba de envio",

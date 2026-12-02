@@ -3281,6 +3281,29 @@
     "title": "シリアルポート"
   },
   "serialSend": {
+    "targets": {
+      "visible": "表示中",
+      "background": "バックグラウンド",
+      "active": "アクティブな端末",
+      "count": "%{count} セッションに送信",
+      "current": "現在：%{target}",
+      "includesBackground": "このワークスペース（バックグラウンドを含む）",
+      "unavailable": "%{count} 件が利用不可",
+      "running": "送信中：%{target}",
+      "left": "左",
+      "right": "右",
+      "top": "上",
+      "bottom": "下",
+      "workspace": "ワークスペース",
+      "tab": "タブ %{number}",
+      "unplaced": "現在のレイアウト外",
+      "closed": "閉じたセッション",
+      "lastLocation": "最後の位置：%{location}",
+      "interrupted": "中断",
+      "paused": "一時停止／除外",
+      "locate": "表示",
+      "marker": "送信先"
+    },
     "tabs": {
       "add": "送信タブを追加",
       "close": "送信タブを閉じる",

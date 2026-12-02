@@ -1,5 +1,4 @@
 use gpui::{Context, FontWeight, IntoElement, KeyDownEvent, div, prelude::*, px, rgb, rgba};
-use nyaterm_transport::SessionKind;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaCheckbox, NyaPopover, NyaPopoverAlign, NyaPopoverPlacement,
     NyaScrollable, NyaTooltip,
@@ -22,98 +21,10 @@ impl NyaTermApp {
             SendCommandTarget::Sessions(selection) => Some(selection),
             _ => None,
         };
-        let sessions = self
-            .session
-            .ordered_sessions()
-            .into_iter()
-            .filter(|session| self.send_command_session_supported(&session.id))
-            .collect::<Vec<_>>();
-        let raw_names = sessions
-            .iter()
-            .map(|session| self.session.display_name_by_info(session))
-            .collect::<Vec<_>>();
-        let disambiguated_names = sessions
-            .iter()
-            .enumerate()
-            .map(|(index, _)| {
-                let name = &raw_names[index];
-                let duplicate = raw_names.iter().filter(|label| *label == name).count() > 1;
-                if duplicate {
-                    format!("{name} · #{}", index + 1)
-                } else {
-                    name.clone()
-                }
-            })
-            .collect::<Vec<_>>();
-        let full_labels = sessions
-            .iter()
-            .enumerate()
-            .map(|(index, session)| {
-                let protocol = protocol_label(session.kind);
-                if protocol.is_empty() {
-                    disambiguated_names[index].clone()
-                } else {
-                    format!("{} · {protocol}", disambiguated_names[index])
-                }
-            })
-            .collect::<Vec<_>>();
-
+        let rows = &state.targets.rows;
         let empty_manual_selection = selection.is_some_and(|selected| selected.ids().is_empty());
-        let (label, tooltip) = match &state.send.target {
-            SendCommandTarget::Current => (
-                t!("serialSend.currentSession").to_string(),
-                t!("serialSend.target").to_string(),
-            ),
-            SendCommandTarget::AllSessions => (
-                t!("serialSend.allSessions").to_string(),
-                t!("serialSend.target").to_string(),
-            ),
-            SendCommandTarget::Group(id) => {
-                let text = state
-                    .group_targets
-                    .iter()
-                    .find(|(group_id, _, _)| group_id == id)
-                    .map(|(_, name, count)| {
-                        t!("serialSend.groupSession", name = name, count = count).to_string()
-                    })
-                    .unwrap_or_else(|| t!("network.group").to_string());
-                let tip = format!("{} · {text}", t!("serialSend.target"));
-                (text, tip)
-            }
-            SendCommandTarget::Sessions(selected) if selected.ids().is_empty() => (
-                t!("serialSend.chooseSessions").to_string(),
-                format!(
-                    "{} · {}",
-                    t!("serialSend.target"),
-                    t!("serialSend.noTarget")
-                ),
-            ),
-            SendCommandTarget::Sessions(selected) if selected.ids().len() == 1 => {
-                let text = sessions
-                    .iter()
-                    .position(|session| selected.contains(&session.id))
-                    .map(|index| full_labels[index].clone())
-                    .unwrap_or_else(|| t!("serialSend.unavailableTargets", count = 1).to_string());
-                let tip = format!("{} · {text}", t!("serialSend.target"));
-                (text, tip)
-            }
-            SendCommandTarget::Sessions(selected) => {
-                let text =
-                    t!("serialSend.selectedTargets", count = selected.ids().len()).to_string();
-                let picked = sessions
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, session)| selected.contains(&session.id))
-                    .map(|(index, _)| full_labels[index].as_str())
-                    .collect::<Vec<_>>();
-                let tip = if picked.is_empty() {
-                    format!("{} · {text}", t!("serialSend.target"))
-                } else {
-                    format!("{text}：{}", picked.join("、"))
-                };
-                (text, tip)
-            }
-        };
+        let label = state.target_summary.clone();
+        let tooltip = state.target_tooltip.clone();
 
         let mut modes = vec![
             (
@@ -135,7 +46,11 @@ impl NyaTermApp {
         let mut content = div()
             .id("send-command.target-content")
             .debug_selector(|| "send-command.target-content".into())
-            .w(px(268.))
+            .w(px(if state.send.viewport_width > 0. {
+                (state.send.viewport_width - 16.).clamp(240., 352.)
+            } else {
+                352.
+            }))
             .p(px(6.))
             .bg(rgb(palette.surface_elevated))
             .border_1()
@@ -146,6 +61,7 @@ impl NyaTermApp {
             .flex()
             .flex_col()
             .gap(px(2.))
+            .tab_group()
             .track_focus(self.send_command.target_picker_focus())
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 if this.send_command.active_id() != tab_id {
@@ -195,10 +111,11 @@ impl NyaTermApp {
 
         let empty_selection = SendCommandSelection::default();
         let selection_value = selection.unwrap_or(&empty_selection);
-        let selected_count = selection_value.ids().len();
-        let any_available = sessions
+        let selected_count =
+            selection.map_or(state.target_count, |selection| selection.ids().len());
+        let any_available = rows
             .iter()
-            .any(|session| self.send_command_session_available(&session.id));
+            .any(|row| !row.closed && self.send_command_session_available(&row.id));
 
         content = content.child(
             div()
@@ -292,7 +209,7 @@ impl NyaTermApp {
                                     .small()
                                     .compact()
                                     .height(px(22.))
-                                    .disabled(state.is_sending || selection_value.ids().is_empty())
+                                    .disabled(state.is_sending || selected_count == 0)
                                     .on_click(cx.listener(
                                         move |this, _, _, cx| {
                                             if this.send_command.active_id() != tab_id {
@@ -311,99 +228,141 @@ impl NyaTermApp {
                 ),
         );
 
-        let missing_ids = selection_value
-            .ids()
-            .iter()
-            .filter(|id| !sessions.iter().any(|session| &session.id == *id))
-            .cloned()
-            .collect::<Vec<_>>();
-
-        if sessions.is_empty() && missing_ids.is_empty() {
-            content = content.child(
+        let mut list = div()
+            .id("send-command.target-list")
+            .debug_selector(|| "send-command.target-list".into())
+            .max_h(px(216.))
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .pt(px(2.));
+        if rows.is_empty() {
+            list = list.child(
                 div()
-                    .id("send-command.target-list")
-                    .debug_selector(|| "send-command.target-list".into())
-                    .h(px(32.))
                     .px_2()
-                    .flex()
-                    .items_center()
                     .text_size(px(12.))
-                    .text_color(rgb(palette.text_muted))
                     .child(t!("serialSend.noTarget")),
             );
-        } else {
-            let mut list = div()
-                .id("send-command.target-list")
-                .debug_selector(|| "send-command.target-list".into())
-                .max_h(px(216.))
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .pt(px(2.));
-            for (index, session) in sessions.iter().enumerate() {
-                let checked = selection_value.contains(&session.id);
-                let disconnected = !self.send_command_session_available(&session.id);
-                let protocol = protocol_label(session.kind);
-                let detail = match (protocol.is_empty(), disconnected) {
-                    (true, false) => String::new(),
-                    (false, false) => protocol.to_string(),
-                    (true, true) => t!("serialSend.targetUnavailable").to_string(),
-                    (false, true) => format!("{protocol} · {}", t!("serialSend.targetUnavailable")),
-                };
-                let id = session.id.clone();
-                let kind = session.kind;
-                let row_id = format!("send-command.target-row-{id}");
-                let mut checkbox = NyaCheckbox::new(format!("send-command.target-{id}"))
-                    .menu_row()
-                    .label(disambiguated_names[index].clone())
-                    .checked(checked)
-                    .disabled(state.is_sending || (!checked && disconnected))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if this.send_command.active_id() != tab_id {
-                            return;
-                        }
-                        // Revalidate after rendering: a session may have closed or moved.
-                        let selected = matches!(
-                            this.send_command.target(),
-                            SendCommandTarget::Sessions(s) if s.contains(&id)
-                        );
-                        if selected || this.send_command_session_available(&id) {
-                            this.send_command.toggle_target_session(id.clone(), kind);
-                            cx.notify();
-                        }
-                    }));
-                if !detail.is_empty() {
-                    checkbox = checkbox.detail(detail);
-                }
+        }
+        let mut previous_group = None;
+        for row in rows {
+            if previous_group != Some(&row.group) {
                 list = list.child(
                     div()
-                        .min_w_0()
-                        .flex_none()
-                        .debug_selector(move || row_id.clone())
-                        .child(checkbox),
+                        .px_2()
+                        .pt_1()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight(600.))
+                        .text_color(rgb(palette.text_muted))
+                        .child(row.group.clone()),
                 );
+                previous_group = Some(&row.group);
             }
-            for (index, id) in missing_ids.into_iter().enumerate() {
-                list = list.child(
-                    div().min_w_0().flex_none().child(
-                        NyaCheckbox::new(format!("send-command.missing-target-{index}"))
-                            .menu_row()
-                            .label(t!("serialSend.targetUnavailable"))
-                            .checked(true)
-                            .disabled(state.is_sending)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if this.send_command.active_id() != tab_id {
-                                    return;
+            let checked = if state.is_sending {
+                row.selected
+            } else if selection.is_some() {
+                selection_value.contains(&row.id)
+            } else {
+                row.selected && row.available
+            };
+            let id = row.id.clone();
+            let focus_id = id.clone();
+            let hover_id = id.clone();
+            let locate_id = id.clone();
+            let kind = row.kind;
+            let row_id = format!("send-command.target-row-{id}");
+            let row_tip = format!("{}\n{}", row.label(), row.detail());
+            let checkbox = NyaCheckbox::new(format!("send-command.target-{id}"))
+                .menu_row()
+                .label(row.label())
+                .accessibility_label(row_tip.clone())
+                .checked(checked)
+                .disabled(state.is_sending || (!checked && !self.send_command_session_available(&id)))
+                .on_focus_change(cx.listener(move |this, focused, _, cx| {
+                    if this.send_command.active_id() == tab_id {
+                        this.preview_send_command_target(&focus_id, *focused, true, cx);
+                    }
+                }))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.send_command.active_id() != tab_id {
+                        return;
+                    }
+                    let selected = matches!(this.send_command.target(), SendCommandTarget::Sessions(s) if s.contains(&id));
+                    if selected || this.send_command_session_available(&id) {
+                        // Editing a dynamic mode creates an explicit selection of
+                        // its actual recipients, never its paused/excluded members.
+                        if !matches!(this.send_command.target(), SendCommandTarget::Sessions(_)) {
+                            let mut selection = SendCommandSelection::default();
+                            for row in this.resolve_send_command_targets().rows {
+                                if row.selected && row.available {
+                                    selection.toggle(row.id, row.kind);
                                 }
-                                this.send_command
-                                    .toggle_target_session(id.clone(), SessionKind::Ssh);
-                                cx.notify();
-                            })),
+                            }
+                            this.send_command.set_target(SendCommandTarget::Sessions(selection));
+                        }
+                        this.send_command.toggle_target_session(id.clone(), kind);
+                        this.remember_send_command_targets();
+                        cx.notify();
+                    }
+                }));
+            let detail = row.detail();
+            list = list.child(
+                div()
+                    .id(format!("send-command.target-container-{}", row.id))
+                    .min_w_0()
+                    .flex_none()
+                    .tooltip(move |window, cx| NyaTooltip::new(row_tip.clone()).build(window, cx))
+                    .on_hover(cx.listener(move |this, hovered, _, cx| {
+                        if this.send_command.active_id() == tab_id {
+                            this.preview_send_command_target(&hover_id, *hovered, false, cx);
+                        }
+                    }))
+                    .child(div().debug_selector(move || row_id.clone()).child(checkbox))
+                    .child(
+                        div()
+                            .pl(px(30.))
+                            .pr_1()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .text_size(px(10.))
+                                    .text_color(rgb(palette.text_muted))
+                                    .child(detail),
+                            )
+                            .when(!row.closed, |el| {
+                                el.child(
+                                    NyaButton::new(
+                                        format!("send-command.locate-{}", row.id),
+                                        t!("serialSend.targets.locate"),
+                                    )
+                                    .variant(NyaButtonVariant::Ghost)
+                                    .small()
+                                    .compact()
+                                    .height(px(22.))
+                                    .on_click(cx.listener(
+                                        move |this, _, window, cx| {
+                                            if this.send_command.active_id() != tab_id
+                                                || !this.session.has_session(&locate_id)
+                                            {
+                                                return;
+                                            }
+                                            // Only this explicit operation activates a session. Keep the keyboard in the picker.
+                                            this.activate_workspace_pane(locate_id.clone(), cx);
+                                            window
+                                                .focus(this.send_command.target_picker_focus(), cx);
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
+                            }),
                     ),
-                );
-            }
-            content = content.child(list.overflow_y_scrollbar());
+            );
         }
+        content = content.child(list.overflow_y_scrollbar());
 
         let is_broadcast = state.is_broadcast;
         let broadcast_active = is_broadcast && state.target_count > 0;
@@ -458,7 +417,6 @@ impl NyaTermApp {
             .content(trailing)
             .height(px(32.))
             .accessibility_label(accessible_label)
-            .disabled(state.is_sending)
             .track_focus(self.send_command.target_trigger_focus())
             .on_click(cx.listener(move |this, _, window, cx| {
                 if this.send_command.active_id() != tab_id {
@@ -521,19 +479,5 @@ impl NyaTermApp {
             cx.notify();
         }))
         .into_any_element()
-    }
-}
-
-fn protocol_label(kind: SessionKind) -> &'static str {
-    match kind {
-        SessionKind::Ssh => "SSH",
-        SessionKind::Et => "ET",
-        SessionKind::Mosh => "Mosh",
-        SessionKind::LocalPty => "Local",
-        SessionKind::Telnet => "Telnet",
-        SessionKind::RawTcp => "TCP",
-        SessionKind::Serial => "Serial",
-        SessionKind::AdbShell => "ADB",
-        _ => "",
     }
 }

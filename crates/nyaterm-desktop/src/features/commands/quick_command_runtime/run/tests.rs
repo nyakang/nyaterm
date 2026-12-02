@@ -1077,7 +1077,7 @@ fn command_send_selected_targets_ignore_sync_receive_and_stay_pinned_across_roun
             .apply_control_input(SendCommandControlFocus::Count, "2".into());
         app.send_bottom_command(false, cx);
     });
-    fixture.cx.run_until_parked();
+    fixture.wait_for_send_command_progress(2);
     fixture.assert_wire(0, b"");
     fixture.assert_wire(1, b"chosen\r");
     fixture.assert_wire(2, b"chosen\r");
@@ -1093,6 +1093,7 @@ fn command_send_selected_targets_ignore_sync_receive_and_stay_pinned_across_roun
         assert_eq!(app.send_command_target_session_ids(), ids[1..]);
     });
     fixture.advance();
+    fixture.wait_for_send_command_progress(4);
     fixture.assert_wire(0, b"");
     fixture.assert_wire(1, b"chosen\r");
     fixture.assert_wire(2, b"chosen\r");
@@ -1677,5 +1678,44 @@ fn command_send_concurrent_hex_runs_yield_and_cancel_without_starving_the_peer()
         assert_eq!(app.send_command.presentation(cx).completed, 16 * 1024);
         app.send_command.switch_tab(second);
         assert_eq!(app.send_command.presentation(cx).completed, 48 * 1024);
+    });
+}
+
+#[test]
+fn command_send_current_never_moves_to_new_focus_or_a_reconnected_instance() {
+    use crate::send_command::{SendCommandControlFocus, SendCommandTarget};
+    let mut fixture = WireFixture::new(2);
+    let ids = fixture.ids.clone();
+    fixture.cx.update_entity(&fixture.app, |app, cx| {
+        app.set_send_command_target(SendCommandTarget::Current, cx);
+        app.send_command.apply_draft("pinned".into());
+        app.send_command
+            .apply_control_input(SendCommandControlFocus::Count, "3".into());
+        app.send_command
+            .apply_control_input(SendCommandControlFocus::Interval, "1".into());
+        app.send_bottom_command(false, cx);
+    });
+    fixture.wait_for_send_command_progress(1);
+    fixture.assert_wire(0, b"pinned\r");
+    fixture.assert_wire(1, b"");
+    fixture.cx.update_entity(&fixture.app, |app, _| {
+        app.session.select_active_session(&ids[1]);
+        assert_eq!(app.resolve_send_command_targets().ids(), [ids[0].clone()]);
+    });
+    fixture.advance();
+    fixture.wait_for_send_command_progress(2);
+    fixture.assert_wire(0, b"pinned\r");
+    fixture.assert_wire(1, b"");
+    fixture.cx.update_entity(&fixture.app, |app, _| {
+        // Reconnection happens entirely between polls; ID equality alone is insufficient.
+        app.session.metadata_mut(&ids[0]).unwrap().disconnected = true;
+        assert!(app.session.clear_session_disconnected(&ids[0]));
+        assert!(app.resolve_send_command_targets().ids().is_empty());
+    });
+    fixture.advance();
+    fixture.assert_wire(0, b"");
+    fixture.assert_wire(1, b"");
+    fixture.cx.update_entity(&fixture.app, |app, _| {
+        assert!(!app.send_command.is_sending())
     });
 }

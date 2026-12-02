@@ -3281,6 +3281,29 @@
     "title": "選擇序列埠"
   },
   "serialSend": {
+    "targets": {
+      "visible": "目前顯示",
+      "background": "背景",
+      "active": "作用中終端",
+      "count": "傳送至 %{count} 個工作階段",
+      "current": "目前：%{target}",
+      "includesBackground": "本工作區，包含背景工作階段",
+      "unavailable": "%{count} 個無法使用",
+      "running": "正在傳送：%{target}",
+      "left": "左側",
+      "right": "右側",
+      "top": "上方",
+      "bottom": "下方",
+      "workspace": "工作區",
+      "tab": "分頁 %{number}",
+      "unplaced": "不在目前配置中",
+      "closed": "已關閉",
+      "lastLocation": "最後已知位置：%{location}",
+      "interrupted": "已中斷",
+      "paused": "已暫停／已排除",
+      "locate": "定位",
+      "marker": "傳送目標"
+    },
     "tabs": {
       "add": "新增傳送分頁",
       "close": "關閉傳送分頁",

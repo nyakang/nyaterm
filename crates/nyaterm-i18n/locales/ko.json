@@ -3281,6 +3281,29 @@
     "title": "시리얼 포트"
   },
   "serialSend": {
+    "targets": {
+      "visible": "표시 중",
+      "background": "백그라운드",
+      "active": "활성 터미널",
+      "count": "%{count}개 세션에 전송",
+      "current": "현재: %{target}",
+      "includesBackground": "이 작업 공간, 백그라운드 세션 포함",
+      "unavailable": "%{count}개 사용 불가",
+      "running": "전송 중: %{target}",
+      "left": "왼쪽",
+      "right": "오른쪽",
+      "top": "위쪽",
+      "bottom": "아래쪽",
+      "workspace": "작업 공간",
+      "tab": "탭 %{number}",
+      "unplaced": "현재 레이아웃 밖",
+      "closed": "닫힘",
+      "lastLocation": "마지막 위치: %{location}",
+      "interrupted": "중단됨",
+      "paused": "일시 중지 / 제외",
+      "locate": "위치 보기",
+      "marker": "전송 대상"
+    },
     "tabs": {
       "add": "전송 탭 추가",
       "close": "전송 탭 닫기",

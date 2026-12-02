@@ -353,6 +353,7 @@ impl NyaTermApp {
         session_id: &str,
         cx: &mut Context<Self>,
     ) {
+        self.remember_send_command_targets();
         if self.terminal_local_mode_session() == Some(session_id) {
             self.exit_terminal_local_mode(cx);
         }

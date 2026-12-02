@@ -3281,6 +3281,29 @@
     "title": "Serial port"
   },
   "serialSend": {
+    "targets": {
+      "visible": "Visible",
+      "background": "Background",
+      "active": "Active terminal",
+      "count": "Send to %{count} sessions",
+      "current": "Current: %{target}",
+      "includesBackground": "This workspace, including background sessions",
+      "unavailable": "%{count} unavailable",
+      "running": "Sending: %{target}",
+      "left": "Left",
+      "right": "Right",
+      "top": "Top",
+      "bottom": "Bottom",
+      "workspace": "Workspace",
+      "tab": "Tab %{number}",
+      "unplaced": "Outside the visible layout",
+      "closed": "Closed",
+      "lastLocation": "Last known: %{location}",
+      "interrupted": "Interrupted",
+      "paused": "Paused / excluded",
+      "locate": "Locate",
+      "marker": "Send target"
+    },
     "tabs": {
       "add": "Add send tab",
       "close": "Close send tab",

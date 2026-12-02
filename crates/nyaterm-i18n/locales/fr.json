@@ -3281,6 +3281,29 @@
     "title": "Port série"
   },
   "serialSend": {
+    "targets": {
+      "visible": "Visible",
+      "background": "Arrière-plan",
+      "active": "Terminal actif",
+      "count": "Envoyer à %{count} sessions",
+      "current": "Actuelle : %{target}",
+      "includesBackground": "Cet espace, sessions en arrière-plan incluses",
+      "unavailable": "%{count} indisponibles",
+      "running": "Envoi : %{target}",
+      "left": "Gauche",
+      "right": "Droite",
+      "top": "Haut",
+      "bottom": "Bas",
+      "workspace": "Espace de travail",
+      "tab": "Onglet %{number}",
+      "unplaced": "Hors de la disposition visible",
+      "closed": "Fermée",
+      "lastLocation": "Dernière position : %{location}",
+      "interrupted": "Interrompue",
+      "paused": "En pause / exclue",
+      "locate": "Localiser",
+      "marker": "Destinataire"
+    },
     "tabs": {
       "add": "Ajouter un onglet d’envoi",
       "close": "Fermer l’onglet d’envoi",

@@ -94,7 +94,7 @@ impl SendCommandFeatureState {
         if self.tab_name(id).is_none() {
             return false;
         }
-        self.target_picker_open = false;
+        self.set_target_picker_open(false);
         self.active_tab = id;
         self.reveal_active_tab = true;
         true
@@ -183,7 +183,7 @@ impl SendCommandFeatureState {
                 .id;
         }
         self.tabs.retain(|tab| !ids.contains(&tab.id));
-        self.target_picker_open = false;
+        self.set_target_picker_open(false);
         self.reveal_active_tab = true;
         true
     }
