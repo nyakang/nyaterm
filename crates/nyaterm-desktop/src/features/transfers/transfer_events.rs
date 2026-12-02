@@ -263,12 +263,51 @@ impl NyaTermApp {
                             // One transaction, one notify, however many events it took.
                             #[cfg(test)]
                             this.transfer.note_ui_batch(batch.len());
+                            let progress_only = batch
+                                .iter()
+                                .all(|event| matches!(event.event, TransferJobEvent::Progress(_)));
+                            let progress_ids = if progress_only {
+                                batch
+                                    .iter()
+                                    .map(|event| event.id.clone())
+                                    .collect::<Vec<_>>()
+                            } else {
+                                Vec::new()
+                            };
                             let mut dirty = false;
                             for event in batch {
                                 dirty |= this.apply_transfer_event(event, window, cx);
                             }
-                            this.reconcile_bulk_transfer_jobs();
-                            if dirty {
+                            if !progress_only {
+                                this.reconcile_bulk_transfer_jobs();
+                            }
+                            let workspaces = this.file_manager.all_workspaces().collect::<Vec<_>>();
+                            if progress_only {
+                                let rows = progress_ids
+                                    .iter()
+                                    .filter_map(|id| {
+                                        this.transfer.transfer_job(id).map(|job| {
+                                            (
+                                                job.row_snapshot(),
+                                                this.transfer.file_operation(id).cloned(),
+                                            )
+                                        })
+                                    })
+                                    .collect::<Vec<_>>();
+                                if dirty {
+                                    this.transfer_panel.update(cx, |panel, cx| {
+                                        panel.update_queue_progress(
+                                            rows.iter().map(|(row, _)| row.clone()).collect(),
+                                            cx,
+                                        )
+                                    });
+                                }
+                                for workspace in workspaces {
+                                    workspace.update(cx, |workspace, cx| {
+                                        workspace.update_queue_progress(&rows, cx)
+                                    });
+                                }
+                            } else if dirty {
                                 // Only the transfers panel. An app-wide notify here would
                                 // repaint the whole shell twenty times a second for a
                                 // progress bar, which is the pump this batching exists to
@@ -276,6 +315,10 @@ impl NyaTermApp {
                                 // else. Events that change something outside the panel
                                 // still notify the app from their own handlers.
                                 this.flush_transfer_panel_snapshot(cx);
+                                for workspace in workspaces {
+                                    workspace
+                                        .update(cx, |workspace, cx| workspace.invalidate_queue(cx));
+                                }
                             }
                         })
                     })
@@ -296,6 +339,32 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        // Progress never changes queue membership or admission. Apply it in place
+        // so a byte-count update cannot shift the entire historical job vector.
+        if let TransferJobEvent::Progress(progress) = &event.event
+            && (self.transfer.file_operation(&event.id).is_some()
+                || self
+                    .transfer
+                    .transfer_job(&event.id)
+                    .is_some_and(|job| job.is_user_transfer()))
+        {
+            let file_operation = self.transfer.file_operation(&event.id).is_some();
+            let active_session = self.session.active_id_owned();
+            let Some(job) = self.transfer.transfer_job_mut(&event.id) else {
+                return false;
+            };
+            if job.status == TransferJobStatus::Running {
+                job.detail = format_transfer_progress(progress);
+            }
+            if file_operation {
+                job.speed
+                    .record(progress.bytes_transferred, std::time::Instant::now());
+                job.progress = Some(progress.clone());
+            } else {
+                job.update_progress(progress.clone());
+            }
+            return file_operation || job.session_id.as_deref() == active_session.as_deref();
+        }
         if let TransferJobEvent::FileRefreshFailed(error) = &event.event {
             if crate::features::android::labels::file_error_code(error) != "Cancelled" {
                 let message = t!(

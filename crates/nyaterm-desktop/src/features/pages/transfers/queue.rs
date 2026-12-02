@@ -59,7 +59,6 @@ pub(in crate::features::pages::transfers) fn transfer_queue_view(
                     .child(t!("fileTransfer.noTransfers")),
             );
         } else {
-            list = list.gap(px(2.)).p_1();
             let row_labels = TransferJobRowLabels {
                 queued: rust_i18n::t!("fileTransfer.queued").to_string(),
                 transferring: t!("fileTransfer.transferring").to_string(),
@@ -70,30 +69,46 @@ pub(in crate::features::pages::transfers) fn transfer_queue_view(
                 failed: t!("fileTransfer.failed").to_string(),
                 unknown_size: t!("fileTransfer.unknownSize").to_string(),
             };
-            for job in queue.rows.iter().cloned() {
-                let directory_progress = job.progress.as_ref().and_then(|progress| {
-                    progress
-                        .item_count_completed
-                        .zip(progress.item_count_total)
-                        .map(|(completed, total)| {
-                            t!(
-                                "fileTransfer.directoryProgress",
-                                completed = completed,
-                                total = total
-                            )
-                            .to_string()
-                        })
-                });
-                list = list.child(transfer_job_row(
-                    palette,
-                    job,
-                    directory_progress,
-                    row_labels.clone(),
-                    selected_remote_path.clone(),
-                    selected_job_id.clone(),
-                    cx,
-                ));
-            }
+            let rows = gpui::list(
+                panel.queue_scroll.clone(),
+                cx.processor(move |panel, index: usize, _, cx| {
+                    let Some(job) = panel.queue_row(index).cloned() else {
+                        return div().into_any_element();
+                    };
+                    #[cfg(test)]
+                    panel.note_rows_built(1);
+                    let directory_progress = job.progress.as_ref().and_then(|progress| {
+                        progress
+                            .item_count_completed
+                            .zip(progress.item_count_total)
+                            .map(|(completed, total)| {
+                                t!(
+                                    "fileTransfer.directoryProgress",
+                                    completed = completed,
+                                    total = total
+                                )
+                                .to_string()
+                            })
+                    });
+                    div()
+                        .px_1()
+                        .pb(px(2.))
+                        .child(transfer_job_row(
+                            palette,
+                            job,
+                            directory_progress,
+                            row_labels.clone(),
+                            selected_remote_path.clone(),
+                            selected_job_id.clone(),
+                            cx,
+                        ))
+                        .into_any_element()
+                }),
+            )
+            .flex_1()
+            .min_h_0()
+            .w_full();
+            list = div().size_full().flex().flex_col().child(rows);
         }
         div()
             .id(SharedString::from("transfer-queue-panel"))
@@ -193,8 +208,10 @@ pub(in crate::features::pages::transfers) fn transfer_queue_view(
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
-                    .overflow_y_scrollbar()
-                    .child(list),
+                    .relative()
+                    .overflow_hidden()
+                    .child(list)
+                    .vertical_scrollbar(&panel.queue_scroll),
             )
             .child(
                 div()

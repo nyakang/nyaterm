@@ -56,20 +56,18 @@ impl NyaTermApp {
         changed
     }
 
-    pub(in crate::features) fn quick_switch_command_state(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::Entity<NyaCommandState>> {
-        self.quick_switch_state(cx).command_state()
-    }
-
     pub(in crate::features) fn open_quick_switch(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let command_state = cx.new(|cx| NyaCommandState::new(window, cx));
-        self.update_quick_switch_state(cx, |store| store.open_quick_switch(command_state.clone()));
+        let view = self.new_quick_switch_view(command_state.clone(), cx);
+        self.update_quick_switch_state(cx, |store| {
+            store.open_quick_switch(command_state.clone());
+            store.set_quick_switch_view(view);
+            true
+        });
         command_state.update(cx, |state, cx| state.focus(window, cx));
         self.shell.set_status("quick switch opened".to_string());
         cx.notify();
@@ -140,7 +138,7 @@ impl NyaTermApp {
         }
     }
 
-    pub(in crate::features) fn quick_switch_items(&self) -> Vec<QuickSwitchItem> {
+    pub(in crate::features) fn quick_switch_session_items(&self) -> Vec<QuickSwitchItem> {
         let sessions = self.ordered_tab_sessions();
         let active_tab = self
             .selected_session_strip_tab(&self.current_terminal_group())
@@ -351,30 +349,33 @@ impl NyaTermApp {
             session_items.insert((insert_index + offset).min(session_items.len()), item);
         }
 
-        let mut items = session_items;
-
-        let mut connections = self.connection_state.connections().to_vec();
-        connections.sort_by(|left, right| {
-            left.name
-                .to_ascii_lowercase()
-                .cmp(&right.name.to_ascii_lowercase())
-                .then(left.id.cmp(&right.id))
-        });
-        for connection in connections {
-            items.push(QuickSwitchItem::Connection {
-                title: connection.name.clone(),
-                subtitle: format!("{} - {}", connection.kind_label(), connection.endpoint()),
-                connection: Box::new(connection),
-            });
-        }
-        items
+        session_items
     }
 
-    pub(in crate::features) fn filtered_quick_switch_items(
-        &self,
-        query: &str,
-    ) -> Vec<QuickSwitchItem> {
-        filter_quick_switch_items(self.quick_switch_items(), query)
+    pub(in crate::features) fn quick_switch_connection_items(&self) -> Vec<QuickSwitchItem> {
+        let mut connections = self
+            .connection_state
+            .connections()
+            .iter()
+            .collect::<Vec<_>>();
+        connections.sort_by_cached_key(|connection| {
+            (connection.name.to_ascii_lowercase(), connection.id.clone())
+        });
+        connections
+            .into_iter()
+            .map(|connection| QuickSwitchItem::Connection {
+                title: connection.name.clone(),
+                subtitle: format!("{} - {}", connection.kind_label(), connection.endpoint()),
+                connection: std::sync::Arc::new(connection.clone()),
+            })
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub(in crate::features) fn quick_switch_items(&self) -> Vec<QuickSwitchItem> {
+        let mut items = self.quick_switch_session_items();
+        items.extend(self.quick_switch_connection_items());
+        items
     }
 
     pub(in crate::features) fn select_quick_switch_item(
@@ -388,16 +389,38 @@ impl NyaTermApp {
 
         match item {
             QuickSwitchItem::Extension { contribution, .. } => {
-                self.open_panel(crate::models::NavItem::Plugins, cx);
-                self.plugins.panel.update(cx, |panel, cx| {
-                    panel.run_contribution(contribution, None, cx)
-                });
+                let current = self
+                    .plugins
+                    .panel
+                    .read(cx)
+                    .catalog(cx)
+                    .contributions
+                    .into_iter()
+                    .find(|current| {
+                        current.id == contribution.id
+                            && current.plugin_id == contribution.plugin_id
+                            && current.revision == contribution.revision
+                    });
+                if let Some(current) = current {
+                    self.open_panel(crate::models::NavItem::Plugins, cx);
+                    self.plugins
+                        .panel
+                        .update(cx, |panel, cx| panel.run_contribution(current, None, cx));
+                }
             }
             QuickSwitchItem::Session { id, .. } => {
                 self.select_session(id, cx);
             }
             QuickSwitchItem::Connection { connection, .. } => {
-                self.start_saved_connection(*connection, window, cx);
+                if let Some(current) = self
+                    .connection_state
+                    .connections()
+                    .iter()
+                    .find(|current| current.id == connection.id)
+                    .cloned()
+                {
+                    self.start_saved_connection(current, window, cx);
+                }
             }
             QuickSwitchItem::Pending {
                 request_id, failed, ..
@@ -416,7 +439,8 @@ impl NyaTermApp {
     }
 }
 
-mod quick_switch_search;
+pub(in crate::features) mod quick_switch_search;
+#[cfg(test)]
 use quick_switch_search::filter_quick_switch_items;
 
 fn quick_switch_transient_insert_index(

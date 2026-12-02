@@ -35,7 +35,131 @@ pub struct HexDocument {
     pending_nibble: Option<u8>,
 }
 
+/// An editing operation whose affected byte range is known before mutation.
+pub enum HexEdit<'a> {
+    Set(Vec<u8>),
+    Insert(&'a [u8]),
+    Nibble(u8),
+    Delete { backwards: bool },
+    Cut,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct HexEditState {
+    cursor: HexCursor,
+    selection: Option<HexSelection>,
+    pending_nibble: Option<u8>,
+}
+
+/// Owns only the changed bytes, including state-only half-byte edits.
+/// Records must be replayed in order against the document that produced them.
+pub struct HexEditRecord {
+    start: usize,
+    removed: Vec<u8>,
+    inserted: Vec<u8>,
+    before: HexEditState,
+    after: HexEditState,
+}
+
+impl HexEditRecord {
+    pub fn retained_bytes(&self) -> usize {
+        self.removed.capacity() + self.inserted.capacity()
+    }
+
+    pub fn undo(&mut self, document: &mut HexDocument) {
+        // Navigation after an edit belongs to the state restored by redo.
+        self.after = document.edit_state();
+        document.bytes.splice(
+            self.start..self.start + self.inserted.len(),
+            self.removed.iter().copied(),
+        );
+        document.restore_edit_state(self.before);
+    }
+
+    pub fn redo(&mut self, document: &mut HexDocument) {
+        self.before = document.edit_state();
+        document.bytes.splice(
+            self.start..self.start + self.removed.len(),
+            self.inserted.iter().copied(),
+        );
+        document.restore_edit_state(self.after);
+    }
+}
+
 impl HexDocument {
+    fn edit_state(&self) -> HexEditState {
+        HexEditState {
+            cursor: self.cursor,
+            selection: self.selection,
+            pending_nibble: self.pending_nibble,
+        }
+    }
+
+    fn restore_edit_state(&mut self, state: HexEditState) {
+        self.cursor = state.cursor;
+        self.selection = state.selection;
+        self.pending_nibble = state.pending_nibble;
+    }
+
+    pub fn edit(&mut self, edit: HexEdit<'_>) -> Option<HexEditRecord> {
+        let index = self.cursor.byte_index;
+        let range = match &edit {
+            HexEdit::Set(_) => 0..self.bytes.len(),
+            HexEdit::Cut => self.selection().unwrap_or(0..self.bytes.len()),
+            HexEdit::Insert([]) => return None,
+            HexEdit::Nibble(nibble) if *nibble > 15 => return None,
+            HexEdit::Insert(_) => self.selection().unwrap_or(index..index),
+            HexEdit::Nibble(_) => self.selection().unwrap_or_else(|| {
+                if self.cursor.nibble == HexNibble::Low && index < self.bytes.len() {
+                    index..index + 1
+                } else {
+                    index..index
+                }
+            }),
+            HexEdit::Delete { backwards } => {
+                if self.pending_nibble.is_some() {
+                    index..index
+                } else if let Some(selection) = self.selection() {
+                    selection
+                } else if *backwards && index > 0 {
+                    index - 1..index
+                } else if !backwards && index < self.bytes.len() {
+                    index..index + 1
+                } else {
+                    index..index
+                }
+            }
+        };
+        let before = self.edit_state();
+        let old_len = self.bytes.len();
+        let removed = self.bytes[range.clone()].to_vec();
+        match edit {
+            HexEdit::Set(bytes) => self.set_bytes(bytes),
+            HexEdit::Insert(bytes) => self.insert_bytes(bytes),
+            HexEdit::Nibble(nibble) => self.type_nibble(nibble),
+            HexEdit::Delete { backwards } => self.delete(backwards),
+            HexEdit::Cut => {
+                if self.selection().is_none() {
+                    self.select_all();
+                }
+                self.delete(false);
+            }
+        }
+        let inserted_len = self.bytes.len() - (old_len - range.len());
+        let inserted = &self.bytes[range.start..range.start + inserted_len];
+        let after = self.edit_state();
+        if before == after && removed == inserted {
+            return None;
+        }
+        Some(HexEditRecord {
+            start: range.start,
+            removed,
+            inserted: inserted.to_vec(),
+            before,
+            after,
+        })
+    }
+
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
@@ -292,6 +416,84 @@ pub fn format_hex(bytes: &[u8], format: HexCopyFormat) -> String {
 #[cfg(test)]
 mod tests {
     use super::{HexCopyFormat, HexCursor, HexDocument, HexNibble, format_hex, parse_hex_paste};
+
+    #[test]
+    fn incremental_history_restores_bytes_selection_and_pending_nibbles() {
+        use super::HexEdit;
+        let mut doc = HexDocument::default();
+        doc.set_bytes(b"Hello".to_vec());
+        doc.select_all();
+        let initial = doc.clone();
+        let mut records = Vec::new();
+        for edit in [
+            HexEdit::Nibble(4),
+            HexEdit::Nibble(8),
+            HexEdit::Insert(b"i"),
+            HexEdit::Delete { backwards: true },
+            HexEdit::Cut,
+            HexEdit::Set(vec![1, 2]),
+        ] {
+            let before = doc.clone();
+            let mut record = doc.edit(edit).expect("changed");
+            let after = doc.clone();
+            record.undo(&mut doc);
+            assert!(doc == before);
+            record.redo(&mut doc);
+            assert!(doc == after);
+            records.push(record);
+        }
+        for record in records.iter_mut().rev() {
+            record.undo(&mut doc);
+        }
+        assert!(doc == initial);
+    }
+
+    #[test]
+    fn history_preserves_navigation_between_edit_undo_and_redo() {
+        let mut doc = HexDocument::default();
+        doc.set_bytes(vec![1, 2, 3]);
+        let before = doc.clone();
+        let mut record = doc.edit(super::HexEdit::Insert(&[4])).unwrap();
+        doc.select_all();
+        let after_navigation = doc.clone();
+        record.undo(&mut doc);
+        assert!(doc == before);
+        doc.move_cursor(
+            HexCursor {
+                byte_index: 2,
+                nibble: HexNibble::High,
+            },
+            true,
+        );
+        let before_redo = doc.clone();
+        record.redo(&mut doc);
+        assert!(doc == after_navigation);
+        record.undo(&mut doc);
+        assert!(doc == before_redo);
+    }
+
+    #[test]
+    fn large_document_nibble_history_only_retains_changed_bytes() {
+        use super::HexEdit;
+        let mut doc = HexDocument::default();
+        doc.set_bytes(vec![0; 8 * 1024 * 1024]);
+        let mut records = Vec::new();
+        for _ in 0..100 {
+            records.push(doc.edit(HexEdit::Nibble(15)).unwrap());
+        }
+        assert_eq!(
+            records
+                .iter()
+                .map(super::HexEditRecord::retained_bytes)
+                .sum::<usize>(),
+            100
+        );
+        for record in records.iter_mut().rev() {
+            record.undo(&mut doc);
+        }
+        assert!(doc.bytes().iter().all(|byte| *byte == 0));
+        assert_eq!(doc.cursor().byte_index, 0);
+    }
 
     #[test]
     fn paste_formats_decode_identically_and_reject_invalid_input() {

@@ -7,7 +7,8 @@ use gpui::{
     UniformListScrollHandle,
 };
 use nyaterm_core::hex_document::{
-    HexCopyFormat, HexCursor, HexDocument, HexNibble, HexPasteError, format_hex, parse_hex_paste,
+    HexCopyFormat, HexCursor, HexDocument, HexEdit, HexEditRecord, HexNibble, HexPasteError,
+    format_hex, parse_hex_paste,
 };
 
 pub use view::NyaHexEditor;
@@ -21,8 +22,8 @@ pub struct NyaHexEditorState {
     document: HexDocument,
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
-    undo: Vec<HexDocument>,
-    redo: Vec<HexDocument>,
+    undo: Vec<HexEditRecord>,
+    redo: Vec<HexEditRecord>,
     error: Option<HexPasteError>,
     pub(super) width: f32,
     dragging: Option<usize>,
@@ -51,22 +52,22 @@ impl NyaHexEditorState {
         self.error
     }
 
-    fn edit(&mut self, edit: impl FnOnce(&mut HexDocument), cx: &mut Context<Self>) {
-        let before = self.document.clone();
-        edit(&mut self.document);
-        if before == self.document {
+    fn edit(&mut self, edit: HexEdit<'_>, cx: &mut Context<Self>) {
+        let Some(record) = self.document.edit(edit) else {
             if self.error.take().is_some() {
                 cx.emit(NyaHexEditorEvent::SelectionChanged);
                 cx.notify();
             }
             return;
-        }
-        // Bound history; snapshots include nibble-in-progress and selection.
-        if self.undo.len() == 100 {
-            self.undo.remove(0);
-        }
-        self.undo.push(before);
+        };
         self.redo.clear();
+        self.undo.push(record);
+        // Preserve the most recent edit even when that operation alone exceeds
+        // the budget. Undo/redo moves records without duplicating their payloads.
+        let mut retained: usize = self.undo.iter().map(HexEditRecord::retained_bytes).sum();
+        while self.undo.len() > 1 && (self.undo.len() > 100 || retained > 16 * 1024 * 1024) {
+            retained -= self.undo.remove(0).retained_bytes();
+        }
         self.error = None;
         self.reveal_cursor();
         cx.emit(NyaHexEditorEvent::Changed);
@@ -86,7 +87,7 @@ impl NyaHexEditorState {
     }
 
     pub fn set_bytes(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
-        self.edit(|doc| doc.set_bytes(bytes), cx);
+        self.edit(HexEdit::Set(bytes), cx);
     }
 
     pub fn clear(&mut self, cx: &mut Context<Self>) {
@@ -94,12 +95,12 @@ impl NyaHexEditorState {
     }
 
     pub fn insert_bytes(&mut self, bytes: &[u8], cx: &mut Context<Self>) {
-        self.edit(|doc| doc.insert_bytes(bytes), cx);
+        self.edit(HexEdit::Insert(bytes), cx);
     }
 
     pub fn paste(&mut self, text: &str, cx: &mut Context<Self>) {
         match parse_hex_paste(text) {
-            Ok(bytes) => self.edit(|doc| doc.insert_bytes(&bytes), cx),
+            Ok(bytes) => self.edit(HexEdit::Insert(&bytes), cx),
             Err(error) => {
                 self.error = Some(error);
                 cx.emit(NyaHexEditorEvent::SelectionChanged);
@@ -182,15 +183,7 @@ impl NyaHexEditorState {
                 "c" => self.copy(HexCopyFormat::Hex, cx),
                 "x" => {
                     self.copy(HexCopyFormat::Hex, cx);
-                    self.edit(
-                        |doc| {
-                            if doc.selection().is_none() {
-                                doc.select_all();
-                            }
-                            doc.delete(false);
-                        },
-                        cx,
-                    );
+                    self.edit(HexEdit::Cut, cx);
                 }
                 "v" => {
                     if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
@@ -204,8 +197,13 @@ impl NyaHexEditorState {
                     } else {
                         (&mut self.undo, &mut self.redo)
                     };
-                    if let Some(doc) = source.pop() {
-                        target.push(std::mem::replace(&mut self.document, doc));
+                    if let Some(mut record) = source.pop() {
+                        if redo {
+                            record.redo(&mut self.document);
+                        } else {
+                            record.undo(&mut self.document);
+                        }
+                        target.push(record);
                         self.error = None;
                         self.reveal_cursor();
                         cx.emit(NyaHexEditorEvent::Changed);
@@ -220,7 +218,12 @@ impl NyaHexEditorState {
         let length = self.document.bytes().len();
         let mut next = cursor;
         match key.key.as_str() {
-            "backspace" | "delete" => self.edit(|doc| doc.delete(key.key == "backspace"), cx),
+            "backspace" | "delete" => self.edit(
+                HexEdit::Delete {
+                    backwards: key.key == "backspace",
+                },
+                cx,
+            ),
             "left" => {
                 if key.modifiers.shift {
                     next.byte_index = next.byte_index.saturating_sub(1);
@@ -266,7 +269,7 @@ impl NyaHexEditorState {
                 else {
                     return false;
                 };
-                self.edit(|doc| doc.type_nibble(digit as u8), cx);
+                self.edit(HexEdit::Nibble(digit as u8), cx);
             }
         }
         true
@@ -287,6 +290,7 @@ mod tests {
         AppContext as _, ClipboardItem, Context, Entity, Focusable as _, IntoElement, Render,
         TestAppContext, Window, div, prelude::*, px,
     };
+    use nyaterm_core::hex_document::HexEdit;
 
     struct EditorFixture {
         state: Entity<NyaHexEditorState>,
@@ -314,13 +318,8 @@ mod tests {
         let source = cx.new(NyaHexEditorState::new);
         let copy = cx.new(NyaHexEditorState::new);
         source.update(cx, |state, cx| {
-            state.edit(
-                |doc| {
-                    doc.set_bytes(vec![1]);
-                    doc.type_nibble(10);
-                },
-                cx,
-            );
+            state.set_bytes(vec![1], cx);
+            state.edit(HexEdit::Nibble(10), cx);
         });
         let document = source.read_with(cx, |state, _| state.document().clone());
         copy.update(cx, |state, cx| {
@@ -410,6 +409,36 @@ mod tests {
                 assert_eq!(state.bytes_per_row, expected);
             });
         }
+    }
+
+    #[test]
+    fn history_budget_retains_latest_large_edit_then_evicts_it_for_small_edits() {
+        let mut cx = TestAppContext::single();
+        let state = cx.new(NyaHexEditorState::new);
+        state.update(&mut cx, |state, cx| {
+            state.set_bytes(vec![0; 17 * 1024 * 1024], cx);
+            assert_eq!(state.undo.len(), 1);
+            let mut record = state.undo.pop().unwrap();
+            record.undo(&mut state.document);
+            assert!(state.document.bytes().is_empty());
+            record.redo(&mut state.document);
+            state.undo.push(record);
+            state.edit(HexEdit::Nibble(15), cx);
+            assert_eq!(state.undo.len(), 1);
+            assert_eq!(state.undo[0].retained_bytes(), 0);
+            for _ in 0..120 {
+                state.edit(HexEdit::Nibble(15), cx);
+            }
+            assert_eq!(state.undo.len(), 100);
+            assert!(
+                state
+                    .undo
+                    .iter()
+                    .map(|record| record.retained_bytes())
+                    .sum::<usize>()
+                    <= 100
+            );
+        });
     }
 
     #[test]

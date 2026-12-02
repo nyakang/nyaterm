@@ -743,7 +743,18 @@ impl NyaTermApp {
             .metadata(&session_id)
             .map(|metadata| terminal_canvas_session_kind_label(&metadata.launch_config))
             .unwrap_or("Local");
-        let (drop_title, drop_hint) = nyaterm_core::terminal_drop_overlay_copy(drop_session_kind);
+        let (drop_title, drop_hint) = if matches!(drop_session_kind, "Local" | "local" | "LocalPty")
+        {
+            (
+                t!("terminal.dropOverlayTitleLocal"),
+                t!("terminal.dropOverlayHintLocal"),
+            )
+        } else {
+            (
+                t!("terminal.dropOverlayTitleUpload"),
+                t!("terminal.dropOverlayHintZmodem"),
+            )
+        };
         let context_menu_enabled = !session_id.is_empty()
             && self
                 .settings
