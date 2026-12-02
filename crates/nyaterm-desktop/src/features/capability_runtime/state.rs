@@ -1,6 +1,8 @@
+#[cfg(test)]
+use super::CapabilityApprovalRequest;
 use super::{
-    CapabilityApprovalOutcome, CapabilityApprovalRequest, CapabilityRequest,
-    CapabilityRuntimeState, PendingCapabilityApproval, to_value,
+    CapabilityApprovalOutcome, CapabilityRequest, CapabilityRuntimeState,
+    PendingCapabilityApproval, to_value,
 };
 use crate::features::NyaTermApp;
 use crate::features::mcp::server::rpc_failure;
