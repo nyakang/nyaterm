@@ -12,9 +12,54 @@ use nyaterm_core::{
     merge_model_discoveries, now_rfc3339,
 };
 
-use crate::models::{AiActionEditorField, AiActionListKind};
+use crate::models::{AiActionEditorField, AiActionListKind, AiInputField};
 
-use super::{AiFeatureState, AiFullAccessSetting, AiSettingsMutation, AiSettingsState};
+use super::AiFeatureState;
+use super::providers::ProviderSettingsView;
+
+/// Provider settings, model catalog editing and credential drafts.
+pub(super) struct AiSettingsState {
+    pub(super) agent_editor: crate::features::ai::agent_settings::AgentSettingsEditor,
+    pub(super) providers: ProviderSettingsView,
+    pub(super) config: AiSettings,
+    pub(super) model_draft: String,
+    pub(super) base_url_draft: String,
+    pub(super) secret_draft: nyaterm_core::SecretString,
+    pub(super) manual_model_drafts: HashMap<String, String>,
+    pub(super) manual_model_focus: FocusHandle,
+    pub(super) manual_model_edit_group: Option<String>,
+    /// Per-credential API-key drafts; empty means keep the stored secret.
+    pub(super) credential_secret_drafts: HashMap<String, String>,
+    /// Secret drafts scoped to the credential and header identities.
+    pub(super) credential_header_secret_drafts:
+        HashMap<(String, String), nyaterm_core::SecretString>,
+    pub(super) action_edit: Option<(AiActionListKind, String, AiActionEditorField)>,
+    pub(super) persistence_generation: u64,
+    pub(super) persistence_in_flight: Option<u64>,
+    pub(super) persistence_pending: Option<AiSettings>,
+    pub(super) persistence_dirty: bool,
+    pub(super) pending_full_access: Option<AiFullAccessSetting>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::features) enum AiFullAccessSetting {
+    ExternalAgent,
+    Codex,
+    ClaudeCode,
+    McpHost,
+}
+
+pub(in crate::features) struct AiSettingsPersistenceCompletion {
+    pub(in crate::features) apply_result: bool,
+    pub(in crate::features) report_result: bool,
+    pub(in crate::features) next: Option<(u64, AiSettings)>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::features) enum AiSettingsMutation {
+    Ignored,
+    Notify,
+    Persist,
+}
 
 /// Split `ai.credential.{id}.header.{header_id}.{name|value}` input ids into
 /// `(credential_id, "{header_id}.{name|value}")`.
@@ -654,9 +699,9 @@ impl AiFeatureState {
         &mut self,
         generation: u64,
         succeeded: bool,
-    ) -> super::AiSettingsPersistenceCompletion {
+    ) -> AiSettingsPersistenceCompletion {
         if self.settings.persistence_in_flight != Some(generation) {
-            return super::AiSettingsPersistenceCompletion {
+            return AiSettingsPersistenceCompletion {
                 apply_result: false,
                 report_result: false,
                 next: None,
@@ -673,7 +718,7 @@ impl AiFeatureState {
         if apply_result {
             self.settings.persistence_dirty = false;
         }
-        super::AiSettingsPersistenceCompletion {
+        AiSettingsPersistenceCompletion {
             apply_result,
             report_result,
             next,
@@ -1412,5 +1457,53 @@ impl AiSettingsState {
         self.actions_mut(kind)
             .iter_mut()
             .find(|action| action.id == action_id)
+    }
+}
+
+fn non_empty(value: String) -> Option<String> {
+    (!value.trim().is_empty()).then(|| value.trim().to_string())
+}
+impl AiFeatureState {
+    pub(in crate::features) fn apply_settings_input(&mut self, field: AiInputField, text: String) {
+        if matches!(
+            field,
+            AiInputField::CodexExecutable
+                | AiInputField::CodexConfigDirectory
+                | AiInputField::ClaudeExecutable
+                | AiInputField::ClaudeConfigDirectory
+        ) {
+            self.agent_management.invalidate();
+        }
+        self.panel.focused_field = field;
+        match field {
+            AiInputField::Model => self.settings.model_draft = text,
+            AiInputField::BaseUrl => self.settings.base_url_draft = text,
+            AiInputField::ApiKey => self.settings.secret_draft = text.into(),
+            AiInputField::RequestUserAgent => self.settings.config.request_user_agent = text,
+            AiInputField::ProxyHost => self.settings.config.proxy.host = text,
+            AiInputField::ProxyPort => self.settings.config.proxy.port = text.parse().unwrap_or(0),
+            AiInputField::ProxyUsername => self.settings.config.proxy.username = non_empty(text),
+            AiInputField::ProxyPassword => self.settings.config.proxy.password = Some(text.into()),
+            AiInputField::ProxyBypass => self.settings.config.proxy.no_proxy = text,
+            AiInputField::CodexExecutable => {
+                self.settings.config.codex.executable_path = non_empty(text)
+            }
+            AiInputField::CodexDefaultModel => {
+                self.settings.config.codex.default_model = non_empty(text)
+            }
+            AiInputField::CodexConfigDirectory => {
+                self.settings.config.codex.config_directory = non_empty(text)
+            }
+            AiInputField::ClaudeExecutable => {
+                self.settings.config.claude_code.executable_path = non_empty(text)
+            }
+            AiInputField::ClaudeDefaultModel => {
+                self.settings.config.claude_code.default_model = non_empty(text)
+            }
+            AiInputField::ClaudeConfigDirectory => {
+                self.settings.config.claude_code.config_directory = non_empty(text)
+            }
+        }
+        self.panel.status = "AI settings edited".to_string();
     }
 }
