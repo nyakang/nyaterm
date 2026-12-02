@@ -428,7 +428,7 @@ impl NyaTermApp {
     }
 
     fn reject_ai_agent_command_card_value(&mut self, card: AiCommandCard, cx: &mut Context<Self>) {
-        if !super::ai_jobs::is_agent_command_card(&card)
+        if !nyaterm_core::ai::agent::is_agent_command_card(&card)
             || !self.ai.current_agent_command_card(&card.id)
             || !self
                 .ai

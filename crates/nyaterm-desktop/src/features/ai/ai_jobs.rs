@@ -24,14 +24,6 @@ use crate::features::{
 use super::claude_code_runtime::run_claude_code;
 use super::codex_runtime::run_codex_app_server;
 
-pub(in crate::features) fn is_agent_command_card(card: &AiCommandCard) -> bool {
-    card.id.starts_with("agent-")
-        || card
-            .category
-            .as_deref()
-            .is_some_and(|category| category == "AI Agent")
-}
-
 pub(in crate::features) struct AiJobRunOptions {
     pub mcp_credential: Option<McpEphemeralCredential>,
     pub stream_tx: Option<UnboundedSender<AiChatWorkerEvent>>,

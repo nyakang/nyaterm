@@ -13,6 +13,15 @@ use super::{
     deserialize_required_risk_level, extract_json_object, max_risk, risk_label,
 };
 
+/// Recognize command cards emitted by supported agent-history formats.
+pub fn is_agent_command_card(card: &super::AiCommandCard) -> bool {
+    card.id.starts_with("agent-")
+        || card
+            .category
+            .as_deref()
+            .is_some_and(|category| category == "AI Agent")
+}
+
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct ExecuteCommandToolArgs {

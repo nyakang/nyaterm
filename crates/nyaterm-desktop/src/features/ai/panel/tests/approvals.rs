@@ -173,7 +173,7 @@ fn native_approval_stays_in_collapsed_history_and_deny_is_keyboard_accessible() 
         let snapshot = panel.snapshot().unwrap();
         assert!(snapshot.expanded_execution_groups.is_empty());
         assert!(app.read(cx).mcp_pending_approval_requests().is_empty());
-        let rows = AiTranscriptRow::project(snapshot);
+        let rows = AiTranscriptRow::project(&snapshot.transcript_view());
         assert!(
             rows.iter()
                 .any(|r| matches!(r, AiTranscriptRow::Execution { .. }))
@@ -388,11 +388,11 @@ fn native_approval_shows_complete_scripts_and_preserves_readers_scroll() {
         anchor
     );
     let next = vcx.update(|_, cx| app.read(cx).ai_panel.read(cx).snapshot().unwrap().clone());
-    let update = AiTranscriptUpdate::between(
+    let update = transcript_update(
         Some(&previous),
         &next,
-        &AiTranscriptRow::project(&previous),
-        &AiTranscriptRow::project(&next),
+        &AiTranscriptRow::project(&previous.transcript_view()),
+        &AiTranscriptRow::project(&next.transcript_view()),
     );
     assert!(!update.reset);
     assert!(update.splice.is_some());
@@ -436,7 +436,7 @@ fn acp_approval_card_shows_in_collapsed_history_and_replies_once() {
             let snapshot = panel.snapshot().unwrap();
             assert!(snapshot.expanded_execution_groups.is_empty());
             assert_eq!(
-                AiTranscriptRow::project(snapshot)
+                AiTranscriptRow::project(&snapshot.transcript_view())
                     .iter()
                     .filter(|row| matches!(row, AiTranscriptRow::AcpApproval { .. }))
                     .count(),
