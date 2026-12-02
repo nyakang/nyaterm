@@ -804,7 +804,8 @@ fn invocation_resolution_expands_tab_indices_and_keeps_local_scopes_local() {
         .binding
         .chords()[0]
         .with_key("9")
-        .0;
+        .keystroke()
+        .clone();
     assert_eq!(
         resolve_invocation(&resolved, &switch_template, &[]),
         Some(ShortcutInvocation {

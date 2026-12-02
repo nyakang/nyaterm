@@ -4,7 +4,6 @@ use crate::models::{
     TerminalFrameSnapshotPurpose, TerminalProtocolState, TerminalViewState,
 };
 use nyaterm_terminal::TerminalEffects;
-use std::sync::Arc;
 use std::time::Duration;
 
 pub(super) fn output_frame(session_id: &str, revision: u64) -> TerminalFrameEvent {

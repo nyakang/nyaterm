@@ -1,18 +1,14 @@
 use super::fixtures::{
-    account_password_auth, app_with_account_backed_session, ssh_connection, test_credential_target,
-    test_saved_credential,
+    SESSION_ID, account_password_auth, app_with_account_backed_session, ssh_connection,
+    test_credential_target, test_saved_credential,
 };
 use crate::features::test_support::app_with_visible_local_session;
 use crate::models::{
-    CredentialAutofillAction, CredentialAutofillMatchEvent, CredentialAutofillMatchRequest,
-    CredentialAutofillMatchRequestKey, CredentialAutofillTarget, PendingCredentialAutofill,
-    SessionLaunchConfig, credential_autofill_action, credential_autofill_target_display_name,
-    otp_prompt_target,
+    CredentialAutofillTarget, SessionLaunchConfig, credential_autofill_target_display_name,
 };
 use crate::test_support::TestConfigDir;
 use gpui::{AppContext as _, TestAppContext};
 use nyaterm_core::{ConnectionAuth, ConnectionPasswordSource, CredentialPromptKind};
-use nyaterm_store::StoreDomain;
 
 #[test]
 fn credential_window_ends_at_a_real_empty_prompt_but_survives_missing_frames() {

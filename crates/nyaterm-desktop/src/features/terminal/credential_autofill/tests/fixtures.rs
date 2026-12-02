@@ -9,6 +9,8 @@ use nyaterm_core::{
 };
 use nyaterm_transport::SshSessionConfig;
 
+pub(super) const SESSION_ID: &str = "credential-autofill-session";
+
 pub(super) fn backlog(
     queued_output_bytes: usize,
     pending_session_events: usize,

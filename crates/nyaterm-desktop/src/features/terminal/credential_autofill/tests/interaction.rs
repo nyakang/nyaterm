@@ -1,7 +1,6 @@
-use super::fixtures::test_credential_target;
+use super::fixtures::{SESSION_ID, test_credential_target};
 use crate::features::terminal::credential_autofill::interaction::credential_suggestion_step_selection;
 use crate::features::test_support::app_with_visible_local_session;
-use crate::models::CredentialSuggestionState;
 use crate::test_support::TestConfigDir;
 use gpui::{AppContext as _, TestAppContext};
 use nyaterm_core::CredentialPromptKind;
