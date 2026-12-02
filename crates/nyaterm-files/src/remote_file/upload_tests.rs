@@ -57,19 +57,19 @@ impl Drop for RemoteDirectory {
     }
 }
 
-struct AcceptKey;
+pub(super) struct AcceptKey;
 impl SshHostKeyVerifier for AcceptKey {
     fn verify(&self, _key: &SshHostKey) -> Result<SshHostKeyDecision, String> {
         Ok(SshHostKeyDecision::Accept)
     }
 }
 
-struct ShellPeer {
-    channels: HashMap<ChannelId, Channel<Msg>>,
-    pending: HashMap<ChannelId, (String, Vec<u8>)>,
-    directory: Arc<Mutex<String>>,
-    prefix: Arc<Mutex<String>>,
-    commands: Arc<Mutex<Vec<String>>>,
+pub(super) struct ShellPeer {
+    pub(super) channels: HashMap<ChannelId, Channel<Msg>>,
+    pub(super) pending: HashMap<ChannelId, (String, Vec<u8>)>,
+    pub(super) directory: Arc<Mutex<String>>,
+    pub(super) prefix: Arc<Mutex<String>>,
+    pub(super) commands: Arc<Mutex<Vec<String>>>,
 }
 
 impl russh::server::Handler for ShellPeer {

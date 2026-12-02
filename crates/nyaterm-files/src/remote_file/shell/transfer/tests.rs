@@ -178,7 +178,7 @@ impl russh::server::Handler for FilePeer {
         } else if command.starts_with("umask") {
             self.uploads.insert(id);
         } else {
-            if command.starts_with("cat --") {
+            if command.starts_with("test -f ") && command.contains(" && cat ") {
                 for _ in 0..16 {
                     session.data(id, vec![42_u8; 16384])?;
                 }

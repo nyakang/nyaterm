@@ -133,7 +133,7 @@ impl ShellRemote {
         F: FnMut(u64) + Send + 'static,
     {
         self.stream_file(
-            format!("cat -- {}", shell_quote(remote)),
+            super::download_command(remote),
             StreamFile::Download {
                 root: root.to_path_buf(),
                 target: local.to_path_buf(),

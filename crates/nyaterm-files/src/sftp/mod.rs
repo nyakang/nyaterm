@@ -2192,15 +2192,22 @@ impl SftpService {
                                 sftp.symlink_metadata_bytes(raw_path.clone()),
                             )
                             .await?;
-                            ensure_remote_download_source(source_metadata.file_type())?;
                             if let Some(expected) = path_options.expected_source_type() {
                                 anyhow::ensure!(
                                     attrs_to_sftp_file_type(&source_metadata) == expected,
                                     "remote drag source changed type"
                                 );
                             }
-                            let is_directory =
-                                source_metadata.file_type() == russh_sftp::protocol::FileType::Dir;
+                            let source = download_source::resolve(
+                                sftp,
+                                &raw_path,
+                                source_metadata,
+                                &control,
+                            )
+                            .await?;
+                            source.ensure_downloadable()?;
+                            let is_directory = source.attributes.file_type()
+                                == russh_sftp::protocol::FileType::Dir;
                             let Some(local_target) =
                                 resolve_local_download_target(SftpLocalDownloadTargetContext {
                                     remote_path: &remote_path.display_path,
@@ -3155,6 +3162,9 @@ mod compatibility_tests;
 mod copy_tests;
 #[cfg(test)]
 mod download_retry_tests;
+mod download_source;
+#[cfg(test)]
+mod download_symlink_tests;
 #[cfg(test)]
 mod editor_save_tests;
 #[cfg(test)]
@@ -3175,18 +3185,6 @@ fn last_sftp_retry_error(last_error: Option<anyhow::Error>) -> anyhow::Error {
 fn sftp_timestamp_secs(time: SystemTime) -> Option<u32> {
     let seconds = time.duration_since(UNIX_EPOCH).ok()?.as_secs();
     Some(seconds.min(u64::from(u32::MAX)) as u32)
-}
-
-fn ensure_remote_download_source(file_type: russh_sftp::protocol::FileType) -> anyhow::Result<()> {
-    match file_type {
-        russh_sftp::protocol::FileType::File | russh_sftp::protocol::FileType::Dir => Ok(()),
-        russh_sftp::protocol::FileType::Symlink => {
-            anyhow::bail!("symbolic links are not supported in downloads")
-        }
-        russh_sftp::protocol::FileType::Other => {
-            anyhow::bail!("remote source is not a regular file or directory")
-        }
-    }
 }
 
 /// Pause and cancellation apply to metadata as well as content requests.
@@ -3243,9 +3241,10 @@ where
     let access = path_options
         .download_runtime()?
         .access(local_path, promised)?;
-    let source_metadata =
-        await_sftp_request(control, sftp.symlink_metadata_bytes(raw_path.clone())).await?;
-    ensure_remote_download_source(source_metadata.file_type())?;
+    let resolved = download_source::read(sftp, &raw_path, control).await?;
+    resolved.ensure_downloadable()?;
+    let is_symlink = resolved.is_symlink;
+    let source_metadata = resolved.attributes;
     anyhow::ensure!(
         source_metadata.file_type() == russh_sftp::protocol::FileType::File,
         "download source is not a regular file"
@@ -3257,6 +3256,7 @@ where
         modified: source_metadata.mtime,
     };
     if promised
+        && !is_symlink
         && path_options
             .download_runtime()?
             .reusable(local_path, &source)?
@@ -3294,7 +3294,7 @@ where
             size: total_bytes,
             modified: remote_metadata.mtime,
         };
-        let resume_offset = if promised || !options.resume_broken_transfer {
+        let resume_offset = if promised || is_symlink || !options.resume_broken_transfer {
             0
         } else {
             path_options
@@ -3449,6 +3449,7 @@ where
                 if source_changed {
                     path_options.download_runtime()?.invalidate(local_path);
                 } else if !promised
+                    && !is_symlink
                     && options.resume_broken_transfer
                     && local_writes_ok
                     && flushed.is_ok()
@@ -3470,9 +3471,13 @@ where
             total_us = total_started.elapsed().as_micros() as u64,
             "SFTP file download timings"
         );
-        path_options
-            .download_runtime()?
-            .completed(local_path, local_stamp, source)?;
+        let mut runtime = path_options.download_runtime()?;
+        runtime.completed(local_path, local_stamp, source)?;
+        if is_symlink {
+            // Keep destination ownership, but never reuse content from a link
+            // whose referent may rotate without a size or timestamp change.
+            runtime.invalidate(local_path);
+        }
         Ok(bytes)
     }
     .await;
@@ -3532,12 +3537,23 @@ where
             if entry.file_name_bytes() == b"." || entry.file_name_bytes() == b".." {
                 continue;
             }
-            let file_type = entry.file_type();
+            let mut metadata = entry.metadata();
+            if entry.file_type() == russh_sftp::protocol::FileType::Symlink {
+                let name = codec.decode_path_lossy(entry.file_name_bytes());
+                crate::download_path::validate_name(&name)?;
+                let source =
+                    download_source::resolve(sftp, &entry.path_bytes(), metadata, control).await?;
+                if source.is_directory_link() {
+                    continue;
+                }
+                metadata = source.attributes;
+            }
+            let file_type = metadata.file_type();
             // Keep totals for all regular files, including conflicts skipped below.
             // A skipped directory has no local target but is still scanned for totals.
             if file_type == russh_sftp::protocol::FileType::File {
                 item_count_total = item_count_total.saturating_add(1);
-                expected_bytes = expected_bytes.saturating_add(entry.metadata().size.unwrap_or(0));
+                expected_bytes = expected_bytes.saturating_add(metadata.size.unwrap_or(0));
             }
             let Some(local_dir) = &local_dir else {
                 if file_type == russh_sftp::protocol::FileType::Dir {
@@ -3548,7 +3564,7 @@ where
             let name = codec.decode_path_lossy(entry.file_name_bytes());
             if !crate::download_path::validate_directory_entry(
                 &name,
-                attrs_to_sftp_file_type(&entry.metadata()),
+                attrs_to_sftp_file_type(&metadata),
             )? {
                 continue;
             }
@@ -3581,7 +3597,7 @@ where
                             remote_child_raw,
                             remote_child,
                             local_child,
-                            entry.metadata().size.unwrap_or(0),
+                            metadata.size.unwrap_or(0),
                         ));
                     } else {
                         item_count_completed = item_count_completed.saturating_add(1);
@@ -4357,10 +4373,10 @@ mod tests {
         SftpCompatibilityState, SftpDirectoryConcurrency, SftpLocalDownloadTargetContext,
         SftpPathCodec, collect_local_directory_upload_inventory, directory_transfer_progress,
         directory_upload_aggregate_progress, directory_upload_stalled,
-        directory_upload_worker_count, ensure_remote_download_source, is_sftp_large_file,
-        is_sftp_transfer_cancelled, remote_conflict_candidate, remote_join, remote_join_bytes,
-        remote_upload_file_mode, remote_upload_write_target_requires_probe,
-        resolve_duplicate_decision, resolve_local_download_target, resolve_remote_upload_target,
+        directory_upload_worker_count, is_sftp_large_file, is_sftp_transfer_cancelled,
+        remote_conflict_candidate, remote_join, remote_join_bytes, remote_upload_file_mode,
+        remote_upload_write_target_requires_probe, resolve_duplicate_decision,
+        resolve_local_download_target, resolve_remote_upload_target,
         sftp_client_config_for_options, sftp_directory_concurrency, sftp_pipeline_config,
         sftp_session_pool_index, sftp_timestamp_secs, sftp_upload_buffer_size,
     };
@@ -4787,14 +4803,6 @@ mod tests {
             sftp_timestamp_secs(UNIX_EPOCH + Duration::from_secs(u64::from(u32::MAX) + 100)),
             Some(u32::MAX)
         );
-    }
-
-    #[test]
-    fn direct_sftp_download_rejects_symbolic_link_sources() {
-        assert!(ensure_remote_download_source(russh_sftp::protocol::FileType::File).is_ok());
-        assert!(ensure_remote_download_source(russh_sftp::protocol::FileType::Dir).is_ok());
-        assert!(ensure_remote_download_source(russh_sftp::protocol::FileType::Symlink).is_err());
-        assert!(ensure_remote_download_source(russh_sftp::protocol::FileType::Other).is_err());
     }
 
     #[test]
