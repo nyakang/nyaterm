@@ -968,7 +968,8 @@ impl NyaTermApp {
                 // that requires NLA would reject the negotiation (issue #1407).
                 let rdp_password_required = match &config {
                     SessionLaunchConfig::Rdp(config) => {
-                        config.password.is_none()
+                        config.backend == nyaterm_remote_desktop::RdpBackend::Builtin
+                            && config.password.is_none()
                             && config.use_nla
                             && !connection
                                 .auth
@@ -1112,10 +1113,11 @@ impl NyaTermApp {
                     // NLA choice no longer derived from password presence, this
                     // intent has to be sent explicitly.
                     use_nla: security.use_nla
-                        && !connection
-                            .auth
-                            .as_ref()
-                            .is_some_and(|auth| auth.mode == "none"),
+                        && (backend != nyaterm_remote_desktop::RdpBackend::Builtin
+                            || !connection
+                                .auth
+                                .as_ref()
+                                .is_some_and(|auth| auth.mode == "none")),
                     certificate_policy: parse_rdp_certificate_policy(&security.certificate_policy),
                     administrative_session: security.administrative_session,
                     display: RdpDisplayConfig::from(&display),

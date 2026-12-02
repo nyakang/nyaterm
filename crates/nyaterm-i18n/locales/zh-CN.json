@@ -5037,6 +5037,8 @@
     "rdpLogonFailed": "RDP 认证失败：目标主机拒绝了用户名或密码。",
     "rdpSwitchToPasswordAuth": "改用密码认证",
     "rdpSwitchToNativeBackend": "用 Windows 原生后端连接",
+    "rdpSwitchToBuiltinBackend": "使用内置后端连接",
+    "rdpReenterPassword": "重新输入密码",
     "rdpTechnicalDetails": "技术详情"
   },
   "updater": {

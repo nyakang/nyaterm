@@ -43,7 +43,6 @@ pub(in crate::features::remote_desktop) fn format_rdp_error(
 pub(in crate::features::remote_desktop) fn rdp_error_requires_nla(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     lower.contains("hybrid_required_by_server")
-        || lower.contains("requires enhanced rdp security")
         || lower.contains("enhanced rdp security with credssp")
 }
 
@@ -76,14 +75,13 @@ pub(in crate::features::remote_desktop) fn rdp_error_guidance(
 /// `caused by` whose text is already present in the top-level message.
 pub(in crate::features::remote_desktop) fn sanitize_error_message(message: &str) -> String {
     let mut text = message.trim().to_string();
-    if let Some(end) = text.find("] ") {
-        let context = text[1..end].to_string();
-        let rest = &text[end + 2..];
-        if let Some(colon) = rest.find(": ")
-            && rest[..colon] == context
-        {
-            text = rest[colon + 2..].to_string();
-        }
+    if let Some((context, rest)) = text
+        .strip_prefix('[')
+        .and_then(|text| text.split_once("] "))
+        && let Some((repeated, detail)) = rest.split_once(": ")
+        && repeated == context
+    {
+        text = detail.to_string();
     }
     const CAUSED_BY: &str = ", caused by: ";
     if let Some(pos) = text.find(CAUSED_BY) {
@@ -114,7 +112,8 @@ pub(in crate::features::remote_desktop) fn format_remote_desktop_error(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{format_rdp_error, rdp_error_requires_nla, sanitize_error_message};
+    use nyaterm_remote_desktop::{RdpError, RdpErrorKind};
 
     #[test]
     fn negotiation_rejection_is_recognized_despite_credssp_wording() {
@@ -123,6 +122,17 @@ mod tests {
         assert!(rdp_error_requires_nla(message));
         let error = RdpError::new(RdpErrorKind::Authentication, message.to_string());
         assert!(format_rdp_error(&error, false).contains("NLA"));
+    }
+
+    #[test]
+    fn tls_only_negotiation_requirements_do_not_trigger_nla_recovery() {
+        for message in [
+            "SSL_REQUIRED_BY_SERVER",
+            "server requires Enhanced RDP Security with TLS",
+            "NLA negotiation: STATUS_LOGON_FAILURE",
+        ] {
+            assert!(!rdp_error_requires_nla(message));
+        }
     }
 
     #[test]
@@ -161,6 +171,23 @@ mod tests {
             sanitize_error_message(message),
             "server requires Enhanced RDP Security with CredSSP"
         );
+    }
+
+    #[test]
+    fn arbitrary_error_text_is_preserved_without_invalid_byte_slices() {
+        for message in [
+            "",
+            "] transport error",
+            "连接失败 [0x123] detail",
+            "é] detail",
+            "[上下文] different: detail",
+            "[context] context",
+            "[context]",
+            "failure, caused by: a different cause",
+        ] {
+            assert_eq!(sanitize_error_message(message), message);
+        }
+        assert_eq!(sanitize_error_message("[上下文] 上下文: 原因"), "原因");
     }
 
     #[test]
