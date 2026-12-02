@@ -142,11 +142,122 @@ fn press(cx: &mut VisualTestContext, event: KeyDownEvent) -> bool {
 }
 
 fn commit(cx: &mut VisualTestContext, app: &Entity<NyaTermApp>, text: &str) {
-    // Model the platform's WM_CHAR/IME callback, independently of KeyDown.
+    // Model the platform's native text/IME callback, independently of KeyDown.
     cx.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.replace_text_in_range(None, text, window, cx)
         });
+    });
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn option_layout_text_commits_once_without_kitty_releases_to_sync_peers() {
+    with_character_input_host(|cx, app, ids, peers| {
+        cx.update(|_, cx| {
+            app.update(cx, |app, _| {
+                let protocol = &mut app
+                    .terminal
+                    .view
+                    .views
+                    .get_mut(&ids[0])
+                    .unwrap()
+                    .protocol_state;
+                protocol.kitty_keyboard_disambiguate = true;
+                protocol.kitty_keyboard_report_event_types = true;
+                protocol.kitty_keyboard_report_all_keys_as_esc = true;
+                protocol.kitty_keyboard_report_associated_text = true;
+            })
+        });
+        for (chord, text) in [
+            ("alt-ò", "@"),
+            ("alt-à", "#"),
+            ("alt-è", "["),
+            ("alt-+", "]"),
+            ("alt-shift-è", "{"),
+            ("alt-shift-+", "}"),
+            ("alt-b", "∫"),
+            ("alt-f", "ƒ"),
+            ("alt-d", "∂"),
+            ("alt--", "–"),
+            ("alt-;", "…"),
+        ] {
+            let mut event = character_event(chord, Some(text));
+            // AppKit does not set the Windows AltGr preference flag.
+            event.prefer_character_input = false;
+            cx.update(|_, cx| {
+                app.update(cx, |app, _| {
+                    for id in ids {
+                        app.terminal
+                            .view
+                            .views
+                            .get_mut(id)
+                            .unwrap()
+                            .pressed_keys
+                            .insert(event.keystroke.key.clone());
+                    }
+                })
+            });
+            for held in [false, true] {
+                event.is_held = held;
+                assert!(press(cx, event.clone()), "{chord}");
+                assert_wire(cx, app, ids, peers, b"");
+                commit(cx, app, text);
+                assert_wire(cx, app, ids, peers, text.as_bytes());
+            }
+            cx.update(|window, cx| {
+                window.dispatch_event(
+                    PlatformInput::KeyUp(KeyUpEvent {
+                        keystroke: event.keystroke,
+                    }),
+                    cx,
+                );
+            });
+            assert_wire(cx, app, ids, peers, b"");
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn option_dead_key_waits_for_native_composition_and_meta_toggle_restores_shortcuts() {
+    with_character_input_host(|cx, app, ids, peers| {
+        for text in [None, Some(""), Some("´")] {
+            let mut event = character_event("alt-e", text);
+            event.prefer_character_input = false;
+            assert!(press(cx, event));
+            assert_wire(cx, app, ids, peers, b"");
+            cx.update(|window, cx| {
+                app.update(cx, |app, cx| {
+                    app.replace_and_mark_text_in_range(None, "´", Some(1..1), window, cx);
+                });
+            });
+            let mut next = character_event("e", Some("e"));
+            next.prefer_character_input = false;
+            assert!(press(cx, next));
+            assert_wire(cx, app, ids, peers, b"");
+            commit(cx, app, "é");
+            assert_wire(cx, app, ids, peers, "é".as_bytes());
+        }
+        cx.update(|_, cx| {
+            app.update(cx, |app, _| {
+                let mut settings = app.settings.summary().clone();
+                settings.interaction_alt_as_meta = true;
+                app.settings.replace_summary(settings);
+            });
+        });
+        for (chord, text, expected) in [
+            ("alt-ò", Some("@"), "\x1bò"),
+            ("alt-b", Some("∫"), "\x1bb"),
+            ("alt-f", Some("ƒ"), "\x1bf"),
+            ("alt-d", Some("∂"), "\x1bd"),
+            ("alt-e", None, "\x1be"),
+        ] {
+            let mut event = character_event(chord, text);
+            event.prefer_character_input = false;
+            assert!(!press(cx, event));
+            assert_wire(cx, app, ids, peers, expected.as_bytes());
+        }
     });
 }
 
