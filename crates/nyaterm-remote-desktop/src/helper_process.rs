@@ -255,7 +255,11 @@ pub(crate) struct StderrCapture {
 impl StderrCapture {
     pub(crate) fn finish(self) {
         match self.worker.join() {
-            Ok(summary) => tracing::debug!(
+            // This is the only durable record of the options the helper actually
+            // negotiated (notably `credssp_enabled`). Keep it at info so a default
+            // diagnostics export can answer "was NLA sent?" without asking users
+            // to relaunch with RUST_LOG=debug.
+            Ok(summary) => tracing::info!(
                 helper = self.helper,
                 discarded_lines = summary.discarded_lines,
                 oversized_lines = summary.oversized_lines,

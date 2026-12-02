@@ -343,7 +343,7 @@ impl NyaTermApp {
             .manager
             .respond_certificate(&prompt.request.request_id, response)
         {
-            self.shell.set_status(format_rdp_error(&error));
+            self.shell.set_status(format_rdp_error(&error, false));
         }
     }
 
@@ -420,7 +420,7 @@ impl NyaTermApp {
                     .manager
                     .respond_certificate(&request_id, response)
                 {
-                    this.shell.set_status(format_rdp_error(&error));
+                    this.shell.set_status(format_rdp_error(&error, false));
                 }
                 cx.notify();
             },

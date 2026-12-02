@@ -5033,7 +5033,15 @@
     "secureAttention": "Ctrl+Alt+Delete",
     "trustAndRemember": "信任并记住",
     "trustOnce": "仅本次信任",
-    "waitingFrame": "正在准备桌面画面…"
+    "waitingFrame": "正在准备桌面画面…",
+    "rdpNlaRequired": "RDP 协商失败：目标主机要求网络级身份验证（NLA）。请为此连接启用 NLA 并提供密码。",
+    "rdpNlaRequiredNoAuth": "目标主机要求网络级身份验证（NLA），但当前连接设置为「无认证」，无法启用 NLA。请改用密码认证并提供凭据，或切换为 Windows 原生（ActiveX）后端。",
+    "rdpLogonFailed": "RDP 认证失败：目标主机拒绝了用户名或密码。",
+    "rdpSwitchToPasswordAuth": "改用密码认证",
+    "rdpSwitchToNativeBackend": "用 Windows 原生后端连接",
+    "rdpSwitchToBuiltinBackend": "使用内置后端连接",
+    "rdpReenterPassword": "重新输入密码",
+    "rdpTechnicalDetails": "技术详情"
   },
   "updater": {
     "packageAuthorizing": "正在等待系统授权或安装更新…",
