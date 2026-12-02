@@ -5033,7 +5033,15 @@
     "secureAttention": "Ctrl+Alt+Delete",
     "trustAndRemember": "信頼して記憶",
     "trustOnce": "今回のみ信頼",
-    "waitingFrame": "デスクトップ画面を準備中..."
+    "waitingFrame": "デスクトップ画面を準備中...",
+    "rdpNlaRequired": "RDP のネゴシエーションに失敗しました。接続先はネットワークレベル認証（NLA）を要求しています。この接続で NLA を有効にし、パスワードを指定してください。",
+    "rdpNlaRequiredNoAuth": "接続先は NLA を要求していますが、この接続は「認証なし」に設定されています。パスワード認証に変更するか、Windows ネイティブ（ActiveX）バックエンドを使用してください。",
+    "rdpLogonFailed": "RDP 認証に失敗しました。接続先がユーザー名またはパスワードを拒否しました。",
+    "rdpSwitchToPasswordAuth": "パスワード認証を使用",
+    "rdpSwitchToNativeBackend": "Windows ネイティブバックエンドを使用",
+    "rdpSwitchToBuiltinBackend": "内蔵バックエンドを使用",
+    "rdpReenterPassword": "パスワードを再入力",
+    "rdpTechnicalDetails": "技術的な詳細"
   },
   "updater": {
     "packageAuthorizing": "システムの認証を待機中、または更新をインストール中…",
