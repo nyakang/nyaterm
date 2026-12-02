@@ -24,6 +24,16 @@ impl MacAddressFormat {
     ];
 }
 
+/// Letter case of the hexadecimal digits in a formatted address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MacAddressCase {
+    /// Canonical spelling, e.g. `AA-BB-CC-DD-EE-FF`.
+    #[default]
+    Upper,
+    /// Same grouping and separators with lowercase digits.
+    Lower,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ParseMacAddressError;
 
@@ -75,8 +85,16 @@ impl FromStr for MacAddress {
 
 impl MacAddress {
     pub fn format(self, format: MacAddressFormat) -> String {
+        self.format_cased(format, MacAddressCase::Upper)
+    }
+
+    /// Render with an explicit letter case.
+    ///
+    /// Uppercase stays the canonical spelling; callers ask for lowercase only
+    /// when the user picked it or when the source text was lowercase.
+    pub fn format_cased(self, format: MacAddressFormat, case: MacAddressCase) -> String {
         let [a, b, c, d, e, f] = self.0;
-        match format {
+        let mut text = match format {
             MacAddressFormat::OctetHyphen => {
                 format!("{a:02X}-{b:02X}-{c:02X}-{d:02X}-{e:02X}-{f:02X}")
             }
@@ -88,13 +106,17 @@ impl MacAddress {
                 format!("{a:02X}:{b:02X}:{c:02X}:{d:02X}:{e:02X}:{f:02X}")
             }
             MacAddressFormat::Plain => format!("{a:02X}{b:02X}{c:02X}{d:02X}{e:02X}{f:02X}"),
+        };
+        if case == MacAddressCase::Lower {
+            text.make_ascii_lowercase();
         }
+        text
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{MacAddress, MacAddressFormat};
+    use super::{MacAddress, MacAddressCase, MacAddressFormat};
 
     #[test]
     fn every_supported_format_converts_to_all_five_uppercase_formats() {
@@ -122,6 +144,25 @@ mod tests {
             for format in MacAddressFormat::ALL {
                 assert_eq!(mac.format(format).parse::<MacAddress>(), Ok(mac));
             }
+        }
+    }
+
+    #[test]
+    fn every_format_has_a_matching_lowercase_spelling() {
+        let mac = "0060.E07D.56BF".parse::<MacAddress>().unwrap();
+        let expected = [
+            "00-60-e0-7d-56-bf",
+            "0060-e07d-56bf",
+            "0060.e07d.56bf",
+            "00:60:e0:7d:56:bf",
+            "0060e07d56bf",
+        ];
+        for (format, lower) in MacAddressFormat::ALL.into_iter().zip(expected) {
+            assert_eq!(mac.format_cased(format, MacAddressCase::Lower), lower);
+            assert_eq!(
+                mac.format_cased(format, MacAddressCase::Upper),
+                mac.format(format)
+            );
         }
     }
 

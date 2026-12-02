@@ -909,6 +909,7 @@ mod tests {
                         "https://example.com".into(),
                     ),
                     mac_format: None,
+                    mac_case: None,
                     is_default: true,
                 },
                 has_more_actions: false,
