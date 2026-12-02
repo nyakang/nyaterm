@@ -274,3 +274,76 @@ fn verified_move_keeps_source_if_it_changes_during_copy() {
     assert!(result.unwrap_err().to_string().contains("source changed"));
     assert!(root.join("source/item").exists());
 }
+
+#[test]
+fn file_error_is_not_found_matches_typed_backend_errors() {
+    use super::file_error_is_not_found;
+
+    // SFTP: an explicit NoSuchFile status.
+    let status = russh_sftp::client::error::Error::Status(russh_sftp::protocol::Status {
+        id: 0,
+        status_code: russh_sftp::protocol::StatusCode::NoSuchFile,
+        error_message: String::new(),
+        language_tag: String::new(),
+    });
+    assert!(file_error_is_not_found(&anyhow::anyhow!(status)));
+
+    // SFTP: any other status must not match.
+    let status = russh_sftp::client::error::Error::Status(russh_sftp::protocol::Status {
+        id: 0,
+        status_code: russh_sftp::protocol::StatusCode::PermissionDenied,
+        error_message: String::new(),
+        language_tag: String::new(),
+    });
+    assert!(!file_error_is_not_found(&anyhow::anyhow!(status)));
+
+    // Local: io NotFound, and only NotFound.
+    assert!(file_error_is_not_found(&anyhow::Error::from(
+        std::io::Error::from(std::io::ErrorKind::NotFound)
+    )));
+    assert!(!file_error_is_not_found(&anyhow::Error::from(
+        std::io::Error::from(std::io::ErrorKind::PermissionDenied)
+    )));
+
+    // ADB and MTP typed missing errors.
+    assert!(file_error_is_not_found(&anyhow::anyhow!(
+        nyaterm_android::error::AdbError::FileMissing
+    )));
+    assert!(file_error_is_not_found(&anyhow::anyhow!(
+        nyaterm_android::mtp::ErrorCode::NotFound
+    )));
+
+    // FTP: a typed NotFound whose message does not contain the
+    // "No such file" phrase. Without the typed match this backend
+    // would report every absent destination as an error.
+    assert!(file_error_is_not_found(&anyhow::anyhow!(
+        crate::ftp::FtpError::NotFound
+    )));
+    assert!(!file_error_is_not_found(&anyhow::anyhow!(
+        crate::ftp::FtpError::Connection
+    )));
+}
+
+#[test]
+fn file_error_is_not_found_string_fallback_is_scoped_to_the_root_cause() {
+    use super::file_error_is_not_found;
+
+    // Shell backends surface probe failures as a plain message
+    // carrying the command's stderr, e.g. `LC_ALL=C stat` reporting
+    // a missing path. That is the only string-error source.
+    let shell_missing = anyhow::anyhow!(
+        "remote file operation failed with status 1: stat: cannot statx '/dir/new.txt': No such file or directory"
+    );
+    assert!(file_error_is_not_found(&shell_missing));
+
+    // A generic failure must not match.
+    assert!(!file_error_is_not_found(&anyhow::anyhow!(
+        "remote file operation failed with status 1: stat: cannot statx '/dir/new.txt': Permission denied"
+    )));
+
+    // An outer context that merely mentions a missing file must not
+    // misclassify a permission failure at the root of the chain.
+    let wrapped = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+        .context("probe failed: No such file or directory was reported upstream");
+    assert!(!file_error_is_not_found(&wrapped));
+}
