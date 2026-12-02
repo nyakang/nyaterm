@@ -284,9 +284,9 @@ impl NyaTermApp {
             tracker.register_runtime_since(&files.runtime, &snapshot)?;
             Ok::<_, nyaterm_android::error::AdbError>((
                 AndroidSessionConfig {
-                    access: crate::models::session::AndroidSessionAccess::Adb(
+                    access: crate::models::session::AndroidSessionAccess::Adb(Box::new(
                         crate::models::session::AdbSessionAccess { binding, client },
-                    ),
+                    )),
                     name,
                     device_key: task_key,
                     device,

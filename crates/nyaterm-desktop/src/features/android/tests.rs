@@ -60,12 +60,12 @@ fn closing_android_views_keeps_other_channels_and_submitted_file_service_alive()
         };
         let files = Arc::new(AdbFileService::new(binding.clone()));
         let config = AndroidSessionConfig {
-            access: crate::models::session::AndroidSessionAccess::Adb(
+            access: crate::models::session::AndroidSessionAccess::Adb(Box::new(
                 crate::models::session::AdbSessionAccess {
                     binding,
                     client: AdbClient::new("unused".into(), "127.0.0.1:5037".parse().unwrap()),
                 },
-            ),
+            )),
             name: "Android".into(),
             device_key: "device".into(),
             device: AdbDeviceSelector::Usb {
