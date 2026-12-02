@@ -1,0 +1,857 @@
+use gpui::{KeyBinding, KeyContext, Keymap};
+use nyaterm_ui::NyaPaste;
+
+use super::actions::{OpenSettings, RenameFile, SwitchToTab, TerminalCopy, TerminalPaste};
+use super::binding::ShortcutBinding;
+use super::gpui_keymap::gpui_bindings;
+use super::registry::{
+    FILE_EXPLORER_KEY_CONTEXT, MODAL_KEY_CONTEXT, SCREEN_LOCKED_KEY_CONTEXT, SHORTCUT_REGISTRY,
+    ShortcutId, ShortcutPlatform, ShortcutScope, WORKSPACE_KEY_CONTEXT,
+};
+use super::resolution::{
+    ResolvedKeymap, ShortcutDiagnosticKind, ShortcutInvocation, is_default_binding,
+    reset_known_overrides, resolve_invocation,
+};
+#[cfg(not(target_os = "macos"))]
+use super::resolution::{conflicting_shortcut, shortcut_keys_for};
+use std::collections::{HashMap, HashSet};
+
+#[test]
+fn registry_is_complete_unique_and_has_valid_platform_defaults() {
+    assert_eq!(SHORTCUT_REGISTRY.len(), 45);
+    let mut ids = HashSet::new();
+    for definition in SHORTCUT_REGISTRY {
+        assert!(ids.insert(definition.id));
+        assert_eq!(definition.action, definition.id);
+        assert_eq!(
+            definition.default_binding().chords().is_empty(),
+            matches!(
+                definition.id,
+                ShortcutId::NextTerminalGroup | ShortcutId::PreviousTerminalGroup
+            )
+        );
+        assert_eq!(
+            ShortcutId::parse(definition.id.as_str()),
+            Some(definition.id)
+        );
+    }
+}
+
+#[test]
+fn rdp_fullscreen_shortcut_is_ctrl_shift_alt_f11() {
+    let definition = SHORTCUT_REGISTRY
+        .iter()
+        .find(|definition| definition.id == ShortcutId::ToggleRdpFullscreen)
+        .expect("RDP fullscreen shortcut is registered");
+    assert_eq!(definition.id.as_str(), "view.toggleRdpFullscreen");
+    let binding = definition.default_binding();
+    let keystroke = binding.chords()[0].keystroke();
+    assert_eq!(keystroke.key, "f11");
+    assert!(keystroke.modifiers.control);
+    assert!(keystroke.modifiers.shift);
+    assert!(keystroke.modifiers.alt);
+}
+
+#[gpui::test]
+fn file_transfer_shortcuts_are_scoped_and_can_be_rebound(cx: &mut gpui::TestAppContext) {
+    let file_contexts = [
+        KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap(),
+        KeyContext::parse(FILE_EXPLORER_KEY_CONTEXT).unwrap(),
+    ];
+    let terminal_contexts = [
+        KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap(),
+        KeyContext::parse("Terminal").unwrap(),
+    ];
+    for (id, default_key, custom_key) in [
+        (ShortcutId::UploadFile, "f3", "ctrl-alt-f3"),
+        (ShortcutId::DownloadFiles, "f4", "ctrl-alt-f4"),
+    ] {
+        for overridden in [false, true] {
+            let overrides = if overridden {
+                HashMap::from([(id.as_str().to_string(), custom_key.replace('-', "+"))])
+            } else {
+                HashMap::new()
+            };
+            let resolved = ResolvedKeymap::resolve(&overrides);
+            let keymap = Keymap::new(cx.update(|cx| gpui_bindings(&resolved, cx)));
+            let key =
+                gpui::Keystroke::parse(if overridden { custom_key } else { default_key }).unwrap();
+            assert_eq!(
+                resolve_invocation(&resolved, &key, &file_contexts),
+                Some(ShortcutInvocation {
+                    id,
+                    tab_index: None
+                })
+            );
+            let (actions, pending) =
+                keymap.bindings_for_input(std::slice::from_ref(&key), &file_contexts);
+            assert!(!pending);
+            assert_eq!(actions.len(), 1);
+            let expected: &dyn gpui::Action = match id {
+                ShortcutId::UploadFile => &super::UploadFile,
+                ShortcutId::DownloadFiles => &super::DownloadFiles,
+                _ => unreachable!(),
+            };
+            assert!(actions[0].action().partial_eq(expected));
+            assert_eq!(
+                resolve_invocation(&resolved, &key, &terminal_contexts),
+                None
+            );
+            assert!(
+                keymap
+                    .bindings_for_input(std::slice::from_ref(&key), &terminal_contexts)
+                    .0
+                    .is_empty()
+            );
+            if overridden {
+                let old_key = gpui::Keystroke::parse(default_key).unwrap();
+                assert_eq!(
+                    resolve_invocation(&resolved, &old_key, &file_contexts),
+                    None
+                );
+                assert!(
+                    keymap
+                        .bindings_for_input(&[old_key], &file_contexts)
+                        .0
+                        .is_empty()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn aliases_and_punctuation_round_trip_to_canonical_format() {
+    let cases = [
+        ("Control+Shift+C", "ctrl+shift+c"),
+        ("Cmd+Shift+C", "meta+shift+c"),
+        ("Win+R", "meta+r"),
+        ("Super+R", "meta+r"),
+        ("Shift+Insert", "shift+insert"),
+        ("Ctrl+comma", "ctrl+comma"),
+        ("Ctrl+backquote", "ctrl+backquote"),
+        ("Ctrl+=", "ctrl+equal"),
+        ("F2", "f2"),
+        ("Option+R", "alt+r"),
+        ("Ctrl+Return", "ctrl+enter"),
+    ];
+    for (source, canonical) in cases {
+        let parsed = ShortcutBinding::parse(source).unwrap();
+        assert_eq!(parsed.canonical(), canonical, "{source}");
+        assert_eq!(
+            ShortcutBinding::parse(canonical).unwrap().canonical(),
+            canonical
+        );
+    }
+}
+
+#[test]
+fn platform_defaults_do_not_mix_ctrl_and_meta() {
+    for definition in SHORTCUT_REGISTRY {
+        for platform in [ShortcutPlatform::Windows, ShortcutPlatform::Linux] {
+            let binding = definition.default_binding_for(platform);
+            assert!(
+                binding
+                    .chords()
+                    .iter()
+                    .all(|chord| !chord.keystroke().modifiers.platform),
+                "{}",
+                definition.id.as_str()
+            );
+        }
+        let mac = definition.default_binding_for(ShortcutPlatform::MacOs);
+        assert!(
+            matches!(
+                definition.id,
+                ShortcutId::ToggleNativeFullscreen | ShortcutId::ToggleRdpFullscreen
+            ) || mac
+                .chords()
+                .iter()
+                .all(|chord| !chord.keystroke().modifiers.control),
+            "{}",
+            definition.id.as_str()
+        );
+    }
+}
+
+#[test]
+fn tauri_aligned_defaults_are_platform_specific() {
+    let recording = SHORTCUT_REGISTRY
+        .iter()
+        .find(|item| item.id == ShortcutId::ToggleRecording)
+        .unwrap();
+    assert_eq!(
+        recording
+            .default_binding_for(ShortcutPlatform::Windows)
+            .canonical(),
+        "ctrl+alt+r"
+    );
+    let close = SHORTCUT_REGISTRY
+        .iter()
+        .find(|item| item.id == ShortcutId::CloseTab)
+        .unwrap();
+    assert_eq!(
+        close
+            .default_binding_for(ShortcutPlatform::MacOs)
+            .canonical(),
+        "meta+w,meta+shift+w"
+    );
+}
+
+#[test]
+fn invalid_override_disables_and_conflicts_keep_registry_first() {
+    let new_session_binding = SHORTCUT_REGISTRY
+        .iter()
+        .find(|definition| definition.id == ShortcutId::NewSession)
+        .expect("new session shortcut must be registered")
+        .default_keys();
+    let mut overrides = HashMap::new();
+    overrides.insert("terminal.find".to_string(), "ctrl".to_string());
+    overrides.insert("tab.close".to_string(), new_session_binding);
+    let resolved = ResolvedKeymap::resolve(&overrides);
+    assert!(matches!(
+        resolved.diagnostic(ShortcutId::TerminalFind),
+        Some(ShortcutDiagnosticKind::Invalid(_))
+    ));
+    assert!(matches!(
+        resolved.diagnostic(ShortcutId::CloseTab),
+        Some(ShortcutDiagnosticKind::Conflict(ShortcutId::NewSession))
+    ));
+    assert!(
+        !resolved
+            .shortcuts
+            .iter()
+            .any(|item| { matches!(item.id, ShortcutId::TerminalFind | ShortcutId::CloseTab) })
+    );
+}
+
+#[test]
+fn scope_overlap_keeps_mutually_exclusive_contexts_separate() {
+    assert!(ShortcutScope::Global.overlaps(ShortcutScope::Modal));
+    assert!(ShortcutScope::Workspace.overlaps(ShortcutScope::Terminal));
+    assert!(ShortcutScope::Workspace.overlaps(ShortcutScope::TextInput));
+    assert!(!ShortcutScope::Terminal.overlaps(ShortcutScope::FileExplorer));
+    assert!(!ShortcutScope::Modal.overlaps(ShortcutScope::Workspace));
+}
+
+#[gpui::test]
+fn indexed_tab_binding_expands_one_template_to_nine_actions(cx: &mut gpui::TestAppContext) {
+    let resolved = ResolvedKeymap::resolve(&HashMap::new());
+    let bindings = cx.update(|cx| gpui_bindings(&resolved, cx));
+    let indexed = bindings
+        .iter()
+        .filter(|binding| binding.action().as_any().is::<SwitchToTab>())
+        .collect::<Vec<_>>();
+    assert_eq!(indexed.len(), 9);
+    assert_eq!(
+        indexed[8]
+            .action()
+            .as_any()
+            .downcast_ref::<SwitchToTab>()
+            .unwrap()
+            .index,
+        9
+    );
+}
+
+#[test]
+fn default_detection_accepts_any_default_alternative() {
+    let binding = ShortcutBinding::parse(if cfg!(target_os = "macos") {
+        "meta+shift+w"
+    } else {
+        "ctrl+shift+w"
+    })
+    .unwrap();
+    assert!(is_default_binding(ShortcutId::CloseTab, &binding));
+}
+
+#[test]
+fn unknown_overrides_survive_resolution_and_reset_all() {
+    let mut overrides = HashMap::from([
+        ("terminal.copy".to_string(), "ctrl".to_string()),
+        ("plugin.futureAction".to_string(), " win+Q ".to_string()),
+    ]);
+    let resolved = ResolvedKeymap::resolve(&overrides);
+    assert!(matches!(
+        resolved.diagnostic(ShortcutId::TerminalCopy),
+        Some(ShortcutDiagnosticKind::Invalid(_))
+    ));
+    assert_eq!(overrides["terminal.copy"], "ctrl");
+    reset_known_overrides(&mut overrides);
+    assert_eq!(overrides.len(), 1);
+    assert_eq!(overrides["plugin.futureAction"], " win+Q ");
+}
+
+#[gpui::test]
+fn gpui_contexts_dispatch_local_actions_and_allow_workspace_in_inputs(
+    cx: &mut gpui::TestAppContext,
+) {
+    let resolved = ResolvedKeymap::resolve(&HashMap::new());
+    let mut keymap = Keymap::new(cx.update(|cx| gpui_bindings(&resolved, cx)));
+
+    let terminal_copy = SHORTCUT_REGISTRY
+        .iter()
+        .find(|item| item.id == ShortcutId::TerminalCopy)
+        .unwrap()
+        .default_binding()
+        .chords()[0]
+        .keystroke()
+        .clone();
+    let terminal_contexts = [
+        KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap(),
+        KeyContext::parse("Terminal").unwrap(),
+    ];
+    let (actions, pending) = keymap.bindings_for_input(&[terminal_copy], &terminal_contexts);
+    assert!(!pending);
+    assert!(actions[0].action().partial_eq(&TerminalCopy));
+
+    let open_settings = SHORTCUT_REGISTRY
+        .iter()
+        .find(|item| item.id == ShortcutId::OpenSettings)
+        .unwrap()
+        .default_binding()
+        .chords()[0]
+        .keystroke()
+        .clone();
+    let workspace = [KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap()];
+    assert!(
+        keymap
+            .bindings_for_input(std::slice::from_ref(&open_settings), &workspace)
+            .0[0]
+            .action()
+            .partial_eq(&OpenSettings)
+    );
+    let input = [
+        KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap(),
+        KeyContext::parse("Input").unwrap(),
+    ];
+    assert!(
+        keymap.bindings_for_input(&[open_settings], &input).0[0]
+            .action()
+            .partial_eq(&OpenSettings)
+    );
+
+    let rename = SHORTCUT_REGISTRY
+        .iter()
+        .find(|item| item.id == ShortcutId::RenameFile)
+        .unwrap()
+        .default_binding()
+        .chords()[0]
+        .keystroke()
+        .clone();
+    let file_contexts = [
+        KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap(),
+        KeyContext::parse(FILE_EXPLORER_KEY_CONTEXT).unwrap(),
+    ];
+    assert!(
+        keymap.bindings_for_input(&[rename], &file_contexts).0[0]
+            .action()
+            .partial_eq(&RenameFile)
+    );
+
+    // Keep the mutable binding in this test intentional: this also proves a
+    // complete replacement remains possible without appending stale entries.
+    keymap.clear();
+    assert_eq!(keymap.bindings().len(), 0);
+}
+
+/// Windows terminals treat Ctrl+Insert as local copy. The terminal surface
+/// forwards any key the keymap does not consume, so an unbound Ctrl+Insert
+/// reaches the PTY as `CSI 2;5~`.
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn ctrl_insert_copies_locally_without_displacing_existing_copy_chords(
+    cx: &mut gpui::TestAppContext,
+) {
+    let resolved = ResolvedKeymap::resolve(&HashMap::new());
+    let keymap = Keymap::new(cx.update(|cx| gpui_bindings(&resolved, cx)));
+    let terminal_contexts = [
+        KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap(),
+        KeyContext::parse("Terminal").unwrap(),
+    ];
+
+    let ctrl_insert = gpui::Keystroke::parse("ctrl-insert").unwrap();
+    let (actions, pending) =
+        keymap.bindings_for_input(std::slice::from_ref(&ctrl_insert), &terminal_contexts);
+    assert!(!pending);
+    assert!(actions[0].action().partial_eq(&TerminalCopy));
+    assert_eq!(
+        resolve_invocation(&resolved, &ctrl_insert, &terminal_contexts),
+        Some(ShortcutInvocation {
+            id: ShortcutId::TerminalCopy,
+            tab_index: None,
+        })
+    );
+
+    // Adding the Windows alternative must keep the existing chords bound.
+    let ctrl_shift_c = gpui::Keystroke::parse("ctrl-shift-c").unwrap();
+    let (actions, pending) =
+        keymap.bindings_for_input(std::slice::from_ref(&ctrl_shift_c), &terminal_contexts);
+    assert!(!pending);
+    assert!(actions[0].action().partial_eq(&TerminalCopy));
+
+    // Nested search inputs keep Ctrl+Insert for their own editing.
+    let input_contexts = [
+        KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap(),
+        KeyContext::parse("Terminal").unwrap(),
+        KeyContext::parse("Input").unwrap(),
+    ];
+    assert_eq!(
+        resolve_invocation(&resolved, &ctrl_insert, &input_contexts),
+        None
+    );
+
+    // A persisted override of terminal.copy replaces the default chords but
+    // must not restore the PTY leak: Ctrl+Insert has to stay bound to copy.
+    let overridden = ResolvedKeymap::resolve(&HashMap::from([(
+        "terminal.copy".to_string(),
+        "ctrl-shift-c".to_string(),
+    )]));
+    let keymap = Keymap::new(cx.update(|cx| gpui_bindings(&overridden, cx)));
+    let (actions, pending) =
+        keymap.bindings_for_input(std::slice::from_ref(&ctrl_insert), &terminal_contexts);
+    assert!(!pending);
+    assert_eq!(actions.len(), 1);
+    assert!(actions[0].action().partial_eq(&TerminalCopy));
+    assert_eq!(
+        resolve_invocation(&overridden, &ctrl_insert, &terminal_contexts),
+        Some(ShortcutInvocation {
+            id: ShortcutId::TerminalCopy,
+            tab_index: None,
+        })
+    );
+    assert_eq!(
+        shortcut_keys_for(
+            "terminal.copy",
+            &HashMap::from([("terminal.copy".into(), "ctrl+shift+c".into())])
+        )
+        .as_deref(),
+        Some("ctrl+shift+c,ctrl+insert")
+    );
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn ctrl_insert_fallback_respects_resolved_scopes_and_conflicts(cx: &mut gpui::TestAppContext) {
+    let chord = ShortcutBinding::parse("ctrl+insert").unwrap();
+    let terminal_contexts = [
+        KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap(),
+        KeyContext::parse("Terminal").unwrap(),
+    ];
+    for (id, expected) in [
+        (ShortcutId::RenameFile, ShortcutId::TerminalCopy),
+        (ShortcutId::TerminalPaste, ShortcutId::TerminalPaste),
+        (ShortcutId::OpenSettings, ShortcutId::OpenSettings),
+    ] {
+        let overrides = HashMap::from([
+            ("terminal.copy".into(), "ctrl+shift+c".into()),
+            (id.as_str().into(), "ctrl+insert".into()),
+        ]);
+        // The fallback must not make the settings editor reject an
+        // otherwise valid assignment to another terminal/workspace action.
+        assert_eq!(conflicting_shortcut(&chord, id, &overrides), None);
+        let resolved = ResolvedKeymap::resolve(&overrides);
+        assert_eq!(resolved.diagnostic(id), None);
+        assert_eq!(resolved.diagnostic(ShortcutId::TerminalCopy), None);
+        let keymap = Keymap::new(cx.update(|cx| gpui_bindings(&resolved, cx)));
+        let (actions, pending) = keymap.bindings_for_input(
+            std::slice::from_ref(chord.chords()[0].keystroke()),
+            &terminal_contexts,
+        );
+        assert!(!pending);
+        assert_eq!(actions.len(), 1, "{id:?}");
+        let expected_action: &dyn gpui::Action = match expected {
+            ShortcutId::TerminalCopy => &TerminalCopy,
+            ShortcutId::TerminalPaste => &TerminalPaste,
+            ShortcutId::OpenSettings => &OpenSettings,
+            _ => unreachable!(),
+        };
+        assert!(actions[0].action().partial_eq(expected_action));
+        assert_eq!(
+            resolve_invocation(&resolved, chord.chords()[0].keystroke(), &terminal_contexts),
+            Some(ShortcutInvocation {
+                id: expected,
+                tab_index: None,
+            })
+        );
+        let displayed = shortcut_keys_for("terminal.copy", &overrides).unwrap();
+        assert_eq!(
+            ShortcutBinding::parse(&displayed)
+                .unwrap()
+                .contains(&chord.chords()[0]),
+            expected == ShortcutId::TerminalCopy
+        );
+        if id == ShortcutId::RenameFile {
+            let file_contexts = [
+                KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap(),
+                KeyContext::parse(FILE_EXPLORER_KEY_CONTEXT).unwrap(),
+            ];
+            let (actions, _) = keymap.bindings_for_input(
+                std::slice::from_ref(chord.chords()[0].keystroke()),
+                &file_contexts,
+            );
+            assert_eq!(actions.len(), 1);
+            assert!(actions[0].action().partial_eq(&RenameFile));
+        }
+    }
+
+    // Rejected bindings must neither claim the fallback nor be revived.
+    let overrides = HashMap::from([
+        ("terminal.copy".into(), "ctrl+shift+c".into()),
+        ("terminal.paste".into(), "ctrl+insert,ctrl+shift+c".into()),
+    ]);
+    let resolved = ResolvedKeymap::resolve(&overrides);
+    assert_eq!(
+        resolved.diagnostic(ShortcutId::TerminalPaste),
+        Some(&ShortcutDiagnosticKind::Conflict(ShortcutId::TerminalCopy))
+    );
+    assert_eq!(
+        resolve_invocation(&resolved, chord.chords()[0].keystroke(), &terminal_contexts)
+            .unwrap()
+            .id,
+        ShortcutId::TerminalCopy
+    );
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn ctrl_insert_fallback_preserves_input_and_modal_shortcuts(cx: &mut gpui::TestAppContext) {
+    let overrides = HashMap::from([("terminal.copy".into(), "ctrl+alt+c".into())]);
+    let resolved = ResolvedKeymap::resolve(&overrides);
+    let mut bindings = vec![KeyBinding::new(
+        "ctrl-insert",
+        nyaterm_ui::NyaCopy,
+        Some("Input"),
+    )];
+    bindings.extend(cx.update(|cx| gpui_bindings(&resolved, cx)));
+    let keymap = Keymap::new(bindings);
+    let chord = gpui::Keystroke::parse("ctrl-insert").unwrap();
+    for nested in [
+        "Input",
+        "Dialog",
+        MODAL_KEY_CONTEXT,
+        SCREEN_LOCKED_KEY_CONTEXT,
+    ] {
+        let contexts = [
+            KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap(),
+            KeyContext::parse("Terminal").unwrap(),
+            KeyContext::parse(nested).unwrap(),
+        ];
+        assert_eq!(resolve_invocation(&resolved, &chord, &contexts), None);
+        let (actions, pending) = keymap.bindings_for_input(std::slice::from_ref(&chord), &contexts);
+        assert!(!pending);
+        if nested == "Input" {
+            assert_eq!(actions.len(), 1);
+            assert!(actions[0].action().partial_eq(&nyaterm_ui::NyaCopy));
+        } else {
+            assert!(actions.is_empty(), "{nested} must suppress terminal copy");
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn ctrl_insert_fallback_keeps_invalid_override_diagnostics_and_matches_all_modifiers(
+    cx: &mut gpui::TestAppContext,
+) {
+    for copy in ["ctrl", "ctrl+shift+c"] {
+        let overrides = HashMap::from([
+            ("terminal.copy".into(), copy.into()),
+            ("terminal.paste".into(), "fn+ctrl+insert".into()),
+        ]);
+        let resolved = ResolvedKeymap::resolve(&overrides);
+        let contexts = [
+            KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap(),
+            KeyContext::parse("Terminal").unwrap(),
+        ];
+        let chord = gpui::Keystroke::parse("ctrl-insert").unwrap();
+        let keymap = Keymap::new(cx.update(|cx| gpui_bindings(&resolved, cx)));
+        let (actions, _) = keymap.bindings_for_input(std::slice::from_ref(&chord), &contexts);
+        assert_eq!(actions.len(), 1);
+        assert!(actions[0].action().partial_eq(&TerminalCopy));
+        assert_eq!(
+            resolve_invocation(&resolved, &chord, &contexts).unwrap().id,
+            ShortcutId::TerminalCopy
+        );
+        if copy == "ctrl" {
+            assert!(matches!(
+                resolved.diagnostic(ShortcutId::TerminalCopy),
+                Some(ShortcutDiagnosticKind::Invalid(_))
+            ));
+            assert_eq!(
+                shortcut_keys_for("terminal.copy", &overrides).as_deref(),
+                Some("ctrl")
+            );
+        }
+    }
+}
+
+#[test]
+fn copy_and_paste_defaults_match_each_platform() {
+    for (platform, copy, paste) in [
+        (
+            ShortcutPlatform::Windows,
+            "ctrl+insert,ctrl+shift+c",
+            "ctrl+shift+v,shift+insert",
+        ),
+        (
+            ShortcutPlatform::Linux,
+            "ctrl+insert,ctrl+shift+c",
+            "ctrl+shift+v,shift+insert",
+        ),
+        (
+            ShortcutPlatform::MacOs,
+            "meta+shift+c",
+            "meta+shift+v,shift+insert",
+        ),
+    ] {
+        for (id, expected) in [
+            (ShortcutId::TerminalCopy, copy),
+            (ShortcutId::TerminalPaste, paste),
+        ] {
+            assert_eq!(
+                SHORTCUT_REGISTRY
+                    .iter()
+                    .find(|item| item.id == id)
+                    .unwrap()
+                    .default_binding_for(platform)
+                    .canonical(),
+                expected
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn ctrl_insert_has_no_implicit_macos_copy_binding(cx: &mut gpui::TestAppContext) {
+    for overrides in [
+        HashMap::new(),
+        HashMap::from([("terminal.copy".into(), "meta+alt+c".into())]),
+    ] {
+        let resolved = ResolvedKeymap::resolve(&overrides);
+        let keymap = Keymap::new(cx.update(|cx| gpui_bindings(&resolved, cx)));
+        let contexts = [
+            KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap(),
+            KeyContext::parse("Terminal").unwrap(),
+        ];
+        let chord = gpui::Keystroke::parse("ctrl-insert").unwrap();
+        assert!(
+            keymap
+                .bindings_for_input(std::slice::from_ref(&chord), &contexts)
+                .0
+                .is_empty()
+        );
+        assert_eq!(resolve_invocation(&resolved, &chord, &contexts), None);
+    }
+}
+
+#[gpui::test]
+fn ctrl_c_copy_fallback_is_exact_and_preserves_nested_input_bindings(
+    cx: &mut gpui::TestAppContext,
+) {
+    use super::TerminalCopyOrInterrupt;
+    let terminal_contexts = [
+        KeyContext::parse("Root").unwrap(),
+        KeyContext::parse("Terminal").unwrap(),
+    ];
+    for source in [
+        "ctrl+c",
+        "ctrl+shift+c",
+        "ctrl+alt+c",
+        "meta+c",
+        "fn+ctrl+c",
+    ] {
+        let resolved =
+            ResolvedKeymap::resolve(&HashMap::from([("terminal.copy".into(), source.into())]));
+        let chord = ShortcutBinding::parse(source).unwrap().chords()[0]
+            .keystroke()
+            .clone();
+        let mut bindings = vec![
+            KeyBinding::new("ctrl-c", nyaterm_ui::NyaCopy, Some("Root")),
+            KeyBinding::new("ctrl-c", nyaterm_ui::NyaCopy, Some("Input")),
+        ];
+        bindings.extend(cx.update(|cx| gpui_bindings(&resolved, cx)));
+        let keymap = Keymap::new(bindings);
+        let (actions, pending) =
+            keymap.bindings_for_input(std::slice::from_ref(&chord), &terminal_contexts);
+        assert!(!pending);
+        assert_eq!(actions.len(), 1);
+        if source == "ctrl+c" {
+            assert!(actions[0].action().partial_eq(&TerminalCopyOrInterrupt));
+        } else {
+            assert!(actions[0].action().partial_eq(&TerminalCopy));
+            assert!(
+                keymap
+                    .bindings_for_input(
+                        &[gpui::Keystroke::parse("ctrl-c").unwrap()],
+                        &terminal_contexts
+                    )
+                    .0
+                    .is_empty()
+            );
+        }
+        let mut contexts = terminal_contexts.to_vec();
+        contexts.push(KeyContext::parse("Input").unwrap());
+        let (actions, _) =
+            keymap.bindings_for_input(&[gpui::Keystroke::parse("ctrl-c").unwrap()], &contexts);
+        assert!(actions[0].action().partial_eq(&nyaterm_ui::NyaCopy));
+        assert!(
+            actions
+                .iter()
+                .all(|binding| !binding.action().partial_eq(&TerminalCopyOrInterrupt))
+        );
+    }
+}
+
+#[test]
+fn terminal_paste_override_yields_to_nested_search_input_in_interceptor() {
+    let resolved = ResolvedKeymap::resolve(&HashMap::from([(
+        "terminal.paste".to_string(),
+        "ctrl+v".to_string(),
+    )]));
+    let paste = ShortcutBinding::parse("ctrl+v").unwrap().chords()[0]
+        .keystroke()
+        .clone();
+    let mut contexts = vec![
+        KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap(),
+        KeyContext::parse("Terminal").unwrap(),
+    ];
+    assert_eq!(
+        resolve_invocation(&resolved, &paste, &contexts),
+        Some(ShortcutInvocation {
+            id: ShortcutId::TerminalPaste,
+            tab_index: None,
+        })
+    );
+
+    contexts.push(KeyContext::parse("Input").unwrap());
+    assert_eq!(resolve_invocation(&resolved, &paste, &contexts), None);
+}
+
+#[gpui::test]
+fn terminal_paste_override_preserves_nested_input_paste_in_keymap(cx: &mut gpui::TestAppContext) {
+    let resolved = ResolvedKeymap::resolve(&HashMap::from([(
+        "terminal.paste".to_string(),
+        "ctrl+v".to_string(),
+    )]));
+    let mut bindings = vec![KeyBinding::new("ctrl-v", NyaPaste, Some("Input"))];
+    bindings.extend(cx.update(|cx| gpui_bindings(&resolved, cx)));
+    let keymap = Keymap::new(bindings);
+    let paste = ShortcutBinding::parse("ctrl+v").unwrap().chords()[0]
+        .keystroke()
+        .clone();
+    let mut contexts = vec![
+        KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap(),
+        KeyContext::parse("Terminal").unwrap(),
+    ];
+    let (actions, pending) = keymap.bindings_for_input(std::slice::from_ref(&paste), &contexts);
+    assert!(!pending);
+    assert_eq!(actions.len(), 1);
+    assert!(actions[0].action().partial_eq(&TerminalPaste));
+
+    contexts.push(KeyContext::parse("Input").unwrap());
+    let (actions, pending) = keymap.bindings_for_input(&[paste], &contexts);
+    assert!(!pending);
+    assert_eq!(actions.len(), 1);
+    assert!(actions[0].action().partial_eq(&NyaPaste));
+}
+
+#[test]
+fn invocation_resolution_uses_resolved_overrides_and_runtime_scope() {
+    let mut overrides = HashMap::new();
+    overrides.insert("tab.quickSwitch".to_string(), "ctrl+alt+k".to_string());
+    let resolved = ResolvedKeymap::resolve(&overrides);
+    let quick_switch = ShortcutBinding::parse("ctrl+alt+k").unwrap().chords()[0]
+        .keystroke()
+        .clone();
+    let input = [KeyContext::parse("Input").unwrap()];
+    assert_eq!(
+        resolve_invocation(&resolved, &quick_switch, &input),
+        Some(ShortcutInvocation {
+            id: ShortcutId::QuickSwitch,
+            tab_index: None,
+        })
+    );
+
+    for blocked in ["Dialog", MODAL_KEY_CONTEXT, SCREEN_LOCKED_KEY_CONTEXT] {
+        let contexts = [KeyContext::parse(blocked).unwrap()];
+        assert_eq!(
+            resolve_invocation(&resolved, &quick_switch, &contexts),
+            None
+        );
+    }
+
+    let old_default = SHORTCUT_REGISTRY
+        .iter()
+        .find(|item| item.id == ShortcutId::QuickSwitch)
+        .unwrap()
+        .default_binding()
+        .chords()[0]
+        .keystroke()
+        .clone();
+    assert_eq!(resolve_invocation(&resolved, &old_default, &input), None);
+}
+
+#[test]
+fn invocation_resolution_expands_tab_indices_and_keeps_local_scopes_local() {
+    let resolved = ResolvedKeymap::resolve(&HashMap::new());
+    let switch_template = resolved
+        .shortcuts
+        .iter()
+        .find(|item| item.id == ShortcutId::SwitchToTab)
+        .unwrap()
+        .binding
+        .chords()[0]
+        .with_key("9")
+        .0;
+    assert_eq!(
+        resolve_invocation(&resolved, &switch_template, &[]),
+        Some(ShortcutInvocation {
+            id: ShortcutId::SwitchToTab,
+            tab_index: Some(9),
+        })
+    );
+
+    let terminal_copy = SHORTCUT_REGISTRY
+        .iter()
+        .find(|item| item.id == ShortcutId::TerminalCopy)
+        .unwrap()
+        .default_binding()
+        .chords()[0]
+        .keystroke()
+        .clone();
+    assert_eq!(resolve_invocation(&resolved, &terminal_copy, &[]), None);
+    assert_eq!(
+        resolve_invocation(
+            &resolved,
+            &terminal_copy,
+            &[KeyContext::parse("Terminal").unwrap()],
+        ),
+        Some(ShortcutInvocation {
+            id: ShortcutId::TerminalCopy,
+            tab_index: None,
+        })
+    );
+
+    let rename = SHORTCUT_REGISTRY
+        .iter()
+        .find(|item| item.id == ShortcutId::RenameFile)
+        .unwrap()
+        .default_binding()
+        .chords()[0]
+        .keystroke()
+        .clone();
+    assert_eq!(resolve_invocation(&resolved, &rename, &[]), None);
+    assert_eq!(
+        resolve_invocation(
+            &resolved,
+            &rename,
+            &[KeyContext::parse(FILE_EXPLORER_KEY_CONTEXT).unwrap()],
+        ),
+        Some(ShortcutInvocation {
+            id: ShortcutId::RenameFile,
+            tab_index: None,
+        })
+    );
+}
