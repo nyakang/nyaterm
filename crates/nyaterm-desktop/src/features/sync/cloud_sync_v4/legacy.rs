@@ -2,13 +2,12 @@
 use std::collections::BTreeMap;
 
 use nyaterm_core::cloud_sync::CloudSyncRemote;
-use nyaterm_core::sync_schema::encryption;
 use nyaterm_core::{CloudSyncError, LocalCloudSyncOptions};
 use nyaterm_sync::engine::ReplicaSnapshot;
 use nyaterm_sync::protocol::{PublicationId, PublishedReplica};
 use uuid::Uuid;
 
-use super::{MAX_OBJECTS, invalid, path};
+use super::{MAX_OBJECTS, invalid, path, publication_error};
 
 pub(super) fn read(
     remote: &dyn CloudSyncRemote,
@@ -52,25 +51,9 @@ pub(super) fn read(
             let bytes = remote
                 .read_if_exists(&entry)?
                 .ok_or(CloudSyncError::StaleRemoteRevision)?;
-            if !id.verifies(&bytes) {
-                return Err(invalid());
-            }
-            let plaintext = encryption::open(
-                options.master_password.expose_secret(),
-                "publication",
-                &format!("{writer}/{}", id.sequence),
-                &bytes,
-            )?;
-            let publication: PublishedReplica =
-                serde_json::from_slice(&plaintext).map_err(|_| invalid())?;
-            if publication.schema != 4
-                || publication.writer != writer
-                || publication.sequence != id.sequence
-            {
-                return Err(invalid());
-            }
-            nyaterm_sync::engine::SyncReplica::load(&publication.replica, Uuid::nil())
-                .map_err(|_| invalid())?;
+            let publication =
+                PublishedReplica::open_legacy(&id, &bytes, options.master_password.expose_secret())
+                    .map_err(publication_error)?;
             result.push((id.hash, publication.replica));
         }
     }
