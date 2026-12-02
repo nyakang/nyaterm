@@ -1,7 +1,7 @@
 use crate::features::NyaTermApp;
 use crate::features::session::session_runtime::start::config::credentials::inline_connection_password;
 use crate::models::SessionLaunchConfig;
-use nyaterm_core::{ConnectionType, SavedConnection, uuid};
+use nyaterm_core::{ConnectionType, SavedConnection};
 use nyaterm_remote_desktop::{
     RdpClipboardConfig, RdpDisplayConfig, RdpReconnectConfig, RdpSessionConfig, VncClipboardConfig,
     VncDisplayConfig, VncReconnectConfig, VncSecurityConfig, VncSessionConfig, parse_rdp_backend,

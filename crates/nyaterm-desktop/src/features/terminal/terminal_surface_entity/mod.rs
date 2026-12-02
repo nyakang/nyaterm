@@ -1,3 +1,4 @@
+use nyaterm_terminal_gpui::keywords::terminal_keyword_highlight_expanded_ranges;
 mod retained;
 use gpui::{
     Context, Entity, FontFallbacks, IntoElement, MouseButton, Render, ScrollDelta, ScrollEvent,
