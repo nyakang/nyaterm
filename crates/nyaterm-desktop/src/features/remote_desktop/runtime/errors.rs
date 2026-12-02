@@ -1,6 +1,19 @@
+use rust_i18n::t;
+
 use nyaterm_remote_desktop::{RdpError, RdpErrorKind, RemoteDesktopError};
 
-pub(in crate::features::remote_desktop) fn format_rdp_error(error: &RdpError) -> String {
+/// Render an RDP error for the status bar.
+///
+/// `auth_disabled` is true when the source connection uses "No authentication":
+/// those sessions deliberately skip NLA, so the generic "enable NLA" advice
+/// would tell the user to flip a switch the app ignores for that connection.
+pub(in crate::features::remote_desktop) fn format_rdp_error(
+    error: &RdpError,
+    auth_disabled: bool,
+) -> String {
+    if let Some(guidance) = rdp_error_guidance(&error.message, auth_disabled) {
+        return guidance;
+    }
     let category = match error.kind {
         RdpErrorKind::ResourceExhausted => "Remote desktop resources exhausted",
         RdpErrorKind::Authentication => "Authentication failed",
@@ -18,11 +31,171 @@ pub(in crate::features::remote_desktop) fn format_rdp_error(error: &RdpError) ->
         RdpErrorKind::Protocol => "RDP protocol error",
         RdpErrorKind::Unsupported => "RDP feature is unsupported",
     };
-    format!("{category}: {}", error.message)
+    format!("{category}: {}", sanitize_error_message(&error.message))
 }
 
+/// True when the helper reported the server refusing a non-CredSSP negotiation.
+///
+/// IronRDP renders `HYBRID_REQUIRED_BY_SERVER` as "server requires Enhanced RDP
+/// Security with CredSSP", which contains the word CredSSP even though no
+/// authentication was attempted. Both the status text and the automatic NLA
+/// retry must key off the stable server-side signal, not the error category.
+pub(in crate::features::remote_desktop) fn rdp_error_requires_nla(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    lower.contains("hybrid_required_by_server")
+        || lower.contains("enhanced rdp security with credssp")
+}
+
+pub(in crate::features::remote_desktop) fn rdp_error_is_logon_failure(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    lower.contains("status_logon_failure") || lower.contains("0xc000006d")
+}
+
+/// Actionable, localized text for the handful of errors users actually hit.
+/// Returns `None` for everything else so the raw category/message still shows.
+pub(in crate::features::remote_desktop) fn rdp_error_guidance(
+    message: &str,
+    auth_disabled: bool,
+) -> Option<String> {
+    if rdp_error_requires_nla(message) {
+        return Some(if auth_disabled {
+            t!("remoteDesktop.rdpNlaRequiredNoAuth").to_string()
+        } else {
+            t!("remoteDesktop.rdpNlaRequired").to_string()
+        });
+    }
+    if rdp_error_is_logon_failure(message) {
+        return Some(t!("remoteDesktop.rdpLogonFailed").to_string());
+    }
+    None
+}
+
+/// Remove the two duplication patterns in the helper's error chain:
+/// ironrdp's `[context] context: ...` Display, and `error_chain()` appending a
+/// `caused by` whose text is already present in the top-level message.
+pub(in crate::features::remote_desktop) fn sanitize_error_message(message: &str) -> String {
+    let mut text = message.trim().to_string();
+    if let Some((context, rest)) = text
+        .strip_prefix('[')
+        .and_then(|text| text.split_once("] "))
+        && let Some((repeated, detail)) = rest.split_once(": ")
+        && repeated == context
+    {
+        text = detail.to_string();
+    }
+    const CAUSED_BY: &str = ", caused by: ";
+    if let Some(pos) = text.find(CAUSED_BY) {
+        let cause = text[pos + CAUSED_BY.len()..].to_string();
+        let head = text[..pos].to_string();
+        if !cause.is_empty() && head.contains(&cause) {
+            text = head;
+        }
+    }
+    text
+}
+
+/// Render an error for the connection-failed panel. Uses the same guidance as
+/// the status bar so both paths agree, then falls back to the protocol detail.
 pub(in crate::features::remote_desktop) fn format_remote_desktop_error(
     error: &RemoteDesktopError,
+    auth_disabled: bool,
 ) -> String {
-    format!("{:?}: {}", error.category, error.message)
+    if let Some(guidance) = rdp_error_guidance(&error.message, auth_disabled) {
+        return guidance;
+    }
+    format!(
+        "{:?}: {}",
+        error.category,
+        sanitize_error_message(&error.message)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{format_rdp_error, rdp_error_requires_nla, sanitize_error_message};
+    use nyaterm_remote_desktop::{RdpError, RdpErrorKind};
+
+    #[test]
+    fn negotiation_rejection_is_recognized_despite_credssp_wording() {
+        nyaterm_i18n::preload().expect("catalog");
+        let message = "[negotiation failure] negotiation failure: server requires Enhanced RDP Security with CredSSP, caused by: negotiation failure";
+        assert!(rdp_error_requires_nla(message));
+        let error = RdpError::new(RdpErrorKind::Authentication, message.to_string());
+        assert!(format_rdp_error(&error, false).contains("NLA"));
+    }
+
+    #[test]
+    fn tls_only_negotiation_requirements_do_not_trigger_nla_recovery() {
+        for message in [
+            "SSL_REQUIRED_BY_SERVER",
+            "server requires Enhanced RDP Security with TLS",
+            "NLA negotiation: STATUS_LOGON_FAILURE",
+        ] {
+            assert!(!rdp_error_requires_nla(message));
+        }
+    }
+
+    #[test]
+    fn no_auth_negotiation_rejection_gets_dedicated_guidance() {
+        nyaterm_i18n::preload().expect("catalog");
+        let message = "server requires Enhanced RDP Security with CredSSP";
+        let generic = format_rdp_error(
+            &RdpError::new(RdpErrorKind::Authentication, message.to_string()),
+            false,
+        );
+        let no_auth = format_rdp_error(
+            &RdpError::new(RdpErrorKind::Authentication, message.to_string()),
+            true,
+        );
+        assert_ne!(generic, no_auth);
+        // Both are guidance, not the raw "Authentication failed: ..." fallback.
+        assert!(!generic.starts_with("Authentication failed:"));
+        assert!(!no_auth.starts_with("Authentication failed:"));
+    }
+
+    #[test]
+    fn logon_failure_is_reported_as_bad_credentials() {
+        nyaterm_i18n::preload().expect("catalog");
+        let message = "[CredSSP] STATUS_LOGON_FAILURE [0xc000006d]";
+        assert!(!rdp_error_requires_nla(message));
+        let error = RdpError::new(RdpErrorKind::Authentication, message.to_string());
+        let rendered = format_rdp_error(&error, false);
+        assert!(!rendered.starts_with("Authentication failed:"));
+        assert_ne!(rendered, sanitize_error_message(message));
+    }
+
+    #[test]
+    fn error_chain_duplication_is_collapsed() {
+        let message = "[negotiation failure] negotiation failure: server requires Enhanced RDP Security with CredSSP, caused by: server requires Enhanced RDP Security with CredSSP";
+        assert_eq!(
+            sanitize_error_message(message),
+            "server requires Enhanced RDP Security with CredSSP"
+        );
+    }
+
+    #[test]
+    fn arbitrary_error_text_is_preserved_without_invalid_byte_slices() {
+        for message in [
+            "",
+            "] transport error",
+            "连接失败 [0x123] detail",
+            "é] detail",
+            "[上下文] different: detail",
+            "[context] context",
+            "[context]",
+            "failure, caused by: a different cause",
+        ] {
+            assert_eq!(sanitize_error_message(message), message);
+        }
+        assert_eq!(sanitize_error_message("[上下文] 上下文: 原因"), "原因");
+    }
+
+    #[test]
+    fn unrelated_errors_keep_the_category_prefix() {
+        let error = RdpError::new(RdpErrorKind::Transport, "interrupted".to_string());
+        assert_eq!(
+            format_rdp_error(&error, false),
+            "RDP transport interrupted: interrupted"
+        );
+    }
 }

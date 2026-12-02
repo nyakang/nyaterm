@@ -5056,7 +5056,15 @@
     "secureAttention": "Ctrl+Alt+Delete",
     "trustAndRemember": "Trust And Remember",
     "trustOnce": "Trust Once",
-    "waitingFrame": "Preparing the desktop image..."
+    "waitingFrame": "Preparing the desktop image...",
+    "rdpNlaRequired": "RDP negotiation failed: the target host requires Network Level Authentication (NLA). Enable NLA and provide a password for this connection.",
+    "rdpNlaRequiredNoAuth": "The target host requires NLA, but this connection uses No authentication. Use password authentication, or switch to the Windows native (ActiveX) backend.",
+    "rdpLogonFailed": "RDP authentication failed: the target host rejected the username or password.",
+    "rdpSwitchToPasswordAuth": "Use password authentication",
+    "rdpSwitchToNativeBackend": "Use Windows native backend",
+    "rdpSwitchToBuiltinBackend": "Use Builtin backend",
+    "rdpReenterPassword": "Re-enter password",
+    "rdpTechnicalDetails": "Technical details"
   },
   "updater": {
     "packageAuthorizing": "Waiting for system authorization or installing the update…",

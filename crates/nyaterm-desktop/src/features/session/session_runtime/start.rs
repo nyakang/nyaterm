@@ -961,6 +961,23 @@ impl NyaTermApp {
                         return;
                     }
                 };
+                // An explicit "no authentication" connection is allowed to open a
+                // TLS-only session and let the server show its own login screen.
+                // Every other RDP connection without a secret must ask first:
+                // launching the helper now would silently drop CredSSP and a host
+                // that requires NLA would reject the negotiation (issue #1407).
+                let rdp_password_required = match &config {
+                    SessionLaunchConfig::Rdp(config) => {
+                        config.backend == nyaterm_remote_desktop::RdpBackend::Builtin
+                            && config.password.is_none()
+                            && config.use_nla
+                            && !connection
+                                .auth
+                                .as_ref()
+                                .is_some_and(|auth| auth.mode == "none")
+                    }
+                    _ => false,
+                };
                 let request_id = options.request_id.as_deref().expect("saved request");
                 let crate::features::session::SessionStartEventRequest::Pending {
                     pending: Some(pending),
@@ -974,6 +991,7 @@ impl NyaTermApp {
                         config.clone(),
                         request_id.to_string(),
                         pending.attempt.clone(),
+                        rdp_password_required,
                         cx,
                     ),
                     SessionLaunchConfig::Spice(config) => self.schedule_spice_runtime(
@@ -1009,6 +1027,11 @@ impl NyaTermApp {
                     tab_placement,
                     fallback_insert_index,
                 );
+                if rdp_password_required {
+                    // The session and its launch config are registered now, so the
+                    // dialog can fill the secret and restart exactly this session.
+                    self.prompt_remote_desktop_password(&session_id, false, cx);
+                }
                 if let Some(name) = pending.custom_name {
                     self.session.set_custom_name(session_id.clone(), name);
                 }
@@ -1085,7 +1108,16 @@ impl NyaTermApp {
                     username,
                     domain,
                     password: inline_connection_password(connection.auth.as_ref()).map(Into::into),
-                    use_nla: security.use_nla,
+                    // "No authentication" explicitly asks for the TLS-only path so
+                    // the server can show its own login screen. With the helper's
+                    // NLA choice no longer derived from password presence, this
+                    // intent has to be sent explicitly.
+                    use_nla: security.use_nla
+                        && (backend != nyaterm_remote_desktop::RdpBackend::Builtin
+                            || !connection
+                                .auth
+                                .as_ref()
+                                .is_some_and(|auth| auth.mode == "none")),
                     certificate_policy: parse_rdp_certificate_policy(&security.certificate_policy),
                     administrative_session: security.administrative_session,
                     display: RdpDisplayConfig::from(&display),

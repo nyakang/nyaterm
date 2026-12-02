@@ -7,7 +7,9 @@ mod events;
 mod framebuffer;
 mod helper_start;
 mod input;
-mod lifecycle;
+pub(super) mod lifecycle;
+#[cfg(test)]
+mod recovery_tests;
 mod redirection;
 mod resize;
 mod spice;
@@ -17,7 +19,10 @@ mod tests;
 mod trust;
 #[cfg(test)]
 use super::state::resize::RESIZE_DEBOUNCE;
-pub(super) use errors::format_remote_desktop_error;
+pub(super) use errors::{
+    format_remote_desktop_error, rdp_error_is_logon_failure, rdp_error_requires_nla,
+    sanitize_error_message,
+};
 #[cfg(test)]
 use events::MAINTENANCE_INTERVAL;
 #[cfg(test)]
