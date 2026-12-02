@@ -405,8 +405,127 @@ fn history_navigation_echo_does_not_reopen_suggestions() {
 impl Render for PopupView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.0.update(cx, |app, cx| {
-            app.command_suggestions_overlay(cx).into_any_element()
+            let viewport = app.shell.viewport_size();
+            app.command_suggestions_overlay(
+                gpui::Bounds::new(
+                    gpui::point(gpui::px(0.), gpui::px(0.)),
+                    gpui::size(gpui::px(viewport.0), gpui::px(viewport.1)),
+                ),
+                cx,
+            )
+            .into_any_element()
         })
+    }
+}
+
+#[cfg(target_os = "linux")]
+struct FramedPopupView(Entity<NyaTermApp>);
+
+#[cfg(target_os = "linux")]
+impl Render for FramedPopupView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use gpui::{ParentElement as _, Styled as _, div};
+        let visible = nyaterm_ui::overlay::window_overlay_bounds(window);
+        let popup = self.0.update(cx, |app, cx| {
+            app.command_suggestions_overlay(visible, cx)
+                .into_any_element()
+        });
+        div()
+            .size_full()
+            .relative()
+            .child(nyaterm_ui::overlay::regional_overlay_layer(
+                "framed-suggestions",
+                popup,
+            ))
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn suggestions_in_decorated_windows_stay_at_cursor_and_inside_visible_frame() {
+    use gpui::{Bounds, Decorations, Tiling, point, px, size};
+
+    let mut f = Fixture::new();
+    f.suggest("ca", "cat example.txt");
+    f.cx.update(nyaterm_ui::init_components);
+    let app = f.app.clone();
+    let id = f.id.clone();
+    let (_, cx) = f.cx.add_window_view(|window, cx| {
+        let content = cx.new(|_| FramedPopupView(app.clone()));
+        nyaterm_ui::nya_root(content, window, cx)
+    });
+    cx.simulate_resize(size(px(800.), px(600.)));
+    let handle = cx.update(|window, _| window.window_handle());
+    for decorations in [
+        Decorations::Client {
+            tiling: Tiling::default(),
+        },
+        Decorations::Client {
+            tiling: Tiling {
+                top: true,
+                bottom: true,
+                left: true,
+                right: true,
+            },
+        },
+        Decorations::Client {
+            tiling: Tiling {
+                top: true,
+                bottom: true,
+                left: true,
+                right: false,
+            },
+        },
+        Decorations::Server,
+    ] {
+        cx.simulate_window_decorations_change(handle, decorations);
+        for scale in [1., 2.2] {
+            cx.simulate_window_scale_factor_change(handle, scale);
+            // WindowBorder publishes its client inset while rendering the root.
+            draw_popup(&app, cx);
+            let visible = cx.update(|window, _| nyaterm_ui::overlay::window_overlay_bounds(window));
+            for row in [2, 20] {
+                let (cursor_x, cursor_top, cell_h) = app.update(cx, |app, _| {
+                    let bounds = Bounds::from_corners(
+                        visible.origin + point(px(1.), px(41.)),
+                        visible.bottom_right() - point(px(1.), px(1.)),
+                    );
+                    app.terminal
+                        .layout
+                        .session_surface_bounds
+                        .insert(id.clone(), bounds);
+                    let view = app.terminal.view.views.get_mut(&id).unwrap();
+                    let cursor = &mut Arc::make_mut(view.frame_snapshot.as_mut().unwrap()).cursor;
+                    cursor.row = row;
+                    cursor.col = 4;
+                    let popup = app.terminal.assist.commands.popup.as_mut().unwrap();
+                    popup.items = vec![popup.items[0].clone(); 12];
+                    popup.selected_index = None;
+                    let (cell_w, cell_h) = app.terminal_cell_size();
+                    (
+                        bounds.left()
+                            + px(app.terminal_gutter_width_px_for_session(Some(&id)) + 4. * cell_w),
+                        bounds.top() + px(row as f32 * cell_h),
+                        px(cell_h),
+                    )
+                });
+                draw_popup(&app, cx);
+                let menu = cx.debug_bounds("command-suggestions-overlay").unwrap();
+                assert!(
+                    (menu.left() - cursor_x).abs() <= px(1.),
+                    "{decorations:?}, scale={scale}, {menu:?}"
+                );
+                if row == 2 {
+                    assert!((menu.top() - cursor_top - cell_h - px(4.)).abs() <= px(1.));
+                } else {
+                    assert!((menu.bottom() - cursor_top + px(4.)).abs() <= px(1.));
+                }
+                assert!(menu.left() >= visible.left() + px(8.));
+                assert!(menu.right() <= visible.right() - px(8.));
+                assert!(menu.top() >= visible.top() + px(8.));
+                assert!(menu.bottom() <= visible.bottom() - px(8.));
+            }
+        }
     }
 }
 
@@ -1008,7 +1127,7 @@ fn shortened_popup_keeps_keyboard_selection_visible_after_resize() {
         let view = app.terminal.view.views.get_mut(id).unwrap();
         Arc::make_mut(view.frame_snapshot.as_mut().unwrap())
             .cursor
-            .row = 20;
+            .row = 3;
         set_popup_space(app, id, 800., 250.);
     });
     let app = f.app.clone();
