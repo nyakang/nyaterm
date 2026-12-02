@@ -192,6 +192,7 @@ fn command_send_target_picker_keeps_multiselect_open_and_restores_keyboard_focus
             cx.notify();
         });
         cx.update(|window, cx| {
+            window.activate_window();
             app.update(cx, |app, cx| {
                 window.focus(app.send_command.target_trigger_focus(), cx)
             });
@@ -216,7 +217,7 @@ fn command_send_target_picker_keeps_multiselect_open_and_restores_keyboard_focus
             assert_eq!(*app.send_command.target(), SendCommandTarget::Current)
         });
         let content = cx.debug_bounds("send-command.target-content").unwrap();
-        assert!(content.size.width <= px(280.));
+        assert!(content.size.width <= px(360.));
         let actions = cx.debug_bounds("send-command.target-actions").unwrap();
         let list = cx.debug_bounds("send-command.target-list").unwrap();
         assert!(actions.left() >= content.left());
@@ -225,6 +226,46 @@ fn command_send_target_picker_keeps_multiselect_open_and_restores_keyboard_focus
         assert!(list.top() >= actions.bottom());
         assert!(content.top() >= px(0.));
         assert!(content.bottom() <= px(760.));
+        let target = cx.debug_bounds("send-command.target-row-second").unwrap();
+        cx.simulate_mouse_move(target.center(), None, Modifiers::default());
+        cx.run_until_parked();
+        app.read_with(cx, |app, _| {
+            assert_eq!(app.send_command.previewed_target(), Some("second"));
+            assert_eq!(app.session.active_id(), Some("first"));
+            assert_eq!(app.send_command_target_session_ids(), ["first"]);
+        });
+        cx.simulate_mouse_move(point(px(1.), px(1.)), None, Modifiers::default());
+        cx.run_until_parked();
+        // Tab navigation reaches the same preview without selecting or activating a terminal.
+        let mut keyboard_preview = false;
+        for _ in 0..12 {
+            cx.update(|window, cx| {
+                window.focus_next(cx);
+                _ = window.draw(cx);
+            });
+            cx.run_until_parked();
+            if app.read_with(cx, |app, _| app.send_command.previewed_target().is_some()) {
+                keyboard_preview = true;
+                break;
+            }
+        }
+        assert!(keyboard_preview, "keyboard focus did not preview a target");
+        app.read_with(cx, |app, _| {
+            assert_eq!(app.session.active_id(), Some("first"))
+        });
+        let second = cx.debug_bounds("send-command.target-row-second").unwrap();
+        cx.simulate_click(second.center(), Modifiers::default());
+        cx.run_until_parked();
+        app.read_with(cx, |app, _| {
+            assert!(matches!(app.send_command.target(), SendCommandTarget::Sessions(selection) if selection.ids().len() == 2));
+            assert_eq!(app.session.active_id(), Some("first"));
+        });
+        app.update(cx, |app, cx| {
+            app.set_send_command_target(SendCommandTarget::Sessions(Default::default()), cx);
+        });
+        cx.update(|window, cx| {
+            _ = window.draw(cx);
+        });
         for selector in [
             "send-command.target-row-first",
             "send-command.target-row-second",

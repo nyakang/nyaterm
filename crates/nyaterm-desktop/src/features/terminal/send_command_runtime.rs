@@ -108,7 +108,8 @@ impl NyaTermApp {
         let tab_id = self.send_command.active_id();
 
         let draft = self.send_command.draft_for_send(append_enter, cx);
-        let ids = self.send_command_target_session_ids();
+        let resolution = self.resolve_send_command_targets();
+        let ids = resolution.ids();
         if ids.is_empty() {
             self.shell
                 .set_status("start a connected terminal session before sending");
@@ -141,6 +142,32 @@ impl NyaTermApp {
         let run_id = self.commands.staged.begin_shared(&ids);
         self.commands.staged.hide_run(run_id);
         self.send_command.set_run_id(run_id);
+        let instances = ids
+            .iter()
+            .filter_map(|id| {
+                self.session
+                    .input_instance(id)
+                    .map(|instance| (id.clone(), instance))
+            })
+            .collect::<Vec<_>>();
+        self.send_command.freeze_targets(
+            resolution
+                .rows
+                .iter()
+                .filter(|row| row.selected)
+                .map(|row| {
+                    (
+                        row.id.clone(),
+                        if row.available {
+                            self.session.input_instance(&row.id)
+                        } else {
+                            None
+                        },
+                    )
+                })
+                .collect(),
+        );
+        self.remember_send_command_targets();
         let mut wake = self.commands.staged.take_wake_receiver(run_id);
         let input = if run.raw_units {
             StagedCommandInput::Bytes
@@ -151,12 +178,7 @@ impl NyaTermApp {
             self.send_command.target(),
             SendCommandTarget::Current | SendCommandTarget::Sessions(_)
         );
-        let skipped = match self.send_command.target() {
-            SendCommandTarget::Sessions(selection) => {
-                selection.ids().len().saturating_sub(ids.len())
-            }
-            _ => 0,
-        };
+        let skipped = resolution.unavailable();
         let interval = Duration::from_secs_f64(run.interval_seconds);
         self.shell.set_status(format!(
             "sending {units_per_round} unit(s), {skipped} unavailable target(s) skipped"
@@ -207,6 +229,12 @@ impl NyaTermApp {
                     let Ok((done, interrupted, wait, progress)) = this.update(cx, |this, cx| {
                         if !this.send_command.matches_run(tab_id, run_id) {
                             return (true, true, Duration::ZERO, 0);
+                        }
+                        // An old run must never resume on a replacement connection with the same ID.
+                        for (id, instance) in &instances {
+                            if this.session.input_instance(id) != Some(*instance) {
+                                this.commands.staged.finish(id, run_id);
+                            }
                         }
                         let result =
                             this.poll_quick_command_targets(&mut targets, run_id, input, false, cx);
@@ -320,62 +348,11 @@ impl NyaTermApp {
         self.send_command_session_supported(id)
             && !self.session.is_disconnected(id)
             && !self.session.start_reconnect_is_pending(id)
+            && self.session.input_instance(id).is_some()
     }
 
     pub(in crate::features) fn send_command_target_session_ids(&self) -> Vec<String> {
-        // Live sessions only from local metadata (skip disconnected tabs).
-        let sessions = self
-            .session
-            .ordered_sessions()
-            .into_iter()
-            .filter(|session| self.send_command_session_available(&session.id))
-            .collect::<Vec<_>>();
-        let live_session_ids = sessions
-            .iter()
-            .map(|session| session.id.as_str())
-            .collect::<std::collections::HashSet<_>>();
-        match self.send_command.target() {
-            SendCommandTarget::Current => self
-                .session
-                .active_id()
-                .filter(|session_id| live_session_ids.contains(*session_id))
-                .map(ToOwned::to_owned)
-                .into_iter()
-                .collect(),
-            SendCommandTarget::AllSessions => {
-                sessions.into_iter().map(|session| session.id).collect()
-            }
-            SendCommandTarget::Sessions(selection) => sessions
-                .into_iter()
-                .filter(|session| selection.contains(&session.id))
-                .map(|session| session.id)
-                .collect(),
-            SendCommandTarget::Group(group_id) => {
-                let Some(group) = self
-                    .sync_input
-                    .groups()
-                    .iter()
-                    .find(|group| &group.id == group_id)
-                else {
-                    return Vec::new();
-                };
-                if !group.enabled {
-                    return Vec::new();
-                }
-                let paused: std::collections::HashSet<&str> = group
-                    .paused_session_ids
-                    .iter()
-                    .map(String::as_str)
-                    .collect();
-                group
-                    .session_ids
-                    .iter()
-                    .filter(|session_id| !paused.contains(session_id.as_str()))
-                    .filter(|session_id| live_session_ids.contains(session_id.as_str()))
-                    .cloned()
-                    .collect()
-            }
-        }
+        self.resolve_send_command_targets().ids()
     }
 
     pub(in crate::features) fn send_command_group_target_options(
@@ -385,7 +362,10 @@ impl NyaTermApp {
             .session
             .ordered_sessions()
             .into_iter()
-            .filter(|session| self.send_command_session_available(&session.id))
+            .filter(|session| {
+                self.send_command_session_available(&session.id)
+                    && self.sync_target_allowed(&session.id)
+            })
             .collect::<Vec<_>>();
         let live_session_ids: std::collections::HashSet<&str> =
             sessions.iter().map(|session| session.id.as_str()).collect();
@@ -422,6 +402,7 @@ impl NyaTermApp {
         if !self.send_command.set_target(target) {
             return;
         }
+        self.remember_send_command_targets();
         let label = match self.send_command.target() {
             SendCommandTarget::Current => "Current".to_string(),
             SendCommandTarget::AllSessions => "All sessions".to_string(),

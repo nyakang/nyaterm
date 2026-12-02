@@ -696,6 +696,7 @@ impl NyaTermApp {
         } else {
             t!("syncGroup.broadcastActive")
         };
+        let (send_target, send_preview) = self.send_command_target_marker(&session_id);
         let output_session_id = session_id.clone();
         let performance_overlay = self
             .terminal
@@ -1137,6 +1138,15 @@ impl NyaTermApp {
                                             ))
                                         }),
                                 )
+                                .when(send_preview, |el| el.child(
+                                    div().absolute().inset_0().border_2().border_color(rgb(palette.primary)),
+                                ))
+                                .when(send_target, |el| el.child(
+                                    div().absolute().top_1().right(px(18.)).px_2().py_0p5()
+                                        .rounded_md().bg(rgb(palette.surface_elevated))
+                                        .text_size(px(10.)).text_color(rgb(palette.primary))
+                                        .child(t!("serialSend.targets.marker")),
+                                ))
                                 .when(file_drop_hover && !session_id.is_empty(), |this| {
                                     this.child(
                                         div()

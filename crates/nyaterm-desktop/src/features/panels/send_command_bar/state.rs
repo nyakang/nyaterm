@@ -14,6 +14,9 @@ pub(super) struct SendCommandBarViewState {
     pub(super) palette: crate::theme::ThemePalette,
     pub(super) group_targets: Vec<(String, String, usize)>,
     pub(super) target_count: usize,
+    pub(super) targets: crate::features::panels::send_command_targets::SendTargetResolution,
+    pub(super) target_summary: String,
+    pub(super) target_tooltip: String,
     pub(super) is_broadcast: bool,
     pub(super) show_line_ending: bool,
     pub(super) validation_error: bool,
@@ -74,7 +77,10 @@ impl NyaTermApp {
         let interval_error =
             nyaterm_core::send_command::parse_interval_ms(&send.interval_input).is_none();
         let validation_error = validation_error || hex_error;
-        let target_ids = self.send_command_target_session_ids();
+        let targets = self.resolve_send_command_targets();
+        let target_ids = targets.ids();
+        let target_summary = targets.summary(&send.target, send.sending);
+        let target_tooltip = format!("{target_summary}\n{}", targets.tooltip());
         let target_count = target_ids.len();
         let target_available = !target_ids.is_empty();
         let is_broadcast = match &send.target {
@@ -156,12 +162,12 @@ impl NyaTermApp {
                 status = summary.to_string();
             }
         }
-        if let SendCommandTarget::Sessions(selection) = &send.target {
-            let unavailable = selection.ids().len().saturating_sub(target_count);
-            if unavailable > 0 {
-                status.push_str(" · ");
-                status.push_str(&t!("serialSend.unavailableTargets", count = unavailable));
-            }
+        if targets.unavailable() > 0 {
+            status.push_str(" · ");
+            status.push_str(&t!(
+                "serialSend.unavailableTargets",
+                count = targets.unavailable()
+            ));
         }
         let sources = send
             .provenance
@@ -237,6 +243,9 @@ impl NyaTermApp {
             palette,
             group_targets,
             target_count,
+            targets,
+            target_summary,
+            target_tooltip,
             is_broadcast,
             show_line_ending,
             validation_error,

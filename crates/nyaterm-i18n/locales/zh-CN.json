@@ -3281,6 +3281,29 @@
     "title": "选择串口"
   },
   "serialSend": {
+    "targets": {
+      "visible": "当前显示",
+      "background": "后台",
+      "active": "活动终端",
+      "count": "发送到 %{count} 个会话",
+      "current": "当前：%{target}",
+      "includesBackground": "本工作区，包含后台会话",
+      "unavailable": "%{count} 个不可用",
+      "running": "正在发送：%{target}",
+      "left": "左侧",
+      "right": "右侧",
+      "top": "上方",
+      "bottom": "下方",
+      "workspace": "工作区",
+      "tab": "标签 %{number}",
+      "unplaced": "未在当前布局中",
+      "closed": "已关闭",
+      "lastLocation": "最后已知位置：%{location}",
+      "interrupted": "已中断",
+      "paused": "已暂停／已排除",
+      "locate": "定位",
+      "marker": "发送目标"
+    },
     "tabs": {
       "add": "添加发送标签页",
       "close": "关闭发送标签页",

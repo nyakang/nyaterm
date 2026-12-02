@@ -63,6 +63,9 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn set_bottom_panel_mode(&mut self, mode: BottomPanelMode) {
+        if mode != BottomPanelMode::CommandSend {
+            self.send_command.set_target_picker_open(false);
+        }
         self.shell.bottom_panel.mode = mode;
         self.persist_ui_layout();
     }

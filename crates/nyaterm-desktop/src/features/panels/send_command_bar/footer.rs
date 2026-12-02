@@ -24,6 +24,15 @@ impl NyaTermApp {
             state.density,
             SendCommandDensity::Compact | SendCommandDensity::Minimal
         );
+        let target_label = if compact {
+            state.target_summary.clone()
+        } else if state.is_sending {
+            format!("{} · {}", state.target_summary, state.progress_label)
+        } else if state.validation_error {
+            format!("{} · {}", state.status, state.target_summary)
+        } else {
+            format!("{} · {}", state.target_summary, state.status)
+        };
         let text_mode = state.send.data_type == SendCommandDataType::Text;
         let hex = state.send.hex.clone();
         let valid_utf8 = hex.read(cx).document().pending_nibble().is_none()
@@ -131,29 +140,46 @@ impl NyaTermApp {
                     )
                 },
             )
-            .when(
-                compact && self.send_command.tab_labels().len() == 1,
-                |footer| footer.child(div().flex_1()),
+            .child(
+                div()
+                    .id("send-command.target-summary")
+                    .debug_selector(|| "send-command.target-summary".into())
+                    .min_w_0()
+                    .flex_1()
+                    .tooltip({
+                        let tip = format!(
+                            "{}\n{}",
+                            state.target_tooltip,
+                            if state.is_sending {
+                                &state.progress_label
+                            } else {
+                                &state.status
+                            }
+                        );
+                        move |window, cx| NyaTooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .child(
+                        NyaButton::new("send-command.inspect-targets", target_label)
+                            .variant(NyaButtonVariant::Ghost)
+                            .text_color(rgb(if state.validation_error {
+                                palette.danger
+                            } else {
+                                palette.text_muted
+                            }))
+                            .small()
+                            .full_width()
+                            .label_left()
+                            .height(px(26.))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if this.send_command.active_id() != tab_id {
+                                    return;
+                                }
+                                this.send_command.set_target_picker_open(true);
+                                window.focus(this.send_command.target_picker_focus(), cx);
+                                cx.notify();
+                            })),
+                    ),
             )
-            .when(!compact, |footer| {
-                footer.child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .overflow_hidden()
-                        .text_size(px(11.))
-                        .text_color(rgb(if state.validation_error {
-                            palette.danger
-                        } else {
-                            palette.text_muted
-                        }))
-                        .child(if state.is_sending {
-                            state.progress_label.clone()
-                        } else {
-                            state.status.clone()
-                        }),
-                )
-            })
             .when(
                 state.is_sending && !compact && state.send.rounds > 0,
                 |footer| {
