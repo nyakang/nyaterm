@@ -1,3 +1,5 @@
+use crate::features::pages::settings::settings_preference_rows;
+use crate::features::pages::settings::settings_preference_toggle_row;
 use rust_i18n::t;
 
 use gpui::{Context, IntoElement, SharedString, div, prelude::*, px, rgb};
@@ -7,7 +9,7 @@ use crate::features::pages::settings::panel::SettingsPanel;
 use nyaterm_ui::NyaTooltip;
 
 use super::{
-    settings_form_row, settings_form_section, settings_input_control, settings_switch,
+    settings_input_control, settings_preference_row, settings_preference_section, settings_switch,
     settings_switch_with_enabled,
 };
 
@@ -55,16 +57,14 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .gap_6()
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(master_section_label),
                 None,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0()
-                    .child(settings_form_row(
+                settings_preference_rows(palette)
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         master_switch_label,
                         Some(SharedString::from(master_switch_desc)),
                         div()
@@ -95,24 +95,23 @@ impl SettingsPanel {
                             )
                         },
                     )
-                    .child(settings_form_row(
+                    .child(settings_preference_row(
                         palette,
+                        self.content_width,
                         master_input_label,
                         None,
                         settings_input_control(master_password_input)
                             .opacity(if master_password_enabled { 1.0 } else { 0.45 }),
                     )),
             ))
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(session_security_label),
                 None,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0()
-                    .child(settings_form_row(
+                settings_preference_rows(palette)
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         startup_lock_label,
                         None,
                         settings_switch(
@@ -124,8 +123,9 @@ impl SettingsPanel {
                             }),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         idle_lock_switch_label,
                         None,
                         settings_switch(
@@ -136,15 +136,16 @@ impl SettingsPanel {
                         ),
                     ))
                     .when(self.settings.summary().enable_idle_lock, |this| {
-                        this.child(settings_form_row(
+                        this.child(settings_preference_row(
                             palette,
+                            self.content_width,
                             idle_lock_label,
                             Some(SharedString::from(idle_lock_desc)),
                             self.existing_number_input_box("settings.number.idle-lock-minutes"),
                         ))
                     }),
             ))
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(t!("settings.hostVerification")),
                 None,

@@ -77,3 +77,74 @@ fn settings_rows_align_controls_and_wrap_without_clipping_text(cx: &mut TestAppC
         }
     }
 }
+
+struct PreferenceFixture {
+    width: f32,
+    switch: bool,
+}
+
+impl Render for PreferenceFixture {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use crate::presentation::forms::{
+            SettingsSectionStyle, settings_preference_row_body, settings_preference_rows,
+            settings_section_body,
+        };
+        let palette = theme_palette("github-dark");
+        let row = settings_preference_row_body(
+            palette, self.width - 34.,
+            "Long preference label / 偏好设置".into(),
+            Some("A long explanation remains fully visible at every width, including translated text. 说明文字随容器换行，不省略重要设置含义。".into()),
+            div().when(self.switch, |control| control.w(px(28.)))
+                .when(!self.switch, |control| control.w_full()).h(px(32.))
+                .debug_selector(|| "preference-control".into()).into_any_element(),
+            if self.switch { 0. } else { 260. },
+        ).debug_selector(|| "preference-row".into());
+        div().w(px(self.width)).child(settings_section_body(
+            palette,
+            None,
+            None,
+            None,
+            settings_preference_rows(palette)
+                .child(row)
+                .into_any_element(),
+            SettingsSectionStyle::Grouped,
+        ))
+    }
+}
+
+#[gpui::test]
+fn preference_controls_align_right_and_stack_without_clipping(cx: &mut TestAppContext) {
+    let (fixture, cx) = cx.add_window_view(|_, _| PreferenceFixture {
+        width: 760.,
+        switch: false,
+    });
+    cx.simulate_resize(size(px(1200.), px(1000.)));
+    for width in [760., 498., 497., 300., 270., 269., 220.] {
+        for switch in [false, true] {
+            fixture.update(cx, |fixture, cx| {
+                fixture.width = width;
+                fixture.switch = switch;
+                cx.notify();
+            });
+            cx.update(|window, cx| {
+                _ = window.draw(cx);
+            });
+            cx.run_until_parked();
+            let row = cx.debug_bounds("preference-row").unwrap();
+            let control = cx.debug_bounds("preference-control").unwrap();
+            assert_eq!(row.size.width, px(width - 34.));
+            assert_eq!(
+                control.size.width,
+                px(if switch { 28. } else { (width - 34.).min(260.) })
+            );
+            assert!(row.size.height >= px(60.));
+            assert!(control.bottom() <= row.bottom());
+            if width >= if switch { 270. } else { 498. } {
+                assert_eq!(control.right(), row.right());
+            } else {
+                assert_eq!(control.left(), row.left());
+                assert!(control.top() > row.top() + px(32.));
+            }
+        }
+    }
+}

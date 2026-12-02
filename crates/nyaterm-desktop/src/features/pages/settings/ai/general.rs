@@ -1,6 +1,7 @@
-use super::super::{settings_form_row, settings_switch};
-use super::ai_section;
+use super::super::{settings_form_row, settings_preference_rows, settings_preference_section};
+use super::super::{settings_preference_row, settings_switch};
 use crate::features::pages::settings::panel::SettingsPanel;
+use crate::features::pages::settings::settings_preference_toggle_row;
 use gpui::{Context, IntoElement, div, prelude::*, px, rgb, svg};
 use nyaterm_ui::{NyaSelectOption, NyaTooltip};
 use rust_i18n::t;
@@ -9,12 +10,10 @@ impl SettingsPanel {
     pub(super) fn ai_general_content(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = self.theme_palette();
         let settings = self.ai.settings_config().clone();
-        let switches = div()
-            .flex()
-            .flex_col()
-            .gap_0()
-            .child(settings_form_row(
+        let switches = settings_preference_rows(palette)
+            .child(settings_preference_toggle_row(
                 palette,
+                self.content_width,
                 t!("ai.enabled"),
                 None,
                 settings_switch(
@@ -24,8 +23,9 @@ impl SettingsPanel {
                     cx.listener(|panel, _, _, cx| panel.toggle_ai_enabled(cx)),
                 ),
             ))
-            .child(settings_form_row(
+            .child(settings_preference_toggle_row(
                 palette,
+                self.content_width,
                 t!("ai.redaction"),
                 None,
                 settings_switch(
@@ -35,8 +35,9 @@ impl SettingsPanel {
                     cx.listener(|panel, _, _, cx| panel.toggle_ai_redaction(cx)),
                 ),
             ))
-            .child(settings_form_row(
+            .child(settings_preference_toggle_row(
                 palette,
+                self.content_width,
                 t!("ai.allowSave"),
                 None,
                 settings_switch(
@@ -46,8 +47,9 @@ impl SettingsPanel {
                     cx.listener(|panel, _, _, cx| panel.toggle_ai_allow_save_command(cx)),
                 ),
             ))
-            .child(settings_form_row(
+            .child(settings_preference_toggle_row(
                 palette,
+                self.content_width,
                 t!("ai.recordHistory"),
                 None,
                 settings_switch(
@@ -57,13 +59,11 @@ impl SettingsPanel {
                     cx.listener(|panel, _, _, cx| panel.toggle_ai_record_history(cx)),
                 ),
             ));
-        let fields = div()
-            .flex()
-            .flex_col()
-            .gap_0()
+        let fields = settings_preference_rows(palette)
             .child(
-                settings_form_row(
+                settings_preference_row(
                     palette,
+                    self.content_width,
                     t!("ai.contextLineLimit"),
                     None,
                     self.existing_number_input_box("ai.number.context-line-limit"),
@@ -71,8 +71,9 @@ impl SettingsPanel {
                 .debug_selector(|| "ai-general-context-field".into()),
             )
             .child(
-                settings_form_row(
+                settings_preference_row(
                     palette,
+                    self.content_width,
                     t!("ai.timeoutMs"),
                     Some(t!("ai.timeoutHint").into()),
                     self.existing_number_input_box("ai.number.timeout-ms"),
@@ -122,8 +123,9 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .gap_0()
-            .child(settings_form_row(
+            .child(settings_preference_row(
                 palette,
+                self.content_width,
                 t!("ai.proxyMode"),
                 Some(t!("ai.proxyDescription").into()),
                 proxy_mode,
@@ -167,13 +169,11 @@ impl SettingsPanel {
                         self.existing_text_input_box("ai.input.proxy-bypass", false),
                     ))
             });
-        let general = div()
-            .flex()
-            .flex_col()
-            .gap_0()
+        let general = settings_preference_rows(palette)
             .child(switches)
-            .child(settings_form_row(
+            .child(settings_preference_row(
                 palette,
+                self.content_width,
                 t!("ai.requestUserAgent"),
                 None,
                 self.existing_text_input_box("ai.input.request-user-agent", false),
@@ -201,34 +201,32 @@ impl SettingsPanel {
             false,
             cx,
         );
-        let params = div()
-            .flex()
-            .flex_col()
-            .gap_0()
-            .child(settings_form_row(
+        let params = settings_preference_rows(palette)
+            .child(settings_preference_row(
                 palette,
+                self.content_width,
                 t!("ai.agentMaxSteps"),
                 None,
                 self.existing_number_input_box("ai.number.agent-steps"),
             ))
-            .child(settings_form_row(
+            .child(settings_preference_row(
                 palette,
+                self.content_width,
                 t!("ai.agentStepTimeout"),
                 None,
                 self.existing_number_input_box("ai.number.agent-step-timeout-ms"),
             ))
-            .child(settings_form_row(
+            .child(settings_preference_row(
                 palette,
+                self.content_width,
                 t!("ai.terminalOutputLines"),
                 None,
                 self.existing_number_input_box("ai.number.terminal-output-lines"),
             ));
-        let agent = div()
-            .flex()
-            .flex_col()
-            .gap_0()
-            .child(settings_form_row(
+        let agent = settings_preference_rows(palette)
+            .child(settings_preference_row(
                 palette,
+                self.content_width,
                 t!("ai.smartAutoExecuteMaxRisk"),
                 Some(t!("ai.smartAutoExecuteMaxRiskDesc").into()),
                 div()
@@ -264,16 +262,16 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .gap_6()
-            .child(ai_section(
+            .child(settings_preference_section(
                 palette,
-                div().child(t!("ai.general")),
-                div(),
+                Some(t!("ai.general")),
+                None,
                 general,
             ))
-            .child(ai_section(
+            .child(settings_preference_section(
                 palette,
-                div().child(t!("ai.agentSettings")),
-                div(),
+                Some(t!("ai.agentSettings")),
+                None,
                 agent,
             ))
     }

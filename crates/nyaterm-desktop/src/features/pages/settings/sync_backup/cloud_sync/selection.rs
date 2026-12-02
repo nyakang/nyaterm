@@ -1,6 +1,8 @@
-use super::{settings_form_row, settings_form_section, settings_switch_with_enabled};
+use super::settings_switch_with_enabled;
 use crate::features::pages::settings::panel::SettingsPanel;
-use gpui::{AnyElement, Context, IntoElement, SharedString, div, prelude::*};
+use crate::features::pages::settings::settings_preference_toggle_row;
+use crate::features::pages::settings::{settings_preference_rows, settings_preference_section};
+use gpui::{AnyElement, Context, IntoElement, SharedString, prelude::*};
 use nyaterm_core::sync_schema::selection::CloudSyncCategory;
 use rust_i18n::t;
 
@@ -29,10 +31,11 @@ impl SettingsPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.theme_palette();
-        let mut rows = div().flex().flex_col().gap_3();
+        let mut rows = settings_preference_rows(palette);
         for category in CloudSyncCategory::ALL {
-            rows = rows.child(settings_form_row(
+            rows = rows.child(settings_preference_toggle_row(
                 palette,
+                self.content_width,
                 label(category),
                 None,
                 settings_switch_with_enabled(
@@ -46,7 +49,7 @@ impl SettingsPanel {
                 ),
             ));
         }
-        settings_form_section(
+        settings_preference_section(
             palette,
             Some(t!("settings.syncSelectionTitle")),
             Some(t!("settings.syncSelectionDescription")),

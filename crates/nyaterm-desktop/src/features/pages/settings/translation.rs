@@ -1,3 +1,4 @@
+use crate::features::pages::settings::settings_preference_section;
 use std::collections::HashMap;
 
 use gpui::{Context, FocusHandle, FontWeight, IntoElement, div, prelude::*, px, rgb, rgba};
@@ -10,7 +11,7 @@ use crate::features::translation::state::settings::{
 };
 use crate::models::TranslateInputField;
 
-use super::{settings_form_row, settings_form_section};
+use super::{settings_form_section, settings_preference_row};
 
 #[derive(Default)]
 pub(super) struct TranslationPanelFocus {
@@ -56,12 +57,13 @@ impl SettingsPanel {
                     .text_color(rgb(palette.text_muted))
                     .child(t!("translationPreferences.description")),
             )
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(t!("translationPreferences.general")),
                 None,
-                settings_form_row(
+                settings_preference_row(
                     palette,
+                    self.content_width,
                     t!("settings.targetLanguage"),
                     Some(t!("translationPreferences.targetHint").into()),
                     select,

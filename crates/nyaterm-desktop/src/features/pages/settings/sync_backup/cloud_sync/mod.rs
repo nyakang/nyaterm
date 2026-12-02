@@ -1,3 +1,7 @@
+use crate::features::pages::settings::settings_preference_toggle_row;
+use crate::features::pages::settings::{
+    settings_preference_row, settings_preference_rows, settings_preference_section,
+};
 use rust_i18n::t;
 
 use gpui::{
@@ -432,7 +436,7 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .gap_6()
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(t!("settings.syncProviderConfig")),
                 None,
@@ -440,8 +444,9 @@ impl SettingsPanel {
                     .flex()
                     .flex_col()
                     .gap_0()
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.enableCloudSync"),
                         None,
                         div()
@@ -533,16 +538,14 @@ impl SettingsPanel {
                     .child(provider_fields),
             ))
             .child(self.cloud_sync_selection_section(auto_sync_enabled, cx))
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(t!("settings.autoSyncStrategy")),
                 None,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0()
-                    .child(settings_form_row(
+                settings_preference_rows(palette)
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.autoCheckOnStartup"),
                         None,
                         settings_switch_with_enabled(
@@ -555,8 +558,9 @@ impl SettingsPanel {
                             }),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.autoPushOnChange"),
                         Some(SharedString::from(t!("settings.autoPushOnChangeDesc"))),
                         settings_switch_with_enabled(
@@ -569,8 +573,9 @@ impl SettingsPanel {
                             }),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.autoPullRemoteChanges"),
                         Some(SharedString::from(t!("settings.autoPullRemoteChangesDesc"))),
                         settings_switch_with_enabled(
@@ -583,8 +588,9 @@ impl SettingsPanel {
                             }),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_row(
                         palette,
+                        self.content_width,
                         t!("settings.syncDebounceSeconds"),
                         Some(SharedString::from(t!("settings.syncDebounceSecondsDesc"))),
                         self.existing_number_input_box("cloud-sync.number.debounce"),

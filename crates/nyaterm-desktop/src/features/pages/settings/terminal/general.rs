@@ -1,3 +1,5 @@
+use crate::features::pages::settings::settings_preference_rows;
+use crate::features::pages::settings::settings_preference_toggle_row;
 use rust_i18n::t;
 
 use std::borrow::Cow;
@@ -12,7 +14,8 @@ use crate::features::pages::settings::panel::SettingsPanel;
 use crate::theme::ThemePalette;
 
 use super::super::{
-    settings_form_row, settings_form_section, settings_switch, settings_switch_with_enabled,
+    settings_preference_row, settings_preference_section, settings_switch,
+    settings_switch_with_enabled,
 };
 
 impl SettingsPanel {
@@ -43,22 +46,21 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .gap_6()
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(t!("settings.sessionBehavior")),
                 None,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0()
-                    .child(settings_form_row(
+                settings_preference_rows(palette)
+                    .child(settings_preference_row(
                         palette,
+                        self.content_width,
                         t!("settings.scrollbackLines"),
                         None,
                         self.existing_number_input_box("settings.number.terminal-scrollback-lines"),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.terminalBell"),
                         Some(SharedString::from(t!("settings.terminalBellDesc"))),
                         settings_switch(
@@ -68,8 +70,9 @@ impl SettingsPanel {
                             cx.listener(|this, _, _, cx| this.toggle_terminal_bell(cx)),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_row(
                         palette,
+                        self.content_width,
                         t!("settings.keepAliveMode"),
                         Some(SharedString::from(keep_alive_description)),
                         self.settings_select_control(
@@ -90,16 +93,18 @@ impl SettingsPanel {
                             cx,
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_row(
                         palette,
+                        self.content_width,
                         t!("settings.keepAliveInterval"),
                         Some(SharedString::from(t!("settings.keepAliveIntervalDesc"))),
                         self.existing_number_input_box(
                             "settings.number.terminal-keep-alive-interval",
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_row(
                         palette,
+                        self.content_width,
                         t!("x11.mode"),
                         Some(SharedString::from(t!("x11.sharedDescription"))),
                         self.settings_select_control(
@@ -120,8 +125,9 @@ impl SettingsPanel {
                         ),
                     ))
                     .when(cfg!(all(windows, target_arch = "x86_64")), |this| {
-                        this.child(settings_form_row(
+                        this.child(settings_preference_toggle_row(
                             palette,
+                            self.content_width,
                             t!("x11.clipboard"),
                             Some(SharedString::from(t!("x11.clipboardDescription"))),
                             settings_switch(
@@ -146,8 +152,9 @@ impl SettingsPanel {
                             ))
                             .child(div().w_full().max_w(px(520.)).child(x11_display_input)),
                     )
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.zebraStripes"),
                         Some(SharedString::from(t!("settings.zebraStripesDesc"))),
                         settings_switch(
@@ -166,8 +173,9 @@ impl SettingsPanel {
                                 div()
                                     .pl_4()
                                     .debug_selector(|| "terminal-row-stripes-setting".into())
-                                    .child(settings_form_row(
+                                    .child(settings_preference_toggle_row(
                                         palette,
+                                        self.content_width,
                                         t!("settings.zebraStripesByRow"),
                                         None,
                                         settings_switch(
@@ -182,8 +190,9 @@ impl SettingsPanel {
                             )
                         },
                     )
-                    .child(settings_form_row(
+                    .child(settings_preference_row(
                         palette,
+                        self.content_width,
                         t!("settings.terminalWrapMode"),
                         Some(SharedString::from(t!("settings.terminalWrapModeDesc"))),
                         self.settings_select_control(
@@ -218,8 +227,9 @@ impl SettingsPanel {
                             ))
                             .child(div().w_full().max_w(px(520.)).child(timestamp_format_input)),
                     )
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("terminal.showMultiLinePasteDialog"),
                         Some(SharedString::from(t!(
                             "terminal.showMultiLinePasteDialogDesc"
@@ -235,8 +245,9 @@ impl SettingsPanel {
                             }),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("terminal.pasteImageAsPath"),
                         Some(SharedString::from(t!("terminal.pasteImageAsPathDesc"))),
                         settings_switch(
@@ -248,8 +259,9 @@ impl SettingsPanel {
                             }),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.reconnectRestoreCwd"),
                         Some(SharedString::from(t!("settings.reconnectRestoreCwdDesc"))),
                         settings_switch(
@@ -261,8 +273,9 @@ impl SettingsPanel {
                             }),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.serialReconnectEnter"),
                         None,
                         settings_switch(
@@ -275,7 +288,7 @@ impl SettingsPanel {
                         ),
                     )),
             ))
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(t!("settings.interactionEncoding")),
                 None,
@@ -296,16 +309,14 @@ impl SettingsPanel {
                     cx,
                 ),
             ))
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(t!("settings.actionLinks")),
                 None,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0()
-                    .child(settings_form_row(
+                settings_preference_rows(palette)
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.actionLinks"),
                         Some(SharedString::from(t!("settings.actionLinksDesc"))),
                         settings_switch(
@@ -317,8 +328,9 @@ impl SettingsPanel {
                             }),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.actionLinksInsertCommands"),
                         Some(SharedString::from(t!(
                             "settings.actionLinksInsertCommandsDesc"

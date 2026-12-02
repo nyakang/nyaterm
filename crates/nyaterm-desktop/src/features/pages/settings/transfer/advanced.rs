@@ -1,3 +1,5 @@
+use crate::features::pages::settings::settings_preference_rows;
+use crate::features::pages::settings::settings_preference_toggle_row;
 use rust_i18n::t;
 
 use gpui::{Context, IntoElement, SharedString, div, prelude::*};
@@ -5,7 +7,7 @@ use gpui::{Context, IntoElement, SharedString, div, prelude::*};
 use crate::features::pages::settings::panel::SettingsPanel;
 
 use super::super::{
-    settings_form_row, settings_form_section, settings_input_control, settings_switch,
+    settings_input_control, settings_preference_row, settings_preference_section, settings_switch,
 };
 
 impl SettingsPanel {
@@ -23,72 +25,80 @@ impl SettingsPanel {
             .existing_text_input_box("settings.transfer.default-permissions", false)
             .into_any_element();
 
-        div().flex().flex_col().gap_6().child(settings_form_section(
-            palette,
-            Some(t!("settings.transferPerformance")),
-            None,
-            div()
-                .flex()
-                .flex_col()
-                .gap_0()
-                .child(settings_form_row(
-                    palette,
-                    t!("settings.downloadConcurrentTasks"),
-                    None,
-                    self.existing_number_input_box("settings.number.transfer-download-threads"),
-                ))
-                .child(settings_form_row(
-                    palette,
-                    t!("settings.uploadConcurrentTasks"),
-                    None,
-                    self.existing_number_input_box("settings.number.transfer-upload-threads"),
-                ))
-                .child(settings_form_row(
-                    palette,
-                    t!("settings.maxTransferRetries"),
-                    None,
-                    self.existing_number_input_box("settings.number.transfer-max-retries"),
-                ))
-                .child(settings_form_row(
-                    palette,
-                    t!("settings.transferBufferSize"),
-                    Some(SharedString::from(t!("settings.transferBufferSizeDesc"))),
-                    self.existing_number_input_box("settings.number.transfer-buffer-size"),
-                ))
-                .child(settings_form_row(
-                    palette,
-                    t!("settings.preserveTimestamps"),
-                    None,
-                    settings_switch(
+        div()
+            .flex()
+            .flex_col()
+            .gap_6()
+            .child(settings_preference_section(
+                palette,
+                Some(t!("settings.transferPerformance")),
+                None,
+                settings_preference_rows(palette)
+                    .child(settings_preference_row(
                         palette,
-                        "settings-transfer-preserve-timestamps",
-                        self.settings.summary().transfer_preserve_timestamps,
-                        cx.listener(|this, _, _, cx| {
-                            this.toggle_transfer_preserve_timestamps(cx);
-                        }),
-                    ),
-                ))
-                .child(settings_form_row(
-                    palette,
-                    t!("settings.resumeBrokenTransfer"),
-                    None,
-                    settings_switch(
+                        self.content_width,
+                        t!("settings.downloadConcurrentTasks"),
+                        None,
+                        self.existing_number_input_box("settings.number.transfer-download-threads"),
+                    ))
+                    .child(settings_preference_row(
                         palette,
-                        "settings-transfer-resume-broken",
-                        self.settings.summary().transfer_resume_broken_transfer,
-                        cx.listener(|this, _, _, cx| {
-                            this.toggle_transfer_resume_broken(cx);
-                        }),
-                    ),
-                ))
-                .child(settings_form_row(
-                    palette,
-                    t!("settings.defaultFilePermissions"),
-                    Some(SharedString::from(t!(
-                        "settings.defaultFilePermissionsDesc"
-                    ))),
-                    settings_input_control(permissions_input),
-                )),
-        ))
+                        self.content_width,
+                        t!("settings.uploadConcurrentTasks"),
+                        None,
+                        self.existing_number_input_box("settings.number.transfer-upload-threads"),
+                    ))
+                    .child(settings_preference_row(
+                        palette,
+                        self.content_width,
+                        t!("settings.maxTransferRetries"),
+                        None,
+                        self.existing_number_input_box("settings.number.transfer-max-retries"),
+                    ))
+                    .child(settings_preference_row(
+                        palette,
+                        self.content_width,
+                        t!("settings.transferBufferSize"),
+                        Some(SharedString::from(t!("settings.transferBufferSizeDesc"))),
+                        self.existing_number_input_box("settings.number.transfer-buffer-size"),
+                    ))
+                    .child(settings_preference_toggle_row(
+                        palette,
+                        self.content_width,
+                        t!("settings.preserveTimestamps"),
+                        None,
+                        settings_switch(
+                            palette,
+                            "settings-transfer-preserve-timestamps",
+                            self.settings.summary().transfer_preserve_timestamps,
+                            cx.listener(|this, _, _, cx| {
+                                this.toggle_transfer_preserve_timestamps(cx);
+                            }),
+                        ),
+                    ))
+                    .child(settings_preference_toggle_row(
+                        palette,
+                        self.content_width,
+                        t!("settings.resumeBrokenTransfer"),
+                        None,
+                        settings_switch(
+                            palette,
+                            "settings-transfer-resume-broken",
+                            self.settings.summary().transfer_resume_broken_transfer,
+                            cx.listener(|this, _, _, cx| {
+                                this.toggle_transfer_resume_broken(cx);
+                            }),
+                        ),
+                    ))
+                    .child(settings_preference_row(
+                        palette,
+                        self.content_width,
+                        t!("settings.defaultFilePermissions"),
+                        Some(SharedString::from(t!(
+                            "settings.defaultFilePermissionsDesc"
+                        ))),
+                        settings_input_control(permissions_input),
+                    )),
+            ))
     }
 }

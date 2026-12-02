@@ -1,9 +1,13 @@
+use crate::features::pages::settings::settings_preference_rows;
+use crate::features::pages::settings::settings_preference_toggle_row;
 use gpui::{Context, IntoElement, SharedString, div, prelude::*};
 use nyaterm_core::AppSettingsSummary;
 use nyaterm_ui::{NyaButton, NyaButtonVariant};
 use rust_i18n::t;
 
-use super::super::{settings_form_row, settings_form_section_with_action, settings_switch};
+use super::super::{
+    settings_preference_row, settings_preference_section_with_action, settings_switch,
+};
 use crate::features::pages::settings::panel::SettingsPanel;
 
 fn remote_monitoring_is_default(summary: &AppSettingsSummary) -> bool {
@@ -37,7 +41,7 @@ impl SettingsPanel {
             )
             .into_any_element();
 
-        let mut rows = div().flex().flex_col();
+        let mut rows = settings_preference_rows(palette);
         for (label, description, input) in [
             (
                 "settings.remoteStatsInterval",
@@ -65,15 +69,17 @@ impl SettingsPanel {
                 "settings.number.docker-manager-interval",
             ),
         ] {
-            rows = rows.child(settings_form_row(
+            rows = rows.child(settings_preference_row(
                 palette,
+                self.content_width,
                 t!(label),
                 Some(SharedString::from(t!(description))),
                 self.existing_number_input_box(input),
             ));
         }
-        rows = rows.child(settings_form_row(
+        rows = rows.child(settings_preference_toggle_row(
             palette,
+            self.content_width,
             t!("settings.remoteStatsShowUsers"),
             Some(SharedString::from(t!("settings.remoteStatsShowUsersDesc"))),
             settings_switch(
@@ -83,7 +89,7 @@ impl SettingsPanel {
                 cx.listener(|this, _, _, cx| this.toggle_remote_stats_show_users(cx)),
             ),
         ));
-        settings_form_section_with_action(
+        settings_preference_section_with_action(
             palette,
             Some(t!("settings.remoteMonitoring")),
             Some(t!("settings.remoteMonitoringDesc")),

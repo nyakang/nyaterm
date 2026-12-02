@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::pages::settings::settings_button;
 
-use super::super::{settings_form_row, settings_form_section, settings_switch};
+use super::super::{settings_form_row, settings_preference_section, settings_switch};
 
 pub(in crate::features::pages::settings) fn startup_options(
     groups: &[Group],
@@ -226,7 +226,7 @@ impl SettingsPanel {
         } else if matches!(mode, StartupMode::Unknown(_)) {
             content = content.child(t!("settings.startupUnknown").to_string());
         }
-        settings_form_section(
+        settings_preference_section(
             palette,
             Some(t!("settings.startupTitle")),
             Some(t!("settings.startupHint")),
