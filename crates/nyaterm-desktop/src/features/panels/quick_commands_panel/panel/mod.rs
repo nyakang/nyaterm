@@ -14,9 +14,7 @@ use crate::features::{
 };
 use crate::models::{QuickCommandSortMode, QuickCommandViewMode};
 use crate::widgets::small_button;
-use nyaterm_ui::{
-    NyaContextMenu, NyaDropdownMenu, NyaMenuItem, NyaScrollable, NyaSearchInput, NyaTooltip,
-};
+use nyaterm_ui::{NyaContextMenu, NyaDropdownMenu, NyaMenuItem, NyaScrollable, NyaSearchInput};
 
 mod command_bar;
 mod rows;
@@ -880,36 +878,14 @@ pub(super) fn quick_command_toolbar_icon_button(
     tooltip: impl Into<String>,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    let tooltip = tooltip.into();
-    div()
-        .id(SharedString::from(id))
-        .debug_selector(move || id.to_string())
-        .size(px(24.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_md()
-        .text_color(if active {
-            rgb(palette.link)
-        } else {
-            rgb(palette.text_muted)
-        })
-        .cursor_pointer()
-        .hover(|this| this.bg(rgb(palette.hover)).text_color(rgb(palette.text)))
-        .child(
-            svg()
-                .size(px(15.))
-                .flex_none()
-                .path(icon_path)
-                .text_color(if active {
-                    rgb(palette.link)
-                } else {
-                    rgb(palette.text_muted)
-                }),
-        )
-        .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
-        .on_click(on_click)
+    nyaterm_ui::presentation::actions::quick_command_toolbar_button(
+        palette,
+        id,
+        icon_path,
+        active,
+        tooltip.into(),
+    )
+    .on_click(on_click)
 }
 
 pub(super) fn quick_command_toolbar_divider(

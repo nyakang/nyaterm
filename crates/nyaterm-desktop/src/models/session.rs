@@ -294,7 +294,7 @@ pub(crate) enum QuickSwitchItem {
         endpoint: Option<(String, u16)>,
     },
     Connection {
-        connection: Box<SavedConnection>,
+        connection: std::sync::Arc<SavedConnection>,
         title: String,
         subtitle: String,
     },

@@ -2,7 +2,7 @@ use crate::models::ConnectionEditorSection;
 use rust_i18n::t;
 
 use gpui::{
-    Context, FontWeight, IntoElement, SharedString, div,
+    Context, IntoElement, SharedString, div,
     prelude::{FluentBuilder, InteractiveElement, ParentElement, Styled},
     px, rgb, rgba,
 };
@@ -27,36 +27,12 @@ fn vnc_switch_row(
 ) -> impl IntoElement {
     let label: SharedString = label.into();
     let description: SharedString = description.into();
-    div()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .px_3()
-        .py_2()
-        .flex()
-        .items_start()
-        .justify_between()
-        .gap_3()
-        .child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .child(div().text_xs().font_weight(FontWeight(500.)).child(label))
-                .child(
-                    div()
-                        .mt_1()
-                        .text_size(px(10.))
-                        .text_color(rgb(palette.text_muted))
-                        .child(description),
-                ),
-        )
-        .child(
-            NyaSwitch::new(id)
-                .checked(checked)
-                .on_click(move |_, window, cx| {
-                    on_click(&gpui::ClickEvent::default(), window, cx);
-                }),
-        )
+    let control = NyaSwitch::new(id)
+        .checked(checked)
+        .on_click(move |_, window, cx| {
+            on_click(&gpui::ClickEvent::default(), window, cx);
+        });
+    nyaterm_connections_gpui::forms::vnc_switch_row_body(palette, label, description, control)
 }
 
 pub(super) fn connection_editor_vnc_section(

@@ -4,15 +4,12 @@ use rust_i18n::t;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, DragMoveEvent, ExternalPaths, FontWeight, IntoElement,
-    KeyDownEvent, SharedString, Window, div, prelude::*, px, rgb, rgba, svg,
+    KeyDownEvent, SharedString, Window, div, prelude::*, px, rgb, svg,
 };
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaDialogWindowExt as _, NyaInputShell};
 
 use crate::features::connections::MobaImportSlot;
-use crate::features::{
-    NyaTermApp, text_inputs::TextInputSetup, view_widgets::color_icon, view_widgets::mono_icon,
-    view_widgets::nyaterm_app_icon,
-};
+use crate::features::{NyaTermApp, text_inputs::TextInputSetup, view_widgets::nyaterm_app_icon};
 use crate::models::ConnectionImportSource;
 use crate::theme::ThemePalette;
 
@@ -717,49 +714,14 @@ pub(in crate::features::panels) fn import_source_card(
     hint: impl Into<SharedString>,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    let label: SharedString = label.into();
-    let hint: SharedString = hint.into();
-    let hover = rgba((palette.primary << 8) | 0x14);
-    div()
-        .id(id)
-        .min_h(px(128.))
-        .min_w_0()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .p_3()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .text_center()
-        .cursor_pointer()
-        .hover(move |this| this.border_color(rgb(palette.primary)).bg(hover))
-        .on_click(on_click)
-        .child(if icon.starts_with("color/") {
-            // Vendor logos are full-color rasters; they cannot go through svg().
-            color_icon(icon, 40.).into_any_element()
-        } else {
-            // Tauri tints every non-logo tile icon with `--df-primary` in both import
-            // dialogs, so the shared card does the same.
-            mono_icon(icon, rgb(palette.primary).into(), 40.).into_any_element()
-        })
-        .child(
-            div()
-                .max_w_full()
-                .text_xs()
-                .font_weight(FontWeight(700.))
-                .text_color(rgb(palette.text))
-                .child(label),
-        )
-        .child(
-            div()
-                .max_w_full()
-                .text_size(px(10.))
-                .text_color(rgb(palette.text_dimmed))
-                .child(hint),
-        )
+    nyaterm_ui::presentation::actions::import_source_card(
+        palette,
+        id,
+        icon,
+        label.into(),
+        hint.into(),
+    )
+    .on_click(on_click)
 }
 
 /// Tauri renders the docs affordance as a primary-colored link with an
