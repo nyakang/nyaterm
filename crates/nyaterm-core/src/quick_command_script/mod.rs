@@ -1,3 +1,5 @@
+pub mod variables;
+
 use std::time::Duration;
 
 /// One `\p` in a quick command script waits this long.
