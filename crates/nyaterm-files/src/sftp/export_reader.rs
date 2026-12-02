@@ -112,14 +112,10 @@ async fn serve(
                 &super::SftpPathCodec::from_ssh_config(&service.config)?,
                 &file.remote_path,
             )?;
-            let attrs = control
-                .until_cancelled(tokio::time::timeout(
-                    Duration::from_secs(60),
-                    session.sftp.symlink_metadata_bytes(raw.clone()),
-                ))
-                .await???;
+            let source = super::download_source::read(&session.sftp, &raw, &control).await?;
+            source.ensure_downloadable()?;
             anyhow::ensure!(
-                attrs.file_type() == russh_sftp::protocol::FileType::File,
+                source.attributes.file_type() == russh_sftp::protocol::FileType::File,
                 "export source is not a regular file"
             );
             let mut remote = control

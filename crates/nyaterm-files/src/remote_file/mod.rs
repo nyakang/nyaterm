@@ -17,6 +17,8 @@ pub(crate) mod copy_progress;
 #[cfg(test)]
 mod copy_tests;
 #[cfg(test)]
+mod download_tests;
+#[cfg(test)]
 mod editor_save_tests;
 #[cfg(test)]
 mod normal_listing_tests;
@@ -1068,12 +1070,15 @@ impl RemoteFileService {
             RemoteFileBackendKind::Sftp => self.sftp()?.download_file(&remote_path, local_path),
             kind => {
                 let download_root = crate::download_path::root_for_target(&local_path);
-                let properties =
-                    shell_properties(&self.shell(kind), &RemoteFilePath::new(&remote_path))?;
+                let properties = shell_download_properties(
+                    &self.shell(kind),
+                    &RemoteFilePath::new(&remote_path),
+                    None,
+                )?;
                 ensure_supported_download_source(properties.file_type)?;
                 let bytes = self
                     .shell(kind)
-                    .exec_ok(format!("cat -- {}", shell_quote(&remote_path)), None)?;
+                    .exec_ok(shell::download_command(&remote_path), None)?;
                 crate::download_path::TransferDownload::write(download_root, &local_path, &bytes)?;
                 Ok(SftpTransferSummary {
                     retained_backups: Vec::new(),
@@ -1132,7 +1137,7 @@ impl RemoteFileService {
             kind => {
                 control.wait_if_paused_blocking()?;
                 let download_root = crate::download_path::root_for_target(&local_path);
-                let properties = shell_properties(&self.shell(kind), &remote_path)?;
+                let properties = shell_download_properties(&self.shell(kind), &remote_path, None)?;
                 ensure_supported_download_source(properties.file_type)?;
                 anyhow::ensure!(
                     !properties.is_directory(),
@@ -1204,7 +1209,11 @@ impl RemoteFileService {
                 ),
             kind => {
                 let download_root = crate::download_path::root_for_target(&local_path);
-                let properties = shell_properties(&self.shell(kind), &remote_path)?;
+                let properties = shell_download_properties(
+                    &self.shell(kind),
+                    &remote_path,
+                    options.expected_source_type(),
+                )?;
                 ensure_supported_download_source(properties.file_type)?;
                 let target = resolve_shell_download_target(
                     &remote_path.display_path,
@@ -2137,7 +2146,7 @@ where
     while let Some((remote, local)) = pending.pop() {
         control.wait_if_paused_blocking()?;
         crate::download_path::ensure_no_symlink(download_root, &local)?;
-        let properties = shell_properties(&shell, &RemoteFilePath::new(&remote))?;
+        let properties = shell_download_properties(&shell, &RemoteFilePath::new(&remote), None)?;
         ensure_supported_download_source(properties.file_type)?;
         if properties.is_directory() {
             fs::create_dir_all(&local)?;
@@ -2145,11 +2154,21 @@ where
             let mut target_keys = HashSet::new();
             for entry in list_shell_dir(&shell, &RemoteFilePath::new(&remote), kind)? {
                 control.wait_if_paused_blocking()?;
-                if !crate::download_path::validate_directory_entry(&entry.name, entry.file_type)? {
+                if entry.file_type == SftpFileType::Symlink {
+                    if matches!(entry.name.as_str(), "." | "..") {
+                        continue;
+                    }
+                    crate::download_path::validate_name(&entry.name)?;
+                    if entry.symlink_target_is_directory {
+                        continue;
+                    }
+                } else if !crate::download_path::validate_directory_entry(
+                    &entry.name,
+                    entry.file_type,
+                )? {
                     continue;
                 }
                 ensure_unique_download_name(&mut target_keys, &entry.name)?;
-                ensure_supported_download_source(entry.file_type)?;
                 pending.push((entry.path, local.join(entry.name)));
             }
         } else {
@@ -2550,16 +2569,52 @@ fn parse_normal_listing(
     Ok(entries)
 }
 
+fn shell_download_properties(
+    shell: &ShellRemote,
+    path: &RemoteFilePath,
+    expected: Option<SftpFileType>,
+) -> anyhow::Result<SftpFileProperties> {
+    let mut properties = shell_properties(shell, path)?;
+    if let Some(expected) = expected {
+        anyhow::ensure!(
+            properties.file_type == expected,
+            "remote drag source changed type"
+        );
+    }
+    if properties.file_type == SftpFileType::Symlink {
+        properties = shell_properties_with_follow(shell, path, true)?;
+        anyhow::ensure!(
+            properties.file_type != SftpFileType::Directory,
+            "directory symbolic links are not supported in downloads"
+        );
+        anyhow::ensure!(
+            properties.file_type == SftpFileType::File,
+            "symbolic link download target is not a regular file"
+        );
+    }
+    ensure_supported_download_source(properties.file_type)?;
+    Ok(properties)
+}
+
 fn shell_properties(
     shell: &ShellRemote,
     path: &RemoteFilePath,
 ) -> anyhow::Result<SftpFileProperties> {
+    shell_properties_with_follow(shell, path, false)
+}
+
+fn shell_properties_with_follow(
+    shell: &ShellRemote,
+    path: &RemoteFilePath,
+    follow: bool,
+) -> anyhow::Result<SftpFileProperties> {
     if shell.kind() == RemoteFileBackendKind::ScpNormal {
-        return normal_shell_properties(shell, path);
+        return normal_shell_properties(shell, path, follow);
     }
     let output = shell.exec_ok(
         format!(
-            "LC_ALL=C stat --printf '%F\\0%s\\0%Y\\0%X\\0%a\\0%U\\0%G\\0%u\\0%g' -- {}",
+            "LC_ALL=C stat {}--printf '%F\\0%s\\0%Y\\0%X\\0%a\\0%U\\0%G\\0%u\\0%g' -- {}",
+            if follow { "-L " } else { "" },
             shell_quote(&path.display_path)
         ),
         None,
@@ -2614,10 +2669,12 @@ fn shell_properties(
 fn normal_shell_properties(
     shell: &ShellRemote,
     path: &RemoteFilePath,
+    follow: bool,
 ) -> anyhow::Result<SftpFileProperties> {
     let output = shell.exec_ok(
         format!(
-            "LC_ALL=C ls -ld -n {}",
+            "LC_ALL=C ls -ld -n {}{}",
+            if follow { "-L " } else { "" },
             shell_quote_path(&path.display_path)
         ),
         None,

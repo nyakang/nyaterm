@@ -280,6 +280,13 @@ pub(super) fn shell_quote_path(path: &str) -> String {
     }
 }
 
+/// Check the referent immediately before reading; never stream directories or
+/// special files merely because a prior metadata query described a regular file.
+pub(super) fn download_command(path: &str) -> String {
+    let path = shell_quote_path(path);
+    format!("test -f {path} && cat {path}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ShellOutput, apply_channel_message, shell_quote, shell_quote_path};

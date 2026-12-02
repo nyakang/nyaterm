@@ -503,3 +503,32 @@ fn directory_export_enumerates_raw_paths_and_empty_folders_without_reading_conte
         .is_err()
     );
 }
+
+#[test]
+fn export_reads_file_link_contents_and_keeps_size_change_validation() {
+    for changed in [false, true] {
+        let (service, mut file, files) = fixture(b"certificate");
+        files
+            .lock()
+            .unwrap()
+            .links
+            .insert(b"/cert.pem".to_vec(), b"/raw-\xff".to_vec());
+        file.remote_path = RemoteFilePath::new("/cert.pem");
+        if changed {
+            file.size = Some(999);
+        }
+        let (observe, events) = observer();
+        let source = SftpReadSource::new(Arc::downgrade(&service), file, observe);
+        let mut stream = source.open().unwrap();
+        let mut buffer = [0; 32];
+        let result = stream.read_at(0, &mut buffer);
+        if changed {
+            assert!(result.is_err());
+        } else {
+            assert_eq!(result.unwrap(), 11);
+            assert_eq!(&buffer[..11], b"certificate");
+        }
+        drop(stream);
+        assert_eq!(finished(&events).is_ok(), !changed);
+    }
+}

@@ -166,7 +166,7 @@ fn sftp_service_round_trips_file_manager_operations() -> anyhow::Result<()> {
         anyhow::ensure!(!entries.iter().any(|entry| entry.name == "file2.txt"));
 
         // Exercise actual directory enumeration, deferred downloads, and commit together.
-        // Invalid local names on ignored links must not abort the regular-file downloads.
+        // File links are materialized under their link names alongside regular files.
         let collision_dir = format!("{remote_dir}/collisions");
         service.create_dir_path(&collision_dir, None)?;
         for (name, contents) in [("foo", "first"), ("foo(1)", "second")] {
@@ -174,8 +174,7 @@ fn sftp_service_round_trips_file_manager_operations() -> anyhow::Result<()> {
             service.create_file_path(&path, None)?;
             service.write_text_file(&path, contents, None, None, true)?;
         }
-        service.create_symlink_path(format!("{collision_dir}/bad\\link"), "foo")?;
-        service.create_symlink_path(format!("{collision_dir}/CON"), "foo")?;
+        service.create_symlink_path(format!("{collision_dir}/cert.pem"), "foo")?;
         let collision_target = local_dir.join("collisions");
         fs::create_dir(&collision_target)?;
         fs::write(collision_target.join("foo"), b"existing")?;
@@ -196,7 +195,26 @@ fn sftp_service_round_trips_file_manager_operations() -> anyhow::Result<()> {
             .map(|entry| fs::read(entry?.path()))
             .collect::<std::io::Result<Vec<_>>>()?;
         contents.sort();
-        anyhow::ensure!(contents == [b"first".to_vec(), b"second".to_vec()]);
+        anyhow::ensure!(contents == [b"first".to_vec(), b"first".to_vec(), b"second".to_vec()]);
+        // Links that now participate in downloads must pass the same local name
+        // validation as regular files, before any queued content is written.
+        service.create_symlink_path(format!("{collision_dir}/bad\\link"), "foo")?;
+        anyhow::ensure!(
+            service
+                .download_path_with_progress_and_path_options(
+                    &collision_dir,
+                    &collision_target,
+                    SftpTransferControl::default(),
+                    SftpPathTransferOptions::new(
+                        SftpDuplicatePolicy::Overwrite,
+                        None,
+                        SftpTransferOptions::default()
+                    ),
+                    |_| {},
+                )
+                .is_err()
+        );
+        anyhow::ensure!(fs::read(collision_target.join("cert.pem"))? == b"first");
         Ok(())
     })();
 

@@ -96,15 +96,24 @@ impl TransferDragExportService {
                         matches!(
                             entry.file_type,
                             SftpFileType::File | SftpFileType::Directory
-                        ),
+                        ) || matches!(
+                            selection.source_service,
+                            Some(WeakFileBrowserService::Remote(_))
+                        ) && entry.file_type == SftpFileType::Symlink
+                            && !entry.symlink_target_is_directory,
                         nyaterm_files::file_browser::FileTransferEntryError::UnsupportedFileType
                     );
                     Ok(DragExportSource::RemoteFile(RemoteDragFile {
                         display_name: entry.name.clone().into(),
-                        size: entry.size,
+                        // Link attributes describe the link text, not its content.
+                        // Deferred enumeration supplies the referent's metadata.
+                        size: (entry.file_type != SftpFileType::Symlink)
+                            .then_some(entry.size)
+                            .flatten(),
                         remote_path: entry.remote_path(),
-                        modified_at: entry
-                            .modified_at
+                        modified_at: (entry.file_type != SftpFileType::Symlink)
+                            .then_some(entry.modified_at)
+                            .flatten()
                             .map(|time| UNIX_EPOCH + Duration::from_secs(u64::from(time))),
                     }))
                 }
@@ -194,11 +203,12 @@ impl TransferDragExportService {
             service.clone(),
             watched,
         )?);
-        if selection
-            .entries
-            .iter()
-            .any(|entry| entry.file_type == SftpFileType::Directory)
-        {
+        if selection.entries.iter().any(|entry| {
+            matches!(
+                entry.file_type,
+                SftpFileType::Directory | SftpFileType::Symlink
+            )
+        }) {
             return Ok(ExternalDragPayload::VirtualFileTree(
                 DeferredVirtualFileDragPayload::new(Arc::new(RemoteTreeProvider {
                     selection: selection.clone(),
@@ -601,7 +611,7 @@ impl VirtualFileStream for SnapshotStream {
 mod tests {
     use super::{TransferDragExportService, TransferSelection};
     use nyaterm_files::drag_export::DragExportSource;
-    use nyaterm_files::file_browser::FileBrowserBackendKind;
+    use nyaterm_files::file_browser::{FileBrowserBackendKind, WeakFileBrowserService};
     use nyaterm_files::sftp::{SftpFileEntry, SftpFileType};
     fn entry(name: &str, kind: SftpFileType) -> SftpFileEntry {
         SftpFileEntry {
@@ -722,23 +732,31 @@ mod tests {
         );
     }
     #[test]
-    fn remote_link_or_special_file_rejects_whole_selection() {
-        for kind in [SftpFileType::Symlink, SftpFileType::Other] {
-            let selection = TransferSelection {
-                access_generation: None,
-                session_id: "session".into(),
-                source_service: None,
-                transfer_options: nyaterm_files::sftp_transfer_types::SftpTransferOptions::default(
-                ),
-                backend: FileBrowserBackendKind::Remote,
-                entries: vec![entry("file", SftpFileType::File), entry("other", kind)],
-            };
-            assert!(TransferDragExportService::sources(&selection).is_err());
-        }
+    fn remote_file_links_defer_referent_metadata_but_directory_links_are_rejected() {
+        let mut selection = TransferSelection {
+            access_generation: None,
+            session_id: "session".into(),
+            source_service: Some(WeakFileBrowserService::Remote(std::sync::Weak::new())),
+            transfer_options: nyaterm_files::sftp_transfer_types::SftpTransferOptions::default(),
+            backend: FileBrowserBackendKind::Remote,
+            entries: vec![entry("cert.pem", SftpFileType::Symlink)],
+        };
+        let sources = TransferDragExportService::sources(&selection).unwrap();
+        let DragExportSource::RemoteFile(file) = &sources[0] else {
+            panic!()
+        };
+        assert_eq!(file.display_name, std::ffi::OsString::from("cert.pem"));
+        assert_eq!(file.size, None);
+        assert_eq!(file.modified_at, None);
+        selection.entries[0].symlink_target_is_directory = true;
+        assert!(TransferDragExportService::sources(&selection).is_err());
+        selection.entries[0].symlink_target_is_directory = false;
+        selection.source_service = Some(WeakFileBrowserService::Ftp(std::sync::Weak::new()));
+        assert!(TransferDragExportService::sources(&selection).is_err());
     }
-    #[cfg(not(target_os = "linux"))]
+
     #[test]
-    fn directory_selection_uses_worker_tree_or_native_promise_without_touching_content() {
+    fn remote_special_file_rejects_whole_selection() {
         let selection = TransferSelection {
             access_generation: None,
             session_id: "session".into(),
@@ -746,64 +764,88 @@ mod tests {
             transfer_options: nyaterm_files::sftp_transfer_types::SftpTransferOptions::default(),
             backend: FileBrowserBackendKind::Remote,
             entries: vec![
-                entry("folder", SftpFileType::Directory),
-                entry("data.txt", SftpFileType::File),
+                entry("file", SftpFileType::File),
+                entry("other", SftpFileType::Other),
             ],
         };
-        let (sender, mut receiver) = futures::channel::mpsc::unbounded();
-        let service = std::sync::Arc::new(nyaterm_files::remote_file::RemoteFileService::new(
-            nyaterm_transport::SshSessionConfig::default(),
-        ));
-        let gpui::ExternalDragPayload::VirtualFileTree(tree) = TransferDragExportService::resolve(
-            &selection,
-            Some(std::sync::Arc::downgrade(&service).into()),
-            sender.clone(),
-            true,
-            false,
-        )
-        .unwrap() else {
-            panic!("directory requires tree");
-        };
-        assert!(receiver.try_recv().is_err());
-        tree.cancel();
-        assert!(tree.resolve().is_err());
-        let gpui::ExternalDragPayload::PromisedFiles(promises) =
-            TransferDragExportService::resolve(
-                &selection,
-                Some(std::sync::Arc::downgrade(&service).into()),
-                sender,
-                false,
-                true,
-            )
-            .unwrap()
-        else {
-            panic!("Finder requires promises");
-        };
-        assert_eq!(promises.files().len(), 2);
-        assert!(promises.files()[0].is_directory);
-        assert!(!promises.files()[1].is_directory);
-        assert!(receiver.try_recv().is_err());
-        drop(service);
-        promises.cancel();
-        assert!(
-            promises.files()[0]
-                .provider
-                .write_to(std::path::Path::new("unused"))
-                .is_err()
-        );
-        assert!(matches!(
-            receiver.try_recv().unwrap().event,
-            crate::models::TransferJobEvent::DragExportOpened { .. }
-        ));
-        let crate::models::TransferJobEvent::FileFinished(Err(error)) =
-            receiver.try_recv().unwrap().event
-        else {
-            panic!("cancelled promise must finish its task")
-        };
-        assert_eq!(
-            crate::features::android::labels::file_error_code(&error),
-            "Cancelled"
-        );
+        assert!(TransferDragExportService::sources(&selection).is_err());
+    }
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn directories_and_file_links_defer_native_drag_content() {
+        for source_type in [SftpFileType::Directory, SftpFileType::Symlink] {
+            let service = std::sync::Arc::new(nyaterm_files::remote_file::RemoteFileService::new(
+                nyaterm_transport::SshSessionConfig::default(),
+            ));
+            let selection = TransferSelection {
+                access_generation: None,
+                session_id: "session".into(),
+                source_service: Some(std::sync::Arc::downgrade(&service).into()),
+                transfer_options: nyaterm_files::sftp_transfer_types::SftpTransferOptions::default(
+                ),
+                backend: FileBrowserBackendKind::Remote,
+                entries: vec![
+                    entry("folder", source_type),
+                    entry("data.txt", SftpFileType::File),
+                ],
+            };
+            let (sender, mut receiver) = futures::channel::mpsc::unbounded();
+            let gpui::ExternalDragPayload::VirtualFileTree(tree) =
+                TransferDragExportService::resolve(
+                    &selection,
+                    Some(std::sync::Arc::downgrade(&service).into()),
+                    sender.clone(),
+                    true,
+                    false,
+                )
+                .unwrap()
+            else {
+                panic!("directory or link requires deferred metadata");
+            };
+            assert!(receiver.try_recv().is_err());
+            tree.cancel();
+            assert!(tree.resolve().is_err());
+            let gpui::ExternalDragPayload::PromisedFiles(promises) =
+                TransferDragExportService::resolve(
+                    &selection,
+                    Some(std::sync::Arc::downgrade(&service).into()),
+                    sender,
+                    false,
+                    true,
+                )
+                .unwrap()
+            else {
+                panic!("Finder requires promises");
+            };
+            assert_eq!(promises.files().len(), 2);
+            assert_eq!(
+                promises.files()[0].is_directory,
+                source_type == SftpFileType::Directory
+            );
+            assert!(!promises.files()[1].is_directory);
+            assert!(receiver.try_recv().is_err());
+            drop(service);
+            promises.cancel();
+            assert!(
+                promises.files()[0]
+                    .provider
+                    .write_to(std::path::Path::new("unused"))
+                    .is_err()
+            );
+            assert!(matches!(
+                receiver.try_recv().unwrap().event,
+                crate::models::TransferJobEvent::DragExportOpened { .. }
+            ));
+            let crate::models::TransferJobEvent::FileFinished(Err(error)) =
+                receiver.try_recv().unwrap().event
+            else {
+                panic!("cancelled promise must finish its task")
+            };
+            assert_eq!(
+                crate::features::android::labels::file_error_code(&error),
+                "Cancelled"
+            );
+        }
     }
     #[test]
     fn local_selection_maps_to_real_paths_including_directories() {

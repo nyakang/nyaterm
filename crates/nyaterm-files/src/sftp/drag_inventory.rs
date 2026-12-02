@@ -97,6 +97,26 @@ impl SftpService {
                         entry.size = attrs.size;
                         entry.modified_at = attrs.mtime;
                     }
+                    if entry.file_type == SftpFileType::Symlink {
+                        let source = match super::download_source::follow_link(
+                            &session.sftp,
+                            &raw,
+                            item_control,
+                        )
+                        .await
+                        {
+                            Ok(source) => source,
+                            Err(_) if item_control.is_cancelled() => continue,
+                            Err(error) => return Err(error),
+                        };
+                        if depth > 0 && source.is_directory_link() {
+                            continue;
+                        }
+                        source.ensure_downloadable()?;
+                        entry.file_type = attrs_to_sftp_file_type(&source.attributes);
+                        entry.size = source.attributes.size;
+                        entry.modified_at = source.attributes.mtime;
+                    }
                     anyhow::ensure!(
                         matches!(
                             entry.file_type,
@@ -124,7 +144,13 @@ impl SftpService {
                             let name = codec.decode_path_lossy(child.file_name_bytes());
                             let attrs = child.metadata();
                             let file_type = attrs_to_sftp_file_type(&attrs);
-                            if !crate::download_path::validate_directory_entry(&name, file_type)? {
+                            if file_type == SftpFileType::Symlink
+                                && !matches!(name.as_str(), "." | "..")
+                            {
+                                crate::download_path::validate_name(&name)?;
+                            } else if !crate::download_path::validate_directory_entry(
+                                &name, file_type,
+                            )? {
                                 continue;
                             }
                             let path = remote_join(&remote_path.display_path, &name);

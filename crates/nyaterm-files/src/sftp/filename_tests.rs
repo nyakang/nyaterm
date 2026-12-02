@@ -62,6 +62,33 @@ pub(super) struct Files {
     pub(super) open_permissions: Vec<Option<u32>>,
 }
 
+fn resolve_link_path(files: &Files, mut path: Vec<u8>) -> Option<Vec<u8>> {
+    let mut visited = HashSet::new();
+    while let Some(target) = files.links.get(&path) {
+        if !visited.insert(path.clone()) || visited.len() > 40 {
+            return None;
+        }
+        let joined = if target.starts_with(b"/") {
+            target.clone()
+        } else {
+            let parent = path.iter().rposition(|byte| *byte == b'/').unwrap_or(0);
+            [path[..parent].to_vec(), b"/".to_vec(), target.clone()].concat()
+        };
+        let mut parts = Vec::new();
+        for part in joined.split(|byte| *byte == b'/') {
+            match part {
+                b"" | b"." => {}
+                b".." => {
+                    parts.pop();
+                }
+                _ => parts.push(part),
+            }
+        }
+        path = [b"/".to_vec(), parts.join(&b'/')].concat();
+    }
+    Some(path)
+}
+
 fn number(input: &mut &[u8]) -> u32 {
     let (number, rest) = input.split_at(4);
     *input = rest;
@@ -155,7 +182,10 @@ fn reply(
         3 | 11 => {
             let path = string(&mut input);
             let path = if kind == 3 {
-                files.links.get(&path).cloned().unwrap_or(path)
+                let Some(path) = resolve_link_path(files, path) else {
+                    return status(id, 4);
+                };
+                path
             } else {
                 path
             };
@@ -365,14 +395,9 @@ fn reply(
                 path
             };
             let path = if kind == 17 {
-                let mut path = path;
-                let mut visited = HashSet::new();
-                while let Some(target) = files.links.get(&path) {
-                    if !visited.insert(path.clone()) {
-                        return status(id, 4);
-                    }
-                    path = target.clone();
-                }
+                let Some(path) = resolve_link_path(files, path) else {
+                    return status(id, 4);
+                };
                 path
             } else {
                 path
@@ -432,6 +457,11 @@ fn reply(
                             .filter(|name| !name.contains(&b'/'))
                             .map(|name| (name.to_vec(), content.len(), false))
                     })
+                    .chain(files.links.iter().filter_map(|(path, target)| {
+                        path.strip_prefix(prefix.as_slice())
+                            .filter(|name| !name.is_empty() && !name.contains(&b'/'))
+                            .map(|name| (name.to_vec(), target.len(), false))
+                    }))
                     .chain(files.directories.iter().filter_map(|path| {
                         path.strip_prefix(prefix.as_slice())
                             .filter(|name| !name.is_empty() && !name.contains(&b'/'))
@@ -441,7 +471,7 @@ fn reply(
             };
             entries.sort_by(|left, right| left.0.cmp(&right.0));
             if kind == 12 {
-                let cursor = enumerated.entry(directory_path).or_default();
+                let cursor = enumerated.entry(directory_path.clone()).or_default();
                 if *cursor >= entries.len() {
                     return status(id, 1);
                 }
@@ -455,7 +485,21 @@ fn reply(
             for (name, size, directory) in entries {
                 push_string(&mut packet, &name);
                 push_string(&mut packet, b"");
-                attributes(&mut packet, size, directory, files.modified);
+                let raw = [
+                    directory_path.clone(),
+                    if directory_path.ends_with(b"/") {
+                        Vec::new()
+                    } else {
+                        b"/".to_vec()
+                    },
+                    name.clone(),
+                ]
+                .concat();
+                let mut attrs = default_attributes(size, directory, files.modified);
+                if files.links.contains_key(&raw) {
+                    attrs.permissions = Some(0o120777);
+                }
+                push_attributes(&mut packet, &attrs);
             }
         }
         13 => {
