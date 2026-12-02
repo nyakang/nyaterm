@@ -2,7 +2,10 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::{FINISH_WAIT, Shared, ZmodemRuntime, strip_finish_trailer, strip_finish_trailer_with};
+use super::{
+    DOWNLOAD_FINISH_WAIT, FINISH_WAIT, Shared, ZmodemRuntime, strip_finish_trailer,
+    strip_finish_trailer_with,
+};
 use crate::zmodem::{
     ZmodemAction, ZmodemDirection, ZmodemEvent, ZmodemTransfer, ZmodemTransferOptions,
 };
@@ -274,23 +277,41 @@ fn nonmatching_finish_candidates_are_replayed_without_losing_terminal_text() {
 }
 
 #[test]
-fn download_requires_complete_oo_before_consuming_any_trailer_bytes() {
+fn download_consumes_header_newline_when_peer_omits_oo() {
     for ending in finish_line_endings() {
         for suffix in [b"prompt".as_slice(), b"Oprompt"] {
-            let manager = SessionManager::new();
-            let consumer = manager.register_event_consumer();
             let bytes = [ending.as_slice(), suffix].concat();
-            let mut pending = VecDeque::from([output(&bytes)]);
-            let consumed = strip_finish_trailer(
-                &manager,
-                "test",
-                consumer,
-                &Shared::default(),
-                ZmodemDirection::Download,
-                &mut pending,
-            );
-            assert!(consumed.is_empty());
-            assert_eq!(output_bytes(pending), bytes);
+            for split in 0..=bytes.len() {
+                let mut pending = VecDeque::from([
+                    output(&bytes[..split]),
+                    SessionEvent::CwdChanged {
+                        session_id: "test".into(),
+                        cwd: "/test".into(),
+                    },
+                    output(&bytes[split..]),
+                ]);
+                let consumed = strip_finish_trailer_with(
+                    "test",
+                    ZmodemDirection::Download,
+                    &mut pending,
+                    || true,
+                    || None,
+                );
+                assert_eq!(consumed, ending);
+                assert!(
+                    pending
+                        .iter()
+                        .any(|event| matches!(event, SessionEvent::CwdChanged { .. }))
+                );
+                assert_eq!(
+                    output_bytes(
+                        pending
+                            .into_iter()
+                            .filter(|event| matches!(event, SessionEvent::Output { .. }))
+                    ),
+                    suffix
+                );
+            }
         }
     }
 }
@@ -299,7 +320,7 @@ fn download_requires_complete_oo_before_consuming_any_trailer_bytes() {
 fn partial_finish_trailers_time_out_and_late_output_is_preserved() {
     for (direction, partial) in [
         (ZmodemDirection::Upload, b"\r".as_slice()),
-        (ZmodemDirection::Download, b"\r\x8aO".as_slice()),
+        (ZmodemDirection::Download, b"O".as_slice()),
     ] {
         let manager = SessionManager::new();
         let consumer = manager.register_event_consumer();
@@ -315,7 +336,13 @@ fn partial_finish_trailers_time_out_and_late_output_is_preserved() {
             &mut pending,
         );
         assert!(consumed.is_empty());
-        assert!(started.elapsed() >= FINISH_WAIT);
+        assert!(
+            started.elapsed()
+                >= match direction {
+                    ZmodemDirection::Download => DOWNLOAD_FINISH_WAIT,
+                    ZmodemDirection::Upload => FINISH_WAIT,
+                }
+        );
         manager.event_queue.push(output(b"Olate prompt"));
         pending.extend(manager.event_queue.drain(100).events);
         assert_eq!(output_bytes(pending), [partial, b"Olate prompt"].concat());
@@ -407,22 +434,8 @@ fn finish_trailers_arriving_at_the_deadline_preserve_unmatched_output() {
             },
         );
         assert_eq!(elapsed.get(), FINISH_WAIT);
-        assert_eq!(
-            consumed,
-            if direction == ZmodemDirection::Upload {
-                b"\r\x8a".as_slice()
-            } else {
-                b"".as_slice()
-            }
-        );
-        assert_eq!(
-            output_bytes(pending),
-            if direction == ZmodemDirection::Upload {
-                b"\x91OOprompt".as_slice()
-            } else {
-                b"\r\x8a\x91OOprompt".as_slice()
-            }
-        );
+        assert_eq!(consumed, b"\r\x8a");
+        assert_eq!(output_bytes(pending), b"\x91OOprompt");
     }
 }
 
@@ -461,7 +474,7 @@ fn shell_metadata_does_not_interrupt_finish_matching() {
 
 #[test]
 fn unmatched_finish_bytes_keep_their_original_order_around_shell_metadata() {
-    for ending in [b"\r\x8aO".as_slice(), b"\rX"] {
+    for ending in [b"Oprompt".as_slice(), b"\rX"] {
         let expected = VecDeque::from([
             output(&ending[..1]),
             SessionEvent::CwdChanged {
@@ -532,7 +545,7 @@ fn closing_or_cancelling_interrupts_a_partial_finish_wait() {
     for close in [false, true] {
         let manager = SessionManager::new();
         let shared = Shared::default();
-        let mut pending = VecDeque::from([output(b"\r\x8aO")]);
+        let mut pending = VecDeque::from([output(b"O")]);
         let drains = Cell::new(0);
         assert!(
             strip_finish_trailer_with(
@@ -554,7 +567,7 @@ fn closing_or_cancelling_interrupts_a_partial_finish_wait() {
             .is_empty()
         );
         assert_eq!(drains.get(), 1);
-        assert_eq!(output_bytes(pending), b"\r\x8aO");
+        assert_eq!(output_bytes(pending), b"O");
     }
 }
 
@@ -566,7 +579,7 @@ fn disconnect_during_finish_wait_preserves_output_and_exit_order() {
     let manager = SessionManager::new();
     let consumer = manager.register_event_consumer();
     manager.assign_session_event_consumer("test", consumer);
-    let mut pending = VecDeque::from([output(b"\r\x8aO")]);
+    let mut pending = VecDeque::from([output(b"O")]);
     let exited = SessionEvent::Exited {
         session_id: "test".into(),
         reason: "EOF".into(),
@@ -601,7 +614,7 @@ fn disconnect_during_finish_wait_preserves_output_and_exit_order() {
     );
     assert_eq!(drains.get(), 1);
     pending.extend(manager.event_queue.drain(100).events);
-    assert_eq!(pending, VecDeque::from([output(b"\r\x8aO"), exited]));
+    assert_eq!(pending, VecDeque::from([output(b"O"), exited]));
 }
 
 #[test]
