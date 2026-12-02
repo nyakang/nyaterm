@@ -19,6 +19,7 @@ pub(crate) enum SecurityUnlockAction {
     CopyPublicKey(String),
     RevealPassword(String),
     CopyPassword(String),
+    SendPassword(String),
     DeletePassword(String),
     OpenCredentialEditor(Option<String>),
     CreateAccountCredential(String),
