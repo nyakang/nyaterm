@@ -10,6 +10,13 @@ use crate::models::{SecurityAuthTab, SecurityPasswordEditorState, SecurityUnlock
 
 use super::jobs::{SecurityStoreLocation, load_security_catalog};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SecurityPasswordLoadAction {
+    Reveal,
+    Copy,
+    Send,
+}
+
 impl NyaTermApp {
     pub(in crate::features) fn open_connection_account_editor(
         &mut self,
@@ -368,7 +375,7 @@ impl NyaTermApp {
         ) {
             return;
         }
-        self.load_security_password(password_id, false, cx);
+        self.load_security_password(password_id, SecurityPasswordLoadAction::Reveal, cx);
         cx.notify();
     }
 
@@ -405,11 +412,62 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
-        self.load_security_password(password_id, true, cx);
+        self.load_security_password(password_id, SecurityPasswordLoadAction::Copy, cx);
         cx.notify();
     }
 
-    fn load_security_password(&mut self, password_id: String, copy: bool, cx: &mut Context<Self>) {
+    pub(in crate::features) fn send_security_password_to_session(
+        &mut self,
+        password_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.require_security_secrets_unlocked(
+            window,
+            cx,
+            Some(SecurityUnlockAction::SendPassword(password_id.clone())),
+        ) {
+            return;
+        }
+        if let Some(value) = self
+            .security
+            .revealed_password(&password_id)
+            .map(str::to_string)
+        {
+            self.send_security_password_value(value, cx);
+            return;
+        }
+        self.load_security_password(password_id, SecurityPasswordLoadAction::Send, cx);
+        cx.notify();
+    }
+
+    fn send_security_password_value(&mut self, value: String, cx: &mut Context<Self>) {
+        if value.is_empty() {
+            self.security.set_status("password has no secret");
+            cx.notify();
+            return;
+        }
+        if self.session.active_id().is_none() {
+            self.security
+                .set_status("start a terminal session before sending a password");
+            cx.notify();
+            return;
+        }
+        let sent = self.send_terminal_literal_input(value.into_bytes(), cx);
+        self.security.set_status(if sent {
+            "password sent to session"
+        } else {
+            "password not sent"
+        });
+        cx.notify();
+    }
+
+    fn load_security_password(
+        &mut self,
+        password_id: String,
+        action: SecurityPasswordLoadAction,
+        cx: &mut Context<Self>
+    ) {
         let editor_origin = self.security.account_editor_token();
         let request_password_id = password_id.clone();
         let request_id = self.security.begin_password_request(password_id.clone());
@@ -442,7 +500,7 @@ impl NyaTermApp {
                         let value = entry.password.unwrap_or_default().into_secret();
                         if value.is_empty() {
                             this.security.set_status("password has no secret");
-                            if copy {
+                            if action == SecurityPasswordLoadAction::Copy {
                                 this.notify_operation_at(
                                     origin_window,
                                     "copy-password",
@@ -452,26 +510,32 @@ impl NyaTermApp {
                                 );
                             }
                         } else {
-                            if !copy {
-                                this.security
-                                    .reveal_password(request_password_id.clone(), value.clone());
-                            }
-                            if copy {
-                                this.copy_text_with_feedback_at(
-                                    origin_window,
-                                    "copy-password",
-                                    value,
-                                    cx,
-                                );
-                                this.security.set_status("password revealed and copied");
-                            } else {
-                                this.security.set_status("password revealed");
+                            match action {
+                                SecurityPasswordLoadAction::Reveal => {
+                                    this.security.reveal_password(
+                                        request_password_id.clone(),
+                                        value.clone(),
+                                    );
+                                    this.security.set_status("password revealed");
+                                }
+                                SecurityPasswordLoadAction::Copy => {
+                                    this.copy_text_with_feedback_at(
+                                        origin_window,
+                                        "copy-password",
+                                        value,
+                                        cx,
+                                    );
+                                    this.security.set_status("password revealed and copied");
+                                }
+                                SecurityPasswordLoadAction::Send => {
+                                    this.send_security_password_value(value, cx);
+                                }
                             }
                         }
                     }
                     Ok(None) => {
                         this.security.set_status("password not found");
-                        if copy {
+                        if action == SecurityPasswordLoadAction::Copy {
                             this.notify_operation_at(
                                 origin_window,
                                 "copy-password",
@@ -483,7 +547,7 @@ impl NyaTermApp {
                     }
                     Err(error) => {
                         this.security.set_status(error);
-                        if copy {
+                        if action == SecurityPasswordLoadAction::Copy {
                             this.notify_operation_at(
                                 origin_window,
                                 "copy-password",
