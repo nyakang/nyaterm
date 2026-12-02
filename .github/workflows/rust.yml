@@ -211,6 +211,13 @@ jobs:
         if: matrix.suite == 'desktop'
         run: cargo test -p nyaterm-desktop --lib --locked --no-fail-fast
 
+      # The application crate is the composition root: its tests link the
+      # desktop library, so run them beside the desktop suite instead of
+      # making the rest job rebuild that library.
+      - name: Test application crate
+        if: matrix.suite == 'desktop'
+        run: cargo test -p nyaterm-app --locked --no-fail-fast
+
       # nextest schedules tests from every remaining binary on one runner, so a
       # slow crate no longer blocks the others the way cargo test's serial
       # binary loop does. nyaterm-app has a custom panic-report harness that
@@ -223,10 +230,6 @@ jobs:
 
       # Keep the nyaterm-app unit, panic-report, and doctest coverage that the
       # nextest step cannot discover.
-      - name: Test application crate
-        if: matrix.suite == 'rest'
-        run: cargo test -p nyaterm-app --locked --no-fail-fast
-
       # nextest does not run doctests for the remaining crates either.
       - name: Test workspace doctests excluding desktop
         if: matrix.suite == 'rest'

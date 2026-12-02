@@ -454,7 +454,12 @@ class WorkflowWiringTests(unittest.TestCase):
             "          --exclude nyaterm-desktop --exclude nyaterm-app",
             jobs["test"],
         )
-        self.assertIn("cargo test -p nyaterm-app --locked --no-fail-fast", jobs["test"])
+        self.assertIn(
+            "      - name: Test application crate\n"
+            "        if: matrix.suite == 'desktop'\n"
+            "        run: cargo test -p nyaterm-app --locked --no-fail-fast",
+            jobs["test"],
+        )
         self.assertIn(
             "cargo test --workspace --locked --exclude nyaterm-desktop\n"
             "          --exclude nyaterm-app --doc",
