@@ -30,8 +30,8 @@ use super::shell::build_complete_fish_shell_script;
 #[cfg(windows)]
 use super::shell::{
     build_complete_windows_shell_script, build_shell_command, build_windows_shell_script,
-    fallback_environment_shell_path_from, load_from_windows_shell_candidates,
-    windows_environment_shell_candidates,
+    decode_windows_cmd_output, fallback_environment_shell_path_from,
+    load_from_windows_shell_candidates, windows_environment_shell_candidates,
 };
 use super::{
     AutoRefreshClaim, EnvironmentValue, MAX_ENVIRONMENT_VARIABLE_NAME_LENGTH,
@@ -491,8 +491,71 @@ fn cmd_shell_loader_uses_cmd_protocol() {
         .collect();
     assert_eq!(
         arguments,
-        vec!["/d".to_string(), "/s".to_string(), "/c".to_string(), script,]
+        vec![
+            "/d".to_string(),
+            "/s".to_string(),
+            "/u".to_string(),
+            "/c".to_string(),
+            script,
+        ]
     );
+}
+
+#[cfg(windows)]
+#[test]
+fn cmd_utf16_output_decodes_non_ascii_environment_values() {
+    for text in [
+        "Path=C:\\Tools\\bin\r\n",
+        "Path=C:\\Développement\\outils\r\n",
+        "Path=C:\\Проекты\\утилиты\r\n",
+        "Path=C:\\工具\\中文目录\\dll\r\n",
+    ] {
+        let bytes: Vec<u8> = text
+            .encode_utf16()
+            .flat_map(|unit| unit.to_le_bytes())
+            .collect();
+        let decoded = decode_windows_cmd_output(zeroize::Zeroizing::new(bytes)).unwrap();
+        assert_eq!(std::str::from_utf8(&decoded).unwrap(), text);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn cmd_utf16_output_rejects_odd_lengths_and_unpaired_surrogates() {
+    assert!(matches!(
+        decode_windows_cmd_output(zeroize::Zeroizing::new(vec![0])),
+        Err(ShellEnvironmentError::OutputEncoding)
+    ));
+    assert!(matches!(
+        decode_windows_cmd_output(zeroize::Zeroizing::new(vec![0x00, 0xd8])),
+        Err(ShellEnvironmentError::ValueEncoding)
+    ));
+}
+
+#[cfg(windows)]
+#[test]
+fn cmd_shell_parser_reads_utf16_decoded_values_in_multiple_languages() {
+    let marker = "__NYATERM_ENV_TEST__";
+    for value in [
+        "C:\\Tools\\bin",
+        "C:\\Développement\\outils",
+        "C:\\Проекты\\утилиты",
+        "C:\\工具\\中文目录\\dll",
+    ] {
+        let text = format!(
+            "{marker}:START\r\n{marker}:VARIABLE_START:PATH\r\nPATH={value}\r\n{marker}:VARIABLE_END:PATH\r\n{marker}:END\r\n"
+        );
+        let bytes: Vec<u8> = text
+            .encode_utf16()
+            .flat_map(|unit| unit.to_le_bytes())
+            .collect();
+        let decoded = decode_windows_cmd_output(zeroize::Zeroizing::new(bytes)).unwrap();
+        let values = parse_cmd_shell_output(marker, &decoded, &["PATH".to_string()]).unwrap();
+        assert_eq!(
+            values.get("PATH").map(EnvironmentValue::as_str),
+            Some(value)
+        );
+    }
 }
 
 #[cfg(windows)]
