@@ -219,7 +219,6 @@ gpui_platform = { opt-level = 1, debug = false }
 regex = { opt-level = 1, debug = false }
 regex-automata = { opt-level = 1, debug = false }
 regex-syntax = { opt-level = 1, debug = false }
-rustybuzz = { opt-level = 1, debug = false }
 smol = { opt-level = 1, debug = false }
 sum_tree = { opt-level = 1, debug = false }
 swash = { opt-level = 1, debug = false }
