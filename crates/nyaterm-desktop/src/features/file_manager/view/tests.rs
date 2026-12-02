@@ -722,6 +722,86 @@ fn search_opens_on_typing_and_escape_clears_then_restores_list_focus(cx: &mut Te
 }
 
 #[gpui::test]
+fn f2_opens_rename_while_search_input_is_focused(cx: &mut TestAppContext) {
+    // Directory listings use real blocking workers, which wake the test executor.
+    cx.executor().allow_parking();
+    let root = TestTempDir::new("nyaterm-file-manager-f2-search-focus");
+    let app = app_with_visible_local_session(cx, root.path(), "file-manager-test");
+    std::fs::create_dir_all(root.path()).unwrap();
+    std::fs::write(root.join("navigation.txt"), b"").unwrap();
+    cx.update(|cx| {
+        nyaterm_ui::apply_component_theme(
+            crate::theme::theme_palette("dark"),
+            gpui::font("Segoe UI"),
+            gpui::px(14.),
+            cx,
+        )
+    });
+    let workspace = workspace(cx, &app, &root.path().to_string_lossy());
+    let fixture = cx.new(|_| FileManagerLayoutFixture {
+        workspace: workspace.clone(),
+        width: 900.,
+    });
+    let (_, cx) =
+        cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
+    draw_file_manager(cx);
+    // The fixture window does not trigger the workspace's initial
+    // listing on its own; navigate the left pane explicitly, like the
+    // navigation reentrancy test does.
+    let path = root.path().to_string_lossy().into_owned();
+    cx.update(|window, cx| {
+        workspace.update(cx, |workspace, cx| {
+            let id = workspace.id.clone();
+            let path = RemoteFilePath::new(path.clone());
+            workspace.dispatch_app(window, cx, move |app, _, cx| {
+                app.navigate_file_manager_pane(id, PaneId::Left, path, cx);
+            });
+        });
+    });
+    wait_for_listings(cx, &workspace);
+    // Select the file, then focus the search field without typing, so
+    // the selection survives and the search input holds focus.
+    let identity = cx.read(|cx| {
+        workspace
+            .read(cx)
+            .pane(PaneId::Left)
+            .entries
+            .iter()
+            .find(|entry| entry.name == "navigation.txt")
+            .expect("listed file missing")
+            .identity_key()
+    });
+    cx.update(|window, cx| {
+        workspace.update(cx, |state, cx| {
+            state.focus_pane(PaneId::Left, window, cx);
+            state.pane_mut(PaneId::Left).select_entry(identity);
+            state.focus_search(PaneId::Left, None, window, cx);
+        })
+    });
+    cx.update(|window, cx| {
+        workspace.update(cx, |workspace, cx| {
+            workspace.handle_key(
+                &KeyDownEvent {
+                    keystroke: Keystroke::parse("f2").unwrap(),
+                    is_held: false,
+                    prefer_character_input: false,
+                },
+                window,
+                cx,
+            );
+        });
+    });
+    draw_file_manager(cx);
+    cx.read(|cx| {
+        let field = app
+            .read(cx)
+            .existing_text_input("file-manager.name")
+            .expect("rename dialog did not open on F2 while search held focus");
+        assert_eq!(field.read(cx).value(cx), "navigation.txt");
+    });
+}
+
+#[gpui::test]
 fn child_menu_keeps_endpoint_identity_and_discards_a_closed_request(cx: &mut TestAppContext) {
     use crate::features::file_manager::navigation_runtime::ChildrenRequest;
     use crate::features::file_manager::pane::PanePathMenu;
