@@ -4,11 +4,11 @@ use super::{
     terminal_cursor_position_changed, terminal_cursor_visible_for_display_offset,
     terminal_input_latency_active, terminal_key_bytes_for_mode_and_settings,
     terminal_live_action_link_enrichment_allowed, terminal_mouse_report_button,
-    terminal_paint_snapshot_for_view, terminal_paint_window_snapshot_for_view,
-    terminal_retained_snapshot_matches_view, terminal_scroll_retained_window_extra_rows,
-    terminal_scroll_snapshot_request_offset, terminal_scroll_text_first_decorations,
-    terminal_selection_for_session, terminal_session_write_failure_log,
-    terminal_should_defer_key_text_to_input_handler_for_state,
+    terminal_option_text_input, terminal_paint_snapshot_for_view,
+    terminal_paint_window_snapshot_for_view, terminal_retained_snapshot_matches_view,
+    terminal_scroll_retained_window_extra_rows, terminal_scroll_snapshot_request_offset,
+    terminal_scroll_text_first_decorations, terminal_selection_for_session,
+    terminal_session_write_failure_log, terminal_should_defer_key_text_to_input_handler_for_state,
     terminal_should_track_command_suggestion_input, terminal_snapshot_covers_display_offset,
     terminal_snapshot_with_newer_edge_row, terminal_snapshot_with_retained_scroll_window,
     terminal_status_changed, terminal_user_scroll_active, terminal_visual_display_offset,
@@ -1249,12 +1249,16 @@ fn terminal_key_encoding_preserves_protocol_sequences_with_meta_enabled() {
 }
 
 #[test]
-fn terminal_key_encoding_preserves_word_shortcuts_with_meta_disabled() {
+fn terminal_key_encoding_reserves_option_word_keys_for_macos_text_with_meta_disabled() {
     for (key, key_char) in [("b", "∫"), ("f", "ƒ"), ("d", "∂")] {
         let event = key_event(key, Some(key_char), gpui::Modifiers::alt());
         assert_eq!(
             terminal_key_bytes_for_mode_and_settings(&event, TerminalKeyMode::default(), false),
-            Some(vec![0x1b, key.as_bytes()[0]])
+            if cfg!(target_os = "macos") {
+                None
+            } else {
+                Some(vec![0x1b, key.as_bytes()[0]])
+            }
         );
     }
     let event = key_event(".", Some("≥"), gpui::Modifiers::alt());
@@ -1262,6 +1266,81 @@ fn terminal_key_encoding_preserves_word_shortcuts_with_meta_disabled() {
         terminal_key_bytes_for_mode_and_settings(&event, TerminalKeyMode::default(), false)
             .is_none()
     );
+}
+
+#[test]
+fn option_text_accepts_layout_characters_and_dead_keys_only_with_meta_disabled() {
+    for (key, text) in [
+        ("ò", Some("@")),
+        ("à", Some("#")),
+        ("è", Some("[")),
+        ("+", Some("]")),
+        ("b", Some("∫")),
+        ("f", Some("ƒ")),
+        ("d", Some("∂")),
+        ("7", Some("¶")),
+        ("-", Some("–")),
+        ("8", Some("•")),
+        (";", Some("…")),
+        ("space", Some("\u{a0}")),
+        ("e", None),
+        ("e", Some("")),
+        ("e", Some("´")),
+    ] {
+        for shift in [false, true] {
+            let event = key_event(
+                key,
+                text,
+                gpui::Modifiers {
+                    alt: true,
+                    shift,
+                    ..gpui::Modifiers::default()
+                },
+            );
+            assert!(terminal_option_text_input(&event.keystroke, false), "{key}");
+            assert!(!terminal_option_text_input(&event.keystroke, true), "{key}");
+        }
+    }
+}
+
+#[test]
+fn option_text_keeps_navigation_controls_and_other_modifiers_in_key_dispatch() {
+    for (key, text) in [
+        ("left", None),
+        ("right", None),
+        ("backspace", None),
+        ("escape", None),
+        ("f1", None),
+        ("tab", Some("\t")),
+        ("enter", Some("\n")),
+    ] {
+        let event = key_event(key, text, gpui::Modifiers::alt());
+        assert!(
+            !terminal_option_text_input(&event.keystroke, false),
+            "{key}"
+        );
+    }
+    for modifiers in [
+        gpui::Modifiers::default(),
+        gpui::Modifiers {
+            alt: true,
+            control: true,
+            ..gpui::Modifiers::default()
+        },
+        gpui::Modifiers {
+            alt: true,
+            platform: true,
+            ..gpui::Modifiers::default()
+        },
+        gpui::Modifiers {
+            alt: true,
+            function: true,
+            ..gpui::Modifiers::default()
+        },
+    ] {
+        let event = key_event("e", Some("€"), modifiers);
+        assert!(!terminal_option_text_input(&event.keystroke, false));
+    }
 }
 
 #[test]

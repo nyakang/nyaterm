@@ -1960,6 +1960,17 @@ impl NyaTermApp {
         )
     }
 
+    pub(in crate::features::terminal) fn terminal_prefers_option_text(
+        &self,
+        keystroke: &gpui::Keystroke,
+    ) -> bool {
+        cfg!(target_os = "macos")
+            && terminal_option_text_input(
+                keystroke,
+                self.settings.summary().interaction_alt_as_meta,
+            )
+    }
+
     pub(in crate::features) fn terminal_key_release_bytes_for_event_for_session(
         &self,
         session_id: Option<&str>,
@@ -2005,9 +2016,10 @@ pub(super) fn terminal_key_bytes_for_mode_and_settings(
             return Some(bytes);
         }
     }
-    // Even when alt-as-meta is off, still emit ESC+letter for Alt+b/f/d word ops
-    // that shells commonly expect (Tauri XTerminal parity).
-    if event.keystroke.modifiers.alt
+    // Preserve legacy Alt word operations outside macOS. On macOS, disabling
+    // Meta reserves Option text (including b/f/d) for native composition.
+    if !cfg!(target_os = "macos")
+        && event.keystroke.modifiers.alt
         && !event.keystroke.modifiers.control
         && !event.keystroke.modifiers.platform
         && !event.keystroke.modifiers.function
@@ -2027,6 +2039,31 @@ pub(super) fn terminal_key_bytes_for_mode_and_settings(
         }
     }
     None
+}
+
+pub(super) fn terminal_option_text_input(keystroke: &gpui::Keystroke, alt_as_meta: bool) -> bool {
+    let modifiers = keystroke.modifiers;
+    if alt_as_meta
+        || !modifiers.alt
+        || modifiers.control
+        || modifiers.platform
+        || modifiers.function
+    {
+        return false;
+    }
+    match keystroke
+        .key_char
+        .as_deref()
+        .filter(|text| !text.is_empty())
+    {
+        Some(text) => text.chars().all(|ch| !ch.is_control()),
+        // Dead keys may have no text until AppKit starts composition. Keep
+        // navigation/editing keys in the terminal's existing encoding path.
+        None => {
+            let mut chars = keystroke.key.chars();
+            chars.next().is_some_and(|ch| !ch.is_control()) && chars.next().is_none()
+        }
+    }
 }
 
 pub(super) fn terminal_should_defer_key_text_to_input_handler_for_state(
