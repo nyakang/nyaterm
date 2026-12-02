@@ -48,7 +48,7 @@ impl<'a> TranscriptView<'a> {
             "step-command-{}-{}",
             step.source_message_id
                 .as_deref()
-                .unwrap_or(&self.current_ai_session_id),
+                .unwrap_or(self.current_ai_session_id),
             step.step_index,
         )
     }
