@@ -2,8 +2,8 @@ use super::actions::{BrowserAction, BrowserViewHost};
 use super::models::{InlineRename, RowDragDecorator, TransferBrowserColumnWidths};
 use crate::formatting::{format_browser_file_size, format_permissions_octal, format_sftp_modified};
 use gpui::{
-    AnyElement, ClickEvent, Context, FontWeight, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, SharedString, div, prelude::*, px, rgb,
+    ClickEvent, Context, FontWeight, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, SharedString, div, prelude::*, px, rgb,
 };
 use nyaterm_files::sftp::{SftpFileEntry, SftpFileType};
 use nyaterm_ui::icons::transfer_entry_icon;

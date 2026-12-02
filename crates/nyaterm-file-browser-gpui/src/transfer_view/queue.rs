@@ -16,7 +16,7 @@ pub fn transfer_job_row<H: TransferQueueHost>(
     job: TransferQueueRow,
     selected_job_id: Option<&str>,
     cx: &mut Context<H>,
-) -> impl IntoElement {
+) -> impl IntoElement + use<H> {
     let status_color = match job.status {
         QueueStatus::Queued => rgb(palette.text_muted),
         QueueStatus::Running | QueueStatus::Cancelling => rgb(palette.warning),

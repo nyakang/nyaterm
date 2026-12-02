@@ -1,4 +1,5 @@
 use crate::theme::ThemePalette;
+use gpui::AppContext as _;
 use nyaterm_file_browser_gpui::transfer_view::drag_preview::TransferDragPreview;
 
 pub(super) fn with_transfer_drag<E: gpui::StatefulInteractiveElement>(
