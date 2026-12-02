@@ -225,7 +225,7 @@ mod tests {
     }
 
     #[test]
-    fn a_linked_account_supplies_the_username_when_the_connection_has_none() {
+    fn a_linked_account_username_wins_when_the_connection_follows_it() {
         let connection = console(serde_json::json!({
             "auth": { "mode": "password", "password_id": "ops" }
         }));
@@ -239,6 +239,11 @@ mod tests {
             "auth": { "mode": "password", "password_id": "ops" }
         }));
         assert_eq!(browser_login_username(&named, Some("deploy")), "deploy");
+        let spaced = console(serde_json::json!({
+            "username": "  admin  ",
+            "auth": { "mode": "password", "password": "s3cret" }
+        }));
+        assert_eq!(browser_login_username(&spaced, None), "admin");
     }
 
     #[test]
@@ -252,5 +257,6 @@ mod tests {
             "auth": { "mode": "password", "password": "s3cret" }
         }));
         assert!(credentials_without_vault(&ssh, None).is_none());
+        assert!(browser_login_username(&ssh, Some("deploy")).is_empty());
     }
 }

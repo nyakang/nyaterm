@@ -117,7 +117,7 @@ impl NyaTermApp {
             ConnectionEditorValidationError::HostRequired => t!("dialog.hostRequired").into(),
             // The core error already reads as a user-facing sentence such as
             // "scheme `javascript` is not allowed; only http and https ...".
-            ConnectionEditorValidationError::BrowserUrl(reason) => reason.clone().into(),
+            ConnectionEditorValidationError::BrowserUrl(reason) => reason.clone(),
             ConnectionEditorValidationError::SpiceInvalid(reason) => {
                 let key = format!("spice.validation.{reason}");
                 t!(&key).to_string()
