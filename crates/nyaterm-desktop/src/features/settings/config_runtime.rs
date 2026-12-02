@@ -25,7 +25,16 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_snapshot_password_dialog(SnapshotPasswordPromptKind::Export, window, cx);
+        self.open_snapshot_password_dialog(SnapshotPasswordPromptKind::Export, None, window, cx);
+    }
+
+    pub(in crate::features) fn prompt_encrypted_portable_snapshot_export_for_group(
+        &mut self,
+        group_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_snapshot_password_dialog(SnapshotPasswordPromptKind::Export, Some(group_id), window, cx);
     }
 
     pub(in crate::features) fn prompt_encrypted_portable_snapshot_import(
@@ -75,11 +84,12 @@ impl NyaTermApp {
     fn open_snapshot_password_dialog(
         &mut self,
         kind: SnapshotPasswordPromptKind,
+        export_group_id: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.clear_stale_local_snapshot_password_prompt(cx);
-        if !self.settings.begin_snapshot_password_prompt(kind) {
+        if !self.settings.begin_snapshot_password_prompt(kind, export_group_id) {
             self.shell.set_status(t!("settings.backupOrSyncPromptOpen"));
             cx.notify();
             return;
@@ -158,7 +168,7 @@ impl NyaTermApp {
         };
         let password: nyaterm_core::SecretString = state.value.trim().to_owned().into();
         if password.is_empty() {
-            self.settings.restore_snapshot_password_prompt(state.kind);
+            self.settings.restore_snapshot_password_prompt(state);
             self.reset_text_input("snapshot-password.value", "", cx);
             self.shell
                 .set_status(t!("settings.nyaMasterPasswordRequired"));
@@ -169,7 +179,7 @@ impl NyaTermApp {
 
         match state.kind {
             SnapshotPasswordPromptKind::Export => {
-                self.prompt_encrypted_portable_snapshot_export_path(password, cx);
+                self.prompt_encrypted_portable_snapshot_export_path(password, state.export_group_id, cx);
             }
             SnapshotPasswordPromptKind::Import => {
                 self.prompt_encrypted_portable_snapshot_import_path(password, cx);
@@ -236,6 +246,7 @@ impl NyaTermApp {
     fn prompt_encrypted_portable_snapshot_export_path(
         &mut self,
         master_password: nyaterm_core::SecretString,
+        group_id: Option<String>,
         cx: &mut Context<Self>,
     ) {
         if !self
@@ -264,14 +275,25 @@ impl NyaTermApp {
                         this.request_settings_panel_refresh(cx);
                     });
                     tracing::info!(operation = "portable_snapshot_export", "started");
+                    let group_id_opt = group_id.clone();
                     let task = scheduler.submit_task("portable-snapshot-export", move |_| {
                         match store.request_fn(StoreDomain::Settings, move |database| {
-                            database.export_encrypted_portable_snapshot_from_open_store(
-                                &path,
-                                "native-local",
-                                env!("CARGO_PKG_VERSION"),
-                                master_password.expose_secret(),
-                            )
+                            if let Some(ref gid) = group_id_opt {
+                                database.export_encrypted_portable_snapshot_for_group_from_open_store(
+                                    &path,
+                                    "native-local",
+                                    env!("CARGO_PKG_VERSION"),
+                                    master_password.expose_secret(),
+                                    gid,
+                                )
+                            } else {
+                                database.export_encrypted_portable_snapshot_from_open_store(
+                                    &path,
+                                    "native-local",
+                                    env!("CARGO_PKG_VERSION"),
+                                    master_password.expose_secret(),
+                                )
+                            }
                         }) {
                             Ok(info) => ConfigPathPromptResult::Exported(info),
                             Err(error) => ConfigPathPromptResult::Failed(error.to_string()),

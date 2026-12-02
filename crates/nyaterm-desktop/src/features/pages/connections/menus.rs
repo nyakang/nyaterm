@@ -178,6 +178,7 @@ impl NyaTermApp {
         let group_id_new = group_id.clone();
         let group_id_folder = group_id.clone();
         let group_id_open = group_id.clone();
+        let group_id_export = group_id.clone();
         let group_id_edit = group_id.clone();
         let group_id_delete = group_id.clone();
         let total_in_group = self
@@ -221,6 +222,12 @@ impl NyaTermApp {
         }
         items.extend([
             NyaMenuItem::separator(),
+            NyaMenuItem::action(t!("savedConnections.exportFolder"))
+                .icon("icons/menu/export.svg")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    window.close_nya_dialog(cx);
+                    this.prompt_encrypted_portable_snapshot_export_for_group(group_id_export.clone(), window, cx);
+                })),
             NyaMenuItem::action(t!("savedConnections.renameFolder"))
                 .icon("icons/session/rename.svg")
                 .on_click(cx.listener(move |this, _, window, cx| {

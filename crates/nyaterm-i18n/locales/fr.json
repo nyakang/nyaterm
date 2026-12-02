@@ -3039,6 +3039,7 @@
     "deleteFolderConfirm": "Supprimer le dossier « %{name} » et tout son contenu ?",
     "description": "Description",
     "edit": "Modifier",
+    "exportFolder": "Exporter le dossier...",
     "expandAllFolders": "Développer tous les dossiers",
     "filter": "Filtrer…",
     "folderName": "Dossier",

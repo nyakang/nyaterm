@@ -3039,6 +3039,7 @@
     "deleteFolderConfirm": "フォルダー「%{name}」とすべての内容を削除しますか？",
     "description": "説明",
     "edit": "編集",
+    "exportFolder": "フォルダーをエクスポート...",
     "expandAllFolders": "すべてのフォルダーを展開",
     "filter": "フィルター...",
     "folderName": "フォルダー",

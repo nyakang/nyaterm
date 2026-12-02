@@ -418,6 +418,7 @@ pub(crate) enum SnapshotPasswordPromptKind {
 pub(crate) struct SnapshotPasswordPromptState {
     pub(crate) kind: SnapshotPasswordPromptKind,
     pub(crate) value: nyaterm_core::SecretString,
+    pub(crate) export_group_id: Option<String>,
 }
 
 impl std::fmt::Debug for SnapshotPasswordPromptState {
@@ -426,6 +427,7 @@ impl std::fmt::Debug for SnapshotPasswordPromptState {
             .debug_struct("SnapshotPasswordPromptState")
             .field("kind", &self.kind)
             .field("value", &"[REDACTED]")
+            .field("export_group_id", &self.export_group_id)
             .finish()
     }
 }
@@ -514,6 +516,7 @@ mod snapshot_password_prompt_tests {
         let state = SnapshotPasswordPromptState {
             kind: SnapshotPasswordPromptKind::Export,
             value: "snapshot-secret".to_string().into(),
+            export_group_id: None,
         };
 
         let debug = format!("{state:?}");

@@ -232,6 +232,66 @@ impl ConnectionStore {
         let encoded = encode_encrypted_raw_portable_snapshot(&snapshot, master_password)?;
         write_portable_snapshot_file(database_path, output_path, &encoded)
     }
+
+    pub fn export_encrypted_portable_snapshot_for_group(
+        config_dir: impl AsRef<Path>,
+        portable_key_path: Option<PathBuf>,
+        output_path: impl AsRef<Path>,
+        device_id: impl Into<String>,
+        app_version: impl Into<String>,
+        master_password: &str,
+        group_id: &str,
+    ) -> Result<ConfigBackupInfo, StorageError> {
+        let store = Self::open_with_portable_key_path(config_dir, portable_key_path)?;
+        store.export_encrypted_portable_snapshot_for_group_from_open_store(
+            output_path,
+            device_id,
+            app_version,
+            master_password,
+            group_id,
+        )
+    }
+
+    pub fn export_encrypted_portable_snapshot_for_group_from_open_store(
+        &self,
+        output_path: impl AsRef<Path>,
+        device_id: impl Into<String>,
+        app_version: impl Into<String>,
+        master_password: &str,
+        group_id: &str,
+    ) -> Result<ConfigBackupInfo, StorageError> {
+        let database_path = self.db_path().to_path_buf();
+        let mut sessions = self.load_sessions()?;
+        let descendant_ids = nyaterm_core::collect_descendant_group_ids(&sessions.groups, Some(group_id));
+        if descendant_ids.is_empty() {
+            return Err(StorageError::PortableSnapshot(
+                nyaterm_core::PortableSnapshotError::Codec("Selected folder is empty or not found".to_string())
+            ));
+        }
+        sessions.groups.retain(|g| {
+            g.id == group_id || descendant_ids.contains(&g.id)
+        });
+        for g in &mut sessions.groups {
+            if g.id == group_id {
+                g.parent_id = None;
+            }
+        }
+        sessions.connections.retain(|c| {
+            c.group_id.as_deref().is_some_and(|gid| descendant_ids.contains(gid))
+        });
+        let sessions_val = serde_json::to_value(&sessions)?;
+
+        let mut snapshot = self.build_raw_portable_snapshot_with_sessions(
+            PortableSnapshotKind::Backup,
+            device_id,
+            app_version,
+            Some(sessions_val),
+        )?;
+        self.wrap_vault_key_for_backup(&mut snapshot, master_password)?;
+        snapshot.recalculate_hash()?;
+        let encoded = encode_encrypted_raw_portable_snapshot(&snapshot, master_password)?;
+        write_portable_snapshot_file(database_path, output_path, &encoded)
+    }
     /// An encrypted `.nya` is opened with the file password alone, so the vault key
     /// inside must be wrapped by that password. Left as stored it is wrapped by the
     /// master password or the device key, and the import can only unwrap it when the

@@ -3039,6 +3039,7 @@
     "deleteFolderConfirm": "確定要刪除資料夾「%{name}」及其所有內容嗎？",
     "description": "描述",
     "edit": "編輯",
+    "exportFolder": "匯出資料夾...",
     "expandAllFolders": "展開所有資料夾",
     "filter": "篩選...",
     "folderName": "資料夾名稱",
