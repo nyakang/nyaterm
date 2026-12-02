@@ -206,7 +206,7 @@
     "lock": "Lock Screen",
     "update": "Check for updates",
     "quit": "Quit NyaTerm",
-    "unavailable": "Could not hide to the tray at this time. The window was minimized normally.",
+    "unavailable": "Could not hide the window to the tray.",
     "hide": "Hide to Tray",
     "activeSessions": "Active Sessions (%{count})",
     "noActiveSessions": "No Active Sessions",

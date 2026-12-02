@@ -206,7 +206,7 @@
     "lock": "Verrouiller l’écran",
     "update": "Rechercher des mises à jour",
     "quit": "Quitter NyaTerm",
-    "unavailable": "Impossible de masquer la fenêtre dans la zone de notification pour le moment. La fenêtre a été réduite normalement.",
+    "unavailable": "Impossible de masquer la fenêtre dans la zone de notification pour le moment.",
     "hide": "Masquer dans la zone de notification",
     "activeSessions": "Sessions actives (%{count})",
     "noActiveSessions": "Aucune session active",

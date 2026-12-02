@@ -5,6 +5,7 @@ use std::time::Duration;
 use gpui::{Context, Window};
 
 use crate::features::formatting::{normalize_startup_command, short_id};
+use crate::features::shell::tray::minimize_window_if_supported;
 use crate::features::{AppLifecycleEvent, NyaTermApp};
 use crate::models::StartupCommandRequest;
 use crate::terminal::INITIAL_TERMINAL_BANNER;
@@ -414,12 +415,11 @@ impl NyaTermApp {
                 rust_i18n::t!("tray.unavailable").to_string(),
                 cx,
             );
-            // Keep the window recoverable from the taskbar when the tray cannot
-            // hide it. Explicit Quit still uses the normal shutdown path.
-            // GPUI's test window does not implement native minimization.
-            #[cfg(not(test))]
-            window.minimize_window();
-            return;
+            // Only consume the close request when the platform can minimize.
+            // Otherwise preserve the normal close guards and confirmations.
+            if minimize_window_if_supported(window) {
+                return;
+            }
         }
         self.handle_window_close_request_with_count(
             self.session.ordered_sessions().len(),
@@ -649,22 +649,25 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    use gpui::{AppContext as _, EmptyView, TestAppContext};
+    use gpui::{AppContext as _, EmptyView, TestAppContext, WindowOptions};
     use nyaterm_core::test_support::TestTempDir;
 
     use crate::features::AppLifecycleEvent;
+    use crate::features::shell::tray::model::TrayAction;
     use crate::features::test_support::app_with_visible_local_session;
 
     #[derive(Clone, Copy)]
     enum CloseRequest {
         Window,
         ExplicitQuit,
+        TrayHide,
     }
 
     fn close_request_outcome(
         workspace_count: usize,
         minimize_to_tray: bool,
         confirm_on_close: bool,
+        minimizable: bool,
         request: CloseRequest,
     ) -> (usize, bool) {
         let root = TestTempDir::new("nyaterm-close-to-tray");
@@ -715,37 +718,76 @@ mod tests {
             })
         });
 
-        let (_, window_cx) = cx.add_window_view(|window, cx| {
-            let content = cx.new(|_| EmptyView);
-            nyaterm_ui::nya_root(content, window, cx)
+        let window = cx.update(|cx| {
+            cx.open_window(
+                WindowOptions {
+                    is_minimizable: minimizable,
+                    ..Default::default()
+                },
+                |window, cx| {
+                    let content = cx.new(|_| EmptyView);
+                    cx.new(|cx| nyaterm_ui::nya_root(content, window, cx))
+                },
+            )
+            .unwrap()
         });
-        window_cx.update(|window, cx| {
+        cx.update_window(window.into(), |_, window, cx| {
             app.update(cx, |app, cx| match request {
                 CloseRequest::Window => app.handle_window_close_request(window, cx),
                 CloseRequest::ExplicitQuit => {
                     app.handle_window_close_request_with_count(0, window, cx)
                 }
+                CloseRequest::TrayHide => app.handle_tray_action(TrayAction::Hide, window, cx),
             });
-        });
+        })
+        .unwrap();
         cx.run_until_parked();
         let confirming = cx.read(|cx| app.read(cx).session.dialog_should_quit_after_close_all());
         (shutdown_requests.get(), confirming)
     }
 
     #[test]
-    fn last_workspace_close_keeps_running_when_minimize_to_tray_is_enabled() {
+    fn last_workspace_close_keeps_running_when_minimize_fallback_is_supported() {
         for count in [0, 1] {
             assert_eq!(
-                close_request_outcome(count, true, true, CloseRequest::Window),
+                close_request_outcome(count, true, true, true, CloseRequest::Window),
                 (0, false)
             );
         }
     }
 
     #[test]
+    fn last_workspace_close_shuts_down_when_tray_and_minimize_are_unavailable() {
+        for count in [0, 1] {
+            assert_eq!(
+                close_request_outcome(count, true, false, false, CloseRequest::Window),
+                (1, false)
+            );
+        }
+    }
+
+    #[test]
+    fn unsupported_minimize_fallback_preserves_session_close_confirmation() {
+        for count in [0, 1] {
+            assert_eq!(
+                close_request_outcome(count, true, true, false, CloseRequest::Window),
+                (0, true)
+            );
+        }
+    }
+
+    #[test]
+    fn unavailable_tray_hide_does_not_request_shutdown_or_close_confirmation() {
+        assert_eq!(
+            close_request_outcome(1, true, true, false, CloseRequest::TrayHide),
+            (0, false)
+        );
+    }
+
+    #[test]
     fn close_request_shuts_down_when_minimize_to_tray_is_disabled() {
         assert_eq!(
-            close_request_outcome(1, false, false, CloseRequest::Window),
+            close_request_outcome(1, false, false, true, CloseRequest::Window),
             (1, false)
         );
     }
@@ -753,7 +795,7 @@ mod tests {
     #[test]
     fn close_request_preserves_session_confirmation_when_minimize_to_tray_is_disabled() {
         assert_eq!(
-            close_request_outcome(1, false, true, CloseRequest::Window),
+            close_request_outcome(1, false, true, true, CloseRequest::Window),
             (0, true)
         );
     }
@@ -762,11 +804,11 @@ mod tests {
     fn multiple_workspaces_close_normally_even_when_minimize_to_tray_is_enabled() {
         for count in [2, 3] {
             assert_eq!(
-                close_request_outcome(count, true, false, CloseRequest::Window),
+                close_request_outcome(count, true, false, true, CloseRequest::Window),
                 (1, false)
             );
             assert_eq!(
-                close_request_outcome(count, true, true, CloseRequest::Window),
+                close_request_outcome(count, true, true, true, CloseRequest::Window),
                 (0, true)
             );
         }
@@ -776,7 +818,7 @@ mod tests {
     fn explicit_quit_bypasses_minimize_to_tray() {
         for count in [1, 2] {
             assert_eq!(
-                close_request_outcome(count, true, true, CloseRequest::ExplicitQuit),
+                close_request_outcome(count, true, true, true, CloseRequest::ExplicitQuit),
                 (1, false)
             );
         }
