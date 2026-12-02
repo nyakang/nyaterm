@@ -112,9 +112,12 @@ impl NyaTermApp {
         // `Reload` — the webview is there, only the page is missing, so the
         // ordinary reload is the right action and the fastest one.
         let failed = !live;
-        let certificate_error = error_code
-            .as_deref()
-            .is_some_and(nyaterm_browser::error::is_certificate_error);
+        let certificate = tab.certificate.clone();
+        let certificate_error = live
+            && certificate.is_some()
+            && error_code
+                .as_deref()
+                .is_some_and(nyaterm_browser::error::is_certificate_error);
         // An authentication failure that this build cannot answer has one way
         // forward, and it is the system browser: it can use the Windows account
         // that a stored password could never stand in for.
@@ -167,6 +170,16 @@ impl NyaTermApp {
                                 .text_color(rgb(palette.text_muted))
                                 .child(error),
                         )
+                        .when_some(certificate, |panel, (origin, fingerprint)| {
+                            panel.child(
+                                div()
+                                    .max_w(px(520.))
+                                    .px_6()
+                                    .text_xs()
+                                    .text_color(rgb(palette.text_muted))
+                                    .child(format!("{origin}\nSHA-256: {fingerprint}")),
+                            )
+                        })
                         .child(
                             div()
                                 .flex()
@@ -668,10 +681,16 @@ impl NyaTermApp {
         // clock has not reached it, or its sign-in answer is still being read.
         // Both look like a blank rectangle, and a blank rectangle is exactly
         // what a broken tab used to look like.
-        let opening = self
-            .browser
-            .get(id)
-            .is_some_and(|tab| tab.helper.is_none() && tab.error.is_none());
+        let opening = self.browser.get(id).is_some_and(|tab| {
+            tab.helper.as_ref().is_none_or(|helper| !helper.is_ready()) && tab.error.is_none()
+        });
+        let instance = self.browser.get(id).map(|tab| tab.instance);
+        let opening_label = match self.browser.get(id) {
+            Some(tab) if tab.native.is_none() => t!("browser.preparingComponent"),
+            Some(tab) if tab.credentials_pending => t!("browser.preparingCredentials"),
+            Some(tab) if tab.helper.is_none() => t!("browser.waitingForSlot"),
+            _ => t!("browser.opening"),
+        };
         div()
             .flex_1()
             .min_h_0()
@@ -690,7 +709,9 @@ impl NyaTermApp {
                         // while the scene is being built.
                         window.defer(cx, move |_, cx| {
                             app.update(cx, |this, cx| {
-                                this.update_browser_viewport(&session, rect, cx);
+                                if this.browser.get(&session).map(|tab| tab.instance) == instance {
+                                    this.update_browser_viewport(&session, rect, cx);
+                                }
                             });
                         });
                         bounds
@@ -711,7 +732,7 @@ impl NyaTermApp {
                             div()
                                 .text_xs()
                                 .text_color(rgb(palette.text_muted))
-                                .child(t!("browser.opening")),
+                                .child(opening_label),
                         ),
                 )
             })
@@ -754,6 +775,15 @@ impl NyaTermApp {
     /// tab was closed and reopened.
     pub(in crate::features) fn retry_browser_tab(&mut self, id: &str, cx: &mut Context<Self>) {
         let connection = self.connection_state.connection_by_id(id).cloned();
+        if let Some(connection) = connection.as_ref()
+            && let Some(message) = self.browser_configuration_error(connection)
+        {
+            if let Some(tab) = self.browser.get_mut(id) {
+                tab.error = Some(message);
+            }
+            cx.notify();
+            return;
+        }
         let policy = connection.as_ref().map(|connection| {
             (
                 connection.config.browser_allow_invalid_certificates(),
@@ -773,6 +803,9 @@ impl NyaTermApp {
                 tab.allow_invalid_certificates = allow_invalid_certificates;
                 tab.proxy = proxy;
             }
+            tab.generation = tab.generation.wrapping_add(1);
+            tab.navigation = 0;
+            tab.certificate = None;
             tab.error = None;
             tab.initialized = false;
             tab.credentials_sent = false;
@@ -781,11 +814,8 @@ impl NyaTermApp {
             // gone and nothing will ever answer.
             tab.credentials_pending = false;
             tab.credentials_pending_since = None;
-            tab.deferred_auth_error = None;
             // A retry scheduled for the failure being dismissed must not fire
             // against the page this retry is about to start.
-            tab.auth_retry_pending = false;
-            tab.auth_retry_at = None;
             // The page starts over, so the history the buttons would step
             // through no longer exists.
             tab.can_back = false;
@@ -793,6 +823,7 @@ impl NyaTermApp {
             tab.evicted = false;
             tab.sync.forget();
         }
+        self.request_browser_component(id, cx);
         // The identity is part of the same policy: a page that failed on a
         // password prompt is fixed by filling the connection in and pressing
         // retry, not by reopening the tab.
@@ -804,20 +835,28 @@ impl NyaTermApp {
 
     /// Accepts this page's certificate and loads it again.
     ///
-    /// The choice is per tab and lasts until the tab closes: it answers the
-    /// error the user is looking at without sending them into the editor first.
-    /// A connection that should always accept the certificate stores the same
-    /// switch, which is what the error message points at.
+    /// Acceptance binds the displayed origin and fingerprint and lasts only
+    /// for this helper generation. It never changes the persisted exception.
     pub(in crate::features) fn trust_browser_certificate(
         &mut self,
         id: &str,
         cx: &mut Context<Self>,
     ) {
-        // Retry first: it re-reads the stored policy, which would otherwise
-        // overwrite the decision made here.
-        self.retry_browser_tab(id, cx);
-        if let Some(tab) = self.browser.get_mut(id) {
-            tab.allow_invalid_certificates = true;
+        if let Some(tab) = self.browser.get_mut(id)
+            && let Some((origin, fingerprint)) = tab.certificate.clone()
+            && let Some(helper) = tab.helper.as_ref()
+        {
+            if helper
+                .send(BrowserCommand::TrustCertificate {
+                    origin,
+                    fingerprint,
+                })
+                .is_ok()
+            {
+                tab.certificate = None;
+                tab.error = None;
+                tab.loading = true;
+            }
         }
         cx.notify();
     }
@@ -831,6 +870,15 @@ impl NyaTermApp {
         let Some(tab) = self.browser.get(id) else {
             return;
         };
+        if tab.proxy.is_some()
+            || tab.credentials.is_some()
+            || tab.allow_invalid_certificates
+            || tab.certificate.is_some()
+        {
+            self.shell.set_status("External browser cannot apply this connection's authentication, proxy or certificate settings");
+            cx.notify();
+            return;
+        }
         let url = tab.url.clone();
         // Same rule as the connection start path: never call `ShellExecuteW`
         // from the UI thread, because it pumps messages and can re-enter the

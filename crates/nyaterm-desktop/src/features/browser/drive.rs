@@ -27,10 +27,8 @@ const PLACEHOLDER_BOUNDS: PhysicalRect = PhysicalRect::new(0, 0, 1024, 720);
 /// How long a tab may hold the page back while its sign-in answer is read.
 ///
 /// The wait exists to avoid a `401`, not to hold the page hostage: a slow store
-/// read must not leave the tab blank forever. Reaching this limit only lets the
-/// page start — the tab keeps treating a challenge as "not decided yet", so a
-/// secret that lands a moment later still reloads the page instead of leaving
-/// an error on screen.
+/// read must not leave the tab blank forever. Reaching this limit reports an
+/// explicit failure; only a user retry may start another credential read.
 const CREDENTIAL_WAIT_LIMIT: Duration = Duration::from_secs(5);
 
 impl NyaTermApp {
@@ -60,6 +58,7 @@ impl NyaTermApp {
     /// Applies every queued helper event. Returns whether a repaint is needed.
     pub(in crate::features) fn drain_browser_events(&mut self, cx: &mut Context<Self>) -> bool {
         let mut dirty = false;
+        let mut notice = None;
         for (_, tab) in self.browser.tabs_mut() {
             let Some(helper) = tab.helper.as_ref() else {
                 continue;
@@ -68,6 +67,7 @@ impl NyaTermApp {
             // tab would be a double borrow, and the events are already queued.
             let events = helper.drain_events();
             let closed = helper.is_closed();
+            let evicted = helper.was_evicted();
             for event in events {
                 // A shortcut the page took cannot be acted on here: this runs
                 // inside a `&mut self` borrow and closing a tab or switching one
@@ -78,7 +78,16 @@ impl NyaTermApp {
                     dirty = true;
                     continue;
                 }
+                if let nyaterm_browser::BrowserEvent::ActionBlocked { action } = event {
+                    notice = Some(t!("browser.actionBlocked", action = action).to_string());
+                    dirty = true;
+                    continue;
+                }
+                let fatal = event.is_fatal();
                 dirty |= BrowserFeature::apply_event(tab, event);
+                if fatal || tab.helper.is_none() {
+                    break;
+                }
             }
             // A helper whose pipes are gone will never report again. Drop the
             // handle so the next drive either restarts it or shows the error,
@@ -88,11 +97,15 @@ impl NyaTermApp {
                 tab.initialized = false;
                 tab.credentials_sent = false;
                 tab.sync.forget();
-                if tab.error.is_none() {
+                tab.evicted = evicted;
+                if !evicted && tab.error.is_none() {
                     tab.error = Some(t!("browser.helperExited").to_string());
                 }
                 dirty = true;
             }
+        }
+        if let Some(notice) = notice {
+            self.shell.set_status(notice);
         }
         if dirty {
             // The page may have redirected or been driven back; the address box
@@ -157,47 +170,15 @@ impl NyaTermApp {
             };
             let now = Instant::now();
             shortcuts.extend(std::mem::take(&mut tab.pending_accelerators));
-            // Start the page rather than never opening it, but keep waiting for
-            // the answer: dropping the wait here would turn a `401` that arrives
-            // a second later into a visible error page, which then reloads by
-            // itself — the exact flicker this wait was added to remove.
+            // Do not silently downgrade an unanswered credential read to an
+            // unauthenticated navigation.
             if tab.credentials_pending
                 && tab
                     .credentials_pending_since
                     .is_some_and(|since| now.duration_since(since) >= CREDENTIAL_WAIT_LIMIT)
             {
                 tab.credentials_pending_since = None;
-                dirty = true;
-            }
-            // A refused challenge with credentials in hand is usually the
-            // runtime's own retry, not a failure: it reports the `401` as a
-            // finished navigation and then asks for the page again with the
-            // credentials it was handed. Navigating now would cancel that
-            // attempt and reload a page that was already loading, so the retry
-            // waits out `AUTH_RETRY_LULL` — and the `LoadingStarted` of the
-            // runtime's attempt clears it before the wait is over.
-            let mut auth_retry = None;
-            if tab.auth_retry_due(now) {
-                tab.auth_retry_pending = false;
-                tab.auth_retry_at = None;
-                // With no helper running the ordinary start path below reloads
-                // `start_url`, which is the same address.
-                if tab.helper.is_some() {
-                    auth_retry = Some(tab.url.clone());
-                }
-                dirty = true;
-            }
-            // The pause before a transient retry is spent here rather than in a
-            // timer: the frame clock is already running for a visible tab, and
-            // a tab nobody is looking at does not need to hurry.
-            if tab
-                .retry_not_before
-                .is_some_and(|not_before| now >= not_before)
-            {
-                tab.retry_not_before = None;
-                if tab.helper.is_some() && auth_retry.is_none() {
-                    auth_retry = Some(tab.url.clone());
-                }
+                tab.error = Some("Timed out reading browser credentials; retry to continue".into());
                 dirty = true;
             }
             // A page starts only when its tab is on screen. Opening five
@@ -212,22 +193,23 @@ impl NyaTermApp {
                 // page that paints `401`, then reloads once the secret lands.
                 // Not starting it is the whole fix: the vault read finishes in
                 // the time the helper would have spent creating its webview.
-                // Only the deadline matters here; a tab past it starts and
-                // keeps `credentials_pending` for the challenge handling.
                 && !tab.waits_for_credentials()
+                && tab.native.is_some()
                 && restart_allowed
             {
                 match launch_helper(parent, &wake, &id, tab) {
                     Ok(helper) => {
                         tab.helper = Some(helper);
+                        tab.navigation = 0;
                         tab.initialized = false;
                         tab.credentials_sent = false;
                         tab.sync.forget();
                         tab.evicted = false;
                         dirty = true;
                     }
+                    Err(nyaterm_browser::HelperError::Budget) => {}
                     Err(message) => {
-                        tab.error = Some(message);
+                        tab.error = Some(message.to_string());
                         dirty = true;
                     }
                 }
@@ -256,6 +238,7 @@ impl NyaTermApp {
             let initialize = (!tab.initialized).then(|| BrowserCommand::Initialize {
                 protocol: PROTOCOL_VERSION,
                 url: tab.start_url.clone(),
+                origin_url: tab.origin_url.clone(),
                 rect: if tab.rect.is_empty() {
                     PLACEHOLDER_BOUNDS
                 } else {
@@ -282,11 +265,6 @@ impl NyaTermApp {
             let commands: Vec<BrowserCommand> = credentials
                 .into_iter()
                 .chain(initialize.into_iter())
-                .chain(
-                    auth_retry
-                        .into_iter()
-                        .map(|url| BrowserCommand::Navigate { url }),
-                )
                 .chain(zoom.into_iter())
                 .chain(surface.into_iter().flat_map(|state| {
                     [
@@ -347,8 +325,12 @@ fn launch_helper(
     wake: &nyaterm_core::runtime::wake::EventWake,
     id: &str,
     tab: &BrowserTab,
-) -> Result<BrowserHelper, String> {
-    let path = nyaterm_browser::resolve_helper_path().map_err(|error| error.to_string())?;
+) -> Result<BrowserHelper, nyaterm_browser::HelperError> {
+    let _ = id;
+    let launch = tab
+        .native
+        .as_ref()
+        .ok_or(nyaterm_browser::HelperError::Closed)?;
     let options = SpawnOptions {
         parent,
         // One profile per tab: WebView2 keeps one browser process per user
@@ -356,7 +338,7 @@ fn launch_helper(
         // and closing a tab would close all of them. It also keeps the
         // environment-level flags below honest — they only apply to the
         // process this helper creates.
-        user_data_dir: BrowserFeature::profile_dir(id),
+        user_data_dir: tab.profile.path().to_path_buf(),
         // A connection bound to a proxy keeps that route here too: the page is
         // the only thing that knows nothing about it, and the environment-level
         // argument is per helper, so two tabs on different routes do not collide.
@@ -366,7 +348,12 @@ fn launch_helper(
         allow_invalid_certificates: tab.allow_invalid_certificates,
         label: tab.name.clone(),
     };
-    let helper = BrowserHelper::spawn(&path, options).map_err(|error| error.to_string())?;
+    let helper = BrowserHelper::spawn_managed(
+        &launch.executable,
+        options,
+        Some(tab.profile.clone()),
+        launch.lease.clone(),
+    )?;
     let wake = wake.clone();
     helper.set_waker(Arc::new(move || {
         wake.signal(nyaterm_core::runtime::wake::ANY_INTEREST);

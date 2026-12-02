@@ -1048,7 +1048,8 @@
     "encoding": "Codificação",
     "encodingFollowGlobal": "Siga as configurações globais",
     "browserOpened": "%{host} aberto no navegador do sistema",
-    "browserOpenFailed": "Não foi possível abrir %{name}: %{error}"
+    "browserOpenFailed": "Não foi possível abrir %{name}: %{error}",
+    "skippedUnsupported": "%{count} connection records could not be read. Their original data is retained. Upgrade the app or restore a valid backup; complete backup export is blocked."
   },
   "credentialAutofill": {
     "dismiss": "Ignorar",
@@ -1450,8 +1451,8 @@
     "browserOpenModeAuto": "Automático",
     "browserOpenModeEmbedded": "Aba integrada",
     "browserOpenModeExternal": "Navegador do sistema",
-    "browserOpenModeHint": "Automático: abre uma aba integrada quando a plataforma suporta; caso contrário, usa o navegador do sistema. O endereço salvo é sempre normalizado para http ou https.",
-    "browserEmbeddedUnavailable": "Esta versão abre conexões web no navegador do sistema: a visualização integrada ainda não está disponível aqui.",
+    "browserOpenModeHint": "Embedded mode on Windows uses an independently installed browser component. The system browser opens only the URL and cannot apply connection settings.",
+    "browserEmbeddedUnavailable": "Embedded browsing is unavailable on this system. The system browser can open plain URLs but cannot apply connection proxy, authentication or certificate settings.",
     "ftpNetworkRouteDescription": "Quando um host de salto é selecionado, ele tem precedência e o proxy nesta página não é usado. Configure o proxy necessário para acessar o host de salto nessa conexão SSH.",
     "ftpNetworkPlaintextDescription": "As configurações de proxy e salto são salvas com a conexão.",
     "ftpSecurityModeInvalid": "O modo de segurança FTP é inválido.",
@@ -1630,8 +1631,9 @@
     "dynamicTabTitleCustomArgsHint": "As opções de shell personalizadas podem impedir o rastreamento automático de pastas.",
     "x11ForwardingDesc": "Permita que aplicativos gráficos remotos sejam exibidos em seu servidor X local por meio de SSH.",
     "browserAllowInvalidCertificates": "Confiar em certificados não confiáveis",
-    "browserAllowInvalidCertificatesHint": "Switches e portas de gerenciamento fora de banda costumam usar certificado autoassinado, que o navegador recusa. Este ajuste relaxa a verificação apenas para esta conexão; salve e clique em tentar novamente na aba.",
-    "browserAddressSchemeHint": "Um host sozinho abre em https (por exemplo esxi.lan:8443). Escreva http:// para um equipamento que só atende na porta 80."
+    "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
+    "browserAddressSchemeHint": "Um host sozinho abre em https (por exemplo esxi.lan:8443). Escreva http:// para um equipamento que só atende na porta 80.",
+    "browserAuthenticationLimits": "Saved accounts answer HTTP authentication only for the initial site origin. Form auto-login, SSH jump hosts and authenticated proxies are not supported; existing auto-type settings are retained."
   },
   "dockerManager": {
     "actionRunning": "Executando ação do Docker...",
@@ -4407,7 +4409,8 @@
     "keywordHighlightMatchCaseSensitive": "Diferenciar maiúsculas de minúsculas",
     "keywordHighlightMatchWholeWord": "Palavra inteira",
     "keywordHighlightMatchRegex": "Expressão regular",
-    "keywordHighlightMatchOptions": "Opções de correspondência"
+    "keywordHighlightMatchOptions": "Opções de correspondência",
+    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded."
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "As identidades de login do SSH Agent selecionadas estão indisponíveis ou são inválidas",
@@ -5194,7 +5197,8 @@
       "rdp": "RDP integrado",
       "vnc": "VNC",
       "android": "Android",
-      "x11": "X11 Server"
+      "x11": "X11 Server",
+      "browser": "Browser"
     },
     "nativeDescriptions": {
       "mtp": "Navegação e transferência de arquivos USB sem depuração USB.",
@@ -5202,7 +5206,8 @@
       "rdp": "Motor multiplataforma de área de trabalho remota (IronRDP)",
       "vnc": "Acesso remoto RFB e sincronização da área de transferência",
       "android": "Espelhamento de tela e controle de dispositivos ADB (scrcpy)",
-      "x11": "Exibir aplicativos gráficos remotos via SSH"
+      "x11": "Exibir aplicativos gráficos remotos via SSH",
+      "browser": "Isolated Windows WebView2 browser component"
     },
     "capabilities": {
       "network": "Acessar um site",
@@ -5615,6 +5620,11 @@
     "embeddedUnavailableFellBack": "A abertura embutida não está disponível (runtime WebView2 ausente ou plataforma sem suporte). A página foi aberta no navegador do sistema.",
     "stop": "Parar de carregar",
     "jumpHostNotUsedForPages": "Esta conexão está vinculada a um túnel de host de salto, que uma página embutida ainda não usa. Escolha um proxy nas configurações de rede da conexão ou abra a página no navegador do sistema.",
-    "errorProcessExited": "O processo da página foi encerrado e a página foi fechada. Recarregue para abri-la novamente."
+    "errorProcessExited": "O processo da página foi encerrado e a página foi fechada. Recarregue para abri-la novamente.",
+    "actionBlocked": "This browser action is not supported: %{action}",
+    "credentialsUnavailable": "Cannot read the selected browser credentials. Check the connection account and retry.",
+    "preparingComponent": "Preparing browser component…",
+    "preparingCredentials": "Reading browser credentials…",
+    "waitingForSlot": "Waiting for an available browser slot…"
   }
 }

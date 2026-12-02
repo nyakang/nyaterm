@@ -9,6 +9,24 @@ use uuid::Uuid;
 use crate::sync_v4::{LocalReplica, PreparedApply};
 use crate::{ConnectionStore, StorageError};
 
+#[test]
+fn review_browser_connection_survives_sync_apply() {
+    let dir = TestTempDir::new("nyaterm-review-browser-sync");
+    let store = ConnectionStore::open(dir.path()).unwrap();
+    enable(&store);
+    let browser: SavedConnection = serde_json::from_value(json!({
+        "id": "local-browser", "name": "Console", "type": "browser",
+        "url": "https://console.example", "username": "admin"
+    }))
+    .unwrap();
+    store.save_connection(&browser).unwrap();
+    store.apply_v4_plan(prepared(&store), "password").unwrap();
+    assert!(
+        store.get_connection("local-browser").unwrap().is_some(),
+        "a local-only browser connection must survive sync application"
+    );
+}
+
 pub(super) fn connection() -> SavedConnection {
     serde_json::from_value(json!({"id":"server","name":"Server","type":"ssh","host":"server.example","port":22,"username":"root"})).unwrap()
 }

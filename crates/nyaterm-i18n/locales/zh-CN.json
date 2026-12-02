@@ -1048,7 +1048,8 @@
     "encoding": "数据编码",
     "encodingFollowGlobal": "跟随全局设置",
     "browserOpened": "已在系统浏览器中打开 %{host}",
-    "browserOpenFailed": "无法打开 %{name}：%{error}"
+    "browserOpenFailed": "无法打开 %{name}：%{error}",
+    "skippedUnsupported": "有 %{count} 条连接记录无法读取，原始数据仍保留。请升级应用或恢复有效备份；完整备份已被阻止。"
   },
   "credentialAutofill": {
     "dismiss": "关闭",
@@ -1450,8 +1451,8 @@
     "browserOpenModeAuto": "自动",
     "browserOpenModeEmbedded": "内嵌标签页",
     "browserOpenModeExternal": "系统浏览器",
-    "browserOpenModeHint": "自动：平台支持内嵌时打开内嵌标签页，否则使用系统浏览器。保存的地址会统一规范为 http 或 https。",
-    "browserEmbeddedUnavailable": "当前版本会用系统浏览器打开网页连接：此环境下尚不支持内嵌视图。",
+    "browserOpenModeHint": "Windows 内嵌模式使用独立安装的浏览器组件。系统浏览器仅打开网址，不能应用连接设置。",
+    "browserEmbeddedUnavailable": "此系统不支持内嵌浏览器。可选择系统浏览器打开普通网址，但它无法应用连接的代理、认证或证书设置。",
     "ftpNetworkRouteDescription": "选择跳板机时优先使用跳板，本页代理不参与连接。访问跳板所需的代理请在该 SSH 连接上配置。",
     "ftpNetworkPlaintextDescription": "代理与跳板设置会随连接一起保存。",
     "ftpSecurityModeInvalid": "FTP 安全模式无效。",
@@ -1630,8 +1631,9 @@
     "dynamicTabTitleCustomArgsHint": "使用自定义终端参数时，目录可能无法自动跟随。",
     "x11ForwardingDesc": "允许远端图形程序通过 SSH 显示到本机 X server。",
     "browserAllowInvalidCertificates": "信任不受信任的证书",
-    "browserAllowInvalidCertificatesHint": "交换机和带外管理口通常只提供自签名证书，浏览器会直接拦截。勾选后只对这个连接放宽证书校验；保存后在标签页上点重试即可加载。",
-    "browserAddressSchemeHint": "只输入主机名时按 https 打开（例如 esxi.lan:8443）。设备只开放 80 端口时请写全 http://。"
+    "browserAllowInvalidCertificatesHint": "仅对初始网址的 origin（协议、主机和端口）放宽证书检查，不适用于跳转后的其他站点。此设置不会同步。",
+    "browserAddressSchemeHint": "只输入主机名时按 https 打开（例如 esxi.lan:8443）。设备只开放 80 端口时请写全 http://。",
+    "browserAuthenticationLimits": "保存的账户仅用于初始网址同源的 HTTP 认证。网页表单自动填写、SSH 跳板和需要认证的代理暂不支持；现有自动填写设置仍会保留。"
   },
   "dockerManager": {
     "actionRunning": "正在执行 Docker 操作...",
@@ -4407,7 +4409,8 @@
     "keywordHighlightMatchCaseSensitive": "区分大小写",
     "keywordHighlightMatchWholeWord": "全词匹配",
     "keywordHighlightMatchRegex": "使用正则表达式",
-    "keywordHighlightMatchOptions": "匹配选项"
+    "keywordHighlightMatchOptions": "匹配选项",
+    "syncBrowserUpgradeNotice": "首次同步浏览器连接将升级此同步目标的数据格式，并先验证安全备份。所有设备须升级 NyaTerm；删除浏览器连接后也不会降级。密码、Cookie、浏览器配置目录和本地证书例外不会同步。"
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "所选 SSH Agent 登录身份不可用或无效",
@@ -5194,7 +5197,8 @@
       "rdp": "内置 RDP",
       "vnc": "VNC",
       "android": "Android",
-      "x11": "X11 Server"
+      "x11": "X11 Server",
+      "browser": "浏览器"
     },
     "nativeDescriptions": {
       "mtp": "无需 USB 调试的 USB 文件浏览与传输。",
@@ -5202,7 +5206,8 @@
       "rdp": "跨平台独立远程桌面引擎（IronRDP）",
       "vnc": "RFB 图形远程桌面连接与剪贴板同步",
       "android": "ADB 设备投屏与交互控制（scrcpy）",
-      "x11": "SSH 远程图形应用显示支持"
+      "x11": "SSH 远程图形应用显示支持",
+      "browser": "隔离运行的 Windows WebView2 浏览器组件"
     },
     "capabilities": {
       "network": "访问指定网站",
@@ -5615,6 +5620,11 @@
     "embeddedUnavailableFellBack": "内嵌打开不可用（未检测到 WebView2 运行库，或当前平台不支持），已改用系统浏览器打开。",
     "stop": "停止加载",
     "jumpHostNotUsedForPages": "这个连接绑定的是跳板机隧道，内嵌页面暂时不会自动走它。请在连接的网络设置里改用「代理」，或先用系统浏览器打开。",
-    "errorProcessExited": "页面进程已退出，页面被关闭了。点刷新可重新打开。"
+    "errorProcessExited": "页面进程已退出，页面被关闭了。点刷新可重新打开。",
+    "actionBlocked": "此浏览器操作暂不支持：%{action}",
+    "credentialsUnavailable": "无法读取所选浏览器凭据，请检查连接账户后重试。",
+    "preparingComponent": "正在准备浏览器组件…",
+    "preparingCredentials": "正在读取浏览器凭据…",
+    "waitingForSlot": "正在等待可用的浏览器运行名额…"
   }
 }

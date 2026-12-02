@@ -3210,3 +3210,47 @@ fn selected_bridge_preserves_legacy_interchange_and_rejects_unreviewed_heads() {
     std::fs::remove_dir_all(target_dir).ok();
     std::fs::remove_dir_all(remote_dir).ok();
 }
+
+#[test]
+fn legacy_forced_push_preserves_browser_schema_after_the_last_browser_is_deleted() {
+    let config = unique_temp_dir("browser-schema-floor");
+    let unused_remote = unique_temp_dir("browser-schema-remote");
+    let options = options(&config, &unused_remote, "browser-device");
+    let store = ConnectionStore::open(&config).unwrap();
+    let remote = MemoryRemote::default();
+    let mut browser = local_connection("browser", "Console", "bash");
+    browser.config = ConnectionType::Browser {
+        url: "https://console.example/".into(),
+        username: String::new(),
+        open_mode: "embedded".into(),
+        auto_type: Default::default(),
+        allow_invalid_certificates: false,
+    };
+    store
+        .replace_sessions(&SessionsConfig {
+            connections: vec![browser],
+            ..SessionsConfig::default()
+        })
+        .unwrap();
+    let first =
+        push_snapshot_with_remote(&options, &remote, &CloudSyncState::default(), false).unwrap();
+    let snapshot = super::protocol::read_snapshot_for_pointer(
+        &TestLocalStore,
+        &remote,
+        &options,
+        first.pointer.as_ref().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(snapshot.meta.schema_version, 6);
+    store.replace_sessions(&SessionsConfig::default()).unwrap();
+    let deleted = push_snapshot_with_remote(&options, &remote, &first.state, true).unwrap();
+    let snapshot = super::protocol::read_snapshot_for_pointer(
+        &TestLocalStore,
+        &remote,
+        &options,
+        deleted.pointer.as_ref().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(snapshot.meta.schema_version, 6);
+    assert!(!snapshot.has_user_content());
+}

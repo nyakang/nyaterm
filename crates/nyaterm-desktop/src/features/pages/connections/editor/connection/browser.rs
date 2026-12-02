@@ -46,9 +46,8 @@ fn browser_basic(
     let ConnectionEditorSectionContext {
         palette, editor, ..
     } = section;
-    // `embedded` is a request, not a guarantee: on macOS and Linux, and on any
-    // machine without the helper and its runtime, the page opens in the system
-    // browser. Saying so here keeps the setting from looking like it took effect.
+    // An explicit embedded request fails on unsupported platforms. The editor
+    // explains that constraint before the user tries to open the connection.
     let embedded_unavailable =
         nyaterm_core::browser::BrowserOpenMode::from_stored(&editor.browser_open_mode)
             == nyaterm_core::browser::BrowserOpenMode::Embedded
@@ -158,4 +157,10 @@ fn browser_basic(
         .child(authentication::password_authentication_after_account(
             section, cx,
         ))
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(palette.text_muted))
+                .child(t!("dialog.browserAuthenticationLimits")),
+        )
 }

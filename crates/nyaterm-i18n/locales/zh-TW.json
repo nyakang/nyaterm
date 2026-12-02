@@ -1048,7 +1048,8 @@
     "encoding": "終端編碼",
     "encodingFollowGlobal": "跟隨全域設定",
     "browserOpened": "已在系統瀏覽器中開啟 %{host}",
-    "browserOpenFailed": "無法開啟 %{name}：%{error}"
+    "browserOpenFailed": "無法開啟 %{name}：%{error}",
+    "skippedUnsupported": "%{count} connection records could not be read. Their original data is retained. Upgrade the app or restore a valid backup; complete backup export is blocked."
   },
   "credentialAutofill": {
     "dismiss": "關閉",
@@ -1450,8 +1451,8 @@
     "browserOpenModeAuto": "自動",
     "browserOpenModeEmbedded": "內嵌分頁",
     "browserOpenModeExternal": "系統瀏覽器",
-    "browserOpenModeHint": "自動：平台支援內嵌時開啟內嵌分頁，否則使用系統瀏覽器。儲存的位址會統一規範為 http 或 https。",
-    "browserEmbeddedUnavailable": "目前版本會用系統瀏覽器開啟網頁連線：此環境尚不支援內嵌檢視。",
+    "browserOpenModeHint": "Embedded mode on Windows uses an independently installed browser component. The system browser opens only the URL and cannot apply connection settings.",
+    "browserEmbeddedUnavailable": "Embedded browsing is unavailable on this system. The system browser can open plain URLs but cannot apply connection proxy, authentication or certificate settings.",
     "ftpNetworkRouteDescription": "選擇跳板機時優先使用跳板，本頁代理不參與連線。存取跳板所需的代理請在該 SSH 連線上設定。",
     "ftpNetworkPlaintextDescription": "代理與跳板設定會隨連線一起儲存。",
     "ftpSecurityModeInvalid": "FTP 安全模式無效。",
@@ -1630,8 +1631,9 @@
     "dynamicTabTitleCustomArgsHint": "使用自訂終端參數時，目錄可能無法自動跟隨。",
     "x11ForwardingDesc": "允許遠端圖形程式透過 SSH 顯示到本機 X server。",
     "browserAllowInvalidCertificates": "信任不受信任的憑證",
-    "browserAllowInvalidCertificatesHint": "交換器與帶外管理埠通常只提供自簽憑證，瀏覽器會直接封鎖。勾選後只對這個連線放寬憑證檢查；儲存後在分頁上按重試即可載入。",
-    "browserAddressSchemeHint": "只輸入主機名稱時按 https 開啟（例如 esxi.lan:8443）。設備只開放 80 埠時請寫完整的 http://。"
+    "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
+    "browserAddressSchemeHint": "只輸入主機名稱時按 https 開啟（例如 esxi.lan:8443）。設備只開放 80 埠時請寫完整的 http://。",
+    "browserAuthenticationLimits": "Saved accounts answer HTTP authentication only for the initial site origin. Form auto-login, SSH jump hosts and authenticated proxies are not supported; existing auto-type settings are retained."
   },
   "dockerManager": {
     "actionRunning": "正在執行 Docker 操作...",
@@ -4407,7 +4409,8 @@
     "keywordHighlightMatchCaseSensitive": "區分大小寫",
     "keywordHighlightMatchWholeWord": "全詞匹配",
     "keywordHighlightMatchRegex": "使用正規表示式",
-    "keywordHighlightMatchOptions": "匹配選項"
+    "keywordHighlightMatchOptions": "匹配選項",
+    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded."
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "所選 SSH Agent 登入身分無法使用或無效",
@@ -5194,7 +5197,8 @@
       "rdp": "內建 RDP",
       "vnc": "VNC",
       "android": "Android",
-      "x11": "X11 Server"
+      "x11": "X11 Server",
+      "browser": "Browser"
     },
     "nativeDescriptions": {
       "mtp": "無需 USB 偵錯的 USB 檔案瀏覽與傳輸。",
@@ -5202,7 +5206,8 @@
       "rdp": "跨平台獨立遠端桌面引擎（IronRDP）",
       "vnc": "RFB 圖形遠端桌面連線與剪貼簿同步",
       "android": "ADB 裝置螢幕鏡像與互動控制（scrcpy）",
-      "x11": "透過 SSH 顯示遠端圖形應用程式"
+      "x11": "透過 SSH 顯示遠端圖形應用程式",
+      "browser": "Isolated Windows WebView2 browser component"
     },
     "capabilities": {
       "network": "Access a website",
@@ -5615,6 +5620,11 @@
     "embeddedUnavailableFellBack": "內嵌開啟不可用（未偵測到 WebView2 執行階段，或目前平台不支援），已改用系統瀏覽器開啟。",
     "stop": "停止載入",
     "jumpHostNotUsedForPages": "這個連線綁定的是跳板機通道，內嵌頁面暫時不會自動走它。請在連線的網路設定改用「代理」，或先用系統瀏覽器開啟。",
-    "errorProcessExited": "頁面行程已結束，頁面被關閉了。按重新整理可重新開啟。"
+    "errorProcessExited": "頁面行程已結束，頁面被關閉了。按重新整理可重新開啟。",
+    "actionBlocked": "This browser action is not supported: %{action}",
+    "credentialsUnavailable": "Cannot read the selected browser credentials. Check the connection account and retry.",
+    "preparingComponent": "Preparing browser component…",
+    "preparingCredentials": "Reading browser credentials…",
+    "waitingForSlot": "Waiting for an available browser slot…"
   }
 }

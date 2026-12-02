@@ -407,6 +407,6 @@ pub(super) fn helper_available_beside_exe(
         }
         NativeComponentId::Vnc => nyaterm_remote_desktop::resolve_vnc_helper_path().is_ok(),
         NativeComponentId::Android => false,
-        NativeComponentId::X11 | NativeComponentId::Mtp => false,
+        NativeComponentId::X11 | NativeComponentId::Mtp | NativeComponentId::Browser => false,
     }
 }

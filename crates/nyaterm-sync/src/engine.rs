@@ -57,6 +57,7 @@ pub struct SyncReplica {
     document: AutoCommit,
     values: BTreeMap<String, SyncValue>,
     fixed: bool,
+    browser: bool,
 }
 
 type Registers = BTreeMap<SyncResourceId, BTreeMap<String, Vec<SyncCandidate>>>;
@@ -69,11 +70,12 @@ impl SyncReplica {
             document,
             values: BTreeMap::new(),
             fixed: false,
+            browser: false,
         }
     }
 
     pub fn load(snapshot: &ReplicaSnapshot, actor: Uuid) -> Result<Self, SyncError> {
-        if !matches!(snapshot.schema, 4 | 5) {
+        if !matches!(snapshot.schema, 4 | 5 | 6) {
             return Err(SyncError::InvalidReplica);
         }
         let mut document =
@@ -82,15 +84,31 @@ impl SyncReplica {
         let replica = Self {
             document,
             values: snapshot.values.clone(),
-            fixed: snapshot.schema == 5,
+            fixed: snapshot.schema >= 5,
+            browser: snapshot.schema == 6,
         };
         replica.validate()?;
+        if !replica.browser
+            && replica.values.values().any(|value| {
+                value.decode().is_ok_and(|v| {
+                    v.get("type").and_then(serde_json::Value::as_str) == Some("browser")
+                })
+            })
+        {
+            return Err(SyncError::InvalidReplica);
+        }
         Ok(replica)
     }
 
     pub fn snapshot(&mut self) -> ReplicaSnapshot {
         ReplicaSnapshot {
-            schema: if self.fixed { 5 } else { 4 },
+            schema: if self.browser {
+                6
+            } else if self.fixed {
+                5
+            } else {
+                4
+            },
             document: self.document.save(),
             values: self.values.clone(),
         }
@@ -120,7 +138,7 @@ impl SyncReplica {
             }
         }
         let snapshot = ReplicaSnapshot {
-            schema: 5,
+            schema: if self.browser { 6 } else { 5 },
             document: self.document.save(),
             values,
         };
@@ -141,10 +159,22 @@ impl SyncReplica {
             .map_err(|_| SyncError::InvalidReplica)?;
         self.values.extend(remote.values);
         self.fixed |= remote.fixed;
+        self.browser |= remote.browser;
         self.validate()
     }
 
     fn write(&mut self, field: &SyncFieldId, value: SyncValue) -> Result<(), SyncError> {
+        if field.resource.kind == "connection"
+            && field.field == "endpoint"
+            && value
+                .decode()
+                .ok()
+                .and_then(|v| v.get("type").cloned())
+                .as_ref()
+                == Some(&serde_json::Value::String("browser".into()))
+        {
+            self.browser = true;
+        }
         let digest = digest(value.bytes());
         self.values.insert(digest.clone(), value);
         // A fresh write identity is necessary even for an unchanged presence
@@ -565,7 +595,7 @@ pub fn causally_contains(
     newer: &ReplicaSnapshot,
     older: &ReplicaSnapshot,
 ) -> Result<bool, SyncError> {
-    if newer.schema != older.schema {
+    if newer.schema != older.schema && !(newer.schema == 6 && older.schema == 5) {
         return Err(SyncError::InvalidReplica);
     }
     let mut replica = SyncReplica::load(newer, Uuid::nil())?;
