@@ -443,6 +443,57 @@ fn mac_menu_rows_share_one_sample_width_plus_one_lowercase_chip(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn mac_menu_keeps_samples_and_copy_chips_visible_at_largest_ui_font_size(cx: &mut TestAppContext) {
+    let root = TestConfigDir::new("nyaterm-mac-menu-large-font");
+    let _cleanup = TestAppCleanup::new(cx);
+    let app = app_with_visible_local_session(cx, root.path(), "source");
+    app.update(cx, |app, cx| {
+        let mut settings = app.settings.summary().clone();
+        settings.ui_font_size = 24;
+        app.settings.replace_summary(settings);
+        app.sync_component_theme(cx);
+        app.terminal.menus.action_link_menu = Some(menu("source", 1));
+    });
+    let (_, cx) = cx.add_window_view(move |window, cx| {
+        cx.observe(&app, |_, _, cx| cx.notify()).detach();
+        let host = cx.new(|_| MenuHost { app });
+        nya_root(host, window, cx)
+    });
+    draw(cx);
+    let bounds = cx.debug_bounds("action-link-menu").unwrap();
+    let viewport = cx.update(|window, _| {
+        assert_eq!(window.rem_size(), px(24.));
+        window.viewport_size()
+    });
+    assert_eq!(bounds.size.width, px(260.));
+    assert!(bounds.right() <= viewport.width - px(8.));
+    assert!(bounds.bottom() <= viewport.height - px(8.));
+    for index in 0..5 {
+        let upper_id: &'static str =
+            Box::leak(format!("action-link-menu-mac-copy-up-{index}").into_boxed_str());
+        let lower_id: &'static str =
+            Box::leak(format!("action-link-menu-mac-copy-low-{index}").into_boxed_str());
+        let runs_id: &'static str = Box::leak(format!("mac-sample-runs-{index}").into_boxed_str());
+        let sample = cx.debug_bounds(upper_id).unwrap();
+        let chip = cx.debug_bounds(lower_id).unwrap();
+        let runs = cx.debug_bounds(runs_id).unwrap();
+        assert_eq!(sample.size.width, px(144.));
+        assert!(chip.origin.x >= sample.right(), "row {index} overlaps");
+        assert!(
+            chip.right() <= bounds.right() - px(8.),
+            "row {index} overflows"
+        );
+        assert!(
+            runs.origin.x >= sample.origin.x,
+            "row {index} is misaligned"
+        );
+        assert!(runs.right() <= sample.right(), "row {index} is clipped");
+        assert!(sample.bottom() <= bounds.bottom(), "row {index} is hidden");
+        assert!(chip.bottom() <= bounds.bottom(), "row {index} is hidden");
+    }
+}
+
+#[gpui::test]
 fn switching_session_closes_mac_menu_and_rejects_old_callbacks(cx: &mut TestAppContext) {
     let root = TestConfigDir::new("nyaterm-mac-menu-session-switch");
     let app = app_with_visible_local_session(cx, root.path(), "source");
