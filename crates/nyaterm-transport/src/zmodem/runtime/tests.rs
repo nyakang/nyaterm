@@ -753,3 +753,114 @@ async fn tmux_modem_capability_and_transfer_writers_reject_before_sending() {
         matches!(receiver.try_recv().unwrap(), SshCommand::Write(write) if write.bytes == b"binary")
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn real_lrzsz_finish_returns_only_the_shell_prompt() {
+    use std::io::{Read, Write};
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+    use std::process::{Child, Command, Stdio};
+
+    struct Peer(Child);
+    impl Drop for Peer {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    for direction in [ZmodemDirection::Download, ZmodemDirection::Upload] {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("payload.bin");
+        let destination = root.path().join("destination");
+        std::fs::create_dir(&destination).unwrap();
+        let payload: Vec<u8> = (0..4097).map(|i| (i % 256) as u8).collect();
+        std::fs::write(&source, &payload).unwrap();
+        let (mut wire, peer_wire) = UnixStream::pair().unwrap();
+        wire.set_read_timeout(Some(Duration::from_millis(10)))
+            .unwrap();
+        wire.set_write_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let program = if direction == ZmodemDirection::Download {
+            "sz"
+        } else {
+            "rz"
+        };
+        let mut command = Command::new(program);
+        command
+            .args(["-q", "-b", "-e"])
+            .stdin(Stdio::from(OwnedFd::from(peer_wire.try_clone().unwrap())))
+            .stdout(Stdio::from(OwnedFd::from(peer_wire)))
+            .stderr(Stdio::null());
+        if direction == ZmodemDirection::Download {
+            command.arg(&source);
+        } else {
+            command.arg("-y").current_dir(&destination);
+        }
+        let mut peer = match command.spawn() {
+            Ok(child) => Peer(child),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                eprintln!("skipping real ZMODEM peer test: {program} is not installed");
+                return;
+            }
+            Err(error) => panic!("cannot start {program}: {error}"),
+        };
+        drop(command);
+        let (manager, mut receiver) = mock_session();
+        let runtime = ZmodemRuntime::spawn(
+            manager.clone(),
+            "test".into(),
+            ZmodemTransfer::with_options(
+                direction,
+                &[],
+                ZmodemTransferOptions::reliable_transport(),
+            ),
+        )
+        .unwrap();
+        manager.assign_session_event_consumer("test", runtime.consumer_id());
+        runtime.activate(VecDeque::new());
+        match direction {
+            ZmodemDirection::Download => runtime.accept_download(destination.clone()),
+            ZmodemDirection::Upload => runtime.accept_upload(vec![source]),
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut buffer = [0; 8192];
+        loop {
+            assert!(Instant::now() < deadline, "{program} stalled");
+            while let Ok(SshCommand::Write(write)) = receiver.try_recv() {
+                wire.write_all(&write.bytes).unwrap();
+            }
+            match wire.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(len) => {
+                    // Separate every byte at the queue boundary, including the
+                    // high-bit newline in the final ZHEX header.
+                    for byte in &buffer[..len] {
+                        manager.event_queue.push(output(&[*byte]));
+                    }
+                }
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) => {}
+                Err(error) => panic!("{program} read failed: {error}"),
+            }
+        }
+        assert!(peer.0.wait().unwrap().success());
+        manager.event_queue.push(output(b"shell> "));
+        let done = wait_done(&runtime);
+        assert!(done.actions.iter().any(|action| matches!(
+            action,
+            ZmodemAction::EmitEvent(ZmodemEvent::Complete { .. })
+        )));
+        let mut pending = done.pending_events;
+        pending.extend(manager.event_queue.drain(100).events);
+        assert_eq!(output_bytes(pending), b"shell> ", "{direction:?}");
+        assert_eq!(
+            std::fs::read(destination.join("payload.bin")).unwrap(),
+            payload
+        );
+    }
+}
