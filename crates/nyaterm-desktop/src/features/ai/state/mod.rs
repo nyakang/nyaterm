@@ -16,11 +16,9 @@ mod presentation;
 mod providers;
 mod settings;
 
-pub(in crate::features) use chat::{AiChatFinishEffect, AiChatLaunch};
+pub(in crate::features) use chat::AiChatLaunch;
 pub(in crate::features) use providers::{ConnectionStatus, ProviderSettingsView};
-pub(in crate::features) use settings::{
-    AiFullAccessSetting, AiSettingsMutation, AiSettingsPersistenceCompletion,
-};
+pub(in crate::features) use settings::{AiFullAccessSetting, AiSettingsMutation};
 
 use crate::features::ai::agent_management::AgentManagementState;
 use crate::features::ai::presentation::AiResponsePhase;
