@@ -10,10 +10,12 @@ use nyaterm_sync::terminal_macros::{
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
+type RemoteSignature = Vec<(String, String)>;
+
 #[derive(Clone)]
 pub(super) struct Preview {
     pub plan: MacroSyncPlan,
-    pub signature: Vec<(String, String)>,
+    pub signature: RemoteSignature,
 }
 
 fn files(
@@ -50,7 +52,7 @@ fn read(
     settings: &CloudSyncSettings,
     options: &LocalCloudSyncOptions,
     local: &MacroSyncState,
-) -> Result<(Vec<ReplicaSnapshot>, Vec<(String, String)>), CloudSyncError> {
+) -> Result<(Vec<ReplicaSnapshot>, RemoteSignature), CloudSyncError> {
     let mut entries: BTreeSet<_> = files(remote, settings, options)?.into_iter().collect();
     if let Some(pending) = &local.pending {
         entries.insert(remote_path(&options.remote_root, &path(&pending.id)));
@@ -190,10 +192,11 @@ pub(super) fn publish(
         super::publication::ensure_settings(store, settings, control)?;
         let file = remote_path(&options.remote_root, &path(&pending.id));
         let existing = remote.read_if_exists(&file)?;
-        if let Some(capacity) = remote.file_capacity()? {
-            if existing.is_none() && capacity.used >= capacity.limit {
-                return Err(CloudSyncError::GistCapacity);
-            }
+        if let Some(capacity) = remote.file_capacity()?
+            && existing.is_none()
+            && capacity.used >= capacity.limit
+        {
+            return Err(CloudSyncError::GistCapacity);
         }
         if let Some(existing) = existing {
             if existing != pending.bytes {
@@ -251,6 +254,10 @@ pub(super) fn publish(
     Ok(published)
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "keep source and target credentials explicit during password rotation"
+)]
 pub(super) fn rotate(
     store: &StoreBlockingClient,
     settings: &CloudSyncSettings,

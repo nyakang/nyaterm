@@ -89,10 +89,10 @@ impl OutputWatch {
                 }
             }
         }
-        if let Some(result) = outcome {
-            if let Some(sender) = self.sender.take() {
-                let _ = sender.send(result);
-            }
+        if let Some(result) = outcome
+            && let Some(sender) = self.sender.take()
+        {
+            let _ = sender.send(result);
         }
     }
 }

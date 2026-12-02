@@ -457,6 +457,9 @@ pub(super) fn terminal_advance_decoded_result(
     }
 }
 
+// The worker lends disjoint session fields; preserve those explicit borrows
+// rather than coupling parsing to the entire session owner.
+#[expect(clippy::too_many_arguments)]
 pub(super) fn terminal_advance_result(
     screen: &mut TerminalScreen,
     output_decoder: &mut TerminalOutputDecoder,
