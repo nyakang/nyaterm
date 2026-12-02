@@ -304,6 +304,9 @@ impl NyaTermApp {
             SecurityUnlockAction::CopyPassword(id) => {
                 self.copy_security_password(id, window, cx);
             }
+            SecurityUnlockAction::SendPassword(id) => {
+                self.send_security_password_to_session(id, window, cx);
+            }
             SecurityUnlockAction::DeletePassword(id) => {
                 self.request_delete_security_password(id, window, cx);
             }
