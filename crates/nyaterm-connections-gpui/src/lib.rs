@@ -10,4 +10,5 @@ pub mod editor_frame;
 pub mod forms;
 pub mod hover_card;
 pub mod models;
+pub mod panel;
 pub mod rows;

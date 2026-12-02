@@ -12,18 +12,18 @@ use gpui::{
 use nyaterm_core::SavedConnection;
 use nyaterm_ui::NyaInput;
 
-use crate::features::{
-    connections::ConnectionDragKind, connections::ConnectionDragPayload,
-    connections::ConnectionDragPreview, connections::ConnectionDropPosition,
-    text_inputs::ORDINARY_INPUT_SHELL_PADDING_X_PX, text_inputs::ordinary_input_focus_ring,
-    text_inputs::ordinary_input_shell_border_color, view_widgets::mono_icon,
+use crate::details::{ConnectionDetailRow, connection_detail_rows, connection_share_text};
+use crate::forms::connection_tree_indent_px;
+use crate::panel::actions::ConnectionPanelAction as A;
+use crate::panel::interaction::{
+    ConnectionDragKind, ConnectionDragPayload, ConnectionDragPreview, ConnectionDropPosition,
 };
-
-use super::super::list::{
-    ConnectionDetailRow, ConnectionSectionHeader, connection_detail_rows, connection_share_text,
-    connection_tree_indent_px,
+use crate::panel::{ConnectionListSnapshot, ConnectionPanel};
+use nyaterm_core::connection_list::ConnectionSectionHeader;
+use nyaterm_ui::icons::mono_icon;
+use nyaterm_ui::input_chrome::{
+    ORDINARY_INPUT_SHELL_PADDING_X_PX, ordinary_input_focus_ring, ordinary_input_shell_border_color,
 };
-use super::super::panel::{ConnectionListSnapshot, ConnectionPanel};
 
 fn connection_group_icon(expanded: bool) -> gpui::Svg {
     // Tauri GroupNodeItem uses Tailwind 4's text-amber-500/70.
@@ -35,7 +35,7 @@ fn connection_group_icon(expanded: bool) -> gpui::Svg {
     mono_icon(path, rgb(0xfe9a00).into(), 16.).opacity(0.7)
 }
 
-pub(in crate::features::pages::connections) fn connection_section(
+pub(crate) fn connection_section(
     snapshot: &ConnectionListSnapshot,
     section: ConnectionSectionHeader,
     viewport: &gpui::ScrollHandle,
@@ -101,15 +101,9 @@ pub(in crate::features::pages::connections) fn connection_section(
         .on_hover({
             let hover_group = section.group_id.clone();
             cx.listener(move |panel, hovered: &bool, _, cx| {
-                panel.with_app(cx, |this, cx| {
-                    if let Some(group_id) = hover_group.clone()
-                        && this
-                            .connection_state
-                            .set_list_group_hover(group_id, *hovered)
-                    {
-                        cx.notify();
-                    }
-                })
+                if let Some(id) = hover_group.clone() {
+                    panel.dispatch(A::HoverGroup(id, *hovered), None, cx);
+                }
             })
         })
         .on_mouse_down(
@@ -121,12 +115,9 @@ pub(in crate::features::pages::connections) fn connection_section(
         .capture_any_mouse_down({
             let menu_group_id = section.group_id.clone().unwrap_or_default();
             cx.listener(move |panel, event: &MouseDownEvent, _, cx| {
-                panel.with_app(cx, |this, _cx| {
-                    if event.button == MouseButton::Right {
-                        this.connection_state
-                            .prepare_list_group_context_menu(menu_group_id.clone());
-                    }
-                })
+                if event.button == MouseButton::Right {
+                    panel.dispatch(A::PrepareGroupMenu(menu_group_id.clone()), None, cx);
+                }
             })
         })
         .when_some(
@@ -166,20 +157,13 @@ pub(in crate::features::pages::connections) fn connection_section(
             },
         )
         .on_click(cx.listener(move |panel, _, _, cx| {
-            panel.with_app(cx, |this, cx| {
-                cx.stop_propagation();
-                if editing_group {
-                    return;
-                }
-                if let Some(group_id) = group_id.clone() {
-                    this.toggle_connection_group_expanded(group_id, cx);
-                }
-            })
+            cx.stop_propagation();
+            if !editing_group && let Some(id) = group_id.clone() {
+                panel.dispatch(A::ToggleGroup(id), None, cx);
+            }
         }))
         .on_key_down(cx.listener(|panel, event: &KeyDownEvent, _, cx| {
-            panel.with_app(cx, |this, cx| {
-                this.handle_connection_group_editor_key_down(event, cx);
-            })
+            panel.dispatch(A::GroupEditorKey(event.clone()), None, cx)
         }))
         // The name takes the slack so the count sits against the right
         // edge of the panel, where Tauri puts it.
@@ -224,7 +208,7 @@ pub(in crate::features::pages::connections) fn connection_section(
     div().flex().flex_col().child(group_header)
 }
 
-pub(in crate::features::pages::connections) fn connection_inline_group_editor_row(
+pub(crate) fn connection_inline_group_editor_row(
     snapshot: &ConnectionListSnapshot,
     parent_id: Option<String>,
     depth: usize,
@@ -255,9 +239,7 @@ pub(in crate::features::pages::connections) fn connection_inline_group_editor_ro
             cx.listener(|_, _, _, cx| cx.stop_propagation()),
         )
         .on_key_down(cx.listener(|panel, event: &KeyDownEvent, _, cx| {
-            panel.with_app(cx, |this, cx| {
-                this.handle_connection_group_editor_key_down(event, cx);
-            })
+            panel.dispatch(A::GroupEditorKey(event.clone()), None, cx)
         }))
         .child(
             svg()
@@ -330,7 +312,7 @@ fn connection_group_editor_input_box(
         .into_any_element()
 }
 
-pub(in crate::features::pages::connections) fn saved_connection_row(
+pub(crate) fn saved_connection_row(
     snapshot: &ConnectionListSnapshot,
     connection: SavedConnection,
     depth: usize,
@@ -342,7 +324,7 @@ pub(in crate::features::pages::connections) fn saved_connection_row(
     // The arrow keys walk filtered results without disturbing the selection,
     // so the active row gets its own fainter wash plus a ring.
     let keyboard_active = snapshot.is_keyboard_active(&connection.id);
-    let connect_connection_dbl = connection.clone();
+    let connect_id = connection.id.clone();
     let select_id = connection.id.clone();
     let menu_id = connection.id.clone();
     let kind = connection.kind_label();
@@ -361,8 +343,8 @@ pub(in crate::features::pages::connections) fn saved_connection_row(
     let show_after = drop_position == Some(ConnectionDropPosition::After);
     let show_inside = drop_position == Some(ConnectionDropPosition::Inside);
     let palette = snapshot.chrome.palette;
-    nyaterm_connections_gpui::rows::saved_connection_row(
-        nyaterm_connections_gpui::rows::ConnectionRow {
+    crate::rows::saved_connection_row(
+        crate::rows::ConnectionRow {
             id: connection.id.clone(),
             name: connection.name.clone(),
             depth,
@@ -417,26 +399,28 @@ pub(in crate::features::pages::connections) fn saved_connection_row(
     .capture_any_mouse_down(
         cx.listener(move |panel, event: &MouseDownEvent, window, cx| {
             window.focus(panel.focus_handle(), cx);
-            panel.with_app(cx, |this, cx| {
-                if event.button == MouseButton::Right {
-                    this.prepare_connection_context_menu(menu_id.clone(), cx);
-                }
-            })
+            if event.button == MouseButton::Right {
+                panel.dispatch(A::PrepareConnectionMenu(menu_id.clone()), None, cx);
+            }
         }),
     )
     .on_click(
         cx.listener(move |panel, event: &gpui::ClickEvent, window, cx| {
-            panel.with_app(cx, |this, cx| {
-                cx.stop_propagation();
-                if event.click_count() >= 2 {
-                    this.start_saved_connection(connect_connection_dbl.clone(), window, cx);
-                    return;
-                }
+            cx.stop_propagation();
+            if event.click_count() >= 2 {
+                panel.dispatch(A::Connect(connect_id.clone()), Some(window), cx);
+            } else {
                 let modifiers = event.modifiers();
-                let additive = modifiers.control || modifiers.platform;
-                let range = modifiers.shift;
-                this.select_connection(select_id.clone(), additive, range, cx);
-            })
+                panel.dispatch(
+                    A::Select {
+                        id: select_id.clone(),
+                        additive: modifiers.control || modifiers.platform,
+                        range: modifiers.shift,
+                    },
+                    None,
+                    cx,
+                );
+            }
         }),
     )
 }
