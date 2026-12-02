@@ -5,6 +5,7 @@ rust_i18n::i18n!(
     fallback = "en",
     backend = SharedCatalogBackend
 );
+pub mod batch_editor;
 pub mod details;
 pub mod editor_frame;
 pub mod editor_options;

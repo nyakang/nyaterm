@@ -80,10 +80,10 @@ impl BatchScopeDraft {
             .iter()
             .map(|connection| (connection.id.as_str(), connection))
             .collect();
-        for field in EDITABLE_FIELDS
-            .into_iter()
-            .filter(|field| field.rdp_group().is_some())
-        {
+        for field in EDITABLE_FIELDS.into_iter().filter(|field| {
+            crate::features::assets::batch_edit::field_policy::batch_field_rdp_group(*field)
+                .is_some()
+        }) {
             let (basis, value, applicability) =
                 compute_rdp_field_basis(&by_id, targets, field, &edit);
             self.basis.insert(field, basis);
@@ -1343,7 +1343,11 @@ impl AssetBatchEditDraft {
                 .kind
                 .map(crate::models::ConnectionKindTab::from_batch_kind)
                 .unwrap_or(crate::models::ConnectionKindTab::Ssh);
-            let value = field.default_value(kind).unwrap_or_default();
+            let value =
+                crate::features::assets::batch_edit::field_policy::batch_field_default_value(
+                    field, kind,
+                )
+                .unwrap_or_default();
             if field.is_bool() {
                 self.current.bool_values.insert(field, value == "true");
             } else {

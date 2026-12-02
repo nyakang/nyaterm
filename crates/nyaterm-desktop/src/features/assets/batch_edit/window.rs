@@ -243,7 +243,7 @@ mod native_probe {
                 app.connection_state.replace_loaded(connections, Vec::new());
                 app.set_asset_batch_scope(None, cx);
                 app.start_workspace.asset_batch_mut().set_value(BatchFieldKey::Description, "Synthetic description".into());
-                if let Some(input) = app.existing_text_input(BatchFieldKey::Description.text_input_id()) {
+                if let Some(input) = app.existing_text_input(crate::features::assets::batch_edit::field_policy::batch_field_text_input_id(BatchFieldKey::Description)) {
                     input.update(cx, |input, cx| input.set_content_silent("Synthetic description", cx));
                 }
                 app.start_workspace.asset_batch_mut().toggle_summary();
