@@ -440,7 +440,7 @@ impl NyaTermApp {
                 .cloned()
                 .collect()
         };
-        let entries = match nyaterm_files::drag_export::tree::prune_nested_roots(entries) {
+        let entries = match nyaterm_files::drag_export::tree::prune_nested_roots(backend, entries) {
             Ok(entries) => entries,
             Err(error) => {
                 self.report_browser_transfer_error("drag-export", &error, cx);

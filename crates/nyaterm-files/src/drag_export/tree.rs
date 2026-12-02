@@ -1,13 +1,37 @@
 use crate::drag_export::RemoteDragFile;
-use crate::file_browser::{FileBrowserService, FileTransferEntryError};
+use crate::file_browser::{
+    FileBrowserBackendKind, FileBrowserService, FileTransferEntryError,
+    file_browser_copy_destination_invalid,
+};
 use crate::remote_file::RemoteFileService;
 use crate::sftp::{SftpFileEntry, SftpFileType, SftpTransferControl};
 use std::path::PathBuf;
 
 /// Selecting an ancestor and its child in a tree exports the ancestor once.
-/// Compare wire identities so lossy display names cannot hide distinct sources.
-pub fn prune_nested_roots(roots: Vec<SftpFileEntry>) -> anyhow::Result<Vec<SftpFileEntry>> {
+/// Local identities are not wire tokens; only remote paths use decoded bytes.
+pub fn prune_nested_roots(
+    backend: FileBrowserBackendKind,
+    roots: Vec<SftpFileEntry>,
+) -> anyhow::Result<Vec<SftpFileEntry>> {
     anyhow::ensure!(roots.len() <= 1024, FileTransferEntryError::LimitExceeded);
+    if backend == FileBrowserBackendKind::Local {
+        return Ok(roots
+            .iter()
+            .filter(|entry| {
+                !roots.iter().any(|parent| {
+                    parent.path != entry.path
+                        && parent.is_directory()
+                        && file_browser_copy_destination_invalid(
+                            backend,
+                            &parent.path,
+                            &entry.path,
+                            true,
+                        )
+                })
+            })
+            .cloned()
+            .collect());
+    }
     let identities = roots
         .iter()
         .map(|entry| {
@@ -221,6 +245,8 @@ fn enumerate_ftp(
 #[cfg(test)]
 mod tests {
     use super::prune_nested_roots;
+    use crate::file_browser::FileBrowserBackendKind;
+    use crate::local_fs::LocalFileService;
     use crate::sftp::{RemoteFilePath, SftpFileEntry, SftpFileType};
     fn entry(raw: &[u8], directory: bool) -> SftpFileEntry {
         SftpFileEntry {
@@ -249,14 +275,47 @@ mod tests {
             entry(b"/folder-other", false),
             entry(b"/other-\xff/child", false),
         ];
-        let pruned = prune_nested_roots(roots.clone()).unwrap();
+        let pruned = prune_nested_roots(FileBrowserBackendKind::Remote, roots.clone()).unwrap();
         assert_eq!(pruned, roots[1..]);
         assert_eq!(
-            prune_nested_roots(vec![entry(b"/", true), entry(b"/child", false)])
-                .unwrap()
-                .len(),
+            prune_nested_roots(
+                FileBrowserBackendKind::Remote,
+                vec![entry(b"/", true), entry(b"/child", false)],
+            )
+            .unwrap()
+            .len(),
             1
         );
+    }
+
+    #[test]
+    fn local_drag_selection_preserves_single_files_and_prunes_nested_children() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::create_dir(directory.path().join("folder")).unwrap();
+        std::fs::write(directory.path().join("folder/child"), b"child").unwrap();
+        std::fs::write(directory.path().join("folder-other"), b"sibling").unwrap();
+        let roots = LocalFileService.list_dir(directory.path()).unwrap();
+        let child = LocalFileService
+            .list_dir(directory.path().join("folder"))
+            .unwrap()
+            .remove(0);
+        assert_eq!(
+            prune_nested_roots(FileBrowserBackendKind::Local, vec![child.clone()]).unwrap(),
+            vec![child.clone()]
+        );
+        let mut selection = vec![child];
+        selection.extend(roots.clone());
+        assert_eq!(
+            prune_nested_roots(FileBrowserBackendKind::Local, selection).unwrap(),
+            roots
+        );
+    }
+
+    #[test]
+    fn remote_drag_selection_rejects_local_identity_tokens() {
+        let mut file = entry(b"/file", false);
+        file.raw_path_token = Some("local-path:/file".into());
+        assert!(prune_nested_roots(FileBrowserBackendKind::Remote, vec![file]).is_err());
     }
 
     #[test]
