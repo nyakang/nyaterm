@@ -14,7 +14,9 @@ use nyaterm_ui::{NyaInputEvent, NyaInputState};
 use rust_i18n::t;
 
 use crate::features::NyaTermApp;
-use crate::features::browser::credentials::{BrowserCredentials, credentials_without_vault};
+use crate::features::browser::credentials::{
+    BrowserCredentials, browser_login_username, credentials_without_vault,
+};
 use crate::models::{NavItem, WorkspaceTabId};
 
 impl NyaTermApp {
@@ -453,10 +455,9 @@ impl NyaTermApp {
         };
         if tab.helper.is_none()
             && let Some(url) = connection.config.browser_url()
+            && let Ok(url) = normalize_browser_url(url)
         {
-            if let Ok(url) = normalize_browser_url(url) {
-                tab.origin_url = url;
-            }
+            tab.origin_url = url;
         }
         tab.credential_generation = tab.credential_generation.wrapping_add(1);
         let token = (tab.instance, tab.generation, tab.credential_generation);
@@ -503,19 +504,10 @@ impl NyaTermApp {
             self.apply_browser_credentials(id, None, cx);
             return;
         };
-        // The connection named no secret of its own, so the account's is the
-        // only candidate — and only the vault can decrypt it.
-        //
-        // The identity has to come from the same place as the secret. Pairing
-        // the connection's username with the account's password is a mismatch
-        // the server can only answer with `401`, and it looks exactly like a
-        // wrong password from here — which is why the account's username wins
-        // whenever its password is the one being used.
-        let connection_username = connection
-            .config
-            .browser_username()
-            .unwrap_or_default()
-            .to_string();
+        // Reuse the direct-password username rule while the account secret is
+        // read off-thread. When following the account, its decrypted non-empty
+        // username takes precedence over this catalog/connection fallback.
+        let initial_username = browser_login_username(connection, account_username.as_deref());
         let follow_account = connection
             .auth
             .as_ref()
@@ -538,7 +530,7 @@ impl NyaTermApp {
                 }) {
                     return;
                 }
-                let mut username = connection_username;
+                let mut username = initial_username;
                 let password = match event.outcome {
                     Ok(Some(entry)) => {
                         if follow_account && !entry.username.trim().is_empty() {
@@ -590,3 +582,6 @@ impl NyaTermApp {
         cx.notify();
     }
 }
+
+#[cfg(test)]
+mod tests;

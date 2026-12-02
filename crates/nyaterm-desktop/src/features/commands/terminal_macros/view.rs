@@ -500,11 +500,11 @@ impl NyaTermApp {
                         format!("macro-step-delete-{index}"),
                         t!("macro.delete"),
                         cx.listener(move |this, _, _, cx| {
-                            if let Some(editor) = &mut this.commands.macros.editor {
-                                if index < editor.document.steps.len() {
-                                    editor.document.steps.remove(index);
-                                    editor.step_draft = None;
-                                }
+                            if let Some(editor) = &mut this.commands.macros.editor
+                                && index < editor.document.steps.len()
+                            {
+                                editor.document.steps.remove(index);
+                                editor.step_draft = None;
                             }
                             cx.notify();
                         }),
@@ -699,15 +699,14 @@ impl NyaTermApp {
                     "macro-extract-variable",
                     t!("macro.extractVariable"),
                     cx.listener(|this, _, _, cx| {
-                        if let Some(editor) = &mut this.commands.macros.editor {
-                            if let Some(
+                        if let Some(editor) = &mut this.commands.macros.editor
+                            && let Some(
                                 MacroStep::SendText { text, .. }
                                 | MacroStep::PasteText { text }
                                 | MacroStep::WaitText { text, .. },
                             ) = &mut editor.step_draft
-                            {
-                                *text = format!("{{{{value{}}}}}", editor.selected + 1);
-                            }
+                        {
+                            *text = format!("{{{{value{}}}}}", editor.selected + 1);
                         }
                         this.forget_text_inputs("macro.step.text");
                         cx.notify();
@@ -827,36 +826,36 @@ impl NyaTermApp {
         cx.notify();
     }
     fn commit_macro_step(&mut self, cx: &mut Context<Self>) {
-        if let Some(editor) = &mut self.commands.macros.editor {
-            if let Some(mut step) = editor.step_draft.clone() {
-                if matches!(
-                    step,
-                    MacroStep::WaitCommand { .. }
-                        | MacroStep::WaitText { .. }
-                        | MacroStep::Delay { .. }
-                ) {
-                    let Ok(number) = editor.number.parse::<u64>() else {
-                        self.commands.macros.status = t!("macro.invalid").into_owned();
-                        cx.notify();
-                        return;
-                    };
-                    match &mut step {
-                        MacroStep::WaitCommand { timeout_ms }
-                        | MacroStep::WaitText { timeout_ms, .. } => *timeout_ms = number,
-                        MacroStep::Delay { milliseconds } => *milliseconds = number,
-                        _ => {}
-                    }
-                }
-                if step.validate().is_err() {
+        if let Some(editor) = &mut self.commands.macros.editor
+            && let Some(mut step) = editor.step_draft.clone()
+        {
+            if matches!(
+                step,
+                MacroStep::WaitCommand { .. }
+                    | MacroStep::WaitText { .. }
+                    | MacroStep::Delay { .. }
+            ) {
+                let Ok(number) = editor.number.parse::<u64>() else {
                     self.commands.macros.status = t!("macro.invalid").into_owned();
                     cx.notify();
                     return;
+                };
+                match &mut step {
+                    MacroStep::WaitCommand { timeout_ms }
+                    | MacroStep::WaitText { timeout_ms, .. } => *timeout_ms = number,
+                    MacroStep::Delay { milliseconds } => *milliseconds = number,
+                    _ => {}
                 }
-                if let Some(target) = editor.document.steps.get_mut(editor.selected) {
-                    *target = step.value();
-                }
-                editor.step_draft = None;
             }
+            if step.validate().is_err() {
+                self.commands.macros.status = t!("macro.invalid").into_owned();
+                cx.notify();
+                return;
+            }
+            if let Some(target) = editor.document.steps.get_mut(editor.selected) {
+                *target = step.value();
+            }
+            editor.step_draft = None;
         }
         self.forget_text_inputs("macro.step.");
         cx.notify();

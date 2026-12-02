@@ -162,8 +162,8 @@ impl BrowserHelper {
         }
         // Coalesce only adjacent presentation commands; never move a viewport
         // mutation across Initialize/Navigate or another ordered command.
-        if let Some(last) = state.commands.back_mut() {
-            if matches!(
+        if let Some(last) = state.commands.back_mut()
+            && matches!(
                 (&*last, &command),
                 (
                     BrowserCommand::SetBounds { .. },
@@ -172,10 +172,10 @@ impl BrowserHelper {
                     BrowserCommand::SetVisible { .. },
                     BrowserCommand::SetVisible { .. }
                 )
-            ) {
-                *last = command;
-                return Ok(());
-            }
+            )
+        {
+            *last = command;
+            return Ok(());
         }
         if state.commands.len() >= 64 {
             self.queue.push(BrowserEvent::Fatal {

@@ -709,7 +709,7 @@ mod tests {
     }
 
     #[test]
-    fn menu_tree_matches_tauri_for_selection_and_empty_selection() {
+    fn menu_tree_preserves_selection_actions_and_includes_terminal_macros() {
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = menu_app(&mut cx);
@@ -760,6 +760,8 @@ mod tests {
                 "Clear",
                 "Clear All",
                 "",
+                "Record macro",
+                "Macros",
                 "Recording Logs",
                 "",
                 "",
@@ -778,6 +780,8 @@ mod tests {
                 "Clear",
                 "Clear All",
                 "",
+                "Record macro",
+                "Macros",
                 "Recording Logs",
                 "",
                 "Keyword Highlight...",

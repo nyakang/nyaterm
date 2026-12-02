@@ -13,6 +13,11 @@
 //! native child window registers here; forgetting to would let one site think
 //! the scope is free while another still owns a child window.
 
+// Native child windows exist only on Windows. Keep the ownership policy
+// available to cross-platform tests without suppressing dead-code diagnostics.
+#![cfg(any(windows, test))]
+
+#[cfg(windows)]
 use crate::features::NyaTermApp;
 
 /// A feature that can require the native child-window presentation scope.
@@ -72,12 +77,12 @@ impl NativeSurfaceOwners {
     }
 }
 
+#[cfg(windows)]
 impl NyaTermApp {
     /// Owners that currently require the native presentation scope.
     ///
     /// Computed on demand instead of cached, so no feature can leave a stale
     /// vote behind after it closes its last native surface.
-    #[cfg(windows)]
     pub(in crate::features) fn native_surface_owners(&self) -> NativeSurfaceOwners {
         let mut owners = NativeSurfaceOwners::new();
         owners.set(
@@ -92,7 +97,6 @@ impl NyaTermApp {
     }
 
     /// Single answer for the scope toggle and for overlay placement.
-    #[cfg(windows)]
     pub(in crate::features) fn native_surface_needed(&self) -> bool {
         self.native_surface_owners().any()
     }

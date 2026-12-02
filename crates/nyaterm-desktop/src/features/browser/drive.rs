@@ -129,6 +129,13 @@ impl NyaTermApp {
     }
 
     /// Ensures every tab has a live helper and a correct viewport.
+    #[cfg_attr(
+        not(windows),
+        allow(
+            dead_code,
+            reason = "the native frame hook is Windows-only; keep the driver type-checked elsewhere"
+        )
+    )]
     pub(in crate::features) fn drive_browser_tabs(
         &mut self,
         window: &mut Window,
@@ -264,8 +271,8 @@ impl NyaTermApp {
                 BrowserFeature::plan_surface(tab, scale_milli, visible && tab.error.is_none(), now);
             let commands: Vec<BrowserCommand> = credentials
                 .into_iter()
-                .chain(initialize.into_iter())
-                .chain(zoom.into_iter())
+                .chain(initialize)
+                .chain(zoom)
                 .chain(surface.into_iter().flat_map(|state| {
                     [
                         BrowserCommand::SetBounds { rect: state.rect },

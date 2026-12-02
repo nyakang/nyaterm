@@ -228,10 +228,9 @@ fn shared_backend_matches_every_source_translation_without_fallback() {
 
 /// Entries whose `{{..}}` is literal text rather than an i18n slot.
 ///
-/// Quick-command help documents NyaTerm's own variable syntax, which is
-/// handlebars-shaped and parsed by `parse_quick_command_variables`. These
-/// examples are never interpolated by `t!`.
-const HANDLEBARS_IS_LITERAL: &[&str] = &["quickCommands.syntaxHelp"];
+/// Quick-command and macro help document NyaTerm's own variable syntax.
+/// These examples must render literally, never be interpolated by `t!`.
+const HANDLEBARS_IS_LITERAL: &[&str] = &["quickCommands.syntaxHelp", "macro.variableHint"];
 
 #[test]
 fn every_shipped_locale_names_itself_for_the_language_pickers() {

@@ -75,7 +75,7 @@ impl SyncReplica {
     }
 
     pub fn load(snapshot: &ReplicaSnapshot, actor: Uuid) -> Result<Self, SyncError> {
-        if !matches!(snapshot.schema, 4 | 5 | 6) {
+        if !matches!(snapshot.schema, 4..=6) {
             return Err(SyncError::InvalidReplica);
         }
         let mut document =
