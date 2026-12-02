@@ -427,6 +427,65 @@ fn finish_trailers_arriving_at_the_deadline_preserve_unmatched_output() {
 }
 
 #[test]
+fn shell_metadata_does_not_interrupt_finish_matching() {
+    for direction in [ZmodemDirection::Download, ZmodemDirection::Upload] {
+        let trailer = if direction == ZmodemDirection::Download {
+            b"\r\x8a\x11OO".as_slice()
+        } else {
+            b"\r\x8a\x11".as_slice()
+        };
+        for split in 0..=trailer.len() {
+            let cwd = SessionEvent::CwdChanged {
+                session_id: "test".into(),
+                cwd: "/test".into(),
+            };
+            let command = SessionEvent::CommandAccepted {
+                session_id: "test".into(),
+                command: "sz payload.bin".into(),
+            };
+            let mut pending = VecDeque::from([
+                output(&trailer[..split]),
+                cwd.clone(),
+                command.clone(),
+                output(&[&trailer[split..], b"shell> "].concat()),
+            ]);
+            assert_eq!(
+                strip_finish_trailer_with("test", direction, &mut pending, || true, || None),
+                trailer
+            );
+            assert_eq!(pending.into_iter().filter(|event| !matches!(event, SessionEvent::Output { data, .. } if data.is_empty())).collect::<VecDeque<_>>(),
+                VecDeque::from([cwd, command, output(b"shell> ")]), "split {split}");
+        }
+    }
+}
+
+#[test]
+fn unmatched_finish_bytes_keep_their_original_order_around_shell_metadata() {
+    for ending in [b"\r\x8aO".as_slice(), b"\rX"] {
+        let expected = VecDeque::from([
+            output(&ending[..1]),
+            SessionEvent::CwdChanged {
+                session_id: "test".into(),
+                cwd: "/test".into(),
+            },
+            output(&ending[1..]),
+        ]);
+        let mut pending = expected.clone();
+        assert!(
+            strip_finish_trailer_with(
+                "test",
+                ZmodemDirection::Download,
+                &mut pending,
+                || true,
+                || None
+            )
+            .is_empty()
+        );
+        assert_eq!(pending, expected);
+    }
+}
+
+#[test]
 fn metadata_interrupts_finish_matching_without_reordering_events() {
     for metadata in [
         SessionEvent::OutputBoundary {
@@ -843,7 +902,9 @@ fn real_lrzsz_finish_returns_only_the_shell_prompt() {
                 Err(error)
                     if matches!(
                         error.kind(),
-                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                        std::io::ErrorKind::WouldBlock
+                            | std::io::ErrorKind::TimedOut
+                            | std::io::ErrorKind::Interrupted
                     ) => {}
                 Err(error) => panic!("{program} read failed: {error}"),
             }
@@ -864,3 +925,6 @@ fn real_lrzsz_finish_returns_only_the_shell_prompt() {
         );
     }
 }
+
+#[cfg(unix)]
+mod pty;
