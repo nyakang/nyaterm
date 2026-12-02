@@ -17,7 +17,9 @@ RDP 的协议解码运行在独立的 helper 进程中。从源码运行时需�
 
 ### 安全
 
-**网络级身份验证**（NLA / CredSSP）在远程主机支持时启用。
+**网络级身份验证**（NLA / CredSSP）在远程主机支持时启用，需要在连接中提供密码才会真正协商。开启 NLA 后，认证在会话建立前完成；关闭时则进入远程登录界面再输入凭据。
+
+> **无密码认证与 NLA 不兼容。** 如果连接使用"无认证"，客户端不会提供凭据，无法与要求 NLA 的主机协商，会报"目标主机要求网络级身份验证"。这与 Windows 远程桌面的行为一致。请改用密码认证并提供凭据，或切换为 Windows 原生（ActiveX）后端。
 
 **证书策略** 决定首次遇到未知证书时的行为：
 
@@ -54,9 +56,9 @@ RDP 的协议解码运行在独立的 helper 进程中。从源码运行时需�
 
 | 类型 | 常见原因 |
 |------|----------|
-| `Authentication` | 用户名、密码或域不正确；NLA 要求未满足 |
+| `Authentication` | 用户名、密码或域不正确 |
 | `CertificateRejected` | 证书策略拒绝了服务器证书 |
 | `ConnectionRefused` / `Timeout` | 端口不可达、防火墙拦截或主机未启用 RDP |
-| `Tls` / `Negotiation` | TLS 握手或协议协商失败 |
+| `Tls` / `Negotiation` | TLS 握手或协议协商失败；主机要求 NLA 但连接未提供凭据 |
 | `HelperMissing` | helper 可执行文件不在应用旁边 |
 | `HelperCrashed` | helper 进程在会话期间退出 |
