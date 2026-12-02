@@ -1,3 +1,4 @@
+use super::merge::copy_settings_shell_state;
 use super::merge::{merge_workspace_draft, settings_apply_matches};
 use crate::features::NyaTermApp;
 use crate::models::TranslationSecretDraft;
