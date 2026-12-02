@@ -1,3 +1,4 @@
+use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_rows;
 use rust_i18n::t;
 
@@ -25,73 +26,93 @@ impl SettingsPanel {
         };
 
         settings_preference_rows(palette)
-            .child(settings_preference_row(
-                palette,
-                self.content_width,
-                t!("settings.editorType"),
-                None,
-                self.settings_select_control(
-                    "settings.transfer.editor-type",
-                    vec![
-                        NyaSelectOption::new("external", t!("settings.editorTypeExternal")),
-                        NyaSelectOption::new("internal", t!("settings.editorTypeInternal")),
-                    ],
-                    selected_editor_type,
-                    false,
-                    cx,
-                ),
-            ))
-            .when(editor_type == "internal", |this| {
-                this.child(settings_preference_row(
+            .child(settings_search_item(
+                "settings.editorType",
+                settings_preference_row(
                     palette,
                     self.content_width,
-                    t!("settings.internalEditorDisplay"),
+                    t!("settings.editorType"),
                     None,
                     self.settings_select_control(
-                        "settings.transfer.internal-editor-display",
+                        "settings.transfer.editor-type",
                         vec![
-                            NyaSelectOption::new(
-                                "workspace",
-                                t!("settings.internalEditorWorkspace"),
-                            ),
-                            NyaSelectOption::new("window", t!("settings.internalEditorWindow")),
+                            NyaSelectOption::new("external", t!("settings.editorTypeExternal")),
+                            NyaSelectOption::new("internal", t!("settings.editorTypeInternal")),
                         ],
-                        self.settings
-                            .summary()
-                            .transfer_internal_editor_display
-                            .compat_value(),
+                        selected_editor_type,
                         false,
                         cx,
                     ),
+                )
+                .into_any_element(),
+                cx,
+            ))
+            .when(editor_type == "internal", |this| {
+                this.child(settings_search_item(
+                    "settings.internalEditorDisplay",
+                    settings_preference_row(
+                        palette,
+                        self.content_width,
+                        t!("settings.internalEditorDisplay"),
+                        None,
+                        self.settings_select_control(
+                            "settings.transfer.internal-editor-display",
+                            vec![
+                                NyaSelectOption::new(
+                                    "workspace",
+                                    t!("settings.internalEditorWorkspace"),
+                                ),
+                                NyaSelectOption::new("window", t!("settings.internalEditorWindow")),
+                            ],
+                            self.settings
+                                .summary()
+                                .transfer_internal_editor_display
+                                .compat_value(),
+                            false,
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    cx,
                 ))
-                .child(settings_preference_row(
-                    palette,
-                    self.content_width,
-                    t!("settings.internalEditorFontSize"),
-                    None,
-                    self.existing_number_input_box(
-                        "settings.number.transfer-internal-editor-font-size",
-                    ),
+                .child(settings_search_item(
+                    "settings.internalEditorFontSize",
+                    settings_preference_row(
+                        palette,
+                        self.content_width,
+                        t!("settings.internalEditorFontSize"),
+                        None,
+                        self.existing_number_input_box(
+                            "settings.number.transfer-internal-editor-font-size",
+                        ),
+                    )
+                    .into_any_element(),
+                    cx,
                 ))
             })
             .when(editor_type == "external", |this| {
-                this.child(settings_preference_row(
-                    palette,
-                    self.content_width,
-                    t!("settings.defaultEditor"),
-                    Some(SharedString::from(t!("settings.defaultEditorDesc"))),
-                    settings_input_action_control(
-                        260.,
-                        default_editor_input,
-                        nyaterm_ui::NyaButton::new(
-                            "settings-transfer-editor-browse",
-                            t!("settings.browse"),
-                        )
-                        .form_control()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.prompt_transfer_default_editor_setting(cx);
-                        })),
-                    ),
+                this.child(settings_search_item(
+                    "settings.defaultEditor",
+                    settings_preference_row(
+                        palette,
+                        self.content_width,
+                        t!("settings.defaultEditor"),
+                        Some(SharedString::from(t!("settings.defaultEditorDesc"))),
+                        settings_input_action_control(
+                            260.,
+                            default_editor_input,
+                            nyaterm_ui::NyaButton::new(
+                                "settings-transfer-editor-browse",
+                                t!("settings.browse"),
+                            )
+                            .form_control()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.prompt_transfer_default_editor_setting(cx);
+                            })),
+                        ),
+                    )
+                    .into_any_element(),
+                    cx,
                 ))
             })
     }

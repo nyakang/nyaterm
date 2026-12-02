@@ -1,5 +1,6 @@
 use super::super::{settings_form_row, settings_switch};
 use super::ai_section;
+use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::models::{AiActionEditorField, AiActionListKind};
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px, rgb};
@@ -12,12 +13,17 @@ impl SettingsPanel {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let palette = self.theme_palette();
-        let limit = settings_form_row(
-            palette,
-            format!("{} (MiB)", t!("ai.maxAiFileSize")),
-            Some(t!("ai.maxAiFileSizeDesc").into()),
-            // Keep the historical input ID; its numeric value is measured in MiB.
-            self.existing_number_input_box("ai.number.file-size-mb"),
+        let limit = settings_search_item(
+            "ai.maxAiFileSize",
+            settings_form_row(
+                palette,
+                format!("{} (MiB)", t!("ai.maxAiFileSize")),
+                Some(t!("ai.maxAiFileSizeDesc").into()),
+                // Keep the historical input ID; its numeric value is measured in MiB.
+                self.existing_number_input_box("ai.number.file-size-mb"),
+            )
+            .into_any_element(),
+            cx,
         );
         let terminal = self.ai_action_editor(AiActionListKind::Terminal, cx);
         let file = self.ai_action_editor(AiActionListKind::File, cx);
@@ -25,11 +31,10 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .gap_6()
-            .child(ai_section(
-                palette,
-                div().child(t!("ai.rules")),
-                div(),
-                limit,
+            .child(settings_search_item(
+                "ai.rules",
+                ai_section(palette, div().child(t!("ai.rules")), div(), limit).into_any_element(),
+                cx,
             ))
             .child(terminal)
             .child(file)

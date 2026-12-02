@@ -9,6 +9,7 @@ use super::super::NyaTermApp;
 
 mod ai;
 mod flush;
+mod global_search;
 mod inputs;
 pub(in crate::features) mod panel;
 mod security;

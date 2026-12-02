@@ -1,3 +1,4 @@
+use crate::features::pages::settings::global_search::item as settings_search_item;
 use rust_i18n::t;
 
 use gpui::{AnyElement, Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb};
@@ -117,19 +118,24 @@ impl SettingsPanel {
                         cx,
                     )),
             )
-            .child(settings_form_row(
-                palette,
-                t!("settings.s3VirtualHostStyle"),
-                Some(SharedString::from(t!("settings.s3VirtualHostStyleDesc"))),
-                settings_switch_with_enabled(
+            .child(settings_search_item(
+                "settings.s3VirtualHostStyle",
+                settings_form_row(
                     palette,
-                    "cloud-s3-url-style",
-                    self.cloud_sync.settings().s3.virtual_host_style,
-                    self.cloud_sync_form_enabled(),
-                    cx.listener(|this, _, _, cx| {
-                        this.toggle_s3_virtual_host_style(cx);
-                    }),
-                ),
+                    t!("settings.s3VirtualHostStyle"),
+                    Some(SharedString::from(t!("settings.s3VirtualHostStyleDesc"))),
+                    settings_switch_with_enabled(
+                        palette,
+                        "cloud-s3-url-style",
+                        self.cloud_sync.settings().s3.virtual_host_style,
+                        self.cloud_sync_form_enabled(),
+                        cx.listener(|this, _, _, cx| {
+                            this.toggle_s3_virtual_host_style(cx);
+                        }),
+                    ),
+                )
+                .into_any_element(),
+                cx,
             ))
             .into_any_element()
     }
@@ -385,7 +391,7 @@ impl SettingsPanel {
                         cx,
                     )),
             )
-            .child(settings_form_row(
+            .child(settings_search_item("settings.githubGistAuth", settings_form_row(
                 palette,
                 t!("settings.githubGistAuth"),
                 Some(SharedString::from(t!("settings.githubGistAuthDesc"))),
@@ -413,7 +419,7 @@ impl SettingsPanel {
                             }),
                         ))
                     }),
-            ))
+            ).into_any_element(), cx))
             .when_some(user_code, |this, code| {
                 this.child(
                     div()

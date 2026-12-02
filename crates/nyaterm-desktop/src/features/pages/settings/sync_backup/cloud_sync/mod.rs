@@ -1,3 +1,4 @@
+use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_toggle_row;
 use crate::features::pages::settings::{
     settings_preference_row, settings_preference_rows, settings_preference_section,
@@ -436,309 +437,373 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .gap_6()
-            .child(settings_preference_section(
-                palette,
-                Some(t!("settings.syncProviderConfig")),
-                None,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0()
-                    .child(settings_preference_toggle_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.enableCloudSync"),
-                        None,
-                        div()
-                            .debug_selector(|| "cloud-sync-enabled-control".into())
-                            .child(settings_switch_with_enabled(
+            .child(settings_search_item(
+                "settings.syncProviderConfig",
+                settings_preference_section(
+                    palette,
+                    Some(t!("settings.syncProviderConfig")),
+                    None,
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_0()
+                        .child(settings_search_item(
+                            "settings.enableCloudSync",
+                            settings_preference_toggle_row(
                                 palette,
-                                "cloud-sync-enabled",
-                                self.cloud_sync.settings().enabled,
-                                cloud_sync_toggle_enabled,
-                                cx.listener(|this, _, _, cx| {
-                                    this.toggle_cloud_sync_enabled(cx);
-                                }),
-                            )),
-                    ))
-                    .when(!form_enabled, |this| {
-                        this.child(
-                            div()
-                                .rounded_md()
-                                .border_1()
-                                .border_color(rgb(palette.warning))
-                                .bg(rgba((palette.warning << 8) | 0x14))
-                                .p_3()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .text_size(px(12.))
-                                        .text_color(rgb(palette.text_muted))
-                                        .child(t!("settings.syncMasterPasswordMissingDesc")),
-                                )
-                                .child(settings_button(
-                                    "cloud-open-security",
-                                    t!("settings.openSecuritySettings"),
-                                    cx.listener(|this, _, _, cx| {
-                                        this.with_app(cx, |app, cx| {
-                                            app.focus_settings_tab(SettingsTab::Security, cx);
-                                        });
-                                    }),
-                                )),
-                        )
-                    })
-                    .when_some(validation_message, |this, message| {
-                        this.child(
-                            div()
-                                .rounded_md()
-                                .border_1()
-                                .border_color(rgb(palette.warning))
-                                .bg(rgba((palette.warning << 8) | 0x14))
-                                .px_3()
-                                .py_2()
-                                .text_size(px(12.))
-                                .text_color(rgb(palette.text_muted))
-                                .child(message),
-                        )
-                    })
-                    .child(settings_form_row(
-                        palette,
-                        t!("settings.syncProvider"),
-                        None,
-                        self.cloud_sync_provider_select(&active_cloud_provider, form_enabled, cx),
-                    ))
-                    .child(settings_form_row(
-                        palette,
-                        t!("settings.deviceName"),
-                        None,
-                        self.cloud_sync_input(
-                            "cloud-sync-device-name",
-                            t!("settings.deviceName"),
-                            self.cloud_sync.settings().device_name.clone(),
-                            CloudSyncInputField::DeviceName,
+                                self.content_width,
+                                t!("settings.enableCloudSync"),
+                                None,
+                                div()
+                                    .debug_selector(|| "cloud-sync-enabled-control".into())
+                                    .child(settings_switch_with_enabled(
+                                        palette,
+                                        "cloud-sync-enabled",
+                                        self.cloud_sync.settings().enabled,
+                                        cloud_sync_toggle_enabled,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.toggle_cloud_sync_enabled(cx);
+                                        }),
+                                    )),
+                            )
+                            .into_any_element(),
                             cx,
-                        ),
-                    ))
-                    .child(settings_form_row(
-                        palette,
-                        t!("settings.remoteNamespace"),
-                        Some(SharedString::from(t!("settings.remoteNamespaceDesc"))),
-                        self.cloud_sync_input(
-                            "cloud-sync-remote-root",
-                            t!("settings.remoteNamespace"),
-                            self.cloud_sync.settings().remote_root.clone(),
-                            CloudSyncInputField::RemoteRoot,
-                            cx,
-                        ),
-                    ))
-                    .child(provider_fields),
-            ))
-            .child(self.cloud_sync_selection_section(auto_sync_enabled, cx))
-            .child(settings_preference_section(
-                palette,
-                Some(t!("settings.autoSyncStrategy")),
-                None,
-                settings_preference_rows(palette)
-                    .child(settings_preference_toggle_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.autoCheckOnStartup"),
-                        None,
-                        settings_switch_with_enabled(
-                            palette,
-                            "cloud-auto-check",
-                            self.cloud_sync.settings().auto_check_on_startup,
-                            auto_sync_enabled,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_cloud_sync_auto_check(cx);
-                            }),
-                        ),
-                    ))
-                    .child(settings_preference_toggle_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.autoPushOnChange"),
-                        Some(SharedString::from(t!("settings.autoPushOnChangeDesc"))),
-                        settings_switch_with_enabled(
-                            palette,
-                            "cloud-auto-push",
-                            self.cloud_sync.settings().auto_push_on_change,
-                            auto_sync_enabled,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_cloud_sync_auto_push(cx);
-                            }),
-                        ),
-                    ))
-                    .child(settings_preference_toggle_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.autoPullRemoteChanges"),
-                        Some(SharedString::from(t!("settings.autoPullRemoteChangesDesc"))),
-                        settings_switch_with_enabled(
-                            palette,
-                            "cloud-auto-pull-remote-changes",
-                            self.cloud_sync.settings().auto_pull_remote_changes,
-                            auto_sync_enabled,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_cloud_sync_auto_pull_remote_changes(cx);
-                            }),
-                        ),
-                    ))
-                    .child(settings_preference_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.syncDebounceSeconds"),
-                        Some(SharedString::from(t!("settings.syncDebounceSecondsDesc"))),
-                        self.existing_number_input_box("cloud-sync.number.debounce"),
-                    )),
-            ))
-            .child(settings_form_section(
-                palette,
-                Some(t!("settings.manualSyncActions")),
-                None,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .when_some(action_block_message, |this, message| {
-                        this.child(
-                            div()
-                                .rounded_md()
-                                .border_1()
-                                .border_color(rgb(palette.warning))
-                                .bg(rgba((palette.warning << 8) | 0x14))
-                                .px_3()
-                                .py_2()
-                                .text_size(px(12.))
-                                .text_color(rgb(palette.text_muted))
-                                .child(message),
-                        )
-                    })
-                    .child(
-                        div()
-                            .grid()
-                            .grid_cols(2)
-                            .gap_2()
-                            .child(cloud_sync_status_item(
-                                palette,
-                                t!("settings.syncStatus"),
-                                t!(sync_state_key).to_string(),
-                            ))
-                            .child(cloud_sync_status_item(
+                        ))
+                        .when(!form_enabled, |this| {
+                            this.child(
+                                div()
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(rgb(palette.warning))
+                                    .bg(rgba((palette.warning << 8) | 0x14))
+                                    .p_3()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .text_size(px(12.))
+                                            .text_color(rgb(palette.text_muted))
+                                            .child(t!("settings.syncMasterPasswordMissingDesc")),
+                                    )
+                                    .child(settings_button(
+                                        "cloud-open-security",
+                                        t!("settings.openSecuritySettings"),
+                                        cx.listener(|this, _, _, cx| {
+                                            this.with_app(cx, |app, cx| {
+                                                app.focus_settings_tab(SettingsTab::Security, cx);
+                                            });
+                                        }),
+                                    )),
+                            )
+                        })
+                        .when_some(validation_message, |this, message| {
+                            this.child(
+                                div()
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(rgb(palette.warning))
+                                    .bg(rgba((palette.warning << 8) | 0x14))
+                                    .px_3()
+                                    .py_2()
+                                    .text_size(px(12.))
+                                    .text_color(rgb(palette.text_muted))
+                                    .child(message),
+                            )
+                        })
+                        .child(settings_search_item(
+                            "settings.syncProvider",
+                            settings_form_row(
                                 palette,
                                 t!("settings.syncProvider"),
-                                provider_label,
-                            ))
-                            .child(cloud_sync_status_item(
-                                palette,
-                                t!("settings.lastSyncCheck"),
-                                last_checked,
-                            ))
-                            .child(cloud_sync_status_item(
-                                palette,
-                                t!("settings.lastSyncAt"),
-                                last_synced,
-                            ))
-                            .child(cloud_sync_status_item(
-                                palette,
-                                t!("settings.currentOperation"),
-                                current_operation,
-                            )),
-                    )
-                    .when(!self.cloud_sync.status().is_empty(), |this| {
-                        this.child(
-                            div()
-                                .min_w_0()
-                                .rounded_md()
-                                .border_1()
-                                .border_color(rgb(palette.border))
-                                .bg(rgb(palette.surface_elevated))
-                                .px_3()
-                                .py_2()
-                                .text_size(px(12.))
-                                .text_color(rgb(palette.text_muted))
-                                .child(self.cloud_sync.status().to_string()),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_1()
-                            .child(cloud_sync_action_button(
-                                palette,
-                                "settings-provider-cloud-sync-test",
-                                t!("settings.testConnection"),
-                                can_run_actions,
-                                cx.listener(|this, _, _, cx| {
-                                    this.run_provider_cloud_sync_test(cx);
-                                }),
-                            ))
-                            .child(cloud_sync_action_button(
-                                palette,
-                                "settings-provider-cloud-sync-push",
-                                t!("settings.syncPushNow"),
-                                can_run_enabled_actions,
-                                cx.listener(|this, _, window, cx| {
-                                    this.prompt_provider_cloud_sync_push(window, cx);
-                                }),
-                            ))
-                            .when(
-                                nyaterm_core::cloud_sync::needs_gist_capacity_recovery(
-                                    &self.cloud_sync.settings().provider,
-                                    self.cloud_sync.status(),
+                                None,
+                                self.cloud_sync_provider_select(
+                                    &active_cloud_provider,
+                                    form_enabled,
+                                    cx,
                                 ),
-                                |row| {
-                                    row.child(cloud_sync_action_button(
-                                        palette,
-                                        "settings-provider-capacity-retry",
-                                        t!("settings.syncCapacityRetry"),
-                                        can_run_enabled_actions,
-                                        cx.listener(|this, _, window, cx| {
-                                            this.prompt_provider_cloud_sync_push(window, cx)
-                                        }),
-                                    ))
-                                },
                             )
-                            .child(cloud_sync_action_button(
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.deviceName",
+                            settings_form_row(
                                 palette,
-                                "settings-provider-cloud-sync-pull",
-                                t!("settings.syncPullNow"),
-                                can_run_enabled_actions,
-                                cx.listener(|this, _, window, cx| {
-                                    this.prompt_provider_cloud_sync_pull(window, cx);
-                                }),
-                            )),
-                    ),
+                                t!("settings.deviceName"),
+                                None,
+                                self.cloud_sync_input(
+                                    "cloud-sync-device-name",
+                                    t!("settings.deviceName"),
+                                    self.cloud_sync.settings().device_name.clone(),
+                                    CloudSyncInputField::DeviceName,
+                                    cx,
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.remoteNamespace",
+                            settings_form_row(
+                                palette,
+                                t!("settings.remoteNamespace"),
+                                Some(SharedString::from(t!("settings.remoteNamespaceDesc"))),
+                                self.cloud_sync_input(
+                                    "cloud-sync-remote-root",
+                                    t!("settings.remoteNamespace"),
+                                    self.cloud_sync.settings().remote_root.clone(),
+                                    CloudSyncInputField::RemoteRoot,
+                                    cx,
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(provider_fields),
+                )
+                .into_any_element(),
+                cx,
             ))
-            .child(settings_form_section(
-                palette,
-                Some(t!("settings.syncConflictSection")),
-                None,
-                if crate::features::sync::uses_causal_sync(self.cloud_sync.settings())
-                    && self.cloud_sync.v4_preview.is_some()
-                {
-                    self.cloud_sync_preview(can_run_enabled_actions, cx)
-                } else if let Some(conflict) = cloud_conflict {
-                    self.cloud_sync_conflict_banner(conflict, cx)
-                        .into_any_element()
-                } else {
+            .child(self.cloud_sync_selection_section(auto_sync_enabled, cx))
+            .child(settings_search_item(
+                "settings.autoSyncStrategy",
+                settings_preference_section(
+                    palette,
+                    Some(t!("settings.autoSyncStrategy")),
+                    None,
+                    settings_preference_rows(palette)
+                        .child(settings_search_item(
+                            "settings.autoCheckOnStartup",
+                            settings_preference_toggle_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.autoCheckOnStartup"),
+                                None,
+                                settings_switch_with_enabled(
+                                    palette,
+                                    "cloud-auto-check",
+                                    self.cloud_sync.settings().auto_check_on_startup,
+                                    auto_sync_enabled,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_cloud_sync_auto_check(cx);
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.autoPushOnChange",
+                            settings_preference_toggle_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.autoPushOnChange"),
+                                Some(SharedString::from(t!("settings.autoPushOnChangeDesc"))),
+                                settings_switch_with_enabled(
+                                    palette,
+                                    "cloud-auto-push",
+                                    self.cloud_sync.settings().auto_push_on_change,
+                                    auto_sync_enabled,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_cloud_sync_auto_push(cx);
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.autoPullRemoteChanges",
+                            settings_preference_toggle_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.autoPullRemoteChanges"),
+                                Some(SharedString::from(t!("settings.autoPullRemoteChangesDesc"))),
+                                settings_switch_with_enabled(
+                                    palette,
+                                    "cloud-auto-pull-remote-changes",
+                                    self.cloud_sync.settings().auto_pull_remote_changes,
+                                    auto_sync_enabled,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_cloud_sync_auto_pull_remote_changes(cx);
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.syncDebounceSeconds",
+                            settings_preference_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.syncDebounceSeconds"),
+                                Some(SharedString::from(t!("settings.syncDebounceSecondsDesc"))),
+                                self.existing_number_input_box("cloud-sync.number.debounce"),
+                            )
+                            .into_any_element(),
+                            cx,
+                        )),
+                )
+                .into_any_element(),
+                cx,
+            ))
+            .child(settings_search_item(
+                "settings.manualSyncActions",
+                settings_form_section(
+                    palette,
+                    Some(t!("settings.manualSyncActions")),
+                    None,
                     div()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(rgb(palette.border))
-                        .px_4()
-                        .py_5()
-                        .text_center()
-                        .text_size(px(12.))
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("settings.noSyncConflict"))
-                        .into_any_element()
-                },
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .when_some(action_block_message, |this, message| {
+                            this.child(
+                                div()
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(rgb(palette.warning))
+                                    .bg(rgba((palette.warning << 8) | 0x14))
+                                    .px_3()
+                                    .py_2()
+                                    .text_size(px(12.))
+                                    .text_color(rgb(palette.text_muted))
+                                    .child(message),
+                            )
+                        })
+                        .child(
+                            div()
+                                .grid()
+                                .grid_cols(2)
+                                .gap_2()
+                                .child(cloud_sync_status_item(
+                                    palette,
+                                    t!("settings.syncStatus"),
+                                    t!(sync_state_key).to_string(),
+                                ))
+                                .child(cloud_sync_status_item(
+                                    palette,
+                                    t!("settings.syncProvider"),
+                                    provider_label,
+                                ))
+                                .child(cloud_sync_status_item(
+                                    palette,
+                                    t!("settings.lastSyncCheck"),
+                                    last_checked,
+                                ))
+                                .child(cloud_sync_status_item(
+                                    palette,
+                                    t!("settings.lastSyncAt"),
+                                    last_synced,
+                                ))
+                                .child(cloud_sync_status_item(
+                                    palette,
+                                    t!("settings.currentOperation"),
+                                    current_operation,
+                                )),
+                        )
+                        .when(!self.cloud_sync.status().is_empty(), |this| {
+                            this.child(
+                                div()
+                                    .min_w_0()
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(rgb(palette.border))
+                                    .bg(rgb(palette.surface_elevated))
+                                    .px_3()
+                                    .py_2()
+                                    .text_size(px(12.))
+                                    .text_color(rgb(palette.text_muted))
+                                    .child(self.cloud_sync.status().to_string()),
+                            )
+                        })
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap_1()
+                                .child(cloud_sync_action_button(
+                                    palette,
+                                    "settings-provider-cloud-sync-test",
+                                    t!("settings.testConnection"),
+                                    can_run_actions,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.run_provider_cloud_sync_test(cx);
+                                    }),
+                                ))
+                                .child(cloud_sync_action_button(
+                                    palette,
+                                    "settings-provider-cloud-sync-push",
+                                    t!("settings.syncPushNow"),
+                                    can_run_enabled_actions,
+                                    cx.listener(|this, _, window, cx| {
+                                        this.prompt_provider_cloud_sync_push(window, cx);
+                                    }),
+                                ))
+                                .when(
+                                    nyaterm_core::cloud_sync::needs_gist_capacity_recovery(
+                                        &self.cloud_sync.settings().provider,
+                                        self.cloud_sync.status(),
+                                    ),
+                                    |row| {
+                                        row.child(cloud_sync_action_button(
+                                            palette,
+                                            "settings-provider-capacity-retry",
+                                            t!("settings.syncCapacityRetry"),
+                                            can_run_enabled_actions,
+                                            cx.listener(|this, _, window, cx| {
+                                                this.prompt_provider_cloud_sync_push(window, cx)
+                                            }),
+                                        ))
+                                    },
+                                )
+                                .child(cloud_sync_action_button(
+                                    palette,
+                                    "settings-provider-cloud-sync-pull",
+                                    t!("settings.syncPullNow"),
+                                    can_run_enabled_actions,
+                                    cx.listener(|this, _, window, cx| {
+                                        this.prompt_provider_cloud_sync_pull(window, cx);
+                                    }),
+                                )),
+                        ),
+                )
+                .into_any_element(),
+                cx,
+            ))
+            .child(settings_search_item(
+                "settings.syncConflictSection",
+                settings_form_section(
+                    palette,
+                    Some(t!("settings.syncConflictSection")),
+                    None,
+                    if crate::features::sync::uses_causal_sync(self.cloud_sync.settings())
+                        && self.cloud_sync.v4_preview.is_some()
+                    {
+                        self.cloud_sync_preview(can_run_enabled_actions, cx)
+                    } else if let Some(conflict) = cloud_conflict {
+                        self.cloud_sync_conflict_banner(conflict, cx)
+                            .into_any_element()
+                    } else {
+                        div()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(rgb(palette.border))
+                            .px_4()
+                            .py_5()
+                            .text_center()
+                            .text_size(px(12.))
+                            .text_color(rgb(palette.text_muted))
+                            .child(t!("settings.noSyncConflict"))
+                            .into_any_element()
+                    },
+                )
+                .into_any_element(),
+                cx,
             ))
     }
 }

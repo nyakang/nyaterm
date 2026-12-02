@@ -1,3 +1,4 @@
+use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_rows;
 use crate::features::pages::settings::settings_preference_toggle_row;
 use std::collections::HashMap;
@@ -47,45 +48,61 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .gap_6()
-            .child(appearance_form_section_with_action(
-                palette,
-                t!("themeDesigner.sectionTitle"),
-                None,
-                manage_themes,
-                settings_preference_rows(palette)
-                    .child(self.appearance_theme_settings(cx))
-                    .child(appearance_settings_field(
-                        palette,
-                        self.content_width,
-                        t!("settings.terminalTheme"),
-                        None,
-                        self.appearance_theme_select(true, cx),
-                    ))
-                    .child(appearance_settings_field(
-                        palette,
-                        self.content_width,
-                        t!("settings.minimumContrastRatio"),
-                        Some(SharedString::from(
-                            t!("settings.minimumContrastRatioDesc"),
+            .child(settings_search_item(
+                "themeDesigner.sectionTitle",
+                appearance_form_section_with_action(
+                    palette,
+                    t!("themeDesigner.sectionTitle"),
+                    None,
+                    manage_themes,
+                    settings_preference_rows(palette)
+                        .child(self.appearance_theme_settings(cx))
+                        .child(settings_search_item(
+                            "settings.terminalTheme",
+                            appearance_settings_field(
+                                palette,
+                                self.content_width,
+                                t!("settings.terminalTheme"),
+                                None,
+                                self.appearance_theme_select(true, cx),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.minimumContrastRatio",
+                            appearance_settings_field(
+                                palette,
+                                self.content_width,
+                                t!("settings.minimumContrastRatio"),
+                                Some(SharedString::from(t!("settings.minimumContrastRatioDesc"))),
+                                self.appearance_contrast_select(cx),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.boldDefaultForeground",
+                            settings_preference_toggle_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.boldDefaultForeground"),
+                                Some(SharedString::from(t!("settings.boldDefaultForegroundDesc"))),
+                                settings_switch(
+                                    palette,
+                                    "appearance-bold-default-foreground",
+                                    self.settings.summary().bold_default_foreground,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_bold_default_foreground(cx);
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
                         )),
-                        self.appearance_contrast_select(cx),
-                    ))
-                    .child(settings_preference_toggle_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.boldDefaultForeground"),
-                        Some(SharedString::from(t!(
-                            "settings.boldDefaultForegroundDesc"
-                        ))),
-                        settings_switch(
-                            palette,
-                            "appearance-bold-default-foreground",
-                            self.settings.summary().bold_default_foreground,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_bold_default_foreground(cx);
-                            }),
-                        ),
-                    )),
+                )
+                .into_any_element(),
+                cx,
             ))
             .child(self.window_background_section(cx))
             .map(|element| {
@@ -93,124 +110,155 @@ impl SettingsPanel {
                 let element = element.child(self.window_decorations_section(cx));
                 element
             })
-            .child(settings_preference_section(
-                palette,
-                Some(t!("settings.backgroundImage")),
-                Some(t!("settings.backgroundImageDesc")),
-                {
-                    let path_label = self
-                        .settings
-                        .summary()
-                        .background_image_path
-                        .as_deref()
-                        .map(|p| {
-                            if p.chars().count() > 56 {
-                                format!(
-                                    "…{}",
-                                    p.chars()
-                                        .rev()
-                                        .take(52)
-                                        .collect::<String>()
-                                        .chars()
-                                        .rev()
-                                        .collect::<String>()
-                                )
-                            } else {
-                                p.to_string()
-                            }
-                        })
-                        .unwrap_or_else(|| t!("settings.backgroundImageEmpty").to_string());
-                    let has_image = self.settings.summary().background_image_path.is_some();
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_5()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
-                                        .flex()
-                                        .items_center()
-                                        .min_w_0()
-                                        .flex_1()
-                                        .px_3()
-                                        .rounded_sm()
-                                        .border_1()
-                                        .border_color(rgb(palette.border))
-                                        .bg(rgb(palette.input))
-                                        .font_family(crate::features::shell::gpui_code_font_family())
-                                        .text_size(px(11.))
-                                        .text_color(rgb(if has_image {
-                                            palette.text
-                                        } else {
-                                            palette.text_muted
-                                        }))
-                                        .child(div().min_w_0().truncate().child(path_label)),
-                                )
-                                .child(appearance_icon_text_button(
-                                    palette,
-                                    "appearance-wallpaper-browse",
-                                    "icons/conn/folder.svg",
-                                    t!("settings.selectBackgroundImage"),
-                                    cx.listener(|this, _, _, cx| {
-                                        this.prompt_background_image(cx);
-                                    }),
-                                ))
-                                .when(has_image, |this| {
-                                    this.child(appearance_icon_text_button(
+            .child(settings_search_item(
+                "settings.backgroundImage",
+                settings_preference_section(
+                    palette,
+                    Some(t!("settings.backgroundImage")),
+                    Some(t!("settings.backgroundImageDesc")),
+                    {
+                        let path_label = self
+                            .settings
+                            .summary()
+                            .background_image_path
+                            .as_deref()
+                            .map(|p| {
+                                if p.chars().count() > 56 {
+                                    format!(
+                                        "…{}",
+                                        p.chars()
+                                            .rev()
+                                            .take(52)
+                                            .collect::<String>()
+                                            .chars()
+                                            .rev()
+                                            .collect::<String>()
+                                    )
+                                } else {
+                                    p.to_string()
+                                }
+                            })
+                            .unwrap_or_else(|| t!("settings.backgroundImageEmpty").to_string());
+                        let has_image = self.settings.summary().background_image_path.is_some();
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_5()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
+                                            .flex()
+                                            .items_center()
+                                            .min_w_0()
+                                            .flex_1()
+                                            .px_3()
+                                            .rounded_sm()
+                                            .border_1()
+                                            .border_color(rgb(palette.border))
+                                            .bg(rgb(palette.input))
+                                            .font_family(
+                                                crate::features::shell::gpui_code_font_family(),
+                                            )
+                                            .text_size(px(11.))
+                                            .text_color(rgb(if has_image {
+                                                palette.text
+                                            } else {
+                                                palette.text_muted
+                                            }))
+                                            .child(div().min_w_0().truncate().child(path_label)),
+                                    )
+                                    .child(appearance_icon_text_button(
                                         palette,
-                                        "appearance-wallpaper-clear",
-                                        "icons/fe/delete.svg",
-                                        t!("settings.removeBackgroundImage"),
+                                        "appearance-wallpaper-browse",
+                                        "icons/conn/folder.svg",
+                                        t!("settings.selectBackgroundImage"),
                                         cx.listener(|this, _, _, cx| {
-                                            this.clear_background_image(cx);
+                                            this.prompt_background_image(cx);
                                         }),
                                     ))
-                                }),
-                        )
-                        .child(appearance_settings_field(
-                            palette,
-                            self.content_width,
-                            t!("settings.backgroundImageFit"),
-                            None,
-                            self.appearance_background_fit_select(has_image, cx),
-                        ))
-                        .child(self.appearance_opacity_slider(AppearanceOpacity::Image, has_image, cx))
-                },
+                                    .when(has_image, |this| {
+                                        this.child(appearance_icon_text_button(
+                                            palette,
+                                            "appearance-wallpaper-clear",
+                                            "icons/fe/delete.svg",
+                                            t!("settings.removeBackgroundImage"),
+                                            cx.listener(|this, _, _, cx| {
+                                                this.clear_background_image(cx);
+                                            }),
+                                        ))
+                                    }),
+                            )
+                            .child(settings_search_item(
+                                "settings.backgroundImageFit",
+                                appearance_settings_field(
+                                    palette,
+                                    self.content_width,
+                                    t!("settings.backgroundImageFit"),
+                                    None,
+                                    self.appearance_background_fit_select(has_image, cx),
+                                )
+                                .into_any_element(),
+                                cx,
+                            ))
+                            .child(self.appearance_opacity_slider(
+                                AppearanceOpacity::Image,
+                                has_image,
+                                cx,
+                            ))
+                    },
+                )
+                .into_any_element(),
+                cx,
             ))
             .child(self.appearance_font_stack_settings_section(false, cx))
             .child(self.appearance_font_stack_settings_section(true, cx))
-            .child(settings_preference_section(
-                palette,
-                Some(t!("settings.cursorSettings")),
-                None,
-                settings_preference_rows(palette)
-                    .child(appearance_settings_field(
-                        palette,
-                        self.content_width,
-                        t!("settings.cursorStyle"),
-                        None,
-                        self.appearance_cursor_style_select(cx),
-                    ))
-                    .child(settings_preference_toggle_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.cursorBlink"),
-                        None,
-                        settings_switch(
-                            palette,
-                            "appearance-cursor-blink",
-                            self.settings.summary().cursor_blink,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_cursor_blink(cx);
-                            }),
-                        ),
-                    )),
+            .child(settings_search_item(
+                "settings.cursorSettings",
+                settings_preference_section(
+                    palette,
+                    Some(t!("settings.cursorSettings")),
+                    None,
+                    settings_preference_rows(palette)
+                        .child(settings_search_item(
+                            "settings.cursorStyle",
+                            appearance_settings_field(
+                                palette,
+                                self.content_width,
+                                t!("settings.cursorStyle"),
+                                None,
+                                self.appearance_cursor_style_select(cx),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.cursorBlink",
+                            settings_preference_toggle_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.cursorBlink"),
+                                None,
+                                settings_switch(
+                                    palette,
+                                    "appearance-cursor-blink",
+                                    self.settings.summary().cursor_blink,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_cursor_blink(cx);
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        )),
+                )
+                .into_any_element(),
+                cx,
             ))
     }
 
@@ -285,39 +333,74 @@ impl SettingsPanel {
         if terminal {
             let _font_size_label = self.settings.summary().terminal_font_size.to_string();
             content = content
-                .child(appearance_settings_field(
-                    palette,
-                    self.content_width,
-                    t!("settings.fontSize"),
-                    None,
-                    self.existing_number_input_box("appearance.number.terminal-font-size"),
+                .child(settings_search_item(
+                    "settings.fontSize",
+                    appearance_settings_field(
+                        palette,
+                        self.content_width,
+                        t!("settings.fontSize"),
+                        None,
+                        self.existing_number_input_box("appearance.number.terminal-font-size"),
+                    )
+                    .into_any_element(),
+                    cx,
                 ))
-                .child(appearance_settings_field(
-                    palette,
-                    self.content_width,
-                    t!("settings.terminalFontWeight"),
-                    None,
-                    self.appearance_font_weight_select(false, cx),
+                .child(settings_search_item(
+                    "settings.terminalFontWeight",
+                    appearance_settings_field(
+                        palette,
+                        self.content_width,
+                        t!("settings.terminalFontWeight"),
+                        None,
+                        self.appearance_font_weight_select(false, cx),
+                    )
+                    .into_any_element(),
+                    cx,
                 ))
-                .child(appearance_settings_field(
-                    palette,
-                    self.content_width,
-                    t!("settings.terminalFontWeightBold"),
-                    None,
-                    self.appearance_font_weight_select(true, cx),
+                .child(settings_search_item(
+                    "settings.terminalFontWeightBold",
+                    appearance_settings_field(
+                        palette,
+                        self.content_width,
+                        t!("settings.terminalFontWeightBold"),
+                        None,
+                        self.appearance_font_weight_select(true, cx),
+                    )
+                    .into_any_element(),
+                    cx,
                 ));
         } else {
             let _font_size_label = self.settings.summary().ui_font_size.to_string();
-            content = content.child(appearance_settings_field(
-                palette,
-                self.content_width,
-                t!("settings.uiFontSize"),
-                None,
-                self.existing_number_input_box("appearance.number.ui-font-size"),
+            content = content.child(settings_search_item(
+                "settings.uiFontSize",
+                appearance_settings_field(
+                    palette,
+                    self.content_width,
+                    t!("settings.uiFontSize"),
+                    None,
+                    self.existing_number_input_box("appearance.number.ui-font-size"),
+                )
+                .into_any_element(),
+                cx,
             ));
         }
 
-        appearance_form_section_with_action(palette, title, Some(desc.into()), add_action, content)
+        settings_search_item(
+            if terminal {
+                "settings.terminalFontFamily"
+            } else {
+                "settings.uiFontFamily"
+            },
+            appearance_form_section_with_action(
+                palette,
+                title,
+                Some(desc.into()),
+                add_action,
+                content,
+            )
+            .into_any_element(),
+            cx,
+        )
     }
 
     fn appearance_font_stack_rows(

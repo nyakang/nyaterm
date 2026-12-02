@@ -1,3 +1,4 @@
+use crate::features::pages::settings::global_search::item as settings_search_item;
 use gpui::{Context, IntoElement, div, prelude::*, px, rgb, rgba};
 use nyaterm_core::connection_tree::NodeKind;
 use nyaterm_core::models::sessions::{Group, SavedConnection};
@@ -115,16 +116,21 @@ impl SettingsPanel {
             }));
         let mut content = div().flex().flex_col().gap_3().child(radio);
         if mode == StartupMode::LastSession {
-            content = content.child(settings_form_row(
-                palette,
-                t!("settings.startupRestoreWindowLayout"),
-                None,
-                settings_switch(
+            content = content.child(settings_search_item(
+                "settings.startupRestoreWindowLayout",
+                settings_form_row(
                     palette,
-                    "general-startup-restore-window-layout",
-                    self.settings.summary().startup_restore_window_layout,
-                    cx.listener(|this, _, _, cx| this.toggle_startup_restore_window_layout(cx)),
-                ),
+                    t!("settings.startupRestoreWindowLayout"),
+                    None,
+                    settings_switch(
+                        palette,
+                        "general-startup-restore-window-layout",
+                        self.settings.summary().startup_restore_window_layout,
+                        cx.listener(|this, _, _, cx| this.toggle_startup_restore_window_layout(cx)),
+                    ),
+                )
+                .into_any_element(),
+                cx,
             ));
         } else if mode == StartupMode::Specified {
             let targets = self.settings.summary().startup_targets.clone();
@@ -206,16 +212,21 @@ impl SettingsPanel {
                         .p_3()
                         .child(rows.overflow_y_scrollbar()),
                 )
-                .child(settings_form_row(
-                    palette,
-                    t!("settings.startupAdd"),
-                    None,
-                    self.startup_select_control(
-                        format!("settings.startup.target.{}", targets.len()),
-                        options,
+                .child(settings_search_item(
+                    "settings.startupAdd",
+                    settings_form_row(
+                        palette,
+                        t!("settings.startupAdd"),
                         None,
-                        cx,
-                    ),
+                        self.startup_select_control(
+                            format!("settings.startup.target.{}", targets.len()),
+                            options,
+                            None,
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    cx,
                 ))
                 .child(
                     div()
@@ -226,11 +237,16 @@ impl SettingsPanel {
         } else if matches!(mode, StartupMode::Unknown(_)) {
             content = content.child(t!("settings.startupUnknown").to_string());
         }
-        settings_preference_section(
-            palette,
-            Some(t!("settings.startupTitle")),
-            Some(t!("settings.startupHint")),
-            content,
+        settings_search_item(
+            "settings.startupTitle",
+            settings_preference_section(
+                palette,
+                Some(t!("settings.startupTitle")),
+                Some(t!("settings.startupHint")),
+                content,
+            )
+            .into_any_element(),
+            cx,
         )
     }
 }

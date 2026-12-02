@@ -174,6 +174,17 @@ impl NyaTermApp {
         tab: SettingsTab,
         cx: &mut Context<Self>,
     ) {
+        let panel = self.settings_panel.clone();
+        cx.defer(move |cx| panel.update(cx, |panel, cx| panel.clear_global_search(cx)));
+        self.focus_settings_tab_from_search(tab, cx);
+    }
+
+    /// Search keeps its pending anchor until the target snapshot has been laid out.
+    pub(in crate::features::pages::settings) fn focus_settings_tab_from_search(
+        &mut self,
+        tab: SettingsTab,
+        cx: &mut Context<Self>,
+    ) {
         if tab != SettingsTab::Search {
             self.collapse_open_search_engine(cx);
         }

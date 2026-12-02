@@ -1,3 +1,4 @@
+use crate::features::pages::settings::global_search::item as settings_search_item;
 use nyaterm_ui::icons::{SEARCH_ENGINE_ICON_IDS, search_engine_icon};
 use rust_i18n::t;
 
@@ -58,7 +59,7 @@ impl SettingsPanel {
         )
         .into_any_element();
 
-        search_engine_settings_section(
+        settings_search_item("settings.customEngines", search_engine_settings_section(
             palette,
             t!("settings.customEngines"),
             t!("settings.engineUrlHint"),
@@ -402,7 +403,7 @@ impl SettingsPanel {
                             })),
                     )
                 }),
-        )
+        ).into_any_element(), cx)
     }
 }
 

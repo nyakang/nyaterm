@@ -3384,6 +3384,13 @@
     "unread": "Non lu"
   },
   "settings": {
+    "globalSearch": {
+      "placeholder": "Rechercher un paramètre…",
+      "results": "Résultats · %{count}",
+      "empty": "Aucun paramètre trouvé. Essayez un autre nom ou mot-clé.",
+      "clear": "Effacer la recherche",
+      "revealHint": "Pour trouver « %{name} », utilisez les options de cette section pour afficher ce paramètre."
+    },
     "connectionTypesSummary": "%{count} types affichés · Par défaut : %{kind}",
     "basicPreferences": "Réglages de base",
     "windowConnectionBehavior": "Comportement des fenêtres et des connexions",

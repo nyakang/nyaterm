@@ -1,3 +1,4 @@
+use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_rows;
 use gpui::{
     Context, IntoElement, KeyDownEvent, MouseButton, SharedString, div, prelude::*, px, rgb,
@@ -44,32 +45,42 @@ impl SettingsPanel {
         );
         let fallback = requested != WindowMaterial::Opaque && !native;
         let content_enabled = native || self.settings.summary().background_image_path.is_some();
-        settings_preference_section(
-            palette,
-            Some(t!("settings.windowBackground")),
-            None,
-            settings_preference_rows(palette)
-                .child(settings_preference_row(
-                    palette,
-                    self.content_width,
-                    t!("settings.windowMaterial"),
-                    Some(SharedString::from(t!("settings.windowMaterialDesc"))),
-                    material,
-                ))
-                .when(fallback, |this| {
-                    this.child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(palette.text_muted))
-                            .child(t!("settings.windowMaterialFallback")),
-                    )
-                })
-                .child(self.appearance_opacity_slider(AppearanceOpacity::Window, native, cx))
-                .child(self.appearance_opacity_slider(
-                    AppearanceOpacity::Content,
-                    content_enabled,
-                    cx,
-                )),
+        settings_search_item(
+            "settings.windowBackground",
+            settings_preference_section(
+                palette,
+                Some(t!("settings.windowBackground")),
+                None,
+                settings_preference_rows(palette)
+                    .child(settings_search_item(
+                        "settings.windowMaterial",
+                        settings_preference_row(
+                            palette,
+                            self.content_width,
+                            t!("settings.windowMaterial"),
+                            Some(SharedString::from(t!("settings.windowMaterialDesc"))),
+                            material,
+                        )
+                        .into_any_element(),
+                        cx,
+                    ))
+                    .when(fallback, |this| {
+                        this.child(
+                            div()
+                                .text_sm()
+                                .text_color(rgb(palette.text_muted))
+                                .child(t!("settings.windowMaterialFallback")),
+                        )
+                    })
+                    .child(self.appearance_opacity_slider(AppearanceOpacity::Window, native, cx))
+                    .child(self.appearance_opacity_slider(
+                        AppearanceOpacity::Content,
+                        content_enabled,
+                        cx,
+                    )),
+            )
+            .into_any_element(),
+            cx,
         )
     }
 
@@ -104,7 +115,7 @@ impl SettingsPanel {
             ),
         };
         let mouse_focus = focus.clone();
-        settings_preference_row(
+        let row = settings_preference_row(
             palette,
             self.content_width,
             label,
@@ -155,6 +166,12 @@ impl SettingsPanel {
                 AppearanceOpacity::Window => this.set_window_background_opacity(next, cx),
             }
             cx.stop_propagation();
-        }))
+        }));
+        let key = match target {
+            AppearanceOpacity::Image => "settings.backgroundImageOpacity",
+            AppearanceOpacity::Content => "settings.backgroundContentOpacity",
+            AppearanceOpacity::Window => "settings.windowBackgroundOpacity",
+        };
+        settings_search_item(key, row.into_any_element(), cx)
     }
 }

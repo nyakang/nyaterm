@@ -3384,6 +3384,13 @@
     "unread": "Não lido"
   },
   "settings": {
+    "globalSearch": {
+      "placeholder": "Pesquisar configurações…",
+      "results": "Resultados · %{count}",
+      "empty": "Nenhuma configuração encontrada. Tente outro nome ou palavra-chave.",
+      "clear": "Limpar pesquisa",
+      "revealHint": "Para encontrar “%{name}”, use as opções desta seção para exibir a configuração."
+    },
     "connectionTypesSummary": "%{count} tipos visíveis · Padrão: %{kind}",
     "basicPreferences": "Configurações básicas",
     "windowConnectionBehavior": "Comportamento de janelas e conexões",

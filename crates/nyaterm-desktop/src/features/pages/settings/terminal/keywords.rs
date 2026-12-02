@@ -1,3 +1,4 @@
+use crate::features::pages::settings::global_search::item as settings_search_item;
 use rust_i18n::t;
 
 use gpui::{
@@ -267,7 +268,7 @@ impl SettingsPanel {
                 .flex()
                 .flex_col()
                 .gap_0()
-                .child(settings_form_row(
+                .child(settings_search_item("settings.keywordHighlighting", settings_form_row(
                     palette,
                     t!("settings.keywordHighlighting"),
                     Some(t!("settings.keywordHighlightMasterHint").into()),
@@ -279,8 +280,8 @@ impl SettingsPanel {
                             this.toggle_keyword_highlights(cx);
                         }),
                     ),
-                ))
-                .child(settings_form_row(
+                ).into_any_element(), cx))
+                .child(settings_search_item("settings.lineRoleHighlighting", settings_form_row(
                     palette,
                     t!("settings.lineRoleHighlighting"),
                     Some(SharedString::from(
@@ -297,7 +298,7 @@ impl SettingsPanel {
                                 this.toggle_line_role_highlights(cx);
                             }),
                         )),
-                ))
+                ).into_any_element(), cx))
                 .child(
                         div()
                             .flex()

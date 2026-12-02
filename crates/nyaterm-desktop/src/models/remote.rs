@@ -3,7 +3,7 @@ pub(crate) use nyaterm_remote_monitor_gpui::models::{
     RemoteProcessSortKey,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum SettingsTab {
     General,
     Appearance,

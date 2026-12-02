@@ -1,3 +1,4 @@
+use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_rows;
 use gpui::{Context, IntoElement, div, prelude::*, px, rgb};
 use nyaterm_core::themes::appearance::{SystemAppearance, ThemeMode};
@@ -27,26 +28,36 @@ impl SettingsPanel {
                 if system { "system" } else { "manual" },
                 cx,
             ));
-        let mut content = settings_preference_rows(palette).child(settings_preference_row(
-            palette,
-            self.content_width,
-            t!("settings.themeMode"),
-            None,
-            mode_tabs,
+        let mut content = settings_preference_rows(palette).child(settings_search_item(
+            "settings.themeMode",
+            settings_preference_row(
+                palette,
+                self.content_width,
+                t!("settings.themeMode"),
+                None,
+                mode_tabs,
+            )
+            .into_any_element(),
+            cx,
         ));
         if system {
             let light = self.system_theme_card(SystemAppearance::Light, cx);
             let dark = self.system_theme_card(SystemAppearance::Dark, cx);
             content = content.child(div().flex().flex_wrap().gap_3().child(light).child(dark));
         } else {
-            content = content.child(settings_preference_row(
-                palette,
-                self.content_width,
-                t!("settings.theme"),
-                None,
-                div()
-                    .w_full()
-                    .child(self.appearance_theme_select(false, cx)),
+            content = content.child(settings_search_item(
+                "settings.theme",
+                settings_preference_row(
+                    palette,
+                    self.content_width,
+                    t!("settings.theme"),
+                    None,
+                    div()
+                        .w_full()
+                        .child(self.appearance_theme_select(false, cx)),
+                )
+                .into_any_element(),
+                cx,
             ));
         }
         content

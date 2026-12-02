@@ -3384,6 +3384,13 @@
     "unread": "Unread"
   },
   "settings": {
+    "globalSearch": {
+      "placeholder": "Search settings…",
+      "results": "Search results · %{count}",
+      "empty": "No matching settings. Try another name or keyword.",
+      "clear": "Clear search",
+      "revealHint": "To find “%{name}”, use the options in this section to reveal the setting."
+    },
     "connectionTypesSummary": "Showing %{count} types · Default: %{kind}",
     "basicPreferences": "Basic settings",
     "windowConnectionBehavior": "Window and connection behavior",

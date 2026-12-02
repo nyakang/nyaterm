@@ -3384,6 +3384,13 @@
     "unread": "未读"
   },
   "settings": {
+    "globalSearch": {
+      "placeholder": "搜索设置…",
+      "results": "搜索结果 · %{count} 项",
+      "empty": "没有找到匹配的设置，请尝试其他名称或关键词。",
+      "clear": "清空搜索",
+      "revealHint": "要找到“%{name}”，请先通过此分组中的选项显示该设置。"
+    },
     "connectionTypesSummary": "已显示 %{count} 种 · 默认 %{kind}",
     "basicPreferences": "基础设置",
     "windowConnectionBehavior": "窗口与连接行为",
