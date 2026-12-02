@@ -766,6 +766,7 @@ pub(super) fn terminal_frame_snapshot_prefetch_offset(
     }
     terminal_visual_display_offset(scroll_offset, residual_lines, scrollback_len)
 }
+#[cfg(test)]
 pub(super) fn terminal_snapshot_frame_matches_scroll_target(
     frame_offset: usize,
     scroll_offset: usize,
