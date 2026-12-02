@@ -1,6 +1,6 @@
 use super::assist_state::CredentialPromptInstance;
 use super::command_suggestions::{
-    SUGGESTION_OVERLAY_FOOTER_HEIGHT, SUGGESTION_OVERLAY_HEADER_HEIGHT,
+    SUGGESTION_OVERLAY_FOOTER_HEIGHT, SUGGESTION_OVERLAY_HEADER_HEIGHT, SuggestionOverlayTarget,
     suggestion_overlay_desired_height,
 };
 use crate::features::NyaTermApp;
@@ -13,8 +13,8 @@ use crate::models::{
 use crate::models::{credential_autofill_target_display_name, credential_autofill_target_subtitle};
 use futures::StreamExt as _;
 use gpui::{
-    Context, FontWeight, IntoElement, KeyDownEvent, SharedString, div, prelude::*, px, rgb, rgba,
-    svg,
+    Bounds, Context, FontWeight, IntoElement, KeyDownEvent, Pixels, SharedString, anchored, div,
+    point, prelude::*, px, rgb, rgba, svg,
 };
 use nyaterm_core::credential_autofill::matching::detect_live_prompt_kind as credential_autofill_detect_prompt_kind;
 use nyaterm_core::{CredentialPromptKind, TerminalInputState, truncate_preview};
@@ -911,6 +911,7 @@ impl NyaTermApp {
 
     pub(in crate::features) fn credential_suggestions_overlay(
         &self,
+        viewport_bounds: Bounds<Pixels>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let palette = self.theme_palette();
@@ -928,12 +929,14 @@ impl NyaTermApp {
         };
         let menu_w = 340.0_f32;
         let menu_h = suggestion_overlay_desired_height(state.matches.len(), 36.0);
-        let Some(placement) = self.suggestion_overlay_position_for_session(
+        let Some(placement) = self.suggestion_overlay_position_for_session_in_bounds(
             Some(&state.session_id),
-            cursor_row,
-            cursor_col,
-            menu_w,
-            menu_h,
+            SuggestionOverlayTarget {
+                cursor: (cursor_row, cursor_col),
+                menu_size: (menu_w, menu_h),
+            },
+            viewport_bounds,
+            suggestion_overlay_desired_height(1, 36.0),
         ) else {
             return div().into_any_element();
         };
@@ -1052,13 +1055,12 @@ impl NyaTermApp {
             );
         }
 
-        div()
+        let menu = div()
             .id(SharedString::from("credential-suggestions-overlay"))
-            .absolute()
+            .debug_selector(|| "credential-suggestions-overlay".into())
+            .relative()
             .occlude()
-            .left(px(placement.x))
-            .top(px(placement.y))
-            .w(px(menu_w))
+            .w(px(placement.width))
             .h(px(placement.height))
             .flex()
             .flex_col()
@@ -1116,6 +1118,11 @@ impl NyaTermApp {
                     .text_color(rgb(palette.text_dimmed))
                     .child(footer),
             )
+            .into_any_element();
+        anchored()
+            .position(point(px(placement.x), px(placement.y)))
+            .snap_to_window()
+            .child(menu)
             .into_any_element()
     }
 }

@@ -85,12 +85,13 @@ impl NyaTermApp {
             cx.stop_propagation();
             return;
         }
-        if event.prefer_character_input
+        if (event.prefer_character_input
             && event
                 .keystroke
                 .key_char
                 .as_ref()
-                .is_some_and(|text| !text.is_empty())
+                .is_some_and(|text| !text.is_empty()))
+            || self.terminal_prefers_option_text(&event.keystroke)
         {
             if self
                 .terminal
@@ -100,9 +101,9 @@ impl NyaTermApp {
                 cx.stop_propagation();
                 return;
             }
-            // Windows must translate this key into text (including AltGr/dead keys).
-            // Consuming it here prevents WM_CHAR; encoding key_char here would
-            // bypass composition. Text commits have no physical Kitty key release.
+            // Let the platform commit AltGr/Option text, including dead keys.
+            // Consuming the event prevents native text input; encoding key_char
+            // here would bypass composition. Text commits have no Kitty release.
             if let Some(id) = self.session.active_id_owned() {
                 let mut targets = self.sync_peer_session_ids(&id);
                 targets.push(id);
