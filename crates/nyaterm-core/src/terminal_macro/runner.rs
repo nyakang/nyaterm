@@ -178,13 +178,12 @@ impl MacroRunner {
                     if let Some(
                         condition @ (MacroStep::WaitText { .. } | MacroStep::WaitCommand { .. }),
                     ) = self.steps.get(self.cursor + 1)
+                        && self.armed != Some(self.cursor + 1)
                     {
-                        if self.armed != Some(self.cursor + 1) {
-                            return RunAction::Arm {
-                                step: self.cursor + 1,
-                                condition: condition.clone(),
-                            };
-                        }
+                        return RunAction::Arm {
+                            step: self.cursor + 1,
+                            condition: condition.clone(),
+                        };
                     }
                     return RunAction::Send(step);
                 }
