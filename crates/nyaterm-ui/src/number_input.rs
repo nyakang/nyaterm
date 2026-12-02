@@ -250,13 +250,16 @@ impl NyaNumberInputState {
                 .default_value(value)
                 .placeholder(placeholder)
                 .mask_pattern(mask_pattern)
-                .min(self.options.min)
                 .max(self.options.max)
                 .step(self.options.step)
                 .validate(move |text, _| draft_options.accepts_draft(text));
             // Only the infinity cycle needs caller-controlled stepping.
             if self.options.allow_infinity {
+                // The wrapper owns the lower bound: a native min would disable
+                // the button that steps the minimum value to ∞.
                 state.set_step(None::<NumberStep>, window, cx);
+            } else {
+                state = state.min(self.options.min);
             }
             state
         });
@@ -794,6 +797,23 @@ mod tests {
                 .iter()
                 .any(|event| matches!(event, NyaNumberInputEvent::Submitted(_)))
         );
+    }
+
+    #[gpui::test]
+    fn decrement_button_at_minimum_enters_infinity(cx: &mut TestAppContext) {
+        let (field, cx) = number_fixture(
+            cx,
+            "1",
+            NyaNumberInputOptions::default()
+                .range(1., 9999.)
+                .allow_infinity(true),
+        );
+        for (x, expected) in [(16., "∞"), (16., "∞"), (204., "1")] {
+            cx.simulate_click(point(px(x), px(16.)), Modifiers::default());
+            cx.run_until_parked();
+            assert_eq!(field.read_with(cx, |field, cx| field.value(cx)), expected);
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
     }
 
     #[gpui::test]
