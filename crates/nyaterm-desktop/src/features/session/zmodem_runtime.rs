@@ -593,6 +593,9 @@ impl NyaTermApp {
             return (Vec::new(), false);
         }
         if self.zmodem_output_can_bypass_detector(session_id, data) {
+            self.zmodem_state_mut(session_id)
+                .detector
+                .note_passthrough(data);
             return (data.to_vec(), false);
         }
 
