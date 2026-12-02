@@ -50,8 +50,8 @@ fn with_x11_window(
     let (RawDisplayHandle::Xcb(display), RawWindowHandle::Xcb(handle)) =
         (display.as_raw(), handle.as_raw())
     else {
-        // Native Wayland has no general window-withdrawal request. Preserve the
-        // ordinary minimize fallback there, regardless of the desktop's name.
+        // Native Wayland has no general window-withdrawal request. The caller
+        // may fall back to minimization if the compositor advertises support.
         return false;
     };
     let Some(pointer) = display.connection else {

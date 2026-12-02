@@ -206,7 +206,7 @@
     "lock": "Bloquear tela",
     "update": "Verificar atualizações",
     "quit": "Sair do NyaTerm",
-    "unavailable": "Não foi possível esconder-se na bandeja neste momento. A janela foi minimizada normalmente.",
+    "unavailable": "Não foi possível ocultar a janela na bandeja.",
     "hide": "Ocultar na bandeja",
     "activeSessions": "Sessões ativas (%{count})",
     "noActiveSessions": "Nenhuma sessão ativa",

@@ -258,7 +258,7 @@ impl NyaTermApp {
                         rust_i18n::t!("tray.unavailable").to_string(),
                         cx,
                     );
-                    window.minimize_window();
+                    minimize_window_if_supported(window);
                 }
             }
             TrayAction::NewConnection => self.open_connection_editor(None, None, false, window, cx),
@@ -333,6 +333,18 @@ impl NyaTermApp {
             false
         }
     }
+}
+
+pub(in crate::features) fn minimize_window_if_supported(window: &mut Window) -> bool {
+    // The window option alone does not reflect Wayland compositor capabilities.
+    // For example, niri accepts set_minimized but does not minimize the window.
+    if !window.is_minimizable() || !window.window_controls().minimize {
+        return false;
+    }
+    // GPUI's test window does not implement native minimization.
+    #[cfg(not(test))]
+    window.minimize_window();
+    true
 }
 
 pub(crate) fn show_window(window: &mut Window, cx: &mut gpui::App) {
