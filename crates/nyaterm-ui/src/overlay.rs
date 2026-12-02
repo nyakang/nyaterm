@@ -1,11 +1,26 @@
 //! Shared modal input boundaries and overlay layout.
 use crate::{NyaButton, NyaButtonVariant, ThemePalette};
 use gpui::{
-    App, ClickEvent, IntoElement, MouseButton, SharedString, Stateful, Window, deferred, div,
-    prelude::*, px, rgb, rgba,
+    App, Bounds, ClickEvent, IntoElement, MouseButton, Pixels, SharedString, Stateful, Window,
+    deferred, div, point, prelude::*, px, rgb, rgba,
 };
 
 pub const MODAL_KEY_CONTEXT: &str = "NyaModal";
+
+/// Window coordinates available to overlays, excluding client-decoration shadows
+/// and system occlusion. Callers should leave a margin inside these bounds.
+pub fn window_overlay_bounds(window: &Window) -> Bounds<Pixels> {
+    let padding = gpui_kit::component::window_paddings(window);
+    let viewport = window.viewport_size();
+    Bounds::from_corners(
+        point(padding.left, padding.top),
+        point(
+            viewport.width - padding.right,
+            viewport.height - padding.bottom,
+        ),
+    )
+    .intersect(&window.fully_visible_bounds())
+}
 
 /// Full-window boundary for modal and outside-click overlays.
 ///
@@ -171,6 +186,72 @@ mod tests {
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
+
+    #[gpui::test]
+    fn overlay_bounds_exclude_only_uncovered_decoration_edges_and_system_occlusion(
+        cx: &mut TestAppContext,
+    ) {
+        use super::window_overlay_bounds;
+        use gpui::{Bounds, Decorations, Tiling, size};
+
+        let cx = cx.add_empty_window();
+        cx.simulate_resize(size(px(800.), px(600.)));
+        let handle = cx.update(|window, _| {
+            window.set_client_inset(px(20.));
+            window.window_handle()
+        });
+        for (decorations, origin, extent) in [
+            (Decorations::Server, (0., 0.), (800., 600.)),
+            (
+                Decorations::Client {
+                    tiling: Tiling::default(),
+                },
+                (20., 20.),
+                (760., 560.),
+            ),
+            (
+                Decorations::Client {
+                    tiling: Tiling {
+                        top: true,
+                        bottom: true,
+                        left: true,
+                        right: true,
+                    },
+                },
+                (0., 0.),
+                (800., 600.),
+            ),
+            (
+                Decorations::Client {
+                    tiling: Tiling {
+                        top: true,
+                        bottom: false,
+                        left: true,
+                        right: false,
+                    },
+                },
+                (0., 0.),
+                (780., 580.),
+            ),
+        ] {
+            cx.simulate_window_decorations_change(handle, decorations);
+            let expected = Bounds::new(
+                point(px(origin.0), px(origin.1)),
+                size(px(extent.0), px(extent.1)),
+            );
+            assert_eq!(
+                cx.update(|window, _| window_overlay_bounds(window)),
+                expected
+            );
+        }
+        let visible = Bounds::from_corners(point(px(0.), px(30.)), point(px(800.), px(400.)));
+        cx.simulate_window_visual_viewport_change(handle, visible);
+        assert_eq!(
+            cx.update(|window, _| window_overlay_bounds(window)),
+            Bounds::from_corners(point(px(0.), px(30.)), point(px(780.), px(400.))),
+        );
+    }
+
     struct InputLayerFixture {
         lower_events: Arc<AtomicUsize>,
         backdrop_clicks: Arc<AtomicUsize>,

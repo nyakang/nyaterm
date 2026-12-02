@@ -1011,13 +1011,19 @@ impl NyaTermApp {
             .when(overlay.command_suggestions_open, |this| {
                 this.child(regional_overlay_layer(
                     "command-suggestions",
-                    self.command_suggestions_overlay(cx),
+                    self.command_suggestions_overlay(
+                        nyaterm_ui::overlay::window_overlay_bounds(window),
+                        cx,
+                    ),
                 ))
             })
             .when(overlay.credential_suggestions_open, |this| {
                 this.child(regional_overlay_layer(
                     "credential-suggestions",
-                    self.credential_suggestions_overlay(cx),
+                    self.credential_suggestions_overlay(
+                        nyaterm_ui::overlay::window_overlay_bounds(window),
+                        cx,
+                    ),
                 ))
             })
             .when_some(

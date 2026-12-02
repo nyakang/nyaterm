@@ -14,6 +14,6 @@ mod tests;
 mod view;
 
 pub(in crate::features) use view::{
-    SUGGESTION_OVERLAY_FOOTER_HEIGHT, SUGGESTION_OVERLAY_HEADER_HEIGHT,
+    SUGGESTION_OVERLAY_FOOTER_HEIGHT, SUGGESTION_OVERLAY_HEADER_HEIGHT, SuggestionOverlayTarget,
     suggestion_overlay_desired_height,
 };
