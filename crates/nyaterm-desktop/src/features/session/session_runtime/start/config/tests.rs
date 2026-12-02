@@ -8,7 +8,6 @@ use crate::features::session::{
     AgentPromptBroker, CredentialPromptBroker, HostKeyPromptBroker, NativeOtpProvider,
 };
 use crate::test_support::{TestConfigDir, blocking_test_store};
-use gpui::{AppContext as _, InteractiveElement as _, ParentElement as _, Styled as _};
 use nyaterm_core::{
     AiExecutionProfile, ConnectionAuth, ConnectionType, SavedConnection, SftpCwdFollowMode,
     SftpSettings, SshAlgorithmMode, SshAlgorithmPreferences, SshProfile, SshTerminalType,

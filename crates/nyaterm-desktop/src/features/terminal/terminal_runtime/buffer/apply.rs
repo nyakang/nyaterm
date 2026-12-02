@@ -1228,8 +1228,8 @@ pub(super) fn collect_terminal_window_node_visible_tab_ids<'a>(
 }
 #[derive(Default)]
 pub(super) struct TerminalFrameApplyResult {
-    chrome_dirty: bool,
-    surface_notify: Option<TerminalSurfaceFrameNotify>,
+    pub(super) chrome_dirty: bool,
+    pub(super) surface_notify: Option<TerminalSurfaceFrameNotify>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
