@@ -63,7 +63,7 @@ pub(crate) fn android_session_config_for_test(
     directory: &str,
 ) -> crate::models::session::AndroidSessionConfig {
     crate::models::session::AndroidSessionConfig {
-        access: crate::models::session::AndroidSessionAccess::Adb(
+        access: crate::models::session::AndroidSessionAccess::Adb(Box::new(
             crate::models::session::AdbSessionAccess {
                 binding: nyaterm_android::adb::client::DeviceBinding {
                     server: "127.0.0.1:1".parse().unwrap(),
@@ -76,7 +76,7 @@ pub(crate) fn android_session_config_for_test(
                     "127.0.0.1:1".parse().unwrap(),
                 ),
             },
-        ),
+        )),
         name: "Android fixture".into(),
         device_key: "android-device".into(),
         device: nyaterm_core::models::android::AdbDeviceSelector::Usb {
