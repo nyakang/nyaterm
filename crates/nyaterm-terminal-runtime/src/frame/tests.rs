@@ -3409,3 +3409,36 @@ fn macro_interactive_reply_can_wait_for_the_already_running_command() {
         Some(OutputObservation::CommandFinished(Some(0)))
     );
 }
+
+#[test]
+fn output_accounting_preserves_newer_metadata_and_bounds_unicode_tail() {
+    let pipeline = TerminalFramePipeline::default();
+    let mut older = output_frame_with_sizes(usize::MAX, 4);
+    older.recording_text_bytes = usize::MAX;
+    older.visible_text = "界".repeat(6000);
+    older.process_duration = Duration::from_millis(2);
+    let mut newer = output_frame_with_sizes(8, 6);
+    newer.layout_generation = pipeline.set_logical_line_snapshots(true);
+    let generation = newer.layout_generation;
+    assert_ne!(generation, older.layout_generation);
+    newer.revision = 42;
+    newer.snapshot = None;
+    newer.effects.bell = true;
+    newer.command_running = true;
+    newer.visible_text = "尾".into();
+    newer.process_duration = Duration::from_millis(3);
+    newer.snapshot_duration = Duration::from_millis(7);
+    newer.prepend_output_accounting(&older);
+    assert_eq!(newer.accepted_bytes, usize::MAX);
+    assert_eq!(newer.recording_text_bytes, usize::MAX);
+    assert_eq!(newer.skipped_output_bytes, 10);
+    assert_eq!(newer.process_duration, Duration::from_millis(5));
+    assert!(newer.visible_text.len() <= 16 * 1024);
+    assert!(newer.visible_text.ends_with("界尾"));
+    assert_eq!(newer.layout_generation, generation);
+    assert_eq!(newer.revision, 42);
+    assert!(newer.snapshot.is_none());
+    assert!(newer.effects.bell);
+    assert!(newer.command_running);
+    assert_eq!(newer.snapshot_duration, Duration::from_millis(7));
+}
