@@ -182,3 +182,169 @@ fn rename_probe_failure_is_not_mistaken_for_absent_target() -> anyhow::Result<()
     assert!(files.contents.contains_key(b"/dir/old.txt".as_slice()));
     Ok(())
 }
+
+fn create_file(
+    service: &FileBrowserService,
+    name: &str,
+) -> anyhow::Result<crate::operations::FileOperationResult> {
+    execute_file_operation(
+        FileOperationRequest::Mutation {
+            directory: RemoteFilePath::new("/dir"),
+            mutation: FileMutation::CreateFile(name.to_string()),
+        },
+        service.clone(),
+        service.clone(),
+        SftpTransferControl::new(),
+        SftpPathTransferOptions::new(SftpDuplicatePolicy::Skip, None, Default::default()),
+        |_| {},
+    )
+}
+
+#[test]
+fn rename_rejects_dangling_symlink_target() -> anyhow::Result<()> {
+    let (service, files) = remote_service();
+    files.lock().unwrap().directories.insert(b"/dir".to_vec());
+    files
+        .lock()
+        .unwrap()
+        .contents
+        .insert(b"/dir/old.txt".to_vec(), b"old".to_vec());
+    // The target is a link whose target does not exist. LSTAT still
+    // sees the link itself, so the rename must be rejected.
+    files
+        .lock()
+        .unwrap()
+        .links
+        .insert(b"/dir/new.txt".to_vec(), b"/dir/gone".to_vec());
+    let error = rename(&service, "/dir/old.txt", "new.txt").unwrap_err();
+    assert!(
+        error.to_string().contains("destination already exists"),
+        "unexpected error: {error:#}"
+    );
+    let files = files.lock().unwrap();
+    assert_eq!(
+        files
+            .request_kinds
+            .iter()
+            .filter(|kind| **kind == RENAME)
+            .count(),
+        0,
+        "rename must not be attempted when the target is a dangling link: {:?}",
+        files.request_kinds
+    );
+    assert!(files.contents.contains_key(b"/dir/old.txt".as_slice()));
+    Ok(())
+}
+
+#[test]
+fn rename_probe_permission_error_is_not_mistaken_for_absent() -> anyhow::Result<()> {
+    let (service, files) = remote_service();
+    files.lock().unwrap().directories.insert(b"/dir".to_vec());
+    files
+        .lock()
+        .unwrap()
+        .contents
+        .insert(b"/dir/old.txt".to_vec(), b"old".to_vec());
+    // SFTP status 3 is a permission failure from the probe: the
+    // destination state is unknown, so the rename must fail instead
+    // of assuming the target is absent and renaming over it.
+    files.lock().unwrap().stat_error = Some(3);
+    let error = rename(&service, "/dir/old.txt", "new.txt").unwrap_err();
+    assert!(
+        !error.to_string().contains("destination already exists"),
+        "probe failure must not be reported as an existing target: {error:#}"
+    );
+    let files = files.lock().unwrap();
+    assert_eq!(
+        files
+            .request_kinds
+            .iter()
+            .filter(|kind| **kind == RENAME)
+            .count(),
+        0,
+        "rename must not be attempted when the probe failed: {:?}",
+        files.request_kinds
+    );
+    assert!(files.contents.contains_key(b"/dir/old.txt".as_slice()));
+    Ok(())
+}
+
+#[test]
+fn rename_probe_disconnect_is_not_mistaken_for_absent() -> anyhow::Result<()> {
+    let (service, files) = remote_service();
+    files.lock().unwrap().directories.insert(b"/dir".to_vec());
+    files
+        .lock()
+        .unwrap()
+        .contents
+        .insert(b"/dir/old.txt".to_vec(), b"old".to_vec());
+    // The connection drops while the probe is in flight: the
+    // destination state is unknown, so the rename must fail instead
+    // of assuming the target is absent and renaming over it.
+    files.lock().unwrap().disconnect_on_request = Some(LSTAT);
+    let error = rename(&service, "/dir/old.txt", "new.txt").unwrap_err();
+    assert!(
+        !error.to_string().contains("destination already exists"),
+        "probe failure must not be reported as an existing target: {error:#}"
+    );
+    assert!(
+        files
+            .lock()
+            .unwrap()
+            .contents
+            .contains_key(b"/dir/old.txt".as_slice())
+    );
+    Ok(())
+}
+
+#[test]
+fn create_file_uses_single_stat_probe() -> anyhow::Result<()> {
+    let (service, files) = remote_service();
+    files.lock().unwrap().directories.insert(b"/dir".to_vec());
+    create_file(&service, "new.txt")?;
+    let files = files.lock().unwrap();
+    assert!(
+        !files.request_kinds.contains(&OPENDIR) && !files.request_kinds.contains(&READDIR),
+        "create listed the directory: {:?}",
+        files.request_kinds
+    );
+    assert_eq!(
+        files
+            .request_kinds
+            .iter()
+            .filter(|kind| **kind == LSTAT)
+            .count(),
+        1,
+        "expected one LSTAT probe for the target, got {:?}",
+        files.request_kinds
+    );
+    assert!(files.contents.contains_key(b"/dir/new.txt".as_slice()));
+    Ok(())
+}
+
+#[test]
+fn create_file_rejects_existing_target() -> anyhow::Result<()> {
+    let (service, files) = remote_service();
+    files.lock().unwrap().directories.insert(b"/dir".to_vec());
+    files
+        .lock()
+        .unwrap()
+        .contents
+        .insert(b"/dir/new.txt".to_vec(), b"kept".to_vec());
+    let error = create_file(&service, "new.txt").unwrap_err();
+    assert!(
+        error.to_string().contains("destination already exists"),
+        "unexpected error: {error:#}"
+    );
+    assert_eq!(
+        files
+            .lock()
+            .unwrap()
+            .contents
+            .get(b"/dir/new.txt".as_slice())
+            .map(Vec::as_slice),
+        Some(b"kept".as_slice()),
+        "existing target must be kept"
+    );
+    Ok(())
+}

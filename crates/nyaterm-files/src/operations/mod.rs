@@ -294,6 +294,11 @@ fn reject_existing(service: &FileBrowserService, target: &str) -> anyhow::Result
     // otherwise valid rename, copy or create. The probe uses lstat
     // semantics (see `remote_file_properties`), so even a dangling
     // link at the destination is still detected as existing.
+    // The probe is only a fast preflight: the rename itself must not
+    // replace a concurrently created destination. That guarantee comes
+    // from the backend (SFTP v3 RENAME, renameat2 RENAME_NOREPLACE,
+    // MoveFileExW with no replace flag, `mv -n`); FTP has no atomic
+    // rename and keeps its documented stat-check fallback.
     match service.remote_file_properties(&RemoteFilePath::new(target)) {
         Ok(_) => Err(anyhow::anyhow!(
             "destination already exists; source was kept"
@@ -306,8 +311,17 @@ fn reject_existing(service: &FileBrowserService, target: &str) -> anyhow::Result
 /// True when the error means "no such file": the destination is absent
 /// and the operation may proceed. Any other probe failure is reported
 /// instead of being mistaken for an absent destination.
+///
+/// Typed matches cover every backend whose probe error is typed:
+/// SFTP (russh status), local (io), ADB, MTP and FTP. The string
+/// fallback exists only for shell backends, whose probe runs
+/// `LC_ALL=C stat`/`ls` through `exec_ok` and surfaces the failure as
+/// a plain "remote file operation failed with status …" message
+/// carrying the command's stderr. It is checked against the deepest
+/// cause only, so an outer context that merely mentions a missing file
+/// cannot misclassify a permission or connection failure.
 fn file_error_is_not_found(error: &anyhow::Error) -> bool {
-    error.chain().any(|cause| {
+    if error.chain().any(|cause| {
         matches!(
             cause.downcast_ref::<russh_sftp::client::error::Error>(),
             Some(russh_sftp::client::error::Error::Status(status))
@@ -323,9 +337,19 @@ fn file_error_is_not_found(error: &anyhow::Error) -> bool {
         ) || matches!(
             cause.downcast_ref::<nyaterm_android::mtp::ErrorCode>(),
             Some(nyaterm_android::mtp::ErrorCode::NotFound)
+        ) || matches!(
+            cause.downcast_ref::<crate::ftp::FtpError>(),
+            Some(crate::ftp::FtpError::NotFound)
         )
-    }) || error.to_string().contains("No such file")
-        || error.to_string().contains("no such file")
+    }) {
+        return true;
+    }
+    error.chain().last().is_some_and(|cause| {
+        cause
+            .to_string()
+            .to_ascii_lowercase()
+            .contains("no such file or directory")
+    })
 }
 
 #[cfg(test)]
