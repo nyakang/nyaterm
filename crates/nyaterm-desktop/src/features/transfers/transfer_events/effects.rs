@@ -1,4 +1,4 @@
-use crate::models::transfers::TransferBrowserNavigationSnapshot;
+use crate::models::TransferBrowserNavigationSnapshot;
 use nyaterm_files::file_browser::external_edit::ExternalEditTarget;
 use nyaterm_files::local_revision::LocalFileVersion;
 use nyaterm_files::sftp::SftpFileEntry;
