@@ -3384,6 +3384,13 @@
     "unread": "읽지 않음"
   },
   "settings": {
+    "globalSearch": {
+      "placeholder": "설정 검색…",
+      "results": "검색 결과 · %{count}개",
+      "empty": "일치하는 설정이 없습니다. 다른 이름이나 키워드를 입력하세요.",
+      "clear": "검색 지우기",
+      "revealHint": "“%{name}”을 찾으려면 이 섹션의 옵션을 사용하여 해당 설정을 표시하세요."
+    },
     "connectionTypesSummary": "%{count}개 표시 · 기본값: %{kind}",
     "basicPreferences": "기본 설정",
     "windowConnectionBehavior": "창 및 연결 동작",

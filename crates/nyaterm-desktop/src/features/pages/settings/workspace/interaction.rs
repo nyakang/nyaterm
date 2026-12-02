@@ -1,3 +1,4 @@
+use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_rows;
 use crate::features::pages::settings::settings_preference_toggle_row;
 use rust_i18n::t;
@@ -58,267 +59,367 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .gap_6()
-            .child(settings_preference_section(
-                palette,
-                Some(t!("settings.interactionClipboardMouse")),
-                None,
-                settings_preference_rows(palette)
-                    .child(settings_preference_toggle_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.copyOnSelect"),
-                        None,
-                        settings_switch(
-                            palette,
-                            "interaction-copy-select",
-                            self.settings.summary().interaction_copy_on_select,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_interaction_copy_on_select(cx);
-                            }),
-                        ),
-                    ))
-                    .child(settings_preference_toggle_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.freeTypeMode"),
-                        Some(SharedString::from(t!("settings.freeTypeModeDesc"))),
-                        settings_switch(
-                            palette,
-                            "interaction-free-type",
-                            self.settings.summary().interaction_free_type_enabled,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_interaction_free_type(cx);
-                            }),
-                        ),
-                    ))
-                    .child(settings_preference_toggle_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.allowOsc52ClipboardWrite"),
-                        Some(SharedString::from(t!(
-                            "settings.allowOsc52ClipboardWriteDesc"
-                        ))),
-                        settings_switch(
-                            palette,
-                            "interaction-osc52-clipboard",
-                            self.settings
-                                .summary()
-                                .interaction_allow_osc52_clipboard_write,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_osc52_clipboard_write(cx);
-                            }),
-                        ),
-                    ))
-                    .child(settings_preference_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.terminalRightClickAction"),
-                        None,
-                        self.settings_choice_control(
-                            "settings.interaction.terminal-right-click-action",
-                            vec![
-                                NyaSelectOption::new("none", t!("settings.terminalRightClickNone")),
-                                NyaSelectOption::new("menu", t!("settings.terminalRightClickMenu")),
-                                NyaSelectOption::new(
-                                    "paste",
-                                    t!("settings.terminalRightClickPaste"),
-                                ),
-                            ],
-                            self.settings
-                                .summary()
-                                .interaction_terminal_right_click_action
-                                .compat_value(),
-                            cx,
-                        ),
-                    ))
-                    .child(settings_preference_toggle_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.mouseEventsRequireAlt"),
-                        None,
-                        settings_switch(
-                            palette,
-                            "interaction-mouse-requires-alt",
-                            self.settings.summary().interaction_mouse_events_require_alt,
-                            cx.listener(|this, _, _, cx| this.toggle_mouse_events_require_alt(cx)),
-                        ),
-                    ))
-                    .child(settings_preference_toggle_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.disableAlternateScreen"),
-                        Some(SharedString::from(t!(
-                            "settings.disableAlternateScreenDesc"
-                        ))),
-                        settings_switch(
-                            palette,
-                            "interaction-disable-alternate-screen",
-                            self.settings.summary().interaction_disable_alternate_screen,
-                            cx.listener(|this, _, _, cx| this.toggle_disable_alternate_screen(cx)),
-                        ),
-                    ))
-                    .child(settings_preference_toggle_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.alternateScroll"),
-                        Some(SharedString::from(t!("settings.alternateScrollDesc"))),
-                        settings_switch(
-                            palette,
-                            "interaction-alternate-scroll",
-                            self.settings.summary().interaction_alternate_scroll,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_interaction_alternate_scroll(cx)
-                            }),
-                        ),
-                    )),
-            ))
-            .child(settings_preference_section(
-                palette,
-                Some(t!("settings.interactionTerminalPage")),
-                None,
-                settings_preference_toggle_row(
+            .child(settings_search_item(
+                "settings.interactionClipboardMouse",
+                settings_preference_section(
                     palette,
-                    self.content_width,
-                    t!("settings.terminalZoomEnabled"),
-                    Some(SharedString::from(t!("settings.terminalZoomEnabledDesc"))),
-                    settings_switch(
-                        palette,
-                        "interaction-terminal-zoom",
-                        self.settings.summary().interaction_terminal_zoom_enabled,
-                        cx.listener(|this, _, _, cx| {
-                            this.toggle_terminal_zoom_enabled(cx);
-                        }),
-                    ),
-                ),
-            ))
-            .child(settings_preference_section(
-                palette,
-                Some(t!("settings.interactionCommandInput")),
-                None,
-                settings_preference_rows(palette)
-                    .child(settings_preference_toggle_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.commandSuggestions"),
-                        None,
-                        settings_switch(
-                            palette,
-                            "interaction-cmd-suggestions",
-                            suggestions_enabled,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_command_suggestions(cx);
-                            }),
-                        ),
-                    ))
-                    .child(settings_preference_toggle_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.credentialAutofill"),
-                        Some(SharedString::from(t!("settings.credentialAutofillDesc"))),
-                        settings_switch(
-                            palette,
-                            "interaction-credential-autofill",
-                            self.settings
-                                .summary()
-                                .interaction_credential_autofill_enabled,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_credential_autofill(cx);
-                            }),
-                        ),
-                    ))
-                    .when(suggestions_enabled, |this| {
-                        this.child(settings_preference_row(
-                            palette,
-                            self.content_width,
-                            t!("settings.commandSuggestionsMinChars"),
-                            None,
-                            self.existing_number_input_box(
-                                "settings.number.command-suggestion-min-chars",
-                            ),
-                        ))
-                        .child(settings_preference_row(
-                            palette,
-                            self.content_width,
-                            t!("settings.commandSuggestionsMaxChars"),
-                            None,
-                            self.existing_number_input_box(
-                                "settings.number.command-suggestion-max-chars",
-                            ),
-                        ))
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(settings_field_meta(
+                    Some(t!("settings.interactionClipboardMouse")),
+                    None,
+                    settings_preference_rows(palette)
+                        .child(settings_search_item(
+                            "settings.copyOnSelect",
+                            settings_preference_toggle_row(
                                 palette,
-                                t!("settings.wordSeparators"),
-                                t!("settings.wordSeparatorsDesc"),
-                            ))
-                            .child(div().w_full().max_w(px(640.)).child(word_separators_input)),
-                    )
-                    .child(settings_preference_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.duplicateSessionCommandDelay"),
-                        Some(SharedString::from(t!(
-                            "settings.duplicateSessionCommandDelayDesc"
-                        ))),
-                        self.existing_number_input_box(
-                            "settings.number.duplicate-session-command-delay",
-                        ),
-                    ))
-                    .child(settings_preference_toggle_row(
-                        palette,
-                        self.content_width,
-                        t!("settings.altAsMeta"),
-                        Some(SharedString::from(t!("settings.altAsMetaDesc"))),
-                        settings_switch(
-                            palette,
-                            "interaction-alt-meta",
-                            self.settings.summary().interaction_alt_as_meta,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_alt_as_meta(cx);
-                            }),
-                        ),
-                    )),
+                                self.content_width,
+                                t!("settings.copyOnSelect"),
+                                None,
+                                settings_switch(
+                                    palette,
+                                    "interaction-copy-select",
+                                    self.settings.summary().interaction_copy_on_select,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_interaction_copy_on_select(cx);
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.freeTypeMode",
+                            settings_preference_toggle_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.freeTypeMode"),
+                                Some(SharedString::from(t!("settings.freeTypeModeDesc"))),
+                                settings_switch(
+                                    palette,
+                                    "interaction-free-type",
+                                    self.settings.summary().interaction_free_type_enabled,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_interaction_free_type(cx);
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.allowOsc52ClipboardWrite",
+                            settings_preference_toggle_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.allowOsc52ClipboardWrite"),
+                                Some(SharedString::from(t!(
+                                    "settings.allowOsc52ClipboardWriteDesc"
+                                ))),
+                                settings_switch(
+                                    palette,
+                                    "interaction-osc52-clipboard",
+                                    self.settings
+                                        .summary()
+                                        .interaction_allow_osc52_clipboard_write,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_osc52_clipboard_write(cx);
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.terminalRightClickAction",
+                            settings_preference_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.terminalRightClickAction"),
+                                None,
+                                self.settings_choice_control(
+                                    "settings.interaction.terminal-right-click-action",
+                                    vec![
+                                        NyaSelectOption::new(
+                                            "none",
+                                            t!("settings.terminalRightClickNone"),
+                                        ),
+                                        NyaSelectOption::new(
+                                            "menu",
+                                            t!("settings.terminalRightClickMenu"),
+                                        ),
+                                        NyaSelectOption::new(
+                                            "paste",
+                                            t!("settings.terminalRightClickPaste"),
+                                        ),
+                                    ],
+                                    self.settings
+                                        .summary()
+                                        .interaction_terminal_right_click_action
+                                        .compat_value(),
+                                    cx,
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.mouseEventsRequireAlt",
+                            settings_preference_toggle_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.mouseEventsRequireAlt"),
+                                None,
+                                settings_switch(
+                                    palette,
+                                    "interaction-mouse-requires-alt",
+                                    self.settings.summary().interaction_mouse_events_require_alt,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_mouse_events_require_alt(cx)
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.disableAlternateScreen",
+                            settings_preference_toggle_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.disableAlternateScreen"),
+                                Some(SharedString::from(t!(
+                                    "settings.disableAlternateScreenDesc"
+                                ))),
+                                settings_switch(
+                                    palette,
+                                    "interaction-disable-alternate-screen",
+                                    self.settings.summary().interaction_disable_alternate_screen,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_disable_alternate_screen(cx)
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.alternateScroll",
+                            settings_preference_toggle_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.alternateScroll"),
+                                Some(SharedString::from(t!("settings.alternateScrollDesc"))),
+                                settings_switch(
+                                    palette,
+                                    "interaction-alternate-scroll",
+                                    self.settings.summary().interaction_alternate_scroll,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_interaction_alternate_scroll(cx)
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        )),
+                )
+                .into_any_element(),
+                cx,
             ))
-            .child(settings_preference_section(
-                palette,
-                Some(t!("settings.tabMouseActions")),
-                None,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(self.tab_mouse_action_settings_field(
-                        TabMouseActionPresentation {
-                            label: t!("settings.tabDoubleClickAction"),
-                            description: None,
-                            id: "settings.interaction.tab-double",
-                            current: &double_action,
-                        },
+            .child(settings_search_item(
+                "settings.interactionTerminalPage",
+                settings_preference_section(
+                    palette,
+                    Some(t!("settings.interactionTerminalPage")),
+                    None,
+                    settings_search_item(
+                        "settings.terminalZoomEnabled",
+                        settings_preference_toggle_row(
+                            palette,
+                            self.content_width,
+                            t!("settings.terminalZoomEnabled"),
+                            Some(SharedString::from(t!("settings.terminalZoomEnabledDesc"))),
+                            settings_switch(
+                                palette,
+                                "interaction-terminal-zoom",
+                                self.settings.summary().interaction_terminal_zoom_enabled,
+                                cx.listener(|this, _, _, cx| {
+                                    this.toggle_terminal_zoom_enabled(cx);
+                                }),
+                            ),
+                        )
+                        .into_any_element(),
                         cx,
-                    ))
-                    .child(self.tab_mouse_action_settings_field(
-                        TabMouseActionPresentation {
-                            label: t!("settings.tabMiddleClickAction"),
-                            description: None,
-                            id: "settings.interaction.tab-middle",
-                            current: &middle_action,
-                        },
-                        cx,
-                    ))
-                    .child(self.tab_mouse_action_settings_field(
-                        TabMouseActionPresentation {
-                            label: t!("settings.tabRightClickAction"),
-                            description: Some(t!("settings.tabRightClickActionDesc")),
-                            id: "settings.interaction.tab-right",
-                            current: &right_action,
-                        },
-                        cx,
-                    )),
+                    ),
+                )
+                .into_any_element(),
+                cx,
+            ))
+            .child(settings_search_item(
+                "settings.interactionCommandInput",
+                settings_preference_section(
+                    palette,
+                    Some(t!("settings.interactionCommandInput")),
+                    None,
+                    settings_preference_rows(palette)
+                        .child(settings_search_item(
+                            "settings.commandSuggestions",
+                            settings_preference_toggle_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.commandSuggestions"),
+                                None,
+                                settings_switch(
+                                    palette,
+                                    "interaction-cmd-suggestions",
+                                    suggestions_enabled,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_command_suggestions(cx);
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.credentialAutofill",
+                            settings_preference_toggle_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.credentialAutofill"),
+                                Some(SharedString::from(t!("settings.credentialAutofillDesc"))),
+                                settings_switch(
+                                    palette,
+                                    "interaction-credential-autofill",
+                                    self.settings
+                                        .summary()
+                                        .interaction_credential_autofill_enabled,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_credential_autofill(cx);
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .when(suggestions_enabled, |this| {
+                            this.child(settings_search_item(
+                                "settings.commandSuggestionsMinChars",
+                                settings_preference_row(
+                                    palette,
+                                    self.content_width,
+                                    t!("settings.commandSuggestionsMinChars"),
+                                    None,
+                                    self.existing_number_input_box(
+                                        "settings.number.command-suggestion-min-chars",
+                                    ),
+                                )
+                                .into_any_element(),
+                                cx,
+                            ))
+                            .child(settings_search_item(
+                                "settings.commandSuggestionsMaxChars",
+                                settings_preference_row(
+                                    palette,
+                                    self.content_width,
+                                    t!("settings.commandSuggestionsMaxChars"),
+                                    None,
+                                    self.existing_number_input_box(
+                                        "settings.number.command-suggestion-max-chars",
+                                    ),
+                                )
+                                .into_any_element(),
+                                cx,
+                            ))
+                        })
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(settings_field_meta(
+                                    palette,
+                                    t!("settings.wordSeparators"),
+                                    t!("settings.wordSeparatorsDesc"),
+                                ))
+                                .child(div().w_full().max_w(px(640.)).child(word_separators_input)),
+                        )
+                        .child(settings_search_item(
+                            "settings.duplicateSessionCommandDelay",
+                            settings_preference_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.duplicateSessionCommandDelay"),
+                                Some(SharedString::from(t!(
+                                    "settings.duplicateSessionCommandDelayDesc"
+                                ))),
+                                self.existing_number_input_box(
+                                    "settings.number.duplicate-session-command-delay",
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.altAsMeta",
+                            settings_preference_toggle_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.altAsMeta"),
+                                Some(SharedString::from(t!("settings.altAsMetaDesc"))),
+                                settings_switch(
+                                    palette,
+                                    "interaction-alt-meta",
+                                    self.settings.summary().interaction_alt_as_meta,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_alt_as_meta(cx);
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        )),
+                )
+                .into_any_element(),
+                cx,
+            ))
+            .child(settings_search_item(
+                "settings.tabMouseActions",
+                settings_preference_section(
+                    palette,
+                    Some(t!("settings.tabMouseActions")),
+                    None,
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(self.tab_mouse_action_settings_field(
+                            TabMouseActionPresentation {
+                                label: t!("settings.tabDoubleClickAction"),
+                                description: None,
+                                id: "settings.interaction.tab-double",
+                                current: &double_action,
+                            },
+                            cx,
+                        ))
+                        .child(self.tab_mouse_action_settings_field(
+                            TabMouseActionPresentation {
+                                label: t!("settings.tabMiddleClickAction"),
+                                description: None,
+                                id: "settings.interaction.tab-middle",
+                                current: &middle_action,
+                            },
+                            cx,
+                        ))
+                        .child(self.tab_mouse_action_settings_field(
+                            TabMouseActionPresentation {
+                                label: t!("settings.tabRightClickAction"),
+                                description: Some(t!("settings.tabRightClickActionDesc")),
+                                id: "settings.interaction.tab-right",
+                                current: &right_action,
+                            },
+                            cx,
+                        )),
+                )
+                .into_any_element(),
+                cx,
             ))
     }
 

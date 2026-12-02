@@ -239,7 +239,7 @@ impl SettingsPanel {
         let shortcut_id = shortcut.id.as_str().to_string();
         let reset_shortcut_id = shortcut.id.as_str().to_string();
 
-        div()
+        let row = div()
             .rounded_md()
             .px_2()
             .py_1()
@@ -347,6 +347,7 @@ impl SettingsPanel {
                         .text_color(rgb(palette.text_muted))
                         .child(indexed_hint),
                 )
-            })
+            });
+        super::super::global_search::item(shortcut.label_key, row, cx)
     }
 }

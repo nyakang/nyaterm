@@ -486,6 +486,7 @@ impl FontSelectOptionCache {
 
 pub(in crate::features) struct SettingsPanel {
     focus: FocusHandle,
+    pub(in crate::features::pages::settings) search: super::global_search::SettingsSearchState,
     content_scroll_handles: HashMap<String, gpui::ScrollHandle>,
     pub(in crate::features::pages::settings) agent_disclosure_focus:
         HashMap<(String, &'static str), FocusHandle>,
@@ -581,6 +582,7 @@ impl SettingsPanel {
             }
         });
         Self {
+            search: super::global_search::SettingsSearchState::new(cx),
             content_scroll_handles: HashMap::new(),
             pane_width: 0.,
             pane_height: 0.,
@@ -649,8 +651,20 @@ impl SettingsPanel {
         snapshot: SettingsSnapshot,
         cx: &mut Context<Self>,
     ) {
+        self.search.refresh(snapshot.settings.summary(), cx);
         if self.snapshot.as_ref() == Some(&snapshot) {
             return;
+        }
+        if self
+            .snapshot
+            .as_ref()
+            .is_some_and(|previous| previous.active_tab != snapshot.active_tab)
+            && !self.search.expects_tab(snapshot.active_tab)
+        {
+            self.clear_global_search(cx);
+        }
+        if !snapshot.draft_open {
+            self.clear_global_search(cx);
         }
         let image_opacity = snapshot.settings.summary.background_image_opacity;
         self.last_image_opacity = image_opacity;
@@ -1279,7 +1293,29 @@ impl SettingsPanel {
             .entry(active_item_id.to_string())
             .or_default()
             .clone();
-        let content = self.settings_tab_content(snapshot, cx);
+        self.search.page = snapshot.active_tab;
+        self.search.page_scroll = scroll_handle.clone();
+        let searching = self.search.active();
+        let (active_item_id, active_label, content, scroll_handle) = if searching {
+            (
+                "settings-global-search-results",
+                t!(
+                    "settings.globalSearch.results",
+                    count = self.search.result_count()
+                ),
+                self.global_search_results(cx),
+                self.search.results_scroll.clone(),
+            )
+        } else {
+            let content = self.settings_tab_content(snapshot, cx);
+            (
+                active_item_id,
+                active_label,
+                super::global_search::item("__page__", content, cx).into_any_element(),
+                scroll_handle,
+            )
+        };
+        let search_control = self.global_search_control(cx);
         let panel = cx.entity();
         let toggle_panel = panel.clone();
         let measured_panel = panel.downgrade();
@@ -1294,6 +1330,7 @@ impl SettingsPanel {
         .content_background(snapshot.chrome.transparent_bg)
         .active_title(active_label)
         .sidebar_title(t!("settings.title"))
+        .search_control(search_control)
         .content_scroll_handle(scroll_handle)
         .viewport_width(self.pane_width)
         .content_max_width(settings_content_max_width(snapshot.active_tab))
@@ -1310,6 +1347,7 @@ impl SettingsPanel {
         .on_select(move |item_id, _, cx| {
             if let Some(tab) = settings_tab_from_nav_id(item_id.as_ref()) {
                 panel.update(cx, |panel, cx| {
+                    panel.clear_global_search(cx);
                     panel.with_app(cx, |app, cx| {
                         if tab == SettingsTab::Appearance {
                             app.ensure_appearance_font_options(cx);
@@ -4052,6 +4090,114 @@ mod native_probe {
                             .unwrap();
                         let file = std::path::Path::new(&output)
                             .join(format!("settings-{tab:?}-{width}-{theme}-{locale}.png"));
+                        cx.background_executor()
+                            .spawn(async move {
+                                image.save(file).unwrap();
+                            })
+                            .await;
+                    }
+                    for (width, theme, locale, query, jump) in [
+                        (1280., "github-dark", "zh-CN", "字体", false),
+                        (395., "github-dark", "fr", "proxy", false),
+                        (640., "github-dark", "fr", "font", false),
+                        (1600., "github-light", "en", "font", false),
+                        (1280., "github-dark", "zh-CN", "终端字体系列", true),
+                    ] {
+                        cx.update(|cx| {
+                            app.update(cx, |app, cx| {
+                                app.update_ui_language(locale, cx);
+                                app.update_appearance_theme(theme, cx);
+                                app.focus_settings_tab(SettingsTab::General, cx);
+                                app.flush_settings_panel_snapshots(cx);
+                            })
+                        });
+                        cx.background_executor()
+                            .timer(Duration::from_millis(100))
+                            .await;
+                        cx.update(|cx| {
+                            let panel = app.read(cx).settings_panel.clone();
+                            panel.update(cx, |panel, cx| {
+                                panel.search.input.update(cx, |input, cx| {
+                                    input.set_content_silent(query, cx);
+                                    cx.emit(nyaterm_ui::NyaInputEvent::Changed(query.into()));
+                                });
+                            });
+                        });
+                        cx.update_window(window.into(), |_, window, _| {
+                            window.resize(size(px(width), px(960.)))
+                        })
+                        .unwrap();
+                        cx.background_executor()
+                            .timer(Duration::from_millis(600))
+                            .await;
+                        if jump {
+                            cx.update_window(window.into(), |_, window, cx| {
+                                let panel = app.read(cx).settings_panel.clone();
+                                panel.update(cx, |panel, cx| panel.focus_global_search(window, cx));
+                            })
+                            .unwrap();
+                            cx.background_executor()
+                                .timer(Duration::from_millis(100))
+                                .await;
+                            cx.update_window(window.into(), |_, window, cx| {
+                                window.dispatch_event(
+                                    gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
+                                        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+                                        is_held: false,
+                                        prefer_character_input: false,
+                                    }),
+                                    cx,
+                                );
+                            })
+                            .unwrap();
+                            for _ in 0..40 {
+                                // Xvfb may throttle an unfocused window; still run native layout
+                                // so deferred anchor measurements can complete before capture.
+                                cx.update_window(window.into(), |_, window, cx| {
+                                    let _ = window.draw(cx);
+                                })
+                                .unwrap();
+                                cx.background_executor()
+                                    .timer(Duration::from_millis(50))
+                                    .await;
+                                if cx.update(|cx| {
+                                    app.read(cx)
+                                        .settings_panel
+                                        .read(cx)
+                                        .search
+                                        .page_scroll
+                                        .offset()
+                                        .y
+                                        < px(0.)
+                                }) {
+                                    break;
+                                }
+                            }
+                        }
+                        let image = cx
+                            .update_window(window.into(), |_, window, cx| {
+                                let panel = app.read(cx).settings_panel.read(cx);
+                                assert_eq!(panel.search.active(), !jump);
+                                if jump {
+                                    assert_eq!(
+                                        app.read(cx).shell.settings_active_tab(),
+                                        SettingsTab::Appearance
+                                    );
+                                    assert!(
+                                        panel.search.page_scroll.offset().y < px(0.),
+                                        "search must scroll to the deep font setting"
+                                    );
+                                } else {
+                                    assert!(panel.search.result_count() > 0);
+                                }
+                                let _ = window.draw(cx);
+                                window.render_to_image().unwrap()
+                            })
+                            .unwrap();
+                        let suffix = if jump { "-jump" } else { "" };
+                        let file = std::path::Path::new(&output).join(format!(
+                            "settings-global-search-{width}-{locale}{suffix}.png"
+                        ));
                         cx.background_executor()
                             .spawn(async move {
                                 image.save(file).unwrap();

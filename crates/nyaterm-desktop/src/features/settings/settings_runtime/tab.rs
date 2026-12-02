@@ -97,6 +97,8 @@ impl NyaTermApp {
 
     /// Remove the settings tab after the draft has been restored or applied.
     pub(in crate::features) fn close_settings_workspace_tab(&mut self, cx: &mut Context<Self>) {
+        let panel = self.settings_panel.clone();
+        cx.defer(move |cx| panel.update(cx, |panel, cx| panel.clear_global_search(cx)));
         if let Some(controller) = self
             .desktop_controller
             .as_ref()

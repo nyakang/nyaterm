@@ -1,3 +1,4 @@
+use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_rows;
 use crate::features::pages::settings::settings_preference_toggle_row;
 use gpui::{Context, IntoElement, SharedString, div, prelude::*};
@@ -69,32 +70,47 @@ impl SettingsPanel {
                 "settings.number.docker-manager-interval",
             ),
         ] {
-            rows = rows.child(settings_preference_row(
-                palette,
-                self.content_width,
-                t!(label),
-                Some(SharedString::from(t!(description))),
-                self.existing_number_input_box(input),
+            rows = rows.child(settings_search_item(
+                label,
+                settings_preference_row(
+                    palette,
+                    self.content_width,
+                    t!(label),
+                    Some(SharedString::from(t!(description))),
+                    self.existing_number_input_box(input),
+                )
+                .into_any_element(),
+                cx,
             ));
         }
-        rows = rows.child(settings_preference_toggle_row(
-            palette,
-            self.content_width,
-            t!("settings.remoteStatsShowUsers"),
-            Some(SharedString::from(t!("settings.remoteStatsShowUsersDesc"))),
-            settings_switch(
+        rows = rows.child(settings_search_item(
+            "settings.remoteStatsShowUsers",
+            settings_preference_toggle_row(
                 palette,
-                "remote-stats-show-users",
-                self.settings.summary().ui_remote_stats_show_users,
-                cx.listener(|this, _, _, cx| this.toggle_remote_stats_show_users(cx)),
-            ),
+                self.content_width,
+                t!("settings.remoteStatsShowUsers"),
+                Some(SharedString::from(t!("settings.remoteStatsShowUsersDesc"))),
+                settings_switch(
+                    palette,
+                    "remote-stats-show-users",
+                    self.settings.summary().ui_remote_stats_show_users,
+                    cx.listener(|this, _, _, cx| this.toggle_remote_stats_show_users(cx)),
+                ),
+            )
+            .into_any_element(),
+            cx,
         ));
-        settings_preference_section_with_action(
-            palette,
-            Some(t!("settings.remoteMonitoring")),
-            Some(t!("settings.remoteMonitoringDesc")),
-            Some(reset_action),
-            rows,
+        settings_search_item(
+            "settings.remoteMonitoring",
+            settings_preference_section_with_action(
+                palette,
+                Some(t!("settings.remoteMonitoring")),
+                Some(t!("settings.remoteMonitoringDesc")),
+                Some(reset_action),
+                rows,
+            )
+            .into_any_element(),
+            cx,
         )
     }
 }

@@ -3384,6 +3384,13 @@
     "unread": "未讀"
   },
   "settings": {
+    "globalSearch": {
+      "placeholder": "搜尋設定…",
+      "results": "搜尋結果 · %{count} 項",
+      "empty": "找不到符合的設定，請嘗試其他名稱或關鍵字。",
+      "clear": "清除搜尋",
+      "revealHint": "若要找到「%{name}」，請先透過此群組中的選項顯示該設定。"
+    },
     "connectionTypesSummary": "已顯示 %{count} 種 · 預設 %{kind}",
     "basicPreferences": "基本設定",
     "windowConnectionBehavior": "視窗與連線行為",

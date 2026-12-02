@@ -1,3 +1,4 @@
+use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_section;
 use std::collections::HashMap;
 
@@ -57,23 +58,38 @@ impl SettingsPanel {
                     .text_color(rgb(palette.text_muted))
                     .child(t!("translationPreferences.description")),
             )
-            .child(settings_preference_section(
-                palette,
-                Some(t!("translationPreferences.general")),
-                None,
-                settings_preference_row(
+            .child(settings_search_item(
+                "translationPreferences.general",
+                settings_preference_section(
                     palette,
-                    self.content_width,
-                    t!("settings.targetLanguage"),
-                    Some(t!("translationPreferences.targetHint").into()),
-                    select,
-                ),
+                    Some(t!("translationPreferences.general")),
+                    None,
+                    settings_search_item(
+                        "settings.targetLanguage",
+                        settings_preference_row(
+                            palette,
+                            self.content_width,
+                            t!("settings.targetLanguage"),
+                            Some(t!("translationPreferences.targetHint").into()),
+                            select,
+                        )
+                        .into_any_element(),
+                        cx,
+                    ),
+                )
+                .into_any_element(),
+                cx,
             ))
-            .child(settings_form_section(
-                palette,
-                Some(t!("settings.translationProviders")),
-                None,
-                div().w_full().min_w_0().flex().flex_col().children(rows),
+            .child(settings_search_item(
+                "settings.translationProviders",
+                settings_form_section(
+                    palette,
+                    Some(t!("settings.translationProviders")),
+                    None,
+                    div().w_full().min_w_0().flex().flex_col().children(rows),
+                )
+                .into_any_element(),
+                cx,
             ))
     }
 

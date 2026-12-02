@@ -1849,6 +1849,24 @@ impl NyaSearchInput {
         self
     }
 
+    pub fn on_vertical_navigation(
+        mut self,
+        handler: impl Fn(&bool, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.shell = self.shell.on_vertical_navigation(handler);
+        self
+    }
+
+    pub fn on_plain_enter(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.shell = self.shell.on_plain_enter(handler);
+        self
+    }
+
+    pub fn on_escape(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.shell = self.shell.on_escape(handler);
+        self
+    }
+
     pub fn on_key_down(
         mut self,
         handler: impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static,

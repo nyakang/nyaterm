@@ -1,6 +1,7 @@
 use super::super::settings_switch;
 use super::{ai_card, ai_provider_row, ai_section};
 use crate::features::ai::ConnectionStatus;
+use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::theme::ThemePalette;
 use gpui::{
@@ -209,30 +210,35 @@ impl SettingsPanel {
                 );
             }
         }
-        let mut page = div().flex().flex_col().gap_6().child(ai_section(
-            palette,
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(t!("ai.providerList"))
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::NORMAL)
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("ai.providerCount", count = credentials.len())),
-                ),
-            actions,
-            div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .when(!credentials.is_empty(), |body| body.child(providers))
-                .when(view.choices_open || credentials.is_empty(), |body| {
-                    body.child(picker)
-                }),
+        let mut page = div().flex().flex_col().gap_6().child(settings_search_item(
+            "ai.providerList",
+            ai_section(
+                palette,
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(t!("ai.providerList"))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(rgb(palette.text_muted))
+                            .child(t!("ai.providerCount", count = credentials.len())),
+                    ),
+                actions,
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .when(!credentials.is_empty(), |body| body.child(providers))
+                    .when(view.choices_open || credentials.is_empty(), |body| {
+                        body.child(picker)
+                    }),
+            )
+            .into_any_element(),
+            cx,
         ));
         let Some(credential) = selected else {
             return page;
@@ -719,11 +725,10 @@ impl SettingsPanel {
                     .child(t!("ai.enableOneModelHint")),
             );
         }
-        page = page.child(ai_card(
-            palette,
-            div().child(t!("ai.modelList")),
-            refresh,
-            rows,
+        page = page.child(settings_search_item(
+            "ai.modelList",
+            ai_card(palette, div().child(t!("ai.modelList")), refresh, rows).into_any_element(),
+            cx,
         ));
         if let Some(message) = view.message {
             page = page.child(

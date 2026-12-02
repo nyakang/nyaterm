@@ -1,3 +1,4 @@
+use crate::features::pages::settings::global_search::item as settings_search_item;
 use gpui::{
     Context, IntoElement, PathPromptOptions, SharedString, Window, div, prelude::*, px, rgb,
 };
@@ -85,53 +86,58 @@ impl SettingsPanel {
                 .to_string(),
             ));
 
-        settings_preference_section(
-            palette,
-            Some(t!("settings.dataDirectory")),
-            Some(t!("settings.dataDirectoryDesc")),
-            div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .rounded_md()
-                                .border_1()
-                                .border_color(rgb(palette.border))
-                                .bg(rgb(palette.input))
-                                .px_3()
-                                .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
-                                .flex()
-                                .items_center()
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_size(px(12.))
-                                        .text_color(rgb(palette.text))
-                                        .child(path),
-                                ),
-                        )
-                        .children(choose_button)
-                        .children(reset_button),
-                )
-                .child(auto_hint)
-                .when(self.data_directory_checking, |content| {
-                    content.child(t!("common.loading").to_string())
-                })
-                .children(confirm_block)
-                .children(pending_line)
-                .children(notice_line)
-                .children(sync_line),
+        settings_search_item(
+            "settings.dataDirectory",
+            settings_preference_section(
+                palette,
+                Some(t!("settings.dataDirectory")),
+                Some(t!("settings.dataDirectoryDesc")),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(rgb(palette.border))
+                                    .bg(rgb(palette.input))
+                                    .px_3()
+                                    .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
+                                    .flex()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_size(px(12.))
+                                            .text_color(rgb(palette.text))
+                                            .child(path),
+                                    ),
+                            )
+                            .children(choose_button)
+                            .children(reset_button),
+                    )
+                    .child(auto_hint)
+                    .when(self.data_directory_checking, |content| {
+                        content.child(t!("common.loading").to_string())
+                    })
+                    .children(confirm_block)
+                    .children(pending_line)
+                    .children(notice_line)
+                    .children(sync_line),
+            )
+            .into_any_element(),
+            cx,
         )
     }
 

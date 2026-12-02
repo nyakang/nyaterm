@@ -108,6 +108,7 @@ pub struct NyaSettingsLayout {
     active_title: SharedString,
     sidebar_title: SharedString,
     content: AnyElement,
+    search_control: Option<AnyElement>,
     palette: ThemePalette,
     content_background: Option<Rgba>,
     viewport_width: Option<f32>,
@@ -144,6 +145,7 @@ impl NyaSettingsLayout {
             active_title,
             sidebar_title: SharedString::from("Settings"),
             content: content.into_any_element(),
+            search_control: None,
             palette: theme_palette("github-dark"),
             content_background: None,
             viewport_width: None,
@@ -155,6 +157,12 @@ impl NyaSettingsLayout {
             on_select: None,
             on_toggle_group: None,
         }
+    }
+
+    /// A single search input moves above the content in the compact layout.
+    pub fn search_control(mut self, search: impl IntoElement) -> Self {
+        self.search_control = Some(search.into_any_element());
+        self
     }
 
     pub fn palette(mut self, palette: ThemePalette) -> Self {
@@ -303,6 +311,11 @@ impl RenderOnce for NyaSettingsLayout {
                 )
             });
 
+        let (sidebar_search, content_search) = if compact {
+            (None, self.search_control)
+        } else {
+            (self.search_control, None)
+        };
         div()
             .id(self.id)
             .flex()
@@ -315,20 +328,32 @@ impl RenderOnce for NyaSettingsLayout {
                 sidebar_width,
                 compact,
                 sidebar_title: self.sidebar_title,
+                search_control: sidebar_search,
                 groups: self.groups,
                 active_item_id,
                 on_select,
                 on_toggle_group,
             }))
-            .child(settings_content_panel(
-                palette,
-                self.content_background.unwrap_or_else(|| rgb(palette.bg)),
-                compact,
-                self.content_max_width,
-                self.active_title,
-                content.into_any_element(),
-                self.content_scroll_handle,
-            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .when_some(content_search, |column, search| {
+                        column.child(div().flex_none().px_4().pt_3().pb_2().child(search))
+                    })
+                    .child(settings_content_panel(
+                        palette,
+                        self.content_background.unwrap_or_else(|| rgb(palette.bg)),
+                        compact,
+                        self.content_max_width,
+                        self.active_title,
+                        content.into_any_element(),
+                        self.content_scroll_handle,
+                    )),
+            )
     }
 }
 
@@ -358,6 +383,7 @@ struct SettingsSidebarParams {
     sidebar_width: f32,
     compact: bool,
     sidebar_title: SharedString,
+    search_control: Option<AnyElement>,
     groups: Vec<NyaSettingsNavGroup>,
     active_item_id: SharedString,
     on_select: Option<NyaSettingsSelectHandler>,
@@ -370,6 +396,7 @@ fn settings_sidebar(params: SettingsSidebarParams) -> impl IntoElement {
         sidebar_width,
         compact,
         sidebar_title,
+        search_control,
         groups,
         active_item_id,
         on_select,
@@ -386,6 +413,9 @@ fn settings_sidebar(params: SettingsSidebarParams) -> impl IntoElement {
         .border_color(rgba((palette.border << 8) | 0xb3))
         .bg(rgba((palette.surface_elevated << 8) | 0x33))
         .child(settings_sidebar_header(palette, compact, sidebar_title))
+        .when_some(search_control, |sidebar, search| {
+            sidebar.child(div().flex_none().px_3().pt_3().child(search))
+        })
         .child(
             div()
                 .id(SharedString::from("settings-sidebar-scroll"))
@@ -698,6 +728,7 @@ mod tests {
         width: f32,
         max_width: f32,
         measured_width: Rc<Cell<f32>>,
+        search: bool,
     }
 
     impl Render for LayoutFixture {
@@ -714,6 +745,14 @@ mod tests {
                     "models",
                     div().h(px(1200.)),
                 )
+                .when(self.search, |layout| {
+                    layout.search_control(
+                        div()
+                            .w_full()
+                            .h(px(32.))
+                            .debug_selector(|| "layout-search".into()),
+                    )
+                })
                 .viewport_width(self.width)
                 .content_max_width(self.max_width)
                 .on_content_width_changed(move |width, _, _| measured.set(width)),
@@ -729,6 +768,7 @@ mod tests {
             width: 395.,
             max_width: 760.,
             measured_width: measured_width.clone(),
+            search: false,
         });
         cx.simulate_resize(size(px(1800.), px(960.)));
         for (width, sidebar, padding, cap) in [
@@ -769,6 +809,38 @@ mod tests {
                 px(1200.),
                 "body must retain its natural height"
             );
+        }
+    }
+    #[gpui::test]
+    fn search_moves_from_sidebar_to_content_above_the_compact_viewport(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (fixture, cx) = cx.add_window_view(|_, _| LayoutFixture {
+            width: 1280.,
+            max_width: 760.,
+            measured_width: Rc::new(Cell::new(0.)),
+            search: true,
+        });
+        for width in [1280., 640., 639., 395., 1280.] {
+            fixture.update(cx, |fixture, cx| {
+                fixture.width = width;
+                cx.notify();
+            });
+            cx.update(|window, cx| {
+                let _ = window.draw(cx);
+            });
+            cx.run_until_parked();
+            let search = cx.debug_bounds("layout-search").unwrap();
+            let sidebar = cx.debug_bounds("settings-sidebar").unwrap();
+            let title = cx.debug_bounds("settings-content-title").unwrap();
+            assert_eq!(search.size.height, px(32.));
+            if width < 640. {
+                assert!(search.left() >= sidebar.right());
+                assert!(search.bottom() <= title.top());
+            } else {
+                assert!(search.left() >= sidebar.left());
+                assert!(search.right() <= sidebar.right());
+            }
+            assert!(search.right() <= px(width));
         }
     }
 }

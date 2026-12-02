@@ -1,3 +1,4 @@
+use crate::features::pages::settings::global_search::item as settings_search_item;
 mod profiles;
 
 use super::super::{settings_form_row, settings_switch};
@@ -149,23 +150,32 @@ impl SettingsPanel {
                         .child(t!("ai.mcp.helperMissing")),
                 )
             })
-            .child(settings_form_row(
-                palette,
-                t!("ai.externalMcpEnabled"),
-                Some(t!("ai.externalMcpDesc").into()),
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(mcp_status)
-                    .child(settings_switch(
-                        palette,
-                        "ai-mcp-enabled",
-                        settings.external_mcp.enabled,
-                        cx.listener(|panel, _, _, cx| panel.toggle_ai_mcp_enabled(cx)),
-                    )),
+            .child(settings_search_item(
+                "ai.externalMcpEnabled",
+                settings_form_row(
+                    palette,
+                    t!("ai.externalMcpEnabled"),
+                    Some(t!("ai.externalMcpDesc").into()),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(mcp_status)
+                        .child(settings_switch(
+                            palette,
+                            "ai-mcp-enabled",
+                            settings.external_mcp.enabled,
+                            cx.listener(|panel, _, _, cx| panel.toggle_ai_mcp_enabled(cx)),
+                        )),
+                )
+                .into_any_element(),
+                cx,
             ))
-            .child(ai_field(palette, t!("ai.mcp.transport"), None, transport))
+            .child(settings_search_item(
+                "ai.mcp.transport",
+                ai_field(palette, t!("ai.mcp.transport"), None, transport).into_any_element(),
+                cx,
+            ))
             .when(
                 settings.external_mcp.permission_mode == AiPermissionMode::FullAccess,
                 |this| {
@@ -184,15 +194,25 @@ impl SettingsPanel {
                         .flex()
                         .flex_col()
                         .gap_3()
-                        .child(self.existing_text_input_field(
-                            "ai.mcp.http-port",
-                            t!("ai.mcp.httpPort"),
-                            false,
+                        .child(settings_search_item(
+                            "ai.mcp.httpPort",
+                            self.existing_text_input_field(
+                                "ai.mcp.http-port",
+                                t!("ai.mcp.httpPort"),
+                                false,
+                            )
+                            .into_any_element(),
+                            cx,
                         ))
-                        .child(self.existing_text_input_field(
-                            "ai.mcp.http-origins",
-                            t!("ai.mcp.httpOrigins"),
-                            true,
+                        .child(settings_search_item(
+                            "ai.mcp.httpOrigins",
+                            self.existing_text_input_field(
+                                "ai.mcp.http-origins",
+                                t!("ai.mcp.httpOrigins"),
+                                true,
+                            )
+                            .into_any_element(),
+                            cx,
                         ))
                         .child(div().text_sm().child(t!("ai.mcp.httpTokenHint")))
                         .child(div().text_sm().child(format!(
@@ -233,44 +253,70 @@ impl SettingsPanel {
                     .grid()
                     .grid_cols(columns)
                     .gap_4()
-                    .child(ai_field(
-                        palette,
-                        t!("ai.permission.title"),
-                        Some(t!(&permission_hint_key).into()),
-                        mcp_permission,
+                    .child(settings_search_item(
+                        "ai.permission.title",
+                        ai_field(
+                            palette,
+                            t!("ai.permission.title"),
+                            Some(t!(&permission_hint_key).into()),
+                            mcp_permission,
+                        )
+                        .into_any_element(),
+                        cx,
                     ))
-                    .child(ai_field(palette, t!("ai.mcp.sessionScope"), None, scope))
-                    .child(ai_field(
-                        palette,
-                        t!("ai.mcp.terminalExecution"),
-                        Some(
-                            match settings.external_mcp.terminal_execution_mode {
-                                McpTerminalExecutionMode::Auto => t!("ai.mcp.executionAutoHint"),
-                                McpTerminalExecutionMode::Inline => {
-                                    t!("ai.mcp.executionInlineHint")
-                                }
-                                McpTerminalExecutionMode::Background => {
-                                    t!("ai.mcp.executionBackgroundHint")
-                                }
-                            }
-                            .into(),
-                        ),
-                        execution_mode,
+                    .child(settings_search_item(
+                        "ai.mcp.sessionScope",
+                        ai_field(palette, t!("ai.mcp.sessionScope"), None, scope)
+                            .into_any_element(),
+                        cx,
                     ))
-                    .child(ai_field(
-                        palette,
-                        t!("ai.mcp.terminalDisplay"),
-                        Some(t!("ai.mcp.terminalDisplayDesc").into()),
-                        display_mode,
+                    .child(settings_search_item(
+                        "ai.mcp.terminalExecution",
+                        ai_field(
+                            palette,
+                            t!("ai.mcp.terminalExecution"),
+                            Some(
+                                match settings.external_mcp.terminal_execution_mode {
+                                    McpTerminalExecutionMode::Auto => {
+                                        t!("ai.mcp.executionAutoHint")
+                                    }
+                                    McpTerminalExecutionMode::Inline => {
+                                        t!("ai.mcp.executionInlineHint")
+                                    }
+                                    McpTerminalExecutionMode::Background => {
+                                        t!("ai.mcp.executionBackgroundHint")
+                                    }
+                                }
+                                .into(),
+                            ),
+                            execution_mode,
+                        )
+                        .into_any_element(),
+                        cx,
+                    ))
+                    .child(settings_search_item(
+                        "ai.mcp.terminalDisplay",
+                        ai_field(
+                            palette,
+                            t!("ai.mcp.terminalDisplay"),
+                            Some(t!("ai.mcp.terminalDisplayDesc").into()),
+                            display_mode,
+                        )
+                        .into_any_element(),
+                        cx,
                     )),
             )
             .child(self.mcp_setup_content(cx))
             .child(self.mcp_activity_content(cx));
-        div().flex().flex_col().gap_6().child(local).child(ai_card(
-            palette,
-            div().child(t!("ai.externalMcp")),
-            div(),
-            mcp,
-        ))
+        div()
+            .flex()
+            .flex_col()
+            .gap_6()
+            .child(local)
+            .child(settings_search_item(
+                "ai.externalMcp",
+                ai_card(palette, div().child(t!("ai.externalMcp")), div(), mcp).into_any_element(),
+                cx,
+            ))
     }
 }
