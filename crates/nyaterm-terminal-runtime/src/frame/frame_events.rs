@@ -370,23 +370,30 @@ pub(super) fn compact_terminal_frame_event_queue(
     }
 }
 
+impl TerminalFrameOutputEvent {
+    /// Accumulate an earlier output's accounting without changing either event's
+    /// metadata policy. Callers retain responsibility for session identity,
+    /// ordering and effect barriers. The visible tail is UTF-8 bounded to 16 KiB.
+    pub fn prepend_output_accounting(&mut self, older: &Self) {
+        self.recording_text_bytes = older
+            .recording_text_bytes
+            .saturating_add(self.recording_text_bytes);
+        self.accepted_bytes = older.accepted_bytes.saturating_add(self.accepted_bytes);
+        self.skipped_output_bytes = older
+            .skipped_output_bytes
+            .saturating_add(self.skipped_output_bytes);
+        let mut visible_text = older.visible_text.clone();
+        append_terminal_frame_visible_tail(&mut visible_text, &self.visible_text);
+        self.visible_text = visible_text;
+        self.process_duration = older.process_duration.saturating_add(self.process_duration);
+    }
+}
+
 pub(super) fn merge_terminal_frame_output_event_into_newer(
     older: &TerminalFrameOutputEvent,
     newer: &mut TerminalFrameOutputEvent,
 ) {
-    newer.recording_text_bytes = older
-        .recording_text_bytes
-        .saturating_add(newer.recording_text_bytes);
-    newer.accepted_bytes = older.accepted_bytes.saturating_add(newer.accepted_bytes);
-    newer.skipped_output_bytes = older
-        .skipped_output_bytes
-        .saturating_add(newer.skipped_output_bytes);
-    let mut visible_text = older.visible_text.clone();
-    append_terminal_frame_visible_tail(&mut visible_text, &newer.visible_text);
-    newer.visible_text = visible_text;
-    newer.process_duration = older
-        .process_duration
-        .saturating_add(newer.process_duration);
+    newer.prepend_output_accounting(older);
 }
 
 pub(super) fn terminal_frame_event_can_drop_under_pressure(event: &TerminalFrameEvent) -> bool {
