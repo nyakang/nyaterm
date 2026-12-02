@@ -292,10 +292,11 @@ fn reacquisition_waits_for_retired_workers_before_probing_the_server() {
         listener.accept().is_err(),
         "new generation probed before cleanup"
     );
-    // Cancel while still stopping. No socket or startup should survive the barrier.
+    // Cancel while the retired worker still holds the barrier, then release it
+    // so cleanup can finish. No socket or startup should survive the barrier.
     drop(new);
-    let cancelled = finished_rx.recv_timeout(Duration::from_secs(2));
     release_tx.send(()).unwrap();
+    let cancelled = finished_rx.recv_timeout(Duration::from_secs(2));
     startup.join().unwrap();
     assert!(matches!(cancelled.unwrap(), Err(AdbError::Cancelled)));
     assert!(listener.accept().is_err());
