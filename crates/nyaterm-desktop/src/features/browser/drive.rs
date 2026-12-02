@@ -264,8 +264,8 @@ impl NyaTermApp {
                 BrowserFeature::plan_surface(tab, scale_milli, visible && tab.error.is_none(), now);
             let commands: Vec<BrowserCommand> = credentials
                 .into_iter()
-                .chain(initialize.into_iter())
-                .chain(zoom.into_iter())
+                .chain(initialize)
+                .chain(zoom)
                 .chain(surface.into_iter().flat_map(|state| {
                     [
                         BrowserCommand::SetBounds { rect: state.rect },

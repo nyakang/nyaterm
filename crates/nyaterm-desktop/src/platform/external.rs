@@ -44,12 +44,12 @@ pub(crate) fn open_url(url: &str) -> Result<(), String> {
                 result as isize
             ));
         }
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(target_os = "macos")]
     {
-        return spawn_launcher("open", &[], url);
+        spawn_launcher("open", &[], url)
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
