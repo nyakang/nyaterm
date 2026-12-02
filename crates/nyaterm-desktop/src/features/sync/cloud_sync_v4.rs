@@ -386,6 +386,12 @@ fn invalid() -> CloudSyncError {
         "Invalid or incompatible Cloud Sync V3 data; no data was overwritten".into(),
     )
 }
+pub(super) fn publication_error(error: nyaterm_sync::protocol::PublicationError) -> CloudSyncError {
+    match error {
+        nyaterm_sync::protocol::PublicationError::Invalid => invalid(),
+        nyaterm_sync::protocol::PublicationError::Encryption(error) => error.into(),
+    }
+}
 pub(super) fn store_error(error: StoreClientError) -> CloudSyncError {
     let StoreClientError::Operation(error) = &error else {
         return CloudSyncError::LocalChangedDuringSync;
@@ -702,22 +708,9 @@ fn prepare_remote_with_view(
                 }
                 return Err(invalid());
             }
-            let binding = format!("{}/{}", id.writer, id.sequence);
-            let plaintext = encryption::open(
-                options.master_password.expose_secret(),
-                "publication",
-                &binding,
-                &bytes,
-            )?;
-            let published: PublishedReplica =
-                serde_json::from_slice(&plaintext).map_err(|_| invalid())?;
-            if !matches!(published.schema, 5 | 6)
-                || published.writer != id.writer
-                || published.sequence != id.sequence
-            {
-                return Err(invalid());
-            }
-            published.validate_fixed().map_err(|_| invalid())?;
+            let published =
+                PublishedReplica::open_fixed(&id, &bytes, options.master_password.expose_secret())
+                    .map_err(publication_error)?;
             snapshots.push(published.replica);
             local.observed.insert(relative.into(), id);
         }
@@ -1065,3 +1058,27 @@ pub(super) fn publish_bytes(
 mod change_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod publication_error_tests {
+    use super::{invalid, publication_error};
+    use nyaterm_core::{CloudSyncError, PortableSnapshotError};
+    use nyaterm_sync::protocol::PublicationError;
+
+    #[test]
+    fn publication_errors_preserve_the_branch_message_and_typed_snapshot_failure() {
+        assert_eq!(
+            publication_error(PublicationError::Invalid).to_string(),
+            invalid().to_string()
+        );
+        let error = publication_error(PublicationError::Encryption(
+            PortableSnapshotError::LocalReplicaPayloadTooLarge { limit_bytes: 123 },
+        ));
+        assert!(matches!(
+            error,
+            CloudSyncError::PortableSnapshot(PortableSnapshotError::LocalReplicaPayloadTooLarge {
+                limit_bytes: 123
+            })
+        ));
+    }
+}

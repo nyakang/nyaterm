@@ -7,7 +7,6 @@ use nyaterm_ui::chat::{NyaShimmerText, running_indicator};
 use nyaterm_ui::{NyaButton, NyaButtonVariant};
 use rust_i18n::t;
 
-use crate::features::ai::is_agent_command_card;
 use crate::features::ai::panel::components::ai_command_target_label;
 use crate::features::ai::panel::texts::TextOwner;
 use crate::features::ai::panel::tool_call::{AiToolCallView, tool_call_title};
@@ -31,154 +30,28 @@ pub(super) fn localized_risk(risk: Option<&RiskLevel>) -> String {
 
 impl AiPanelSnapshot {
     pub(super) fn step_command_key(&self, step: &AiAgentStepView) -> String {
-        format!(
-            "step-command-{}-{}",
-            step.source_message_id
-                .as_deref()
-                .unwrap_or(&self.current_ai_session_id),
-            step.step_index,
-        )
+        self.transcript_view().step_command_key(step)
     }
-
     pub(super) fn step_is_active(&self, step_index: u16) -> bool {
-        self.running
-            && self.agent_steps.last().is_some_and(|last| {
-                last.step.step_index == step_index
-                    && matches!(
-                        last.step.status,
-                        AiAgentStepStatus::Planning
-                            | AiAgentStepStatus::Tool
-                            | AiAgentStepStatus::Running
-                            | AiAgentStepStatus::NeedsApproval
-                    )
-            })
+        self.transcript_view().step_is_active(step_index)
     }
-
     pub(super) fn command_step(&self, card_id: &str) -> Option<&AiAgentStepPresentation> {
-        if self.index.matches(self) {
-            return self
-                .index
-                .card_step(card_id)
-                .map(|index| &self.agent_steps[index]);
-        }
-        self.agent_steps.iter().find(|presentation| {
-            presentation.step.command_card_id.as_deref() == Some(card_id)
-                && presentation
-                    .step
-                    .source_message_id
-                    .as_ref()
-                    .is_some_and(|id| {
-                        self.messages.iter().any(|message| {
-                            &message.id == id
-                                && message.command_cards.iter().any(|card| card.id == card_id)
-                        })
-                    })
-        })
+        self.transcript_view().command_step(card_id)
     }
-
     pub(super) fn command_phase(&self, card: &AiCommandCard) -> AiCommandPhase {
-        self.command_step(&card.id)
-            .map(|presentation| AiCommandPhase::from_step(&presentation.step))
-            .unwrap_or_else(|| {
-                if is_agent_command_card(card) {
-                    AiCommandPhase::HistoryUnknown
-                } else {
-                    AiCommandPhase::Suggested
-                }
-            })
+        self.transcript_view().command_phase(card)
     }
-
     pub(super) fn card_owner(&self, card_id: &str) -> Option<&str> {
-        if self.index.matches(self) {
-            return self
-                .index
-                .card_owner(card_id)
-                .map(|index| self.messages[index].id.as_str());
-        }
-        self.messages
-            .iter()
-            .find(|message| message.command_cards.iter().any(|card| card.id == card_id))
-            .map(|message| message.id.as_str())
+        self.transcript_view().card_owner(card_id)
     }
-
     pub(super) fn message_steps<'a>(
         &'a self,
-        message_id: &'a str,
+        message_id: &str,
     ) -> impl Iterator<Item = &'a AiAgentStepPresentation> + 'a {
-        let indices: std::borrow::Cow<'a, [usize]> = if self.index.matches(self) {
-            std::borrow::Cow::Borrowed(self.index.steps(message_id))
-        } else {
-            std::borrow::Cow::Owned(
-                self.agent_steps
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, presentation)| {
-                        let step = &presentation.step;
-                        if step.kind == AiAgentStepKind::FinalAnswer {
-                            return false;
-                        }
-                        let owns_source = step.source_message_id.as_deref() == Some(message_id);
-                        let fallback = self.step_is_active(step.step_index)
-                            && self.streaming_assistant_id.as_deref() == Some(message_id)
-                            && !step.source_message_id.as_deref().is_some_and(|id| {
-                                self.messages.iter().any(|message| message.id == id)
-                            });
-                        if !owns_source && !fallback {
-                            return false;
-                        }
-                        let has_card = step
-                            .command_card_id
-                            .as_deref()
-                            .is_some_and(|id| self.command_step(id).is_some());
-                        !has_card
-                    })
-                    .map(|(index, _)| index)
-                    .collect(),
-            )
-        };
-        (0..indices.len()).map(move |position| &self.agent_steps[indices[position]])
+        self.transcript_view().message_steps(message_id)
     }
-
-    pub(super) fn step_in_message(&self, step_index: u16) -> bool {
-        let step = if self.index.matches(self) {
-            self.index
-                .step_position(step_index)
-                .map(|position| &self.agent_steps[position])
-        } else {
-            self.agent_steps
-                .iter()
-                .find(|step| step.step.step_index == step_index)
-        };
-        let Some(step) = step else {
-            return false;
-        };
-        if step.step.kind == AiAgentStepKind::FinalAnswer {
-            return false;
-        }
-        let source = step
-            .step
-            .source_message_id
-            .as_deref()
-            .filter(|id| self.index.message(self, id).is_some())
-            .or_else(|| {
-                if self.step_is_active(step_index) {
-                    self.streaming_assistant_id.as_deref()
-                } else {
-                    None
-                }
-            });
-        source.is_some_and(|id| self.index.message(self, id).is_some())
-    }
-
-    /// Reasoning inside Activity stays open while it streams, then folds unless
-    /// the user opened it. Rendering and text order must agree on this.
     pub(super) fn activity_thought_open(&self, message_id: &str) -> bool {
-        self.expanded_message_thoughts
-            .iter()
-            .any(|id| id == message_id)
-            || (self.running
-                && self.streaming_assistant_id.as_deref() == Some(message_id)
-                && self.response_phase.shows_thinking())
+        self.transcript_view().activity_thought_open(message_id)
     }
 }
 
@@ -423,16 +296,19 @@ impl AiPanel {
         }
         if let Some(thought) = step.thought.as_ref().filter(|text| !text.trim().is_empty()) {
             let duplicate = step.source_message_id.as_ref().is_some_and(|id| {
-                snapshot.index.message(snapshot, id).is_some_and(|message| {
-                    &message.id == id
-                        && (self
-                            .prepared_message(&message.id)
-                            .is_some_and(|prepared| prepared.display.trim() == thought.trim())
-                            || message
-                                .reasoning_content
-                                .as_deref()
-                                .is_some_and(|text| text.trim() == thought.trim()))
-                })
+                snapshot
+                    .index
+                    .message(&snapshot.transcript_view(), id)
+                    .is_some_and(|message| {
+                        &message.id == id
+                            && (self
+                                .prepared_message(&message.id)
+                                .is_some_and(|prepared| prepared.display.trim() == thought.trim())
+                                || message
+                                    .reasoning_content
+                                    .as_deref()
+                                    .is_some_and(|text| text.trim() == thought.trim()))
+                    })
             });
             if activity {
                 // Planning metadata is an internal progress hint. Provider reasoning
@@ -755,13 +631,16 @@ impl AiPanel {
                 )));
             }
             let thought_in_message = step.source_message_id.as_ref().is_some_and(|id| {
-                snapshot.index.message(snapshot, id).is_some_and(|message| {
-                    &message.id == id
-                        && (message.reasoning_content.is_some()
-                            || self
-                                .prepared_message(&message.id)
-                                .is_some_and(|prepared| prepared.reasoning.is_some()))
-                })
+                snapshot
+                    .index
+                    .message(&snapshot.transcript_view(), id)
+                    .is_some_and(|message| {
+                        &message.id == id
+                            && (message.reasoning_content.is_some()
+                                || self
+                                    .prepared_message(&message.id)
+                                    .is_some_and(|prepared| prepared.reasoning.is_some()))
+                    })
             });
             if let Some(_thought) = step.thought.as_ref().filter(|thought| {
                 !in_timeline

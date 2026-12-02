@@ -219,7 +219,7 @@ fn background_remote_handoff_keeps_selected_settings_without_an_active_terminal(
                     .begin_saved_preparation(&connection, &options),
             );
             app.open_page(NavItem::Settings, cx);
-            assert!(app.shell.has_settings_draft());
+            assert!(app.settings.has_settings_draft());
             app.session.clear_active_session();
             let selected = WorkspaceTabId::settings_key();
             assert_eq!(app.active_workspace_tab(), Some(selected.clone()));

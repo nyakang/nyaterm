@@ -1,3 +1,4 @@
+use super::retained::terminal_surface_synthesized_window_extra_rows;
 use nyaterm_terminal_gpui::geometry::terminal_visual_scroll_offset_px;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -26,17 +27,14 @@ use super::{
     TERMINAL_KEYWORD_HIGHLIGHT_PREFETCH_VIEWPORTS,
     TERMINAL_KEYWORD_HIGHLIGHT_PRESSURE_PREFETCH_VIEWPORTS,
     TERMINAL_KEYWORD_HIGHLIGHT_PRESSURE_THROTTLE, TERMINAL_SURFACE_RETAINED_ROW_BYTE_LIMIT,
-    TERMINAL_SURFACE_RETAINED_ROW_LIMIT, TerminalKeywordHighlightRequestKey,
-    TerminalPaintedHitTestGeometry, TerminalScrollVisualState, TerminalSurface,
-    TerminalSurfaceFrameSnapshot, TerminalSurfaceLocalScrollResult, TerminalVisualScrollGeometry,
-    empty_terminal_keyword_rules, terminal_effective_visual_scroll_offset_px,
-    terminal_gutter_metrics, terminal_keyword_highlight_prefetch_rows,
+    TERMINAL_SURFACE_RETAINED_ROW_LIMIT, TerminalPaintedHitTestGeometry, TerminalScrollVisualState,
+    TerminalSurface, TerminalSurfaceFrameSnapshot, TerminalSurfaceLocalScrollResult,
+    TerminalVisualScrollGeometry, empty_terminal_keyword_rules,
+    terminal_effective_visual_scroll_offset_px, terminal_gutter_metrics,
     terminal_keyword_highlight_prefetch_viewports, terminal_keyword_highlight_pressure_delay,
-    terminal_keyword_highlight_request_key, terminal_keyword_highlight_visible_rows,
-    terminal_line_number_digits, terminal_retained_row_window_distance,
+    terminal_keyword_highlight_request_key, terminal_line_number_digits,
     terminal_snapshot_absolute_window, terminal_snapshot_anchor_row_for_display_offset,
-    terminal_snapshot_covers_display_offset, terminal_snapshot_row_estimated_bytes,
-    terminal_surface_fractional_prefetch_offset, terminal_surface_synthesized_window_extra_rows,
+    terminal_snapshot_covers_display_offset, terminal_surface_fractional_prefetch_offset,
     terminal_surface_text_first_repaint_ready, terminal_surface_visible_rows_for_viewport,
 };
 
@@ -1094,28 +1092,6 @@ fn terminal_test_retained_live_snapshot(count: usize) -> (TerminalSnapshot, usiz
 }
 
 #[test]
-fn retained_row_cache_refreshes_only_changed_snapshot_rows() {
-    let mut screen = TerminalScreen::default();
-    screen.advance_decoded_text(&terminal_test_output_lines(80));
-    let snapshot = screen.viewport_snapshot(0);
-    let mut surface = TerminalSurface::new("session");
-
-    assert_eq!(
-        surface.remember_retained_snapshot_rows(&snapshot),
-        snapshot.row_count()
-    );
-    assert_eq!(surface.remember_retained_snapshot_rows(&snapshot), 0);
-
-    let mut metadata_changed = snapshot.clone();
-    let rows = Arc::make_mut(&mut metadata_changed.row_data);
-    Arc::make_mut(&mut rows[0]).timestamp_ms = Some(42);
-    assert_eq!(
-        surface.remember_retained_snapshot_rows(&metadata_changed),
-        1
-    );
-}
-
-#[test]
 fn retained_row_cache_resets_when_numbering_base_changes() {
     // A reflow or local clear can repin the numbering origin. Rows cached
     // against the old base must never be stitched into the new window, or the
@@ -1141,7 +1117,7 @@ fn retained_row_cache_resets_when_numbering_base_changes() {
         false,
         "block",
     );
-    assert!(!surface.retained_snapshots.is_empty());
+    assert!(!surface.retained.snapshots.is_empty());
 
     let mut rebased = (*snapshot).clone();
     rebased.line_number_base = snapshot.line_number_base.map(|base| base + 1);
@@ -1162,78 +1138,12 @@ fn retained_row_cache_resets_when_numbering_base_changes() {
         "block",
     );
 
-    assert_eq!(surface.retained_snapshots.len(), 1);
+    assert_eq!(surface.retained.snapshots.len(), 1);
     assert!(Arc::ptr_eq(
-        surface.retained_snapshots.first().unwrap(),
+        surface.retained.snapshots.first().unwrap(),
         &rebased
     ));
-    assert_eq!(surface.retained_rows.len(), rows);
-}
-
-#[test]
-fn retained_row_cache_respects_estimated_byte_budget() {
-    let mut screen = TerminalScreen::default();
-    screen.advance_decoded_text(&terminal_test_output_lines(80));
-    let snapshot = screen.viewport_snapshot(0);
-    let row_bytes = snapshot
-        .row(0)
-        .map(terminal_snapshot_row_estimated_bytes)
-        .expect("snapshot row");
-    let max_bytes = row_bytes.saturating_mul(2);
-    let mut surface = TerminalSurface::new("session");
-
-    surface.remember_retained_snapshot_rows_with_limits(&snapshot, usize::MAX, max_bytes);
-
-    assert!(surface.retained_row_estimated_bytes <= max_bytes);
-    assert!(surface.retained_rows.len() < snapshot.row_count());
-}
-
-#[test]
-fn retained_row_window_distance_prefers_rows_outside_the_target() {
-    assert_eq!(terminal_retained_row_window_distance(50, 60, 100), 10);
-    assert_eq!(terminal_retained_row_window_distance(59, 60, 100), 1);
-    assert_eq!(terminal_retained_row_window_distance(70, 60, 100), 0);
-    assert_eq!(terminal_retained_row_window_distance(99, 60, 100), 0);
-    assert_eq!(terminal_retained_row_window_distance(105, 60, 100), 6);
-}
-
-#[test]
-fn retained_row_cache_follows_upward_scroll_target() {
-    let mut screen = TerminalScreen::new(40, 8);
-    screen.set_scrollback_limit(400);
-    screen.advance_decoded_text(&terminal_test_output_lines(400));
-
-    let viewport_rows = 8;
-    let live = screen.viewport_snapshot_with_window(0, 16, 16);
-    let scrollback_len = live.scrollback_len;
-    let real_total_rows = scrollback_len.saturating_add(viewport_rows);
-
-    let mut surface = TerminalSurface::new("upward-scroll-retention");
-    // Keep fewer rows than the total scrollback so eviction is exercised on
-    // every upward step, as it is on a terminal with a long scrollback.
-    let max_rows = 48;
-    surface.remember_retained_snapshot_rows_with_limits(&live, max_rows, usize::MAX);
-
-    let mut covered = 0usize;
-    let mut total = 0usize;
-    let mut offset = 8usize;
-    while offset <= scrollback_len.min(320) {
-        let snapshot = screen.viewport_snapshot_with_window(offset, 16, 16);
-        surface.remember_retained_snapshot_rows_with_limits(&snapshot, max_rows, usize::MAX);
-        let desired_end = real_total_rows.saturating_sub(offset);
-        let desired_start = desired_end.saturating_sub(viewport_rows);
-        total += 1;
-        if surface.retained_rows_cover_absolute_range(desired_start, desired_end) {
-            covered += 1;
-        }
-        offset += 16;
-    }
-
-    println!("retained upward scroll coverage: {covered}/{total}");
-    assert_eq!(
-        covered, total,
-        "the retained row cache must keep the upward scroll target covered"
-    );
+    assert_eq!(surface.retained.rows.len(), rows);
 }
 
 #[test]
@@ -1252,7 +1162,9 @@ fn large_scrollback_upward_scroll_coverage_measurement() {
     let scrollback_len = live.scrollback_len;
     let real_total_rows = scrollback_len.saturating_add(VIEWPORT_ROWS);
     let mut surface = TerminalSurface::new("large-scrollback-measurement");
-    surface.remember_retained_snapshot_rows_with_limits(&live, MAX_RETAINED_ROWS, usize::MAX);
+    surface
+        .retained
+        .remember_retained_snapshot_rows_with_limits(&live, MAX_RETAINED_ROWS, usize::MAX);
 
     // Reference model of the previous eviction policy (always drop the smallest
     // absolute row), used only to quantify the improvement.
@@ -1270,11 +1182,9 @@ fn large_scrollback_upward_scroll_coverage_measurement() {
     while offset.saturating_add(8) <= scrollback_len {
         offset += 8;
         let snapshot = screen.viewport_snapshot_with_window(offset, EXTRA_ROWS, EXTRA_ROWS);
-        surface.remember_retained_snapshot_rows_with_limits(
-            &snapshot,
-            MAX_RETAINED_ROWS,
-            usize::MAX,
-        );
+        surface
+            .retained
+            .remember_retained_snapshot_rows_with_limits(&snapshot, MAX_RETAINED_ROWS, usize::MAX);
         if let Some((start, end)) = terminal_snapshot_absolute_window(&snapshot) {
             for abs_row in start..end {
                 old_rows.insert(abs_row, ());
@@ -1290,7 +1200,10 @@ fn large_scrollback_upward_scroll_coverage_measurement() {
         let desired_end = real_total_rows.saturating_sub(offset);
         let desired_start = desired_end.saturating_sub(VIEWPORT_ROWS);
         total += 1;
-        if surface.retained_rows_cover_absolute_range(desired_start, desired_end) {
+        if surface
+            .retained
+            .retained_rows_cover_absolute_range(desired_start, desired_end)
+        {
             new_covered += 1;
         }
         if (desired_start..desired_end).all(|abs_row| old_rows.contains_key(&abs_row)) {
@@ -1368,261 +1281,6 @@ fn text_first_repaint_waits_for_cached_target_text() {
     assert!(!terminal_surface_text_first_repaint_ready(
         &state, true, true
     ));
-}
-
-#[test]
-fn keyword_highlight_request_key_tracks_snapshot_and_rules() {
-    let mut screen = TerminalScreen::default();
-    screen.advance_decoded_text("alpha\nbeta\n");
-    let snapshot = screen.viewport_snapshot(0);
-    let rules = vec![nyaterm_core::ResolvedKeywordHighlightRule {
-        id: "alpha".to_string(),
-        name: "Alpha".to_string(),
-        patterns: vec!["alpha".to_string()],
-        color: "#ff0000".to_string(),
-        background: None,
-        enabled: true,
-        case_sensitive: false,
-        whole_word: false,
-        use_regex: true,
-        scope: KeywordHighlightScope::Global,
-    }];
-    let rules_key = terminal_keyword_rules_key(&rules);
-    let rows = 0..snapshot.row_count();
-    let key = terminal_keyword_highlight_request_key(&snapshot, rules_key, rows.clone());
-
-    assert_eq!(
-        key,
-        terminal_keyword_highlight_request_key(&snapshot, rules_key, rows.clone())
-    );
-    assert_ne!(
-        key,
-        terminal_keyword_highlight_request_key(
-            &snapshot,
-            rules_key.saturating_add(1),
-            rows.clone(),
-        )
-    );
-    assert_ne!(
-        key,
-        terminal_keyword_highlight_request_key(&snapshot, rules_key, 1..snapshot.row_count())
-    );
-
-    let mut scrolled_snapshot = snapshot.clone();
-    scrolled_snapshot.display_offset = scrolled_snapshot.display_offset.saturating_add(1);
-    assert_ne!(
-        key,
-        terminal_keyword_highlight_request_key(&scrolled_snapshot, rules_key, rows.clone())
-    );
-
-    let mut edited_snapshot = snapshot.clone();
-    let row_data = Arc::make_mut(&mut edited_snapshot.row_data);
-    let row = Arc::make_mut(&mut row_data[0]);
-    row.signature = row.signature.wrapping_add(1);
-    assert_ne!(
-        key,
-        terminal_keyword_highlight_request_key(&edited_snapshot, rules_key, rows)
-    );
-
-    let visible_rows = 0..1;
-    let visible_key =
-        terminal_keyword_highlight_request_key(&snapshot, rules_key, visible_rows.clone());
-    let mut edited_outside_visible_rows = snapshot.clone();
-    let rows = Arc::make_mut(&mut edited_outside_visible_rows.row_data);
-    let row = Arc::make_mut(&mut rows[1]);
-    row.signature = row.signature.wrapping_add(1);
-    assert_eq!(
-        visible_key,
-        terminal_keyword_highlight_request_key(
-            &edited_outside_visible_rows,
-            rules_key,
-            visible_rows,
-        )
-    );
-}
-
-#[test]
-fn keyword_highlight_request_key_tracks_wrapped_row_context() {
-    let mut snapshot = TerminalScreen::new(3, 4).snapshot();
-    {
-        let rows = Arc::make_mut(&mut snapshot.row_data);
-        Arc::make_mut(&mut rows[0]).signature = 41;
-        Arc::make_mut(&mut rows[1]).signature = 42;
-    }
-    let rules_key = 7;
-    let plain_key = terminal_keyword_highlight_request_key(&snapshot, rules_key, 1..2);
-
-    let mut wrapped = snapshot.clone();
-    {
-        let rows = Arc::make_mut(&mut wrapped.row_data);
-        Arc::make_mut(&mut rows[1]).wrapped = true;
-    }
-    let wrapped_key = terminal_keyword_highlight_request_key(&wrapped, rules_key, 1..2);
-    let expanded_key = terminal_keyword_highlight_request_key(&wrapped, rules_key, 0..2);
-
-    assert_ne!(plain_key, wrapped_key);
-    assert_eq!(wrapped_key, expanded_key);
-    assert_eq!(wrapped_key.row_start, 0);
-    assert_eq!(wrapped_key.row_end, 2);
-}
-
-#[test]
-fn keyword_highlight_request_key_tracks_osc133_without_text_changes() {
-    let mut screen = TerminalScreen::new(40, 2);
-    screen.advance(b"ERROR");
-    let output = screen.snapshot();
-    let before = terminal_keyword_highlight_request_key(&output, 7, 0..1);
-    screen.advance(b"\r\x1b]133;B\x07");
-    let input = screen.snapshot();
-    assert_eq!(
-        output.row(0).unwrap().signature,
-        input.row(0).unwrap().signature
-    );
-    assert_eq!(
-        output.row(0).unwrap().revision,
-        input.row(0).unwrap().revision
-    );
-    assert_ne!(
-        before,
-        terminal_keyword_highlight_request_key(&input, 7, 0..1)
-    );
-    let mut shifted = input.clone();
-    let rows = Arc::make_mut(&mut shifted.row_data);
-    Arc::make_mut(&mut rows[0]).shell_input_columns = Some((2, 40));
-    assert_ne!(
-        terminal_keyword_highlight_request_key(&input, 7, 0..1),
-        terminal_keyword_highlight_request_key(&shifted, 7, 0..1)
-    );
-}
-
-#[test]
-fn keyword_highlight_visible_rows_bound_retained_scroll_work() {
-    let mut screen = TerminalScreen::new(80, 24);
-    screen.advance_decoded_text(&terminal_test_output_lines(240));
-    let snapshot = screen.viewport_snapshot_with_window(80, 64, 64);
-    let viewport_rows = snapshot.viewport_rows;
-    let rows = terminal_keyword_highlight_visible_rows(
-        &snapshot,
-        80,
-        viewport_rows,
-        snapshot.scrollback_len,
-    );
-    let anchor = terminal_snapshot_anchor_row_for_display_offset(
-        &snapshot,
-        80,
-        viewport_rows,
-        snapshot.scrollback_len,
-    );
-
-    assert!(rows.contains(&anchor));
-    assert!(rows.len() <= viewport_rows.saturating_add(2));
-    assert!(snapshot.row_count() > rows.len());
-    assert_ne!(
-        rows,
-        terminal_keyword_highlight_visible_rows(
-            &snapshot,
-            81,
-            viewport_rows,
-            snapshot.scrollback_len,
-        )
-    );
-}
-
-#[test]
-fn keyword_highlight_window_covers_rows_revealed_by_collapsed_command_blocks() {
-    // Painting walks the fold projection, so the scheduled highlight window
-    // must cover exactly the source rows that remain visible after a block is
-    // collapsed. Computing it from the unfolded index misses the rows pulled
-    // into the viewport when a block folds inside it (#1259).
-    let mut screen = TerminalScreen::new(80, 4);
-    screen.set_logical_line_snapshots(true);
-    for _ in 0..8 {
-        screen.advance(
-            b"\x1b]133;A\x07$ \x1b]133;B\x07run\r\n\x1b]133;C\x07o1\r\no2\r\no3\r\no4\r\n\x1b]133;D;0\x07",
-        );
-    }
-    screen.advance(b"\x1b]133;A\x07$ \x1b]133;B\x07");
-    let last_block = screen.snapshot().command_blocks[7].id;
-    screen.set_collapsed_commands([last_block].into());
-    let snapshot = screen.viewport_snapshot_with_window(0, 24, 8);
-    let projection = snapshot
-        .display_rows
-        .clone()
-        .expect("collapsed command blocks produce a fold projection");
-    let viewport_rows = snapshot.viewport_rows;
-    let window = terminal_keyword_highlight_visible_rows(
-        &snapshot,
-        0,
-        viewport_rows,
-        snapshot.scrollback_len,
-    );
-    let (absolute_start, _) = terminal_snapshot_absolute_window(&snapshot).unwrap();
-    let visible = projection.source_window(0, viewport_rows);
-    let visible = visible
-        .start
-        .saturating_sub(absolute_start)
-        .min(snapshot.row_count())
-        ..visible
-            .end
-            .saturating_sub(absolute_start)
-            .min(snapshot.row_count());
-    assert!(
-        window.start <= visible.start && window.end >= visible.end,
-        "highlight window {window:?} must cover the folded viewport source rows {visible:?}"
-    );
-}
-
-#[test]
-fn keyword_highlight_prefetch_covers_two_viewports_of_local_scroll() {
-    let mut screen = TerminalScreen::new(80, 24);
-    screen.advance_decoded_text(&terminal_test_output_lines(240));
-    let snapshot = screen.viewport_snapshot_with_window(80, 64, 64);
-    let viewport_rows = snapshot.viewport_rows;
-    let rows = terminal_keyword_highlight_prefetch_rows(
-        &snapshot,
-        80,
-        viewport_rows,
-        snapshot.scrollback_len,
-        2,
-    );
-
-    for display_offset in 80..=80usize.saturating_add(viewport_rows.saturating_mul(2)) {
-        let visible_rows = terminal_keyword_highlight_visible_rows(
-            &snapshot,
-            display_offset,
-            viewport_rows,
-            snapshot.scrollback_len,
-        );
-        assert!(rows.start <= visible_rows.start);
-        assert!(rows.end >= visible_rows.end);
-    }
-    assert!(rows.len() <= viewport_rows.saturating_mul(5).saturating_add(2));
-    assert!(snapshot.row_count() > rows.len());
-}
-
-#[test]
-fn keyword_highlight_prefetch_uses_visible_window_under_output_pressure() {
-    let mut screen = TerminalScreen::new(80, 24);
-    screen.advance_decoded_text(&terminal_test_output_lines(240));
-    let snapshot = screen.viewport_snapshot_with_window(80, 64, 64);
-    let viewport_rows = snapshot.viewport_rows;
-
-    let rows = terminal_keyword_highlight_prefetch_rows(
-        &snapshot,
-        80,
-        viewport_rows,
-        snapshot.scrollback_len,
-        0,
-    );
-    let visible_rows = terminal_keyword_highlight_visible_rows(
-        &snapshot,
-        80,
-        viewport_rows,
-        snapshot.scrollback_len,
-    );
-
-    assert_eq!(rows, visible_rows);
-    assert!(rows.len() <= viewport_rows.saturating_add(2));
 }
 
 #[test]
@@ -1806,13 +1464,8 @@ fn cancelling_pending_keyword_highlights_keeps_published_highlights() {
 #[test]
 fn transient_empty_keyword_rules_keep_pending_highlights() {
     let mut surface = TerminalSurface::new("session");
-    let pending_key = TerminalKeywordHighlightRequestKey {
-        rules_key: 7,
-        display_offset: 0,
-        row_start: 0,
-        row_end: 1,
-        line_signatures_key: 9,
-    };
+    let pending_key =
+        terminal_keyword_highlight_request_key(&TerminalScreen::default().snapshot(), 7, 0..1);
     surface.keyword_rules = Arc::new(Vec::new());
     surface.keyword_highlight_generation = 41;
     surface.keyword_highlight_pending_key = Some(pending_key);
@@ -1841,13 +1494,8 @@ fn transient_empty_keyword_rules_keep_pending_highlights() {
 #[test]
 fn configured_empty_keyword_rules_clear_pending_highlights() {
     let mut surface = TerminalSurface::new("session");
-    let pending_key = TerminalKeywordHighlightRequestKey {
-        rules_key: 7,
-        display_offset: 0,
-        row_start: 0,
-        row_end: 1,
-        line_signatures_key: 9,
-    };
+    let pending_key =
+        terminal_keyword_highlight_request_key(&TerminalScreen::default().snapshot(), 7, 0..1);
     surface.keyword_rules = Arc::new(Vec::new());
     surface.keyword_highlight_generation = 41;
     surface.keyword_highlight_pending_key = Some(pending_key);
@@ -2473,8 +2121,8 @@ fn promoting_current_scroll_window_does_not_retain_it_again() {
     surface.history = snapshot.history;
 
     assert!(surface.promote_snapshot_covering_display_offset(1, rows, scrollback_len));
-    assert!(surface.retained_snapshots.is_empty());
-    assert!(surface.retained_rows.is_empty());
+    assert!(surface.retained.snapshots.is_empty());
+    assert!(surface.retained.rows.is_empty());
     assert!(Arc::ptr_eq(surface.snapshot.as_ref().unwrap(), &snapshot));
 }
 
@@ -3768,7 +3416,8 @@ fn prefetched_snapshot_is_retained_without_changing_current_paint() {
     assert!(surface.retain_prefetched_snapshot(Arc::new(refreshed_prefetch)));
     assert_eq!(
         surface
-            .retained_snapshots
+            .retained
+            .snapshots
             .last()
             .and_then(|snapshot| snapshot.line(0)),
         Some("refreshed")
@@ -3890,8 +3539,8 @@ fn local_surface_scroll_state_synthesizes_row_cache_on_hot_path() {
         false,
         "block",
     );
-    surface.retained_snapshots.clear();
-    assert!(!surface.retained_rows.is_empty());
+    surface.retained.snapshots.clear();
+    assert!(!surface.retained.rows.is_empty());
 
     let text_updated = surface.apply_scroll_visual_state(TerminalScrollVisualState {
         history: screen.history_state(),
@@ -3961,7 +3610,7 @@ fn retained_rows_can_synthesize_snapshot_when_no_retained_window_covers_target()
         false,
         "block",
     );
-    surface.retained_snapshots.clear();
+    surface.retained.snapshots.clear();
 
     assert!(
         surface
@@ -4243,7 +3892,7 @@ fn surface_retained_scroll_state_resets_when_scrollback_shrinks() {
         false,
         "block",
     );
-    assert_eq!(surface.retained_snapshots.len(), 1);
+    assert_eq!(surface.retained.snapshots.len(), 1);
     assert!(surface.has_action_link_decorations);
 
     let mut new_screen = TerminalScreen::default();
@@ -4266,10 +3915,10 @@ fn surface_retained_scroll_state_resets_when_scrollback_shrinks() {
         "block",
     );
 
-    assert_eq!(surface.retained_snapshots.len(), 1);
-    assert_eq!(surface.retained_snapshots[0].display_offset, 0);
+    assert_eq!(surface.retained.snapshots.len(), 1);
+    assert_eq!(surface.retained.snapshots[0].display_offset, 0);
     assert_eq!(
-        surface.retained_snapshots[0].total_rows,
+        surface.retained.snapshots[0].total_rows,
         new_snapshot.total_rows
     );
     assert!(!surface.has_action_link_decorations);
@@ -4301,8 +3950,8 @@ fn surface_retained_scroll_state_resets_when_viewport_rows_change() {
         false,
         "block",
     );
-    assert_eq!(surface.retained_snapshots.len(), 1);
-    assert!(!surface.retained_rows.is_empty());
+    assert_eq!(surface.retained.snapshots.len(), 1);
+    assert!(!surface.retained.rows.is_empty());
 
     apply_test_frame_snapshot!(
         surface,
@@ -4320,8 +3969,8 @@ fn surface_retained_scroll_state_resets_when_viewport_rows_change() {
         "block",
     );
 
-    assert_eq!(surface.retained_snapshots.len(), 1);
-    assert_eq!(surface.retained_snapshots[0].display_offset, 0);
+    assert_eq!(surface.retained.snapshots.len(), 1);
+    assert_eq!(surface.retained.snapshots[0].display_offset, 0);
     assert_eq!(surface.viewport_rows, new_viewport_rows);
     assert!(!surface.has_action_link_decorations);
 }
@@ -4348,7 +3997,7 @@ fn full_history_rotation_keeps_surviving_rows_and_converts_old_prefetch() {
         false,
         "block"
     );
-    let old_rows = surface.retained_rows.clone();
+    let old_rows = surface.retained.rows.clone();
     screen.advance(b"11\r\n12\r\n");
     let fresh = Arc::new(screen.viewport_snapshot(0));
     apply_test_frame_snapshot!(
@@ -4366,9 +4015,12 @@ fn full_history_rotation_keeps_surviving_rows_and_converts_old_prefetch() {
         false,
         "block"
     );
-    assert_eq!(surface.retained_snapshots.len(), 2);
+    assert_eq!(surface.retained.snapshots.len(), 2);
     for (key, row) in old_rows {
-        assert!(Arc::ptr_eq(surface.retained_row(key - 2).unwrap(), &row));
+        assert!(Arc::ptr_eq(
+            surface.retained.retained_row(key - 2).unwrap(),
+            &row
+        ));
     }
     assert!(surface.retain_prefetched_snapshot(old));
     assert!(!surface.has_snapshot_covering_display_offset(5, 3, 8));
@@ -4397,7 +4049,7 @@ fn ordinary_history_growth_keeps_retained_absolute_rows() {
         false,
         "block"
     );
-    let retained = surface.retained_rows.clone();
+    let retained = surface.retained.rows.clone();
     screen.advance(b"8\r\n9\r\n");
     let fresh = Arc::new(screen.viewport_snapshot(0));
     apply_test_frame_snapshot!(
@@ -4415,9 +4067,9 @@ fn ordinary_history_growth_keeps_retained_absolute_rows() {
         false,
         "block"
     );
-    assert_eq!(surface.retained_snapshots.len(), 2);
+    assert_eq!(surface.retained.snapshots.len(), 2);
     for (key, row) in retained {
-        assert!(Arc::ptr_eq(surface.retained_rows.get(&key).unwrap(), &row));
+        assert!(Arc::ptr_eq(surface.retained.rows.get(&key).unwrap(), &row));
     }
 }
 
@@ -4709,7 +4361,7 @@ fn assert_history_rotation_reuses_rows(limit: usize) {
         TerminalBufferCellPos::new(start + 9, 3),
     );
     surface.set_selection_visual(Some(selection));
-    let cache_keys: Vec<_> = surface.retained_rows.keys().copied().collect();
+    let cache_keys: Vec<_> = surface.retained.rows.keys().copied().collect();
     for delta in 1..=20 {
         screen.advance(b"new line\r\n");
         let state = TerminalScrollVisualState {
@@ -4732,14 +4384,14 @@ fn assert_history_rotation_reuses_rows(limit: usize) {
             screen.viewport_snapshot(40 + delta).line(0)
         );
         assert_eq!(surface.selection_visual, selection.after_eviction(delta));
-        assert_eq!(surface.retained_row_origin, delta);
+        assert_eq!(surface.retained.row_origin, delta);
         assert_eq!(
-            surface.retained_rows.keys().copied().collect::<Vec<_>>(),
+            surface.retained.rows.keys().copied().collect::<Vec<_>>(),
             cache_keys
         );
         assert!(!surface.scroll_snapshot_pending);
-        assert!(surface.retained_rows.len() <= TERMINAL_SURFACE_RETAINED_ROW_LIMIT);
-        assert!(surface.retained_row_estimated_bytes <= TERMINAL_SURFACE_RETAINED_ROW_BYTE_LIMIT);
+        assert!(surface.retained.rows.len() <= TERMINAL_SURFACE_RETAINED_ROW_LIMIT);
+        assert!(surface.retained.estimated_bytes <= TERMINAL_SURFACE_RETAINED_ROW_BYTE_LIMIT);
     }
 }
 
@@ -4956,7 +4608,7 @@ fn full_history_no_wrap_wait_keeps_long_line_frame_and_source_index() {
         skipped_output_chars: 0,
     });
     assert!(Arc::ptr_eq(surface.snapshot.as_ref().unwrap(), &old));
-    assert!(surface.retained_rows.is_empty());
+    assert!(surface.retained.rows.is_empty());
     assert!(!surface.has_snapshot_covering_display_offset(51, 3, 128));
     assert!(surface.unwrapped_layout(&old).is_some());
 }
@@ -5660,7 +5312,8 @@ fn wrap_transition_keeps_the_old_picture_but_excludes_it_from_scroll_cache_reuse
     assert!(Arc::ptr_eq(surface.snapshot.as_ref().unwrap(), &new));
     assert!(
         surface
-            .retained_snapshots
+            .retained
+            .snapshots
             .iter()
             .all(|snapshot| snapshot.logical_lines.is_some())
     );

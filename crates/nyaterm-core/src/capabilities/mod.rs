@@ -1,5 +1,6 @@
 //! UI-independent capability authorization, scope and bounded output policy.
 
+pub mod idempotency;
 mod output_store;
 mod policy;
 mod scope;

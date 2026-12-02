@@ -25,6 +25,11 @@ use std::sync::Arc;
 mod batch_edit;
 
 #[cfg(test)]
+pub(in crate::features) use batch_edit::field_policy::{
+    batch_field_select_id, batch_field_text_input_id,
+};
+
+#[cfg(test)]
 pub(in crate::features) use batch_edit::AssetBatchSaveSummary;
 pub(in crate::features) use batch_edit::{
     AssetBatchEditDraft, BatchEditMode, BatchFieldKey, FieldBasis,

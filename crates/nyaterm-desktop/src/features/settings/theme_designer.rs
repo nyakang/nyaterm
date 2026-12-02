@@ -150,7 +150,7 @@ impl NyaTermApp {
         }
         if self.settings.theme_designer().expected.is_none() {
             let expected = ThemeSettings::from(
-                self.shell
+                self.settings
                     .settings_draft_snapshot()
                     .map(|snapshot| &snapshot.settings)
                     .unwrap_or(self.settings.summary()),
@@ -374,7 +374,7 @@ impl NyaTermApp {
             .clone()
             .unwrap_or_else(|| {
                 ThemeSettings::from(
-                    self.shell
+                    self.settings
                         .settings_draft_snapshot()
                         .map(|snapshot| &snapshot.settings)
                         .unwrap_or(self.settings.summary()),
@@ -422,9 +422,9 @@ impl NyaTermApp {
                         if let Some(id) = deleting.as_deref() {
                             this.settings.repair_deleted_theme_references(id);
                         }
-                        if let Some(mut snapshot) = this.shell.take_settings_draft_snapshot() {
+                        if let Some(mut snapshot) = this.settings.take_settings_draft_snapshot() {
                             commit.merge_into(&mut snapshot.settings);
-                            this.shell.set_settings_draft_snapshot(snapshot);
+                            this.settings.set_settings_draft_snapshot(snapshot);
                         }
                         this.settings.theme_designer_mut().saved();
                         this.settings.theme_designer_mut().expected = Some(commit.settings);
@@ -464,12 +464,12 @@ impl NyaTermApp {
                                         .settings;
                                     if before == revision
                                         && let Some(mut snapshot) =
-                                            app.shell.take_settings_draft_snapshot()
+                                            app.settings.take_settings_draft_snapshot()
                                     {
                                         if snapshot.revisions.settings == revision {
                                             snapshot.revisions.settings = after;
                                         }
-                                        app.shell.set_settings_draft_snapshot(snapshot);
+                                        app.settings.set_settings_draft_snapshot(snapshot);
                                     }
                                     app.finish_theme_pending(cx);
                                 });
@@ -538,9 +538,9 @@ impl NyaTermApp {
                             },
                         };
                         this.settings.merge_theme_commit(&commit);
-                        if let Some(mut snapshot) = this.shell.take_settings_draft_snapshot() {
+                        if let Some(mut snapshot) = this.settings.take_settings_draft_snapshot() {
                             commit.merge_into(&mut snapshot.settings);
-                            this.shell.set_settings_draft_snapshot(snapshot);
+                            this.settings.set_settings_draft_snapshot(snapshot);
                         }
                         let theme = resolve_theme(&saved.theme, &saved.custom_themes);
                         this.settings.theme_designer_mut().expected = Some(commit.settings);

@@ -1,55 +1,5 @@
 use crate::models::{TransferJobKind, TransferJobState, TransferJobStatus};
-use crate::theme::ThemePalette;
-use gpui::{
-    App, ClickEvent, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
-    rgb, svg,
-};
 use nyaterm_files::sftp_transfer_types::SftpTransferProgress;
-use nyaterm_ui::NyaTooltip;
-
-pub fn queue_action_button(
-    palette: ThemePalette,
-    id: impl Into<String>,
-    icon_path: &'static str,
-    tooltip: impl Into<String>,
-    enabled: bool,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    let tooltip = tooltip.into();
-    div()
-        .id(SharedString::from(id.into()))
-        .size(px(28.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_md()
-        .text_color(if enabled {
-            rgb(palette.text_muted)
-        } else {
-            rgb(palette.text_dimmed)
-        })
-        .when(enabled, |this| {
-            this.cursor_pointer().hover(|this| {
-                this.bg(rgb(palette.surface_elevated))
-                    .text_color(rgb(palette.text))
-            })
-        })
-        .when(!enabled, |this| this.opacity(0.45))
-        .when(enabled, |this| this.on_click(on_click))
-        .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
-        .child(
-            svg()
-                .size(px(16.))
-                .flex_none()
-                .path(icon_path)
-                .text_color(if enabled {
-                    rgb(palette.text_muted)
-                } else {
-                    rgb(palette.text_dimmed)
-                }),
-        )
-}
 
 pub(in crate::features::pages::transfers) fn transfer_job_has_local_target(
     job: &TransferJobState,

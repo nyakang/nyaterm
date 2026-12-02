@@ -664,7 +664,7 @@ mod tests {
                 state.shell.settings_active_tab(),
                 crate::models::SettingsTab::Security
             );
-            assert!(state.shell.has_settings_draft());
+            assert!(state.settings.has_settings_draft());
             assert_eq!(
                 state.cloud_sync.status(),
                 rust_i18n::t!("settings.syncMasterPasswordRequired")

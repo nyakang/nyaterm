@@ -1,6 +1,7 @@
 //! Protocol-preserving batch edits with one authoritative draft and atomic storage submission.
 mod basis;
 mod draft;
+pub(super) mod field_policy;
 mod fields;
 mod options;
 mod runtime;

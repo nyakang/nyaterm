@@ -8,6 +8,14 @@ pub const LEGACY_WRITERS_PREFIX: &str = "sync/v4/writers/";
 pub const PUBLICATION_SCHEMA_VERSION: u32 = 5;
 pub const MAX_PUBLICATION_BYTES: usize = 64 * 1024 * 1024;
 
+#[derive(Debug, thiserror::Error)]
+pub enum PublicationError {
+    #[error("invalid or unsupported sync publication")]
+    Invalid,
+    #[error(transparent)]
+    Encryption(#[from] nyaterm_core::PortableSnapshotError),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderCapabilities {
     pub complete_listing: bool,
@@ -105,6 +113,57 @@ pub struct PublishedReplica {
 }
 
 impl PublishedReplica {
+    /// Decode a supported fixed publication without performing remote or store I/O.
+    pub fn open_fixed(
+        id: &PublicationId,
+        bytes: &[u8],
+        password: &str,
+    ) -> Result<Self, PublicationError> {
+        let publication = Self::open_bound(id, bytes, password)?;
+        publication
+            .validate_fixed()
+            .map_err(|_| PublicationError::Invalid)?;
+        Ok(publication)
+    }
+
+    /// Retained V4 objects are migration inputs. Their original validation is
+    /// deliberately separate from the narrower fixed-publication contract.
+    pub fn open_legacy(
+        id: &PublicationId,
+        bytes: &[u8],
+        password: &str,
+    ) -> Result<Self, PublicationError> {
+        let publication = Self::open_bound(id, bytes, password)?;
+        if publication.schema != 4 {
+            return Err(PublicationError::Invalid);
+        }
+        SyncReplica::load(&publication.replica, Uuid::nil())
+            .map_err(|_| PublicationError::Invalid)?;
+        Ok(publication)
+    }
+
+    fn open_bound(
+        id: &PublicationId,
+        bytes: &[u8],
+        password: &str,
+    ) -> Result<Self, PublicationError> {
+        if !id.verifies(bytes) {
+            return Err(PublicationError::Invalid);
+        }
+        let plaintext = nyaterm_core::sync_schema::encryption::open(
+            password,
+            "publication",
+            &format!("{}/{}", id.writer, id.sequence),
+            bytes,
+        )?;
+        let publication: Self =
+            serde_json::from_slice(&plaintext).map_err(|_| PublicationError::Invalid)?;
+        if publication.writer != id.writer || publication.sequence != id.sequence {
+            return Err(PublicationError::Invalid);
+        }
+        Ok(publication)
+    }
+
     pub fn fixed(
         writer: Uuid,
         sequence: u64,
@@ -202,3 +261,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod publication_tests;

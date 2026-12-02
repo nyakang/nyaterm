@@ -1,6 +1,5 @@
-use gpui::{Pixels, ScrollHandle, UniformListScrollHandle, px};
+use gpui::{ScrollHandle, UniformListScrollHandle};
 use nyaterm_core::transfer_speed::TransferSpeed;
-use nyaterm_files::file_browser::listing::FileBrowserSortColumn;
 use nyaterm_files::remote_file::{RemoteTextGeneration, RemoteTextWriteResult};
 use nyaterm_files::sftp::{
     SftpFileEntry, SftpFileProperties, SftpRemoteTextFile, SftpTransferControl,
@@ -756,65 +755,4 @@ pub(crate) struct TransferBrowserNavigationSnapshot {
     pub(crate) horizontal_scroll: ScrollHandle,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct TransferBrowserColumnWidths {
-    pub(crate) name: Pixels,
-    pub(crate) modified: Pixels,
-    pub(crate) size: Pixels,
-    pub(crate) permissions: Pixels,
-    pub(crate) owner: Pixels,
-    pub(crate) group: Pixels,
-}
-
-impl Default for TransferBrowserColumnWidths {
-    fn default() -> Self {
-        Self {
-            name: px(220.),
-            modified: px(128.),
-            size: px(80.),
-            permissions: px(112.),
-            owner: px(96.),
-            group: px(96.),
-        }
-    }
-}
-
-impl TransferBrowserColumnWidths {
-    pub(crate) fn get(self, column: FileBrowserSortColumn) -> Pixels {
-        match column {
-            FileBrowserSortColumn::Name => self.name,
-            FileBrowserSortColumn::Modified => self.modified,
-            FileBrowserSortColumn::Size => self.size,
-            FileBrowserSortColumn::Permissions => self.permissions,
-            FileBrowserSortColumn::Owner => self.owner,
-            FileBrowserSortColumn::Group => self.group,
-        }
-    }
-
-    pub(crate) fn set(&mut self, column: FileBrowserSortColumn, width: Pixels) {
-        let width = if width < Self::min_width(column) {
-            Self::min_width(column)
-        } else {
-            width
-        };
-        match column {
-            FileBrowserSortColumn::Name => self.name = width,
-            FileBrowserSortColumn::Modified => self.modified = width,
-            FileBrowserSortColumn::Size => self.size = width,
-            FileBrowserSortColumn::Permissions => self.permissions = width,
-            FileBrowserSortColumn::Owner => self.owner = width,
-            FileBrowserSortColumn::Group => self.group = width,
-        }
-    }
-
-    pub(crate) fn min_width(column: FileBrowserSortColumn) -> Pixels {
-        match column {
-            FileBrowserSortColumn::Name => px(140.),
-            FileBrowserSortColumn::Modified => px(112.),
-            FileBrowserSortColumn::Size => px(72.),
-            FileBrowserSortColumn::Permissions => px(92.),
-            FileBrowserSortColumn::Owner => px(76.),
-            FileBrowserSortColumn::Group => px(76.),
-        }
-    }
-}
+pub(crate) use nyaterm_file_browser_gpui::transfer_view::models::TransferBrowserColumnWidths;

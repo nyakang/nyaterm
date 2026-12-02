@@ -14,3 +14,5 @@ pub mod presentation;
 pub mod tool_call;
 
 pub mod attachments;
+
+pub mod transcript;

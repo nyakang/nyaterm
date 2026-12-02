@@ -72,12 +72,13 @@ impl NyaTermApp {
                 match result {
                     Ok(settings) => {
                         if let Some(settings) = settings {
-                            if let Some(mut snapshot) = this.shell.take_settings_draft_snapshot() {
+                            if let Some(mut snapshot) = this.settings.take_settings_draft_snapshot()
+                            {
                                 snapshot.cloud_sync_settings = settings.clone();
                                 snapshot.cloud_sync_secret_draft = Default::default();
                                 snapshot.master_password_enabled = true;
                                 snapshot.master_password_draft = Default::default();
-                                this.shell.set_settings_draft_snapshot(snapshot);
+                                this.settings.set_settings_draft_snapshot(snapshot);
                             }
                             this.cloud_sync
                                 .replace_settings(settings, Default::default());

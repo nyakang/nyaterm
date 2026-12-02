@@ -177,7 +177,7 @@ mod tests {
         cx.update_entity(&app, |app, cx| {
             app.open_page(NavItem::Settings, cx);
 
-            assert!(app.shell.has_settings_draft());
+            assert!(app.settings.has_settings_draft());
             assert!(
                 app.workspace_tab_ids().iter().any(|tab| tab == &key),
                 "settings must be an ordinary workspace tab"
@@ -196,13 +196,13 @@ mod tests {
             // Switching back to the session keeps the settings tab and draft.
             app.activate_workspace_tab("local", cx);
             assert_eq!(app.active_workspace_tab().as_deref(), Some("local"));
-            assert!(app.shell.has_settings_draft());
+            assert!(app.settings.has_settings_draft());
             app.activate_workspace_tab(&key, cx);
             assert_eq!(app.active_workspace_tab().as_deref(), Some(key.as_str()));
 
             // Closing settings returns to the session tab and keeps it alive.
             app.cancel_settings(cx);
-            assert!(!app.shell.has_settings_draft());
+            assert!(!app.settings.has_settings_draft());
             assert!(!app.workspace_tab_ids().iter().any(|tab| tab == &key));
             assert_eq!(app.active_workspace_tab().as_deref(), Some("local"));
             assert!(app.session.has_session("local"));
@@ -386,7 +386,7 @@ mod tests {
                     !app.workspace_tab_ids().iter().any(|tab| tab == &key),
                     "discarding the theme draft closes the settings tab"
                 );
-                assert!(!app.shell.has_settings_draft());
+                assert!(!app.settings.has_settings_draft());
                 assert!(app.session.has_session("local"));
             });
         });
@@ -470,7 +470,7 @@ mod tests {
                     app.workspace_tab_ids().iter().any(|tab| tab == &key),
                     "the tab survives while the confirmation is open"
                 );
-                assert!(app.shell.has_settings_draft());
+                assert!(app.settings.has_settings_draft());
                 assert!(
                     app.session.has_session("local"),
                     "a settings dialog must not tear down the running session"

@@ -1,0 +1,261 @@
+use super::app;
+use crate::features::NyaTermApp;
+use gpui::AppContext as _;
+use gpui::TestAppContext;
+
+#[test]
+fn command_output_highlighting_draft_cancel_and_apply_preserve_committed_preferences() {
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx);
+    let load = |cx: &mut TestAppContext| {
+        app.update(cx, |app, _| {
+            app.store_blocking_client()
+                .request_fn(nyaterm_store::StoreDomain::Settings, |store| {
+                    store.load_app_settings_summary()
+                })
+                .unwrap()
+                .ui_highlight_line_roles
+        })
+    };
+    app.update(&mut cx, |app, cx| {
+        let mut keywords = app.settings.keyword_config().clone();
+        keywords.enabled = true;
+        let keywords = app
+            .store_blocking_client()
+            .request_fn(nyaterm_store::StoreDomain::Settings, move |store| {
+                store.save_keyword_highlights(&keywords)
+            })
+            .unwrap();
+        app.settings.replace_keyword_config(keywords);
+        assert!(app.settings.summary().ui_highlight_line_roles);
+        app.begin_settings_draft(cx);
+        app.toggle_line_role_highlights(cx);
+        assert!(!app.settings.summary().ui_highlight_line_roles);
+        assert!(app.settings_draft_dirty());
+        app.cancel_settings(cx);
+        assert!(app.settings.summary().ui_highlight_line_roles);
+    });
+    assert!(load(&mut cx));
+    for enabled in [false, true, false] {
+        app.update(&mut cx, |app, cx| {
+            app.begin_settings_draft(cx);
+            app.toggle_line_role_highlights(cx);
+            assert_eq!(app.settings.summary().ui_highlight_line_roles, enabled);
+            assert!(app.settings_draft_dirty());
+        });
+        assert_eq!(load(&mut cx), !enabled);
+        app.update(&mut cx, |app, cx| app.apply_settings_draft(false, cx));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            cx.run_until_parked();
+            if app.read_with(&cx, |app, _| !app.settings_draft_dirty()) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "command-output highlighting save did not finish"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert_eq!(load(&mut cx), enabled);
+        app.update(&mut cx, |app, _| {
+            assert_eq!(app.settings.summary().ui_highlight_line_roles, enabled);
+            assert!(!app.settings_draft_dirty());
+        });
+    }
+}
+
+#[test]
+fn terminal_display_draft_cancel_and_save_preserve_committed_preferences() {
+    use nyaterm_core::models::settings::TerminalWrapMode;
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx);
+    let original_format = app.read_with(&cx, |app, _| {
+        app.settings.summary().terminal_timestamp_format.clone()
+    });
+    app.update(&mut cx, |app, cx| {
+        app.begin_settings_draft(cx);
+        app.set_terminal_wrap_mode(TerminalWrapMode::None, cx);
+        app.toggle_terminal_wrap_markers(cx);
+        assert!(!app.settings.summary().terminal_show_timestamps);
+        app.apply_terminal_timestamp_format("[HH:mm:ss.SSS]".into(), cx);
+        assert!(app.settings_draft_dirty());
+        app.cancel_settings(cx);
+        assert_eq!(
+            app.settings.summary().terminal_wrap_mode,
+            TerminalWrapMode::Character
+        );
+        assert!(!app.settings.summary().terminal_show_wrap_markers);
+        assert_eq!(
+            app.settings.summary().terminal_timestamp_format,
+            original_format
+        );
+        app.begin_settings_draft(cx);
+        app.set_terminal_wrap_mode(TerminalWrapMode::None, cx);
+        app.toggle_terminal_wrap_markers(cx);
+        app.apply_terminal_timestamp_format("[HH:mm:ss.SSS]".into(), cx);
+    });
+    let before_save = app.update(&mut cx, |app, _| {
+        app.store_blocking_client()
+            .request_fn(nyaterm_store::StoreDomain::Settings, |store| {
+                store.load_app_settings_summary()
+            })
+            .unwrap()
+    });
+    assert_eq!(before_save.terminal_wrap_mode, TerminalWrapMode::Character);
+    assert!(!before_save.terminal_show_wrap_markers);
+    assert_eq!(before_save.terminal_timestamp_format, original_format);
+    app.update(&mut cx, |app, cx| app.apply_settings_draft(false, cx));
+    cx.run_until_parked();
+    let saved = app.update(&mut cx, |app, _| {
+        app.store_blocking_client()
+            .request_fn(nyaterm_store::StoreDomain::Settings, |store| {
+                store.load_app_settings_summary()
+            })
+            .unwrap()
+    });
+    assert_eq!(saved.terminal_wrap_mode, TerminalWrapMode::None);
+    assert!(saved.terminal_show_wrap_markers);
+    assert!(!saved.terminal_show_timestamps);
+    assert_eq!(saved.terminal_timestamp_format, "[HH:mm:ss.SSS]");
+    app.update(&mut cx, |app, cx| {
+        app.toggle_terminal_timestamps(cx);
+        assert!(app.settings.summary().terminal_show_timestamps);
+        assert_eq!(
+            app.settings.summary().terminal_timestamp_format,
+            "[HH:mm:ss.SSS]"
+        );
+    });
+}
+
+#[test]
+fn terminal_bell_draft_cancel_and_apply_preserve_committed_preferences() {
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx);
+    app.update(&mut cx, |app, cx| {
+        app.begin_settings_draft(cx);
+        app.toggle_terminal_bell(cx);
+        assert!(!app.settings.summary().terminal_bell_enabled);
+        assert!(app.settings_draft_dirty());
+        app.cancel_settings(cx);
+        assert!(app.settings.summary().terminal_bell_enabled);
+        app.begin_settings_draft(cx);
+        app.toggle_terminal_bell(cx);
+    });
+    let load = |cx: &mut TestAppContext| {
+        app.update(cx, |app, _| {
+            app.store_blocking_client()
+                .request_fn(nyaterm_store::StoreDomain::Settings, |store| {
+                    store.load_app_settings_summary()
+                })
+                .unwrap()
+        })
+    };
+    assert!(load(&mut cx).terminal_bell_enabled);
+    app.update(&mut cx, |app, cx| app.apply_settings_draft(false, cx));
+    cx.run_until_parked();
+    assert!(!load(&mut cx).terminal_bell_enabled);
+}
+
+#[test]
+fn row_stripes_draft_cancel_and_apply_preserve_committed_preferences() {
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx);
+    app.update(&mut cx, |app, cx| {
+        app.begin_settings_draft(cx);
+        app.toggle_terminal_zebra_stripes_by_row(cx);
+        app.toggle_terminal_zebra_stripes(cx);
+        assert!(app.settings.summary().terminal_zebra_stripes_by_row);
+        assert!(!app.settings.summary().terminal_zebra_stripes_enabled);
+        assert!(app.settings_draft_dirty());
+        app.cancel_settings(cx);
+        assert!(!app.settings.summary().terminal_zebra_stripes_by_row);
+        assert!(app.settings.summary().terminal_zebra_stripes_enabled);
+        app.begin_settings_draft(cx);
+        app.toggle_terminal_zebra_stripes_by_row(cx);
+    });
+    let load = |cx: &mut TestAppContext| {
+        app.update(cx, |app, _| {
+            app.store_blocking_client()
+                .request_fn(nyaterm_store::StoreDomain::Settings, |store| {
+                    store.load_app_settings_summary()
+                })
+                .unwrap()
+        })
+    };
+    assert!(!load(&mut cx).terminal_zebra_stripes_by_row);
+    app.update(&mut cx, |app, cx| app.apply_settings_draft(false, cx));
+    cx.run_until_parked();
+    assert!(load(&mut cx).terminal_zebra_stripes_by_row);
+}
+
+#[test]
+fn scrollback_number_input_retains_business_bounds_and_draft_rollback() {
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx);
+    let (input, original) = app.update(&mut cx, |app, cx| {
+        let original = app.settings.summary().terminal_scrollback_lines;
+        app.begin_settings_draft(cx);
+        app.ensure_settings_tab_inputs(crate::models::SettingsTab::TerminalGeneral, cx);
+        (
+            app.number_input_fields_snapshot()["settings.number.terminal-scrollback-lines"].clone(),
+            original,
+        )
+    });
+    for (text, expected) in [("100000", 100_000), ("999999", 100_000), ("1", 100)] {
+        input.update(&mut cx, |_, cx| {
+            cx.emit(nyaterm_ui::NyaNumberInputEvent::Changed(text.into()));
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            app.read_with(&cx, |app, _| app
+                .settings
+                .summary()
+                .terminal_scrollback_lines),
+            expected,
+        );
+    }
+    app.update(&mut cx, |app, cx| {
+        app.cancel_settings(cx);
+        assert_eq!(app.settings.summary().terminal_scrollback_lines, original);
+        assert_eq!(input.read(cx).value(cx), original.to_string());
+    });
+}
+
+/// Editing only the word separators must still be written when the draft is applied.
+///
+/// The box used to update memory and nothing else, so no persistence domain was
+/// marked dirty and applying the draft saved no interaction settings at all. The
+/// assertion is on disk for the same reason as the header-status test above.
+#[test]
+fn applying_a_draft_persists_word_separators() {
+    const SEPARATORS: &str = " ()[]{}\"':=,;|&<>";
+    let mut cx = TestAppContext::single();
+    let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx);
+    let stored = |app: &gpui::Entity<NyaTermApp>, cx: &mut TestAppContext| {
+        cx.update_entity(app, |app, _| {
+            app.store_blocking_client()
+                .request_fn(nyaterm_store::StoreDomain::Settings, |store| {
+                    store.load_app_settings_summary()
+                })
+        })
+        .expect("load stored settings")
+        .interaction_word_separators
+    };
+    assert_ne!(stored(&app, &mut cx), SEPARATORS, "fixture baseline");
+
+    cx.update_entity(&app, |app, cx| {
+        app.begin_settings_draft(cx);
+        app.apply_interaction_word_separators(SEPARATORS.to_string(), cx);
+        app.apply_settings_draft(false, cx);
+    });
+    cx.run_until_parked();
+
+    assert_eq!(stored(&app, &mut cx), SEPARATORS);
+}

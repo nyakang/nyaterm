@@ -10,7 +10,7 @@ impl NyaTermApp {
     }
 
     pub(crate) fn window_decoration_preview(&self) -> Option<WindowDecoration> {
-        self.shell
+        self.settings
             .has_settings_draft()
             .then(|| self.settings.summary().window_decorations.clone())
     }
@@ -102,14 +102,14 @@ mod tests {
         });
         owner.update(&mut cx, |app, cx| {
             app.open_page(crate::models::NavItem::Settings, cx);
-            assert!(app.shell.has_settings_draft());
+            assert!(app.settings.has_settings_draft());
             assert!(app.settings_tab_is_open());
             app.set_window_decorations(WindowDecoration::Server, cx);
         });
         other.update(&mut cx, |app, cx| {
             app.open_page(crate::models::NavItem::Settings, cx);
             assert!(
-                !app.shell.has_settings_draft(),
+                !app.settings.has_settings_draft(),
                 "a second window must not start another draft"
             );
             assert!(
