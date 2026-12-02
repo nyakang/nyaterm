@@ -180,7 +180,7 @@ impl NyaTermApp {
     ) {
         let restore_window_layout = self.settings.toggle_startup_restore_window_layout();
         self.save_general_settings(cx);
-        if !restore_window_layout && !self.shell.has_settings_draft() {
+        if !restore_window_layout && !self.settings.has_settings_draft() {
             // Clear stored layouts when the user disables restore.
             self.submit_store_request(
                 0,
@@ -228,7 +228,7 @@ impl NyaTermApp {
             |this, event, cx| {
                 match event.outcome {
                     Ok(settings) => {
-                        if !this.shell.has_settings_draft() {
+                        if !this.settings.has_settings_draft() {
                             this.apply_gpui_settings(settings.clone(), cx);
                         }
                         this.publish_shared_settings(settings, cx);
@@ -365,7 +365,7 @@ impl NyaTermApp {
 
     pub(in crate::features) fn toggle_command_suggestions(&mut self, cx: &mut Context<Self>) {
         let suggestions_enabled = self.settings.toggle_command_suggestions();
-        if !suggestions_enabled && !self.shell.has_settings_draft() {
+        if !suggestions_enabled && !self.settings.has_settings_draft() {
             self.terminal.clear_command_tracking();
         }
         self.save_interaction_settings(cx);
@@ -481,7 +481,7 @@ impl NyaTermApp {
         kind: SettingsSaveKind,
         cx: &mut Context<Self>,
     ) {
-        if self.shell.has_settings_draft() && !matches!(kind, SettingsSaveKind::UiLayout) {
+        if self.settings.has_settings_draft() && !matches!(kind, SettingsSaveKind::UiLayout) {
             self.settings.mark_draft_domain_dirty(kind.domain());
             self.settings
                 .update_store_status(format!("{} changes staged", kind.label()), true);

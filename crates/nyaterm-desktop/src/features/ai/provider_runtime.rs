@@ -647,7 +647,7 @@ impl NyaTermApp {
             .iter()
             .filter(|credential| credential.enabled)
         {
-            if self.shell.settings_draft_snapshot().is_some_and(|base| {
+            if self.settings.settings_draft_snapshot().is_some_and(|base| {
                 base.ai_settings
                     .provider_credentials
                     .iter()

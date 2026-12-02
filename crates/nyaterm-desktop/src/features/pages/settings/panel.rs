@@ -3061,7 +3061,7 @@ mod tests {
                 );
                 assert_eq!(app.settings.store_status().message, error);
                 assert!(app.settings_tab_is_open());
-                assert!(app.shell.has_settings_draft());
+                assert!(app.settings.has_settings_draft());
                 assert!(app.settings_draft_dirty());
                 assert!(app.settings.master_password().enabled);
                 assert_eq!(
@@ -3368,7 +3368,7 @@ mod tests {
             vcx.update(|_, cx| {
                 let app = app.read(cx);
                 assert!(!app.settings_tab_is_open());
-                assert!(!app.shell.has_settings_draft());
+                assert!(!app.settings.has_settings_draft());
             });
         }
     }

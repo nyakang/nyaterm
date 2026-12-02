@@ -35,9 +35,6 @@ mod construct;
 mod restart;
 mod store_runtime;
 pub(crate) use store_runtime::WorkspaceCloseSnapshot;
-mod types;
-
-pub(in crate::features) use types::SettingsDraftSnapshot;
 
 pub(crate) struct NyaTermStoreClients {
     pub(crate) ui: StoreUiClient,

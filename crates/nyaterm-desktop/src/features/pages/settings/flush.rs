@@ -123,7 +123,7 @@ impl NyaTermApp {
                 github_auth: self.cloud_sync.github_auth().clone(),
             },
             translation: self.translation.settings_view(
-                self.shell
+                self.settings
                     .settings_draft_snapshot()
                     .map(|base| (&base.translation_settings, &base.translation_secret_draft)),
             ),
@@ -132,7 +132,7 @@ impl NyaTermApp {
             },
             text_inputs: self.text_input_fields_snapshot(),
             number_inputs: self.number_input_fields_snapshot(),
-            draft_open: self.shell.has_settings_draft(),
+            draft_open: self.settings.has_settings_draft(),
             draft_dirty,
             validation_error: draft_dirty
                 .then(|| self.pending_settings_validation_error())

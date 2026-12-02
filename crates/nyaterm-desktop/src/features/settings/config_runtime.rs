@@ -579,7 +579,7 @@ impl NyaTermApp {
                     Ok(snapshot) => {
                         // Capture draft cleanliness before the baseline is replaced.
                         let rebase_draft =
-                            this.shell.has_settings_draft() && !this.settings_draft_dirty();
+                            this.settings.has_settings_draft() && !this.settings_draft_dirty();
                         this.apply_store_refresh(snapshot.clone(), cx);
                         this.replace_shared_snapshot(
                             snapshot,
@@ -677,15 +677,15 @@ impl NyaTermApp {
     ) {
         use crate::app_shell::SharedStateDomain;
 
-        if let Some(mut draft) = self.shell.settings_draft_snapshot().cloned() {
+        if let Some(mut draft) = self.settings.settings_draft_snapshot().cloned() {
             self.cloud_sync.rebase_credential_rotation(
                 &mut draft.cloud_sync_settings,
                 &snapshot.cloud_sync_settings,
             );
-            self.shell.set_settings_draft_snapshot(draft);
+            self.settings.set_settings_draft_snapshot(draft);
         }
         let has_clean_settings_draft =
-            self.shell.has_settings_draft() && !self.settings_draft_dirty();
+            self.settings.has_settings_draft() && !self.settings_draft_dirty();
         let settings_blocked = self.settings_draft_dirty()
             && matches!(
                 event.domain,

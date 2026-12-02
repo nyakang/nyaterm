@@ -83,7 +83,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         self.settings.set_terminal_scrollback_lines(value);
-        if !self.shell.has_settings_draft() {
+        if !self.settings.has_settings_draft() {
             self.enforce_terminal_scrollback_limit();
         }
         self.save_terminal_settings(cx);

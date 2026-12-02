@@ -136,7 +136,8 @@ impl NyaTermApp {
                 LoadBootstrap,
                 move |app, event, cx| match event.outcome {
                     Ok(snapshot) => {
-                        let rebase = app.shell.has_settings_draft() && !app.settings_draft_dirty();
+                        let rebase =
+                            app.settings.has_settings_draft() && !app.settings_draft_dirty();
                         app.apply_store_refresh(snapshot, cx);
                         if rebase {
                             app.rebase_open_settings_draft(cx);

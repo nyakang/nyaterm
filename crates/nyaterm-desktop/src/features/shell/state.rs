@@ -12,7 +12,6 @@ use std::{cell::RefCell, rc::Rc};
 use gpui::{AnyView, Entity, Pixels, Point, RenderImage, ScrollHandle, SharedString};
 use nyaterm_ui::{NyaAppMenuBar, NyaWindowHandle};
 
-use super::super::app_state::SettingsDraftSnapshot;
 use super::runtime_state::ShellRuntimeState;
 use crate::models::{
     ActivityBarContextMenuState, ActivityBarLayoutState, BottomPanelMode, BottomPanelResizeState,
@@ -142,7 +141,6 @@ pub(in crate::features) struct ShellNavigationState {
 pub(super) struct ShellSettingsNavigationState {
     pub(super) active_tab: SettingsTab,
     pub(super) expanded_groups: HashSet<String>,
-    pub(super) draft_snapshot: Option<SettingsDraftSnapshot>,
 }
 
 /// A left-button press that started outside every open floating panel.
@@ -315,7 +313,6 @@ impl ShellFeatureState {
                 settings: ShellSettingsNavigationState {
                     active_tab: SettingsTab::General,
                     expanded_groups: HashSet::from(["workspace".to_string()]),
-                    draft_snapshot: None,
                 },
             },
             panels: ShellPanelState {
@@ -527,31 +524,6 @@ impl ShellFeatureState {
         } else {
             true
         }
-    }
-
-    pub(in crate::features) fn settings_draft_snapshot(&self) -> Option<&SettingsDraftSnapshot> {
-        self.navigation.settings.draft_snapshot.as_ref()
-    }
-
-    pub(in crate::features) fn has_settings_draft(&self) -> bool {
-        self.navigation.settings.draft_snapshot.is_some()
-    }
-
-    pub(in crate::features) fn set_settings_draft_snapshot(
-        &mut self,
-        snapshot: SettingsDraftSnapshot,
-    ) {
-        self.navigation.settings.draft_snapshot = Some(snapshot);
-    }
-
-    pub(in crate::features) fn take_settings_draft_snapshot(
-        &mut self,
-    ) -> Option<SettingsDraftSnapshot> {
-        self.navigation.settings.draft_snapshot.take()
-    }
-
-    pub(in crate::features) fn clear_settings_draft_snapshot(&mut self) -> bool {
-        self.navigation.settings.draft_snapshot.take().is_some()
     }
 
     pub(in crate::features) fn capture_renderer(&mut self, window: &gpui::Window) {
