@@ -225,7 +225,7 @@ fn format_local_stamp(local: time::OffsetDateTime) -> Result<String, time::error
 fn init_tracing(runtime: &AppRuntime) -> anyhow::Result<Option<WorkerGuard>> {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
         EnvFilter::new(
-            "nyaterm=info,nyaterm_core=info,nyaterm_transport=info,nyaterm_windows_rdp=info,warn",
+            "nyaterm=info,nyaterm_core=info,nyaterm_transport=info,nyaterm_remote_desktop=info,nyaterm_windows_rdp=info,warn",
         )
     });
     // Daily files keep the historical `nyaterm-diagnostics.<local-date>.jsonl`

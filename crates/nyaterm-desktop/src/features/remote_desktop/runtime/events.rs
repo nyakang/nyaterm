@@ -1,4 +1,4 @@
-use super::errors::format_rdp_error;
+use super::errors::{format_rdp_error, rdp_error_requires_nla};
 use super::input::POINTER_MOVE_INTERVAL;
 use super::lifecycle::cancel_rdp_reconnect_schedule;
 use crate::features::NyaTermApp;
@@ -772,6 +772,13 @@ impl NyaTermApp {
                     self.stop_rdp_clipboard_jobs(session_id, cx);
                 }
                 let should_reconnect = fatal && self.schedule_rdp_reconnect(session_id, &error);
+                // A server that demands CredSSP rejects the negotiation before any
+                // password is checked. Recover by turning NLA on for this session
+                // instead of showing an unreadable "enhanced RDP security" failure.
+                let retried_with_nla = fatal
+                    && !should_reconnect
+                    && rdp_error_requires_nla(&error.message)
+                    && self.retry_rdp_with_nla(session_id, cx);
                 if let Some(session) = self.remote_desktop.sessions.get_mut(session_id) {
                     session.error = Some(error.clone().into());
                     if fatal {
@@ -781,7 +788,7 @@ impl NyaTermApp {
                         session.modifiers = Default::default();
                         session.server_capabilities = None;
                     }
-                    if fatal && !should_reconnect {
+                    if fatal && !should_reconnect && !retried_with_nla {
                         session.state = RemoteDesktopViewState::Failed;
                         // A deadline left over from an earlier transient failure would still
                         // fire in `drive_rdp_reconnects`, silently reconnecting a session the
@@ -789,8 +796,10 @@ impl NyaTermApp {
                         cancel_rdp_reconnect_schedule(session);
                     }
                 }
-                if !should_reconnect {
-                    self.shell.set_status(format_rdp_error(&error));
+                if !should_reconnect && !retried_with_nla {
+                    let auth_disabled = self.rdp_session_auth_disabled(session_id);
+                    self.shell
+                        .set_status(format_rdp_error(&error, auth_disabled));
                 }
             }
         }

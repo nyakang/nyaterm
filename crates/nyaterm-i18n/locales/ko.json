@@ -5031,7 +5031,13 @@
     "secureAttention": "Ctrl+Alt+Delete",
     "trustAndRemember": "신뢰하고 기억",
     "trustOnce": "한 번만 신뢰",
-    "waitingFrame": "데스크톱 화면을 준비하는 중..."
+    "waitingFrame": "데스크톱 화면을 준비하는 중...",
+    "rdpNlaRequired": "RDP negotiation failed: the target host requires Network Level Authentication (NLA). Enable NLA and provide a password for this connection.",
+    "rdpNlaRequiredNoAuth": "The target host requires NLA, but this connection uses No authentication. Use password authentication, or switch to the Windows native (ActiveX) backend.",
+    "rdpLogonFailed": "RDP authentication failed: the target host rejected the username or password.",
+    "rdpSwitchToPasswordAuth": "Use password authentication",
+    "rdpSwitchToNativeBackend": "Use Windows native backend",
+    "rdpTechnicalDetails": "Technical details"
   },
   "updater": {
     "packageAuthorizing": "시스템 인증 대기 또는 업데이트 설치 중…",

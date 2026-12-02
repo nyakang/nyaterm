@@ -44,7 +44,7 @@ impl NyaTermApp {
         });
     }
 
-    pub(super) fn prompt_remote_desktop_password(
+    pub(in crate::features) fn prompt_remote_desktop_password(
         &mut self,
         session_id: &str,
         reset_attempts: bool,
@@ -901,6 +901,48 @@ impl NyaTermApp {
         true
     }
 
+    /// Turn a server-side "NLA is mandatory" rejection into a single NLA retry.
+    ///
+    /// The helper classifies that message as an authentication failure because it
+    /// contains "CredSSP", but no authentication was attempted yet. Only the first
+    /// rejection is recovered: flipping `use_nla` in the launch config makes a
+    /// second rejection ineligible, so a genuine credential failure still ends
+    /// the session instead of looping.
+    pub(super) fn retry_rdp_with_nla(&mut self, session_id: &str, cx: &mut Context<Self>) -> bool {
+        let authentication_disabled = self
+            .session
+            .metadata(session_id)
+            .and_then(|metadata| metadata.source_connection_id.as_deref())
+            .and_then(|connection_id| self.connection_state.connection_by_id(connection_id))
+            .is_some_and(|connection| {
+                remote_desktop_authentication_disabled(connection.auth.as_ref())
+            });
+        if authentication_disabled {
+            return false;
+        }
+        let updated = {
+            let Some(metadata) = self.session.metadata_mut(session_id) else {
+                return false;
+            };
+            let crate::models::SessionLaunchConfig::Rdp(config) = &mut metadata.launch_config
+            else {
+                return false;
+            };
+            if config.use_nla {
+                return false;
+            }
+            config.use_nla = true;
+            true
+        };
+        if !updated {
+            return false;
+        }
+        // The restart path reuses the updated launch config and prompts for a
+        // password when the connection does not already hold one.
+        self.restart_rdp_runtime(session_id, false, cx);
+        true
+    }
+
     pub(super) fn schedule_vnc_helper_reconnect(&mut self, session_id: &str) -> bool {
         let Some((enabled, max_attempts)) =
             self.session
@@ -1037,6 +1079,20 @@ pub(super) fn remote_desktop_authentication_disabled(
     auth: Option<&nyaterm_core::ConnectionAuth>,
 ) -> bool {
     auth.is_some_and(|auth| auth.mode == "none")
+}
+
+impl NyaTermApp {
+    /// Whether a session came from a connection configured with "No authentication".
+    /// Used to pick the NLA guidance that matches what the session is allowed to do.
+    pub(in crate::features) fn rdp_session_auth_disabled(&self, session_id: &str) -> bool {
+        self.session
+            .metadata(session_id)
+            .and_then(|metadata| metadata.source_connection_id.as_deref())
+            .and_then(|connection_id| self.connection_state.connection_by_id(connection_id))
+            .is_some_and(|connection| {
+                remote_desktop_authentication_disabled(connection.auth.as_ref())
+            })
+    }
 }
 
 pub(super) fn inline_remote_desktop_password(
