@@ -1,4 +1,4 @@
-use super::{terminal_execution, to_value};
+use super::to_value;
 use crate::features::NyaTermApp;
 use crate::features::formatting::recent_terminal_output;
 use crate::features::mcp::server::rpc_failure;

@@ -14,8 +14,12 @@ mod sftp;
 mod state;
 pub(in crate::features) mod terminal_execution;
 
-pub(in crate::features) use authorization::{mcp_grant_key, mcp_request_target};
-pub(in crate::features) use queries::{connection_group_path, connection_type_name};
+#[cfg(test)]
+pub(in crate::features) use authorization::mcp_grant_key;
+pub(in crate::features) use authorization::mcp_request_target;
+#[cfg(test)]
+pub(in crate::features) use queries::connection_group_path;
+pub(in crate::features) use queries::connection_type_name;
 pub(in crate::features) use request::{
     CapabilityApprovalOutcome, CapabilityApprovalRequest, CapabilityCaller, CapabilityRequest,
     PendingCapabilityApproval,

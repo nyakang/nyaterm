@@ -1,7 +1,7 @@
 use super::terminal_execution;
 use nyaterm_core::ai::RiskLevel;
 use nyaterm_core::capabilities::CapabilityScope;
-use nyaterm_mcp_protocol::{RpcError, tool};
+use nyaterm_mcp_protocol::RpcError;
 use serde_json::Value;
 
 #[derive(Clone)]

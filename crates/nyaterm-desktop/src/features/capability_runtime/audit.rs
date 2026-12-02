@@ -4,7 +4,7 @@ use crate::features::runtime_jobs::await_blocking_result;
 use gpui::Context;
 use nyaterm_core::ai::{AppendAiAuditRequest, RiskLevel, sanitize_ai_diagnostic};
 use nyaterm_core::capabilities::RiskAssessment;
-use nyaterm_mcp_protocol::{definition_for_tool, tool};
+use nyaterm_mcp_protocol::definition_for_tool;
 use nyaterm_store::StoreDomain;
 use serde_json::Value;
 use std::time::Instant;
