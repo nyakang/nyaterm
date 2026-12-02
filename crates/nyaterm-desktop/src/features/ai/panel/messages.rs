@@ -50,9 +50,6 @@ impl AiPanelSnapshot {
     ) -> impl Iterator<Item = &'a AiAgentStepPresentation> + 'a {
         self.transcript_view().message_steps(message_id)
     }
-    pub(super) fn step_in_message(&self, step_index: u16) -> bool {
-        self.transcript_view().step_in_message(step_index)
-    }
     pub(super) fn activity_thought_open(&self, message_id: &str) -> bool {
         self.transcript_view().activity_thought_open(message_id)
     }
