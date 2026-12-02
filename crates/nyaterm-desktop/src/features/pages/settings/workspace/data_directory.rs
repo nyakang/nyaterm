@@ -9,7 +9,7 @@ use rust_i18n::t;
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::pages::settings::settings_button;
 
-use super::super::settings_form_section;
+use super::super::settings_preference_section;
 
 impl SettingsPanel {
     pub(in crate::features) fn data_directory_section(
@@ -85,7 +85,7 @@ impl SettingsPanel {
                 .to_string(),
             ));
 
-        settings_form_section(
+        settings_preference_section(
             palette,
             Some(t!("settings.dataDirectory")),
             Some(t!("settings.dataDirectoryDesc")),

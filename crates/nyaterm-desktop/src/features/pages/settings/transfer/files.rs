@@ -1,3 +1,5 @@
+use crate::features::pages::settings::settings_preference_rows;
+use crate::features::pages::settings::settings_preference_toggle_row;
 use rust_i18n::t;
 
 use gpui::{Context, IntoElement, SharedString, div, prelude::*};
@@ -6,7 +8,8 @@ use nyaterm_ui::NyaSelectOption;
 use crate::features::{pages::settings::panel::SettingsPanel, transfers::duplicate_policy_label};
 
 use super::super::{
-    settings_form_row, settings_form_section, settings_input_action_control, settings_switch,
+    settings_input_action_control, settings_preference_row, settings_preference_section,
+    settings_switch,
 };
 
 impl SettingsPanel {
@@ -25,16 +28,14 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .gap_6()
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(t!("settings.fileTransferSettings")),
                 None,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0()
-                    .child(settings_form_row(
+                settings_preference_rows(palette)
+                    .child(settings_preference_row(
                         palette,
+                        self.content_width,
                         t!("settings.downloadPath"),
                         Some(SharedString::from(t!("settings.downloadPathDesc"))),
                         settings_input_action_control(
@@ -50,8 +51,9 @@ impl SettingsPanel {
                             })),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.askSaveLocation"),
                         None,
                         settings_switch(
@@ -63,8 +65,9 @@ impl SettingsPanel {
                             }),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.fileManagerAutoCollapse"),
                         Some(SharedString::from(t!(
                             "settings.fileManagerAutoCollapseDesc"
@@ -81,8 +84,9 @@ impl SettingsPanel {
                             }),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_row(
                         palette,
+                        self.content_width,
                         t!("settings.duplicateStrategy"),
                         None,
                         self.settings_select_control(
@@ -99,8 +103,9 @@ impl SettingsPanel {
                         ),
                     ))
                     .child(self.transfer_editor_settings_rows(cx))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.externalEditorAutoUpload"),
                         Some(SharedString::from(t!(
                             "settings.externalEditorAutoUploadDesc"

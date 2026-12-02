@@ -1,11 +1,12 @@
+use crate::features::pages::settings::settings_preference_rows;
 use rust_i18n::t;
 
-use gpui::{Context, IntoElement, SharedString, div, prelude::*};
+use gpui::{Context, IntoElement, SharedString, prelude::*};
 use nyaterm_ui::NyaSelectOption;
 
 use crate::features::pages::settings::panel::SettingsPanel;
 
-use super::super::{settings_form_row, settings_input_action_control};
+use super::super::{settings_input_action_control, settings_preference_row};
 
 impl SettingsPanel {
     pub(in crate::features::pages::settings) fn transfer_editor_settings_rows(
@@ -23,12 +24,10 @@ impl SettingsPanel {
             "external"
         };
 
-        div()
-            .flex()
-            .flex_col()
-            .gap_0()
-            .child(settings_form_row(
+        settings_preference_rows(palette)
+            .child(settings_preference_row(
                 palette,
+                self.content_width,
                 t!("settings.editorType"),
                 None,
                 self.settings_select_control(
@@ -43,8 +42,9 @@ impl SettingsPanel {
                 ),
             ))
             .when(editor_type == "internal", |this| {
-                this.child(settings_form_row(
+                this.child(settings_preference_row(
                     palette,
+                    self.content_width,
                     t!("settings.internalEditorDisplay"),
                     None,
                     self.settings_select_control(
@@ -64,8 +64,9 @@ impl SettingsPanel {
                         cx,
                     ),
                 ))
-                .child(settings_form_row(
+                .child(settings_preference_row(
                     palette,
+                    self.content_width,
                     t!("settings.internalEditorFontSize"),
                     None,
                     self.existing_number_input_box(
@@ -74,8 +75,9 @@ impl SettingsPanel {
                 ))
             })
             .when(editor_type == "external", |this| {
-                this.child(settings_form_row(
+                this.child(settings_preference_row(
                     palette,
+                    self.content_width,
                     t!("settings.defaultEditor"),
                     Some(SharedString::from(t!("settings.defaultEditorDesc"))),
                     settings_input_action_control(

@@ -1,3 +1,5 @@
+use crate::features::pages::settings::settings_preference_rows;
+use crate::features::pages::settings::settings_preference_toggle_row;
 use rust_i18n::t;
 
 use std::borrow::Cow;
@@ -8,7 +10,7 @@ use nyaterm_ui::NyaSelectOption;
 use crate::features::{pages::settings::panel::SettingsPanel, shell::TAB_MOUSE_ACTIONS};
 use crate::theme::ThemePalette;
 
-use super::super::{settings_form_row, settings_form_section, settings_switch};
+use super::super::{settings_preference_row, settings_preference_section, settings_switch};
 
 impl SettingsPanel {
     pub(in crate::features) fn interaction_settings_section(
@@ -56,16 +58,14 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .gap_6()
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(t!("settings.interactionClipboardMouse")),
                 None,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0()
-                    .child(settings_form_row(
+                settings_preference_rows(palette)
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.copyOnSelect"),
                         None,
                         settings_switch(
@@ -77,8 +77,9 @@ impl SettingsPanel {
                             }),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.freeTypeMode"),
                         Some(SharedString::from(t!("settings.freeTypeModeDesc"))),
                         settings_switch(
@@ -90,8 +91,9 @@ impl SettingsPanel {
                             }),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.allowOsc52ClipboardWrite"),
                         Some(SharedString::from(t!(
                             "settings.allowOsc52ClipboardWriteDesc"
@@ -107,11 +109,12 @@ impl SettingsPanel {
                             }),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_row(
                         palette,
+                        self.content_width,
                         t!("settings.terminalRightClickAction"),
                         None,
-                        self.settings_select_control(
+                        self.settings_choice_control(
                             "settings.interaction.terminal-right-click-action",
                             vec![
                                 NyaSelectOption::new("none", t!("settings.terminalRightClickNone")),
@@ -125,12 +128,12 @@ impl SettingsPanel {
                                 .summary()
                                 .interaction_terminal_right_click_action
                                 .compat_value(),
-                            false,
                             cx,
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.mouseEventsRequireAlt"),
                         None,
                         settings_switch(
@@ -140,8 +143,9 @@ impl SettingsPanel {
                             cx.listener(|this, _, _, cx| this.toggle_mouse_events_require_alt(cx)),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.disableAlternateScreen"),
                         Some(SharedString::from(t!(
                             "settings.disableAlternateScreenDesc"
@@ -153,8 +157,9 @@ impl SettingsPanel {
                             cx.listener(|this, _, _, cx| this.toggle_disable_alternate_screen(cx)),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.alternateScroll"),
                         Some(SharedString::from(t!("settings.alternateScrollDesc"))),
                         settings_switch(
@@ -167,12 +172,13 @@ impl SettingsPanel {
                         ),
                     )),
             ))
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(t!("settings.interactionTerminalPage")),
                 None,
-                settings_form_row(
+                settings_preference_toggle_row(
                     palette,
+                    self.content_width,
                     t!("settings.terminalZoomEnabled"),
                     Some(SharedString::from(t!("settings.terminalZoomEnabledDesc"))),
                     settings_switch(
@@ -185,16 +191,14 @@ impl SettingsPanel {
                     ),
                 ),
             ))
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(t!("settings.interactionCommandInput")),
                 None,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0()
-                    .child(settings_form_row(
+                settings_preference_rows(palette)
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.commandSuggestions"),
                         None,
                         settings_switch(
@@ -206,8 +210,9 @@ impl SettingsPanel {
                             }),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.credentialAutofill"),
                         Some(SharedString::from(t!("settings.credentialAutofillDesc"))),
                         settings_switch(
@@ -222,16 +227,18 @@ impl SettingsPanel {
                         ),
                     ))
                     .when(suggestions_enabled, |this| {
-                        this.child(settings_form_row(
+                        this.child(settings_preference_row(
                             palette,
+                            self.content_width,
                             t!("settings.commandSuggestionsMinChars"),
                             None,
                             self.existing_number_input_box(
                                 "settings.number.command-suggestion-min-chars",
                             ),
                         ))
-                        .child(settings_form_row(
+                        .child(settings_preference_row(
                             palette,
+                            self.content_width,
                             t!("settings.commandSuggestionsMaxChars"),
                             None,
                             self.existing_number_input_box(
@@ -251,8 +258,9 @@ impl SettingsPanel {
                             ))
                             .child(div().w_full().max_w(px(640.)).child(word_separators_input)),
                     )
-                    .child(settings_form_row(
+                    .child(settings_preference_row(
                         palette,
+                        self.content_width,
                         t!("settings.duplicateSessionCommandDelay"),
                         Some(SharedString::from(t!(
                             "settings.duplicateSessionCommandDelayDesc"
@@ -261,8 +269,9 @@ impl SettingsPanel {
                             "settings.number.duplicate-session-command-delay",
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.altAsMeta"),
                         Some(SharedString::from(t!("settings.altAsMetaDesc"))),
                         settings_switch(
@@ -275,7 +284,7 @@ impl SettingsPanel {
                         ),
                     )),
             ))
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(t!("settings.tabMouseActions")),
                 None,

@@ -1,3 +1,5 @@
+use crate::features::pages::settings::settings_preference_rows;
+use crate::features::pages::settings::settings_preference_toggle_row;
 use rust_i18n::t;
 
 use gpui::{Context, IntoElement, SharedString, div, prelude::*};
@@ -7,7 +9,7 @@ use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::pages::settings::settings_button;
 use crate::models::HeaderStatusMode;
 
-use super::super::{settings_form_row, settings_form_section, settings_switch};
+use super::super::{settings_preference_row, settings_preference_section, settings_switch};
 
 impl SettingsPanel {
     pub(in crate::features) fn general_settings_section(
@@ -53,16 +55,14 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .gap_6()
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(t!("settings.basicPreferences")),
                 None,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0()
-                    .child(settings_form_row(
+                settings_preference_rows(palette)
+                    .child(settings_preference_row(
                         palette,
+                        self.content_width,
                         t!("settings.language"),
                         None,
                         self.settings_select_control(
@@ -73,8 +73,9 @@ impl SettingsPanel {
                             cx,
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_row(
                         palette,
+                        self.content_width,
                         t!("settings.headerStatus"),
                         None,
                         self.settings_select_control(
@@ -93,16 +94,14 @@ impl SettingsPanel {
                         ),
                     )),
             ))
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(t!("settings.windowConnectionBehavior")),
                 None,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0()
-                    .child(settings_form_row(
+                settings_preference_rows(palette)
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.minimizeToTray"),
                         Some(SharedString::from(t!("settings.minimizeToTrayDesc"))),
                         settings_switch(
@@ -114,8 +113,9 @@ impl SettingsPanel {
                             }),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.confirmOnClose"),
                         Some(SharedString::from(t!("settings.confirmOnCloseDesc"))),
                         settings_switch(
@@ -127,8 +127,9 @@ impl SettingsPanel {
                             }),
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.openNewConnectionAfterSave"),
                         None,
                         settings_switch(
@@ -144,16 +145,14 @@ impl SettingsPanel {
             .child(self.connection_types_settings_section(cx))
             .child(self.startup_settings_section(cx))
             .child(self.data_directory_section(cx))
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(t!("settings.diagnostics")),
                 None,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0()
-                    .child(settings_form_row(
+                settings_preference_rows(palette)
+                    .child(settings_preference_row(
                         palette,
+                        self.content_width,
                         t!("settings.logLevel"),
                         None,
                         self.settings_select_control(
@@ -168,8 +167,9 @@ impl SettingsPanel {
                             cx,
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_row(
                         palette,
+                        self.content_width,
                         t!("settings.logRetention"),
                         None,
                         self.settings_select_control(
@@ -188,8 +188,9 @@ impl SettingsPanel {
                             cx,
                         ),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_row(
                         palette,
+                        self.content_width,
                         t!("settings.logShardSize"),
                         None,
                         self.settings_select_control(

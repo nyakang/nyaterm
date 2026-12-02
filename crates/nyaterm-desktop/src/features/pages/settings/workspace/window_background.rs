@@ -1,3 +1,4 @@
+use crate::features::pages::settings::settings_preference_rows;
 use gpui::{
     Context, IntoElement, KeyDownEvent, MouseButton, SharedString, div, prelude::*, px, rgb,
 };
@@ -6,7 +7,7 @@ use nyaterm_ui::{NyaSelectOption, NyaSlider};
 use rust_i18n::t;
 
 use crate::features::pages::settings::panel::SettingsPanel;
-use crate::features::pages::settings::{settings_form_row, settings_form_section};
+use crate::features::pages::settings::{settings_preference_row, settings_preference_section};
 use crate::features::shell::window_material::resolve_window_material;
 use crate::platform::window_material_capabilities;
 
@@ -43,16 +44,14 @@ impl SettingsPanel {
         );
         let fallback = requested != WindowMaterial::Opaque && !native;
         let content_enabled = native || self.settings.summary().background_image_path.is_some();
-        settings_form_section(
+        settings_preference_section(
             palette,
             Some(t!("settings.windowBackground")),
             None,
-            div()
-                .flex()
-                .flex_col()
-                .gap_0()
-                .child(settings_form_row(
+            settings_preference_rows(palette)
+                .child(settings_preference_row(
                     palette,
+                    self.content_width,
                     t!("settings.windowMaterial"),
                     Some(SharedString::from(t!("settings.windowMaterialDesc"))),
                     material,
@@ -105,8 +104,9 @@ impl SettingsPanel {
             ),
         };
         let mouse_focus = focus.clone();
-        settings_form_row(
+        settings_preference_row(
             palette,
+            self.content_width,
             label,
             desc.map(SharedString::from),
             div()

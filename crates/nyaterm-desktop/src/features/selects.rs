@@ -387,6 +387,15 @@ impl NyaTermApp {
                     self.set_terminal_font_weight_bold(weight, cx);
                 }
             }
+            "appearance-theme-mode" => {
+                match value {
+                    "manual" => self
+                        .update_theme_mode(nyaterm_core::themes::appearance::ThemeMode::Manual, cx),
+                    "system" => self
+                        .update_theme_mode(nyaterm_core::themes::appearance::ThemeMode::System, cx),
+                    _ => {}
+                }
+            }
             "appearance-cursor-style" => self.set_cursor_style(value, cx),
             "settings.general.language" => self.update_ui_language(value, cx),
             "settings.general.header-status" => {

@@ -879,6 +879,53 @@ impl SettingsPanel {
             .child(select_element)
     }
 
+    pub(in crate::features::pages::settings) fn settings_choice_control(
+        &mut self,
+        id: &'static str,
+        options: Vec<NyaSelectOption>,
+        selected: &str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let selected_index = options.iter().position(|option| option.value() == selected);
+        let items = options
+            .iter()
+            .map(|option| nyaterm_ui::NyaTabItem::new(option.label().clone()))
+            .collect::<Vec<_>>();
+        let select = self.select_entity(
+            id.into(),
+            options.clone(),
+            Some(selected.to_owned()),
+            false,
+            cx,
+        );
+        let available = (self.content_width
+            - 2. * nyaterm_ui::presentation::forms::SETTINGS_PREFERENCE_GROUP_INSET_PX)
+            .clamp(0., 260.);
+        div()
+            .w_full()
+            .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
+            .debug_selector(move || format!("{id}-choice"))
+            .child(
+                nyaterm_ui::NyaTabs::new(id)
+                    .items(items)
+                    .selected_index_if_visible(selected_index)
+                    .fallback_when_labels_overflow(
+                        px(available),
+                        div()
+                            .w_full()
+                            .debug_selector(move || format!("{id}-select-fallback"))
+                            .child(NyaSelect::new(&select)),
+                    )
+                    .on_select(cx.listener(move |panel, index: &usize, _, cx| {
+                        if let Some(option) = options.get(*index) {
+                            panel.with_app(cx, |app, cx| {
+                                app.on_select_changed(id, Some(option.value()), cx)
+                            });
+                        }
+                    })),
+            )
+    }
+
     pub(in crate::features::pages::settings) fn settings_select_control<I, S>(
         &mut self,
         id: I,
@@ -915,8 +962,9 @@ impl SettingsPanel {
     {
         let (options, selected_value, disabled) = select;
         let palette = self.theme_palette();
-        super::settings_form_row(
+        super::settings_preference_row(
             palette,
+            self.content_width,
             label,
             desc,
             self.form_select_control(id, options, Some(selected_value.into()), disabled, cx),
@@ -1472,8 +1520,7 @@ impl SettingsSnapshot {
 
 fn settings_content_max_width(tab: SettingsTab) -> f32 {
     match tab {
-        SettingsTab::Appearance
-        | SettingsTab::Keybindings
+        SettingsTab::Keybindings
         | SettingsTab::AiModels
         | SettingsTab::AiAgents
         | SettingsTab::SyncBackup => 1024.,
@@ -2769,6 +2816,34 @@ mod tests {
     #[test]
     fn system_theme_mode_controls_update_cached_settings_and_can_return_to_manual() {
         use nyaterm_core::themes::appearance::{SystemAppearance, ThemeMode};
+        fn choose_mode(app: &Entity<NyaTermApp>, vcx: &mut VisualTestContext, system: bool) {
+            for _ in 0..3 {
+                draw(app, vcx);
+            }
+            if vcx
+                .debug_bounds("appearance-theme-mode-select-fallback")
+                .is_some()
+            {
+                let panel = app.read_with(vcx, |app, _| app.settings_panel.clone());
+                let select = panel.read_with(vcx, |panel, _| {
+                    panel
+                        .selects
+                        .field(&"appearance-theme-mode".into())
+                        .unwrap()
+                });
+                select.update(vcx, |_, cx| {
+                    cx.emit(nyaterm_ui::NyaSelectEvent::Changed(Some(
+                        if system { "system" } else { "manual" }.into(),
+                    )))
+                });
+            } else {
+                let tabs = vcx.debug_bounds("appearance-theme-mode").unwrap();
+                let mut target = tabs.center();
+                target.x += tabs.size.width / if system { 4. } else { -4. };
+                vcx.simulate_click(target, Modifiers::default());
+            }
+            draw(app, vcx);
+        }
         let dir = TestConfigDir::new("nyaterm-system-theme-controls");
         let mut cx = TestAppContext::single();
         let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
@@ -2778,14 +2853,7 @@ mod tests {
                 app.focus_settings_tab(SettingsTab::Appearance, cx)
             });
         });
-        draw(&app, vcx);
-        let tabs = vcx
-            .debug_bounds("appearance-theme-mode")
-            .expect("theme mode segmented tabs");
-        let mut system = tabs.center();
-        system.x += tabs.size.width / 4.;
-        vcx.simulate_click(system, Modifiers::default());
-        draw(&app, vcx);
+        choose_mode(&app, vcx, true);
         vcx.update(|_, cx| {
             app.update(cx, |app, cx| {
                 assert_eq!(app.settings.summary().theme_mode, ThemeMode::System);
@@ -2796,19 +2864,105 @@ mod tests {
                 assert_eq!(snapshot.chrome.palette, app.theme_palette());
             });
         });
-        draw(&app, vcx);
-        let tabs = vcx
-            .debug_bounds("appearance-theme-mode")
-            .expect("theme mode segmented tabs");
-        let mut manual = tabs.center();
-        manual.x -= tabs.size.width / 4.;
-        vcx.simulate_click(manual, Modifiers::default());
-        draw(&app, vcx);
+        choose_mode(&app, vcx, false);
         vcx.update(|_, cx| {
             assert_eq!(
                 app.read(cx).settings.summary().theme_mode,
                 ThemeMode::Manual
             )
+        });
+    }
+
+    #[test]
+    fn settings_segmented_choice_and_select_fallback_share_draft_and_cancel() {
+        let dir = TestConfigDir::new("nyaterm-settings-choice");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app(&mut cx, dir.path());
+        app.update(&mut cx, |app, cx| {
+            app.sync_component_theme(cx);
+            app.open_page(NavItem::Settings, cx);
+            app.flush_settings_panel_snapshots(cx);
+        });
+        let host_app = app.clone();
+        let (host, vcx) = cx.add_window_view(move |_, _| ResizablePanelHost {
+            app: host_app,
+            width: 1280.,
+        });
+        vcx.simulate_resize(gpui::size(px(1280.), px(960.)));
+        app.update(vcx, |app, cx| {
+            app.update_ui_language("zh-CN", cx);
+            app.focus_settings_tab(SettingsTab::Interaction, cx);
+        });
+        for _ in 0..3 {
+            draw(&app, vcx);
+        }
+        let before = app.read_with(vcx, |app, _| {
+            app.settings
+                .summary()
+                .interaction_terminal_right_click_action
+        });
+        let id = "settings.interaction.terminal-right-click-action";
+        assert!(
+            vcx.debug_bounds("settings.interaction.terminal-right-click-action-select-fallback")
+                .is_none()
+        );
+        let choice = vcx
+            .debug_bounds("settings.interaction.terminal-right-click-action-choice")
+            .unwrap();
+        let mut paste = choice.center();
+        paste.x += choice.size.width / 3.;
+        vcx.simulate_click(paste, Modifiers::default());
+        for _ in 0..3 {
+            draw(&app, vcx);
+        }
+        app.read_with(vcx, |app, _| {
+            assert_eq!(
+                app.settings
+                    .summary()
+                    .interaction_terminal_right_click_action
+                    .compat_value(),
+                "paste"
+            );
+            assert!(app.settings_draft_dirty());
+        });
+        // Long translated labels in a narrow embedded pane require a select.
+        // Both controls use the same select registry and draft validation.
+        host.update(vcx, |host, cx| {
+            host.width = 300.;
+            cx.notify();
+        });
+        app.update(vcx, |app, cx| app.update_ui_language("fr", cx));
+        for _ in 0..3 {
+            draw(&app, vcx);
+        }
+        assert!(
+            vcx.debug_bounds("settings.interaction.terminal-right-click-action-select-fallback")
+                .is_some()
+        );
+        let panel = app.read_with(vcx, |app, _| app.settings_panel.clone());
+        let select = panel.read_with(vcx, |panel, _| panel.selects.field(&id.into()).unwrap());
+        select.update(vcx, |_, cx| {
+            cx.emit(nyaterm_ui::NyaSelectEvent::Changed(Some("none".into())))
+        });
+        for _ in 0..3 {
+            draw(&app, vcx);
+        }
+        app.update(vcx, |app, cx| {
+            assert_eq!(
+                app.settings
+                    .summary()
+                    .interaction_terminal_right_click_action
+                    .compat_value(),
+                "none"
+            );
+            app.cancel_settings(cx);
+            assert_eq!(
+                app.settings
+                    .summary()
+                    .interaction_terminal_right_click_action,
+                before
+            );
         });
     }
 
@@ -3869,6 +4023,9 @@ mod native_probe {
                         .map(|tab| (tab, 1280., "github-dark", "zh-CN"))
                         .chain([
                             (SettingsTab::General, 395., "github-dark", "en"),
+                            (SettingsTab::Appearance, 640., "github-dark", "fr"),
+                            (SettingsTab::Interaction, 395., "github-dark", "fr"),
+                            (SettingsTab::Interaction, 1600., "github-light", "en"),
                             (SettingsTab::General, 1600., "github-light", "en"),
                             (SettingsTab::General, 1024., "nya-high-contrast", "en"),
                         ]);

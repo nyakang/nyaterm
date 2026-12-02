@@ -1,10 +1,11 @@
+use crate::features::pages::settings::settings_preference_rows;
 use gpui::{Context, IntoElement, div, prelude::*, px, rgb};
 use nyaterm_core::themes::appearance::{SystemAppearance, ThemeMode};
-use nyaterm_ui::{NyaSelectOption, NyaTabItem, NyaTabs, NyaTabsVariant, ThemePalette};
+use nyaterm_ui::{NyaSelectOption, ThemePalette};
 use rust_i18n::t;
 
 use crate::features::pages::settings::panel::SettingsPanel;
-use crate::features::pages::settings::settings_form_row;
+use crate::features::pages::settings::settings_preference_row;
 
 impl SettingsPanel {
     pub(super) fn appearance_theme_settings(
@@ -17,25 +18,18 @@ impl SettingsPanel {
             .w(px(260.))
             .max_w_full()
             .debug_selector(|| "appearance-theme-mode".into())
-            .child(
-                NyaTabs::new("appearance-theme-mode")
-                    .variant(NyaTabsVariant::Segmented)
-                    .items([
-                        NyaTabItem::new(t!("settings.themeModeManual")),
-                        NyaTabItem::new(t!("settings.themeModeSystem")),
-                    ])
-                    .selected_index(usize::from(system))
-                    .on_select(cx.listener(|panel, index: &usize, _, cx| {
-                        let mode = if *index == 1 {
-                            ThemeMode::System
-                        } else {
-                            ThemeMode::Manual
-                        };
-                        panel.with_app(cx, |app, cx| app.update_theme_mode(mode, cx));
-                    })),
-            );
-        let mut content = div().flex().flex_col().gap_0().child(settings_form_row(
+            .child(self.settings_choice_control(
+                "appearance-theme-mode",
+                vec![
+                    NyaSelectOption::new("manual", t!("settings.themeModeManual")),
+                    NyaSelectOption::new("system", t!("settings.themeModeSystem")),
+                ],
+                if system { "system" } else { "manual" },
+                cx,
+            ));
+        let mut content = settings_preference_rows(palette).child(settings_preference_row(
             palette,
+            self.content_width,
             t!("settings.themeMode"),
             None,
             mode_tabs,
@@ -45,8 +39,9 @@ impl SettingsPanel {
             let dark = self.system_theme_card(SystemAppearance::Dark, cx);
             content = content.child(div().flex().flex_wrap().gap_3().child(light).child(dark));
         } else {
-            content = content.child(settings_form_row(
+            content = content.child(settings_preference_row(
                 palette,
+                self.content_width,
                 t!("settings.theme"),
                 None,
                 div()

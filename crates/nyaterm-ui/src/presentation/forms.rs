@@ -7,12 +7,15 @@ pub const SETTINGS_LABEL_WIDTH_PX: f32 = 280.;
 pub const SETTINGS_CONTROL_WIDTH_PX: f32 = 260.;
 pub const SETTINGS_COLUMN_GAP_PX: f32 = 16.;
 pub const SETTINGS_GROUP_GAP_PX: f32 = 24.;
+/// Preference surface padding plus its one-pixel border, on each side.
+pub const SETTINGS_PREFERENCE_GROUP_INSET_PX: f32 = 17.;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum SettingsSectionStyle {
     #[default]
     Plain,
     Contained,
+    Grouped,
 }
 
 #[inline(never)]
@@ -71,6 +74,111 @@ pub fn settings_form_row_body(
         )
 }
 
+/// A preference row uses the measured inner width of its group, so wrapping
+/// does not depend on the application window when settings occupy a split pane.
+#[inline(never)]
+pub fn settings_preference_row_body(
+    palette: ThemePalette,
+    available_width: f32,
+    label: SharedString,
+    desc: Option<SharedString>,
+    control: gpui::AnyElement,
+    control_width: f32,
+) -> gpui::Div {
+    let stacked = available_width
+        < 180.
+            + 24.
+            + if control_width > 0. {
+                control_width
+            } else {
+                32.
+            };
+    div()
+        .min_w_0()
+        .w_full()
+        .min_h(px(if desc.is_some() { 60. } else { 48. }))
+        .py(px(8.))
+        .flex()
+        .gap_x(px(24.))
+        .gap_y(px(8.))
+        .when(stacked, |row| row.flex_col().items_start())
+        .when(!stacked, |row| row.items_center())
+        .child(
+            div()
+                .min_w_0()
+                .when(stacked, |words| words.w_full())
+                .when(!stacked, |words| words.flex_1())
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .text_size(px(14.))
+                        .text_color(rgb(palette.text))
+                        .child(label),
+                )
+                .when_some(desc, |words, desc| {
+                    words.child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgb(palette.text_muted))
+                            .child(desc),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .when(control_width > 0., |slot| slot.w(px(control_width)))
+                .max_w_full()
+                .min_w_0()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap_2()
+                .when(!stacked, |slot| slot.justify_end())
+                .child(control),
+        )
+}
+
+/// Rows own their content; the collection owns separators, including conditional
+/// rows. Keeping this outside individual rows avoids doubled first/last borders.
+#[derive(gpui::IntoElement)]
+pub struct SettingsPreferenceRows {
+    palette: ThemePalette,
+    children: Vec<gpui::AnyElement>,
+}
+
+pub fn settings_preference_rows(palette: ThemePalette) -> SettingsPreferenceRows {
+    SettingsPreferenceRows {
+        palette,
+        children: Vec::new(),
+    }
+}
+
+impl gpui::ParentElement for SettingsPreferenceRows {
+    fn extend(&mut self, elements: impl IntoIterator<Item = gpui::AnyElement>) {
+        self.children.extend(elements);
+    }
+}
+
+impl gpui::RenderOnce for SettingsPreferenceRows {
+    fn render(self, _: &mut gpui::Window, _: &mut gpui::App) -> impl IntoElement {
+        div()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .children(self.children.into_iter().enumerate().map(|(index, child)| {
+                div()
+                    .min_w_0()
+                    .when(index > 0, |row| {
+                        row.border_t_1()
+                            .border_color(rgba((self.palette.border << 8) | 0x66))
+                    })
+                    .child(child)
+            }))
+    }
+}
+
 #[inline(never)]
 pub fn settings_form_section_with_action_body(
     palette: ThemePalette,
@@ -89,7 +197,7 @@ pub fn settings_form_section_with_action_body(
     )
 }
 
-/// A section owns the heading and spacing; only complex editors need a surface.
+/// Headers remain outside preference groups; complex editors may contain both.
 #[inline(never)]
 pub fn settings_section_body(
     palette: ThemePalette,
@@ -101,6 +209,7 @@ pub fn settings_section_body(
 ) -> gpui::Div {
     let has_header = title.is_some() || desc.is_some() || header_action.is_some();
     let contained = style == SettingsSectionStyle::Contained;
+    let grouped = style == SettingsSectionStyle::Grouped;
     div()
         .min_w_0()
         .flex_none()
@@ -117,9 +226,12 @@ pub fn settings_section_body(
             this.child(
                 div()
                     .min_w_0()
-                    .pb_3()
-                    .border_b_1()
-                    .border_color(rgba((palette.border << 8) | 0x66))
+                    .when(contained, |header| {
+                        header
+                            .pb_3()
+                            .border_b_1()
+                            .border_color(rgba((palette.border << 8) | 0x66))
+                    })
                     .flex()
                     .flex_wrap()
                     .items_center()
@@ -156,7 +268,19 @@ pub fn settings_section_body(
                     }),
             )
         })
-        .child(div().min_w_0().child(content))
+        .child(
+            div()
+                .min_w_0()
+                .when(grouped, |body| {
+                    body.rounded(px(6.))
+                        .border_1()
+                        .border_color(rgba((palette.border << 8) | 0x80))
+                        .bg(rgb(palette.surface))
+                        .px(px(SETTINGS_PREFERENCE_GROUP_INSET_PX - 1.))
+                        .py(px(8.))
+                })
+                .child(content),
+        )
 }
 
 #[inline(never)]

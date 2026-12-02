@@ -4,7 +4,7 @@ use nyaterm_ui::{NYA_FORM_CONTROL_HEIGHT_PX, NyaSelect, NyaSelectOption};
 use rust_i18n::t;
 
 use crate::features::pages::settings::panel::SettingsPanel;
-use crate::features::pages::settings::{settings_form_row, settings_form_section};
+use crate::features::pages::settings::{settings_preference_row, settings_preference_section};
 
 impl SettingsPanel {
     pub(super) fn window_decorations_section(
@@ -30,12 +30,13 @@ impl SettingsPanel {
             state.set_placeholder(t!("settings.windowDecorationsUnknown"), cx);
         });
         let palette = self.theme_palette();
-        settings_form_section(
+        settings_preference_section(
             palette,
             Some(t!("settings.windowDecorations")),
             None,
-            settings_form_row(
+            settings_preference_row(
                 palette,
+                self.content_width,
                 t!("settings.windowDecorations"),
                 Some(SharedString::from(t!("settings.windowDecorationsDesc"))),
                 div()

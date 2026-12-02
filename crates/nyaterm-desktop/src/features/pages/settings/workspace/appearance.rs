@@ -1,3 +1,5 @@
+use crate::features::pages::settings::settings_preference_rows;
+use crate::features::pages::settings::settings_preference_toggle_row;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -21,7 +23,7 @@ use crate::features::{
 };
 use crate::theme::ThemePalette;
 
-use super::super::{settings_form_row, settings_form_section, settings_switch};
+use super::super::{settings_preference_row, settings_preference_section, settings_switch};
 use super::window_background::AppearanceOpacity;
 
 struct AppearanceFontStackPresentation {
@@ -50,27 +52,27 @@ impl SettingsPanel {
                 t!("themeDesigner.sectionTitle"),
                 None,
                 manage_themes,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0()
+                settings_preference_rows(palette)
                     .child(self.appearance_theme_settings(cx))
                     .child(appearance_settings_field(
                         palette,
+                        self.content_width,
                         t!("settings.terminalTheme"),
                         None,
                         self.appearance_theme_select(true, cx),
                     ))
                     .child(appearance_settings_field(
                         palette,
+                        self.content_width,
                         t!("settings.minimumContrastRatio"),
                         Some(SharedString::from(
                             t!("settings.minimumContrastRatioDesc"),
                         )),
                         self.appearance_contrast_select(cx),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.boldDefaultForeground"),
                         Some(SharedString::from(t!(
                             "settings.boldDefaultForegroundDesc"
@@ -91,7 +93,7 @@ impl SettingsPanel {
                 let element = element.child(self.window_decorations_section(cx));
                 element
             })
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(t!("settings.backgroundImage")),
                 Some(t!("settings.backgroundImageDesc")),
@@ -173,6 +175,7 @@ impl SettingsPanel {
                         )
                         .child(appearance_settings_field(
                             palette,
+                            self.content_width,
                             t!("settings.backgroundImageFit"),
                             None,
                             self.appearance_background_fit_select(has_image, cx),
@@ -182,22 +185,21 @@ impl SettingsPanel {
             ))
             .child(self.appearance_font_stack_settings_section(false, cx))
             .child(self.appearance_font_stack_settings_section(true, cx))
-            .child(settings_form_section(
+            .child(settings_preference_section(
                 palette,
                 Some(t!("settings.cursorSettings")),
                 None,
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0()
+                settings_preference_rows(palette)
                     .child(appearance_settings_field(
                         palette,
+                        self.content_width,
                         t!("settings.cursorStyle"),
                         None,
                         self.appearance_cursor_style_select(cx),
                     ))
-                    .child(settings_form_row(
+                    .child(settings_preference_toggle_row(
                         palette,
+                        self.content_width,
                         t!("settings.cursorBlink"),
                         None,
                         settings_switch(
@@ -269,10 +271,7 @@ impl SettingsPanel {
             cx,
         );
 
-        let mut content = div()
-            .flex()
-            .flex_col()
-            .gap_3()
+        let mut content = settings_preference_rows(palette)
             .when_some(effective_summary, |this, summary| {
                 this.child(
                     div()
@@ -288,18 +287,21 @@ impl SettingsPanel {
             content = content
                 .child(appearance_settings_field(
                     palette,
+                    self.content_width,
                     t!("settings.fontSize"),
                     None,
                     self.existing_number_input_box("appearance.number.terminal-font-size"),
                 ))
                 .child(appearance_settings_field(
                     palette,
+                    self.content_width,
                     t!("settings.terminalFontWeight"),
                     None,
                     self.appearance_font_weight_select(false, cx),
                 ))
                 .child(appearance_settings_field(
                     palette,
+                    self.content_width,
                     t!("settings.terminalFontWeightBold"),
                     None,
                     self.appearance_font_weight_select(true, cx),
@@ -308,6 +310,7 @@ impl SettingsPanel {
             let _font_size_label = self.settings.summary().ui_font_size.to_string();
             content = content.child(appearance_settings_field(
                 palette,
+                self.content_width,
                 t!("settings.uiFontSize"),
                 None,
                 self.existing_number_input_box("appearance.number.ui-font-size"),
@@ -329,10 +332,7 @@ impl SettingsPanel {
             .enumerate()
             .map(|(index, family)| self.appearance_font_stack_row(&presentation, index, family, cx))
             .collect::<Vec<_>>();
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
+        settings_preference_rows(self.theme_palette())
             .children(rows)
             .into_any_element()
     }
@@ -399,11 +399,7 @@ impl SettingsPanel {
         );
 
         div()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(palette.border))
-            .bg(rgb(palette.input))
-            .p_3()
+            .py_2()
             .flex()
             .flex_col()
             .gap_2()
@@ -665,7 +661,7 @@ impl SettingsPanel {
             .into_iter()
             .map(|style| NyaSelectOption::new(style, label_for(style)))
             .collect();
-        self.select_control(id, options, Some(current.to_string()), false, cx)
+        self.settings_choice_control(id, options, current, cx)
     }
 }
 
@@ -678,23 +674,26 @@ fn appearance_form_section_with_action(
     action: impl IntoElement,
     content: impl IntoElement,
 ) -> impl IntoElement {
-    nyaterm_ui::presentation::forms::appearance_form_section_with_action_body(
+    nyaterm_ui::presentation::forms::settings_section_body(
         palette,
-        title.into(),
+        Some(div().child(title.into()).into_any_element()),
         desc,
-        action.into_any_element(),
+        Some(action.into_any_element()),
         content.into_any_element(),
+        nyaterm_ui::presentation::forms::SettingsSectionStyle::Grouped,
     )
 }
 
 fn appearance_settings_field(
     palette: ThemePalette,
+    content_width: f32,
     label: impl Into<SharedString>,
     desc: Option<SharedString>,
     control: impl IntoElement,
 ) -> impl IntoElement {
-    nyaterm_ui::presentation::forms::appearance_settings_field_body(
+    settings_preference_row(
         palette,
+        content_width,
         label.into(),
         desc,
         control.into_any_element(),

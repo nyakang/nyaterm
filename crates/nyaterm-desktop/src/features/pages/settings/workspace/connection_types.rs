@@ -207,6 +207,7 @@ impl SettingsPanel {
 
         let mut list = div()
             .debug_selector(|| "connection-types-list".to_string())
+            .bg(rgb(palette.surface))
             .rounded_md()
             .border_1()
             .border_color(rgba((palette.border << 8) | 0x99))

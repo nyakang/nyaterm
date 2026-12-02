@@ -220,6 +220,7 @@ impl NyaSettingsLayout {
                     .w_full()
                     .min_w_0()
                     .max_w(px(content_max_width))
+                    .mx_auto()
                     .child(content),
             )
     }
@@ -639,67 +640,46 @@ fn settings_content_panel(
         .flex_1()
         .min_w_0()
         .min_h_0()
+        .relative()
+        .flex()
+        .flex_col()
         .overflow_hidden()
         .bg(background)
+        .text_color(rgb(palette.text))
+        .vertical_scrollbar(&handle)
         .child(
             div()
-                .size_full()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .overflow_hidden()
+                .id(SharedString::from("settings-content-scroll"))
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&handle)
+                .when(compact, |this| this.px_4().py_4())
+                .when(!compact, |this| this.px_6().py_6())
                 .child(
                     div()
-                        .flex_none()
-                        .min_h(px(52.))
-                        .py_2()
-                        .when(compact, |this| this.px_4())
-                        .when(!compact, |this| this.px_6())
-                        .border_b_1()
-                        .border_color(rgb(palette.border))
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
+                        .w_full()
+                        .min_w_0()
+                        .max_w(px(content_max_width))
+                        .mx_auto()
                         .child(
                             div()
-                                .min_w_0()
-                                .text_size(px(20.))
+                                .debug_selector(|| "settings-content-title".into())
+                                .mb(px(20.))
+                                .text_size(px(22.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(palette.text))
                                 .child(active_title),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .relative()
-                        .flex()
-                        .flex_col()
-                        .overflow_hidden()
-                        .vertical_scrollbar(&handle)
+                        )
                         .child(
                             div()
-                                .id(SharedString::from("settings-content-scroll"))
-                                .flex_1()
-                                .min_h_0()
-                                .overflow_y_scroll()
-                                .track_scroll(&handle)
-                                .when(compact, |this| this.px_4().py_4())
-                                .when(!compact, |this| this.px_6().py_6())
-                                .child(
-                                    div()
-                                        .debug_selector(|| "settings-content-body".into())
-                                        .w_full()
-                                        .min_w_0()
-                                        .flex_none()
-                                        .max_w(px(content_max_width))
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(crate::presentation::forms::SETTINGS_GROUP_GAP_PX))
-                                        .child(content),
-                                ),
+                                .debug_selector(|| "settings-content-body".into())
+                                .w_full()
+                                .min_w_0()
+                                .flex_none()
+                                .flex()
+                                .flex_col()
+                                .gap(px(crate::presentation::forms::SETTINGS_GROUP_GAP_PX))
+                                .child(content),
                         ),
                 ),
         )
@@ -776,7 +756,13 @@ mod tests {
             assert_eq!(nav.size.width, px(sidebar), "host width {width}");
             assert_eq!(body.size.width, px(expected), "host width {width}");
             assert_eq!(measured_width.get(), expected);
-            assert_eq!(body.left(), nav.right() + px(padding / 2.));
+            assert_eq!(
+                body.left(),
+                nav.right() + px((width - sidebar - expected) / 2.)
+            );
+            let title = cx.debug_bounds("settings-content-title").unwrap();
+            assert_eq!(title.left(), body.left());
+            assert_eq!(title.right(), body.right());
             assert!(body.right() <= px(width));
             assert_eq!(
                 body.size.height,
