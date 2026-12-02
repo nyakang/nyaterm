@@ -9,6 +9,7 @@ This change introduces the ACP v1 backend, instance-based Agent configuration an
 | Claude | claude-agent-acp 0.110.0 | Claude Code 2.1.330 (SDK 0.3.330) | Windows strict MCP-only policy; exact adapter and engine checks |
 | Codex | @agentclientprotocol/codex-acp 2.10.0 | Codex 0.171.0 | Windows/Linux; inherited MCP servers disabled, native tools and startup hooks excluded |
 | Gemini CLI | `gemini --acp` | Agent-owned | Generic ACP v1; Windows/Linux/macOS |
+| Antigravity CLI | `agy acp` | Agent-owned | Generic ACP v1; Windows/Linux/macOS |
 | OpenCode | `opencode acp` | Agent-owned | Generic ACP v1; Windows/Linux/macOS |
 | Custom ACP | User-specified executable and argument array | Agent-owned | Generic ACP v1; Windows/Linux/macOS |
 | Unknown strategy ID | Saved verbatim | Unknown | Disabled |

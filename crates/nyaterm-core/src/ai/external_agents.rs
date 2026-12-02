@@ -63,6 +63,13 @@ pub const AGENT_PRESETS: &[AgentPreset] = &[
         documentation: "https://geminicli.com/docs/",
     },
     AgentPreset {
+        strategy: "antigravity",
+        name: "Antigravity CLI",
+        executable: "agy",
+        args: &["acp"],
+        documentation: "https://antigravity.ai/docs",
+    },
+    AgentPreset {
         strategy: "opencode",
         name: "OpenCode",
         executable: "opencode",
@@ -87,7 +94,7 @@ impl AgentStrategy {
 
     /// These agents retain their own local tools and configuration.
     pub fn manages_local_tools(&self) -> bool {
-        matches!(self.0.as_str(), "gemini" | "opencode" | "custom_acp")
+        matches!(self.0.as_str(), "gemini" | "antigravity" | "opencode" | "custom_acp")
     }
 
     pub fn supported(&self) -> bool {
@@ -342,6 +349,7 @@ mod tests {
     fn generic_presets_round_trip_with_arguments_secrets_and_future_fields() {
         for (strategy, executable, args) in [
             ("gemini", "gemini", vec!["--acp"]),
+            ("antigravity", "agy", vec!["acp"]),
             ("opencode", "opencode", vec!["acp"]),
             ("custom_acp", "", vec![]),
         ] {
