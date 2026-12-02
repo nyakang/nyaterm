@@ -23,6 +23,7 @@ use super::{
     terminal_frame_live_snapshot_with_stats, terminal_frame_snapshot_with_scroll_window_and_stats,
 };
 use nyaterm_core::ActionLinksMatcherSettings;
+use nyaterm_core::automation::stream::StreamEndReason;
 use nyaterm_recording::pipeline::RecordingWriteHandle;
 use nyaterm_terminal::action_links::{
     TerminalActionLinkBuildStats, prepare_terminal_frame_action_links,
@@ -39,6 +40,7 @@ use std::time::{Duration, Instant};
 pub struct TerminalFrameSession {
     observed_text: nyaterm_terminal::observed_text::ObservedText,
     output_watch: Option<super::observation::OutputWatch>,
+    output_stream: Option<super::output_stream::OutputStreamProducer>,
     prediction: Option<std::sync::Arc<nyaterm_terminal::prediction::TerminalPrediction>>,
     mosh_sequence: u64,
     pub(super) screen: TerminalScreen,
@@ -88,6 +90,7 @@ impl TerminalFrameSession {
         Self {
             observed_text: Default::default(),
             output_watch: None,
+            output_stream: None,
             screen,
             prediction: None,
             mosh_sequence: 0,
@@ -103,6 +106,11 @@ impl TerminalFrameSession {
     }
 
     pub(super) fn set_encoding_and_limit(&mut self, encoding: &str, scrollback_limit: usize) {
+        let previous_encoding = self
+            .output_stream
+            .as_ref()
+            .filter(|stream| stream.is_active())
+            .map(|_| self.recording_decoder.encoding_label().to_owned());
         if let Err(error) = self.screen.set_encoding(encoding) {
             tracing::warn!(%error, "terminal encoding configuration rejected");
         }
@@ -113,9 +121,21 @@ impl TerminalFrameSession {
         if let Err(error) = self.recording_decoder.set_encoding(encoding) {
             tracing::warn!(%error, "terminal encoding configuration rejected");
         }
+        if previous_encoding
+            .is_some_and(|previous| previous != self.recording_decoder.encoding_label())
+        {
+            self.end_output_stream(StreamEndReason::OutputLost);
+        }
+    }
+
+    fn end_output_stream(&mut self, reason: StreamEndReason) {
+        if let Some(mut stream) = self.output_stream.take() {
+            stream.end(reason);
+        }
     }
 
     pub(super) fn reset_reconnect_stream(&mut self, encoding: &str, scrollback_limit: usize) {
+        self.end_output_stream(StreamEndReason::Reconnected);
         self.screen.retire_local_progress();
         self.prediction = None;
         self.mosh_sequence = 0;
@@ -131,6 +151,7 @@ impl TerminalFrameSession {
     }
 
     pub(super) fn seed(&mut self, output: String, encoding: &str, scrollback_limit: usize) {
+        self.end_output_stream(StreamEndReason::OutputLost);
         let palette = self.screen.color_palette();
         let ignore_alternate_screen = self.screen.ignores_alternate_screen();
         self.screen = TerminalScreen::default();
@@ -222,6 +243,7 @@ impl TerminalFrameSession {
             recording_writer,
             &mut self.output_watch,
             &mut self.observed_text,
+            &mut self.output_stream,
         );
         self.revision = self.revision.saturating_add(1);
         result
@@ -469,25 +491,49 @@ pub(super) fn terminal_advance_result(
     recording_writer: &RecordingWriteHandle,
     watch: &mut Option<super::observation::OutputWatch>,
     observed_text: &mut nyaterm_terminal::observed_text::ObservedText,
+    stream: &mut Option<super::output_stream::OutputStreamProducer>,
 ) -> TerminalAdvanceResult {
     let recording_text = recording_decoder.decode_output_text(data);
     let recording_text_bytes = recording_text.len();
     let (feed, skipped_output_bytes) = protect_terminal_output_burst(screen, output_decoder, data);
+    let alternate_generation = screen.alternate_screen_generation();
     screen.advance(feed);
     // Only the tail is ever kept, so cap inside the decoder rather than
     // building a whole burst's worth of text and draining it back down.
     let visible_text =
         output_decoder.decode_output_text_tail(feed, TERMINAL_FRAME_VISIBLE_TEXT_TAIL_CAP);
     let effects = screen.take_effects();
+    if let Some(stream) = stream {
+        if skipped_output_bytes > 0
+            || effects
+                .shell_lifecycle
+                .contains(&nyaterm_terminal::ShellLifecycleEvent::Lost)
+        {
+            stream.end(StreamEndReason::OutputLost);
+        } else if screen.alternate_screen()
+            || alternate_generation != screen.alternate_screen_generation()
+        {
+            stream.end(StreamEndReason::AlternateScreen);
+        }
+    }
+    let mut output = |text: &str| {
+        if let Some(stream) = stream.as_mut() {
+            stream.push(text);
+        }
+    };
     if let Some(watch) = watch {
         watch.observe(
             observed_text,
             &recording_text,
             &effects.shell_lifecycle,
             skipped_output_bytes > 0 || screen.alternate_screen(),
+            &mut output,
         );
     } else {
-        observed_text.feed(&recording_text, |_| {});
+        observed_text.feed(&recording_text, &mut output);
+    }
+    if let Some(stream) = stream {
+        stream.flush();
     }
     recording_writer.write_output(session_id.to_string(), recording_text);
     TerminalAdvanceResult {
@@ -574,6 +620,66 @@ pub(super) fn run_terminal_frame_processor(
             push_terminal_frame_worker_event(queue, event);
         };
         match command {
+            TerminalFrameCommand::AttachOutputStream {
+                session_id,
+                mut stream,
+                ready,
+            } => {
+                let result = match sessions.get_mut(&session_id) {
+                    Some(session) if session.screen.alternate_screen() => {
+                        stream.end(StreamEndReason::AlternateScreen);
+                        Err(StreamEndReason::AlternateScreen)
+                    }
+                    Some(session)
+                        if session
+                            .output_stream
+                            .as_ref()
+                            .is_some_and(|stream| stream.is_active()) =>
+                    {
+                        stream.end(StreamEndReason::Unavailable);
+                        Err(StreamEndReason::Unavailable)
+                    }
+                    Some(session) => {
+                        let result = stream.ready();
+                        if result.is_ok() {
+                            session.output_stream = Some(stream);
+                        }
+                        result
+                    }
+                    None => {
+                        stream.end(StreamEndReason::Unavailable);
+                        Err(StreamEndReason::Unavailable)
+                    }
+                };
+                let _ = ready.send(result);
+            }
+            TerminalFrameCommand::DiscardOutputStream {
+                session_id,
+                stream_id,
+                cursor,
+            } => {
+                let result = sessions
+                    .get(&session_id)
+                    .and_then(|session| session.output_stream.as_ref())
+                    .filter(|stream| stream.id == stream_id)
+                    .and_then(|stream| stream.cursor())
+                    .ok_or(StreamEndReason::Unavailable);
+                let _ = cursor.send(result);
+            }
+            TerminalFrameCommand::DetachOutputStream {
+                session_id,
+                stream_id,
+                reason,
+            } => {
+                if let Some(session) = sessions.get_mut(&session_id)
+                    && session
+                        .output_stream
+                        .as_ref()
+                        .is_some_and(|stream| stream.id == stream_id)
+                {
+                    session.end_output_stream(reason);
+                }
+            }
             TerminalFrameCommand::ObserveOutput {
                 session_id,
                 condition,
@@ -709,11 +815,16 @@ pub(super) fn run_terminal_frame_processor(
                 ) {
                     push_event(&event_queue, TerminalFrameEvent::Search(stale));
                 }
-                sessions.remove(&session_id);
+                if let Some(mut session) = sessions.remove(&session_id) {
+                    session.end_output_stream(StreamEndReason::Closed);
+                }
                 snapshot_priority.remove(&session_id);
             }
             TerminalFrameCommand::DecodedOutput { session_id, text } => {
                 if let Some(session) = sessions.get_mut(&session_id) {
+                    // This path is used for application-managed capture output,
+                    // not the unbroken transport stream promised to automation.
+                    session.end_output_stream(StreamEndReason::OutputLost);
                     let started_at = Instant::now();
                     let mut batch = TerminalFrameOutputBatch::default();
                     batch.absorb(terminal_advance_decoded_result(
@@ -732,6 +843,7 @@ pub(super) fn run_terminal_frame_processor(
             }
             TerminalFrameCommand::SyntheticOutput { session_id, text } => {
                 if let Some(session) = sessions.get_mut(&session_id) {
+                    session.end_output_stream(StreamEndReason::OutputLost);
                     let started_at = Instant::now();
                     // Application presentation is never source output: no recording,
                     // prompt observation, credentials, or transport side effects.
@@ -765,6 +877,7 @@ pub(super) fn run_terminal_frame_processor(
             }
             TerminalFrameCommand::AppendLocalText { session_id, text } => {
                 if let Some(session) = sessions.get_mut(&session_id) {
+                    session.end_output_stream(StreamEndReason::OutputLost);
                     let started_at = Instant::now();
                     session.output_watch = None;
                     session.observed_text = Default::default();
@@ -913,6 +1026,7 @@ pub(super) fn run_terminal_frame_processor(
                 }
                 snapshot_priority.remove(&session_id);
                 if let Some(session) = sessions.get_mut(&session_id) {
+                    session.end_output_stream(StreamEndReason::Transferred);
                     session.output_watch = None;
                 }
                 if let Err(std::sync::mpsc::SendError(Some(session))) =

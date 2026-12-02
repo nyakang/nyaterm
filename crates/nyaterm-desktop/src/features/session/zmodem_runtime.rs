@@ -686,9 +686,28 @@ impl NyaTermApp {
         now: Instant,
         cx: &mut Context<Self>,
     ) -> (Vec<(String, Vec<u8>)>, bool) {
+        self.drain_zmodem_idle_output_matching(None, now, cx)
+    }
+
+    pub(in crate::features) fn drain_zmodem_idle_output_for_session(
+        &mut self,
+        session: &str,
+        now: Instant,
+        cx: &mut Context<Self>,
+    ) -> (Vec<(String, Vec<u8>)>, bool) {
+        self.drain_zmodem_idle_output_matching(Some(session), now, cx)
+    }
+
+    fn drain_zmodem_idle_output_matching(
+        &mut self,
+        only_session: Option<&str>,
+        now: Instant,
+        cx: &mut Context<Self>,
+    ) -> (Vec<(String, Vec<u8>)>, bool) {
         let expired = self
             .session
             .zmodem_states_mut()
+            .filter(|(session, _)| only_session.is_none_or(|only| only == session.as_str()))
             .filter_map(|(session_id, state)| {
                 let bytes = state.flush_idle_output(now);
                 (!bytes.is_empty()).then(|| (session_id.clone(), bytes))

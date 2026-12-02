@@ -18,6 +18,7 @@ nyaterm-notes-gpui.workspace = true
 nyaterm-host-tools-gpui.workspace = true
 nyaterm-executor.workspace = true
 nyaterm-completion-runtime.workspace = true
+nyaterm-automation-runtime.workspace = true
 nyaterm-i18n.workspace = true
 tempfile.workspace = true
 anyhow.workspace = true

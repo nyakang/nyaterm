@@ -165,6 +165,7 @@ impl NyaTermApp {
         let Some(request_id) = options.request_id.as_ref() else {
             return;
         };
+        self.complete_script_start(request_id, None, cx);
         if !self.session.start.request_can_start(options) {
             return;
         }

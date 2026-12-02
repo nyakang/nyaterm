@@ -1,0 +1,14 @@
+[package]
+name = "nyaterm-automation-runtime"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+nyaterm-core.workspace = true
+futures.workspace = true
+regex.workspace = true
+tokio.workspace = true
+thiserror.workspace = true

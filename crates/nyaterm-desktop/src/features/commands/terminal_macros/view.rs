@@ -309,7 +309,8 @@ impl NyaTermApp {
             let duplicate = document.clone();
             let delete = document.clone();
             let export = document.id.clone();
-            let supported = document.program().is_ok();
+            let script = document.script_source().is_ok();
+            let supported = script || document.program().is_ok();
             rows = rows.child(
                 div()
                     .id(SharedString::from(format!("macro-row-{}", document.id)))
@@ -320,7 +321,11 @@ impl NyaTermApp {
                     .child(div().flex_1().min_w_0().truncate().child(format!(
                         "{} · {}",
                         document.name,
-                        document.steps.len()
+                        if script {
+                            "NyaScript".into()
+                        } else {
+                            document.steps.len().to_string()
+                        }
                     )))
                     .when(!supported, |row| row.child(t!("macro.unsupported")))
                     .when(supported, |row| {
@@ -329,7 +334,11 @@ impl NyaTermApp {
                             format!("macro-run-{}", document.id),
                             t!("macro.run"),
                             cx.listener(move |this, _, _, cx| {
-                                this.request_macro_run(run.clone(), cx)
+                                if script {
+                                    this.request_script_run(run.clone(), cx);
+                                } else {
+                                    this.request_macro_run(run.clone(), cx);
+                                }
                             }),
                         ))
                         .child(small_button(
@@ -337,7 +346,11 @@ impl NyaTermApp {
                             format!("macro-edit-{}", document.id),
                             t!("macro.edit"),
                             cx.listener(move |this, _, _, cx| {
-                                this.edit_terminal_macro(edit.clone(), Some(edit.clone()), cx)
+                                if script {
+                                    this.edit_terminal_script(edit.clone(), Some(edit.clone()), cx);
+                                } else {
+                                    this.edit_terminal_macro(edit.clone(), Some(edit.clone()), cx);
+                                }
                             }),
                         ))
                     })
@@ -349,7 +362,11 @@ impl NyaTermApp {
                             cx.listener(move |this, _, _, cx| {
                                 let mut document = duplicate.clone();
                                 document.id = nyaterm_core::uuid();
-                                this.edit_terminal_macro(document, None, cx);
+                                if script {
+                                    this.edit_terminal_script(document, None, cx);
+                                } else {
+                                    this.edit_terminal_macro(document, None, cx);
+                                }
                             }),
                         ))
                     })
@@ -384,6 +401,18 @@ impl NyaTermApp {
                         "macro-new",
                         t!("macro.new"),
                         cx.listener(|this, _, _, cx| this.new_terminal_macro(cx)),
+                    ))
+                    .child(small_button(
+                        palette,
+                        "script-new",
+                        t!("script.new"),
+                        cx.listener(|this, _, _, cx| this.new_terminal_script(cx)),
+                    ))
+                    .child(small_button(
+                        palette,
+                        "script-runs",
+                        t!("script.runs"),
+                        cx.listener(|this, _, _, cx| this.open_terminal_scripts(cx)),
                     ))
                     .child(small_button(
                         palette,

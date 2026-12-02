@@ -96,6 +96,7 @@ def dependency_errors() -> list[str]:
         "nyaterm-core",
         "nyaterm-i18n",
         "nyaterm-completion-runtime",
+        "nyaterm-automation-runtime",
         "nyaterm-android",
         "nyaterm-x11",
         "nyaterm-mosh", "nyaterm-et",
@@ -128,6 +129,7 @@ def dependency_errors() -> list[str]:
         ("nyaterm-executor", set()),
         ("nyaterm-i18n", set()),
         ("nyaterm-completion-runtime", set()),
+        ("nyaterm-automation-runtime", set()),
         ("nyaterm-android", set()),
         ("nyaterm-x11", set()),
         ("nyaterm-browser", set()),
@@ -140,7 +142,7 @@ def dependency_errors() -> list[str]:
         ("nyaterm-translation-client", set()),
         ("nyaterm-terminal-runtime", set()),
         ("nyaterm-terminal", {"nyaterm-terminal-runtime"}),
-        ("nyaterm-core", {"nyaterm-completion-runtime", "nyaterm-terminal-runtime", "nyaterm-sync", "nyaterm-store", "nyaterm-desktop", "nyaterm-files", "nyaterm-recording", "nyaterm-remote-ops", "nyaterm-transport"}),
+        ("nyaterm-core", {"nyaterm-completion-runtime", "nyaterm-automation-runtime", "nyaterm-terminal-runtime", "nyaterm-sync", "nyaterm-store", "nyaterm-desktop", "nyaterm-files", "nyaterm-recording", "nyaterm-remote-ops", "nyaterm-transport"}),
         ("nyaterm-transport", {"nyaterm-terminal-runtime", "nyaterm-files", "nyaterm-recording", "nyaterm-remote-ops", "nyaterm-desktop", "nyaterm-store", "nyaterm-ui"}),
         ("nyaterm-files", {"nyaterm-terminal-runtime", "nyaterm-recording", "nyaterm-remote-ops", "nyaterm-desktop", "nyaterm-store", "nyaterm-ui"}),
         ("nyaterm-remote-ops", {"nyaterm-terminal-runtime", "nyaterm-files", "nyaterm-recording", "nyaterm-desktop", "nyaterm-store", "nyaterm-ui"}),
@@ -165,7 +167,7 @@ def dependency_errors() -> list[str]:
                 and package != "nyaterm-core"
             )
             wrong_adapter_direction = (
-                crate in {"nyaterm-completion-runtime", "nyaterm-android", "nyaterm-x11", "nyaterm-browser", "nyaterm-agent-client", "nyaterm-ai-client", "nyaterm-cloud-storage", "nyaterm-updater", "nyaterm-preview", "nyaterm-translation-client"}
+                crate in {"nyaterm-completion-runtime", "nyaterm-automation-runtime", "nyaterm-android", "nyaterm-x11", "nyaterm-browser", "nyaterm-agent-client", "nyaterm-ai-client", "nyaterm-cloud-storage", "nyaterm-updater", "nyaterm-preview", "nyaterm-translation-client"}
                 and package.startswith("nyaterm-")
                 and package != "nyaterm-core"
                 # Shared Android/X11/Browser wire contracts live in the independent

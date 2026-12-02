@@ -30,6 +30,7 @@ use std::collections::HashMap;
 
 pub(in crate::features) struct CommandFeatureState {
     pub(in crate::features) macros: super::terminal_macros::MacroFeatureState,
+    pub(in crate::features) scripts: super::terminal_scripts::ScriptFeatureState,
     catalog: CommandCatalogState,
     quick: QuickCommandFeatureState,
     history: Arc<[CommandHistoryEntry]>,
@@ -122,6 +123,7 @@ impl CommandFeatureState {
         );
         Self {
             macros: Default::default(),
+            scripts: Default::default(),
             catalog,
             quick: QuickCommandFeatureState::new(
                 init.sort_mode,

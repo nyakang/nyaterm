@@ -5,6 +5,7 @@ pub mod ai;
 pub mod app_identity;
 pub mod ascend_npu;
 pub mod assets;
+pub mod automation;
 pub mod browser;
 pub mod capabilities;
 pub mod character_encoding;

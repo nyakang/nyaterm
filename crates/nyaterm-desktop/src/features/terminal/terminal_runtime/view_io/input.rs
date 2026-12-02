@@ -1044,6 +1044,7 @@ impl NyaTermApp {
         bytes: &[u8],
     ) -> Result<(), String> {
         self.ensure_terminal_input_allowed(session_id)?;
+        self.cancel_script_for_manual_input(session_id);
         if let Some(state) = self.terminal.editing.sessions.get_mut(session_id) {
             state.suggestion_fill = None;
         }
@@ -1059,6 +1060,7 @@ impl NyaTermApp {
         bytes: &[u8],
     ) -> Result<(), String> {
         self.ensure_terminal_input_allowed(session_id)?;
+        self.cancel_script_for_manual_input(session_id);
         if let Some(state) = self.terminal.editing.sessions.get_mut(session_id) {
             state.suggestion_fill = None;
         }
@@ -1092,6 +1094,9 @@ impl NyaTermApp {
         input: StagedCommandInput,
     ) -> Result<(), StagedQuickCommandWriteError> {
         self.ensure_terminal_input_allowed(session_id)?;
+        if self.script_owns_terminal(session_id) {
+            return Err("A script owns this terminal".into());
+        }
         if !self.commands.owns_staged_quick_command(session_id, run_id) {
             return Err("quick command cancelled by newer input".into());
         }
@@ -1156,12 +1161,63 @@ impl NyaTermApp {
         command: Option<&str>,
     ) -> Result<(), String> {
         self.ensure_terminal_input_allowed(session_id)?;
+        if self.script_owns_terminal(session_id) {
+            return Err("A script owns this terminal".into());
+        }
         self.commands.cancel_staged_quick_command(session_id);
         let previous = self.commands.macros.suppress_capture;
         self.commands.macros.suppress_capture = true;
         let result = self.write_terminal_input_recorded_impl(session_id, bytes, command);
         self.commands.macros.suppress_capture = previous;
         result
+    }
+
+    pub(in crate::features) fn write_script_input(
+        &mut self,
+        run: u64,
+        handle: &nyaterm_core::automation::SessionHandle,
+        bytes: &[u8],
+        sensitive: bool,
+    ) -> Result<(), crate::features::commands::terminal_scripts::ScriptWriteError> {
+        use crate::features::commands::terminal_scripts::ScriptWriteError;
+        use nyaterm_automation_runtime::host::{AutomationError, ErrorKind};
+        self.validate_script_lease(run, handle)
+            .map_err(ScriptWriteError::Unavailable)?;
+        let failed = || {
+            ScriptWriteError::Unavailable(AutomationError::new(
+                ErrorKind::Host,
+                "Script terminal input failed",
+            ))
+        };
+        if sensitive {
+            let encoded = zeroize::Zeroizing::new(
+                self.encode_session_outgoing(&handle.id, bytes)
+                    .map_err(|_| failed())?,
+            );
+            match self.session.manager().write(&handle.id, &encoded) {
+                Ok(()) => {}
+                Err(error) if error.is_backpressure() => {
+                    return Err(ScriptWriteError::Backpressure);
+                }
+                Err(_) => return Err(failed()),
+            }
+            self.commands.mark_completion_sensitive(&handle.id);
+            if !bytes.is_empty() {
+                self.terminal.cancel_serial_reconnect_enter(&handle.id);
+            }
+            if bytes.contains(&b'\r') || bytes.contains(&b'\n') {
+                self.commands.complete_completion_submission(&handle.id);
+            }
+            return Ok(());
+        }
+        let previous = self.commands.macros.suppress_capture;
+        self.commands.macros.suppress_capture = true;
+        let result = self.write_terminal_input_recorded_typed(&handle.id, bytes, None);
+        self.commands.macros.suppress_capture = previous;
+        result.map_err(|error| match error {
+            StagedQuickCommandWriteError::Backpressure => ScriptWriteError::Backpressure,
+            _ => failed(),
+        })
     }
 
     pub(in crate::features) fn record_automated_terminal_command(
@@ -1313,6 +1369,7 @@ impl NyaTermApp {
         bytes: &[u8],
     ) -> Result<(), String> {
         self.ensure_terminal_input_allowed(session_id)?;
+        self.cancel_script_for_manual_input(session_id);
         self.commands.cancel_staged_quick_command(session_id);
         self.write_session_raw_input_recorded_guarded(session_id, bytes)
     }
@@ -1387,6 +1444,9 @@ impl NyaTermApp {
         run_id: u64,
     ) -> Result<(), StagedQuickCommandWriteError> {
         self.ensure_terminal_input_allowed(session_id)?;
+        if self.script_owns_terminal(session_id) {
+            return Err("A script owns this terminal".into());
+        }
         if self.security.screen_locked()
             || !self.commands.staged.owns(session_id, run_id)
             || self
@@ -1419,6 +1479,7 @@ impl NyaTermApp {
         bytes: &[u8],
     ) -> Result<(), String> {
         self.ensure_terminal_input_allowed(session_id)?;
+        self.cancel_script_for_manual_input(session_id);
         self.commands.cancel_staged_quick_command(session_id);
         if self
             .mcp
@@ -1542,6 +1603,7 @@ impl NyaTermApp {
         literal: bool,
     ) -> Result<(), String> {
         self.ensure_terminal_input_allowed(session_id)?;
+        self.cancel_script_for_manual_input(session_id);
         if let Some(state) = self.terminal.editing.sessions.get_mut(session_id) {
             state.suggestion_fill = None;
         }

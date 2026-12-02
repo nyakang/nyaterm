@@ -426,6 +426,10 @@ impl NyaTermApp {
             let mut failed = 0usize;
             let mut ok_sessions = Vec::new();
             for session in sessions {
+                if self.script_owns_terminal(&session.id) {
+                    failed += 1;
+                    continue;
+                }
                 let result = if literal {
                     self.write_session_literal_input_recorded(&session.id, &command_bytes)
                 } else {
@@ -450,6 +454,15 @@ impl NyaTermApp {
             return;
         }
 
+        if self
+            .session
+            .active_id()
+            .is_some_and(|id| self.script_owns_terminal(id))
+        {
+            self.shell.set_status("A script owns this terminal");
+            cx.notify();
+            return;
+        }
         let sent = if literal {
             self.send_terminal_literal_input(command_bytes, cx)
         } else {

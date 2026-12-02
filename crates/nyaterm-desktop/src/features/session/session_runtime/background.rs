@@ -162,6 +162,7 @@ impl NyaTermApp {
         request_id: String,
         cx: &mut Context<Self>,
     ) {
+        self.complete_script_start(&request_id, None, cx);
         let Some(pending) = self.session.start.close_pending(&request_id) else {
             return;
         };
@@ -950,6 +951,10 @@ impl NyaTermApp {
             // Closed preparations and already-delivered requests cannot resurrect a tab.
             return;
         }
+        if self.script_start_cancelled(&request_id) {
+            self.complete_script_start(&request_id, None, cx);
+            return;
+        }
         if let Some(SessionLaunchConfig::AdbShell(config)) =
             pending.as_ref().and_then(|p| p.launch_config.as_ref())
             && !self
@@ -1114,12 +1119,19 @@ impl NyaTermApp {
                     self.recording.rekey_session(old_id, &session_id);
                     self.register_session_for_reconnect(&session_id, metadata);
                 } else {
+                    let encoding = metadata
+                        .launch_config
+                        .encoding()
+                        .unwrap_or("UTF-8")
+                        .to_owned();
+                    self.prepare_script_start_stream(&request_id, &session_id, &encoding);
                     self.register_session_for_start(
                         &session_id,
                         metadata,
                         tab_placement,
                         fallback_insert_index,
                     );
+                    self.complete_script_start(&request_id, Some(&session_id), cx);
                 }
                 if self.ftp.service(&session_id).is_some() {
                     let workspace_id = format!("sftp-{session_id}");
@@ -1254,8 +1266,10 @@ impl NyaTermApp {
             }
             Err(error) => {
                 let reconnect_session_id = pending
+                    // Script observers receive one fixed failure without credential context.
                     .as_ref()
                     .and_then(|pending| pending.reconnect_session_id.clone());
+                self.complete_script_start(&request_id, None, cx);
                 let reconnect_session_exists = reconnect_session_id
                     .as_deref()
                     .is_some_and(|session_id| self.session.has_session(session_id));

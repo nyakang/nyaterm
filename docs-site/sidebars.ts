@@ -26,6 +26,7 @@ const sidebars: SidebarsConfig = {
         'guide/remote-monitoring',
         'guide/file-transfer',
         'guide/quick-commands',
+        'guide/nyascript',
         'guide/ai-assistant',
         'guide/tunnels-and-proxy',
         'guide/otp-and-auth',

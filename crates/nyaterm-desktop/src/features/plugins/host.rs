@@ -104,23 +104,25 @@ impl NyaTermApp {
                     )));
                     return;
                 }
-                let manager = self.session.manager_handle();
-                let id = session.id.clone();
-                let bytes = bytes.clone();
-                let task = self
-                    .blocking_jobs
-                    .submit_task("extension-terminal-write", move |_| {
-                        context.check(&request)?;
-                        manager.write(&id, &bytes).map_err(|_| unavailable())?;
+                // Session writes enqueue bounded transport work. Keep admission and
+                // enqueue in the same update so a script cannot acquire in between.
+                let result = if self.script_owns_terminal(&session.id)
+                    || self.commands.staged.has_owner(&session.id)
+                    || self.mcp.capabilities.terminal_executions.busy(&session.id)
+                    || self.security.screen_locked()
+                    || self.ensure_terminal_input_allowed(&session.id).is_err()
+                {
+                    Err(unavailable())
+                } else {
+                    context.check(&request).and_then(|_| {
+                        self.session
+                            .manager()
+                            .write(&session.id, bytes)
+                            .map_err(|_| unavailable())?;
                         complete(Vec::new())
-                    });
-                cx.spawn(async move |_, _| {
-                    let result = await_blocking_job(task)
-                        .await
-                        .unwrap_or_else(|_| Err(unavailable()));
-                    let _ = reply.send(result);
-                })
-                .detach();
+                    })
+                };
+                let _ = reply.send(result);
             }
             HostRequest::RemoteExecute { session, command } => {
                 let Some(config) = self

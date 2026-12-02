@@ -25,6 +25,55 @@ fn committed(plan: &MacroSyncPlan) -> MacroSyncState {
 }
 
 #[test]
+fn script_sources_and_future_fields_round_trip_through_the_existing_sync_protocol() {
+    let mut source = catalog("legacy");
+    let script: TerminalMacro = serde_json::from_value(serde_json::json!({
+        "id": "script", "name": "Script", "version": 2,
+        "steps": [{"type": "script", "language": "nyascript", "language_version": 1,
+            "source": "log(\"fixture\");", "future": {"keep": true}}],
+        "future_document": 42
+    }))
+    .unwrap();
+    source.macros.push(script);
+    let plan = MacroSyncPlan::prepare(MacroSyncState::default(), source.clone(), &[]).unwrap();
+    let mut state = committed(&plan);
+    MacroPublication::reserve(&mut state, "first-password").unwrap();
+    let pending = state.pending.take().unwrap();
+    let opened = MacroPublication::open(&pending.id, &pending.bytes, "first-password").unwrap();
+    let pulled = MacroSyncPlan::prepare(
+        MacroSyncState::default(),
+        MacroCatalog::default(),
+        &[opened.replica],
+    )
+    .unwrap();
+    assert_eq!(pulled.catalog().unwrap(), source);
+    assert!(
+        pulled
+            .catalog()
+            .unwrap()
+            .macros
+            .iter()
+            .find(|m| m.id == "script")
+            .unwrap()
+            .program()
+            .is_err()
+    );
+
+    let mut rotated = committed(&pulled);
+    MacroPublication::reserve(&mut rotated, "second-password").unwrap();
+    let pending = rotated.pending.take().unwrap();
+    assert!(MacroPublication::open(&pending.id, &pending.bytes, "first-password").is_err());
+    let opened = MacroPublication::open(&pending.id, &pending.bytes, "second-password").unwrap();
+    let restored = MacroSyncPlan::prepare(
+        MacroSyncState::default(),
+        MacroCatalog::default(),
+        &[opened.replica],
+    )
+    .unwrap();
+    assert_eq!(restored.catalog().unwrap(), source);
+}
+
+#[test]
 fn concurrent_macro_programs_remain_atomic_and_deletion_is_causal() {
     let base = MacroSyncPlan::prepare(MacroSyncState::default(), catalog("base"), &[]).unwrap();
     let left = MacroSyncPlan::prepare(committed(&base), catalog("left"), &[]).unwrap();

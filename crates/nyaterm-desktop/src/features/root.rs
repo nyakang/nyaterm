@@ -1073,6 +1073,12 @@ impl NyaTermApp {
                     ))
                 },
             )
+            .when(self.commands.scripts.ui.open, |this| {
+                this.child(full_window_overlay_layer(
+                    "terminal-script-overlay",
+                    self.terminal_script_overlay(cx),
+                ))
+            })
             .when(overlay.quick_editor_open, |this| {
                 this.child(full_window_overlay_layer(
                     "quick-command-editor-input-layer",
