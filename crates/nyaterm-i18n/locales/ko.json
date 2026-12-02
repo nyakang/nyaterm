@@ -1048,7 +1048,8 @@
     "encoding": "인코딩",
     "encodingFollowGlobal": "전역 설정 따르기",
     "browserOpened": "시스템 브라우저에서 %{host} 을(를) 열었습니다",
-    "browserOpenFailed": "%{name} 을(를) 열 수 없습니다: %{error}"
+    "browserOpenFailed": "%{name} 을(를) 열 수 없습니다: %{error}",
+    "skippedUnsupported": "%{count} connection records could not be read. Their original data is retained. Upgrade the app or restore a valid backup; complete backup export is blocked."
   },
   "credentialAutofill": {
     "dismiss": "닫기",
@@ -1450,8 +1451,8 @@
     "browserOpenModeAuto": "자동",
     "browserOpenModeEmbedded": "내장 탭",
     "browserOpenModeExternal": "시스템 브라우저",
-    "browserOpenModeHint": "자동: 이 플랫폼에서 내장 표시를 지원하면 내장 탭으로 열고, 그렇지 않으면 시스템 브라우저로 엽니다. 저장되는 주소는 항상 http 또는 https 로 정규화됩니다.",
-    "browserEmbeddedUnavailable": "이 빌드에서는 브라우저 연결을 시스템 브라우저로 엽니다. 이 환경에서는 내장 보기를 아직 사용할 수 없습니다.",
+    "browserOpenModeHint": "Embedded mode on Windows uses an independently installed browser component. The system browser opens only the URL and cannot apply connection settings.",
+    "browserEmbeddedUnavailable": "Embedded browsing is unavailable on this system. The system browser can open plain URLs but cannot apply connection proxy, authentication or certificate settings.",
     "ftpNetworkRouteDescription": "점프 호스트를 선택하면 점프가 우선이며 이 페이지의 프록시는 사용되지 않습니다. 점프 호스트 연결에 필요한 프록시는 해당 SSH 연결에서 설정하세요.",
     "ftpNetworkPlaintextDescription": "프록시 및 점프 설정은 연결과 함께 저장됩니다.",
     "ftpSecurityModeInvalid": "FTP 보안 모드가 올바르지 않습니다.",
@@ -1630,8 +1631,9 @@
     "dynamicTabTitleCustomArgsHint": "사용자 지정 터미널 옵션을 사용하면 디렉터리를 자동으로 추적하지 못할 수 있습니다.",
     "x11ForwardingDesc": "SSH를 통해 원격 그래픽 애플리케이션을 로컬 X 서버에 표시할 수 있도록 허용합니다.",
     "browserAllowInvalidCertificates": "신뢰할 수 없는 인증서 허용",
-    "browserAllowInvalidCertificatesHint": "스위치와 대역 외 관리 포트는 대개 자체 서명 인증서를 제공하며 브라우저는 이를 차단합니다. 이 연결에만 인증서 검사를 완화합니다. 저장한 뒤 탭에서 다시 시도하세요.",
-    "browserAddressSchemeHint": "호스트 이름만 입력하면 https로 엽니다(예: esxi.lan:8443). 80번 포트만 여는 장비는 http://를 명시하세요."
+    "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
+    "browserAddressSchemeHint": "호스트 이름만 입력하면 https로 엽니다(예: esxi.lan:8443). 80번 포트만 여는 장비는 http://를 명시하세요.",
+    "browserAuthenticationLimits": "Saved accounts answer HTTP authentication only for the initial site origin. Form auto-login, SSH jump hosts and authenticated proxies are not supported; existing auto-type settings are retained."
   },
   "dockerManager": {
     "actionRunning": "Docker 작업 실행 중...",
@@ -4407,7 +4409,8 @@
     "keywordHighlightMatchCaseSensitive": "대소문자 구분",
     "keywordHighlightMatchWholeWord": "단어 단위 일치",
     "keywordHighlightMatchRegex": "정규 표현식 사용",
-    "keywordHighlightMatchOptions": "일치 옵션"
+    "keywordHighlightMatchOptions": "일치 옵션",
+    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded."
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "선택한 SSH Agent 로그인 ID를 사용할 수 없거나 유효하지 않습니다",
@@ -5194,7 +5197,8 @@
       "rdp": "내장 RDP",
       "vnc": "VNC",
       "android": "Android",
-      "x11": "X11 Server"
+      "x11": "X11 Server",
+      "browser": "Browser"
     },
     "nativeDescriptions": {
       "mtp": "USB 디버깅 없이 USB 파일 탐색 및 전송.",
@@ -5202,7 +5206,8 @@
       "rdp": "크로스 플랫폼 독립 원격 데스크톱 엔진 (IronRDP)",
       "vnc": "RFB 원격 데스크톱 연결 및 클립보드 동기화",
       "android": "ADB 기기 화면 미러링 및 입력 제어 (scrcpy)",
-      "x11": "SSH를 통해 원격 GUI 앱 표시"
+      "x11": "SSH를 통해 원격 GUI 앱 표시",
+      "browser": "Isolated Windows WebView2 browser component"
     },
     "capabilities": {
       "network": "Access a website",
@@ -5615,6 +5620,11 @@
     "embeddedUnavailableFellBack": "내장 열기를 사용할 수 없습니다(WebView2 런타임이 없거나 이 플랫폼이 지원하지 않음). 대신 시스템 브라우저로 열었습니다.",
     "stop": "로드 중지",
     "jumpHostNotUsedForPages": "이 연결은 점프 호스트 터널에 묶여 있지만 내장 페이지는 아직 자동으로 사용하지 않습니다. 연결의 네트워크 설정에서 프록시를 선택하거나 시스템 브라우저로 여세요.",
-    "errorProcessExited": "페이지 프로세스가 종료되어 페이지가 닫혔습니다. 새로 고침하면 다시 열립니다."
+    "errorProcessExited": "페이지 프로세스가 종료되어 페이지가 닫혔습니다. 새로 고침하면 다시 열립니다.",
+    "actionBlocked": "This browser action is not supported: %{action}",
+    "credentialsUnavailable": "Cannot read the selected browser credentials. Check the connection account and retry.",
+    "preparingComponent": "Preparing browser component…",
+    "preparingCredentials": "Reading browser credentials…",
+    "waitingForSlot": "Waiting for an available browser slot…"
   }
 }

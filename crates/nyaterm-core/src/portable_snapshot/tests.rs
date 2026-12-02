@@ -368,7 +368,10 @@ fn a_backup_with_a_browser_connection_declares_the_newer_schema() {
     // alternative is losing the record without a word.
     assert_eq!(snapshot.meta.schema_version, 5);
     snapshot.recalculate_hash().expect("hash");
-    assert!(validate_raw_snapshot(&snapshot).is_ok(), "this build reads it");
+    assert!(
+        validate_raw_snapshot(&snapshot).is_ok(),
+        "this build reads it"
+    );
 }
 
 #[test]

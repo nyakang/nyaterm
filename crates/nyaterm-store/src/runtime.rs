@@ -1141,6 +1141,7 @@ fn aggregate_barrier_failures(
 pub struct BootstrapSnapshot {
     pub database_path: PathBuf,
     pub connections: Vec<SavedConnection>,
+    pub skipped_connections: usize,
     pub custom_icons: Vec<nyaterm_core::models::sessions::ConnectionCustomIcon>,
     pub connection_groups: Vec<Group>,
     pub ssh_keys: Vec<SshKey>,
@@ -1280,7 +1281,7 @@ impl LoadBootstrap {
     /// Read-only bootstrap load, also usable from jobs that only hold a shared
     /// store reference.
     pub fn load(self, store: &ConnectionStore) -> Result<BootstrapSnapshot, StorageError> {
-        let sessions = store.load_sessions()?;
+        let (sessions, skipped_connections) = store.load_sessions_with_report()?;
         let quick_commands = store.load_quick_commands()?;
         let ai_history = store.load_ai_history()?;
         let workspace_restore = store.load_workspace_restore_manifest()?;
@@ -1296,6 +1297,7 @@ impl LoadBootstrap {
         Ok(BootstrapSnapshot {
             database_path: store.db_path().to_path_buf(),
             connections: sessions.connections,
+            skipped_connections: skipped_connections.len(),
             custom_icons: sessions.custom_icons,
             connection_groups: sessions.groups,
             ssh_keys: store.list_ssh_keys()?,

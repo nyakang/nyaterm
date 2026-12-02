@@ -119,6 +119,7 @@ pub(super) fn attach(
         .ok_or_else(invalid)?
         .iter()
         .filter(|_| includes("inline_secret"))
+        .filter(|source| source["type"] != "browser")
     {
         let id = source["id"].as_str().ok_or_else(invalid)?;
         let slot: Option<Value> = if read_local_slots {
@@ -318,7 +319,7 @@ fn target_mut<'a>(
         .as_array_mut()
         .ok_or_else(invalid)?
         .iter_mut()
-        .find(|record| record["id"] == id)
+        .find(|record| record["id"] == id && !(kind == "connection" && record["type"] == "browser"))
         .map(|record| (kind, record)))
 }
 

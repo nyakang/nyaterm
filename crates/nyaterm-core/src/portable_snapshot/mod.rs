@@ -24,6 +24,15 @@ const PORTABLE_SNAPSHOT_SCHEMA_VERSION: u32 = 3;
 /// wipe what it never contained.
 const BACKUP_SCHEMA_VERSION_WITH_LOCAL_RECORDS: u32 = 5;
 pub const FIXED_SYNC_SNAPSHOT_SCHEMA_VERSION: u32 = 4;
+/// Browser definitions require readers that understand the Browser discriminator.
+pub const BROWSER_SYNC_SNAPSHOT_SCHEMA_VERSION: u32 = 6;
+
+pub const fn is_fixed_sync_schema(version: u32) -> bool {
+    matches!(
+        version,
+        FIXED_SYNC_SNAPSHOT_SCHEMA_VERSION | BROWSER_SYNC_SNAPSHOT_SCHEMA_VERSION
+    )
+}
 const SNAPSHOT_ZIP_MANIFEST_NAME: &str = "manifest.json";
 const SNAPSHOT_ZIP_PAYLOAD_NAME: &str = "snapshot.redb";
 const MAX_COMPRESSED_SNAPSHOT_PAYLOAD_BYTES: u64 = 50 * 1024 * 1024;
@@ -131,13 +140,13 @@ impl RawPortableSnapshot {
         if self.meta.snapshot_kind != PortableSnapshotKind::Backup {
             return;
         }
-        if self.contains_local_only_connection() {
+        if self.contains_browser_connection() {
             self.meta.schema_version = BACKUP_SCHEMA_VERSION_WITH_LOCAL_RECORDS;
         }
     }
 
     /// Whether any stored connection is a page rather than a transport.
-    fn contains_local_only_connection(&self) -> bool {
+    pub fn contains_browser_connection(&self) -> bool {
         let Some(raw) = self.entities.get("sessions") else {
             return false;
         };
@@ -420,9 +429,17 @@ pub fn decode_compressed_snapshot_payload(bytes: &[u8]) -> Result<Vec<u8>, Porta
 
 #[doc(hidden)]
 pub fn validate_raw_snapshot(snapshot: &RawPortableSnapshot) -> Result<(), PortableSnapshotError> {
+    if snapshot.meta.snapshot_kind == PortableSnapshotKind::Sync
+        && snapshot.contains_browser_connection()
+        && snapshot.meta.schema_version != BROWSER_SYNC_SNAPSHOT_SCHEMA_VERSION
+    {
+        return Err(PortableSnapshotError::UnsupportedVersion(
+            snapshot.meta.schema_version,
+        ));
+    }
     let supported = snapshot.meta.schema_version == PORTABLE_SNAPSHOT_SCHEMA_VERSION
         || (snapshot.meta.snapshot_kind == PortableSnapshotKind::Sync
-            && snapshot.meta.schema_version == FIXED_SYNC_SNAPSHOT_SCHEMA_VERSION)
+            && is_fixed_sync_schema(snapshot.meta.schema_version))
         // A backup that carried a browser connection was written with the newer
         // number so that an older build refuses it instead of losing the record
         // quietly. This build reads both.

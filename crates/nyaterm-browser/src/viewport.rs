@@ -143,7 +143,10 @@ mod tests {
         let mut sync = SurfaceSync::new(Duration::from_secs(2));
         let now = Instant::now();
         sync.plan(state(0, true), now);
-        assert_eq!(sync.plan(state(0, true), now + Duration::from_millis(500)), None);
+        assert_eq!(
+            sync.plan(state(0, true), now + Duration::from_millis(500)),
+            None
+        );
     }
 
     #[test]
@@ -163,7 +166,10 @@ mod tests {
         let now = Instant::now();
         sync.plan(state(0, true), now);
         let hidden = state(0, false);
-        assert_eq!(sync.plan(hidden, now + Duration::from_millis(30)), Some(hidden));
+        assert_eq!(
+            sync.plan(hidden, now + Duration::from_millis(30)),
+            Some(hidden)
+        );
         assert_eq!(
             sync.plan(hidden, now + Duration::from_secs(600)),
             None,
@@ -188,7 +194,10 @@ mod tests {
         let mut sync = SurfaceSync::new(Duration::ZERO);
         let now = Instant::now();
         sync.plan(state(0, true), now);
-        assert_eq!(sync.plan(state(0, true), now + Duration::from_secs(60)), None);
+        assert_eq!(
+            sync.plan(state(0, true), now + Duration::from_secs(60)),
+            None
+        );
     }
 
     #[test]
@@ -200,7 +209,10 @@ mod tests {
             scale_milli: 1500,
             ..state(0, true)
         };
-        assert_eq!(sync.plan(scaled, now + Duration::from_millis(1)), Some(scaled));
+        assert_eq!(
+            sync.plan(scaled, now + Duration::from_millis(1)),
+            Some(scaled)
+        );
     }
 
     #[test]

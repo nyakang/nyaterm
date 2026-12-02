@@ -4,29 +4,24 @@
 //! engine insists on owning a message loop (GTK absolutely, WebView2 and
 //! WKWebView in practice) and because a page that crashes the renderer must not
 //! take the terminal down with it. The cost of that isolation is this module:
-//! spawning, framing, liveness and — most importantly — guaranteed reaping.
+//! framing and process-tree teardown. Admission and asynchronous lifetime
+//! ownership live in the supervisor.
 //!
 //! The supervisor never blocks the UI thread. Commands go through a writer
 //! thread that owns the child's stdin, events come back through a queue that
-//! wakes the application, and [`BrowserHelper::shutdown`] has a bounded wait
+//! wakes the application, and the worker gives shutdown a bounded grace period
 //! before it kills the process tree.
 
 use std::collections::VecDeque;
 use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::protocol::{BrowserCommand, BrowserEvent, FrameError, read_frame, write_frame};
-
-/// Package name of the helper binary, without the `.exe` suffix.
-pub const HELPER_PACKAGE: &str = "nyaterm-browser-helper";
-
-/// Overrides helper discovery, for development and for tests.
-pub const HELPER_ENV_VAR: &str = "NYATERM_BROWSER_HELPER";
 
 /// How long the helper gets to exit on its own before it is killed.
 const GRACEFUL_CLOSE_TIMEOUT: Duration = Duration::from_millis(750);
@@ -38,15 +33,14 @@ const EVENT_QUEUE_LIMIT: usize = 256;
 /// Failure modes of starting or talking to a helper.
 #[derive(Debug, thiserror::Error)]
 pub enum HelperError {
-    /// The helper binary is not installed.
-    #[error("{0}")]
-    Missing(String),
     #[error("cannot start the browser helper: {0}")]
     Spawn(#[from] std::io::Error),
     #[error("the browser helper is no longer running")]
     Closed,
     #[error(transparent)]
     Frame(#[from] FrameError),
+    #[error("All browser runtime slots are occupied")]
+    Budget,
 }
 
 /// Everything the helper needs that is not a per-frame command.
@@ -55,9 +49,7 @@ pub struct SpawnOptions {
     /// Parent window handle in decimal. `0` makes the helper open its own
     /// top-level window, which is what the smoke test uses.
     pub parent: u64,
-    /// WebView2 profile directory. Shared between tabs so logins survive, but
-    /// never inside the installation directory: a read-only install path makes
-    /// WebView2 fail at startup.
+    /// Unique, writable profile directory owned by the tab instance.
     pub user_data_dir: PathBuf,
     /// Environment-level proxy, for connections bound to an SSH tunnel.
     pub proxy: Option<String>,
@@ -71,52 +63,9 @@ pub struct SpawnOptions {
     pub label: String,
 }
 
-/// Locates the helper binary.
-///
-/// Packaged builds put it beside the application executable; development builds
-/// find the cargo output of the same profile through the same rule. The
-/// environment override exists so a test or a developer can point at a
-/// differently named build without touching the installation.
-pub fn resolve_helper_path() -> Result<PathBuf, HelperError> {
-    if let Some(path) = std::env::var_os(HELPER_ENV_VAR).filter(|value| !value.is_empty()) {
-        let path = PathBuf::from(path);
-        return path.is_file().then_some(path).ok_or_else(|| {
-            HelperError::Missing(format!("{HELPER_ENV_VAR} does not name an existing file"))
-        });
-    }
-    let filename = if cfg!(windows) {
-        format!("{HELPER_PACKAGE}.exe")
-    } else {
-        HELPER_PACKAGE.to_string()
-    };
-    let executable = std::env::current_exe()
-        .map_err(|error| HelperError::Missing(format!("cannot locate NyaTerm itself: {error}")))?;
-    let path = executable
-        .parent()
-        .map(|parent| parent.join(&filename))
-        .ok_or_else(|| HelperError::Missing("the NyaTerm executable has no directory".to_string()))?;
-    if path.is_file() {
-        Ok(path)
-    } else {
-        Err(HelperError::Missing(format!(
-            "{filename} is missing beside NyaTerm ({}); build it with `cargo build -p {HELPER_PACKAGE}`",
-            path.display()
-        )))
-    }
-}
-
-/// Whether this build can host a webview at all.
-///
-/// The policy answer lives in `nyaterm_core::browser`; this is the runtime half:
-/// no helper binary means `embedded` degrades exactly like an unsupported
-/// platform.
-pub fn helper_available() -> bool {
-    cfg!(windows) && resolve_helper_path().is_ok()
-}
-
 /// Shared mailbox between the helper's reader thread and the application.
 #[derive(Default)]
-struct EventQueue {
+pub(super) struct EventQueue {
     inner: Mutex<QueueInner>,
 }
 
@@ -127,20 +76,55 @@ struct QueueInner {
     last_event: Option<Instant>,
     dropped: u64,
     closed: bool,
+    ready: bool,
 }
 
 impl EventQueue {
-    fn push(&self, event: BrowserEvent) {
+    pub(super) fn push(&self, event: BrowserEvent) {
         let waker = {
             let mut inner = match self.inner.lock() {
                 Ok(inner) => inner,
                 Err(poisoned) => poisoned.into_inner(),
             };
+            if inner.closed {
+                return;
+            }
             inner.last_event = Some(Instant::now());
-            inner.events.push_back(event);
-            while inner.events.len() > EVENT_QUEUE_LIMIT {
-                inner.events.pop_front();
-                inner.dropped += 1;
+            if let BrowserEvent::Ready { protocol, .. } = &event {
+                if *protocol != crate::protocol::PROTOCOL_VERSION {
+                    inner.events.push_back(BrowserEvent::Fatal {
+                        code: "protocol".into(),
+                        message: "Browser component protocol mismatch".into(),
+                    });
+                    inner.closed = true;
+                } else {
+                    inner.ready = true;
+                }
+            }
+            // Keep navigation/lifecycle ordering. A saturated critical queue is
+            // a terminal IPC failure, never silent loss of a completion or fatal.
+            if inner.events.len() >= EVENT_QUEUE_LIMIT {
+                if let Some(index) = inner.events.iter().position(|event| {
+                    matches!(
+                        event,
+                        BrowserEvent::Heartbeat
+                            | BrowserEvent::Pong { .. }
+                            | BrowserEvent::BoundsApplied { .. }
+                    )
+                }) {
+                    inner.events.remove(index);
+                    inner.dropped += 1;
+                } else {
+                    inner.events.clear();
+                    inner.events.push_back(BrowserEvent::Fatal {
+                        code: "event_overflow".into(),
+                        message: "Browser event queue overflow".into(),
+                    });
+                    inner.closed = true;
+                }
+            }
+            if !inner.closed {
+                inner.events.push_back(event);
             }
             inner.waker.clone()
         };
@@ -151,7 +135,11 @@ impl EventQueue {
         }
     }
 
-    fn close(&self) {
+    pub(super) fn ready(&self) -> bool {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).ready
+    }
+
+    pub(super) fn close(&self) {
         let waker = {
             let mut inner = match self.inner.lock() {
                 Ok(inner) => inner,
@@ -165,7 +153,7 @@ impl EventQueue {
         }
     }
 
-    fn drain(&self) -> Vec<BrowserEvent> {
+    pub(super) fn drain(&self) -> Vec<BrowserEvent> {
         let mut inner = match self.inner.lock() {
             Ok(inner) => inner,
             Err(poisoned) => poisoned.into_inner(),
@@ -173,29 +161,32 @@ impl EventQueue {
         inner.events.drain(..).collect()
     }
 
-    fn set_waker(&self, waker: Arc<dyn Fn() + Send + Sync>) {
-        let mut inner = match self.inner.lock() {
-            Ok(inner) => inner,
-            Err(poisoned) => poisoned.into_inner(),
+    pub(super) fn set_waker(&self, waker: Arc<dyn Fn() + Send + Sync>) {
+        let pending = {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            inner.waker = Some(waker.clone());
+            inner.closed || !inner.events.is_empty()
         };
-        inner.waker = Some(waker);
+        if pending {
+            waker();
+        }
     }
 
-    fn is_closed(&self) -> bool {
+    pub(super) fn is_closed(&self) -> bool {
         match self.inner.lock() {
             Ok(inner) => inner.closed,
             Err(poisoned) => poisoned.into_inner().closed,
         }
     }
 
-    fn dropped(&self) -> u64 {
+    pub(super) fn dropped(&self) -> u64 {
         match self.inner.lock() {
             Ok(inner) => inner.dropped,
             Err(poisoned) => poisoned.into_inner().dropped,
         }
     }
 
-    fn last_event_age(&self) -> Option<Duration> {
+    pub(super) fn last_event_age(&self) -> Option<Duration> {
         let inner = match self.inner.lock() {
             Ok(inner) => inner,
             Err(poisoned) => poisoned.into_inner(),
@@ -205,9 +196,9 @@ impl EventQueue {
 }
 
 /// One running helper process.
-pub struct BrowserHelper {
+pub(super) struct RunningHelper {
     child: Child,
-    commands: Option<Sender<BrowserCommand>>,
+    commands: Option<SyncSender<BrowserCommand>>,
     queue: Arc<EventQueue>,
     threads: Vec<JoinHandle<()>>,
     shutting_down: bool,
@@ -217,9 +208,13 @@ pub struct BrowserHelper {
     job: Option<std::os::windows::io::OwnedHandle>,
 }
 
-impl BrowserHelper {
+impl RunningHelper {
     /// Starts a helper and its three I/O threads.
-    pub fn spawn(path: &Path, options: SpawnOptions) -> Result<Self, HelperError> {
+    pub fn spawn(
+        path: &Path,
+        options: SpawnOptions,
+        queue: Arc<EventQueue>,
+    ) -> Result<Self, HelperError> {
         let mut command = Command::new(path);
         command
             .arg("--parent-hwnd")
@@ -240,53 +235,62 @@ impl BrowserHelper {
             .stderr(Stdio::piped());
         hide_console_window(&mut command);
 
+        #[allow(unused_mut)]
         let mut child = command.spawn()?;
         #[cfg(windows)]
-        let job = adopt_process_tree(&child);
-        let stdin = child.stdin.take().ok_or_else(|| {
-            HelperError::Spawn(std::io::Error::new(
-                std::io::ErrorKind::BrokenPipe,
-                "helper stdin is unavailable",
-            ))
-        })?;
-        let stdout = child.stdout.take().ok_or_else(|| {
-            HelperError::Spawn(std::io::Error::new(
-                std::io::ErrorKind::BrokenPipe,
-                "helper stdout is unavailable",
-            ))
-        })?;
-        let stderr = child.stderr.take().ok_or_else(|| {
-            HelperError::Spawn(std::io::Error::new(
-                std::io::ErrorKind::BrokenPipe,
-                "helper stderr is unavailable",
-            ))
-        })?;
-
-        let queue = Arc::new(EventQueue::default());
-        let mut threads = Vec::with_capacity(3);
-        threads.push(spawn_named("nyaterm-browser-stdout", {
-            let queue = Arc::clone(&queue);
-            move || read_events(stdout, queue)
-        }));
-        threads.push(spawn_named("nyaterm-browser-stderr", move || {
-            log_stderr(stderr)
-        }));
-
-        let (sender, receiver) = channel::<BrowserCommand>();
-        threads.push(spawn_named("nyaterm-browser-stdin", {
-            let queue = Arc::clone(&queue);
-            move || write_commands(stdin, receiver, queue)
-        }));
-
-        Ok(Self {
+        let job = match adopt_process_tree(&child) {
+            Some(job) => Some(job),
+            None => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(HelperError::Spawn(std::io::Error::other(
+                    "Cannot supervise browser process tree",
+                )));
+            }
+        };
+        // Own the child before any fallible pipe/thread setup so partial startup
+        // failures also terminate and reap the entire process tree.
+        let mut helper = Self {
             child,
-            commands: Some(sender),
-            queue,
-            threads,
+            commands: None,
+            queue: queue.clone(),
+            threads: Vec::with_capacity(3),
             shutting_down: false,
             #[cfg(windows)]
             job,
-        })
+        };
+        let stdin = helper
+            .child
+            .stdin
+            .take()
+            .ok_or_else(|| std::io::Error::other("helper stdin is unavailable"))?;
+        let stdout = helper
+            .child
+            .stdout
+            .take()
+            .ok_or_else(|| std::io::Error::other("helper stdout is unavailable"))?;
+        let stderr = helper
+            .child
+            .stderr
+            .take()
+            .ok_or_else(|| std::io::Error::other("helper stderr is unavailable"))?;
+        helper.threads.push(spawn_named("nyaterm-browser-stdout", {
+            let queue = queue.clone();
+            move || read_events(stdout, queue)
+        })?);
+        helper
+            .threads
+            .push(spawn_named("nyaterm-browser-stderr", move || {
+                log_stderr(stderr)
+            })?);
+        let (sender, receiver) = sync_channel::<BrowserCommand>(64);
+        helper
+            .threads
+            .push(spawn_named("nyaterm-browser-stdin", move || {
+                write_commands(stdin, receiver, queue)
+            })?);
+        helper.commands = Some(sender);
+        Ok(helper)
     }
 
     /// Queues a command for the helper. Never blocks the caller.
@@ -294,33 +298,7 @@ impl BrowserHelper {
         let Some(sender) = self.commands.as_ref() else {
             return Err(HelperError::Closed);
         };
-        sender.send(command).map_err(|_| HelperError::Closed)
-    }
-
-    /// Takes every event received since the last call.
-    pub fn drain_events(&self) -> Vec<BrowserEvent> {
-        self.queue.drain()
-    }
-
-    /// Registers the callback that wakes the application when an event lands.
-    pub fn set_waker(&self, waker: Arc<dyn Fn() + Send + Sync>) {
-        self.queue.set_waker(waker);
-    }
-
-    /// Whether the helper's pipes are gone, which is the only reliable signal
-    /// that it will never produce another event.
-    pub fn is_closed(&self) -> bool {
-        self.queue.is_closed()
-    }
-
-    /// Time since the last event, for the stall watchdog.
-    pub fn silence(&self) -> Option<Duration> {
-        self.queue.last_event_age()
-    }
-
-    /// Events discarded because the application stopped draining.
-    pub fn dropped_events(&self) -> u64 {
-        self.queue.dropped()
+        sender.try_send(command).map_err(|_| HelperError::Closed)
     }
 
     /// Whether the helper is still running, reaping it if it just exited.
@@ -340,7 +318,7 @@ impl BrowserHelper {
         // closes stdin, and a helper that missed the command still sees EOF and
         // exits on its own.
         if let Some(sender) = self.commands.take() {
-            let _ = sender.send(BrowserCommand::Shutdown);
+            let _ = sender.try_send(BrowserCommand::Shutdown);
         }
         let deadline = Instant::now() + GRACEFUL_CLOSE_TIMEOUT;
         loop {
@@ -374,17 +352,19 @@ impl BrowserHelper {
     }
 }
 
-impl Drop for BrowserHelper {
+impl Drop for RunningHelper {
     fn drop(&mut self) {
         self.shutdown();
     }
 }
 
-fn spawn_named(name: &str, body: impl FnOnce() + Send + 'static) -> JoinHandle<()> {
+fn spawn_named(
+    name: &str,
+    body: impl FnOnce() + Send + 'static,
+) -> std::io::Result<JoinHandle<()>> {
     std::thread::Builder::new()
         .name(name.to_string())
         .spawn(body)
-        .expect("browser helper I/O thread")
 }
 
 fn read_events(stdout: std::process::ChildStdout, queue: Arc<EventQueue>) {
@@ -398,10 +378,14 @@ fn read_events(stdout: std::process::ChildStdout, queue: Arc<EventQueue>) {
                     break;
                 }
             }
-            // A frame whose JSON this build does not understand is skipped, not
-            // fatal: the length prefix kept the stream aligned.
+            // Invalid events violate the negotiated protocol and fail closed.
             Err(FrameError::Json(error)) => {
-                tracing::debug!(target: "nyaterm_browser", %error, "skipping an unreadable helper event");
+                let _ = error;
+                queue.push(BrowserEvent::Fatal {
+                    code: "protocol".into(),
+                    message: "Invalid browser event".into(),
+                });
+                break;
             }
             Err(FrameError::EndOfStream | FrameError::Io(_)) => break,
             Err(FrameError::TooLong { length }) => {
@@ -418,8 +402,12 @@ fn write_commands(
     receiver: Receiver<BrowserCommand>,
     queue: Arc<EventQueue>,
 ) {
-    while let Ok(command) = receiver.recv() {
-        if let Err(error) = write_frame(&mut stdin, &command) {
+    while let Ok(mut command) = receiver.recv() {
+        let result = write_frame(&mut stdin, &command);
+        if let BrowserCommand::SetCredentials { password, .. } = &mut command {
+            zeroize::Zeroize::zeroize(password);
+        }
+        if let Err(error) = result {
             queue.push(BrowserEvent::Fatal {
                 code: "ipc_write".to_string(),
                 message: error.to_string(),
@@ -430,17 +418,10 @@ fn write_commands(
     let _ = stdin.flush();
 }
 
-fn log_stderr(stderr: std::process::ChildStderr) {
-    use std::io::BufRead;
-    for line in BufReader::new(stderr).lines() {
-        match line {
-            Ok(line) if !line.is_empty() => {
-                tracing::debug!(target: "nyaterm_browser_helper", "{line}")
-            }
-            Ok(_) => {}
-            Err(_) => break,
-        }
-    }
+fn log_stderr(mut stderr: std::process::ChildStderr) {
+    // Third-party runtime diagnostics can contain page URLs or user data.
+    // Drain in bounded chunks without forwarding them into application logs.
+    let _ = std::io::copy(&mut stderr, &mut std::io::sink());
 }
 
 #[cfg(windows)]
@@ -469,9 +450,8 @@ fn terminate_job(job: &std::os::windows::io::OwnedHandle) {
 /// Puts the helper in a job object that kills it when NyaTerm dies.
 ///
 /// Closing stdin already covers a clean exit; the job covers the crash case,
-/// where nothing runs to close anything. Best effort: a locked-down
-/// environment may refuse the assignment, and losing the safety net must not
-/// stop a tab from opening.
+/// where nothing runs to close anything. Assignment is required: a process
+/// tree the application cannot supervise must not be allowed to open.
 #[cfg(windows)]
 fn adopt_process_tree(child: &Child) -> Option<std::os::windows::io::OwnedHandle> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -511,7 +491,7 @@ fn adopt_process_tree(child: &Child) -> Option<std::os::windows::io::OwnedHandle
 
 #[cfg(test)]
 mod tests {
-    use super::{EventQueue, HELPER_ENV_VAR, HelperError, resolve_helper_path};
+    use super::EventQueue;
     use crate::protocol::BrowserEvent;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -529,6 +509,33 @@ mod tests {
         assert_eq!(wakes.load(Ordering::SeqCst), 2);
         assert_eq!(queue.drain().len(), 2);
         assert!(queue.drain().is_empty());
+    }
+
+    #[test]
+    fn registering_after_fast_startup_or_exit_wakes_the_consumer() {
+        let queue = EventQueue::default();
+        queue.close();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let observed = calls.clone();
+        queue.set_waker(Arc::new(move || {
+            observed.fetch_add(1, Ordering::SeqCst);
+        }));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn critical_event_overflow_is_an_explicit_failure_not_a_lost_completion() {
+        let queue = EventQueue::default();
+        for navigation in 0..300 {
+            queue.push(BrowserEvent::LoadingStarted {
+                navigation,
+                url: "https://example.test/".into(),
+            });
+        }
+        assert!(queue.is_closed());
+        assert!(
+            matches!(queue.drain().as_slice(), [BrowserEvent::Fatal { code, .. }] if code == "event_overflow")
+        );
     }
 
     #[test]
@@ -552,22 +559,5 @@ mod tests {
         queue.close();
         assert!(queue.is_closed());
         assert_eq!(woken.load(Ordering::SeqCst), 1);
-    }
-
-    #[test]
-    fn an_override_that_does_not_exist_is_reported_by_name() {
-        // The variable name is part of the diagnosis: a developer who set it
-        // wrongly must see which variable was wrong.
-        let previous = std::env::var_os(HELPER_ENV_VAR);
-        unsafe { std::env::set_var(HELPER_ENV_VAR, "definitely-not-a-helper") };
-        let error = resolve_helper_path().expect_err("must not resolve");
-        unsafe {
-            match previous {
-                Some(value) => std::env::set_var(HELPER_ENV_VAR, value),
-                None => std::env::remove_var(HELPER_ENV_VAR),
-            }
-        }
-        assert!(matches!(error, HelperError::Missing(_)));
-        assert!(error.to_string().contains(HELPER_ENV_VAR));
     }
 }

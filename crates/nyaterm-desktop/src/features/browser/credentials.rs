@@ -26,6 +26,12 @@ pub(crate) struct BrowserCredentials {
     pub(crate) password: String,
 }
 
+impl Drop for BrowserCredentials {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.password);
+    }
+}
+
 impl BrowserCredentials {
     fn new(username: String, password: String) -> Self {
         Self { username, password }
@@ -51,11 +57,14 @@ pub(crate) fn credentials_without_vault(
         .unwrap_or_default()
         .trim();
     let auth = connection.auth.as_ref()?;
-    if auth.mode == "none" {
+    if auth.mode != "password" || uses_account_password(auth) {
         return None;
     }
-    let username = if username.is_empty() {
-        account_username.map(str::trim).unwrap_or_default()
+    let username = if auth.follows_account_username() {
+        account_username
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or(username)
     } else {
         username
     };
@@ -88,10 +97,15 @@ pub(crate) fn browser_login_username(
         .browser_username()
         .unwrap_or_default()
         .trim();
-    if username.is_empty() {
+    if connection
+        .auth
+        .as_ref()
+        .is_some_and(|auth| auth.follows_account_username())
+    {
         account_username
             .map(str::trim)
-            .unwrap_or_default()
+            .filter(|name| !name.is_empty())
+            .unwrap_or(username)
             .to_string()
     } else {
         username.to_string()
@@ -106,6 +120,18 @@ fn is_browser_connection(connection: &SavedConnection) -> bool {
     matches!(connection.config, ConnectionType::Browser { .. })
 }
 
+pub(crate) fn uses_account_password(auth: &ConnectionAuth) -> bool {
+    use nyaterm_core::models::credentials::ConnectionPasswordSource;
+    match auth.password_source {
+        Some(ConnectionPasswordSource::Account) => true,
+        Some(ConnectionPasswordSource::Connection) => false,
+        None => auth
+            .password
+            .as_ref()
+            .is_none_or(|password| password.is_empty()),
+    }
+}
+
 /// The password stored on the connection itself, if it is usable.
 ///
 /// A locked secret (`has_password` without a readable value) is not usable: the
@@ -116,7 +142,6 @@ fn direct_password(auth: &ConnectionAuth) -> Option<&str> {
     }
     auth.password
         .as_deref()
-        .map(str::trim)
         .filter(|password| !password.is_empty())
 }
 
@@ -153,6 +178,23 @@ mod tests {
         let credentials = credentials_without_vault(&connection, None).expect("credentials");
         assert_eq!(credentials.username, "admin");
         assert_eq!(credentials.password, "s3cret");
+    }
+
+    #[test]
+    fn password_whitespace_is_preserved_and_explicit_account_selection_wins() {
+        for password in [" secret ", " "] {
+            let record = console(
+                serde_json::json!({"username":"admin", "auth":{"mode":"password","password":password}}),
+            );
+            assert_eq!(
+                credentials_without_vault(&record, None).unwrap().password,
+                password
+            );
+        }
+        let record = console(
+            serde_json::json!({"username":"admin", "auth":{"mode":"password","password":"stale","password_source":"account","password_id":"saved"}}),
+        );
+        assert!(credentials_without_vault(&record, Some("account-user")).is_none());
     }
 
     #[test]
@@ -211,7 +253,7 @@ mod tests {
             "username": "admin",
             "auth": { "mode": "password", "password_id": "ops" }
         }));
-        assert_eq!(browser_login_username(&named, Some("deploy")), "admin");
+        assert_eq!(browser_login_username(&named, Some("deploy")), "deploy");
     }
 
     #[test]

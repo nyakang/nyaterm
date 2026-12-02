@@ -389,7 +389,9 @@ fn connection_address_fields(connection: &SavedConnection) -> (String, String, S
         ConnectionType::Browser { url, username, .. } => {
             let url = text(url);
             (
-                crate::browser::browser_url_host(&url).unwrap_or_default().to_owned(),
+                crate::browser::browser_url_host(&url)
+                    .unwrap_or_default()
+                    .to_owned(),
                 username.clone(),
                 String::new(),
             )

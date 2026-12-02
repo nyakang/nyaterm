@@ -32,6 +32,10 @@
   "ConnectionType": {
     "source": "models/connection.rs",
     "fields": {
+      "url": "portable:endpoint",
+      "open_mode": "portable:endpoint",
+      "allow_invalid_certificates": "local",
+      "auto_type": "local",
       "mosh": "portable:mosh",
       "et": "portable:et",
       "host": "portable:endpoint",

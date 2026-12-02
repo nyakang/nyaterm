@@ -1048,7 +1048,8 @@
     "encoding": "エンコーディング",
     "encodingFollowGlobal": "グローバル設定に従う",
     "browserOpened": "%{host} をシステムのブラウザで開きました",
-    "browserOpenFailed": "%{name} を開けませんでした: %{error}"
+    "browserOpenFailed": "%{name} を開けませんでした: %{error}",
+    "skippedUnsupported": "%{count} connection records could not be read. Their original data is retained. Upgrade the app or restore a valid backup; complete backup export is blocked."
   },
   "credentialAutofill": {
     "dismiss": "閉じる",
@@ -1450,8 +1451,8 @@
     "browserOpenModeAuto": "自動",
     "browserOpenModeEmbedded": "埋め込みタブ",
     "browserOpenModeExternal": "システムのブラウザ",
-    "browserOpenModeHint": "自動：このプラットフォームが埋め込み表示に対応していれば埋め込みタブで開き、対応していなければシステムのブラウザで開きます。保存されるアドレスは常に http または https に正規化されます。",
-    "browserEmbeddedUnavailable": "このビルドではブラウザ接続をシステムのブラウザで開きます。この環境では埋め込み表示をまだ利用できません。",
+    "browserOpenModeHint": "Embedded mode on Windows uses an independently installed browser component. The system browser opens only the URL and cannot apply connection settings.",
+    "browserEmbeddedUnavailable": "Embedded browsing is unavailable on this system. The system browser can open plain URLs but cannot apply connection proxy, authentication or certificate settings.",
     "ftpNetworkRouteDescription": "ジャンプホストを選択するとジャンプが優先され、このページのプロキシは使用されません。ジャンプへの接続に必要なプロキシはその SSH 接続で設定してください。",
     "ftpNetworkPlaintextDescription": "プロキシとジャンプの設定は接続と一緒に保存されます。",
     "ftpSecurityModeInvalid": "FTP のセキュリティモードが無効です。",
@@ -1630,8 +1631,9 @@
     "dynamicTabTitleCustomArgsHint": "カスタムシェルオプションを使うとディレクトリを自動追跡できない場合があります。",
     "x11ForwardingDesc": "SSH 経由でリモートのグラフィカルアプリケーションをローカルの X サーバーに表示できるようにします。",
     "browserAllowInvalidCertificates": "信頼されていない証明書を許可",
-    "browserAllowInvalidCertificatesHint": "スイッチやアウトオブバンド管理ポートは自己署名証明書を配信することが多く、ブラウザは読み込みを拒否します。この接続だけ証明書の検証を緩めます。保存後、タブで再試行してください。",
-    "browserAddressSchemeHint": "ホスト名だけの場合は https で開きます（例: esxi.lan:8443）。80 番ポートだけの機器は http:// を明記してください。"
+    "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
+    "browserAddressSchemeHint": "ホスト名だけの場合は https で開きます（例: esxi.lan:8443）。80 番ポートだけの機器は http:// を明記してください。",
+    "browserAuthenticationLimits": "Saved accounts answer HTTP authentication only for the initial site origin. Form auto-login, SSH jump hosts and authenticated proxies are not supported; existing auto-type settings are retained."
   },
   "dockerManager": {
     "actionRunning": "Docker アクションを実行中...",
@@ -4407,7 +4409,8 @@
     "keywordHighlightMatchCaseSensitive": "大文字と小文字を区別",
     "keywordHighlightMatchWholeWord": "単語単位で一致",
     "keywordHighlightMatchRegex": "正規表現を使用",
-    "keywordHighlightMatchOptions": "匹配オプション"
+    "keywordHighlightMatchOptions": "匹配オプション",
+    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded."
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "選択した SSH Agent のログイン用の鍵が利用できないか無効です",
@@ -5194,7 +5197,8 @@
       "rdp": "内蔵 RDP",
       "vnc": "VNC",
       "android": "Android",
-      "x11": "X11 Server"
+      "x11": "X11 Server",
+      "browser": "Browser"
     },
     "nativeDescriptions": {
       "mtp": "USB デバッグ不要の USB ファイル閲覧と転送。",
@@ -5202,7 +5206,8 @@
       "rdp": "クロスプラットフォーム対応リモートデスクトップエンジン（IronRDP）",
       "vnc": "RFB リモートデスクトップ接続とクリップボード同期",
       "android": "ADB デバイス画面ミラーリングと操作（scrcpy）",
-      "x11": "SSH 経由でリモートの GUI アプリを表示"
+      "x11": "SSH 経由でリモートの GUI アプリを表示",
+      "browser": "Isolated Windows WebView2 browser component"
     },
     "capabilities": {
       "network": "Access a website",
@@ -5615,6 +5620,11 @@
     "embeddedUnavailableFellBack": "埋め込み表示は利用できません（WebView2 ランタイムが見つからないか、このプラットフォームが非対応です）。代わりにシステムのブラウザで開きました。",
     "stop": "読み込みを停止",
     "jumpHostNotUsedForPages": "この接続は踏み台ホストのトンネルに紐づいていますが、埋め込みページはまだ自動では使いません。接続のネットワーク設定で「プロキシ」を選ぶか、システムのブラウザで開いてください。",
-    "errorProcessExited": "ページのプロセスが終了し、ページは閉じられました。再読み込みで開き直せます。"
+    "errorProcessExited": "ページのプロセスが終了し、ページは閉じられました。再読み込みで開き直せます。",
+    "actionBlocked": "This browser action is not supported: %{action}",
+    "credentialsUnavailable": "Cannot read the selected browser credentials. Check the connection account and retry.",
+    "preparingComponent": "Preparing browser component…",
+    "preparingCredentials": "Reading browser credentials…",
+    "waitingForSlot": "Waiting for an available browser slot…"
   }
 }

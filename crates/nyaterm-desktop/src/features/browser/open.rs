@@ -14,12 +14,7 @@ use nyaterm_ui::{NyaInputEvent, NyaInputState};
 use rust_i18n::t;
 
 use crate::features::NyaTermApp;
-use crate::features::browser::BrowserFeature;
-use crate::features::browser::CredentialOutcome;
-use crate::features::browser::MAX_EMBEDDED_TABS;
-use crate::features::browser::credentials::{
-    BrowserCredentials, browser_login_username, credentials_without_vault,
-};
+use crate::features::browser::credentials::{BrowserCredentials, credentials_without_vault};
 use crate::models::{NavItem, WorkspaceTabId};
 
 impl NyaTermApp {
@@ -37,27 +32,8 @@ impl NyaTermApp {
         helper: BrowserHelper,
         remove_profile: bool,
     ) {
-        // The closure owns the helper, so `shutdown` runs on exactly one path:
-        // on a worker thread when the pool takes the job, or synchronously here
-        // (via the closure being dropped) when the pool is already shutting
-        // down — which is application exit, where waiting is correct.
-        let profile = BrowserFeature::profile_dir(id);
-        let _ = self
-            .blocking_jobs
-            .submit_detached("browser-helper-retire", move |_| {
-                drop(helper);
-                // Only for a tab that is gone for good: a retry or eviction
-                // reuses the same directory moments later, and deleting it
-                // under a webview that is starting would pull its profile out
-                // from under it. Evicted tabs get their space back at the
-                // next startup sweep instead.
-                if remove_profile {
-                    // The processes are gone, so the cache is reclaimable.
-                    // Best effort: a straggling handle only delays the space
-                    // to the next sweep.
-                    let _ = std::fs::remove_dir_all(profile);
-                }
-            });
+        let _ = (id, remove_profile);
+        drop(helper); // The supervisor owns reaping and holds the profile lease.
     }
 
     /// Ensures a browser tab exists for this connection and gives it focus.
@@ -80,7 +56,6 @@ impl NyaTermApp {
             // was saved for an appliance console loads on the first try instead
             // of showing an error page the user has to retry past.
             let allow_invalid_certificates = connection.config.browser_allow_invalid_certificates();
-            self.enforce_browser_budget(&connection.id, cx);
             self.browser.open(&connection.id, &connection.name, url);
             if let Some(tab) = self.browser.get_mut(&connection.id) {
                 tab.proxy = proxy;
@@ -105,7 +80,14 @@ impl NyaTermApp {
         }
         // Web consoles sit behind an HTTP password prompt often enough that the
         // credentials belong to opening the tab, not to a separate step.
-        self.resolve_browser_credentials(&connection.id, connection, cx);
+        if self
+            .browser
+            .get(&connection.id)
+            .is_some_and(|tab| tab.helper.is_none())
+        {
+            self.resolve_browser_credentials(&connection.id, connection, cx);
+        }
+        self.request_browser_component(&connection.id, cx);
         // The helper is spawned from the frame clock, not from this click: only
         // a layout pass knows where the viewport is. Without arming the clock
         // here, a browser-only window had no tick and the tab stayed empty.
@@ -128,6 +110,47 @@ impl NyaTermApp {
         }
         self.activate_workspace_tab(&key, cx);
         self.persist_open_tabs();
+    }
+
+    pub(in crate::features) fn request_browser_component(
+        &mut self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.browser.get_mut(id) else {
+            return;
+        };
+        if tab.native.is_some() || tab.native_pending {
+            return;
+        }
+        tab.native_pending = true;
+        let instance = tab.instance;
+        let valid_id = id.to_string();
+        let target = id.to_string();
+        self.ensure_native_component(
+            nyaterm_core::plugins::native::NativeComponentId::Browser,
+            move |app| {
+                app.browser
+                    .get(&valid_id)
+                    .is_some_and(|tab| tab.instance == instance)
+            },
+            move |app, result, cx| {
+                let Some(tab) = app
+                    .browser
+                    .get_mut(&target)
+                    .filter(|tab| tab.instance == instance)
+                else {
+                    return;
+                };
+                tab.native_pending = false;
+                match result {
+                    Ok(launch) => tab.native = Some(launch),
+                    Err(error) => tab.error = Some(error.to_string()),
+                }
+                cx.notify();
+            },
+            cx,
+        );
     }
 
     /// Focuses a browser tab and hands keyboard focus to the page.
@@ -228,11 +251,14 @@ impl NyaTermApp {
                 .placeholder(t!("browser.addressPlaceholder"))
         });
         let address_id = id.to_string();
+        let instance = self.browser.get(id).map(|tab| tab.instance);
         cx.subscribe(&address, move |app, _, event: &NyaInputEvent, cx| {
             let NyaInputEvent::Submitted(text) = event else {
                 return;
             };
-            app.navigate_browser_tab(&address_id, text, cx);
+            if app.browser.get(&address_id).map(|tab| tab.instance) == instance {
+                app.navigate_browser_tab(&address_id, text, cx);
+            }
         })
         .detach();
         if let Some(tab) = self.browser.get_mut(id) {
@@ -287,8 +313,6 @@ impl NyaTermApp {
             tab.error = None;
             // Typing an address is the user's own retry; a scheduled one would
             // replace the page they just asked for.
-            tab.auth_retry_pending = false;
-            tab.auth_retry_at = None;
         }
         self.send_browser_command(id, BrowserCommand::Navigate { url: normalized }, cx);
     }
@@ -339,8 +363,11 @@ impl NyaTermApp {
                     .placeholder(t!("browser.findPlaceholder"))
             });
             let find_id = id.to_string();
+            let instance = self.browser.get(id).map(|tab| tab.instance);
             cx.subscribe(&find, move |app, _, event: &NyaInputEvent, cx| {
-                if let NyaInputEvent::Submitted(text) = event {
+                if let NyaInputEvent::Submitted(text) = event
+                    && app.browser.get(&find_id).map(|tab| tab.instance) == instance
+                {
                     app.find_in_browser_tab(&find_id, text, true, cx);
                 }
             })
@@ -380,45 +407,6 @@ impl NyaTermApp {
         );
     }
 
-    /// Stops the least recently used page when the budget is already spent.
-    ///
-    /// Eviction keeps the tab: only the helper goes away, so the strip, the
-    /// address and the search box survive and the page reloads on return.
-    fn enforce_browser_budget(&mut self, opening: &str, cx: &mut Context<Self>) {
-        let active = self.active_workspace_tab();
-        let active_id =
-            active
-                .as_deref()
-                .and_then(|key| match WorkspaceTabId::from_layout_key(key) {
-                    WorkspaceTabId::Browser(id) => Some(id),
-                    _ => None,
-                });
-        if self.browser.usage().open < MAX_EMBEDDED_TABS {
-            return;
-        }
-        let Some(victim) = self.browser.eviction_candidate(active_id.as_deref()) else {
-            // Every other page is on screen; the new tab still opens and the
-            // budget is exceeded rather than shutting something the user sees.
-            return;
-        };
-        if victim == opening {
-            return;
-        }
-        if let Some(mut tab) = self.browser.remove(&victim) {
-            if let Some(helper) = tab.helper.take() {
-                self.retire_browser_helper(&victim, helper, false);
-            }
-            tab.helper = None;
-            tab.initialized = false;
-            tab.evicted = true;
-            tab.sync.forget();
-            self.browser.restore(victim, tab);
-        }
-        self.shell
-            .set_status(t!("browser.budgetEvicted").to_string());
-        cx.notify();
-    }
-
     /// The proxy a browser connection is bound to, if any.
     ///
     /// The same entry that routes an SSH or SPICE session routes the page, so a
@@ -438,9 +426,15 @@ impl NyaTermApp {
         let scheme = match proxy.protocol.as_str() {
             "socks5" | "socks5h" => "socks5",
             "socks4" => "socks4",
+            "https" => "https",
             _ => "http",
         };
-        Some(format!("{scheme}://{}:{}", proxy.host, proxy.port))
+        let host = if proxy.host.contains(':') && !proxy.host.starts_with('[') {
+            format!("[{}]", proxy.host)
+        } else {
+            proxy.host.clone()
+        };
+        Some(format!("{scheme}://{host}:{}", proxy.port))
     }
 
     /// Works out what the page answers an HTTP authentication challenge with.
@@ -454,6 +448,26 @@ impl NyaTermApp {
         connection: &SavedConnection,
         cx: &mut Context<Self>,
     ) {
+        let Some(tab) = self.browser.get_mut(id) else {
+            return;
+        };
+        if tab.helper.is_none()
+            && let Some(url) = connection.config.browser_url()
+        {
+            if let Ok(url) = normalize_browser_url(url) {
+                tab.origin_url = url;
+            }
+        }
+        tab.credential_generation = tab.credential_generation.wrapping_add(1);
+        let token = (tab.instance, tab.generation, tab.credential_generation);
+        if connection
+            .auth
+            .as_ref()
+            .is_none_or(|auth| auth.mode != "password")
+        {
+            self.apply_browser_credentials(id, None, cx);
+            return;
+        }
         let account_id = connection
             .auth
             .as_ref()
@@ -474,6 +488,17 @@ impl NyaTermApp {
             self.apply_browser_credentials(id, Some(credentials), cx);
             return;
         }
+        if connection
+            .auth
+            .as_ref()
+            .is_some_and(|auth| !crate::features::browser::credentials::uses_account_password(auth))
+        {
+            self.apply_browser_credentials(id, None, cx);
+            if let Some(tab) = self.browser.get_mut(id) {
+                tab.error = Some(t!("browser.credentialsUnavailable").to_string());
+            }
+            return;
+        }
         let Some(account_id) = account_id else {
             self.apply_browser_credentials(id, None, cx);
             return;
@@ -486,12 +511,15 @@ impl NyaTermApp {
         // the server can only answer with `401`, and it looks exactly like a
         // wrong password from here — which is why the account's username wins
         // whenever its password is the one being used.
-        let username = account_username
-            .as_deref()
-            .map(str::trim)
-            .filter(|username| !username.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| browser_login_username(connection, None));
+        let connection_username = connection
+            .config
+            .browser_username()
+            .unwrap_or_default()
+            .to_string();
+        let follow_account = connection
+            .auth
+            .as_ref()
+            .is_some_and(|auth| auth.follows_account_username());
         let target = id.to_string();
         let callback_target = target.clone();
         // Marked before the request so a frame cannot start the page in
@@ -505,68 +533,60 @@ impl NyaTermApp {
                 store.load_decrypted_password_by_id(&account_id)
             }),
             move |this, event, cx| {
+                if !this.browser.get(&callback_target).is_some_and(|tab| {
+                    (tab.instance, tab.generation, tab.credential_generation) == token
+                }) {
+                    return;
+                }
+                let mut username = connection_username;
                 let password = match event.outcome {
-                    Ok(Some(entry)) => entry
-                        .password
-                        .map(|secret| secret.expose_secret().to_string())
-                        .filter(|password| !password.is_empty()),
+                    Ok(Some(entry)) => {
+                        if follow_account && !entry.username.trim().is_empty() {
+                            username = entry.username.trim().to_string();
+                        }
+                        entry
+                            .password
+                            .map(|secret| secret.expose_secret().to_string())
+                            .filter(|password| !password.is_empty())
+                    }
                     // A missing or unreadable secret is the same answer as "no
                     // credentials": the page keeps its own prompt.
                     Ok(None) | Err(_) => None,
                 };
-                let credentials =
-                    password.map(|password| BrowserCredentials { username, password });
+                let credentials = password
+                    .filter(|_| !username.is_empty())
+                    .map(|password| BrowserCredentials { username, password });
+                let unavailable = credentials.is_none();
                 this.apply_browser_credentials(&callback_target, credentials, cx);
+                if unavailable && let Some(tab) = this.browser.get_mut(&callback_target) {
+                    tab.error = Some(t!("browser.credentialsUnavailable").to_string());
+                }
             },
             cx,
         );
         if !queued {
-            // The request never reached the store, so no reply is coming. The
-            // tab has to be allowed to start without credentials instead of
-            // waiting on an answer that was never asked for.
+            // Submission failure cannot authorize unauthenticated startup.
             self.apply_browser_credentials(&target, None, cx);
+            if let Some(tab) = self.browser.get_mut(&target) {
+                tab.error = Some(t!("browser.credentialsUnavailable").to_string());
+            }
         }
     }
 
     /// Hands the tab the credentials it should answer with.
     ///
-    /// The helper is told on the next frame, so this only records the answer —
-    /// plus asks for the page again when a challenge already failed for want of
-    /// it, which is the case when the secret came from the vault.
+    /// The helper receives the answer on the next frame. No navigation is
+    /// retried automatically when a credential read completes.
     fn apply_browser_credentials(
         &mut self,
         id: &str,
         credentials: Option<BrowserCredentials>,
         cx: &mut Context<Self>,
     ) {
-        let reload = {
-            let Some(tab) = self.browser.get_mut(id) else {
-                return;
-            };
-            match tab.settle_credentials(credentials) {
-                CredentialOutcome::Reload => {
-                    tab.error = None;
-                    tab.loading = true;
-                    // The address is about to be asked for again with the secret
-                    // in hand; a retry left over from the failure that made this
-                    // necessary would only ask a second time.
-                    tab.auth_retry_pending = false;
-                    tab.auth_retry_at = None;
-                    Some(tab.url.clone())
-                }
-                CredentialOutcome::Settled => None,
-            }
-        };
-        // A frame clock has to be ticking for the tab to be started or reloaded;
-        // the tab may have outlived the one that opened it.
+        if let Some(tab) = self.browser.get_mut(id) {
+            tab.settle_credentials(credentials);
+        }
         self.ensure_presentation_clock(cx);
-        let Some(url) = reload else {
-            cx.notify();
-            return;
-        };
-        // The failed navigation left an error page behind; asking for the
-        // address again is what presents the challenge a second time, now with
-        // an answer ready.
-        self.send_browser_command(id, BrowserCommand::Navigate { url }, cx);
+        cx.notify();
     }
 }

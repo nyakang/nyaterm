@@ -111,18 +111,19 @@ impl PublishedReplica {
         snapshot: &ReplicaSnapshot,
     ) -> Result<Self, SyncError> {
         let mut replica = SyncReplica::load(snapshot, writer)?;
+        let snapshot = replica.fixed_snapshot()?;
         Ok(Self {
-            schema: PUBLICATION_SCHEMA_VERSION,
+            schema: snapshot.schema,
             writer,
             sequence,
-            replica: replica.fixed_snapshot()?,
+            replica: snapshot,
             secret_objects: Default::default(),
         })
     }
 
     pub fn validate_fixed(&self) -> Result<(), SyncError> {
-        if self.schema != PUBLICATION_SCHEMA_VERSION
-            || self.replica.schema != 5
+        if !matches!(self.schema, 5 | 6)
+            || self.replica.schema != self.schema
             || !self.secret_objects.is_empty()
         {
             return Err(SyncError::InvalidReplica);

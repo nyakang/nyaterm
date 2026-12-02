@@ -1048,7 +1048,8 @@
     "encoding": "Encoding",
     "encodingFollowGlobal": "Follow Global Settings",
     "browserOpened": "Opened %{host} in the system browser",
-    "browserOpenFailed": "Could not open %{name}: %{error}"
+    "browserOpenFailed": "Could not open %{name}: %{error}",
+    "skippedUnsupported": "%{count} connection records could not be read. Their original data is retained. Upgrade the app or restore a valid backup; complete backup export is blocked."
   },
   "credentialAutofill": {
     "dismiss": "Dismiss",
@@ -1450,8 +1451,8 @@
     "browserOpenModeAuto": "Automatic",
     "browserOpenModeEmbedded": "Embedded tab",
     "browserOpenModeExternal": "System browser",
-    "browserOpenModeHint": "Automatic opens an embedded tab when this platform can host one and falls back to the system browser otherwise. The stored address is always normalized to http or https.",
-    "browserEmbeddedUnavailable": "This build opens browser connections in your system browser: the embedded view is not available here yet.",
+    "browserOpenModeHint": "Embedded mode on Windows uses an independently installed browser component. The system browser opens only the URL and cannot apply connection settings.",
+    "browserEmbeddedUnavailable": "Embedded browsing is unavailable on this system. The system browser can open plain URLs but cannot apply connection proxy, authentication or certificate settings.",
     "ftpNetworkRouteDescription": "When a jump host is selected it takes precedence and the proxy on this page is not used. Configure the proxy needed to reach the jump host on that SSH connection.",
     "ftpNetworkPlaintextDescription": "Proxy and jump settings are saved with the connection.",
     "ftpSecurityModeInvalid": "The FTP security mode is invalid.",
@@ -1630,8 +1631,9 @@
     "dynamicTabTitleCustomArgsHint": "Custom shell options may prevent automatic folder tracking.",
     "x11ForwardingDesc": "Allow remote graphical applications to display on your local X server through SSH.",
     "browserAllowInvalidCertificates": "Trust untrusted certificates",
-    "browserAllowInvalidCertificatesHint": "Switches and out-of-band management ports usually serve a self-signed certificate, which the browser refuses outright. This relaxes certificate checking for this connection only; save, then press retry on the tab.",
-    "browserAddressSchemeHint": "A bare host opens over https (for example esxi.lan:8443). Write http:// explicitly for a device that only serves port 80."
+    "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
+    "browserAddressSchemeHint": "A bare host opens over https (for example esxi.lan:8443). Write http:// explicitly for a device that only serves port 80.",
+    "browserAuthenticationLimits": "Saved accounts answer HTTP authentication only for the initial site origin. Form auto-login, SSH jump hosts and authenticated proxies are not supported; existing auto-type settings are retained."
   },
   "dockerManager": {
     "actionRunning": "Running Docker action...",
@@ -4407,7 +4409,8 @@
     "keywordHighlightMatchCaseSensitive": "Case sensitive",
     "keywordHighlightMatchWholeWord": "Whole word",
     "keywordHighlightMatchRegex": "Regular expression",
-    "keywordHighlightMatchOptions": "Match options"
+    "keywordHighlightMatchOptions": "Match options",
+    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded."
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "Selected SSH Agent login identities are unavailable or invalid",
@@ -5194,7 +5197,8 @@
       "rdp": "Built-in RDP",
       "vnc": "VNC",
       "android": "Android",
-      "x11": "X11 Server"
+      "x11": "X11 Server",
+      "browser": "Browser"
     },
     "nativeDescriptions": {
       "mtp": "USB file browsing and transfer without USB debugging.",
@@ -5202,7 +5206,8 @@
       "rdp": "Cross-platform IronRDP remote desktop engine",
       "vnc": "RFB remote desktop viewing and clipboard sync",
       "android": "ADB device screen mirroring and input control (scrcpy)",
-      "x11": "Display remote graphical applications over SSH"
+      "x11": "Display remote graphical applications over SSH",
+      "browser": "Isolated Windows WebView2 browser component"
     },
     "capabilities": {
       "network": "Access a website",
@@ -5615,6 +5620,11 @@
     "embeddedUnavailableFellBack": "Embedded open is unavailable (no WebView2 runtime detected, or this platform cannot host one). The page was opened in your system browser instead.",
     "stop": "Stop loading",
     "jumpHostNotUsedForPages": "This connection is bound to a jump-host tunnel, which an embedded page cannot use yet. Pick a proxy in the connection's network settings, or open the page in your system browser.",
-    "errorProcessExited": "The page's process exited, so the page was closed. Reload to open it again."
+    "errorProcessExited": "The page's process exited, so the page was closed. Reload to open it again.",
+    "actionBlocked": "This browser action is not supported: %{action}",
+    "credentialsUnavailable": "Cannot read the selected browser credentials. Check the connection account and retry.",
+    "preparingComponent": "Preparing browser component…",
+    "preparingCredentials": "Reading browser credentials…",
+    "waitingForSlot": "Waiting for an available browser slot…"
   }
 }

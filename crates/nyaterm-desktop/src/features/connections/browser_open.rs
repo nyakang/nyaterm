@@ -43,16 +43,39 @@ impl NyaTermApp {
             }
             _ => BrowserOpenMode::Auto,
         };
+        if let Some(message) = self.browser_configuration_error(connection) {
+            self.report_browser_open_failure(connection, &message, options, cx);
+            return true;
+        }
+        if requested == BrowserOpenMode::Embedded && !cfg!(windows) {
+            self.report_browser_open_failure(
+                connection,
+                "Embedded browser requires Windows",
+                options,
+                cx,
+            );
+            return true;
+        }
         if BrowserFeature::resolve_mode(requested) == BrowserOpenMode::Embedded {
             self.open_browser_embedded(connection, &normalized, options, cx);
             return true;
         }
-        // The user asked for a tab and is getting the system browser instead.
-        // Saying why is the difference between a working fallback and a setting
-        // that silently does nothing.
-        if requested == BrowserOpenMode::Embedded {
-            self.shell
-                .set_status(t!("browser.embeddedUnavailableFellBack").to_string());
+        if connection
+            .network
+            .as_ref()
+            .is_some_and(|n| n.proxy_id.is_some() || n.proxy_jump_id.is_some())
+            || connection
+                .auth
+                .as_ref()
+                .is_some_and(|auth| auth.mode != "none")
+            || connection.config.browser_allow_invalid_certificates()
+            || connection
+                .config
+                .browser_username()
+                .is_some_and(|name| !name.is_empty())
+        {
+            self.report_browser_open_failure(connection, "External browser cannot apply connection authentication, proxy or certificate settings", options, cx);
+            return true;
         }
         // Shell launching must not run on the UI thread. `ShellExecuteW` waits
         // for the shell to resolve the association — and it pumps messages while
@@ -79,6 +102,51 @@ impl NyaTermApp {
         })
         .detach();
         true
+    }
+
+    pub(in crate::features) fn browser_configuration_error(
+        &self,
+        connection: &SavedConnection,
+    ) -> Option<String> {
+        if connection
+            .auth
+            .as_ref()
+            .is_some_and(|auth| !matches!(auth.mode.as_str(), "none" | "password"))
+        {
+            return Some("Browser supports HTTP password authentication only".into());
+        }
+        if connection
+            .network
+            .as_ref()
+            .is_some_and(|n| n.proxy_jump_id.is_some())
+        {
+            return Some("Browser SSH jump routing is not supported".into());
+        }
+        if let Some(id) = connection
+            .network
+            .as_ref()
+            .and_then(|n| n.proxy_id.as_deref())
+        {
+            let Some(proxy) = self.tunnel_state.proxies().iter().find(|p| p.id == id) else {
+                return Some("Configured browser proxy no longer exists".into());
+            };
+            if proxy.password.is_some()
+                || proxy.password_id.is_some()
+                || proxy.username.as_ref().is_some_and(|v| !v.is_empty())
+                || proxy.command.is_some()
+            {
+                return Some(
+                    "Authenticated or command-based browser proxies are not supported".into(),
+                );
+            }
+            if !matches!(
+                proxy.protocol.as_str(),
+                "socks5" | "socks5h" | "socks4" | "http" | "https"
+            ) {
+                return Some("Unsupported browser proxy protocol".into());
+            }
+        }
+        None
     }
 
     /// Applies the outcome of handing an address to the system browser.

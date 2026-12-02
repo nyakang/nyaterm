@@ -13,16 +13,13 @@
 mod credentials;
 mod drive;
 mod open;
-#[cfg(test)]
-mod retry_tests;
 mod view;
 
 pub(in crate::features) use credentials::BrowserCredentials;
 pub(in crate::features) use drive::focus_browser_chrome;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::Entity;
@@ -63,44 +60,6 @@ pub(crate) const MAX_EMBEDDED_TABS: usize = 4;
 /// its process tree, which is a separate piece of work.
 pub(crate) const TAB_FOOTPRINT_MB: u32 = 160;
 
-/// Silent retries a refused authentication challenge gets before the failure
-/// is shown.
-///
-/// Enough to absorb the two cases that resolve themselves — a redirect to
-/// another port, and the first request leaving before the credentials reached
-/// the helper — and few enough that a genuinely wrong password is reported
-/// promptly instead of hammering the device.
-pub(crate) const AUTH_RETRY_BUDGET: u8 = 2;
-
-/// How long a refused challenge waits before the application asks again.
-///
-/// WebView2 reports a `401` as a failed navigation and then answers the
-/// challenge with the credentials it was given, starting the same address again
-/// a few milliseconds later. The retry below exists only for the case where the
-/// runtime does *not* do that, so it has to sit out this lull: navigating at the
-/// moment of the failure cancels the runtime's own attempt and reloads a page
-/// that was already on its way.
-pub(crate) const AUTH_RETRY_LULL: Duration = Duration::from_millis(600);
-
-/// Silent retries a transient network failure gets.
-///
-/// An appliance console that starts its web service on demand resets the first
-/// request after it has been quiet for a while; a later one is answered. Three
-/// attempts cover a device that is waking up without making a machine that is
-/// genuinely offline look like it is loading forever.
-pub(crate) const TRANSIENT_RETRY_BUDGET: u8 = 3;
-
-/// Pause before each transient retry, in order.
-///
-/// Retrying in the same frame would only repeat the reset, and a fixed pause is
-/// either too short for a cold service or too long for a busy one. Growing the
-/// wait keeps a quick recovery quick and still gives a slow device time.
-pub(crate) const TRANSIENT_RETRY_DELAYS: [Duration; 3] = [
-    Duration::from_millis(300),
-    Duration::from_millis(900),
-    Duration::from_millis(2000),
-];
-
 /// Zoom bounds. The helper clamps too; keeping the numbers here means the
 /// toolbar disables a button before it asks for a value the page will refuse.
 pub(crate) const MIN_ZOOM_MILLI: u32 = 250;
@@ -112,76 +71,20 @@ pub(crate) const MAX_ZOOM_MILLI: u32 = 5000;
 /// the process runs. Asking the registry each frame would be a syscall per
 /// repaint for a value that is a property of the machine, not of the frame.
 pub(crate) fn embedded_host_ready() -> bool {
-    static READY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    EMBEDDED_TAB_SURFACE
-        && *READY.get_or_init(|| {
-            nyaterm_browser::helper_available()
-                && nyaterm_browser::runtime::webview2_runtime_available()
-        })
-}
-
-/// Base directory of the per-tab WebView2 profiles.
-///
-/// One profile *per tab*, deliberately. WebView2 runs one browser process per
-/// user data folder, so a folder shared by every tab also shares that process:
-/// closing one tab shut the browser down under all the others, and every
-/// surviving tab reported a dead page. Per-helper settings (proxy route,
-/// certificate trust) only hold for the environment that created the process,
-/// so sharing a folder silently merged those too. The cost is disk use and
-/// first-load time per tab — bounded by the tab budget. It lives under
-/// `LOCALAPPDATA` because WebView2 must be able to write it; keeping it beside
-/// the executable is what breaks packaged installs.
-fn profile_base() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("NyaTerm").join("browser")
-}
-
-/// The profile directory of one tab, derived from its id.
-pub(crate) fn profile_dir_for(id: &str) -> PathBuf {
-    profile_base().join(profile_dir_name(id))
-}
-
-/// A filesystem-safe directory name for a tab id.
-///
-/// Ids are generated here, but they round-trip through storage and layout
-/// keys, so anything outside the safe set falls back to a hash of the whole
-/// id — stable across runs, and never ambiguous with a safe id because the
-/// fallback is hex.
-fn profile_dir_name(id: &str) -> String {
-    let safe: String = id
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-        .collect();
-    if safe.len() == id.len() && !safe.is_empty() && safe.len() <= 64 {
-        safe
-    } else {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        std::hash::Hash::hash(&id, &mut hasher);
-        format!("tab-{:016x}", std::hash::Hasher::finish(&hasher))
-    }
-}
-
-/// Deletes leftover per-tab profiles from earlier runs.
-///
-/// Runs once, when the browser feature is constructed: no helper exists yet,
-/// so nothing can hold the directories open. A tab that was force-closed with
-/// the process leaves its cache behind; without this sweep those accumulate.
-fn sweep_stale_profiles() {
-    let Ok(entries) = std::fs::read_dir(profile_base()) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            let _ = std::fs::remove_dir_all(entry.path());
-        }
-    }
+    EMBEDDED_TAB_SURFACE && cfg!(windows)
 }
 
 /// One embedded browser tab.
 pub(crate) struct BrowserTab {
+    pub instance: uuid::Uuid,
+    pub generation: u64,
+    pub credential_generation: u64,
+    pub navigation: u64,
+    pub certificate: Option<(String, String)>,
+    pub origin_url: String,
+    pub profile: nyaterm_browser::profile::Profile,
+    pub native: Option<nyaterm_core::plugins::native::NativeLaunch>,
+    pub native_pending: bool,
     /// Connection name, shown until the page reports a title.
     pub name: String,
     /// Address the connection opens; reload and "reset" return here.
@@ -230,9 +133,8 @@ pub(crate) struct BrowserTab {
     /// was opened. Passed to the helper at spawn time, so changing it means
     /// reopening the tab.
     pub proxy: Option<String>,
-    /// Whether this page may load over a certificate the platform rejects.
-    /// Also fixed at spawn time, because it is an environment-level decision of
-    /// the helper; "retry" re-reads it from the connection.
+    /// Legacy certificate exception, scoped to the saved initial origin.
+    /// Temporary acceptance instead binds a presented origin/fingerprint pair.
     pub allow_invalid_certificates: bool,
     /// Identity and secret the page is signed in with, resolved from the
     /// connection. `None` means "the page has no credentials to answer with".
@@ -240,7 +142,7 @@ pub(crate) struct BrowserTab {
     /// Whether the helper running now was given the credentials above. A new
     /// helper — restarted after eviction, a crash or a retry — starts `false`.
     pub credentials_sent: bool,
-    /// Whether "what does this page sign in with" is still being answered.
+    /// Whether the pending credential read must finish before startup.
     ///
     /// A linked account's secret has to be decrypted off the main thread, so
     /// there is a window in which the answer is simply unknown. Starting the
@@ -254,39 +156,8 @@ pub(crate) struct BrowserTab {
     /// otherwise leave the tab unopenable with no error to show, which is worse
     /// than opening it without credentials.
     pub credentials_pending_since: Option<Instant>,
-    /// An authentication failure that arrived while `credentials_pending` was
-    /// set. It becomes the tab error when the answer turns out to be "nothing
-    /// usable", and is dropped when the answer is a secret.
-    pub deferred_auth_error: Option<String>,
-    /// How many more times a refused challenge may be retried without telling
-    /// the user.
-    ///
-    /// A console answers `401` while its own redirect or its first request is
-    /// still racing the credentials, and the retry succeeds. Showing that as a
-    /// failure makes a working connection look broken, so the page gets a
-    /// couple of silent attempts before the error is the answer.
-    pub auth_retries_left: u8,
-    /// Set when a refused challenge is about to be retried instead of shown.
-    /// Consumed by the frame driver, which is the only place that can ask the
-    /// page for the address again.
-    pub auth_retry_pending: bool,
-    /// Earliest moment the retry above may be acted on.
-    ///
-    /// A refused challenge is not the end of that load: the runtime answers it
-    /// itself and starts the page again a moment later, and that attempt is the
-    /// one that succeeds. Asking for the address at the instant of the failure
-    /// throws the runtime's own attempt away and loads the page a second time,
-    /// which is exactly the refresh a user sees between the first paint and the
-    /// finished page. The wait is short, and any navigation the runtime starts
-    /// in the meantime cancels the retry outright.
-    pub auth_retry_at: Option<Instant>,
-    /// Shortcut keystrokes the page took and the application still has to act
-    /// on. Filled by the event drain, consumed by the frame driver.
+    /// Shortcut events are applied outside the event-drain borrow.
     pub pending_accelerators: Vec<(u32, u32)>,
-    /// Silent retries left for a transient network failure.
-    pub net_retries_left: u8,
-    /// Earliest moment a transient retry may be attempted.
-    pub retry_not_before: Option<Instant>,
     /// The scheme the server last asked for (`negotiate`, `ntlm`, ...).
     ///
     /// Kept so the failure can name the actual problem: a domain logon rejects
@@ -304,6 +175,15 @@ pub(crate) struct BrowserTab {
 impl BrowserTab {
     fn new(name: String, start_url: String) -> Self {
         Self {
+            instance: uuid::Uuid::new_v4(),
+            generation: 0,
+            credential_generation: 0,
+            navigation: 0,
+            certificate: None,
+            origin_url: start_url.clone(),
+            profile: nyaterm_browser::profile::Profile::new(),
+            native: None,
+            native_pending: false,
             name,
             url: start_url.clone(),
             start_url,
@@ -331,13 +211,7 @@ impl BrowserTab {
             credentials_sent: false,
             credentials_pending: false,
             credentials_pending_since: None,
-            deferred_auth_error: None,
-            auth_retries_left: AUTH_RETRY_BUDGET,
-            auth_retry_pending: false,
-            auth_retry_at: None,
             pending_accelerators: Vec::new(),
-            net_retries_left: TRANSIENT_RETRY_BUDGET,
-            retry_not_before: None,
             auth_scheme: None,
             evicted: false,
             last_active: Instant::now(),
@@ -352,60 +226,18 @@ impl BrowserTab {
 
     /// Whether the page is still held back by an unanswered sign-in question.
     ///
-    /// Once the deadline passes the page is allowed to start, but the tab keeps
-    /// `credentials_pending`: a challenge that arrives afterwards is still not
-    /// a verdict, because the answer may be a moment away.
+    /// The driver reports a timeout explicitly rather than starting unauthenticated.
     pub fn waits_for_credentials(&self) -> bool {
         self.credentials_pending && self.credentials_pending_since.is_some()
     }
 
-    /// Whether the retry scheduled after a refused challenge is due.
-    ///
-    /// Not due yet means the runtime is still expected to answer the challenge
-    /// itself; asking for the page in that window is what turns one load into
-    /// two. The answer is `false` once anything else has started loading,
-    /// because that navigation is the retry.
-    pub fn auth_retry_due(&self, now: Instant) -> bool {
-        self.auth_retry_pending && self.auth_retry_at.is_none_or(|at| now >= at)
-    }
-
-    /// Records the answer to "what does this page sign in with".
-    ///
-    /// The three outcomes are the whole point: a secret that changed while the
-    /// page was waiting for it means "ask again", no secret means the challenge
-    /// that already failed is the real answer, and anything else is nothing to
-    /// do. Keeping the decision here rather than in the click handler is what
-    /// makes it testable without a window.
-    pub fn settle_credentials(
-        &mut self,
-        credentials: Option<BrowserCredentials>,
-    ) -> CredentialOutcome {
+    pub fn settle_credentials(&mut self, credentials: Option<BrowserCredentials>) {
         self.credentials_pending = false;
         self.credentials_pending_since = None;
-        let changed = self.credentials != credentials;
-        self.credentials = credentials;
-        if changed {
+        if self.credentials != credentials {
             self.credentials_sent = false;
         }
-        let deferred = self.deferred_auth_error.take();
-        if changed && self.credentials.is_some() {
-            // Either a challenge already failed for lack of this secret, or the
-            // tab is sitting on its error page from an earlier attempt.
-            let reload = deferred.is_some()
-                || self.error.as_deref() == Some(nyaterm_browser::error::AUTHENTICATION_REQUIRED);
-            return if reload {
-                CredentialOutcome::Reload
-            } else {
-                CredentialOutcome::Settled
-            };
-        }
-        if let Some(error) = deferred {
-            // The page asked, the answer was "nothing usable": that failure is
-            // the tab's outcome, not a moment on the way to one.
-            self.error = Some(error);
-            self.loading = false;
-        }
-        CredentialOutcome::Settled
+        self.credentials = credentials;
     }
 
     /// Zoom as the factor the helper wants, `1.0` being 100%.
@@ -438,15 +270,6 @@ impl BrowserTab {
     }
 }
 
-/// What a tab needs once its credentials are known.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CredentialOutcome {
-    /// The tab is up to date; the next frame decides what happens next.
-    Settled,
-    /// The page was refused for lack of this secret and has to be asked again.
-    Reload,
-}
-
 /// Every open browser tab, keyed by connection id.
 pub(crate) struct BrowserFeature {
     tabs: HashMap<String, BrowserTab>,
@@ -462,9 +285,6 @@ pub(crate) struct BrowserFeature {
 
 impl Default for BrowserFeature {
     fn default() -> Self {
-        // No helper exists at construction time, so nothing holds a profile
-        // directory open and leftovers from earlier runs can go.
-        sweep_stale_profiles();
         let (wake, wake_rx) = EventWake::new();
         Self {
             tabs: HashMap::new(),
@@ -542,14 +362,6 @@ impl BrowserFeature {
         self.tabs.get_mut(connection_id)
     }
 
-    /// Puts a tab back after it was taken out for eviction.
-    ///
-    /// Eviction needs the tab's helper, which only `remove` can hand out, so the
-    /// sequence is take, stop the page, put back.
-    pub fn restore(&mut self, connection_id: String, tab: BrowserTab) {
-        self.tabs.insert(connection_id, tab);
-    }
-
     /// Removes a tab so its helper can be shut down by the caller.
     pub fn remove(&mut self, connection_id: &str) -> Option<BrowserTab> {
         self.tabs.remove(connection_id)
@@ -570,10 +382,28 @@ impl BrowserFeature {
     /// changed, so the caller only repaints when it has to.
     pub fn apply_event(tab: &mut BrowserTab, event: BrowserEvent) -> bool {
         match event {
-            BrowserEvent::Ready { .. } => {
+            BrowserEvent::Ready { protocol, .. } => {
+                if protocol != nyaterm_browser::PROTOCOL_VERSION {
+                    tab.error = Some("Browser component protocol mismatch".into());
+                    if let Some(mut helper) = tab.helper.take() {
+                        helper.shutdown();
+                    }
+                    return true;
+                }
                 tab.error = None;
                 true
             }
+            BrowserEvent::CertificateRejected {
+                origin,
+                fingerprint,
+            } => {
+                tab.certificate = Some((origin, fingerprint));
+                tab.error = Some(nyaterm_browser::error::CERTIFICATE_INVALID.into());
+                tab.loading = false;
+                tab.progress = 0.0;
+                true
+            }
+            BrowserEvent::ActionBlocked { .. } => false,
             BrowserEvent::BoundsApplied { .. } | BrowserEvent::Heartbeat => false,
             BrowserEvent::TitleChanged { title } => {
                 if tab.title.as_deref() == Some(title.as_str()) {
@@ -594,83 +424,39 @@ impl BrowserFeature {
                 }
                 true
             }
-            BrowserEvent::LoadingStarted { url } => {
+            BrowserEvent::LoadingStarted { url, navigation } => {
+                if navigation < tab.navigation {
+                    return false;
+                }
+                tab.navigation = navigation;
+                tab.certificate = None;
                 tab.loading = true;
+                tab.error = None;
                 tab.progress = 0.15;
                 tab.url = url;
-                // Something is already on its way: the runtime answering the
-                // challenge itself, a redirect, or the user asking for another
-                // page. A retry scheduled before this would only replace it.
-                tab.auth_retry_pending = false;
-                tab.auth_retry_at = None;
                 true
             }
-            BrowserEvent::LoadingFinished { success, error, .. } => {
+            BrowserEvent::LoadingFinished {
+                navigation,
+                success,
+                error,
+                ..
+            } => {
+                if navigation != tab.navigation {
+                    return false;
+                }
                 tab.loading = false;
                 tab.progress = if success { 1.0 } else { 0.0 };
-                if success {
-                    tab.error = None;
-                    tab.deferred_auth_error = None;
-                    // The page is in: the next refusal starts from a full
-                    // budget again.
-                    tab.auth_retries_left = AUTH_RETRY_BUDGET;
-                    tab.auth_retry_pending = false;
-                    tab.auth_retry_at = None;
-                    tab.net_retries_left = TRANSIENT_RETRY_BUDGET;
-                    tab.retry_not_before = None;
-                    // The scheme answered the last load; keeping it would make
-                    // the next, unrelated failure read as a domain logon.
-                    tab.auth_scheme = None;
+                tab.error = if success {
+                    tab.certificate = None;
+                    None
+                } else if tab.certificate.is_some() {
+                    Some(nyaterm_browser::error::CERTIFICATE_INVALID.into())
                 } else {
-                    let error = error.unwrap_or_else(|| "the page did not load".to_string());
-                    // A challenge is not a verdict while the identity question
-                    // is still open: the answer may be one store read away, and
-                    // painting the error would flash a failure the user cannot
-                    // act on.
-                    if tab.credentials_pending
-                        && error == nyaterm_browser::error::AUTHENTICATION_REQUIRED
-                    {
-                        // A second refusal after the deadline means the answer
-                        // is not coming at all — that one has to be shown, or
-                        // the tab would sit on "opening" forever.
-                        if tab.deferred_auth_error.is_some() && !tab.waits_for_credentials() {
-                            tab.error = Some(error);
-                            tab.credentials_pending = false;
-                            tab.credentials_pending_since = None;
-                        } else {
-                            tab.deferred_auth_error = Some(error);
-                            tab.loading = true;
-                        }
-                    } else if tab.net_retries_left > 0
-                        && nyaterm_browser::error::is_transient_failure(&error)
-                    {
-                        // A console whose web service starts on demand resets
-                        // the first request and answers the second. Waiting a
-                        // moment and asking again is what the user would do, so
-                        // the tab does it for them.
-                        let attempt = (TRANSIENT_RETRY_BUDGET - tab.net_retries_left) as usize;
-                        tab.net_retries_left -= 1;
-                        tab.retry_not_before = Some(
-                            Instant::now()
-                                + TRANSIENT_RETRY_DELAYS.get(attempt).copied().unwrap_or(
-                                    TRANSIENT_RETRY_DELAYS[TRANSIENT_RETRY_DELAYS.len() - 1],
-                                ),
-                        );
-                        tab.loading = true;
-                    } else if tab.credentials.is_some()
-                        && tab.auth_retries_left > 0
-                        && error == nyaterm_browser::error::AUTHENTICATION_REQUIRED
-                    {
-                        // Credentials are in hand and the page is one load away:
-                        // retry quietly instead of showing a failure that fixes
-                        // itself a moment later.
-                        tab.auth_retries_left -= 1;
-                        tab.auth_retry_pending = true;
-                        tab.auth_retry_at = Some(Instant::now() + AUTH_RETRY_LULL);
-                        tab.loading = true;
-                    } else {
-                        tab.error = Some(error);
-                    }
+                    Some(error.unwrap_or_else(|| "unknown".into()))
+                };
+                if success {
+                    tab.auth_scheme = None;
                 }
                 true
             }
@@ -745,19 +531,6 @@ impl BrowserFeature {
         }
     }
 
-    /// The hidden tab that has gone unused the longest, if any.
-    ///
-    /// Visible tabs are never candidates: stopping the page the user is looking
-    /// at would be a visible regression, and the open path reports the budget
-    /// instead.
-    pub fn eviction_candidate(&self, active: Option<&str>) -> Option<String> {
-        self.tabs
-            .iter()
-            .filter(|(id, tab)| Some(id.as_str()) != active && !tab.visible && !tab.evicted)
-            .min_by_key(|(_, tab)| tab.last_active)
-            .map(|(id, _)| id.clone())
-    }
-
     /// Resolves the open mode for a connection on this machine.
     pub fn resolve_mode(requested: BrowserOpenMode) -> BrowserOpenMode {
         nyaterm_core::browser::resolve_open_mode(
@@ -789,11 +562,6 @@ impl BrowserFeature {
         };
         tab.sync.plan(desired, now)
     }
-
-    /// Profile directory handed to one tab's helper.
-    pub fn profile_dir(id: &str) -> PathBuf {
-        profile_dir_for(id)
-    }
 }
 
 /// What the usage panel shows about the embedded pages.
@@ -821,40 +589,62 @@ impl BrowserUsage {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
-
-    use nyaterm_browser::{BrowserEvent, PhysicalRect};
-
-    use super::{BrowserFeature, BrowserTab, profile_dir_for, profile_dir_name};
-    use crate::models::WorkspaceTabId;
-
-    /// One browser process per user data folder is what makes a per-tab
-    /// profile mandatory: a shared folder ties every tab to one process.
+    use crate::features::browser::{BrowserFeature, BrowserTab};
+    use nyaterm_browser::BrowserEvent;
     #[test]
-    fn each_tab_gets_its_own_profile_directory() {
-        assert_ne!(
-            profile_dir_for("conn-a"),
-            profile_dir_for("conn-b"),
-            "two tabs sharing a folder would share the browser process"
+    fn a_late_navigation_completion_cannot_replace_the_current_page() {
+        let mut tab = BrowserTab::new("test".into(), "https://example.test/".into());
+        BrowserFeature::apply_event(
+            &mut tab,
+            BrowserEvent::LoadingStarted {
+                navigation: 2,
+                url: "https://example.test/new".into(),
+            },
         );
-        // The same id must map to the same folder across restarts, or a
-        // retry would not find the profile it just stopped using.
-        assert_eq!(profile_dir_for("conn-a"), profile_dir_for("conn-a"));
+        assert!(!BrowserFeature::apply_event(
+            &mut tab,
+            BrowserEvent::LoadingFinished {
+                navigation: 1,
+                url: "https://example.test/old".into(),
+                success: false,
+                error: Some("cannot_connect".into())
+            }
+        ));
+        assert!(tab.loading);
+        assert!(tab.error.is_none());
     }
-
     #[test]
-    fn a_profile_name_is_filesystem_safe_and_stable() {
-        assert_eq!(profile_dir_name("conn-1_a"), "conn-1_a");
-        // Anything odd falls back to a stable hash, never to an empty or
-        // ambiguous name.
-        let hashed = profile_dir_name("../etc passwd");
-        assert!(hashed.starts_with("tab-"));
-        assert_eq!(hashed, profile_dir_name("../etc passwd"));
-        assert_eq!(profile_dir_name(""), profile_dir_name(""));
+    fn connection_reopen_and_other_workspaces_have_distinct_profiles() {
+        let mut first = BrowserFeature::default();
+        let mut second = BrowserFeature::default();
+        let a = first.open("same", "test", "https://example.test/").unwrap();
+        let path = a.profile.path().to_path_buf();
+        let instance = a.instance;
+        let b = second
+            .open("same", "test", "https://example.test/")
+            .unwrap();
+        assert_ne!(path, b.profile.path());
+        first.remove("same");
+        assert_ne!(
+            instance,
+            first
+                .open("same", "test", "https://example.test/")
+                .unwrap()
+                .instance
+        );
     }
+}
 
+#[cfg(test)]
+mod preserved_tests {
+    use crate::features::browser::{BrowserFeature, BrowserTab};
+    use crate::models::WorkspaceTabId;
+    use nyaterm_browser::{BrowserEvent, PhysicalRect};
+    use std::time::{Duration, Instant};
     fn tab() -> BrowserTab {
-        BrowserTab::new("switch".to_string(), "https://192.168.1.1/".to_string())
+        let mut tab = BrowserTab::new("switch".to_string(), "https://192.168.1.1/".to_string());
+        tab.navigation = 1;
+        tab
     }
 
     #[test]
@@ -872,7 +662,6 @@ mod tests {
             WorkspaceTabId::Browser(_)
         ));
     }
-
     #[test]
     fn opening_the_same_connection_twice_does_not_replace_the_running_page() {
         let mut feature = BrowserFeature::default();
@@ -888,7 +677,6 @@ mod tests {
         );
         assert_eq!(feature.tabs().count(), 1);
     }
-
     #[test]
     fn a_page_title_wins_over_the_connection_name() {
         let mut tab = tab();
@@ -904,7 +692,6 @@ mod tests {
         tab.title = Some("   ".to_string());
         assert_eq!(tab.display_title(), "switch");
     }
-
     #[test]
     fn a_failed_load_explains_itself_and_clears_on_the_next_good_one() {
         let mut tab = tab();
@@ -912,6 +699,7 @@ mod tests {
         BrowserFeature::apply_event(
             &mut tab,
             BrowserEvent::LoadingFinished {
+                navigation: 1,
                 url: url.clone(),
                 success: false,
                 error: Some("ERR_CONNECTION_REFUSED".to_string()),
@@ -921,6 +709,7 @@ mod tests {
         BrowserFeature::apply_event(
             &mut tab,
             BrowserEvent::LoadingFinished {
+                navigation: 1,
                 url,
                 success: true,
                 error: None,
@@ -928,7 +717,6 @@ mod tests {
         );
         assert!(tab.error.is_none());
     }
-
     #[test]
     fn a_fatal_helper_event_becomes_the_tab_error_instead_of_a_blank_page() {
         let mut tab = tab();
@@ -944,7 +732,6 @@ mod tests {
             Some("the WebView2 runtime is missing")
         );
     }
-
     #[test]
     fn a_hidden_tab_is_told_once_and_then_stays_silent() {
         let mut tab = tab();
@@ -965,7 +752,6 @@ mod tests {
             "a hidden tab must not keep the frame loop busy"
         );
     }
-
     #[test]
     fn the_native_scope_is_released_when_every_tab_is_hidden() {
         let mut feature = BrowserFeature::default();
@@ -982,7 +768,6 @@ mod tests {
         }
         assert!(!feature.native_surface_needed());
     }
-
     #[test]
     fn zoom_steps_stay_inside_the_range_the_helper_accepts() {
         let mut tab = tab();
@@ -994,7 +779,6 @@ mod tests {
         assert!(tab.set_zoom_milli(0));
         assert_eq!(tab.zoom_milli, super::MIN_ZOOM_MILLI);
     }
-
     #[test]
     fn a_search_result_reaches_the_tab() {
         let mut tab = tab();
@@ -1005,160 +789,62 @@ mod tests {
         ));
         assert_eq!(tab.find_found, Some(false));
     }
-
     #[test]
-    fn a_challenge_while_the_identity_is_still_being_read_is_not_a_verdict() {
+    fn authentication_failure_is_reported_without_an_automatic_retry() {
         let mut tab = tab();
-        tab.credentials_pending = true;
-        let url = tab.url.clone();
         BrowserFeature::apply_event(
             &mut tab,
             BrowserEvent::LoadingFinished {
-                url,
+                navigation: 1,
+                url: "https://192.168.1.1/".into(),
                 success: false,
-                error: Some(nyaterm_browser::error::AUTHENTICATION_REQUIRED.to_string()),
-            },
-        );
-        // The page asked before the vault answered. Painting that as an error
-        // is what used to show a failure for a second and then reload.
-        assert!(tab.error.is_none());
-        assert!(tab.loading, "the tab still looks like it is opening");
-        assert_eq!(
-            tab.deferred_auth_error.as_deref(),
-            Some(nyaterm_browser::error::AUTHENTICATION_REQUIRED)
-        );
-    }
-
-    #[test]
-    fn a_challenge_after_the_answer_is_known_is_reported_straight_away() {
-        let mut tab = tab();
-        tab.credentials_pending = false;
-        BrowserFeature::apply_event(
-            &mut tab,
-            BrowserEvent::LoadingFinished {
-                url: "https://192.168.1.1/".to_string(),
-                success: false,
-                error: Some(nyaterm_browser::error::AUTHENTICATION_REQUIRED.to_string()),
+                error: Some(nyaterm_browser::error::AUTHENTICATION_REQUIRED.into()),
             },
         );
         assert_eq!(
             tab.error.as_deref(),
             Some(nyaterm_browser::error::AUTHENTICATION_REQUIRED)
         );
-        assert!(tab.deferred_auth_error.is_none());
-    }
-
-    #[test]
-    fn a_secret_that_arrives_after_the_challenge_asks_for_a_reload() {
-        let mut tab = tab();
-        tab.credentials_pending = true;
-        BrowserFeature::apply_event(
-            &mut tab,
-            BrowserEvent::LoadingFinished {
-                url: "https://192.168.1.1/".to_string(),
-                success: false,
-                error: Some(nyaterm_browser::error::AUTHENTICATION_REQUIRED.to_string()),
-            },
-        );
-        assert_eq!(
-            tab.settle_credentials(Some(super::BrowserCredentials {
-                username: "admin".to_string(),
-                password: "s3cret".to_string(),
-            })),
-            super::CredentialOutcome::Reload
-        );
-        assert!(!tab.credentials_pending);
-        assert!(tab.deferred_auth_error.is_none(), "the reload consumes it");
-        assert!(
-            tab.error.is_none(),
-            "the caller clears the page for a retry"
-        );
-    }
-
-    #[test]
-    fn a_challenge_with_nothing_to_answer_it_with_is_the_tabs_error() {
-        let mut tab = tab();
-        tab.credentials_pending = true;
-        BrowserFeature::apply_event(
-            &mut tab,
-            BrowserEvent::LoadingFinished {
-                url: "https://192.168.1.1/".to_string(),
-                success: false,
-                error: Some(nyaterm_browser::error::AUTHENTICATION_REQUIRED.to_string()),
-            },
-        );
-        // The vault came back empty: the deferred failure is now the answer,
-        // and the tab has to say so instead of spinning forever.
-        assert_eq!(
-            tab.settle_credentials(None),
-            super::CredentialOutcome::Settled
-        );
-        assert!(!tab.credentials_pending);
         assert!(!tab.loading);
-        assert_eq!(
-            tab.error.as_deref(),
-            Some(nyaterm_browser::error::AUTHENTICATION_REQUIRED)
-        );
+        assert!(!tab.credentials_pending);
     }
-
     #[test]
-    fn a_secret_that_changes_without_a_challenge_only_arms_the_next_request() {
+    fn certificate_challenge_survives_cancellation_and_clears_on_navigation() {
         let mut tab = tab();
-        assert_eq!(
-            tab.settle_credentials(Some(super::BrowserCredentials {
-                username: "admin".to_string(),
-                password: "s3cret".to_string(),
-            })),
-            super::CredentialOutcome::Settled
+        BrowserFeature::apply_event(
+            &mut tab,
+            BrowserEvent::CertificateRejected {
+                origin: "https://192.168.1.1".into(),
+                fingerprint: "presented-fingerprint".into(),
+            },
         );
-        assert!(!tab.credentials_sent, "the next frame has to send them");
-        assert!(tab.error.is_none());
-    }
-
-    #[test]
-    fn a_page_past_the_deadline_still_defers_its_first_challenge() {
-        let mut tab = tab();
-        tab.await_credentials();
-        // The driver lets the page start once the deadline passes, but the tab
-        // is still waiting for an answer — that is what keeps a slow vault read
-        // from painting an error and then reloading over it.
-        tab.credentials_pending_since = None;
-        assert!(!tab.waits_for_credentials());
-        assert!(tab.credentials_pending);
         BrowserFeature::apply_event(
             &mut tab,
             BrowserEvent::LoadingFinished {
-                url: "https://192.168.1.1/".to_string(),
+                navigation: 1,
+                url: tab_url(),
                 success: false,
-                error: Some(nyaterm_browser::error::AUTHENTICATION_REQUIRED.to_string()),
+                error: Some("operation_canceled".into()),
             },
         );
-        assert!(tab.error.is_none());
-        assert!(tab.deferred_auth_error.is_some());
-    }
-
-    #[test]
-    fn a_second_challenge_past_the_deadline_is_reported() {
-        let mut tab = tab();
-        tab.await_credentials();
-        tab.credentials_pending_since = None;
-        let failure = || BrowserEvent::LoadingFinished {
-            url: "https://192.168.1.1/".to_string(),
-            success: false,
-            error: Some(nyaterm_browser::error::AUTHENTICATION_REQUIRED.to_string()),
-        };
-        BrowserFeature::apply_event(&mut tab, failure());
-        assert!(tab.error.is_none(), "the first refusal is still deferred");
-        // Nothing arrived in the meantime: the tab cannot stay on "opening"
-        // forever, so the second refusal is the answer.
-        BrowserFeature::apply_event(&mut tab, failure());
         assert_eq!(
             tab.error.as_deref(),
-            Some(nyaterm_browser::error::AUTHENTICATION_REQUIRED)
+            Some(nyaterm_browser::error::CERTIFICATE_INVALID)
         );
-        assert!(!tab.credentials_pending);
+        assert!(tab.certificate.is_some());
+        BrowserFeature::apply_event(
+            &mut tab,
+            BrowserEvent::LoadingStarted {
+                navigation: 2,
+                url: tab_url(),
+            },
+        );
+        assert!(tab.certificate.is_none());
+        assert!(tab.error.is_none());
     }
-
+    fn tab_url() -> String {
+        "https://192.168.1.1/".into()
+    }
     #[test]
     fn the_scheme_the_server_asked_for_lasts_until_a_page_loads() {
         let mut tab = tab();
@@ -1183,6 +869,7 @@ mod tests {
         BrowserFeature::apply_event(
             &mut tab,
             BrowserEvent::LoadingFinished {
+                navigation: 1,
                 url: "https://192.168.1.1/".to_string(),
                 success: true,
                 error: None,
@@ -1190,115 +877,6 @@ mod tests {
         );
         assert!(tab.auth_scheme.is_none());
     }
-
-    #[test]
-    fn a_refused_challenge_retries_quietly_before_it_is_reported() {
-        let mut tab = tab();
-        tab.settle_credentials(Some(super::BrowserCredentials {
-            username: "admin".to_string(),
-            password: "s3cret".to_string(),
-        }));
-        let failure = || BrowserEvent::LoadingFinished {
-            url: "https://10.11.8.60/".to_string(),
-            success: false,
-            error: Some(nyaterm_browser::error::AUTHENTICATION_REQUIRED.to_string()),
-        };
-
-        // A console whose redirect races the credentials comes back as one
-        // refused challenge; showing it would make a working login look broken.
-        BrowserFeature::apply_event(&mut tab, failure());
-        assert!(tab.error.is_none());
-        assert!(tab.auth_retry_pending, "the driver has to ask again");
-        assert!(tab.loading);
-        assert_eq!(tab.auth_retries_left, 1);
-
-        // The driver consumes the request and the page tries again.
-        tab.auth_retry_pending = false;
-        BrowserFeature::apply_event(&mut tab, failure());
-        assert!(tab.error.is_none());
-        assert_eq!(tab.auth_retries_left, 0);
-
-        // Budget spent: now the refusal is the answer.
-        tab.auth_retry_pending = false;
-        BrowserFeature::apply_event(&mut tab, failure());
-        assert_eq!(
-            tab.error.as_deref(),
-            Some(nyaterm_browser::error::AUTHENTICATION_REQUIRED)
-        );
-        assert!(!tab.auth_retry_pending);
-    }
-
-    #[test]
-    fn a_good_load_restores_the_retry_budget() {
-        let mut tab = tab();
-        tab.settle_credentials(Some(super::BrowserCredentials {
-            username: "admin".to_string(),
-            password: "s3cret".to_string(),
-        }));
-        tab.auth_retries_left = 0;
-        tab.auth_retry_pending = true;
-        BrowserFeature::apply_event(
-            &mut tab,
-            BrowserEvent::LoadingFinished {
-                url: "https://10.11.8.60/".to_string(),
-                success: true,
-                error: None,
-            },
-        );
-        assert_eq!(tab.auth_retries_left, super::AUTH_RETRY_BUDGET);
-        assert!(!tab.auth_retry_pending);
-    }
-
-    #[test]
-    fn a_transient_network_failure_is_retried_instead_of_shown() {
-        let mut tab = tab();
-        let failure = |code: &str| BrowserEvent::LoadingFinished {
-            url: "https://10.11.8.60/".to_string(),
-            success: false,
-            error: Some(code.to_string()),
-        };
-        // The console was asleep and reset the first request; the next one is
-        // answered, so painting an error here would be wrong twice over.
-        BrowserFeature::apply_event(&mut tab, failure("connection_reset"));
-        assert!(tab.error.is_none());
-        assert!(tab.retry_not_before.is_some(), "the retry waits a moment");
-        assert!(tab.loading);
-        assert_eq!(tab.net_retries_left, super::TRANSIENT_RETRY_BUDGET - 1);
-    }
-
-    #[test]
-    fn a_failure_a_retry_cannot_fix_is_shown_at_once() {
-        let mut tab = tab();
-        BrowserFeature::apply_event(
-            &mut tab,
-            BrowserEvent::LoadingFinished {
-                url: "https://10.11.8.60/".to_string(),
-                success: false,
-                error: Some("host_name_not_resolved".to_string()),
-            },
-        );
-        assert_eq!(tab.error.as_deref(), Some("host_name_not_resolved"));
-        assert!(tab.retry_not_before.is_none(), "no wait for a dead end");
-    }
-
-    #[test]
-    fn network_retries_run_out() {
-        let mut tab = tab();
-        let failure = || BrowserEvent::LoadingFinished {
-            url: "https://10.11.8.60/".to_string(),
-            success: false,
-            error: Some("cannot_connect".to_string()),
-        };
-        for _ in 0..super::TRANSIENT_RETRY_BUDGET {
-            BrowserFeature::apply_event(&mut tab, failure());
-            assert!(tab.error.is_none(), "still inside the budget");
-            tab.retry_not_before = None; // the driver's wait elapsed
-        }
-        // Budget spent: a device that is really down is reported now.
-        BrowserFeature::apply_event(&mut tab, failure());
-        assert_eq!(tab.error.as_deref(), Some("cannot_connect"));
-    }
-
     #[test]
     fn progress_follows_the_milestones_a_webview_reports() {
         let mut tab = tab();
@@ -1306,6 +884,7 @@ mod tests {
         BrowserFeature::apply_event(
             &mut tab,
             BrowserEvent::LoadingStarted {
+                navigation: 1,
                 url: "https://10.11.8.60/".to_string(),
             },
         );
@@ -1323,6 +902,7 @@ mod tests {
         BrowserFeature::apply_event(
             &mut tab,
             BrowserEvent::LoadingFinished {
+                navigation: 1,
                 url: "https://10.11.8.60/login".to_string(),
                 success: true,
                 error: None,
@@ -1331,44 +911,6 @@ mod tests {
         assert!(!tab.loading);
         assert!((tab.progress - 1.0).abs() < f32::EPSILON);
     }
-
-    #[test]
-    fn giving_up_on_the_answer_leaves_a_page_that_can_still_load() {
-        let mut tab = tab();
-        tab.await_credentials();
-        assert!(tab.credentials_pending);
-        assert!(
-            tab.credentials_pending_since.is_some(),
-            "the deadline needs a start"
-        );
-        // No answer arrived in time: the page opens without credentials rather
-        // than never opening at all.
-        assert_eq!(
-            tab.settle_credentials(None),
-            super::CredentialOutcome::Settled
-        );
-        assert!(!tab.credentials_pending);
-        assert!(tab.credentials_pending_since.is_none());
-        assert!(tab.error.is_none(), "nothing said the page failed");
-    }
-
-    #[test]
-    fn the_budget_evicts_the_page_that_was_hidden_the_longest() {
-        let mut feature = BrowserFeature::default();
-        for id in ["a", "b", "c", "d"] {
-            feature.open(id, id, "https://example.test/");
-        }
-        let base = Instant::now();
-        for (index, id) in ["a", "b", "c", "d"].iter().enumerate() {
-            let tab = feature.get_mut(id).expect("tab");
-            tab.last_active = base + Duration::from_secs(index as u64);
-            tab.visible = false;
-        }
-        // The visible tab is never a candidate, so the oldest hidden one goes.
-        assert_eq!(feature.eviction_candidate(Some("a")).as_deref(), Some("b"));
-        assert_eq!(feature.eviction_candidate(None).as_deref(), Some("a"));
-    }
-
     #[test]
     fn usage_counts_pages_that_are_actually_running() {
         let mut feature = BrowserFeature::default();
@@ -1379,7 +921,6 @@ mod tests {
         assert_eq!(usage.budget, super::MAX_EMBEDDED_TABS);
         assert!(!usage.at_budget());
     }
-
     #[test]
     fn shutdown_marks_the_feature_so_no_helper_starts_afterwards() {
         let mut feature = BrowserFeature::default();

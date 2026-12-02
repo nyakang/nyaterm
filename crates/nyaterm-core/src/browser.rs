@@ -70,7 +70,15 @@ pub fn normalize_browser_url(input: &str) -> Result<String, BrowserUrlError> {
         return Err(BrowserUrlError::EmbeddedCredentials);
     }
     validate_authority(authority)?;
-    Ok(format!("{scheme}://{rest}"))
+    let normalized = format!("{scheme}://{rest}");
+    let parsed = url::Url::parse(&normalized).map_err(|_| BrowserUrlError::MissingHost)?;
+    if parsed.host_str().is_none() {
+        return Err(BrowserUrlError::MissingHost);
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(BrowserUrlError::EmbeddedCredentials);
+    }
+    Ok(normalized)
 }
 
 /// Splits an input into a supported scheme and the remainder after `://`.

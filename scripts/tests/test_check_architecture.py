@@ -20,7 +20,7 @@ class PluginDependencyTests(unittest.TestCase):
                 "nyaterm-terminal-gpui", "nyaterm-terminal-runtime",
                 "nyaterm-i18n", "nyaterm-completion-runtime",
                 "nyaterm-files", "nyaterm-recording", "nyaterm-remote-ops",
-                "nyaterm-core", "nyaterm-android", "nyaterm-x11", "nyaterm-mosh", "nyaterm-et",
+                "nyaterm-core", "nyaterm-android", "nyaterm-x11", "nyaterm-browser", "nyaterm-mosh", "nyaterm-et",
                 "nyaterm-transport", "nyaterm-terminal", "nyaterm-store", "nyaterm-sync",
                 "nyaterm-remote-desktop", "nyaterm-desktop", "nyaterm-plugin-api", "nyaterm-plugin-host",
                 "nyaterm-mcp-host", "nyaterm-agent-client",
@@ -137,9 +137,9 @@ class PluginDependencyTests(unittest.TestCase):
                 self.assertEqual(self.check_dependencies("", "", {crate:
                     '[dependencies]\nnyaterm-core = "1"\nreqwest = "0.13"\ntokio = "1"\n'}), [])
 
-    def test_android_and_x11_accept_external_wire_contract_but_reject_application_dependencies(self):
+    def test_native_adapters_accept_external_wire_contract_but_reject_application_dependencies(self):
         allowed = {"nyaterm-core", "nyaterm-native-protocol"}
-        for source in ["nyaterm-android", "nyaterm-x11"]:
+        for source in ["nyaterm-android", "nyaterm-x11", "nyaterm-browser"]:
             self.check_native_wire_dependencies(source, allowed)
 
         self.assertEqual(self.check_dependencies("", "", {"nyaterm-ai-client":

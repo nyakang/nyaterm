@@ -39,7 +39,10 @@ impl Registry {
         Ok(registry)
     }
     pub fn staging_root(&self, id: NativeComponentId) -> PathBuf {
-        if matches!(id, NativeComponentId::X11 | NativeComponentId::Mtp) {
+        if matches!(
+            id,
+            NativeComponentId::X11 | NativeComponentId::Mtp | NativeComponentId::Browser
+        ) {
             self.root.join(format!("{}-work", id.slug()))
         } else {
             self.root.clone()
@@ -47,7 +50,11 @@ impl Registry {
     }
     fn recover(&self) -> PluginResult<()> {
         self.recover_at(&self.root)?;
-        for id in [NativeComponentId::X11, NativeComponentId::Mtp] {
+        for id in [
+            NativeComponentId::X11,
+            NativeComponentId::Mtp,
+            NativeComponentId::Browser,
+        ] {
             let x11 = self.staging_root(id);
             reject_path_links(&self.root, &x11)?;
             reject_path_links(&self.root, &x11.join("staging"))?;
