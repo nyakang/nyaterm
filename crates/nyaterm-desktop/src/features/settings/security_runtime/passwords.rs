@@ -466,7 +466,7 @@ impl NyaTermApp {
         &mut self,
         password_id: String,
         action: SecurityPasswordLoadAction,
-        cx: &mut Context<Self>
+        cx: &mut Context<Self>,
     ) {
         let editor_origin = self.security.account_editor_token();
         let request_password_id = password_id.clone();
