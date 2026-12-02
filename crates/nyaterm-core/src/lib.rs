@@ -12,6 +12,7 @@ pub mod command_draft;
 pub mod command_search;
 pub mod command_suggestion_suppression;
 pub mod completion;
+pub mod connection_list;
 pub mod connection_route;
 pub mod connection_search;
 pub mod connection_tree;

@@ -1,3 +1,4 @@
+use crate::panel::actions::{ConnectionMenuKind, ConnectionPanelAction as A};
 use rust_i18n::t;
 
 use gpui::{
@@ -12,17 +13,17 @@ use nyaterm_ui::{
     NyaContextMenu, NyaDropdownMenu, NyaScrollable, NyaScrollbarAxis, NyaSearchInput,
 };
 
-use crate::features::connections::{ConnectionDragPayload, ConnectionImportReportView};
-use crate::models::ConnectionSortMode;
-use crate::theme::ThemePalette;
+use crate::panel::interaction::ConnectionDragPayload;
+use nyaterm_core::connection_list::ConnectionImportReportView;
+use nyaterm_core::connection_list::ConnectionSortMode;
+use nyaterm_ui::ThemePalette;
 
-use super::super::list::{
-    ConnectionListRow, connection_tree_indent_px, icon_action_button, icon_action_button_styled,
-};
-use super::super::panel::ConnectionPanel;
 use super::CONNECTION_LIST_ROW_HEIGHT_PX;
 use super::actions::ConnectionRowActionsDecoration;
 use super::rows::{connection_inline_group_editor_row, connection_section, saved_connection_row};
+use crate::forms::{connection_tree_indent_px, icon_action_button, icon_action_button_styled};
+use crate::panel::ConnectionPanel;
+use nyaterm_core::connection_list::ConnectionListRow;
 
 /// The panel body.
 ///
@@ -30,8 +31,8 @@ use super::rows::{connection_inline_group_editor_row, connection_section, saved_
 /// read here -- even a diagnostic one -- would put the panel back on the app's
 /// invalidation path and undo the isolation this shape exists for. Everything it
 /// draws comes from the snapshot; everything it changes goes back through
-/// `ConnectionPanel::with_app`.
-pub(in crate::features::pages::connections) fn connections_panel(
+/// `ConnectionPanel::dispatch`.
+pub(crate) fn connections_panel(
     panel: &mut ConnectionPanel,
     window: &mut gpui::Window,
     cx: &mut Context<ConnectionPanel>,
@@ -79,11 +80,7 @@ pub(in crate::features::pages::connections) fn connections_panel(
             MouseButton::Left,
             cx.listener(|panel, _, _, cx| {
                 // Click empty background clears multi-select (Tauri list onMouseDown).
-                panel.with_app(cx, |app, cx| {
-                    if app.connection_state.list_has_selection() {
-                        app.clear_selected_connections(cx);
-                    }
-                });
+                panel.dispatch(A::ClearSelection, None, cx);
             }),
         )
         .on_drag_move(cx.listener({
@@ -269,7 +266,7 @@ pub(in crate::features::pages::connections) fn connections_panel(
                             }
                         });
                     }
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "test-support"))]
                     panel.note_rows_built(items.len());
                     items
                 }),
@@ -299,30 +296,22 @@ pub(in crate::features::pages::connections) fn connections_panel(
     // afterwards, because a dialog is dismissed through actions routed along
     // the focused element's path.
     //
-    // The items are still built on the app, and still only when the menu opens.
-    let menu_app = panel.app_handle();
+    // Resolve current targets through the host only when the menu opens.
+    let menu_app = panel.menu_provider();
     let list = NyaContextMenu::new_dynamic(
         list.capture_any_mouse_down(cx.listener(|panel, event: &MouseDownEvent, _, cx| {
             if event.button == MouseButton::Right {
-                panel.with_app(cx, |app, _| {
-                    app.connection_state.prepare_list_context_menu();
-                });
+                panel.dispatch(A::PrepareListMenu, None, cx);
             }
         })),
-        move |_, cx| {
-            menu_app
-                .update(cx, |app, cx| {
-                    app.connection_list_target_context_menu_items(cx)
-                })
-                .unwrap_or_default()
-        },
+        move |_, cx| menu_app(ConnectionMenuKind::Context, cx),
     );
 
     // Tauri: PanelHeader (shared stack) + search/action strip + flat tree list.
     // Count is shown in the shared panel header via meta; strip hosts search + icons.
     div()
         .relative()
-        .key_context(crate::shortcuts::SAVED_CONNECTIONS_KEY_CONTEXT)
+        .key_context(crate::panel::SAVED_CONNECTIONS_KEY_CONTEXT)
         .track_focus(panel.focus_handle())
         .flex()
         .flex_col()
@@ -426,9 +415,7 @@ fn connection_import_report_banner(
         .text_color(rgb(palette.link))
         .child(toggle_label)
         .on_click(cx.listener(|panel, _, _, cx| {
-            panel.with_app(cx, |app, cx| {
-                app.toggle_connection_import_report(cx);
-            });
+            panel.dispatch(A::ToggleImportReport, None, cx);
         }));
 
     let close = div()
@@ -448,9 +435,7 @@ fn connection_import_report_banner(
                 .text_color(rgb(palette.text_muted)),
         )
         .on_click(cx.listener(|panel, _, _, cx| {
-            panel.with_app(cx, |app, cx| {
-                app.dismiss_connection_import_report(cx);
-            });
+            panel.dispatch(A::DismissImportReport, None, cx);
         }));
 
     let details = expanded && has_details;
@@ -581,31 +566,27 @@ fn connections_search_bar(
         ConnectionSortMode::NameDesc => "savedConnections.sortNameDesc",
     });
     // Built when the menu opens, not on every frame that draws this strip. The
-    // items and their twenty-one handlers stay on the app, reached weakly.
-    let more_menu_app = panel.app_handle();
+    // host freezes current targets and supplies typed action handlers.
+    let more_menu_app = panel.menu_provider();
     let more_menu = NyaDropdownMenu::new("connections-more")
         .icon("icons/conn/more.svg")
         .icon_size(px(14.))
         .tooltip(t!("common.more"))
         .min_width(px(180.))
-        .items_dynamic(move |_, cx| {
-            more_menu_app
-                .update(cx, |app, cx| app.connection_more_menu_items(cx))
-                .unwrap_or_default()
-        })
+        .items_dynamic(move |_, cx| more_menu_app(ConnectionMenuKind::More, cx))
         .on_trigger(|_, _, cx| cx.stop_propagation());
     let search_key_restore_focus = panel.focus_handle().clone();
     let search_input = NyaSearchInput::new("connection-search-input", &search_field).on_key_down(
         cx.listener(move |panel, event: &KeyDownEvent, window, cx| {
             let event = event.clone();
-            panel.with_app(cx, |app, cx| {
-                app.handle_connection_search_key_down(
-                    &event,
-                    &search_key_restore_focus,
-                    window,
-                    cx,
-                );
-            });
+            panel.dispatch(
+                A::SearchKey {
+                    event,
+                    restore_focus: search_key_restore_focus.clone(),
+                },
+                Some(window),
+                cx,
+            );
         }),
     );
     let (compact_search, expanded_search): (Option<AnyElement>, Option<AnyElement>) =
@@ -627,9 +608,11 @@ fn connections_search_bar(
                 })
                 .on_click(cx.listener(move |panel, _, window, cx| {
                     cx.stop_propagation();
-                    panel.with_app(cx, |app, cx| {
-                        app.clear_connection_search(&close_restore_focus, window, cx);
-                    });
+                    panel.dispatch(
+                        A::ClearSearch(close_restore_focus.clone()),
+                        Some(window),
+                        cx,
+                    );
                 }))
                 .child(
                     svg()
@@ -666,9 +649,7 @@ fn connections_search_bar(
                 .flex()
                 .items_center()
                 .on_click(cx.listener(|panel, _, window, cx| {
-                    panel.with_app(cx, |app, cx| {
-                        app.focus_connection_search(window, cx);
-                    });
+                    panel.dispatch(A::FocusSearch, Some(window), cx);
                 }))
                 .child(search_input.compact().bare());
             (Some(compact.into_any_element()), None)
@@ -695,9 +676,7 @@ fn connections_search_bar(
             sort_tint,
             sort_flipped,
             cx.listener(|panel, _, _, cx| {
-                panel.with_app(cx, |app, cx| {
-                    app.cycle_connection_sort_mode(cx);
-                });
+                panel.dispatch(A::CycleSort, None, cx);
             }),
         ))
         .child(icon_action_button(
@@ -706,9 +685,7 @@ fn connections_search_bar(
             "icons/conn/flash.svg",
             t!("temporarySsh.title"),
             cx.listener(|panel, _, window, cx| {
-                panel.with_app(cx, |app, cx| {
-                    app.open_temporary_ssh_link_dialog(window, cx);
-                });
+                panel.dispatch(A::TemporarySsh, Some(window), cx);
             }),
         ))
         .child(icon_action_button(
@@ -717,9 +694,7 @@ fn connections_search_bar(
             "icons/fe/new-folder.svg",
             t!("savedConnections.newFolder"),
             cx.listener(|panel, _, window, cx| {
-                panel.with_app(cx, |app, cx| {
-                    app.open_connection_group_editor(None, None, window, cx);
-                });
+                panel.dispatch(A::NewGroup, Some(window), cx);
             }),
         ))
         .child(icon_action_button(
@@ -728,9 +703,7 @@ fn connections_search_bar(
             "icons/conn/add.svg",
             t!("savedConnections.newConnection"),
             cx.listener(|panel, _, window, cx| {
-                panel.with_app(cx, |app, cx| {
-                    app.open_connection_editor(None, None, false, window, cx);
-                });
+                panel.dispatch(A::NewConnection, Some(window), cx);
             }),
         ))
         .child(more_menu)

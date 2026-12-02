@@ -307,8 +307,11 @@ impl NyaTermApp {
         let app_entity = cx.entity();
         let remote_panels =
             crate::features::pages::remote::RemotePanels::new(app_entity.downgrade(), cx);
-        let connection_panel =
-            cx.new(|cx| ConnectionPanel::new(app_entity.downgrade(), cx.focus_handle()));
+        let (connection_handler, connection_menus) =
+            crate::features::pages::connections::host::panel_handlers(app_entity.downgrade());
+        let connection_panel = cx.new(|cx| {
+            ConnectionPanel::new(connection_handler, connection_menus, cx.focus_handle())
+        });
         let settings_panel = cx.new(|cx| SettingsPanel::new(app_entity.downgrade(), cx));
         let transfer_panel = cx.new(|_| TransferPanel::new(app_entity.downgrade()));
         let notes_panel = cx.new(|cx| NotesPanel::new(app_entity.downgrade(), cx));
