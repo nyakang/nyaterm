@@ -609,7 +609,8 @@ fn background_transfer_finishes_with_ui_paused_then_restores_prompt_and_other_se
             }
             expected_recording.extend_from_slice(&wire);
             if peer.is_done() {
-                wire.extend_from_slice(b"prompt");
+                // Cancellation-looking bytes after ZFIN belong to the shell.
+                wire.extend_from_slice(b"prompt\x18\x18\x18\x18\x18");
             }
             if !wire.is_empty() {
                 manager.event_queue.push(output(&wire));
@@ -640,7 +641,7 @@ fn background_transfer_finishes_with_ui_paused_then_restores_prompt_and_other_se
                 _ => Vec::new(),
             })
             .collect();
-        assert_eq!(tail, b"prompt");
+        assert_eq!(tail, b"prompt\x18\x18\x18\x18\x18");
         assert_eq!(*recorded.lock().unwrap(), expected_recording);
         assert_eq!(runtime.stats().input_bytes, expected_recording.len() as u64);
         assert!(

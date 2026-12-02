@@ -40,10 +40,10 @@ impl ZmodemTransferOptions {
     pub fn reliable_transport() -> Self {
         Self {
             nonstop_receive: true,
-            // One MiB between ACK waits when the peer advertises nonstop I/O.
+            // Eight MiB between ACK waits when the peer advertises nonstop I/O.
             // Bounded peers retain their negotiated window; runtime turns and
             // the transport mailbox still bound memory and cancellation work.
-            streaming_window: 1024,
+            streaming_window: 8192,
             buffered_files: true,
         }
     }
@@ -622,7 +622,7 @@ impl ZmodemTransfer {
             _ => return vec![],
         };
 
-        let receiver = match if self.options.nonstop_receive {
+        let mut receiver = match if self.options.nonstop_receive {
             zmodem2::Receiver::with_flow_control(0, true)
         } else {
             zmodem2::Receiver::new()
@@ -632,6 +632,15 @@ impl ZmodemTransfer {
                 return self.cancel_with_reason(format!("Failed to create ZMODEM receiver: {e}"));
             }
         };
+
+        // Downloads here are initiated by the remote sz's ZRQINIT. The
+        // library also queues an unsolicited ZRINIT on construction; sending
+        // both can make lrzsz repeat file offers (including empty files).
+        // Let each peer request, including retries, generate its own reply.
+        if let zmodem2::Action::WriteWire(bytes) = receiver.poll() {
+            let len = bytes.len();
+            receiver.wire_written(len);
+        }
 
         self.state = TransferState::Receiving {
             receiver,
@@ -714,14 +723,7 @@ impl ZmodemTransfer {
         self.consumed = 0;
         // Only inspect bytes actually consumed by this turn. A prompt following
         // ZFIN belongs to the terminal, and a budget yield may replay the suffix.
-        let mut count = self.cancel_count;
-        let cancel_end = data
-            .iter()
-            .position(|byte| {
-                count = if *byte == ZDLE { count + 1 } else { 0 };
-                count >= CANCEL_SEQ_LEN
-            })
-            .map(|index| index + 1);
+        let cancel_end = find_cancel_end(data, self.cancel_count);
         let limit = cancel_end.map_or(data.len(), |end| end.saturating_sub(CANCEL_SEQ_LEN));
         let actions = match &mut self.state {
             TransferState::WaitingForUser { buffered } => {
@@ -733,13 +735,19 @@ impl ZmodemTransfer {
             TransferState::Sending { .. } => self.feed_sender(&data[..limit]),
             TransferState::Done => vec![],
         };
-        for byte in &data[..self.consumed] {
-            self.cancel_count = if *byte == ZDLE {
-                self.cancel_count + 1
-            } else {
-                0
-            };
-        }
+        // Only the consumed suffix can continue a split cancel sequence.
+        // Rescanning the entire input here costs a second pass over every
+        // downloaded byte. No consumed prefix can contain five CAN bytes.
+        let trailing = data[..self.consumed]
+            .iter()
+            .rev()
+            .take_while(|byte| **byte == ZDLE)
+            .count();
+        self.cancel_count = if trailing == self.consumed {
+            self.cancel_count + trailing
+        } else {
+            trailing
+        };
         if let Some(end) = cancel_end
             && self.consumed == limit
             && !self.more
@@ -1403,6 +1411,20 @@ fn sanitize_filename(name: &str) -> String {
     } else {
         sanitized
     }
+}
+
+/// Locate cancellation without walking ordinary payload bytes one at a time.
+fn find_cancel_end(data: &[u8], preceding: usize) -> Option<usize> {
+    if preceding > 0 {
+        let remaining = CANCEL_SEQ_LEN - preceding;
+        if data
+            .get(..remaining)
+            .is_some_and(|prefix| prefix.iter().all(|byte| *byte == ZDLE))
+        {
+            return Some(remaining);
+        }
+    }
+    memchr::memmem::find(data, &[ZDLE; CANCEL_SEQ_LEN]).map(|start| start + CANCEL_SEQ_LEN)
 }
 
 /// Build a 5×CAN + 5×BS abort/cancel sequence per ZMODEM spec.

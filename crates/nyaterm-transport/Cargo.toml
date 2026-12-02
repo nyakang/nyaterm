@@ -19,6 +19,7 @@ dirs.workspace = true
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 futures.workspace = true
 md5.workspace = true
+memchr = "2"
 nyaterm-core = { path = "../nyaterm-core" }
 nyaterm-terminal.workspace = true
 tempfile.workspace = true

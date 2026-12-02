@@ -37,7 +37,8 @@ fn transfer_with_lrzsz(direction: ZmodemDirection) {
     std::fs::create_dir(&source).unwrap();
     std::fs::create_dir(&destination).unwrap();
     let mut seed = 0x1234_5678u32;
-    let binary: Vec<u8> = (0..(2 * 1024 * 1024 + 137))
+    let options = ZmodemTransferOptions::reliable_transport();
+    let binary: Vec<u8> = (0..(options.streaming_window * 1024 + 137))
         .map(|_| {
             seed ^= seed << 13;
             seed ^= seed >> 17;
@@ -85,8 +86,7 @@ fn transfer_with_lrzsz(direction: ZmodemDirection) {
     };
     // Command retains its configured descriptors after spawn.
     drop(command);
-    let mut transfer =
-        ZmodemTransfer::with_options(direction, &[], ZmodemTransferOptions::reliable_transport());
+    let mut transfer = ZmodemTransfer::with_options(direction, &[], options);
     let mut actions = match direction {
         ZmodemDirection::Upload => transfer.accept_upload(paths),
         ZmodemDirection::Download => transfer.accept_download(destination.clone()),

@@ -8056,6 +8056,7 @@ dependencies = [
  "futures",
  "libc",
  "md5",
+ "memchr",
  "nyaterm-android",
  "nyaterm-core",
  "nyaterm-et",

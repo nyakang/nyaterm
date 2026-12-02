@@ -359,10 +359,7 @@ fn send_actions(
         match action {
             ZmodemAction::SendToRemote(bytes) => {
                 shared.stats.ack_waits.fetch_add(
-                    bytes
-                        .windows(2)
-                        .filter(|pair| *pair == [0x18, b'k'])
-                        .count() as u64,
+                    memchr::memmem::find_iter(&bytes, &[0x18, b'k']).count() as u64,
                     Ordering::Relaxed,
                 );
                 let start = Instant::now();

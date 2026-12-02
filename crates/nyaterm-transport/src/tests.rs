@@ -608,6 +608,48 @@ fn raw_tcp_session_echoes_output() {
 }
 
 #[test]
+fn raw_tcp_session_preserves_binary_payload_and_repeated_iac_bytes() {
+    let mut payload: Vec<u8> = (0..4096).map(|index| (index % 256) as u8).collect();
+    payload.extend_from_slice(&[0xff; 257]);
+    let expected = payload.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut received = vec![0; expected.len()];
+        stream.read_exact(&mut received).unwrap();
+        assert_eq!(received, expected);
+        for chunk in received.chunks(137) {
+            stream.write_all(chunk).unwrap();
+        }
+        stream.write_all(b"binary-finished").unwrap();
+    });
+    let manager = SessionManager::new();
+    let info = manager
+        .create_telnet_session(TelnetSessionConfig {
+            host: "127.0.0.1".into(),
+            port,
+            raw_tcp: true,
+            ..Default::default()
+        })
+        .unwrap();
+    manager.write_raw(&info.id, &payload).unwrap();
+    let output = collect_output_until(
+        &manager,
+        &info.id,
+        "binary-finished",
+        Duration::from_secs(5),
+    );
+    manager.close(&info.id).unwrap();
+    server.join().unwrap();
+    payload.extend_from_slice(b"binary-finished");
+    assert_eq!(output, payload);
+}
+
+#[test]
 fn telnet_session_negotiates_and_strips_iac() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
     let port = listener.local_addr().expect("addr").port();
