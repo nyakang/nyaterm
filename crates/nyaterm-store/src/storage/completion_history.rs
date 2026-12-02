@@ -511,6 +511,59 @@ mod tests {
     use crate::storage::ConnectionStore;
     use nyaterm_core::completion::types::{CompletionScope, ShellDialect};
     use nyaterm_core::models::quick_commands::CommandHistoryEntry;
+
+    #[test]
+    fn deleted_export_assignments_can_be_learned_again_and_survive_restart() {
+        let dir = nyaterm_core::test_support::TestTempDir::new("nyaterm-completion-export");
+        let scope = CompletionScope::new(&["ssh", "one", "22", "user"]);
+        let commands = [
+            "export FOO=bar",
+            "export PATH=/usr/local/bin:$PATH",
+            "export http_proxy=http://127.0.0.1:7890",
+        ];
+        {
+            let store = ConnectionStore::open(dir.path()).unwrap();
+            for command in commands {
+                assert!(
+                    store
+                        .append_completion_history(&scope, ShellDialect::Bash, command)
+                        .unwrap()
+                        .is_some()
+                );
+            }
+            for command in commands {
+                store.delete_command_history(command).unwrap();
+            }
+            let snapshot = store.completion_history_snapshot().unwrap();
+            assert!(snapshot.global_history.is_empty());
+            assert!(snapshot.scoped_history.is_empty());
+
+            for command in commands {
+                assert!(
+                    store
+                        .append_completion_history(&scope, ShellDialect::Bash, command)
+                        .unwrap()
+                        .is_some()
+                );
+            }
+        }
+        let store = ConnectionStore::open(dir.path()).unwrap();
+        let snapshot = store.completion_history_snapshot().unwrap();
+        assert_eq!(snapshot.global_history.len(), commands.len());
+        assert_eq!(snapshot.scoped_history.len(), commands.len());
+        for command in commands {
+            assert!(
+                snapshot
+                    .global_history
+                    .iter()
+                    .any(|entry| { entry.command == command && entry.use_count == 1 })
+            );
+            assert!(snapshot.scoped_history.iter().any(|entry| {
+                entry.command == command && entry.scope == scope && entry.use_count == 1
+            }));
+        }
+    }
+
     #[test]
     fn scoped_history_survives_restart_and_is_removed_with_global_history() {
         let dir = nyaterm_core::test_support::TestTempDir::new("nyaterm-completion-store");
