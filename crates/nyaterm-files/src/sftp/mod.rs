@@ -3170,6 +3170,8 @@ mod editor_save_tests;
 #[cfg(test)]
 mod filename_tests;
 #[cfg(test)]
+mod listing_tests;
+#[cfg(test)]
 mod overwrite_tests;
 #[cfg(test)]
 mod upload_metadata_tests;
