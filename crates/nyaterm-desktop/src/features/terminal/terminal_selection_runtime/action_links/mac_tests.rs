@@ -1,20 +1,23 @@
 use nyaterm_core::action_links::find_action_links;
-use std::{io::Read, net::TcpListener, time::Duration};
+use std::{collections::VecDeque, io::Read, net::TcpListener, time::Duration};
 
 use gpui::{
-    AppContext as _, ClipboardItem, Context, Entity, InteractiveElement as _, IntoElement,
-    KeyDownEvent, KeyUpEvent, Keystroke, ParentElement as _, Render, Styled as _, TestAppContext,
-    VisualTestContext, Window, div, px,
+    AppContext as _, Bounds, ClickEvent, ClipboardItem, Context, Entity, InteractiveElement as _,
+    IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseClickEvent,
+    MouseDownEvent, MouseUpEvent, ParentElement as _, Point, Render, Styled as _, TestAppContext,
+    VisualTestContext, Window, div, point, px, size,
 };
-use nyaterm_core::{ActionLinksMatcherSettings, mac_address::MacAddressFormat};
+use nyaterm_core::{ActionLinksMatcherSettings, mac_address::MacAddressCase};
 use nyaterm_transport::TelnetSessionConfig;
 use nyaterm_ui::nya_root;
 
 use crate::action_links::{ActionLinkPlatform, ActionLinkTarget, actions_for_match_on};
 use crate::features::NyaTermApp;
 use crate::features::test_support::{app_with_visible_local_session, session_focus_test_window};
-use crate::models::{ActionLinkMenuAction, ActionLinkMenuState, SessionLaunchConfig};
-use crate::test_support::TestConfigDir;
+use crate::models::{
+    ActionLinkMenuAction, ActionLinkMenuState, SessionLaunchConfig, TerminalFrameEvent,
+};
+use crate::test_support::{TestAppCleanup, TestConfigDir};
 
 fn menu(session_id: &str, generation: u64) -> ActionLinkMenuState {
     let item = find_action_links(
@@ -37,6 +40,7 @@ fn menu(session_id: &str, generation: u64) -> ActionLinkMenuState {
                 label: action.label,
                 target: action.target,
                 mac_format: action.mac_format,
+                mac_case: action.mac_case,
                 is_default: action.is_default,
             })
             .collect(),
@@ -44,7 +48,110 @@ fn menu(session_id: &str, generation: u64) -> ActionLinkMenuState {
 }
 
 #[gpui::test]
-fn mac_copy_has_no_wire_effect_and_insert_preserves_paste_framing_and_sync(
+fn ctrl_click_mac_copies_the_matched_source_text(cx: &mut TestAppContext) {
+    let root = TestConfigDir::new("nyaterm-mac-ctrl-click");
+    let _cleanup = TestAppCleanup::new(cx);
+    let app = app_with_visible_local_session(cx, root.path(), "s1");
+    app.update(cx, |app, _| {
+        app.terminal.layout.surface_bounds =
+            Some(Bounds::new(point(px(0.), px(0.)), size(px(800.), px(600.))));
+        let text = "0060.e07d.56bf";
+        app.terminal
+            .seed_session_view("s1".into(), text.into(), "UTF-8");
+        let pipeline = &app.terminal.view.frame_pipeline;
+        pipeline.seed_session("s1", text, "UTF-8", 1000);
+        pipeline.request_snapshot("s1", 0, false, Default::default());
+        pipeline.flush_for_test();
+        let mut events = VecDeque::new();
+        pipeline.drain_events_into(&mut events, usize::MAX);
+        let snapshot = events
+            .into_iter()
+            .find_map(|event| match event {
+                TerminalFrameEvent::Snapshot(frame) => Some(frame.snapshot),
+                _ => None,
+            })
+            .expect("terminal snapshot");
+        let view = app.terminal.view.views.get_mut("s1").unwrap();
+        view.frame_snapshot = Some(snapshot);
+        view.render_degraded = false;
+        view.output_burst_bytes = 0;
+        let mut settings = app.settings.summary().clone();
+        settings.terminal_action_links_enabled = true;
+        app.settings.replace_summary(settings);
+    });
+    let vcx = session_focus_test_window(cx, &app);
+    let position = vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let geometry = app
+                .terminal_hit_test_geometry_for_session(Some("s1"), cx)
+                .unwrap();
+            Point {
+                x: geometry.bounds.origin.x
+                    + px(geometry.padding_left + geometry.gutter + 2.5 * geometry.cell_w),
+                y: geometry.bounds.origin.y
+                    + px(geometry.padding_top + geometry.visual_y_offset + 0.5 * geometry.cell_h),
+            }
+        })
+    });
+    let modifiers = Modifiers {
+        control: true,
+        ..Modifiers::default()
+    };
+    let event = ClickEvent::Mouse(MouseClickEvent {
+        down: MouseDownEvent {
+            position,
+            button: MouseButton::Left,
+            modifiers,
+            ..MouseDownEvent::default()
+        },
+        up: MouseUpEvent {
+            position,
+            button: MouseButton::Left,
+            modifiers,
+            ..MouseUpEvent::default()
+        },
+    });
+    vcx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            assert!(app.try_activate_action_link_at_click(&event, window, cx));
+            assert_eq!(
+                cx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("0060.e07d.56bf"),
+                "Ctrl+click must copy the raw matched text, not a formatted row"
+            );
+        });
+    });
+}
+
+#[test]
+fn mac_menu_badges_match_the_case_each_button_writes() {
+    let item = find_action_links(
+        "905D.7C16.B6D9",
+        &ActionLinksMatcherSettings::default(),
+        true,
+    )
+    .remove(0);
+    for action in actions_for_match_on(&item, ActionLinkPlatform::default()) {
+        let text = action.target.text().to_owned();
+        // The token is rendered beside the verb, never baked into it, so the
+        // hover hint keeps its `verb + string` shape.
+        assert!(
+            !action.label.contains("AA") && !action.label.contains("aa"),
+            "{} must stay a plain verb",
+            action.label
+        );
+        match action.mac_case {
+            Some(MacAddressCase::Upper) => assert_eq!(text, text.to_ascii_uppercase()),
+            Some(MacAddressCase::Lower) => assert_eq!(text, text.to_ascii_lowercase()),
+            None => {}
+        }
+    }
+}
+
+#[gpui::test]
+fn mac_copy_never_touches_the_wire_and_the_default_keeps_the_source_spelling(
     cx: &mut TestAppContext,
 ) {
     let root = TestConfigDir::new("nyaterm-mac-actions-wire");
@@ -107,30 +214,34 @@ fn mac_copy_has_no_wire_effect_and_insert_preserves_paste_framing_and_sync(
                 .target
                 .clone();
             app.execute_action_link_target(copy, &ids[0], window, cx);
+            // Ctrl+click hands over the matched text, separators and case included.
             assert_eq!(
                 cx.read_from_clipboard()
                     .and_then(|item| item.text())
                     .as_deref(),
-                Some("90:5D:7C:16:B6:D9")
+                Some("905d.7c16.b6d9")
             );
-            let paste = candidates
+            let formatted = candidates
                 .actions
                 .iter()
-                .find(|action| {
-                    action.mac_format == Some(MacAddressFormat::GroupHyphen)
-                        && matches!(action.target, ActionLinkTarget::PasteText(_))
-                })
+                .find(|action| action.id == "mac-copy-low-1")
                 .unwrap()
                 .target
                 .clone();
-            app.execute_action_link_target(paste, &ids[0], window, cx);
-            // Ordinary paste remains byte-for-byte unchanged, even for a MAC.
+            app.execute_action_link_target(formatted, &ids[0], window, cx);
+            assert_eq!(
+                cx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("905d-7c16-b6d9")
+            );
+            // Neither copy wrote a byte; ordinary paste leaves the clipboard alone.
             app.paste_terminal_text("90:5d:7c:16:b6:d9".into(), window, cx);
             assert_eq!(
                 cx.read_from_clipboard()
                     .and_then(|item| item.text())
                     .as_deref(),
-                Some("90:5D:7C:16:B6:D9")
+                Some("905d-7c16-b6d9")
             );
 
             // Every rejected operation would appear before END if it wrote any bytes.
@@ -152,8 +263,8 @@ fn mac_copy_has_no_wire_effect_and_insert_preserves_paste_framing_and_sync(
         })
     });
     for (stream, expected) in streams.iter_mut().zip([
-        b"905D-7C16-B6D990:5d:7c:16:b6:d9END".as_slice(),
-        b"\x1b[200~905D-7C16-B6D9\x1b[201~\x1b[200~90:5d:7c:16:b6:d9\x1b[201~END".as_slice(),
+        b"90:5d:7c:16:b6:d9END".as_slice(),
+        b"\x1b[200~90:5d:7c:16:b6:d9\x1b[201~END".as_slice(),
     ]) {
         let mut actual = vec![0; expected.len()];
         stream.read_exact(&mut actual).unwrap();
@@ -213,7 +324,7 @@ fn press_key(cx: &mut VisualTestContext, key: &'static str) {
 }
 
 #[gpui::test]
-fn mac_menu_has_five_button_pairs_supports_keyboard_and_restores_focus(cx: &mut TestAppContext) {
+fn mac_menu_rows_share_one_sample_width_plus_one_lowercase_chip(cx: &mut TestAppContext) {
     let root = TestConfigDir::new("nyaterm-mac-menu-keyboard");
     let app = app_with_visible_local_session(cx, root.path(), "source");
     app.update(cx, |app, cx| {
@@ -231,32 +342,43 @@ fn mac_menu_has_five_button_pairs_supports_keyboard_and_restores_focus(cx: &mut 
     let viewport = cx.update(|window, _| window.viewport_size());
     assert!(bounds.right() <= viewport.width - px(8.));
     assert!(bounds.bottom() <= viewport.height - px(8.));
-    for (copy_id, paste_id) in [
-        (
-            "action-link-menu-mac-copy-0",
-            "action-link-menu-mac-paste-0",
-        ),
-        (
-            "action-link-menu-mac-copy-1",
-            "action-link-menu-mac-paste-1",
-        ),
-        (
-            "action-link-menu-mac-copy-2",
-            "action-link-menu-mac-paste-2",
-        ),
-        (
-            "action-link-menu-mac-copy-3",
-            "action-link-menu-mac-paste-3",
-        ),
-        (
-            "action-link-menu-mac-copy-4",
-            "action-link-menu-mac-paste-4",
-        ),
-    ] {
-        let copy = cx.debug_bounds(copy_id).unwrap();
-        let paste = cx.debug_bounds(paste_id).unwrap();
-        assert_eq!(copy.origin.y, paste.origin.y);
-        assert!(paste.origin.x >= copy.right());
+    // One shared width for every action-link menu; MAC rows no longer widen it.
+    assert_eq!(bounds.size.width, px(260.));
+    for index in 0..5 {
+        // `debug_bounds` wants a stable selector, so leak the per-row ids.
+        let upper_id: &'static str =
+            Box::leak(format!("action-link-menu-mac-copy-up-{index}").into_boxed_str());
+        let lower_id: &'static str =
+            Box::leak(format!("action-link-menu-mac-copy-low-{index}").into_boxed_str());
+        let sample = cx.debug_bounds(upper_id).unwrap();
+        let chip = cx.debug_bounds(lower_id).unwrap();
+        assert_eq!(sample.origin.y, chip.origin.y);
+        assert!(chip.origin.x >= sample.right());
+        // Every format shares one hit target: without the pinned width the
+        // natural widths were 135 / 113 / 113 / 135 / 99 px.
+        assert_eq!(sample.size.width, px(144.), "row {index} width drifted");
+        assert!(
+            chip.right() <= bounds.right() - px(8.),
+            "row {index} overflows the menu"
+        );
+        // The sample starts at the row padding and the chip ends at it, so the
+        // row reads as `sample ........ aa` with nothing floating in the middle.
+        // Sub-pixel layout rounding can shift either edge by up to 1px.
+        assert!((sample.origin.x - (bounds.origin.x + px(12.))).abs() <= px(1.));
+        assert!((sample.right() - (bounds.origin.x + px(156.))).abs() <= px(1.));
+        assert!((chip.right() - (bounds.right() - px(12.))).abs() <= px(1.));
+        // Highlighting the separators must not clip or push the sample out of
+        // its pinned hit target.
+        let runs_id: &'static str = Box::leak(format!("mac-sample-runs-{index}").into_boxed_str());
+        let runs = cx.debug_bounds(runs_id).unwrap();
+        assert!(
+            runs.origin.x >= sample.origin.x,
+            "row {index}: runs misaligned"
+        );
+        assert!(
+            runs.right() <= sample.right(),
+            "row {index}: sample clipped"
+        );
     }
     press_key(cx, "enter");
     cx.update(|window, cx| {
@@ -276,6 +398,7 @@ fn mac_menu_has_five_button_pairs_supports_keyboard_and_restores_focus(cx: &mut 
         cx.notify();
     });
     draw(cx);
+    // Tab lands on the lowercase copy of the first format.
     press_key(cx, "tab");
     press_key(cx, "enter");
     cx.update(|window, cx| {
@@ -285,7 +408,7 @@ fn mac_menu_has_five_button_pairs_supports_keyboard_and_restores_focus(cx: &mut 
             cx.read_from_clipboard()
                 .and_then(|item| item.text())
                 .as_deref(),
-            Some("unchanged")
+            Some("90-5d-7c-16-b6-d9")
         );
     });
     draw(cx);
@@ -305,7 +428,7 @@ fn mac_menu_has_five_button_pairs_supports_keyboard_and_restores_focus(cx: &mut 
         cx.notify();
     });
     draw(cx);
-    let copy = cx.debug_bounds("action-link-menu-mac-copy-4").unwrap();
+    let copy = cx.debug_bounds("action-link-menu-mac-copy-up-4").unwrap();
     cx.simulate_click(copy.center(), gpui::Modifiers::default());
     cx.update(|window, cx| {
         assert_eq!(

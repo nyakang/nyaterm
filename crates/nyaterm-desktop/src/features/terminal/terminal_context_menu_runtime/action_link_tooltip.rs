@@ -24,9 +24,11 @@ impl ActionLinkTooltipPresentation {
                 icon_path: "icons/settings/link.svg",
             },
             ActionLinkTarget::CopyText(_) => Self {
+                // The raw default copies the matched text verbatim and carries
+                // no format, so MAC-ness comes from the action id, not the format.
                 title_key: action
-                    .mac_format
-                    .map(|_| "terminal.actionLinkCopyMacAddress"),
+                    .is_mac()
+                    .then_some("terminal.actionLinkCopyMacAddress"),
                 activation_key: "terminal.actionLinkCopy",
                 icon_path: "icons/copy.svg",
             },

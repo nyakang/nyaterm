@@ -1,7 +1,7 @@
 //! Terminal action-link matchers (Tauri actionLinksMatcher parity).
 
 use crate::ActionLinksMatcherSettings;
-use crate::mac_address::{MacAddress, MacAddressFormat};
+use crate::mac_address::{MacAddress, MacAddressCase, MacAddressFormat};
 use regex::Regex;
 use std::sync::OnceLock;
 
@@ -43,7 +43,21 @@ pub struct ActionLinkAction {
     pub label: String,
     pub target: ActionLinkTarget,
     pub mac_format: Option<MacAddressFormat>,
+    /// The case this action writes, shown as a token on MAC copy buttons.
+    /// `None` means the action carries no case choice of its own — the raw
+    /// default copies the matched text verbatim, so it shows no token.
+    pub mac_case: Option<MacAddressCase>,
     pub is_default: bool,
+}
+
+impl ActionLinkAction {
+    /// Whether this action belongs to the MAC address menu.
+    ///
+    /// The raw default has no format to carry the answer, so the id prefix is
+    /// the one marker shared by every action that kind produces.
+    pub fn is_mac(&self) -> bool {
+        self.id.starts_with("mac-")
+    }
 }
 
 /// Exactly one execution target, shared by menu and modifier-click dispatch.
@@ -357,35 +371,48 @@ pub fn actions_for_match_on(
             let Ok(mac) = item.value.parse::<MacAddress>() else {
                 return Vec::new();
             };
-            MacAddressFormat::ALL
-                .into_iter()
-                .enumerate()
-                .flat_map(|(index, format)| {
-                    let text = mac.format(format);
+            // Ctrl+click copies what the terminal actually shows, so the raw
+            // spelling stays the single default and never gets re-formatted.
+            let mut actions = vec![ActionLinkAction {
+                id: "mac-copy-raw".into(),
+                label: "Copy".into(),
+                target: ActionLinkTarget::CopyText(item.value.clone()),
+                mac_format: None,
+                mac_case: None,
+                is_default: true,
+            }];
+            actions.extend(MacAddressFormat::ALL.into_iter().enumerate().flat_map(
+                |(index, format)| {
+                    let upper = mac.format_cased(format, MacAddressCase::Upper);
+                    let lower = mac.format_cased(format, MacAddressCase::Lower);
                     [
                         ActionLinkAction {
-                            id: format!("mac-copy-{index}"),
+                            id: format!("mac-copy-up-{index}"),
                             label: "Copy".into(),
-                            target: ActionLinkTarget::CopyText(text.clone()),
+                            target: ActionLinkTarget::CopyText(upper),
                             mac_format: Some(format),
-                            is_default: format == MacAddressFormat::OctetColon,
+                            mac_case: Some(MacAddressCase::Upper),
+                            is_default: false,
                         },
                         ActionLinkAction {
-                            id: format!("mac-paste-{index}"),
-                            label: "Insert".into(),
-                            target: ActionLinkTarget::PasteText(text),
+                            id: format!("mac-copy-low-{index}"),
+                            label: "Copy".into(),
+                            target: ActionLinkTarget::CopyText(lower),
                             mac_format: Some(format),
+                            mac_case: Some(MacAddressCase::Lower),
                             is_default: false,
                         },
                     ]
-                })
-                .collect()
+                },
+            ));
+            actions
         }
         ActionLinkKind::Url => vec![
             ActionLinkAction {
                 id: "open".into(),
                 label: "Open Link".into(),
                 mac_format: None,
+                mac_case: None,
                 target: ActionLinkTarget::OpenUrl(item.value.clone()),
                 is_default: true,
             },
@@ -397,6 +424,7 @@ pub fn actions_for_match_on(
                     shell_quote(&item.value)
                 )),
                 mac_format: None,
+                mac_case: None,
                 is_default: false,
             },
         ],
@@ -406,6 +434,7 @@ pub fn actions_for_match_on(
                 label: "Ping".into(),
                 target: ActionLinkTarget::ExecuteCommand(format!("ping {}", item.value)),
                 mac_format: None,
+                mac_case: None,
                 is_default: true,
             },
             ActionLinkAction {
@@ -413,6 +442,7 @@ pub fn actions_for_match_on(
                 label: "Traceroute".into(),
                 target: ActionLinkTarget::ExecuteCommand(format!("{} {}", traceroute, item.value)),
                 mac_format: None,
+                mac_case: None,
                 is_default: false,
             },
             ActionLinkAction {
@@ -420,6 +450,7 @@ pub fn actions_for_match_on(
                 label: "SSH".into(),
                 target: ActionLinkTarget::ExecuteCommand(format!("ssh {}", item.value)),
                 mac_format: None,
+                mac_case: None,
                 is_default: false,
             },
             ActionLinkAction {
@@ -427,6 +458,7 @@ pub fn actions_for_match_on(
                 label: "curl http://".into(),
                 target: ActionLinkTarget::ExecuteCommand(format!("curl http://{}", item.value)),
                 mac_format: None,
+                mac_case: None,
                 is_default: false,
             },
         ],
@@ -445,6 +477,7 @@ pub fn actions_for_match_on(
                     label: "curl http://".into(),
                     target: ActionLinkTarget::ExecuteCommand(format!("curl http://{}", item.value)),
                     mac_format: None,
+                    mac_case: None,
                     is_default: true,
                 },
                 ActionLinkAction {
@@ -455,6 +488,7 @@ pub fn actions_for_match_on(
                         item.value
                     )),
                     mac_format: None,
+                    mac_case: None,
                     is_default: false,
                 },
                 ActionLinkAction {
@@ -462,6 +496,7 @@ pub fn actions_for_match_on(
                     label: "nc -vz".into(),
                     target: ActionLinkTarget::ExecuteCommand(format!("nc -vz {host} {port}")),
                     mac_format: None,
+                    mac_case: None,
                     is_default: false,
                 },
                 ActionLinkAction {
@@ -469,6 +504,7 @@ pub fn actions_for_match_on(
                     label: "Telnet".into(),
                     target: ActionLinkTarget::ExecuteCommand(format!("telnet {host} {port}")),
                     mac_format: None,
+                    mac_case: None,
                     is_default: false,
                 },
             ]
@@ -515,6 +551,7 @@ pub fn actions_for_match_on(
                     label: "Extract".into(),
                     target: ActionLinkTarget::ExecuteCommand(command),
                     mac_format: None,
+                    mac_case: None,
                     is_default: true,
                 });
             }
@@ -524,6 +561,7 @@ pub fn actions_for_match_on(
                     label: "List contents".into(),
                     target: ActionLinkTarget::ExecuteCommand(command),
                     mac_format: None,
+                    mac_case: None,
                     is_default: actions.is_empty(),
                 });
             }
@@ -535,10 +573,10 @@ pub fn actions_for_match_on(
 #[cfg(test)]
 mod tests {
     use crate::ActionLinksMatcherSettings;
-    use crate::mac_address::MacAddressFormat;
+    use crate::mac_address::{MacAddressCase, MacAddressFormat};
 
     use super::{
-        ActionLinkKind, ActionLinkPlatform, ActionLinkTarget, actions_for_match,
+        ActionLinkAction, ActionLinkKind, ActionLinkPlatform, ActionLinkTarget, actions_for_match,
         actions_for_match_on, find_action_links, match_at_offset,
     };
 
@@ -582,7 +620,7 @@ mod tests {
     }
 
     #[test]
-    fn mac_formats_share_five_copy_and_paste_candidates_and_one_safe_default() {
+    fn mac_formats_offer_upper_and_lower_copy_behind_a_raw_default() {
         for input in [
             "aa-bb-cc-dd-ee-ff",
             "aabb-ccdd-eeff",
@@ -595,37 +633,69 @@ mod tests {
             assert_eq!(found[0].kind, ActionLinkKind::Mac);
             assert_eq!(found[0].text, input);
             let actions = actions_for_match(&found[0]);
-            assert_eq!(actions.len(), 10);
+            assert_eq!(actions.len(), 11);
             assert_eq!(actions.iter().filter(|action| action.is_default).count(), 1);
-            assert_eq!(
-                actions
-                    .iter()
-                    .find(|action| action.is_default)
-                    .unwrap()
-                    .target,
-                ActionLinkTarget::CopyText("AA:BB:CC:DD:EE:FF".into())
-            );
+            let default = actions.iter().find(|action| action.is_default).unwrap();
+            assert_eq!(default.id, "mac-copy-raw");
+            // Ctrl+click copies the matched text untouched.
+            assert_eq!(default.target, ActionLinkTarget::CopyText(input.into()));
+            assert_eq!(default.mac_format, None);
+            assert_eq!(default.mac_case, None);
             for (format, expected) in MacAddressFormat::ALL.into_iter().zip([
-                "AA-BB-CC-DD-EE-FF",
-                "AABB-CCDD-EEFF",
-                "AABB.CCDD.EEFF",
-                "AA:BB:CC:DD:EE:FF",
-                "AABBCCDDEEFF",
+                "aa-bb-cc-dd-ee-ff",
+                "aabb-ccdd-eeff",
+                "aabb.ccdd.eeff",
+                "aa:bb:cc:dd:ee:ff",
+                "aabbccddeeff",
             ]) {
+                let lower = expected.to_owned();
+                let upper = lower.to_ascii_uppercase();
                 let candidates = actions
                     .iter()
                     .filter(|action| action.mac_format == Some(format))
                     .collect::<Vec<_>>();
-                assert_eq!(candidates.len(), 2);
-                assert_eq!(
-                    candidates[0].target,
-                    ActionLinkTarget::CopyText(expected.into())
-                );
+                assert_eq!(candidates.len(), 2, "{format:?}");
+                assert_eq!(candidates[0].target, ActionLinkTarget::CopyText(upper));
+                assert_eq!(candidates[0].mac_case, Some(MacAddressCase::Upper));
                 assert_eq!(
                     candidates[1].target,
-                    ActionLinkTarget::PasteText(expected.into())
+                    ActionLinkTarget::CopyText(lower.clone())
                 );
+                assert_eq!(candidates[1].mac_case, Some(MacAddressCase::Lower));
+                for action in candidates {
+                    // Case travels in `mac_case`, never inside the translatable verb.
+                    assert_eq!(action.label, "Copy");
+                }
             }
+        }
+    }
+
+    #[test]
+    fn mac_menu_copies_only_and_keeps_the_source_spelling_for_the_default() {
+        for input in [
+            "0060.E07D.56BF",
+            "00:60:e0:7d:56:bf",
+            "0060.E07d.56Bf",
+            "00-11-22-33-44-55",
+        ] {
+            let found = find_action_links(input, &ActionLinksMatcherSettings::default(), true);
+            assert_eq!(found.len(), 1, "{input}");
+            let actions = actions_for_match(&found[0]);
+            // Every action copies: the insert affordance is gone.
+            assert!(
+                actions
+                    .iter()
+                    .all(|action| matches!(action.target, ActionLinkTarget::CopyText(_))),
+                "{input}"
+            );
+            assert!(actions.iter().all(ActionLinkAction::is_mac), "{input}");
+            // Mixed and lowercase sources reach the clipboard unchanged.
+            let default = actions.iter().find(|action| action.is_default).unwrap();
+            assert_eq!(
+                default.target,
+                ActionLinkTarget::CopyText(input.into()),
+                "{input}"
+            );
         }
     }
 

@@ -4,7 +4,7 @@ use gpui::{
 };
 use nyaterm_core::ActionLinksMatcherSettings;
 use nyaterm_core::action_links::find_action_links;
-use nyaterm_core::mac_address::MacAddressFormat;
+use nyaterm_core::mac_address::MacAddressCase;
 use nyaterm_ui::{init_components, nya_root};
 
 use crate::action_links::{
@@ -60,7 +60,7 @@ fn built_in_tooltips_describe_the_actual_default_execution_targets() {
             "aa-bb-cc-dd-ee-ff",
             "复制 MAC 地址",
             "复制",
-            ActionLinkTarget::CopyText("AA:BB:CC:DD:EE:FF".into()),
+            ActionLinkTarget::CopyText("aa-bb-cc-dd-ee-ff".into()),
         ),
     ] {
         let default = default_action(value);
@@ -123,13 +123,13 @@ fn tooltip_verbs_follow_targets_and_unknown_actions_keep_their_labels() {
     assert_eq!(presentation.title(&action, "en"), action.label);
     assert_eq!(presentation.hint(false, false, "en"), "Ctrl + click Copy");
 
-    let insert = actions("aa-bb-cc-dd-ee-ff")
+    // Every MAC action is a copy now, so the insert presentation only exists
+    // for targets that some future action kind may still feed it.
+    let mut insert = actions("aa-bb-cc-dd-ee-ff")
         .into_iter()
-        .find(|action| {
-            action.mac_format == Some(MacAddressFormat::OctetColon)
-                && matches!(action.target, ActionLinkTarget::PasteText(_))
-        })
+        .find(|action| action.mac_case == Some(MacAddressCase::Upper))
         .unwrap();
+    insert.target = ActionLinkTarget::PasteText("00-60-e0-7d-56-bf".into());
     let presentation = ActionLinkTooltipPresentation::for_action(&insert, false);
     assert_eq!(presentation.title(&insert, "en"), "Insert MAC address");
     assert_eq!(presentation.hint(false, true, "en"), "⌘ + click Insert");
