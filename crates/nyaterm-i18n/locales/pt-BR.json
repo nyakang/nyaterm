@@ -5032,12 +5032,14 @@
     "trustAndRemember": "Confie e lembre-se",
     "trustOnce": "Confie uma vez",
     "waitingFrame": "Preparando a imagem da área de trabalho...",
-    "rdpNlaRequired": "RDP negotiation failed: the target host requires Network Level Authentication (NLA). Enable NLA and provide a password for this connection.",
-    "rdpNlaRequiredNoAuth": "The target host requires NLA, but this connection uses No authentication. Use password authentication, or switch to the Windows native (ActiveX) backend.",
-    "rdpLogonFailed": "RDP authentication failed: the target host rejected the username or password.",
-    "rdpSwitchToPasswordAuth": "Use password authentication",
-    "rdpSwitchToNativeBackend": "Use Windows native backend",
-    "rdpTechnicalDetails": "Technical details"
+    "rdpNlaRequired": "A negociação RDP falhou: o host de destino exige autenticação no nível da rede (NLA). Ative a NLA e forneça uma senha para esta conexão.",
+    "rdpNlaRequiredNoAuth": "O host de destino exige NLA, mas esta conexão usa Sem autenticação. Use autenticação por senha ou o backend nativo do Windows (ActiveX).",
+    "rdpLogonFailed": "A autenticação RDP falhou: o host de destino rejeitou o nome de usuário ou a senha.",
+    "rdpSwitchToPasswordAuth": "Usar autenticação por senha",
+    "rdpSwitchToNativeBackend": "Usar o backend nativo do Windows",
+    "rdpSwitchToBuiltinBackend": "Usar o backend integrado",
+    "rdpReenterPassword": "Inserir a senha novamente",
+    "rdpTechnicalDetails": "Detalhes técnicos"
   },
   "updater": {
     "packageAuthorizing": "Aguardando autorização do sistema ou instalando a atualização…",

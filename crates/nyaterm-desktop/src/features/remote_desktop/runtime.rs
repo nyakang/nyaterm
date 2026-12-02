@@ -7,7 +7,9 @@ mod events;
 mod framebuffer;
 mod helper_start;
 mod input;
-mod lifecycle;
+pub(super) mod lifecycle;
+#[cfg(test)]
+mod recovery_tests;
 mod redirection;
 mod resize;
 mod spice;

@@ -771,14 +771,8 @@ impl NyaTermApp {
                 if fatal {
                     self.stop_rdp_clipboard_jobs(session_id, cx);
                 }
-                let should_reconnect = fatal && self.schedule_rdp_reconnect(session_id, &error);
-                // A server that demands CredSSP rejects the negotiation before any
-                // password is checked. Recover by turning NLA on for this session
-                // instead of showing an unreadable "enhanced RDP security" failure.
-                let retried_with_nla = fatal
-                    && !should_reconnect
-                    && rdp_error_requires_nla(&error.message)
-                    && self.retry_rdp_with_nla(session_id, cx);
+                // Restarting can replace the view state. Retire this attempt before
+                // recovery so its error and cancellation never reach the replacement.
                 if let Some(session) = self.remote_desktop.sessions.get_mut(session_id) {
                     session.error = Some(error.clone().into());
                     if fatal {
@@ -788,13 +782,22 @@ impl NyaTermApp {
                         session.modifiers = Default::default();
                         session.server_capabilities = None;
                     }
-                    if fatal && !should_reconnect && !retried_with_nla {
-                        session.state = RemoteDesktopViewState::Failed;
-                        // A deadline left over from an earlier transient failure would still
-                        // fire in `drive_rdp_reconnects`, silently reconnecting a session the
-                        // server just refused to keep.
-                        cancel_rdp_reconnect_schedule(session);
-                    }
+                }
+                let should_reconnect = fatal && self.schedule_rdp_reconnect(session_id, &error);
+                // A server that demands CredSSP rejects the negotiation before any
+                // password is checked. Recover by turning NLA on for this session
+                // instead of showing an unreadable "enhanced RDP security" failure.
+                let retried_with_nla = fatal
+                    && !should_reconnect
+                    && rdp_error_requires_nla(&error.message)
+                    && self.retry_rdp_with_nla(session_id, cx);
+                if fatal
+                    && !should_reconnect
+                    && !retried_with_nla
+                    && let Some(session) = self.remote_desktop.sessions.get_mut(session_id)
+                {
+                    session.state = RemoteDesktopViewState::Failed;
+                    cancel_rdp_reconnect_schedule(session);
                 }
                 if !should_reconnect && !retried_with_nla {
                     let auth_disabled = self.rdp_session_auth_disabled(session_id);

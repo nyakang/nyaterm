@@ -5037,6 +5037,8 @@
     "rdpLogonFailed": "RDP authentication failed: the target host rejected the username or password.",
     "rdpSwitchToPasswordAuth": "Use password authentication",
     "rdpSwitchToNativeBackend": "Use Windows native backend",
+    "rdpSwitchToBuiltinBackend": "Use Builtin backend",
+    "rdpReenterPassword": "Re-enter password",
     "rdpTechnicalDetails": "Technical details"
   },
   "updater": {

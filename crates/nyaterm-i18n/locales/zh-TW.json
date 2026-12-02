@@ -5037,6 +5037,8 @@
     "rdpLogonFailed": "RDP 驗證失敗：目標主機拒絕了使用者名稱或密碼。",
     "rdpSwitchToPasswordAuth": "改用密碼驗證",
     "rdpSwitchToNativeBackend": "用 Windows 原生後端連線",
+    "rdpSwitchToBuiltinBackend": "使用內建後端連線",
+    "rdpReenterPassword": "重新輸入密碼",
     "rdpTechnicalDetails": "技術詳情"
   },
   "updater": {
