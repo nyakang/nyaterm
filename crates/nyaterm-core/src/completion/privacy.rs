@@ -10,12 +10,7 @@ pub fn command_may_be_learned(command: &str, sensitive: bool) -> bool {
         return false;
     }
     let lower = command.to_ascii_lowercase();
-    if lower
-        .split_whitespace()
-        .any(|word| word.contains('=') && !word.starts_with("--"))
-        || lower.contains("$env:")
-        || lower.contains("-----begin")
-    {
+    if lower.contains("$env:") || lower.contains("-----begin") {
         return false;
     }
     if [
@@ -126,14 +121,37 @@ pub(crate) fn safe_word(value: &str, dialect: crate::completion::types::ShellDia
 #[cfg(test)]
 mod tests {
     use crate::completion::privacy::command_may_be_learned;
+
+    #[test]
+    fn learns_ordinary_assignments_and_proxy_settings() {
+        for line in [
+            "export FOO=bar",
+            "export PATH=/usr/local/bin:$PATH",
+            "export http_proxy=http://127.0.0.1:7890",
+            "export https_proxy=\"http://127.0.0.1:7890\"",
+            "FOO=bar tool",
+            "set X=y",
+        ] {
+            assert!(command_may_be_learned(line, false));
+            assert!(!command_may_be_learned(line, true));
+        }
+    }
+
     #[test]
     fn rejects_secret_assignments_and_authentication_records() {
         for line in [
             "TOKEN=x tool",
+            "export API_KEY=fixture",
+            "export PASSWORD=fixture",
+            "export SECRET=fixture",
+            "export http_proxy=http://user:pass@example.test:7890",
+            "export https_proxy=\"http://user:pass@example.test:7890\"",
+            "$env:FOO='bar'",
+            "echo '-----BEGIN PRIVATE KEY-----'",
             "curl -H 'Authorization: Bearer x' url",
             "tool --password x",
+            "tool --auth=fixture",
             "curl https://user:pass@example.test/a",
-            "set X=y",
             "ssh -i /home/example/.ssh/id_rsa host",
             "scp -i/home/example/key file host:/path",
             "tool --identity-file /home/example/key",
