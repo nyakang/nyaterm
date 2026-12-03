@@ -90,6 +90,7 @@ impl AiPanelSnapshot {
             expanded_command_details: &self.expanded_command_details,
             expanded_command_scripts: &self.expanded_command_scripts,
             expanded_execution_groups: &self.expanded_execution_groups,
+            expanded_execution_plans: &self.expanded_execution_plans,
             agent_history_expanded: self.agent_history_expanded,
             native_run: self.native_run.as_ref().map(|view| NativeRunSummary {
                 run_id: &view.run_id,

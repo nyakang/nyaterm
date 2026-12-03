@@ -130,6 +130,7 @@ pub(in crate::features) struct AiPanelSnapshot {
     pub expanded_command_scripts: Arc<[String]>,
     pub agent_history_expanded: bool,
     pub expanded_execution_groups: Arc<[String]>,
+    pub expanded_execution_plans: Arc<[String]>,
     pub command_cards: Arc<[AiCommandCard]>,
     pub agent_steps: Arc<[AiAgentStepPresentation]>,
     pub target_sessions: Arc<[AiTargetSession]>,

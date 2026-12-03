@@ -8,7 +8,7 @@ use gpui::{
 use nyaterm_core::{AiMessage, AiMessageRole};
 use nyaterm_ui::text::NyaTextState;
 
-use super::{compact_app, compact_draw, edit_panel_snapshot, transcript_message};
+use super::{chat_card, compact_app, compact_draw, edit_panel_snapshot, transcript_message};
 use crate::features::NyaTermApp;
 use crate::features::ai::panel::texts::TextOwner;
 use crate::test_support::TestConfigDir;
@@ -291,6 +291,86 @@ fn message_copy_buttons_write_the_displayed_text_to_clipboard(cx: &mut TestAppCo
         compact_draw(&app, vcx);
         vcx.update(|_, cx| {
             assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), expected);
+        });
+    }
+}
+
+#[gpui::test]
+fn command_copy_keeps_the_complete_script_when_only_a_preview_is_visible(cx: &mut TestAppContext) {
+    let root = TestConfigDir::new("nyaterm-ai-preview-copy");
+    let _cleanup = crate::test_support::TestAppCleanup::new(cx);
+    let (app, vcx) = hosted(cx, root.path());
+    let user = (*transcript_message(0)).clone();
+    let mut assistant = (*transcript_message(1)).clone();
+    assistant.role = AiMessageRole::Assistant;
+    let command = "printf '%s\\n' '中文 😀'\n".repeat(24);
+    let mut card = chat_card("agent-fixture");
+    card.command = command.clone();
+    assistant.command_cards = vec![card];
+    load_messages(&app, vcx, vec![user, assistant]);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.ai.toggle_execution_group("message-0".into());
+            app.flush_ai_panel_snapshot(cx);
+        });
+    });
+    compact_draw(&app, vcx);
+    let preview = vcx.debug_bounds("ai-command-body-agent-fixture").unwrap();
+    assert!(preview.size.height <= px(116.));
+    vcx.simulate_mouse_move(preview.center(), None, Default::default());
+    compact_draw(&app, vcx);
+    let copy = vcx.debug_bounds("ai-command-copy-agent-fixture").unwrap();
+    vcx.simulate_click(copy.center(), Default::default());
+    compact_draw(&app, vcx);
+    vcx.update(|_, cx| {
+        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), command);
+        assert!(app.read(cx).ai.expanded_command_scripts().is_empty());
+    });
+    assert_eq!(
+        vcx.debug_bounds("ai-command-body-agent-fixture")
+            .unwrap()
+            .size,
+        preview.size
+    );
+}
+
+#[gpui::test]
+fn tool_more_menu_can_toggle_command_details_with_the_keyboard(cx: &mut TestAppContext) {
+    let root = TestConfigDir::new("nyaterm-ai-command-more");
+    let _cleanup = crate::test_support::TestAppCleanup::new(cx);
+    let (app, vcx) = hosted(cx, root.path());
+    let user = (*transcript_message(0)).clone();
+    let mut assistant = (*transcript_message(1)).clone();
+    assistant.role = AiMessageRole::Assistant;
+    assistant.command_cards = vec![chat_card("agent-fixture")];
+    load_messages(&app, vcx, vec![user, assistant]);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.ai.toggle_execution_group("message-0".into());
+            app.flush_ai_panel_snapshot(cx);
+        });
+    });
+    compact_draw(&app, vcx);
+    for expected_open in [true, false] {
+        let more = vcx.debug_bounds("ai-command-more-agent-fixture").unwrap();
+        vcx.simulate_mouse_move(more.center(), None, Default::default());
+        compact_draw(&app, vcx);
+        vcx.simulate_click(more.center(), Default::default());
+        compact_draw(&app, vcx);
+        vcx.update(|window, cx| assert!(nyaterm_ui::nya_popup_is_active(window, cx)));
+        // Details is the final menu entry, after the available reuse actions.
+        press_key(vcx, "up");
+        press_key(vcx, "enter");
+        compact_draw(&app, vcx);
+        vcx.update(|window, cx| {
+            assert!(!nyaterm_ui::nya_popup_is_active(window, cx));
+            assert_eq!(
+                app.read(cx)
+                    .ai
+                    .expanded_command_details()
+                    .contains("agent-fixture"),
+                expected_open
+            );
         });
     }
 }

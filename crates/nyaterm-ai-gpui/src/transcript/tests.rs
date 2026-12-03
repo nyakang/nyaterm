@@ -22,6 +22,7 @@ struct Fixture {
     expanded_command_details: Vec<String>,
     expanded_command_scripts: Vec<String>,
     expanded_execution_groups: Vec<String>,
+    expanded_execution_plans: Vec<String>,
     agent_history_expanded: bool,
 }
 impl Fixture {
@@ -41,14 +42,12 @@ impl Fixture {
             expanded_command_details: &self.expanded_command_details,
             expanded_command_scripts: &self.expanded_command_scripts,
             expanded_execution_groups: &self.expanded_execution_groups,
+            expanded_execution_plans: &self.expanded_execution_plans,
             agent_history_expanded: self.agent_history_expanded,
             native_run: None,
             native_approvals: Vec::new(),
             acp_approvals: Vec::new(),
         }
-    }
-    fn step_is_active(&self, index: u16) -> bool {
-        self.transcript_view().step_is_active(index)
     }
     fn card_owner(&self, id: &str) -> Option<&str> {
         self.transcript_view().card_owner(id)
@@ -272,58 +271,298 @@ fn linked_execution_changes_remeasure_only_the_owning_message() {
 }
 
 #[test]
-fn advancing_and_stopping_agent_refreshes_activity_in_retained_rows() {
-    let mut previous = Fixture::default();
+fn internal_planning_steps_never_create_standalone_history_rows() {
+    let mut snapshot = Fixture::default();
     let mut planning = linked_command_step(AiAgentStepStatus::Planning);
     planning.step.kind = crate::presentation::AiAgentStepKind::Planning;
     planning.step.command_card_id = None;
     planning.step.source_message_id = None;
-    previous.agent_steps = vec![planning.clone()].into();
-    previous.running = true;
-    assert!(previous.step_is_active(0));
+    planning.step.command = None;
+    snapshot.agent_steps = vec![planning].into();
+    for running in [true, false] {
+        snapshot.running = running;
+        for expanded in [false, true] {
+            snapshot.agent_history_expanded = expanded;
+            assert!(AiTranscriptRow::project(&snapshot.transcript_view()).is_empty());
+        }
+    }
+}
 
-    let mut next = previous.clone();
-    planning.step.step_index = 1;
-    next.agent_steps = vec![next.agent_steps[0].clone(), planning].into();
-    assert!(!next.step_is_active(0));
-    assert!(next.step_is_active(1));
-    let update = transcript_update(
-        Some(&previous),
-        &next,
-        &AiTranscriptRow::project(&previous.transcript_view()),
-        &AiTranscriptRow::project(&next.transcript_view()),
-    );
-    assert!(update.splice.is_some());
+#[test]
+fn standalone_tools_and_failures_are_visible_without_internal_progress_rows() {
+    let snapshot = Fixture {
+        agent_steps: [
+            ("Tool tool", AiAgentStepStatus::Tool),
+            ("update_plan", AiAgentStepStatus::Completed),
+            ("Tool Search project files", AiAgentStepStatus::Completed),
+            ("update_plan", AiAgentStepStatus::Failed),
+            ("update_plan", AiAgentStepStatus::NeedsApproval),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (title, status))| {
+            let mut step = linked_command_step(status);
+            step.step.step_index = index as u16;
+            step.step.kind = crate::presentation::AiAgentStepKind::ToolProgress;
+            step.step.title = title.into();
+            step.step.command_card_id = None;
+            step.step.source_message_id = None;
+            step.step.command = None;
+            step
+        })
+        .collect::<Vec<_>>()
+        .into(),
+        ..Fixture::default()
+    };
+    let rows = AiTranscriptRow::project(&snapshot.transcript_view());
+    let visible_steps: Vec<_> = rows
+        .iter()
+        .filter_map(|row| match row {
+            AiTranscriptRow::AgentStep { step_index, .. } => Some(*step_index),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(visible_steps, vec![2, 3, 4]);
     assert!(
-        !AiTranscriptRow::project(&next.transcript_view())
+        !rows
             .iter()
-            .any(|row| { matches!(row, AiTranscriptRow::AgentStep { step_index: 0, .. }) }),
-        "earlier auxiliary activity is collapsed"
+            .any(|row| matches!(row, AiTranscriptRow::AgentHeader))
     );
+}
 
-    previous = next.clone();
-    next.running = false;
-    assert!(!next.step_is_active(1));
-    let update = transcript_update(
-        Some(&previous),
-        &next,
-        &AiTranscriptRow::project(&previous.transcript_view()),
-        &AiTranscriptRow::project(&next.transcript_view()),
-    );
-    assert!(update.splice.is_some() && !update.reset);
+#[test]
+fn successful_plan_updates_leave_the_plan_header_without_an_empty_activity_message() {
+    use crate::presentation::AiAgentStepKind;
+    use crate::transcript::{AiActivitySummary, NativeRunSummary};
+    use nyaterm_core::ai::harness::{AgentPlan, AgentPlanTask, AgentRunStatus, AgentTaskStatus};
+
+    let mut messages: Vec<_> = (0..3).map(transcript_message).collect();
+    Arc::make_mut(&mut messages[1]).role = AiMessageRole::Assistant;
+    Arc::make_mut(&mut messages[1]).content.clear();
+    Arc::make_mut(&mut messages[2]).role = AiMessageRole::Assistant;
+    let mut step = linked_command_step(AiAgentStepStatus::Completed);
+    step.step.kind = AiAgentStepKind::ToolProgress;
+    step.step.title = "update_plan".into();
+    step.step.source_message_id = Some("message-1".into());
+    step.step.command_card_id = None;
+    step.step.command = None;
+    let fixture = Fixture {
+        messages: messages.into(),
+        agent_steps: vec![step].into(),
+        expanded_execution_groups: vec!["message-0".into()],
+        ..Default::default()
+    };
+    let plan = AgentPlan {
+        tasks: vec![AgentPlanTask {
+            id: "inspect".into(),
+            description: "Inspect filesystem capacity".into(),
+            status: AgentTaskStatus::Completed,
+            verification: None,
+        }],
+    };
+    let mut view = fixture.transcript_view();
+    view.native_run = Some(NativeRunSummary {
+        run_id: "run",
+        status: AgentRunStatus::Completed,
+        plan: &plan,
+        has_questions: false,
+        has_verification: false,
+    });
+    let rows = AiTranscriptRow::project(&view);
+    assert_eq!(rows.len(), 3);
+    assert!(matches!(
+        &rows[0],
+        AiTranscriptRow::Message { index: 0, .. }
+    ));
+    let AiTranscriptRow::Execution { group } = &rows[1] else {
+        panic!("plan summary must retain its request header");
+    };
+    assert!(AiActivitySummary::project(&view, group).from_plan);
+    assert!(matches!(
+        &rows[2],
+        AiTranscriptRow::FinalMessage { index: 2, .. }
+    ));
+
+    let mut narrated = fixture.clone();
+    let mut messages = narrated.messages.to_vec();
+    Arc::make_mut(&mut messages[1]).content = "Actual model explanation".into();
+    narrated.messages = messages.into();
     assert!(
-        !AiTranscriptRow::project(&next.transcript_view())
+        AiTranscriptRow::project(&narrated.transcript_view())
             .iter()
-            .any(|row| { matches!(row, AiTranscriptRow::AgentStep { .. }) })
+            .any(|row| { matches!(row, AiTranscriptRow::ActivityMessage { index: 1, .. }) })
     );
-    next.agent_history_expanded = true;
+}
+
+#[test]
+fn empty_activity_messages_remain_visible_while_thinking_or_when_a_step_fails() {
+    use crate::presentation::AiAgentStepKind;
+    let mut messages: Vec<_> = (0..2).map(transcript_message).collect();
+    Arc::make_mut(&mut messages[1]).role = AiMessageRole::Assistant;
+    Arc::make_mut(&mut messages[1]).content.clear();
+    let mut step = linked_command_step(AiAgentStepStatus::Tool);
+    step.step.kind = AiAgentStepKind::ToolProgress;
+    step.step.title = "Tool tool".into();
+    step.step.source_message_id = Some("message-1".into());
+    step.step.command_card_id = None;
+    step.step.command = None;
+    let mut fixture = Fixture {
+        messages: messages.into(),
+        agent_steps: vec![step].into(),
+        expanded_execution_groups: vec!["message-0".into()],
+        running: true,
+        streaming_assistant_id: Some("message-1".into()),
+        ..Default::default()
+    };
+    for phase in [AiResponsePhase::Thinking, AiResponsePhase::ToolArguments] {
+        fixture.response_phase = phase;
+        assert!(
+            AiTranscriptRow::project(&fixture.transcript_view())
+                .iter()
+                .any(|row| { matches!(row, AiTranscriptRow::ActivityMessage { index: 1, .. }) })
+        );
+    }
+    fixture.running = false;
+    fixture.response_phase = AiResponsePhase::Ended;
+    assert!(
+        !AiTranscriptRow::project(&fixture.transcript_view())
+            .iter()
+            .any(|row| { matches!(row, AiTranscriptRow::ActivityMessage { index: 1, .. }) })
+    );
+    let mut steps = fixture.agent_steps.to_vec();
+    steps[0].step.status = AiAgentStepStatus::Failed;
+    fixture.agent_steps = steps.into();
+    assert!(
+        AiTranscriptRow::project(&fixture.transcript_view())
+            .iter()
+            .any(|row| { matches!(row, AiTranscriptRow::ActivityMessage { index: 1, .. }) })
+    );
+}
+
+#[test]
+fn activity_summary_counts_visible_tools_once_without_internal_progress() {
+    use crate::presentation::AiAgentStepKind;
+    use crate::transcript::{AiActivityStatus, AiActivitySummary, AiExecutionGroup};
+    let mut messages: Vec<_> = (0..3).map(transcript_message).collect();
+    Arc::make_mut(&mut messages[1]).role = AiMessageRole::Assistant;
+    Arc::make_mut(&mut messages[1]).command_cards =
+        vec![chat_card("agent-fixture"), chat_card("agent-fixture")];
+    Arc::make_mut(&mut messages[2]).role = AiMessageRole::Assistant;
+    let mut command = linked_command_step(AiAgentStepStatus::Completed);
+    command.step.source_message_id = Some("message-1".into());
+    command.step.exit_code = Some(0);
+    let mut steps = vec![command];
+    for (title, kind, status) in [
+        (
+            "Tool tool",
+            AiAgentStepKind::ToolProgress,
+            AiAgentStepStatus::Tool,
+        ),
+        (
+            "update_plan",
+            AiAgentStepKind::ToolProgress,
+            AiAgentStepStatus::Completed,
+        ),
+        (
+            "Tool Search files",
+            AiAgentStepKind::ToolProgress,
+            AiAgentStepStatus::Completed,
+        ),
+        (
+            "update_plan",
+            AiAgentStepKind::ToolProgress,
+            AiAgentStepStatus::Failed,
+        ),
+        (
+            "Planning",
+            AiAgentStepKind::Planning,
+            AiAgentStepStatus::Failed,
+        ),
+        (
+            "Historic command",
+            AiAgentStepKind::Command,
+            AiAgentStepStatus::Completed,
+        ),
+    ] {
+        let mut step = linked_command_step(status);
+        step.step.step_index = steps.len() as u16;
+        step.step.kind = kind;
+        step.step.title = title.into();
+        step.step.source_message_id = Some("message-1".into());
+        step.step.command_card_id = None;
+        step.step.command = None;
+        if kind == AiAgentStepKind::Command {
+            step.step.command_card_id = Some("missing-historic-card".into());
+            step.step.command = Some("pwd".into());
+        }
+        steps.push(step);
+    }
+    let fixture = Fixture {
+        messages: messages.into(),
+        agent_steps: steps.into(),
+        ..Default::default()
+    };
+    let view = fixture.transcript_view();
+    let group = AiExecutionGroup::project(&view).pop().unwrap();
+    let summary = AiActivitySummary::project(&view, &group);
+    assert_eq!((summary.completed, summary.total), (5, 5));
+    assert_eq!(summary.status, AiActivityStatus::Failed);
+    assert_eq!(group.step_count(&view), summary.total);
+
+    let mut hidden = fixture.clone();
+    let mut messages = hidden.messages.to_vec();
+    Arc::make_mut(&mut messages[1]).command_cards.clear();
+    hidden.messages = messages.into();
+    hidden.agent_steps = fixture.agent_steps[1..3].to_vec().into();
+    let view = hidden.transcript_view();
+    let group = AiExecutionGroup::project(&view).pop().unwrap();
+    assert_eq!(AiActivitySummary::project(&view, &group).total, 0);
     assert_eq!(
-        AiTranscriptRow::project(&next.transcript_view())
-            .iter()
-            .filter(|row| { matches!(row, AiTranscriptRow::AgentStep { .. }) })
-            .count(),
-        2
+        group.step_count(&view),
+        0,
+        "fallback counts must also omit hidden phases"
     );
+}
+
+#[test]
+fn activity_filter_preserves_narration_reasoning_and_attachment_only_messages() {
+    use crate::presentation::AiAgentStepKind;
+    use nyaterm_core::ai::AiAttachment;
+    for payload in 0..3 {
+        let mut messages: Vec<_> = (0..2).map(transcript_message).collect();
+        let assistant = Arc::make_mut(&mut messages[1]);
+        assistant.role = AiMessageRole::Assistant;
+        assistant.content.clear();
+        match payload {
+            0 => assistant.content = "Actual model explanation".into(),
+            1 => assistant.reasoning_content = Some("Actual model reasoning".into()),
+            _ => {
+                assistant.attachments = vec![AiAttachment {
+                    id: "result".into(),
+                    name: "result.txt".into(),
+                    ..Default::default()
+                }]
+            }
+        }
+        let mut step = linked_command_step(AiAgentStepStatus::Completed);
+        step.step.kind = AiAgentStepKind::ToolProgress;
+        step.step.title = "update_plan".into();
+        step.step.source_message_id = Some("message-1".into());
+        step.step.command_card_id = None;
+        step.step.command = None;
+        let fixture = Fixture {
+            messages: messages.into(),
+            agent_steps: vec![step].into(),
+            expanded_execution_groups: vec!["message-0".into()],
+            ..Default::default()
+        };
+        assert!(
+            AiTranscriptRow::project(&fixture.transcript_view())
+                .iter()
+                .any(|row| { matches!(row, AiTranscriptRow::ActivityMessage { index: 1, .. }) }),
+            "payload {payload} must remain accessible"
+        );
+    }
 }
 
 #[test]
@@ -370,6 +609,64 @@ fn execution_groups_do_not_merge_requests_or_promote_tool_narration_to_final_ans
         groups[1].final_message, None,
         "tool narration stays in the process"
     );
+}
+
+#[test]
+fn plan_disclosure_remeasures_only_its_open_request_header() {
+    let mut previous = Fixture::default();
+    let mut messages: Vec<_> = (0..6).map(transcript_message).collect();
+    for index in [1, 2, 4, 5] {
+        Arc::make_mut(&mut messages[index]).role = AiMessageRole::Assistant;
+    }
+    Arc::make_mut(&mut messages[1]).command_cards = vec![chat_card("agent-first")];
+    Arc::make_mut(&mut messages[4]).command_cards = vec![chat_card("agent-second")];
+    previous.messages = messages.into();
+    previous.expanded_execution_groups = vec!["message-0".into()];
+    let rows = AiTranscriptRow::project(&previous.transcript_view());
+    let header = rows
+        .iter()
+        .position(
+            |row| matches!(row, AiTranscriptRow::Execution { group } if group.id == "message-0"),
+        )
+        .unwrap();
+
+    let mut next = previous.clone();
+    next.expanded_execution_plans = vec!["message-0".into()];
+    let update = transcript_update(Some(&previous), &next, &rows, &rows);
+    assert_eq!(update.remeasure, vec![header..header + 1]);
+    assert!(!update.reset && update.splice.is_none() && !update.remeasure_all);
+
+    next.expanded_execution_plans = vec!["message-3".into()];
+    let update = transcript_update(Some(&previous), &next, &rows, &rows);
+    assert!(
+        update.remeasure.is_empty(),
+        "a collapsed request has no visible plan"
+    );
+}
+
+#[test]
+fn streamed_reasoning_remains_folded_until_the_user_opens_it() {
+    let mut fixture = Fixture {
+        running: true,
+        streaming_assistant_id: Some("message-1".into()),
+        response_phase: AiResponsePhase::Thinking,
+        ..Default::default()
+    };
+    assert!(!fixture.transcript_view().activity_thought_open("message-1"));
+
+    fixture.expanded_message_thoughts.push("message-1".into());
+    for phase in [
+        AiResponsePhase::Thinking,
+        AiResponsePhase::ToolArguments,
+        AiResponsePhase::Responding,
+        AiResponsePhase::Ended,
+    ] {
+        fixture.response_phase = phase;
+        assert!(fixture.transcript_view().activity_thought_open("message-1"));
+    }
+    fixture.expanded_message_thoughts.clear();
+    fixture.response_phase = AiResponsePhase::Thinking;
+    assert!(!fixture.transcript_view().activity_thought_open("message-1"));
 }
 
 #[test]

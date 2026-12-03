@@ -200,13 +200,13 @@ pub(super) fn run_external(
                         })
                         .map_err(|error| error.to_string())?;
                 }
-                AgentEvent::Tool { .. } => {
+                AgentEvent::Tool { title, .. } => {
                     if let Some(stream) = stream {
                         stream
                             .unbounded_send(AiChatWorkerEvent::AgentToolCallDelta {
                                 job_id,
                                 session_id: session_id.to_owned(),
-                                tool_name: None,
+                                tool_name: (!title.trim().is_empty()).then_some(title),
                                 arguments_delta_len: 0,
                             })
                             .map_err(|_| "AI event receiver closed".to_owned())?;

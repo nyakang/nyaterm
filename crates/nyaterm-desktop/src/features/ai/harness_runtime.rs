@@ -187,15 +187,10 @@ impl NyaTermApp {
             &call.thought,
         );
         self.ai.link_native_step();
-        self.ai.set_native_message(if call.thought.is_empty() {
-            call.tool.name().into()
-        } else {
-            call.thought.clone()
-        });
+        // Tool identity belongs to the card; the message carries only model narration.
+        self.ai.set_native_message(call.thought.clone());
         match call.tool {
             AgentTool::UpdatePlan => {
-                self.ai
-                    .set_native_message(format!("{}\n{}", t!("ai.harness.plan"), call.thought));
                 let result = serde_json::from_value::<AgentPlan>(call.arguments.clone())
                     .map_err(|_| "Invalid plan".to_string())
                     .and_then(|plan| self.ai.update_native_plan(plan));
@@ -323,7 +318,7 @@ impl NyaTermApp {
                                 } else {
                                     AiAgentStepKind::ToolProgress
                                 },
-                                "Tool result",
+                                tool_kind.name(),
                                 nyaterm_core::truncate_preview(&value.to_string(), 500),
                             );
                             this.ai.record_native_tool_output(&value);
@@ -381,7 +376,8 @@ impl NyaTermApp {
             Ok(value) => (value, false),
             Err(error) => (json!({"code":"invalid_argument","message":error}), true),
         };
-        if let Some(call) = self.ai.native_pending_call() {
+        let pending_call = self.ai.native_pending_call();
+        if let Some(call) = &pending_call {
             self.record_native_control_audit(call.tool.name(), !is_error, cx);
         }
         if self.ai.complete_native_call(
@@ -400,7 +396,10 @@ impl NyaTermApp {
                     crate::features::runtime_jobs::AiAgentStepStatus::Completed
                 },
                 AiAgentStepKind::ToolProgress,
-                "Tool result",
+                pending_call
+                    .as_ref()
+                    .map(|call| call.tool.name())
+                    .unwrap_or("Tool result"),
                 if is_error {
                     "Control tool rejected"
                 } else {
