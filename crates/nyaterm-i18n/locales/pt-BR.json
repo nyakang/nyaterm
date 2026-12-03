@@ -2489,6 +2489,8 @@
     "outline": "Estrutura",
     "outlineEmpty": "Esta nota não contém títulos",
     "syncScroll": "Sincronizar rolagem da fonte e da prévia",
+    "enableSyncScroll": "Ativar rolagem sincronizada",
+    "disableSyncScroll": "Desativar rolagem sincronizada",
     "resetSplit": "Restaurar painéis com larguras iguais",
     "layout": "Layout da nota",
     "runClearTarget": "Limpar destino de execução",

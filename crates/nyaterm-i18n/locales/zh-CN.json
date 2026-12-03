@@ -2489,6 +2489,8 @@
     "outline": "大纲",
     "outlineEmpty": "此笔记没有标题",
     "syncScroll": "同步源码与预览滚动",
+    "enableSyncScroll": "开启同步滚动",
+    "disableSyncScroll": "关闭同步滚动",
     "resetSplit": "恢复等比分屏",
     "layout": "笔记布局",
     "runClearTarget": "清除执行目标",

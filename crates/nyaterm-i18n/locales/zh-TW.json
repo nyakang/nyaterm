@@ -2489,6 +2489,8 @@
     "outline": "大綱",
     "outlineEmpty": "此筆記沒有標題",
     "syncScroll": "同步原始碼與預覽捲動",
+    "enableSyncScroll": "開啟同步捲動",
+    "disableSyncScroll": "關閉同步捲動",
     "resetSplit": "還原等比分割",
     "layout": "筆記配置",
     "runClearTarget": "清除執行目標",

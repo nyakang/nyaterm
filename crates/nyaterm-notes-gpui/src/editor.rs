@@ -248,167 +248,168 @@ pub fn toolbar_with_metrics(
     handler: EditorActionHandler,
 ) -> gpui::AnyElement {
     let mut bar = div().flex().items_center().gap_1();
-    if view.mode != NoteViewMode::Preview {
-        let mut overflow = Vec::new();
-        for (id, label, icon, enabled, action) in [
-            (
-                "note-undo",
-                "menu.undo",
-                "icons/notes/undo.svg",
-                view.can_undo,
-                EditorAction::Undo,
-            ),
-            (
-                "note-redo",
-                "menu.redo",
-                "icons/notes/redo.svg",
-                view.can_redo,
-                EditorAction::Redo,
-            ),
-        ] {
-            if view.layout == ToolbarLayout::Narrow {
-                let handler = handler.clone();
-                overflow.push(
-                    NyaMenuItem::action(t!(label))
-                        .icon(icon)
-                        .disabled(!enabled)
-                        .on_click(move |_, w, cx| handler(action, w, cx)),
-                );
-            } else {
-                bar = bar.child(
-                    NyaIconButton::new(id, icon)
-                        .metrics(metrics)
-                        .size(px(metrics.panel_action_size()))
-                        .icon_size(px(16.))
-                        .disabled(!enabled)
-                        .tooltip(t!(label))
-                        .on_click(on_action(&handler, action)),
-                );
-            }
-        }
-        if view.layout != ToolbarLayout::Narrow {
-            bar = bar.child(toolbar_separator(palette));
-        }
+    let preview = view.mode == NoteViewMode::Preview;
+    let mut overflow = Vec::new();
+    for (id, label, icon, enabled, action) in [
+        (
+            "note-undo",
+            "menu.undo",
+            "icons/notes/undo.svg",
+            view.can_undo,
+            EditorAction::Undo,
+        ),
+        (
+            "note-redo",
+            "menu.redo",
+            "icons/notes/redo.svg",
+            view.can_redo,
+            EditorAction::Redo,
+        ),
+    ] {
         if view.layout == ToolbarLayout::Narrow {
-            overflow.push(NyaMenuItem::separator());
-            overflow.push(NyaMenuItem::submenu(
-                t!("notes.formatHeading"),
-                heading_items(view, &handler),
-            ));
+            let handler = handler.clone();
+            overflow.push(
+                NyaMenuItem::action(t!(label))
+                    .icon(icon)
+                    .disabled(preview || !enabled)
+                    .on_click(move |_, w, cx| handler(action, w, cx)),
+            );
         } else {
             bar = bar.child(
-                div().w(px(40.)).flex_shrink_0().child(
-                    NyaDropdownMenu::new("note-format-heading")
-                        .label(
-                            view.formatting
-                                .heading()
-                                .map_or_else(|| "H".to_string(), |level| format!("H{level}")),
-                        )
-                        .tooltip(t!("notes.formatHeading"))
-                        .items(heading_items(view, &handler)),
-                ),
-            );
-        }
-        for command in [
-            MarkdownCommand::Bold,
-            MarkdownCommand::Italic,
-            MarkdownCommand::Underline,
-            MarkdownCommand::Strikethrough,
-            MarkdownCommand::InlineCode,
-            MarkdownCommand::Quote,
-            MarkdownCommand::Bullet,
-            MarkdownCommand::Numbered,
-            MarkdownCommand::Task,
-            MarkdownCommand::Table,
-            MarkdownCommand::Rule,
-        ] {
-            let visible = match view.layout {
-                ToolbarLayout::Wide => matches!(
-                    command,
-                    MarkdownCommand::Bold
-                        | MarkdownCommand::Italic
-                        | MarkdownCommand::InlineCode
-                        | MarkdownCommand::Quote
-                        | MarkdownCommand::Bullet
-                        | MarkdownCommand::Numbered
-                ),
-                ToolbarLayout::Compact => {
-                    matches!(command, MarkdownCommand::Bold | MarkdownCommand::Italic)
-                }
-                ToolbarLayout::Narrow => false,
-            };
-            if visible {
-                let (id, label, icon) = command_metadata(command);
-                let state = view.formatting.state(command);
-                bar = bar.child(
-                    NyaButton::new(format!("note-format-{id}"), "")
-                        .icon(icon)
-                        .variant(NyaButtonVariant::Ghost)
-                        .compact()
-                        .metrics(metrics)
-                        .width(px(metrics.panel_action_size()))
-                        .height(px(metrics.panel_action_size()))
-                        .selected(state == FormatState::On)
-                        .disabled(state == FormatState::Unavailable)
-                        .tooltip(format_tooltip(label, state))
-                        .on_click(on_action(&handler, EditorAction::Format(command))),
-                );
-            } else {
-                overflow.push(format_item(command, view, &handler));
-            }
-        }
-        if view.layout == ToolbarLayout::Wide {
-            bar = bar
-                .child(
-                    NyaIconButton::new("note-format-link", "icons/settings/link.svg")
-                        .metrics(metrics)
-                        .size(px(metrics.panel_action_size()))
-                        .icon_size(px(16.))
-                        .tooltip(t!("notes.linkDialogTitle"))
-                        .disabled(
-                            view.formatting.state(MarkdownCommand::Bold)
-                                == FormatState::Unavailable,
-                        )
-                        .on_click(on_action(&handler, EditorAction::Link)),
-                )
-                .child(
-                    div().w(px(28.)).flex_shrink_0().child(
-                        NyaDropdownMenu::new("note-format-code-block")
-                            .icon("icons/notes/code-block.svg")
-                            .icon_size(px(16.))
-                            .tooltip(t!("notes.codeBlockLanguage"))
-                            .scrollable(true)
-                            .items(language_items(view, &handler)),
-                    ),
-                );
-        } else {
-            let link = handler.clone();
-            overflow.push(
-                NyaMenuItem::action(t!("notes.linkDialogTitle"))
-                    .icon("icons/settings/link.svg")
-                    .disabled(
-                        view.formatting.state(MarkdownCommand::Bold) == FormatState::Unavailable,
-                    )
-                    .on_click(move |_, w, cx| link(EditorAction::Link, w, cx)),
-            );
-            overflow.push(NyaMenuItem::submenu(
-                t!("notes.codeBlockLanguage"),
-                language_items(view, &handler),
-            ));
-        }
-        bar = bar.child(
-            div().w(px(28.)).flex_shrink_0().child(
-                NyaDropdownMenu::new("note-format-more")
-                    .icon("icons/conn/more.svg")
+                NyaIconButton::new(id, icon)
+                    .metrics(metrics)
+                    .size(px(metrics.panel_action_size()))
                     .icon_size(px(16.))
-                    .tooltip(t!("notes.formatting"))
-                    .scrollable(true)
-                    .items(overflow),
+                    .disabled(preview || !enabled)
+                    .tooltip(t!(label))
+                    .on_click(on_action(&handler, action)),
+            );
+        }
+    }
+    if view.layout != ToolbarLayout::Narrow {
+        bar = bar.child(toolbar_separator(palette));
+    }
+    if view.layout == ToolbarLayout::Narrow {
+        overflow.push(NyaMenuItem::separator());
+        overflow.push(NyaMenuItem::submenu(
+            t!("notes.formatHeading"),
+            heading_items(view, &handler),
+        ));
+    } else {
+        bar = bar.child(
+            div().w(px(40.)).flex_shrink_0().child(
+                NyaDropdownMenu::new("note-format-heading")
+                    .disabled(preview)
+                    .label(
+                        view.formatting
+                            .heading()
+                            .map_or_else(|| "H".to_string(), |level| format!("H{level}")),
+                    )
+                    .tooltip(t!("notes.formatHeading"))
+                    .items(heading_items(view, &handler)),
             ),
         );
-        if view.layout != ToolbarLayout::Narrow {
-            bar = bar.child(toolbar_separator(palette));
+    }
+    for command in [
+        MarkdownCommand::Bold,
+        MarkdownCommand::Italic,
+        MarkdownCommand::Underline,
+        MarkdownCommand::Strikethrough,
+        MarkdownCommand::InlineCode,
+        MarkdownCommand::Quote,
+        MarkdownCommand::Bullet,
+        MarkdownCommand::Numbered,
+        MarkdownCommand::Task,
+        MarkdownCommand::Table,
+        MarkdownCommand::Rule,
+    ] {
+        let visible = match view.layout {
+            ToolbarLayout::Wide => matches!(
+                command,
+                MarkdownCommand::Bold
+                    | MarkdownCommand::Italic
+                    | MarkdownCommand::InlineCode
+                    | MarkdownCommand::Quote
+                    | MarkdownCommand::Bullet
+                    | MarkdownCommand::Numbered
+            ),
+            ToolbarLayout::Compact => {
+                matches!(command, MarkdownCommand::Bold | MarkdownCommand::Italic)
+            }
+            ToolbarLayout::Narrow => false,
+        };
+        if visible {
+            let (id, label, icon) = command_metadata(command);
+            let state = view.formatting.state(command);
+            bar = bar.child(
+                NyaButton::new(format!("note-format-{id}"), "")
+                    .icon(icon)
+                    .variant(NyaButtonVariant::Ghost)
+                    .compact()
+                    .metrics(metrics)
+                    .width(px(metrics.panel_action_size()))
+                    .height(px(metrics.panel_action_size()))
+                    .selected(state == FormatState::On)
+                    .disabled(preview || state == FormatState::Unavailable)
+                    .tooltip(format_tooltip(label, state))
+                    .on_click(on_action(&handler, EditorAction::Format(command))),
+            );
+        } else {
+            overflow.push(format_item(command, view, &handler));
         }
+    }
+    if view.layout == ToolbarLayout::Wide {
+        bar = bar
+            .child(
+                NyaIconButton::new("note-format-link", "icons/settings/link.svg")
+                    .metrics(metrics)
+                    .size(px(metrics.panel_action_size()))
+                    .icon_size(px(16.))
+                    .tooltip(t!("notes.linkDialogTitle"))
+                    .disabled(
+                        preview
+                            || view.formatting.state(MarkdownCommand::Bold)
+                                == FormatState::Unavailable,
+                    )
+                    .on_click(on_action(&handler, EditorAction::Link)),
+            )
+            .child(
+                div().w(px(28.)).flex_shrink_0().child(
+                    NyaDropdownMenu::new("note-format-code-block")
+                        .disabled(preview)
+                        .icon("icons/notes/code-block.svg")
+                        .icon_size(px(16.))
+                        .tooltip(t!("notes.codeBlockLanguage"))
+                        .scrollable(true)
+                        .items(language_items(view, &handler)),
+                ),
+            );
+    } else {
+        let link = handler.clone();
+        overflow.push(
+            NyaMenuItem::action(t!("notes.linkDialogTitle"))
+                .icon("icons/settings/link.svg")
+                .disabled(view.formatting.state(MarkdownCommand::Bold) == FormatState::Unavailable)
+                .on_click(move |_, w, cx| link(EditorAction::Link, w, cx)),
+        );
+        overflow.push(NyaMenuItem::submenu(
+            t!("notes.codeBlockLanguage"),
+            language_items(view, &handler),
+        ));
+    }
+    bar = bar.child(
+        div().w(px(28.)).flex_shrink_0().child(
+            NyaDropdownMenu::new("note-format-more")
+                .disabled(preview)
+                .icon("icons/conn/more.svg")
+                .icon_size(px(16.))
+                .tooltip(t!("notes.formatting"))
+                .scrollable(true)
+                .items(overflow),
+        ),
+    );
+    if view.layout != ToolbarLayout::Narrow {
+        bar = bar.child(toolbar_separator(palette));
     }
     let modes = [
         (
@@ -454,8 +455,16 @@ pub fn toolbar_with_metrics(
             ),
             (
                 "note-sync-scroll",
-                "notes.syncScroll",
-                "icons/notes/scroll-sync.svg",
+                if view.sync_scroll {
+                    "notes.disableSyncScroll"
+                } else {
+                    "notes.enableSyncScroll"
+                },
+                if view.sync_scroll {
+                    "icons/notes/scroll-sync.svg"
+                } else {
+                    "icons/notes/scroll-sync-off.svg"
+                },
                 view.sync_scroll,
                 view.mode != NoteViewMode::Split,
                 EditorAction::ToggleSyncScroll,

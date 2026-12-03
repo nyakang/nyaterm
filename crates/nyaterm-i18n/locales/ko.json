@@ -2489,6 +2489,8 @@
     "outline": "개요",
     "outlineEmpty": "이 노트에는 제목이 없습니다",
     "syncScroll": "소스와 미리보기 스크롤 동기화",
+    "enableSyncScroll": "스크롤 동기화 켜기",
+    "disableSyncScroll": "스크롤 동기화 끄기",
     "resetSplit": "분할 너비 균등하게 복원",
     "layout": "노트 레이아웃",
     "runClearTarget": "실행 대상 해제",
