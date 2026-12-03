@@ -5,7 +5,7 @@ use gpui::{
 use nyaterm_core::truncate_preview;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaContextMenu, NyaDialogWindowExt as _, NyaDropdownMenu,
-    NyaMenuItem, NyaScrollable as _, NyaTooltip,
+    NyaMenuItem, NyaTooltip,
 };
 use rust_i18n::t;
 
@@ -410,7 +410,7 @@ impl NyaTermApp {
                     .items_center()
                     .gap(px(3.))
                     .min_w_0()
-                    // The parent owns the scrollbar so it stays fixed while tabs scroll.
+                    // Keep scrolling without a scrollbar overlay covering the close buttons.
                     .overflow_x_scroll()
                     .overflow_y_hidden()
                     .track_scroll(&scroll)
@@ -432,8 +432,7 @@ impl NyaTermApp {
                         }
                     }))
                     .children(rows),
-            )
-            .horizontal_scrollbar(&scroll);
+            );
         div()
             .id("send-command.tabs")
             .debug_selector(|| "send-command.tabs".into())
