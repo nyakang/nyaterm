@@ -229,10 +229,12 @@ impl NyaButton {
         self.on_click = Some(Box::new(handler));
         self
     }
-}
 
-impl RenderOnce for NyaButton {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    // In debug builds the fluent builder has a large stack frame. Finish it
+    // before rendering the kit button so those frames do not accumulate inside
+    // deeply nested surfaces such as workspace Markdown previews.
+    #[inline(never)]
+    fn build(self, window: &mut Window, cx: &mut App) -> Button {
         let icon_only = self.label.is_empty()
             && self.rich_label.is_none()
             && self.icon_path.is_some()
@@ -351,7 +353,14 @@ impl RenderOnce for NyaButton {
         if let Some(radius) = self.radius {
             button = button.rounded(radius);
         }
-        button.disabled(self.disabled).render(window, cx)
+        button.disabled(self.disabled)
+    }
+}
+
+impl RenderOnce for NyaButton {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // Keep the kit render in this element scope for keyed focus state.
+        self.build(window, cx).render(window, cx)
     }
 }
 

@@ -229,6 +229,142 @@ fn note_moves_between_workspace_and_window_without_replacing_editor_state() {
     );
 }
 
+fn draw_runbook_note(cx: &mut gpui::VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    cx.run_until_parked();
+    let toolbar = cx.debug_bounds("note-editor-toolbar").unwrap();
+    let actions = cx.debug_bounds("note-code-actions-8").unwrap();
+    assert!(actions.top() >= toolbar.bottom());
+    for command in ["note-command-8-0", "note-command-8-4", "note-command-8-11"] {
+        let bounds = cx.debug_bounds(command).unwrap();
+        assert!(bounds.top() >= actions.bottom());
+        assert!(bounds.size.height > gpui::px(0.));
+    }
+}
+
+fn render_runbook_note_in_full_workspace_and_window() {
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let root = TestConfigDir::new("nyaterm-note-workspace-stack");
+    let app = crate::features::test_support::app_with_visible_local_session(
+        &mut cx,
+        root.path(),
+        "fixture",
+    );
+    app.update(&mut cx, |app, cx| {
+        app.sync_component_theme(cx);
+        app.session.mark_restore_complete();
+        app.shell.set_workspace_pane_layout_restored(true);
+        app.shell.complete_terminal_windows_restore();
+        app.reconcile_terminal_windows();
+    });
+    let (_, vcx) = cx.add_window_view(|window, cx| nya_root(app.clone(), window, cx));
+    let handle = vcx.update(|window, _| window.window_handle().downcast().unwrap());
+    app.update(vcx, |app, _| app.shell.remember_main_window(handle));
+    let source = "# test\n\n```bash\npwd\nls -la\ndocker ps\n```";
+    let view = vcx.update(|window, cx| {
+        cx.new(|cx| {
+            NoteEditor::new(
+                app.clone(),
+                NoteDocument {
+                    id: "stack-note".into(),
+                    parent_id: None,
+                    title: "Test".into(),
+                    markdown: source.into(),
+                    sort_order: 0,
+                    revision: 1,
+                    created_at_ms: 1,
+                    updated_at_ms: 1,
+                    extra: Default::default(),
+                },
+                ChildWindowSpec::document("Note".into(), 1040., 760.).chrome(),
+                window,
+                cx,
+            )
+        })
+    });
+    app.update(vcx, |app, cx| {
+        app.notes
+            .register_editor_view("stack-note".into(), view.clone());
+        app.open_note_editor("stack-note".into(), cx);
+    });
+    // Use the complete application root: the shallow host used by the state
+    // migration test misses the Windows main-window rendering stack depth.
+    draw_runbook_note(vcx);
+    let surface = view.read_with(vcx, |view, _| view.editor.entity_id());
+    for detached in [true, false] {
+        app.update(vcx, |app, cx| {
+            if detached {
+                app.open_note_editor_as_window("stack-note".into(), cx);
+            } else {
+                app.open_note_editor("stack-note".into(), cx);
+            }
+        });
+        vcx.run_until_parked();
+        if detached {
+            let handle =
+                app.read_with(vcx, |app, _| app.notes.editor_window("stack-note").unwrap());
+            let mut detached_cx = gpui::VisualTestContext::from_window(handle.into(), vcx);
+            draw_runbook_note(&mut detached_cx);
+        } else {
+            draw_runbook_note(vcx);
+        }
+        view.read_with(vcx, |view, cx| {
+            assert_eq!(view.in_workspace, !detached);
+            assert_eq!(view.editor.entity_id(), surface);
+            assert_eq!(view.editor.read(cx).value(cx), source);
+            assert!(!view.dirty);
+        });
+    }
+}
+
+#[test]
+fn runbook_note_renders_in_full_workspace_with_limited_stack() {
+    const CHILD: &str = "NYATERM_NOTE_STACK_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "features::notes::editor::preview_tests::runbook_note_renders_in_full_workspace_with_limited_stack",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("start note stack regression subprocess");
+        let started = std::time::Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            if started.elapsed() > std::time::Duration::from_secs(60) {
+                child.kill().unwrap();
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "note stack regression failed: {}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        return;
+    }
+    // Match the Windows main thread's one-MiB budget. Linux's smaller rendering
+    // frames need a tighter budget to exercise the same nested button overflow.
+    let stack_kib = if cfg!(target_os = "linux") { 896 } else { 1024 };
+    std::thread::Builder::new()
+        .name("limited-stack-note-workspace".into())
+        .stack_size(stack_kib * 1024)
+        .spawn(render_runbook_note_in_full_workspace_and_window)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
 #[test]
 fn cancelling_conflicted_note_batch_close_keeps_all_tabs() {
     use nyaterm_notes_gpui::editor::SaveStatus;
