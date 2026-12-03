@@ -458,6 +458,11 @@ pub(crate) enum KeywordHighlightPathPromptKind {
 #[derive(Debug)]
 pub(crate) enum KeywordHighlightPathPromptResult {
     Imported {
+        /// The merged configuration as persisted by the import itself. The
+        /// settings state must adopt it synchronously (before the open draft
+        /// is rebased) or the draft baseline stays stale and every later
+        /// apply fails the optimistic-concurrency check (#1449).
+        config: nyaterm_core::KeywordHighlightConfig,
         imported_rules: usize,
         updated_rules: usize,
         total_rules: usize,

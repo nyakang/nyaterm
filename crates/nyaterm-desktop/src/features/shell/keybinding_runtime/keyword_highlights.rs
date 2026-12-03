@@ -2,7 +2,7 @@ use rust_i18n::t;
 
 use gpui::{Context, KeyDownEvent, PathPromptOptions, SharedString, Window};
 use nyaterm_core::KeywordHighlightRule;
-use nyaterm_store::{StoreDomain, store_request};
+use nyaterm_store::StoreDomain;
 
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job, text_inputs::TextInputSetup};
 use crate::models::{KeywordHighlightEditorField, KeywordHighlightPathPromptResult};
@@ -101,11 +101,14 @@ impl NyaTermApp {
                                     .request_mutation_fn(StoreDomain::Settings, move |database| {
                                         database.import_keyword_highlights_json(&raw)
                                     }) {
-                                    Ok((_, result)) => KeywordHighlightPathPromptResult::Imported {
-                                        imported_rules: result.imported_rules,
-                                        updated_rules: result.updated_rules,
-                                        total_rules: result.total_rules,
-                                    },
+                                    Ok((config, result)) => {
+                                        KeywordHighlightPathPromptResult::Imported {
+                                            config,
+                                            imported_rules: result.imported_rules,
+                                            updated_rules: result.updated_rules,
+                                            total_rules: result.total_rules,
+                                        }
+                                    }
                                     Err(error) => {
                                         KeywordHighlightPathPromptResult::Failed(error.to_string())
                                     }
@@ -144,11 +147,19 @@ impl NyaTermApp {
         }
         match result {
             KeywordHighlightPathPromptResult::Imported {
+                config,
                 imported_rules,
                 updated_rules,
                 total_rules,
             } => {
-                self.refresh_keyword_highlights(cx);
+                // The import already persisted the merged rules, so adopt them
+                // synchronously and rebase the open draft in the same update.
+                // Rebuilding the draft baseline before the new config lands in
+                // `settings` would snapshot the pre-import rules and make every
+                // later apply fail the keyword concurrency check (#1449).
+                self.invalidate_paint_theme_caches();
+                self.settings.replace_keyword_config(config);
+                self.forget_text_inputs("keyword.highlight.");
                 self.rebase_open_settings_draft(cx);
                 self.shell.set_status(format!(
                     "imported {imported_rules} keyword highlight rule(s), updated {updated_rules}, total {total_rules}"
@@ -172,31 +183,6 @@ impl NyaTermApp {
                 );
             }
         }
-    }
-
-    pub(in crate::features) fn refresh_keyword_highlights(&mut self, cx: &mut Context<Self>) {
-        self.invalidate_paint_theme_caches();
-        self.submit_store_request(
-            0,
-            store_request(StoreDomain::Settings, |store| {
-                store.load_keyword_highlights()
-            }),
-            |this, event, cx| {
-                match event.outcome {
-                    Ok(config) => {
-                        this.settings.replace_keyword_config(config);
-                        this.forget_text_inputs("keyword.highlight.");
-                    }
-                    Err(error) => {
-                        let message = format!("keyword highlight refresh failed: {error}");
-                        this.shell.set_status(message.clone());
-                        this.settings.update_store_status(message, false);
-                    }
-                }
-                cx.notify();
-            },
-            cx,
-        );
     }
 
     pub(in crate::features) fn toggle_keyword_highlight_builtin(
