@@ -49,6 +49,11 @@ fn canonical_locale(language: &str) -> Option<Cow<'static, str>> {
         .unwrap_or(&normalized_input);
     let lower = requested.to_ascii_lowercase();
 
+    // These are explicit untranslated-message preferences, not unsupported
+    // languages to skip when walking a LANGUAGE preference list.
+    if matches!(lower.as_str(), "c" | "posix") {
+        return Some(Cow::Borrowed(FALLBACK_LOCALE));
+    }
     if is_simplified_chinese(&lower) {
         return Some(Cow::Borrowed(SIMPLIFIED_CHINESE_LOCALE));
     }
@@ -77,14 +82,43 @@ fn canonical_locale(language: &str) -> Option<Cow<'static, str>> {
 /// one NyaTerm ships. Callers should only use this when the user has never
 /// chosen a language, so an explicit `en` setting is not overwritten.
 pub fn detect_system_locale() -> String {
-    let locales: Vec<String> = sys_locale::get_locales().collect();
-    detect_locale_from_list(locales.iter().map(String::as_str))
+    #[cfg(target_os = "linux")]
+    {
+        detect_linux_locale()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        detect_locale_from_list(sys_locale::get_locales())
+    }
 }
 
-pub(crate) fn detect_locale_from_list<'a>(locales: impl IntoIterator<Item = &'a str>) -> String {
+#[cfg(target_os = "linux")]
+fn detect_linux_locale() -> String {
+    // These variables override each other; they are not a preference list.
+    // sys-locale flattens them together with LANGUAGE, losing that distinction.
+    let message_locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .find(|value| !value.trim().is_empty());
+    if matches!(
+        message_locale.as_deref().map(str::trim),
+        Some("C" | "POSIX")
+    ) {
+        return FALLBACK_LOCALE.to_string();
+    }
+
+    // LANGUAGE takes precedence for translated messages, including C.UTF-8.
+    // Only the exact C/POSIX locales above disable translation altogether.
+    let languages = std::env::var("LANGUAGE").unwrap_or_default();
+    detect_locale_from_list(languages.split(':').chain(message_locale.as_deref()))
+}
+
+pub(crate) fn detect_locale_from_list<S: AsRef<str>>(
+    locales: impl IntoIterator<Item = S>,
+) -> String {
     locales
         .into_iter()
-        .find_map(|locale| canonical_locale(locale).map(Cow::into_owned))
+        .find_map(|locale| canonical_locale(locale.as_ref()).map(Cow::into_owned))
         .unwrap_or_else(|| FALLBACK_LOCALE.to_string())
 }
 
