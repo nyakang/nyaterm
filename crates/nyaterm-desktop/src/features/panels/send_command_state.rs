@@ -72,7 +72,7 @@ struct SendCommandOptionsState {
     target: SendCommandTarget,
     count: Option<u32>,
     count_input: String,
-    interval_seconds: f64,
+    interval_ms: u64,
     interval_input: String,
 }
 
@@ -114,7 +114,7 @@ pub(in crate::features) struct SendCommandRunState {
     pub cancel: Arc<AtomicBool>,
     pub infinite: bool,
     pub rounds: u32,
-    pub interval_seconds: f64,
+    pub interval_ms: u64,
     pub raw_units: bool,
 }
 
@@ -355,10 +355,7 @@ impl SendCommandFeatureState {
         if nyaterm_core::send_command::parse_interval_ms(&self.active().options.interval_input)
             .is_none()
         {
-            return Err(
-                "interval must be between 0 and 60 seconds with at most three decimal places"
-                    .into(),
-            );
+            return Err(rust_i18n::t!("quickCommands.errorSegmentedIntervalInvalid").to_string());
         }
         if self.active().options.data_type == SendCommandDataType::Hex
             && self.active().composer.hex.read(cx).error().is_some()
@@ -457,7 +454,7 @@ impl SendCommandFeatureState {
             cancel,
             infinite,
             rounds,
-            interval_seconds: self.active_mut().options.interval_seconds.max(0.0),
+            interval_ms: self.active().options.interval_ms,
             raw_units: self.active_mut().options.data_type == SendCommandDataType::Hex,
         }
     }
@@ -738,9 +735,7 @@ impl SendCommandOptionsState {
     }
 
     fn sync_interval_input(&mut self) {
-        self.interval_input = nyaterm_core::send_command::format_interval_ms(
-            (self.interval_seconds * 1000.0).round() as u64,
-        );
+        self.interval_input = nyaterm_core::send_command::format_interval_ms(self.interval_ms);
     }
 
     fn count_label(&self) -> String {
@@ -752,18 +747,18 @@ impl SendCommandOptionsState {
     fn apply_interval_input(&mut self, live: bool) {
         if let Some(interval) = nyaterm_core::send_command::parse_interval_ms(&self.interval_input)
         {
-            self.interval_seconds = interval as f64 / 1000.0;
+            self.interval_ms = interval;
         } else if !live {
             self.apply_default_interval();
         }
     }
 
     fn apply_default_interval(&mut self) {
-        self.interval_seconds = match (self.data_type, self.mode()) {
-            (SendCommandDataType::Hex, SendCommandMode::Byte) => 0.02,
-            (SendCommandDataType::Hex, _) => 0.0,
-            (SendCommandDataType::Text, SendCommandMode::Line) => 1.0,
-            (SendCommandDataType::Text, _) => 0.02,
+        self.interval_ms = match (self.data_type, self.mode()) {
+            (SendCommandDataType::Hex, SendCommandMode::Byte) => 20,
+            (SendCommandDataType::Hex, _) => 0,
+            (SendCommandDataType::Text, SendCommandMode::Line) => 1_000,
+            (SendCommandDataType::Text, _) => 20,
         };
     }
 }

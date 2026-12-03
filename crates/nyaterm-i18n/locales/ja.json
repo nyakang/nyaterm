@@ -2845,7 +2845,7 @@
     "emptyCommand": "コマンドが空です",
     "errorCommandRequired": "コマンドは必須です",
     "errorLabelRequired": "ラベルは必須です",
-    "errorSegmentedIntervalInvalid": "送信間隔は 0～60 秒の数値で入力してください。",
+    "errorSegmentedIntervalInvalid": "有効な 0 以上の秒数を小数点以下 3 桁以内で入力してください。",
     "executeHint": "コマンドを送信してすぐに実行します。",
     "executeImmediately": "今すぐ実行",
     "executionMode": "モード",

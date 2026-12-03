@@ -1851,7 +1851,7 @@ mod tests {
 
     #[test]
     fn quick_editor_restores_millisecond_intervals_without_rounding() {
-        for interval_ms in [1, 15, 999, 1001, 60000] {
+        for interval_ms in [1, 15, 999, 1001, 60000, 300001, 3600000, u64::MAX] {
             let mut saved = command("milliseconds");
             saved.segmented_send = Some(nyaterm_core::QuickCommandSegmentedSend {
                 interval_ms,

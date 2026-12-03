@@ -2845,7 +2845,7 @@
     "emptyCommand": "빈 명령",
     "errorCommandRequired": "명령이 필요합니다",
     "errorLabelRequired": "레이블이 필요합니다",
-    "errorSegmentedIntervalInvalid": "전송 간격은 0~60초 사이의 숫자여야 합니다.",
+    "errorSegmentedIntervalInvalid": "유효한 0 이상의 초 단위 값을 소수점 이하 3자리까지 입력하세요.",
     "executeHint": "명령을 보내고 즉시 실행합니다.",
     "executeImmediately": "즉시 실행",
     "executionMode": "모드",

@@ -2845,7 +2845,7 @@
     "emptyCommand": "Comando vazio",
     "errorCommandRequired": "Comando necessário",
     "errorLabelRequired": "Rótulo obrigatório",
-    "errorSegmentedIntervalInvalid": "O intervalo deve ser um número entre 0 e 60 segundos.",
+    "errorSegmentedIntervalInvalid": "Insira um intervalo válido e não negativo em segundos, com até 3 casas decimais.",
     "executeHint": "Envie o comando e execute-o imediatamente.",
     "executeImmediately": "Corra agora",
     "executionMode": "Modo",

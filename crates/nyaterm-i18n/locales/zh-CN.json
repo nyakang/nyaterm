@@ -2845,7 +2845,7 @@
     "emptyCommand": "命令为空",
     "errorCommandRequired": "命令脚本不能为空",
     "errorLabelRequired": "标签名称不能为空",
-    "errorSegmentedIntervalInvalid": "发送间隔必须是 0 到 60 之间的数字。",
+    "errorSegmentedIntervalInvalid": "请输入有效的非负秒数，最多保留 3 位小数。",
     "executeHint": "发送命令并立即执行。",
     "executeImmediately": "立即执行",
     "executionMode": "执行模式",
