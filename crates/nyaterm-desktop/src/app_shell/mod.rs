@@ -63,6 +63,7 @@ actions!(
 pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([native_new_window_key_binding()]);
     native_menu::init(cx);
+    controller::system_notifications::init(cx);
 }
 
 fn native_new_window_key_binding() -> KeyBinding {

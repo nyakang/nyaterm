@@ -4,16 +4,17 @@ use nyaterm_core::models::workspace_layout::{BaseLayoutMode, LayoutActivityBars,
 use super::{app, finish_settings_apply};
 
 #[test]
-fn layout_preferences_are_staged_without_preview_and_cancel_preserves_live_layout() {
+fn layout_mode_is_immediate_but_cancel_discards_only_custom_options() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app(&mut cx);
     app.update(&mut cx, |app, cx| {
         app.begin_settings_draft(cx);
-        app.stage_workspace_layout_mode(BaseLayoutMode::Compact, cx);
+        app.set_workspace_layout_mode(BaseLayoutMode::Compact, cx);
+        assert!(!app.settings_draft_dirty());
         app.stage_workspace_layout_option("workspace-layout-titlebar", "separate", cx);
         assert!(app.settings_draft_dirty());
-        assert_eq!(app.workspace_layout_mode(), BaseLayoutMode::Standard);
+        assert_eq!(app.workspace_layout_mode(), BaseLayoutMode::Compact);
         assert_ne!(
             app.workspace_layout_profile(BaseLayoutMode::Compact)
                 .overrides
@@ -21,7 +22,7 @@ fn layout_preferences_are_staged_without_preview_and_cancel_preserves_live_layou
             LayoutTitleBar::Separate
         );
         app.cancel_settings(cx);
-        assert_eq!(app.workspace_layout_mode(), BaseLayoutMode::Standard);
+        assert_eq!(app.workspace_layout_mode(), BaseLayoutMode::Compact);
         assert_ne!(
             app.workspace_layout_profile(BaseLayoutMode::Compact)
                 .overrides
@@ -32,27 +33,27 @@ fn layout_preferences_are_staged_without_preview_and_cancel_preserves_live_layou
 }
 
 #[test]
-fn applying_layout_draft_keeps_both_modes_edits_and_only_then_switches_current_window() {
+fn applying_layout_draft_keeps_both_modes_edits_without_changing_current_mode() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app(&mut cx);
     app.update(&mut cx, |app, cx| {
         app.begin_settings_draft(cx);
         app.stage_workspace_layout_option("workspace-layout-activity", "left", cx);
-        app.stage_workspace_layout_mode(BaseLayoutMode::Compact, cx);
+        app.set_workspace_layout_mode(BaseLayoutMode::Compact, cx);
         app.stage_workspace_layout_option("workspace-layout-titlebar", "separate", cx);
-        app.stage_workspace_layout_mode(BaseLayoutMode::Standard, cx);
+        app.set_workspace_layout_mode(BaseLayoutMode::Standard, cx);
         assert_eq!(
             app.settings
                 .workspace_layout_draft()
                 .unwrap()
-                .selected()
+                .profile(&BaseLayoutMode::Standard)
                 .overrides
                 .activity_bars,
             LayoutActivityBars::Left
         );
-        app.stage_workspace_layout_mode(BaseLayoutMode::Compact, cx);
-        assert_eq!(app.workspace_layout_mode(), BaseLayoutMode::Standard);
+        app.set_workspace_layout_mode(BaseLayoutMode::Compact, cx);
+        assert_eq!(app.workspace_layout_mode(), BaseLayoutMode::Compact);
         app.apply_settings_draft(false, cx);
     });
     finish_settings_apply(&app, &mut cx);
@@ -75,25 +76,70 @@ fn applying_layout_draft_keeps_both_modes_edits_and_only_then_switches_current_w
 }
 
 #[test]
-fn focus_is_immediate_without_dirtying_a_layout_draft_or_canceling_other_edits() {
+fn selecting_modes_is_immediate_idempotent_and_does_not_dirty_settings() {
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app(&mut cx);
     app.update(&mut cx, |app, cx| {
         app.begin_settings_draft(cx);
-        app.toggle_workspace_focus(cx);
+        app.set_workspace_layout_mode(BaseLayoutMode::Compact, cx);
+        let before = app.capture_workspace_ui_state();
+        app.set_workspace_layout_mode(BaseLayoutMode::Compact, cx);
+        assert_eq!(app.capture_workspace_ui_state(), before);
+        app.enter_workspace_focus(cx);
+        app.enter_workspace_focus(cx);
         assert!(app.workspace_focus_active());
         assert!(!app.settings_draft_dirty());
-        app.stage_workspace_layout_mode(BaseLayoutMode::Compact, cx);
-        app.toggle_workspace_focus(cx);
-        assert!(!app.workspace_focus_active());
-        assert!(app.settings_draft_dirty());
+        let snapshot = app.build_settings_snapshot();
+        assert!(snapshot.settings.workspace_focus_active);
         assert_eq!(
-            app.settings.workspace_layout_draft().unwrap().selected_mode,
+            snapshot.settings.workspace_layout_mode,
             BaseLayoutMode::Compact
         );
+        app.toggle_workspace_focus(cx);
+        assert_eq!(app.capture_workspace_ui_state(), before);
+        app.enter_workspace_focus(cx);
+        app.set_workspace_layout_mode(BaseLayoutMode::Standard, cx);
+        assert!(!app.workspace_focus_active());
+        assert!(!app.settings_draft_dirty());
+        let snapshot = app.build_settings_snapshot();
+        assert!(!snapshot.settings.workspace_focus_active);
+        assert_eq!(
+            snapshot.settings.workspace_layout_mode,
+            BaseLayoutMode::Standard
+        );
+    });
+}
+
+#[test]
+fn focus_edits_its_base_profile_and_cancel_preserves_focus() {
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx);
+    app.update(&mut cx, |app, cx| {
+        app.begin_settings_draft(cx);
+        app.set_workspace_layout_mode(BaseLayoutMode::Compact, cx);
+        app.enter_workspace_focus(cx);
+        app.stage_workspace_layout_option("workspace-layout-titlebar", "separate", cx);
+        assert_eq!(
+            app.settings
+                .workspace_layout_draft()
+                .unwrap()
+                .compact
+                .overrides
+                .title_bar,
+            LayoutTitleBar::Separate
+        );
         app.cancel_settings(cx);
-        assert_eq!(app.workspace_layout_mode(), BaseLayoutMode::Standard);
+        assert!(app.workspace_focus_active());
+        assert_eq!(app.workspace_layout_mode(), BaseLayoutMode::Compact);
+        app.toggle_workspace_focus(cx);
+        assert_ne!(
+            app.workspace_layout_profile(BaseLayoutMode::Compact)
+                .overrides
+                .title_bar,
+            LayoutTitleBar::Separate
+        );
     });
 }
 
@@ -104,8 +150,8 @@ fn applying_unrelated_settings_does_not_restore_a_stale_layout_selection() {
     let app = app(&mut cx);
     app.update(&mut cx, |app, cx| {
         app.begin_settings_draft(cx);
+        app.stage_workspace_layout_option("workspace-layout-activity", "left", cx);
         app.set_workspace_layout_mode(BaseLayoutMode::Compact, cx);
-        assert!(!app.settings_draft_dirty());
         app.apply_settings_draft(false, cx);
     });
     finish_settings_apply(&app, &mut cx);

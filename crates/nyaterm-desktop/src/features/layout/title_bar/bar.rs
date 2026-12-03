@@ -204,7 +204,7 @@ impl NyaTermApp {
                             this.child(menu_bar)
                         })
                     })
-                    .child(self.workspace_layout_controls(cx)),
+                    .child(self.workspace_tools_controls(cx)),
             )
             .child(
                 div()
@@ -274,6 +274,7 @@ impl NyaTermApp {
                                 })),
                         )
                     })
+                    .child(self.workspace_layout_control(cx))
                     .child(div().w(px(10.)).h_full().map(|this| {
                         let on_event = cx.listener(Self::handle_title_drag_event);
                         title_drag_region(

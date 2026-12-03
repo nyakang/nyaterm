@@ -23,7 +23,6 @@ impl WorkspaceLayoutPreferenceDraft {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::features) struct SettingsWorkspaceLayoutDraft {
-    pub selected_mode: BaseLayoutMode,
     pub standard: WorkspaceLayoutPreferenceDraft,
     pub compact: WorkspaceLayoutPreferenceDraft,
 }
@@ -32,25 +31,26 @@ impl SettingsWorkspaceLayoutDraft {
     /// Merge only edited preferences, preserving unrelated changes made while Settings is open.
     pub(in crate::features) fn reconcile(&self, base: &Self, live: &Self) -> Option<Self> {
         Some(Self {
-            selected_mode: merge_field(
-                &base.selected_mode,
-                &self.selected_mode,
-                &live.selected_mode,
-            )?,
             standard: self.standard.reconcile(&base.standard, &live.standard)?,
             compact: self.compact.reconcile(&base.compact, &live.compact)?,
         })
     }
 
-    pub(in crate::features) fn selected(&self) -> &WorkspaceLayoutPreferenceDraft {
-        match self.selected_mode {
+    pub(in crate::features) fn profile(
+        &self,
+        mode: &BaseLayoutMode,
+    ) -> &WorkspaceLayoutPreferenceDraft {
+        match mode {
             BaseLayoutMode::Compact => &self.compact,
             BaseLayoutMode::Standard | BaseLayoutMode::Unknown(_) => &self.standard,
         }
     }
 
-    pub(in crate::features) fn selected_mut(&mut self) -> &mut WorkspaceLayoutPreferenceDraft {
-        match self.selected_mode {
+    pub(in crate::features) fn profile_mut(
+        &mut self,
+        mode: &BaseLayoutMode,
+    ) -> &mut WorkspaceLayoutPreferenceDraft {
+        match mode {
             BaseLayoutMode::Compact => &mut self.compact,
             BaseLayoutMode::Standard | BaseLayoutMode::Unknown(_) => &mut self.standard,
         }

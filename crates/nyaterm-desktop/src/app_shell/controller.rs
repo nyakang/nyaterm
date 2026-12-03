@@ -38,6 +38,7 @@ mod restart;
 mod shutdown;
 #[cfg(test)]
 mod shutdown_tests;
+pub(super) mod system_notifications;
 #[cfg(test)]
 mod tab_drag_tests;
 mod tab_moves;

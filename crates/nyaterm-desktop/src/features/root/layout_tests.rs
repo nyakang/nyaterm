@@ -4,6 +4,7 @@ use gpui::{
 };
 use nyaterm_core::models::workspace_layout::BaseLayoutMode;
 
+use crate::features::layout::title_bar::definition::TitleMenuCommand;
 use crate::features::{NyaTermApp, test_support::app_with_visible_local_session};
 use crate::models::BottomPanelMode;
 use crate::test_support::{TestAppCleanup, TestConfigDir};
@@ -84,4 +85,69 @@ fn compact_tabs_fit_the_title_bar_and_focus_bottom_tools_preserve_terminal_geome
         app.read_with(cx, |app, _| app.shell.bottom_panel_mode()),
         BottomPanelMode::Hidden
     );
+}
+
+#[test]
+fn layout_menu_stays_on_the_right_and_tools_only_appear_in_compact_or_focus() {
+    let root = TestConfigDir::new("nyaterm-workspace-layout-controls");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "local");
+    app.update(&mut cx, |app, cx| {
+        app.sync_component_theme(cx);
+        app.session.mark_restore_complete();
+        app.shell.set_workspace_pane_layout_restored(true);
+        app.shell.complete_terminal_windows_restore();
+    });
+    let (_, cx) = cx.add_window_view(|_, cx| {
+        cx.observe(&app, |_, _, cx| cx.notify()).detach();
+        LayoutFixture(app.clone())
+    });
+    for width in [1200., 700., 430.] {
+        app.update(cx, |app, _| {
+            app.shell.set_viewport_size_for_test((width, 800.))
+        });
+        cx.simulate_resize(size(px(width), px(800.)));
+        for (command, tools_visible, selected_index) in [
+            (
+                TitleMenuCommand::SetWorkspaceLayoutMode(BaseLayoutMode::Standard),
+                false,
+                0,
+            ),
+            (
+                TitleMenuCommand::SetWorkspaceLayoutMode(BaseLayoutMode::Compact),
+                true,
+                1,
+            ),
+            (TitleMenuCommand::EnterWorkspaceFocus, true, 2),
+            (TitleMenuCommand::EnterWorkspaceFocus, true, 2),
+            (
+                TitleMenuCommand::SetWorkspaceLayoutMode(BaseLayoutMode::Standard),
+                false,
+                0,
+            ),
+        ] {
+            cx.update(|window, cx| {
+                app.update(cx, |app, cx| {
+                    app.execute_title_menu_command(&command, window, cx);
+                    let items = app.workspace_layout_menu_definitions(cx);
+                    assert_eq!(items.iter().filter(|item| item.checked).count(), 1);
+                    assert!(items[selected_index].checked);
+                });
+            });
+            draw(cx);
+            let layout = cx
+                .debug_bounds("workspace-layout-control")
+                .expect("layout trigger");
+            assert!(layout.origin.x > px(width / 2.));
+            assert!(layout.right() <= px(width));
+            assert_eq!(
+                cx.debug_bounds("workspace-tools-control").is_some(),
+                tools_visible
+            );
+            if let Some(tools) = cx.debug_bounds("workspace-tools-control") {
+                assert!(tools.right() < layout.origin.x);
+            }
+        }
+    }
 }
