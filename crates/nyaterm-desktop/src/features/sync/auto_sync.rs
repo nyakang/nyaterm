@@ -19,10 +19,27 @@ use super::cloud_sync_provider::{
 
 pub(crate) use nyaterm_sync::auto_sync::AutoSyncTrigger;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AutoSyncSkipReason {
+    StartupCheckDisabled,
+    AutoPushDisabled,
+    LocalUnchanged,
+}
+
+impl AutoSyncSkipReason {
+    fn diagnostic_name(self) -> &'static str {
+        match self {
+            Self::StartupCheckDisabled => "startup_check_disabled",
+            Self::AutoPushDisabled => "auto_push_disabled",
+            Self::LocalUnchanged => "local_unchanged",
+        }
+    }
+}
+
 pub(crate) enum AutoSyncResult {
     V4(super::cloud_sync_v4::SyncReport),
     Disabled,
-    Skipped,
+    Skipped(AutoSyncSkipReason),
     Debouncing(Duration),
     Busy,
     RemoteAvailable {
@@ -52,10 +69,10 @@ pub(crate) fn run_auto_sync(
     let result = run_auto_sync_inner(store, runtime, request, before_apply, controls);
     scope.finish(&result);
     match &result {
-        Ok(AutoSyncResult::Disabled) => scope.skipped("disabled"),
-        Ok(AutoSyncResult::Skipped) => scope.skipped("skipped"),
-        Ok(AutoSyncResult::Busy) => scope.skipped("busy"),
-        Ok(AutoSyncResult::Debouncing(_)) => scope.skipped("debouncing"),
+        Ok(AutoSyncResult::Disabled) => scope.skipped("disabled", "sync_disabled"),
+        Ok(AutoSyncResult::Skipped(reason)) => scope.skipped("skipped", reason.diagnostic_name()),
+        Ok(AutoSyncResult::Busy) => scope.skipped("busy", "operation_busy"),
+        Ok(AutoSyncResult::Debouncing(_)) => scope.skipped("debouncing", "local_change_debounce"),
         _ => {}
     }
     result
@@ -124,7 +141,7 @@ fn run_auto_sync_inner(
                 .load(std::sync::atomic::Ordering::Acquire)
                 && !super::cloud_sync_selected::needs_remote(store, &settings, &options)?
             {
-                return Ok(AutoSyncResult::Skipped);
+                return Ok(AutoSyncResult::Skipped(AutoSyncSkipReason::LocalUnchanged));
             }
         }
         let preview =
@@ -159,7 +176,7 @@ fn run_auto_sync_inner(
                 &controls.sync,
             )?
             else {
-                return Ok(AutoSyncResult::Skipped);
+                return Ok(AutoSyncResult::Skipped(AutoSyncSkipReason::LocalUnchanged));
             };
             preview
         } else {
@@ -189,7 +206,16 @@ fn run_auto_sync_inner(
             && (preview.apply.local.deferred.is_empty()
                 || preview.apply.local.applied_generation == preview.apply.generation)
         {
-            return Ok(AutoSyncResult::Skipped);
+            // Unlike a preflight skip, this preview inspected the remote and
+            // found no remaining work. Complete the scheduler's deferred pull
+            // and refresh the UI with the check timestamp persisted by preview.
+            controls.sync.checkpoint()?;
+            let state = store
+                .request_fn(StoreDomain::CloudSync, |database| {
+                    database.load_cloud_sync_state()
+                })
+                .map_err(|error| CloudSyncError::LocalStore(error.category().to_string()))?;
+            return Ok(AutoSyncResult::UpToDate(Box::new(state)));
         }
         before_apply()?;
         return super::cloud_sync_v4::apply_and_publish(
@@ -217,7 +243,7 @@ fn run_auto_sync_inner(
                 == Some(local.sync_content_hash()?.as_str())
             {
                 controls.sync.checkpoint()?;
-                return Ok(AutoSyncResult::Skipped);
+                return Ok(AutoSyncResult::Skipped(AutoSyncSkipReason::LocalUnchanged));
             }
         }
     }
@@ -291,11 +317,15 @@ fn auto_sync_skip(
         return Some(AutoSyncResult::Disabled);
     }
     if trigger == AutoSyncTrigger::Startup && !settings.auto_check_on_startup {
-        return Some(AutoSyncResult::Skipped);
+        return Some(AutoSyncResult::Skipped(
+            AutoSyncSkipReason::StartupCheckDisabled,
+        ));
     }
     if trigger == AutoSyncTrigger::Change {
         if !settings.auto_push_on_change {
-            return Some(AutoSyncResult::Skipped);
+            return Some(AutoSyncResult::Skipped(
+                AutoSyncSkipReason::AutoPushDisabled,
+            ));
         }
         let debounce = Duration::from_secs(settings.sync_debounce_seconds.clamp(1, 3_600));
         if change_elapsed < debounce {
@@ -425,9 +455,59 @@ impl NyaTermApp {
 
 #[cfg(test)]
 mod tests {
-    use super::{AutoSyncResult, AutoSyncTrigger, auto_sync_skip};
+    use super::{AutoSyncResult, AutoSyncSkipReason, AutoSyncTrigger, auto_sync_skip};
     use nyaterm_core::CloudSyncSettings;
     use std::time::Duration;
+
+    #[test]
+    fn checked_noop_replaces_the_remote_available_status_and_check_timestamp() {
+        use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
+        use crate::features::NyaTermApp;
+        use crate::test_support::{TestAppCleanup, TestConfigDir};
+        use gpui::{AppContext as _, TestAppContext};
+        use nyaterm_core::{AppRuntime, CloudSyncState, RuntimeMode};
+
+        let dir = TestConfigDir::new("nyaterm-auto-sync-noop-status");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let runtime = AppRuntime::from_parts_for_test(
+            RuntimeMode::Portable,
+            dir.path().into(),
+            dir.join("config"),
+            dir.join("logs"),
+            dir.join("cache"),
+            None,
+        );
+        let stores = UiStoreHandles {
+            startup_restore: cx.new(|_| StartupRestoreStore::default()),
+            overlays: cx.new(|_| OverlayStore::default()),
+        };
+        let app = cx.new(|cx| NyaTermApp::new(runtime, stores, cx));
+        app.update(&mut cx, |app, cx| {
+            app.apply_auto_cloud_sync_result(
+                &Ok(AutoSyncResult::RemoteAvailable {
+                    retry_when_safe: true,
+                    revision: None,
+                }),
+                cx,
+            );
+            assert_eq!(
+                app.cloud_sync.status(),
+                rust_i18n::t!("settings.syncRemoteAvailable")
+            );
+            let state = CloudSyncState {
+                last_checked_at_ms: Some(123),
+                ..Default::default()
+            };
+            app.apply_auto_cloud_sync_result(&Ok(AutoSyncResult::UpToDate(Box::new(state))), cx);
+            assert_eq!(
+                app.cloud_sync.status(),
+                rust_i18n::t!("settings.syncUpToDate")
+            );
+            assert_eq!(app.cloud_sync.state().last_checked_at_ms, Some(123));
+            assert!(app.cloud_sync.state().last_synced_at_ms.is_none());
+        });
+    }
 
     #[test]
     fn cloud_sync_unchanged_local_notification_skips_all_network_requests() {
@@ -510,7 +590,10 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        assert!(matches!(result, Ok(AutoSyncResult::Skipped)));
+        assert!(matches!(
+            result,
+            Ok(AutoSyncResult::Skipped(AutoSyncSkipReason::LocalUnchanged))
+        ));
         assert_eq!(scope.stats.lock().unwrap().requests, 0);
     }
 
@@ -541,13 +624,17 @@ mod tests {
         settings.auto_check_on_startup = false;
         assert!(matches!(
             auto_sync_skip(&settings, AutoSyncTrigger::Startup, Duration::ZERO),
-            Some(AutoSyncResult::Skipped)
+            Some(AutoSyncResult::Skipped(
+                AutoSyncSkipReason::StartupCheckDisabled
+            ))
         ));
         assert!(auto_sync_skip(&settings, AutoSyncTrigger::Periodic, Duration::ZERO).is_none());
         settings.auto_push_on_change = false;
         assert!(matches!(
             auto_sync_skip(&settings, AutoSyncTrigger::Change, Duration::ZERO),
-            Some(AutoSyncResult::Skipped)
+            Some(AutoSyncResult::Skipped(
+                AutoSyncSkipReason::AutoPushDisabled
+            ))
         ));
         settings.enabled = false;
         assert!(matches!(

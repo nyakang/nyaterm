@@ -1,9 +1,195 @@
 use super::{
-    AutoSyncCompletion, AutoSyncSchedule, AutoSyncTrigger, LOCAL_CHANGED_RETRY_DELAY,
-    auto_sync_backoff, permanent_auto_sync_error,
+    AutoSyncCompletion, AutoSyncSchedule, AutoSyncTrigger, DEFERRED_PULL_RETRY_DELAY,
+    LOCAL_CHANGED_RETRY_DELAY, auto_sync_backoff, permanent_auto_sync_error,
 };
 use nyaterm_core::CloudSyncError;
 use std::time::{Duration, Instant};
+
+#[test]
+fn a_checked_noop_finishes_deferred_work_until_the_next_periodic_check() {
+    let now = Instant::now();
+    let mut sync = AutoSyncSchedule::new(now, 0);
+    let start = now + Duration::from_secs(3);
+    let job = sync.next_job(start, 0, || false).unwrap();
+    sync.complete(
+        start,
+        job.trigger,
+        &AutoSyncCompletion::RemoteAvailable {
+            retry_when_safe: true,
+        },
+        Some(0),
+    );
+    for second in 1..5 {
+        assert!(
+            sync.next_job(start + Duration::from_secs(second), 0, || panic!(
+                "cooldown must not inspect windows"
+            ))
+            .is_none()
+        );
+    }
+    let ready = start + DEFERRED_PULL_RETRY_DELAY;
+    assert!(sync.next_job(ready, 0, || false).is_none());
+    let job = sync.next_job(ready, 0, || true).unwrap();
+    assert_eq!(job.trigger, AutoSyncTrigger::DeferredPull);
+    // Desktop maps a remote-checked UpToDate result to Success.
+    sync.complete(ready, job.trigger, &AutoSyncCompletion::Success, Some(0));
+    assert!(!sync.remote_available);
+    for second in 1..900 {
+        assert!(
+            sync.next_job(ready + Duration::from_secs(second), 0, || panic!(
+                "idle tick must not inspect windows"
+            ))
+            .is_none()
+        );
+    }
+    assert_eq!(
+        sync.next_job(ready + Duration::from_secs(900), 0, || true)
+            .unwrap()
+            .trigger,
+        AutoSyncTrigger::Periodic
+    );
+}
+
+#[test]
+fn skipped_deferred_pulls_keep_remote_work_and_respect_the_retry_boundary() {
+    let now = Instant::now();
+    let mut sync = AutoSyncSchedule::new(now, 0);
+    sync.pending = None;
+    sync.remote_available = true;
+    let periodic = sync.next_periodic;
+    for attempt in 0..3 {
+        let at = now + DEFERRED_PULL_RETRY_DELAY * attempt;
+        let job = sync.next_job(at, 0, || true).unwrap();
+        assert_eq!(job.trigger, AutoSyncTrigger::DeferredPull);
+        sync.complete(at, job.trigger, &AutoSyncCompletion::Skipped, Some(0));
+        assert!(sync.remote_available);
+        assert_eq!(sync.next_periodic, periodic);
+        assert!(sync.last_remote_check.is_none());
+        assert!(
+            sync.next_job(
+                at + DEFERRED_PULL_RETRY_DELAY - Duration::from_nanos(1),
+                0,
+                || true
+            )
+            .is_none()
+        );
+    }
+}
+
+#[test]
+fn busy_deferred_pulls_recheck_safety_and_allow_new_local_work() {
+    let now = Instant::now();
+    let mut sync = AutoSyncSchedule::new(now, 0);
+    sync.pending = None;
+    sync.remote_available = true;
+    for attempt in 0..3 {
+        let at = now + DEFERRED_PULL_RETRY_DELAY * attempt;
+        let job = sync.next_job(at, 0, || true).unwrap();
+        sync.complete(at, job.trigger, &AutoSyncCompletion::Busy, Some(0));
+        assert!(
+            sync.next_job(at + Duration::from_secs(1), 0, || true)
+                .is_none()
+        );
+        assert!(
+            sync.next_job(at + DEFERRED_PULL_RETRY_DELAY, 0, || false)
+                .is_none()
+        );
+    }
+    let mutation = now + Duration::from_secs(11);
+    sync.record_sync_mutation(mutation, 1);
+    let job = sync
+        .next_job(mutation + Duration::from_secs(1), 1, || false)
+        .unwrap();
+    assert_eq!(job.trigger, AutoSyncTrigger::Change);
+    assert!(job.remote_available);
+}
+
+#[test]
+fn deferred_cooldown_blocks_focus_and_periodic_but_settings_resume_immediately() {
+    let now = Instant::now();
+    for trigger in [AutoSyncTrigger::Focus, AutoSyncTrigger::Periodic] {
+        let mut sync = AutoSyncSchedule::new(now, 0);
+        sync.pending = None;
+        sync.remote_available = true;
+        let job = sync.next_job(now, 0, || true).unwrap();
+        sync.complete(now, job.trigger, &AutoSyncCompletion::Skipped, Some(0));
+        if trigger == AutoSyncTrigger::Focus {
+            sync.focused(now);
+        } else {
+            sync.next_periodic = now;
+        }
+        assert!(
+            sync.next_job(now + Duration::from_secs(1), 0, || true)
+                .is_none()
+        );
+        assert_eq!(
+            sync.next_job(now + DEFERRED_PULL_RETRY_DELAY, 0, || true)
+                .unwrap()
+                .trigger,
+            trigger
+        );
+    }
+    let mut sync = AutoSyncSchedule::new(now, 0);
+    sync.pending = None;
+    sync.remote_available = true;
+    let job = sync.next_job(now, 0, || true).unwrap();
+    sync.complete(now, job.trigger, &AutoSyncCompletion::Skipped, Some(0));
+    sync.settings_changed(now);
+    assert_eq!(
+        sync.next_job(now, 0, || true).unwrap().trigger,
+        AutoSyncTrigger::Settings
+    );
+}
+
+#[test]
+fn a_checked_deferred_pull_preserves_mutations_received_while_running() {
+    let now = Instant::now();
+    let mut sync = AutoSyncSchedule::new(now, 0);
+    sync.pending = None;
+    sync.remote_available = true;
+    let job = sync.next_job(now, 0, || true).unwrap();
+    sync.complete(now, job.trigger, &AutoSyncCompletion::Success, Some(1));
+    assert!(!sync.remote_available);
+    assert!(sync.change_since.is_some());
+    assert_eq!(
+        sync.next_job(now + Duration::from_secs(1), 1, || true)
+            .unwrap()
+            .trigger,
+        AutoSyncTrigger::Change
+    );
+}
+
+#[test]
+fn a_busy_deferred_pull_does_not_displace_changes_observed_at_completion() {
+    let now = Instant::now();
+    let mut sync = AutoSyncSchedule::new(now, 0);
+    sync.pending = None;
+    sync.remote_available = true;
+    let job = sync.next_job(now, 0, || true).unwrap();
+    sync.complete(now, job.trigger, &AutoSyncCompletion::Busy, Some(1));
+    let job = sync
+        .next_job(now + Duration::from_secs(1), 1, || false)
+        .unwrap();
+    assert_eq!(job.trigger, AutoSyncTrigger::Change);
+    assert!(job.remote_available);
+}
+
+#[test]
+fn an_unsafe_busy_deferred_pull_does_not_starve_periodic_remote_checks() {
+    let now = Instant::now();
+    let mut sync = AutoSyncSchedule::new(now, 0);
+    sync.pending = None;
+    sync.remote_available = true;
+    let job = sync.next_job(now, 0, || true).unwrap();
+    sync.complete(now, job.trigger, &AutoSyncCompletion::Busy, Some(0));
+    assert!(
+        sync.next_job(now + DEFERRED_PULL_RETRY_DELAY, 0, || false)
+            .is_none()
+    );
+    let job = sync.next_job(sync.next_periodic, 0, || false).unwrap();
+    assert_eq!(job.trigger, AutoSyncTrigger::Periodic);
+    assert!(!job.pull_safe);
+}
 
 #[test]
 fn a_local_write_racing_the_sync_retries_in_seconds_without_counting_a_failure() {
