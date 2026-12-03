@@ -14,6 +14,8 @@ use gpui::{Context, Window};
 use nyaterm_browser::{
     BrowserCommand, BrowserHelper, PROTOCOL_VERSION, PhysicalRect, SpawnOptions,
 };
+#[cfg(windows)]
+use nyaterm_ui::NyaDialogWindowExt as _;
 use raw_window_handle::RawWindowHandle;
 use rust_i18n::t;
 
@@ -31,7 +33,130 @@ const PLACEHOLDER_BOUNDS: PhysicalRect = PhysicalRect::new(0, 0, 1024, 720);
 /// explicit failure; only a user retry may start another credential read.
 const CREDENTIAL_WAIT_LIMIT: Duration = Duration::from_secs(5);
 
+#[cfg(any(windows, test))]
+#[derive(Clone, PartialEq, Eq)]
+struct SurfaceContext {
+    active: Option<String>,
+    visible: bool,
+    obscured: bool,
+    scale_milli: u32,
+}
+
+#[cfg(any(windows, test))]
+#[derive(Default)]
+pub(super) struct SurfaceSchedule {
+    context: Option<SurfaceContext>,
+    serial: u64,
+    pending: Option<(u64, bool)>,
+}
+
+#[cfg(any(windows, test))]
+impl SurfaceSchedule {
+    fn request(&mut self, context: SurfaceContext, force: bool) -> Option<(u64, bool)> {
+        let changed = self.context.as_ref() != Some(&context);
+        let urgent = !context.visible || context.obscured;
+        self.context = Some(context);
+        if !changed && !force {
+            return None;
+        }
+        if let Some((token, already_urgent)) = self.pending {
+            if urgent && !already_urgent {
+                self.pending = Some((token, true));
+                return self.pending;
+            }
+            return None;
+        }
+        self.serial = self.serial.wrapping_add(1);
+        self.pending = Some((self.serial, urgent));
+        self.pending
+    }
+
+    fn complete(&mut self, token: u64) -> bool {
+        if self.pending.is_some_and(|(pending, _)| pending == token) {
+            self.pending = None;
+            true
+        } else {
+            false
+        }
+    }
+}
+
 impl NyaTermApp {
+    /// Root state changes and layout changes share one pending foreground drive.
+    #[cfg(windows)]
+    pub(in crate::features) fn schedule_browser_surface_sync(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.request_browser_surface_sync(window, false, cx);
+    }
+
+    #[cfg(windows)]
+    pub(super) fn request_browser_surface_sync(
+        &mut self,
+        window: &mut Window,
+        force: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.browser.is_empty()
+            || self.browser.shutting_down
+            || self
+                .shell
+                .main_window()
+                .is_some_and(|main| gpui::AnyWindowHandle::from(main) != window.window_handle())
+        {
+            return;
+        }
+        let active = self.active_workspace_tab();
+        let browser_active = self.browser.tabs().any(|(id, _)| {
+            active.as_deref() == Some(WorkspaceTabId::Browser(id.clone()).layout_key().as_str())
+        });
+        let dialog =
+            window.has_active_nya_dialog(cx) || nyaterm_ui::nya_popup_is_active(window, cx);
+        let context = SurfaceContext {
+            active,
+            visible: window.is_visible() && browser_active,
+            obscured: self.native_rdp_overlay_state(dialog, cx).obscured,
+            scale_milli: (window.scale_factor() * 1000.).round().clamp(100., 5000.) as u32,
+        };
+        let Some((token, urgent)) = self.browser.surface_schedule.request(context, force) else {
+            return;
+        };
+        if urgent {
+            // A minimized/hidden window may never deliver another display frame.
+            let app = cx.weak_entity();
+            window.defer(cx, move |window, cx| {
+                let _ = app.update(cx, |app, cx| {
+                    app.apply_browser_surface_sync(token, window, cx)
+                });
+            });
+        } else {
+            cx.on_next_frame(window, move |app, window, cx| {
+                app.apply_browser_surface_sync(token, window, cx);
+            });
+        }
+    }
+
+    #[cfg(windows)]
+    fn apply_browser_surface_sync(
+        &mut self,
+        token: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.browser.surface_schedule.complete(token) {
+            return;
+        }
+        // Re-read overlay and tab state: a queued layout must never show a tab
+        // that was closed, switched away from, or covered in the meantime.
+        let dialog =
+            window.has_active_nya_dialog(cx) || nyaterm_ui::nya_popup_is_active(window, cx);
+        let obscured = self.native_rdp_overlay_state(dialog, cx).obscured;
+        if self.drive_browser_tabs(window, obscured, cx) {
+            cx.notify();
+        }
+    }
     pub(in crate::features) fn start_browser_event_drain(&mut self, cx: &mut Context<Self>) {
         let Some(mut wake_rx) = self.browser.take_wake_receiver() else {
             return;
@@ -165,6 +290,7 @@ impl NyaTermApp {
 
         let ids: Vec<String> = self.browser.tabs().map(|(id, _)| id.clone()).collect();
         let mut dirty = false;
+        let mut pending_commands = Vec::new();
         // Shortcuts taken from the page are acted on after the loop: switching
         // or closing a tab mutates the very map being iterated.
         let mut shortcuts: Vec<(u32, u32)> = Vec::new();
@@ -239,9 +365,6 @@ impl NyaTermApp {
                         .unwrap_or_default(),
                 }
             });
-            if credentials.is_some() {
-                tab.credentials_sent = true;
-            }
             let initialize = (!tab.initialized).then(|| BrowserCommand::Initialize {
                 protocol: PROTOCOL_VERSION,
                 url: tab.start_url.clone(),
@@ -261,34 +384,60 @@ impl NyaTermApp {
                 .map(|_| BrowserCommand::SetZoom {
                     factor: tab.zoom_factor(),
                 });
-            if initialize.is_some() {
-                tab.initialized = true;
-            }
             // Event-driven: `plan_surface` returns `None` on every frame that
             // changed nothing, which is the whole point of not copying the
             // remote-desktop frame driver.
+            let was_visible = tab.visible;
             let surface =
                 BrowserFeature::plan_surface(tab, scale_milli, visible && tab.error.is_none(), now);
+            dirty |= was_visible != tab.visible;
             let commands: Vec<BrowserCommand> = credentials
                 .into_iter()
                 .chain(initialize)
                 .chain(zoom)
                 .chain(surface.into_iter().flat_map(|state| {
-                    [
-                        BrowserCommand::SetBounds { rect: state.rect },
-                        BrowserCommand::SetVisible {
-                            visible: state.visible,
-                        },
-                    ]
+                    let bounds = BrowserCommand::SetBounds { rect: state.rect };
+                    let visibility = BrowserCommand::SetVisible {
+                        visible: state.visible,
+                    };
+                    // Preserve hide-before-resize even if the writer drains
+                    // between these two nonblocking sends before coalescing.
+                    if state.visible {
+                        [bounds, visibility]
+                    } else {
+                        [visibility, bounds]
+                    }
                 }))
                 .collect();
             if commands.is_empty() {
                 continue;
             }
-            if let Some(helper) = tab.helper.as_ref() {
-                for command in commands {
-                    let _ = helper.send(command);
+            pending_commands.push((id, commands, surface, now));
+        }
+        #[cfg(windows)]
+        {
+            dirty |= self.sync_native_child_surface_scope(window, cx);
+        }
+        for (id, commands, surface, now) in pending_commands {
+            let Some(tab) = self.browser.get_mut(&id) else {
+                continue;
+            };
+            let Some(helper) = tab.helper.as_ref() else {
+                continue;
+            };
+            let mut delivered = true;
+            for command in commands {
+                let credentials = matches!(command, BrowserCommand::SetCredentials { .. });
+                let initialize = matches!(command, BrowserCommand::Initialize { .. });
+                if helper.send(command).is_err() {
+                    delivered = false;
+                    break;
                 }
+                tab.credentials_sent |= credentials;
+                tab.initialized |= initialize;
+            }
+            if delivered && let Some(surface) = surface {
+                tab.sync.commit(surface, now);
             }
         }
         // A page with focus owns the keyboard, so these arrive here instead of
@@ -387,5 +536,50 @@ pub(in crate::features) fn focus_browser_chrome(window: &Window) {
     #[cfg(not(windows))]
     {
         let _ = window;
+    }
+}
+
+#[cfg(test)]
+mod scheduling_tests {
+    use crate::features::browser::drive::{SurfaceContext, SurfaceSchedule};
+
+    fn visible() -> SurfaceContext {
+        SurfaceContext {
+            active: Some("browser-a".into()),
+            visible: true,
+            obscured: false,
+            scale_milli: 1000,
+        }
+    }
+
+    #[test]
+    fn geometry_bursts_share_one_frame_and_idle_renders_schedule_nothing() {
+        let mut schedule = SurfaceSchedule::default();
+        let (token, urgent) = schedule.request(visible(), false).unwrap();
+        assert!(!urgent);
+        for _ in 0..1000 {
+            assert!(schedule.request(visible(), true).is_none());
+        }
+        assert!(schedule.complete(token));
+        assert!(schedule.request(visible(), false).is_none());
+        assert!(schedule.request(visible(), true).is_some());
+    }
+
+    #[test]
+    fn hiding_promotes_pending_geometry_without_waiting_for_a_hidden_window_frame() {
+        let mut schedule = SurfaceSchedule::default();
+        let (token, _) = schedule.request(visible(), false).unwrap();
+        let hidden = SurfaceContext {
+            visible: false,
+            ..visible()
+        };
+        assert_eq!(schedule.request(hidden, false), Some((token, true)));
+        assert!(schedule.complete(token));
+        let (restored, _) = schedule.request(visible(), false).unwrap();
+        assert!(
+            !schedule.complete(token),
+            "late old frame cannot consume the new request"
+        );
+        assert!(schedule.complete(restored));
     }
 }
