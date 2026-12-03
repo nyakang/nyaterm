@@ -317,6 +317,11 @@ impl AiFeatureState {
         self.settings.config.external_mcp.terminal_execution_mode = mode;
     }
 
+    pub(in crate::features) fn toggle_settings_mcp_system_notification(&mut self) {
+        self.settings.config.external_mcp.system_notification =
+            !self.settings.config.external_mcp.system_notification;
+    }
+
     pub(in crate::features) fn settings_enabled(&self) -> bool {
         self.settings.config.enabled
     }

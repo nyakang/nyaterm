@@ -7623,6 +7623,8 @@ dependencies = [
  "nyaterm-updater",
  "nyaterm-windows-rdp",
  "nyaterm-x11",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
  "rand 0.10.3",
  "raw-window-handle",
  "redb",

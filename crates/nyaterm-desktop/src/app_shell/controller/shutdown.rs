@@ -218,6 +218,7 @@ impl DesktopController {
             .update(cx, |shell, cx| {
                 shell.app.as_ref().map(|app| {
                     app.update(cx, |app, cx| {
+                        app.dismiss_mcp_approval_notifications(cx);
                         app.shutdown_workspace_sessions();
                         app.shutdown_blocking_jobs(cx)
                     })
@@ -729,6 +730,7 @@ impl DesktopController {
             if let Ok(Some(task)) = entry.shell.update(cx, |shell, cx| {
                 shell.app.as_ref().map(|app| {
                     app.update(cx, |app, cx| {
+                        app.dismiss_mcp_approval_notifications(cx);
                         app.shutdown_workspace_sessions();
                         app.shutdown_blocking_jobs(cx)
                     })

@@ -73,6 +73,7 @@ fn queue_native_approval(
         .capabilities
         .queue_approval(PendingCapabilityApproval {
             approval: CapabilityApprovalRequest {
+                approval_instance_id: format!("approval-{request_id}"),
                 request_id,
                 client: request.client.clone(),
                 capability: tool_name.into(),
