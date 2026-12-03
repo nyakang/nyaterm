@@ -22,16 +22,18 @@ fn resolved_local_shell_uses_real_program_to_match_environment_snapshot() {
 #[cfg(unix)]
 use std::collections::HashMap;
 
-#[cfg(windows)]
-use super::parser::parse_cmd_shell_output;
-use super::parser::{parse_base64_shell_output, parse_complete_base64_shell_output};
+use super::parser::{
+    parse_base64_shell_output, parse_cmd_shell_output, parse_complete_base64_shell_output,
+    parse_complete_cmd_shell_output,
+};
 #[cfg(unix)]
 use super::shell::build_complete_fish_shell_script;
+use super::shell::decode_windows_cmd_output;
 #[cfg(windows)]
 use super::shell::{
     build_complete_windows_shell_script, build_shell_command, build_windows_shell_script,
-    decode_windows_cmd_output, fallback_environment_shell_path_from,
-    load_from_windows_shell_candidates, windows_environment_shell_candidates,
+    decode_shell_output, fallback_environment_shell_path_from, load_from_windows_shell_candidates,
+    run_shell_command, windows_environment_shell_candidates,
 };
 use super::{
     AutoRefreshClaim, EnvironmentValue, MAX_ENVIRONMENT_VARIABLE_NAME_LENGTH,
@@ -501,14 +503,15 @@ fn cmd_shell_loader_uses_cmd_protocol() {
     );
 }
 
-#[cfg(windows)]
 #[test]
-fn cmd_utf16_output_decodes_non_ascii_environment_values() {
+fn cmd_utf16_output_decodes_empty_and_multilingual_environment_values() {
     for text in [
+        "",
         "Path=C:\\Tools\\bin\r\n",
         "Path=C:\\Développement\\outils\r\n",
         "Path=C:\\Проекты\\утилиты\r\n",
         "Path=C:\\工具\\中文目录\\dll\r\n",
+        "Path=C:\\工具\\🦀\\𠮷=stable  \t\r\n",
     ] {
         let bytes: Vec<u8> = text
             .encode_utf16()
@@ -519,20 +522,43 @@ fn cmd_utf16_output_decodes_non_ascii_environment_values() {
     }
 }
 
-#[cfg(windows)]
 #[test]
-fn cmd_utf16_output_rejects_odd_lengths_and_unpaired_surrogates() {
-    assert!(matches!(
-        decode_windows_cmd_output(zeroize::Zeroizing::new(vec![0])),
-        Err(ShellEnvironmentError::OutputEncoding)
-    ));
-    assert!(matches!(
-        decode_windows_cmd_output(zeroize::Zeroizing::new(vec![0x00, 0xd8])),
-        Err(ShellEnvironmentError::ValueEncoding)
-    ));
+fn cmd_utf16_output_rejects_odd_lengths_before_or_after_valid_text() {
+    for prefix in ["", "NYATERM_SYNTHETIC=valid中文🦀"] {
+        let mut bytes: Vec<u8> = prefix
+            .encode_utf16()
+            .flat_map(|unit| unit.to_le_bytes())
+            .collect();
+        bytes.push(0);
+        assert!(matches!(
+            decode_windows_cmd_output(zeroize::Zeroizing::new(bytes)),
+            Err(ShellEnvironmentError::OutputEncoding)
+        ));
+    }
 }
 
-#[cfg(windows)]
+#[test]
+fn cmd_utf16_output_rejects_unpaired_surrogates_before_or_after_valid_text() {
+    for prefix in ["", "NYATERM_SYNTHETIC=valid中文🦀"] {
+        for invalid in [
+            &[0xd800_u16][..],
+            &[0xdc00],
+            &[0xd800, 0x0041],
+            &[0xd800, 0xd800],
+        ] {
+            let bytes: Vec<u8> = prefix
+                .encode_utf16()
+                .chain(invalid.iter().copied())
+                .flat_map(|unit| unit.to_le_bytes())
+                .collect();
+            assert!(matches!(
+                decode_windows_cmd_output(zeroize::Zeroizing::new(bytes)),
+                Err(ShellEnvironmentError::ValueEncoding)
+            ));
+        }
+    }
+}
+
 #[test]
 fn cmd_shell_parser_reads_utf16_decoded_values_in_multiple_languages() {
     let marker = "__NYATERM_ENV_TEST__";
@@ -541,6 +567,7 @@ fn cmd_shell_parser_reads_utf16_decoded_values_in_multiple_languages() {
         "C:\\Développement\\outils",
         "C:\\Проекты\\утилиты",
         "C:\\工具\\中文目录\\dll",
+        "C:\\工具\\🦀\\𠮷=stable  \t",
     ] {
         let text = format!(
             "{marker}:START\r\n{marker}:VARIABLE_START:PATH\r\nPATH={value}\r\n{marker}:VARIABLE_END:PATH\r\n{marker}:END\r\n"
@@ -556,6 +583,26 @@ fn cmd_shell_parser_reads_utf16_decoded_values_in_multiple_languages() {
             Some(value)
         );
     }
+}
+
+#[test]
+fn complete_cmd_shell_parser_reads_utf16_decoded_unicode_values() {
+    let marker = "__NYATERM_ENV_TEST__";
+    let value = "C:\\工具\\🦀\\𠮷=stable  \t";
+    let text = format!("{marker}:START\r\nNYATERM_TEST_VALUE={value}\r\n{marker}:END\r\n");
+    let bytes = text
+        .encode_utf16()
+        .flat_map(|unit| unit.to_le_bytes())
+        .collect();
+    let decoded = decode_windows_cmd_output(zeroize::Zeroizing::new(bytes)).unwrap();
+    let values = parse_complete_cmd_shell_output(marker, &decoded).unwrap();
+
+    assert_eq!(
+        values
+            .get("NYATERM_TEST_VALUE")
+            .map(EnvironmentValue::as_str),
+        Some(value)
+    );
 }
 
 #[cfg(windows)]
@@ -652,7 +699,6 @@ async fn powershell_shell_loader_reads_requested_value_when_available() {
     }
 }
 
-#[cfg(windows)]
 #[test]
 fn cmd_shell_output_parser_reads_only_requested_values() {
     let marker = "__NYATERM_ENV_TEST__";
@@ -677,7 +723,6 @@ fn cmd_shell_output_parser_reads_only_requested_values() {
     assert!(!values.contains_key("MISSING"));
 }
 
-#[cfg(windows)]
 #[test]
 fn cmd_shell_output_parser_rejects_invalid_utf8_in_requested_value() {
     let marker = "__NYATERM_ENV_TEST__";
@@ -701,7 +746,6 @@ fn cmd_shell_output_parser_rejects_invalid_utf8_in_requested_value() {
     assert!(matches!(error, ShellEnvironmentError::ValueEncoding));
 }
 
-#[cfg(windows)]
 #[test]
 fn complete_cmd_shell_output_parser_reads_all_values() {
     let marker = "__NYATERM_ENV_TEST__";
@@ -715,7 +759,7 @@ fn complete_cmd_shell_output_parser_reads_all_values() {
         "__NYATERM_ENV_TEST__:END\r\n",
     );
 
-    let values = super::parser::parse_complete_cmd_shell_output(marker, output.as_bytes()).unwrap();
+    let values = parse_complete_cmd_shell_output(marker, output.as_bytes()).unwrap();
 
     assert_eq!(
         values.get("PATH").map(EnvironmentValue::as_str),
@@ -739,6 +783,78 @@ async fn cmd_shell_loader_reads_a_requested_environment_value() {
     let value = cache.refresh("PATH").await.unwrap();
 
     assert!(value.is_some());
+}
+
+#[cfg(windows)]
+const CMD_UNICODE_ENVIRONMENT_FIXTURE: [(&str, &str); 3] = [
+    ("NYATERM_TEST_CHINESE", "C:\\工具\\中文目录\\dll"),
+    ("NYATERM_TEST_NON_BMP", "C:\\工具\\🦀\\𠮷"),
+    ("NYATERM_TEST_WHITESPACE", "préfixe=значение  \t"),
+];
+
+#[cfg(windows)]
+fn cmd_unicode_environment_fixture(script: &str) -> tokio::process::Command {
+    let mut command = build_shell_command(Path::new("cmd.exe"), script);
+    // Keep fixture values in the child only, and avoid capturing unrelated
+    // environment secrets during the complete snapshot test.
+    let system_root = std::env::var_os("SystemRoot").expect("Windows provides SystemRoot");
+    let system_directory = PathBuf::from(&system_root).join("System32");
+    command
+        .env_clear()
+        .env("SystemRoot", system_root)
+        .env("PATH", system_directory)
+        .envs(CMD_UNICODE_ENVIRONMENT_FIXTURE);
+    command
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn cmd_shell_probe_preserves_injected_unicode_values() {
+    let shell = Path::new("cmd.exe");
+    let marker = "__NYATERM_ENV_TEST__";
+    let variables = CMD_UNICODE_ENVIRONMENT_FIXTURE
+        .iter()
+        .map(|(name, _)| (*name).to_string())
+        .collect::<Vec<_>>();
+    let script = build_windows_shell_script(shell, marker, &variables);
+    let stdout = run_shell_command(
+        cmd_unicode_environment_fixture(&script),
+        Duration::from_secs(10),
+    )
+    .await
+    .expect("cmd probe reads fixture environment");
+    let decoded = decode_shell_output(shell, stdout).expect("decode cmd probe output");
+    let values = parse_cmd_shell_output(marker, &decoded, &variables).unwrap();
+
+    for (name, expected) in CMD_UNICODE_ENVIRONMENT_FIXTURE {
+        assert_eq!(
+            values.get(name).map(EnvironmentValue::as_str),
+            Some(expected)
+        );
+    }
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn complete_cmd_shell_probe_preserves_injected_unicode_values() {
+    let shell = Path::new("cmd.exe");
+    let marker = "__NYATERM_ENV_TEST__";
+    let script = build_complete_windows_shell_script(shell, marker);
+    let stdout = run_shell_command(
+        cmd_unicode_environment_fixture(&script),
+        Duration::from_secs(10),
+    )
+    .await
+    .expect("cmd probe reads complete fixture environment");
+    let decoded = decode_shell_output(shell, stdout).expect("decode complete cmd probe output");
+    let values = parse_complete_cmd_shell_output(marker, &decoded).unwrap();
+
+    for (name, expected) in CMD_UNICODE_ENVIRONMENT_FIXTURE {
+        assert_eq!(
+            values.get(name).map(EnvironmentValue::as_str),
+            Some(expected)
+        );
+    }
 }
 
 #[cfg(windows)]
