@@ -244,20 +244,7 @@ impl NyaTermApp {
                     .child(t!("serialSend.noTarget")),
             );
         }
-        let mut previous_group = None;
         for row in rows {
-            if previous_group != Some(&row.group) {
-                list = list.child(
-                    div()
-                        .px_2()
-                        .pt_1()
-                        .text_size(px(11.))
-                        .font_weight(FontWeight(600.))
-                        .text_color(rgb(palette.text_muted))
-                        .child(row.group.clone()),
-                );
-                previous_group = Some(&row.group);
-            }
             let checked = if state.is_sending {
                 row.selected
             } else if selection.is_some() {
@@ -272,7 +259,7 @@ impl NyaTermApp {
             let kind = row.kind;
             let row_id = format!("send-command.target-row-{id}");
             let row_tip = format!("{}\n{}", row.label(), row.detail());
-            let checkbox = NyaCheckbox::new(format!("send-command.target-{id}"))
+            let mut checkbox = NyaCheckbox::new(format!("send-command.target-{id}"))
                 .menu_row()
                 .label(row.label())
                 .accessibility_label(row_tip.clone())
@@ -305,61 +292,53 @@ impl NyaTermApp {
                         cx.notify();
                     }
                 }));
-            let detail = row.detail();
+            if let Some(reason) = &row.reason {
+                checkbox = checkbox.detail(reason.clone());
+            }
             list = list.child(
                 div()
                     .id(format!("send-command.target-container-{}", row.id))
                     .min_w_0()
                     .flex_none()
+                    .flex()
+                    .items_center()
+                    .pr_1()
                     .tooltip(move |window, cx| NyaTooltip::new(row_tip.clone()).build(window, cx))
                     .on_hover(cx.listener(move |this, hovered, _, cx| {
                         if this.send_command.active_id() == tab_id {
                             this.preview_send_command_target(&hover_id, *hovered, false, cx);
                         }
                     }))
-                    .child(div().debug_selector(move || row_id.clone()).child(checkbox))
                     .child(
                         div()
-                            .pl(px(30.))
-                            .pr_1()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .text_size(px(10.))
-                                    .text_color(rgb(palette.text_muted))
-                                    .child(detail),
-                            )
-                            .when(!row.closed, |el| {
-                                el.child(
-                                    NyaButton::new(
-                                        format!("send-command.locate-{}", row.id),
-                                        t!("serialSend.targets.locate"),
-                                    )
-                                    .variant(NyaButtonVariant::Ghost)
-                                    .small()
-                                    .compact()
-                                    .height(px(22.))
-                                    .on_click(cx.listener(
-                                        move |this, _, window, cx| {
-                                            if this.send_command.active_id() != tab_id
-                                                || !this.session.has_session(&locate_id)
-                                            {
-                                                return;
-                                            }
-                                            // Only this explicit operation activates a session. Keep the keyboard in the picker.
-                                            this.activate_workspace_pane(locate_id.clone(), cx);
-                                            window
-                                                .focus(this.send_command.target_picker_focus(), cx);
-                                            cx.notify();
-                                        },
-                                    )),
-                                )
-                            }),
-                    ),
+                            .min_w_0()
+                            .flex_1()
+                            .debug_selector(move || row_id.clone())
+                            .child(checkbox),
+                    )
+                    .when(!row.closed, |el| {
+                        el.child(
+                            NyaButton::new(format!("send-command.locate-{}", row.id), "")
+                                .icon("icons/fe/locate.svg")
+                                .accessibility_label(t!("serialSend.targets.locate"))
+                                .tooltip(t!("serialSend.targets.locate"))
+                                .variant(NyaButtonVariant::Ghost)
+                                .small()
+                                .compact()
+                                .height(px(22.))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    if this.send_command.active_id() != tab_id
+                                        || !this.session.has_session(&locate_id)
+                                    {
+                                        return;
+                                    }
+                                    // Only this explicit operation activates a session. Keep the keyboard in the picker.
+                                    this.activate_workspace_pane(locate_id.clone(), cx);
+                                    window.focus(this.send_command.target_picker_focus(), cx);
+                                    cx.notify();
+                                })),
+                        )
+                    }),
             );
         }
         content = content.child(list.overflow_y_scrollbar());
