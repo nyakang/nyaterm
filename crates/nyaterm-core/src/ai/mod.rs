@@ -3,6 +3,7 @@ pub mod completion;
 pub mod external_agents;
 pub mod proxy;
 pub mod reasoning_text;
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
@@ -615,6 +616,8 @@ pub struct AiSettings {
     pub file_ai_actions: Vec<AiCustomActionConfig>,
     #[serde(default = "default_max_ai_file_size_bytes")]
     pub max_ai_file_size_bytes: u64,
+    #[serde(default)]
+    pub agent_custom_instructions: String,
     #[serde(default)]
     pub max_agent_steps: Option<u16>,
     #[serde(default)]
@@ -1440,14 +1443,25 @@ pub fn agent_system_prompt(language: &str) -> &'static str {
     prompts::system(language, true)
 }
 
-fn request_system_prompt(request: &AiChatRequest) -> &'static str {
+fn request_system_prompt(request: &AiChatRequest, settings: &AiSettings) -> Cow<'static, str> {
     if request.options.connectivity_test {
-        return "You are NyaTerm's terminal AI connectivity check. Reply with OK only; do not suggest or run commands.";
+        return Cow::Borrowed("You are NyaTerm's terminal AI connectivity check. Reply with OK only; do not suggest or run commands.");
     }
-    if request.mode == AiMode::Agent && request.options.agent_json_protocol {
-        return prompts::json_system(request);
+    let base = if request.mode == AiMode::Agent && request.options.agent_json_protocol {
+        prompts::json_system(request)
+    } else {
+        prompts::system(&request.options.language, request.mode == AiMode::Agent)
+    };
+    // Only the built-in Agent reads additional instructions: external agents run
+    // their own CLI prompts, and Ask mode has no execution loop to shape.
+    if request.mode != AiMode::Agent || request.agent_kind != AiAgentKind::Nyaterm {
+        return Cow::Borrowed(base);
     }
-    prompts::system(&request.options.language, request.mode == AiMode::Agent)
+    prompts::with_custom_instructions(
+        base,
+        &request.options.language,
+        &settings.agent_custom_instructions,
+    )
 }
 
 fn request_user_prompt(request: &AiChatRequest, settings: &AiSettings) -> String {

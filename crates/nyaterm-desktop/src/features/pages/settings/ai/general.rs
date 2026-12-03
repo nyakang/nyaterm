@@ -344,7 +344,39 @@ impl SettingsPanel {
                     .text_size(px(12.))
                     .text_color(rgb(palette.text_muted))
                     .child(t!("ai.terminalOutputLinesDesc")),
-            );
+            )
+            .child(settings_search_item(
+                "ai.agentCustomInstructions",
+                div()
+                    .min_w_0()
+                    .w_full()
+                    .py(px(8.))
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .text_color(rgb(palette.text))
+                            .child(t!("ai.agentCustomInstructions")),
+                    )
+                    .child(
+                        div().w_full().min_w_0().child(
+                            self.existing_text_input_box(
+                                "ai.input.agent-custom-instructions",
+                                true,
+                            ),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgb(palette.text_muted))
+                            .child(t!("ai.agentCustomInstructionsDesc")),
+                    )
+                    .into_any_element(),
+                cx,
+            ));
         div()
             .flex()
             .flex_col()
