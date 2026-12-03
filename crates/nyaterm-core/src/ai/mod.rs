@@ -161,6 +161,12 @@ pub struct ExternalMcpSettings {
     pub terminal_display_mode: McpTerminalDisplayMode,
     #[serde(default)]
     pub terminal_execution_mode: mcp_execution::McpTerminalExecutionMode,
+    #[serde(default = "default_external_mcp_system_notification")]
+    pub system_notification: bool,
+}
+
+fn default_external_mcp_system_notification() -> bool {
+    true
 }
 
 impl Default for ExternalMcpSettings {
@@ -177,6 +183,7 @@ impl Default for ExternalMcpSettings {
             session_scope: Default::default(),
             terminal_display_mode: Default::default(),
             terminal_execution_mode: Default::default(),
+            system_notification: true,
         }
     }
 }

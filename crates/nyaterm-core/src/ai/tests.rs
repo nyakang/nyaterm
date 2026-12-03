@@ -4,11 +4,18 @@ use super::{
     AI_AUDIT_MAX_LOGS, AI_HISTORY_MAX_MESSAGES, AI_HISTORY_MAX_SESSIONS,
     AI_REQUEST_USER_AGENT_DEFAULT, AiAction, AiAuditFile, AiAuditLog, AiChatRequest, AiContext,
     AiHistoryFile, AiMessage, AiMessageRole, AiMode, AiModelError, AiProviderCredential,
-    AiProviderKind, AiRequestOptions, AiSession, AiSettings, RiskLevel, agent_system_prompt,
-    build_agent_prompt, build_prompt, effective_ai_request_user_agent, extract_text_from_assistant,
-    genai_model_name, normalize_ai_settings, parse_model_output, redact_context,
-    resolve_request_model, system_prompt, trim_ai_audit, trim_ai_history,
+    AiProviderKind, AiRequestOptions, AiSession, AiSettings, ExternalMcpSettings, RiskLevel,
+    agent_system_prompt, build_agent_prompt, build_prompt, effective_ai_request_user_agent,
+    extract_text_from_assistant, genai_model_name, normalize_ai_settings, parse_model_output,
+    redact_context, resolve_request_model, system_prompt, trim_ai_audit, trim_ai_history,
 };
+#[test]
+fn external_mcp_system_notification_defaults_on_and_deserializes_missing_field() {
+    assert!(ExternalMcpSettings::default().system_notification);
+    let settings: ExternalMcpSettings = serde_json::from_str("{}").unwrap();
+    assert!(settings.system_notification);
+}
+
 #[test]
 fn provider_debug_output_redacts_api_keys() {
     let secret = "nya-ai-key-never-log";

@@ -39,6 +39,7 @@ fn unchanged_approval_ids_still_remeasure_changed_native_and_acp_contents() {
             ai_session_id: "conversation".into(),
             approval: CapabilityApprovalRequest {
                 request_id: id.into(),
+                approval_instance_id: format!("approval-{id}"),
                 client: "fixture".into(),
                 capability: "terminal.execute".into(),
                 target: Some("target".into()),

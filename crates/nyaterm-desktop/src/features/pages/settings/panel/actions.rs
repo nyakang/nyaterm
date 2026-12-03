@@ -463,6 +463,7 @@ forward_app_action!(
     toggle_ai_allow_save_command,
     toggle_ai_enabled,
     toggle_ai_mcp_enabled,
+    toggle_ai_mcp_system_notification,
     toggle_ai_record_history,
     toggle_ai_redaction,
     toggle_alt_as_meta,

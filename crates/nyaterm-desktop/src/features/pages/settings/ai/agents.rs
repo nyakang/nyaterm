@@ -306,6 +306,22 @@ impl SettingsPanel {
                         cx,
                     )),
             )
+            .child(settings_search_item(
+                "ai.mcp.systemNotification",
+                settings_form_row(
+                    palette,
+                    t!("ai.mcp.systemNotification"),
+                    Some(t!("ai.mcp.systemNotificationDesc").into()),
+                    settings_switch(
+                        palette,
+                        "ai-mcp-system-notification",
+                        settings.external_mcp.system_notification,
+                        cx.listener(|panel, _, _, cx| panel.toggle_ai_mcp_system_notification(cx)),
+                    ),
+                )
+                .into_any_element(),
+                cx,
+            ))
             .child(self.mcp_setup_content(cx))
             .child(self.mcp_activity_content(cx));
         div()

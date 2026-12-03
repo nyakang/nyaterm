@@ -21,6 +21,10 @@ use crate::features::capability_runtime::{
     mcp_grant_key,
 };
 use crate::features::mcp::McpApprovalDecision;
+use crate::features::mcp::approval_notifications::{
+    MCP_NOTIFICATION_ACTION_DENY, McpApprovalNotificationEffect,
+    parse_mcp_approval_notification_tag,
+};
 use crate::features::test_support::app_with_visible_local_session;
 use crate::test_support::{TestAppCleanup, TestConfigDir};
 
@@ -134,6 +138,7 @@ fn queue(
                 .queue_approval(PendingCapabilityApproval {
                     approval: CapabilityApprovalRequest {
                         request_id: id.into(),
+                        approval_instance_id: format!("approval-{id}"),
                         client: request.client.clone(),
                         capability: request.tool.clone(),
                         target: Some("s".into()),
@@ -587,4 +592,75 @@ fn mcp_approval_cancelled_request_id_cannot_authorize_a_replacement_before_redra
     settle(vcx);
     assert!(!old_handle.is_active());
     assert_eq!(current_id(&app, vcx).as_deref(), Some("one"));
+}
+
+#[test]
+fn background_mcp_approval_posts_a_single_use_actionable_system_notification() {
+    let directory = TestConfigDir::new("nyaterm-mcp-approval-notification");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, vcx, _) = host(&mut cx, directory.path());
+    vcx.update(|_, cx| cx.set_app_identity("dev.nyaterm.test", "NyaTerm Test"));
+    let mut reply = queue(&app, vcx, "notify-one", "echo secret-fixture", true);
+    vcx.update(|window, _| window.activate_window());
+    draw(vcx);
+
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.schedule_mcp_approval_notification_sync(cx)
+        })
+    });
+    draw(vcx);
+    assert!(vcx.shown_system_notifications().is_empty());
+
+    vcx.deactivate_window();
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.schedule_mcp_approval_notification_sync(cx)
+        })
+    });
+    draw(vcx);
+
+    let shown = vcx.shown_system_notifications();
+    assert_eq!(shown.len(), 1);
+    let notification = &shown[0];
+    assert!(notification.body.contains("fixture client"));
+    assert!(notification.body.contains("terminal_execute"));
+    assert!(!notification.body.contains("echo secret-fixture"));
+    assert!(!notification.body.contains("truncated summary"));
+    assert_eq!(notification.actions.len(), 3);
+    let (_, token) = parse_mcp_approval_notification_tag(&notification.tag).expect("tag");
+
+    let effect = vcx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.handle_mcp_approval_notification_response(
+                &token,
+                Some(MCP_NOTIFICATION_ACTION_DENY),
+                window,
+                cx,
+            )
+        })
+    });
+    assert_eq!(effect, McpApprovalNotificationEffect::Resolved);
+    match reply.try_recv() {
+        Ok(Err(error)) => assert_eq!(error.code, "approval_denied"),
+        other => panic!("expected an approval denial reply, got {other:?}"),
+    }
+
+    let second = vcx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.handle_mcp_approval_notification_response(
+                &token,
+                Some(MCP_NOTIFICATION_ACTION_DENY),
+                window,
+                cx,
+            )
+        })
+    });
+    assert_eq!(second, McpApprovalNotificationEffect::Ignored);
+    assert!(vcx.delivered_system_notifications().is_empty());
+    assert!(
+        vcx.dismissed_system_notifications()
+            .contains(&notification.tag)
+    );
 }

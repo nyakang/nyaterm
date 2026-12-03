@@ -168,6 +168,7 @@ mod tests {
         PendingCapabilityApproval {
             approval: CapabilityApprovalRequest {
                 request_id: id.into(),
+                approval_instance_id: format!("approval-{id}"),
                 client: "fixture".into(),
                 capability: request.tool.clone(),
                 target: Some("target".into()),
