@@ -32,6 +32,8 @@ pub(super) struct Files {
     pub(super) read_paths: HashSet<Vec<u8>>,
     pub(super) active_reads: usize,
     pub(super) max_active_reads: usize,
+    pub(super) active_stats: usize,
+    pub(super) max_active_stats: usize,
     pub(super) read_delay: std::time::Duration,
     pub(super) read_limit: Option<usize>,
     pub(super) read_gate: Option<Arc<tokio::sync::Semaphore>>,
@@ -48,6 +50,7 @@ pub(super) struct Files {
     pub(super) fail_read_at: Option<u64>,
     pub(super) fail_read_once_at: Option<u64>,
     pub(super) fail_read_paths: HashSet<Vec<u8>>,
+    pub(super) fail_stat_paths: HashSet<Vec<u8>>,
     pub(super) transient_read_failure: bool,
     pub(super) fail_write_once_at: Option<u64>,
     pub(super) fail_write_paths: HashSet<Vec<u8>>,
@@ -389,6 +392,7 @@ fn reply(
         }
         7 | 8 | 17 => {
             let path = string(&mut input);
+            let requested_path = path.clone();
             let path = if kind == 8 {
                 handles[&path].clone()
             } else {
@@ -402,6 +406,11 @@ fn reply(
             } else {
                 path
             };
+            // A per-path STAT failure: the client must treat one failed
+            // target as "not a directory" without affecting the others.
+            if files.fail_stat_paths.contains(&requested_path) {
+                return status(id, 4);
+            }
             if let Some(error) = files.stat_error {
                 return status(id, error);
             }
@@ -608,11 +617,17 @@ pub(super) fn service_with_config(
                     }
                     let is_read = packet[0] == 5;
                     let is_write = packet[0] == 6;
+                    let is_stat = packet[0] == 17;
                     let request_kind = packet[0];
                     if is_write {
                         let mut files = peer_files.lock().unwrap();
                         files.active_writes += 1;
                         files.max_active_writes = files.max_active_writes.max(files.active_writes);
+                    }
+                    if is_stat {
+                        let mut files = peer_files.lock().unwrap();
+                        files.active_stats += 1;
+                        files.max_active_stats = files.max_active_stats.max(files.active_stats);
                     }
                     let delay = if is_read {
                         let mut files = peer_files.lock().unwrap();
@@ -669,6 +684,9 @@ pub(super) fn service_with_config(
                         }
                         if is_write {
                             files.lock().unwrap().active_writes -= 1;
+                        }
+                        if is_stat {
+                            files.lock().unwrap().active_stats -= 1;
                         }
                         let mut writer = writer.lock().await;
                         async {
