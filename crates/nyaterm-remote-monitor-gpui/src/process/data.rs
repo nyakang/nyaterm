@@ -19,10 +19,13 @@ pub(crate) fn process_display_mode(panel_width: f32) -> ProcessDisplayMode {
     }
 }
 
-pub(crate) fn process_row_height_px(mode: ProcessDisplayMode) -> f32 {
-    match mode {
+pub(crate) fn process_row_height_px(
+    mode: ProcessDisplayMode,
+    metrics: nyaterm_ui::sizing::UiMetrics,
+) -> f32 {
+    metrics.process_row_height(match mode {
         ProcessDisplayMode::Compact => 78.,
         ProcessDisplayMode::Narrow => 60.,
         _ => 40.,
-    }
+    })
 }

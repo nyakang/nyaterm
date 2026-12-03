@@ -1014,6 +1014,8 @@
     "switchTerminal": "Ouvrir la palette de commandes"
   },
   "common": {
+    "previous": "Précédent",
+    "next": "Suivant",
     "back": "Retour",
     "apply": "Appliquer",
     "operationSucceeded": "Opération terminée",
@@ -4251,7 +4253,11 @@
       "toggleLeftSidebar": "Basculer la barre latérale gauche",
       "toggleRightSidebar": "Barre latérale droite",
       "zoomIn": "Zoom avant",
-      "zoomOut": "Zoom arrière"
+      "zoomOut": "Zoom arrière",
+      "toggleWorkspaceFocus": "Basculer la concentration du travail",
+      "layoutStandard": "Utiliser la disposition standard",
+      "layoutCompact": "Utiliser la disposition compacte",
+      "openLayoutMenu": "Ouvrir le menu de disposition"
     },
     "showInSearchMenu": "Afficher dans le menu de recherche",
     "showCommandBlocks": "Afficher la barre des blocs de commandes",
@@ -5870,5 +5876,40 @@
     "discardChanges": "Abandonner les modifications",
     "saveChanges": "Enregistrer les modifications",
     "openFailed": "Impossible d’ouvrir la fenêtre Macros et scripts."
+  },
+  "workspaceLayout": {
+    "title": "Disposition de l’espace de travail",
+    "description": "Choisissez une disposition pour cette fenêtre. Les polices et le contenu des sessions sont conservés.",
+    "standard": "Standard",
+    "standardDesc": "Un espace complet pour utiliser plusieurs outils ensemble.",
+    "compact": "Compact",
+    "compactDesc": "Conservez les outils habituels avec des commandes moins espacées.",
+    "focus": "Concentration",
+    "focusDesc": "Masquez temporairement les panneaux auxiliaires et conservez votre travail.",
+    "focusHint": "Les modes Standard, Compact et les options personnalisées prennent effet après Appliquer. Concentration agit immédiatement sur cette fenêtre et restaure la disposition précédente à la sortie.",
+    "settings": "Paramètres de disposition…",
+    "activityBars": "Barres d’activités",
+    "titleBar": "Barre de titre et onglets",
+    "panels": "Panneaux latéraux",
+    "bottomPanel": "Panneau de commandes inférieur",
+    "followMode": "Suivre le mode",
+    "bothSides": "Des deux côtés",
+    "leftSide": "À gauche",
+    "rightSide": "À droite",
+    "separate": "Séparés",
+    "integrated": "Intégrés si possible",
+    "docked": "Ancrés",
+    "floating": "Flottants",
+    "visible": "Afficher",
+    "hidden": "Masquer",
+    "reset": "Rétablir les valeurs du mode",
+    "exitFocus": "Quitter Concentration",
+    "tools": "Outils",
+    "pending": "Demandes en attente",
+    "pendingRequests": "En attente : %{count}",
+    "pendingApprovals": "Approbations : %{count}",
+    "pendingQuestions": "Questions : %{count}",
+    "pendingExternal": "Approbations d’outils externes : %{count}",
+    "pendingUnbound": "Assistant IA"
   }
 }

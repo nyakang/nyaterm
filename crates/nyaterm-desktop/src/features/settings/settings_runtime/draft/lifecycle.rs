@@ -23,6 +23,7 @@ impl NyaTermApp {
             .set_settings_draft_snapshot(SettingsDraftSnapshot {
                 revisions: self.process_state.read(cx).settings_draft_revisions(),
                 settings: self.settings.summary().clone(),
+                workspace_layout: self.live_workspace_layout_preferences(),
                 ai_settings,
                 ai_model_draft,
                 ai_base_url_draft,
@@ -43,7 +44,10 @@ impl NyaTermApp {
             return false;
         };
         let master_password = self.settings.master_password();
-        !settings_draft_matches(&snapshot.settings, self.settings.summary())
+        self.settings
+            .workspace_layout_draft()
+            .is_some_and(|draft| draft != &snapshot.workspace_layout)
+            || !settings_draft_matches(&snapshot.settings, self.settings.summary())
             || !self.ai.settings_draft_matches(
                 &snapshot.ai_settings,
                 &snapshot.ai_model_draft,

@@ -165,7 +165,7 @@ impl FileManagerWorkspace {
                 cx.notify();
             });
         });
-        nyaterm_file_browser_gpui::queue::queue_view(
+        nyaterm_file_browser_gpui::queue::queue_view_with_metrics(
             QueueSnapshot {
                 row_count: self.queue_presentation.visible.len(),
                 active_count: self.queue_presentation.active_count,
@@ -177,6 +177,7 @@ impl FileManagerWorkspace {
                 height: self.queue_height,
             },
             palette,
+            self.ui_metrics,
             handler,
             {
                 let owner = cx.weak_entity();

@@ -115,6 +115,23 @@ impl CapabilityRuntimeState {
             })
             .collect()
     }
+
+    /// The window's attention indicator only needs a count, not secret-bearing parameters.
+    pub(in crate::features) fn native_approval_count(
+        &self,
+        run_id: &str,
+        ai_session_id: &str,
+    ) -> usize {
+        self.pending_approvals
+            .values()
+            .filter(|pending| {
+                matches!(&pending.request.caller, CapabilityCaller::Native {
+                run_id: owner_run, ai_session_id: owner_session, ..
+            } if owner_run == run_id && owner_session == ai_session_id)
+                    && !pending.request.cancellation.is_cancelled()
+            })
+            .count()
+    }
 }
 
 #[cfg(test)]
@@ -238,6 +255,7 @@ mod tests {
         );
         let views = state.native_approval_requests("run", "chat");
         assert_eq!(views.len(), 1);
+        assert_eq!(state.native_approval_count("run", "chat"), 1);
         assert_eq!(views[0].approval.request_id, "native");
         assert_eq!(
             views[0].command.as_deref(),
@@ -252,6 +270,7 @@ mod tests {
             .cancel();
         assert_eq!(state.external_approval_requests()[0].request_id, "two");
         assert!(state.native_approval_requests("run", "chat").is_empty());
+        assert_eq!(state.native_approval_count("run", "chat"), 0);
         assert_eq!(
             state.pending_approvals.len(),
             5,

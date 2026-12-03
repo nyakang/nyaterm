@@ -1014,6 +1014,8 @@
     "switchTerminal": "コマンドパレットを開く"
   },
   "common": {
+    "previous": "前へ",
+    "next": "次へ",
     "back": "戻る",
     "apply": "適用",
     "operationSucceeded": "操作が完了しました",
@@ -4251,7 +4253,11 @@
       "toggleLeftSidebar": "左サイドバーの切り替え",
       "toggleRightSidebar": "右サイドバー",
       "zoomIn": "拡大",
-      "zoomOut": "縮小"
+      "zoomOut": "縮小",
+      "toggleWorkspaceFocus": "ワークスペースの集中モードを切り替え",
+      "layoutStandard": "標準レイアウトを使用",
+      "layoutCompact": "コンパクトレイアウトを使用",
+      "openLayoutMenu": "ワークスペースのレイアウトメニューを開く"
     },
     "showInSearchMenu": "検索メニューに表示",
     "showCommandBlocks": "コマンドブロック欄を表示",
@@ -5870,5 +5876,40 @@
     "discardChanges": "変更を破棄",
     "saveChanges": "変更を保存",
     "openFailed": "マクロとスクリプトのウィンドウを開けませんでした。"
+  },
+  "workspaceLayout": {
+    "title": "ワークスペースのレイアウト",
+    "description": "このウィンドウのレイアウトを選択します。フォントとセッション内容は変更されません。",
+    "standard": "標準",
+    "standardDesc": "複数のツールを併用できるワークスペース。",
+    "compact": "コンパクト",
+    "compactDesc": "よく使うツールを保ち、操作部の間隔を縮めます。",
+    "focus": "集中",
+    "focusDesc": "補助パネルを一時的に隠し、現在の作業を維持します。",
+    "focusHint": "標準、コンパクト、カスタム設定は適用後に反映されます。集中モードはこのウィンドウに直ちに適用され、終了すると元のレイアウトに戻ります。",
+    "settings": "レイアウト設定…",
+    "activityBars": "アクティビティバー",
+    "titleBar": "タイトルバーとタブ",
+    "panels": "サイドパネル",
+    "bottomPanel": "下部コマンドパネル",
+    "followMode": "モードに従う",
+    "bothSides": "両側",
+    "leftSide": "左側",
+    "rightSide": "右側",
+    "separate": "分離",
+    "integrated": "対応時に統合",
+    "docked": "ドッキング",
+    "floating": "フローティング",
+    "visible": "表示",
+    "hidden": "非表示",
+    "reset": "モードの既定値に戻す",
+    "exitFocus": "集中モードを終了",
+    "tools": "ツール",
+    "pending": "保留中のリクエスト",
+    "pendingRequests": "保留中 %{count}",
+    "pendingApprovals": "承認待ち %{count}",
+    "pendingQuestions": "回答待ち %{count}",
+    "pendingExternal": "外部ツールの承認 %{count}",
+    "pendingUnbound": "AI アシスタント"
   }
 }

@@ -1,8 +1,6 @@
 use gpui::{App, ClickEvent, Div, Hsla, SharedString, Window, div, prelude::*, px, rgb};
 use nyaterm_ui::{NyaIconButton, NyaTooltip, ThemePalette};
 
-pub(super) const DOCKER_ROW_HEIGHT: f32 = 56.;
-
 pub(super) fn docker_row_action(
     id: impl Into<SharedString>,
     icon: &'static str,
@@ -16,12 +14,17 @@ pub(super) fn docker_row_action(
         .on_click(on_click)
 }
 
-pub(super) fn docker_list_row(palette: ThemePalette, has_next: bool, text_inset: f32) -> Div {
+pub(super) fn docker_list_row(
+    palette: ThemePalette,
+    has_next: bool,
+    text_inset: f32,
+    metrics: nyaterm_ui::sizing::UiMetrics,
+) -> Div {
     div()
         .relative()
         .w_full()
         .min_w_0()
-        .h(px(DOCKER_ROW_HEIGHT))
+        .h(px(metrics.docker_row_height()))
         .flex_none()
         .hover(move |this| this.bg(rgb(palette.hover)))
         .when(has_next, |this| {

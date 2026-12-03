@@ -41,8 +41,9 @@ pub(crate) fn docker_panel(
     // box needs it mutably.
     // Built from the handle the snapshot carries. Reading that entity here is wanted:
     // typing notifies it, which invalidates this panel and nothing else.
-    let docker_search_input =
-        NyaSearchInput::new("remote.docker.filter", &search).into_any_element();
+    let docker_search_input = NyaSearchInput::new("remote.docker.filter", &search)
+        .metrics(chrome.metrics)
+        .into_any_element();
     if !has_session {
         return div()
             .size_full()
@@ -88,6 +89,7 @@ pub(crate) fn docker_panel(
     let query_empty = docker.search_draft.trim().is_empty();
     let menu_bg = chrome.surface;
     let render_context = DockerRenderContext {
+        metrics: chrome.metrics,
         palette,
         menu_bg,
         labels: labels.clone(),
@@ -109,6 +111,7 @@ pub(crate) fn docker_panel(
         .into_any_element(),
         DockerDerivedItems::Images(filtered) => docker_images_panel(
             palette,
+            chrome.metrics,
             filtered,
             labels.clone(),
             resource_scroll.clone(),
@@ -117,16 +120,22 @@ pub(crate) fn docker_panel(
         .into_any_element(),
         DockerDerivedItems::Volumes(filtered) => docker_volumes_panel(
             palette,
+            chrome.metrics,
             filtered,
             labels.clone(),
             resource_scroll.clone(),
             cx,
         )
         .into_any_element(),
-        DockerDerivedItems::Networks(filtered) => {
-            docker_networks_panel(palette, filtered, labels.clone(), resource_scroll, cx)
-                .into_any_element()
-        }
+        DockerDerivedItems::Networks(filtered) => docker_networks_panel(
+            palette,
+            chrome.metrics,
+            filtered,
+            labels.clone(),
+            resource_scroll,
+            cx,
+        )
+        .into_any_element(),
         DockerDerivedItems::Compose(filtered) => docker_compose_panel(
             render_context.clone(),
             DockerComposePanelState {
@@ -170,7 +179,7 @@ pub(crate) fn docker_panel(
         .bg(chrome.transparent_surface)
         .child(
             div()
-                .h(px(32.))
+                .h(px(chrome.metrics.form_control_height()))
                 .flex_none()
                 .flex()
                 .items_center()

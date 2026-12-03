@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::sizing::{form_control_height, form_control_size};
+use crate::sizing::{UiMetrics, form_control_size};
 use crate::theme_bridge::input_surface_color;
 use gpui::{
     AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
@@ -870,7 +870,9 @@ impl Render for NyaSelectState {
         self.sync_component(window, cx);
         Select::new(&state)
             .with_size(form_control_size())
-            .h(form_control_height())
+            .h(px(
+                crate::sizing::window_ui_metrics(window, cx).form_control_height()
+            ))
             .bg(input_surface_color(cx))
             .placeholder(self.placeholder.clone())
             .when_some(self.search_placeholder.clone(), |this, placeholder| {
@@ -882,6 +884,7 @@ impl Render for NyaSelectState {
 
 #[derive(IntoElement)]
 pub struct NyaSelect {
+    metrics: Option<UiMetrics>,
     state: Entity<NyaSelectState>,
     appearance: bool,
     placeholder_content: Option<AnyElement>,
@@ -892,6 +895,7 @@ impl NyaSelect {
     pub fn new(state: &Entity<NyaSelectState>) -> Self {
         Self {
             state: state.clone(),
+            metrics: None,
             appearance: true,
             placeholder_content: None,
             on_open: None,
@@ -900,6 +904,11 @@ impl NyaSelect {
 
     pub fn appearance(mut self, appearance: bool) -> Self {
         self.appearance = appearance;
+        self
+    }
+
+    pub fn metrics(mut self, metrics: UiMetrics) -> Self {
+        self.metrics = Some(metrics);
         self
     }
 
@@ -918,11 +927,13 @@ impl NyaSelect {
 impl RenderOnce for NyaSelect {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self {
+            metrics,
             state,
             appearance,
             placeholder_content,
             on_open,
         } = self;
+        let metrics = metrics.unwrap_or_else(|| crate::sizing::window_ui_metrics(window, cx));
         let (state, placeholder, search_placeholder, disabled) = state.update(cx, |state, cx| {
             let component = state.ensure_component(window, cx);
             state.sync_component(window, cx);
@@ -936,7 +947,7 @@ impl RenderOnce for NyaSelect {
         let input_surface = input_surface_color(cx);
         let select = Select::new(&state)
             .with_size(form_control_size())
-            .h(form_control_height())
+            .h(px(metrics.form_control_height()))
             .appearance(appearance)
             .when(appearance, |this| this.bg(input_surface))
             .placeholder(if placeholder_content.is_some() {

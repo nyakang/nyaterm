@@ -22,10 +22,10 @@ pub(in crate::features::pages::transfers) struct TransferJobRowLabels {
 
 pub(in crate::features::pages::transfers) fn transfer_job_row(
     palette: ThemePalette,
+    metrics: nyaterm_ui::sizing::UiMetrics,
     job: TransferJobRowSnapshot,
     directory_progress: Option<String>,
     labels: TransferJobRowLabels,
-    _selected_remote_path: Option<String>,
     selected_job_id: Option<String>,
     cx: &mut Context<TransferPanel>,
 ) -> impl IntoElement {
@@ -56,6 +56,7 @@ pub(in crate::features::pages::transfers) fn transfer_job_row(
 
     nyaterm_file_browser_gpui::transfer_view::queue::transfer_job_row(
         palette,
+        metrics,
         TransferQueueRow {
             id: job.id,
             file_name,

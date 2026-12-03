@@ -1,6 +1,6 @@
 use super::super::panels::RemoteMonitorPanel;
 use super::DockerLabels;
-use super::rows::{DOCKER_ROW_HEIGHT, docker_list_row, docker_row_action, docker_row_text};
+use super::rows::{docker_list_row, docker_row_action, docker_row_text};
 use crate::actions::RemoteMonitorAction;
 use crate::models::{DockerConfirmAction, DockerConfirmState};
 use gpui::{
@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 pub(crate) fn docker_images_panel(
     palette: ThemePalette,
+    metrics: nyaterm_ui::sizing::UiMetrics,
     images: Arc<[DockerImage]>,
     labels: DockerLabels,
     scroll: UniformListScrollHandle,
@@ -35,11 +36,12 @@ pub(crate) fn docker_images_panel(
                     let label = docker_image_label(&image);
                     let row_labels = labels.clone();
                     div()
-                        .h(px(DOCKER_ROW_HEIGHT))
+                        .h(px(metrics.docker_row_height()))
                         .flex_none()
                         .child(
                             docker_resource_row(
                                 palette,
+                                metrics,
                                 format!("docker-image-{row_index}"),
                                 row_index + 1 < images.len(),
                                 label.clone(),
@@ -94,6 +96,7 @@ pub(crate) fn docker_images_panel(
 
 pub(crate) fn docker_volumes_panel(
     palette: ThemePalette,
+    metrics: nyaterm_ui::sizing::UiMetrics,
     volumes: Arc<[DockerVolume]>,
     labels: DockerLabels,
     scroll: UniformListScrollHandle,
@@ -113,11 +116,12 @@ pub(crate) fn docker_volumes_panel(
                     let volume_name = volume.name.clone();
                     let row_labels = labels.clone();
                     div()
-                        .h(px(DOCKER_ROW_HEIGHT))
+                        .h(px(metrics.docker_row_height()))
                         .flex_none()
                         .child(
                             docker_resource_row(
                                 palette,
+                                metrics,
                                 format!("docker-volume-{}", volume.name),
                                 index + 1 < volumes.len(),
                                 volume.name,
@@ -164,6 +168,7 @@ pub(crate) fn docker_volumes_panel(
 
 pub(crate) fn docker_networks_panel(
     palette: ThemePalette,
+    metrics: nyaterm_ui::sizing::UiMetrics,
     networks: Arc<[DockerNetwork]>,
     labels: DockerLabels,
     scroll: UniformListScrollHandle,
@@ -184,11 +189,12 @@ pub(crate) fn docker_networks_panel(
                     let name = network.name.clone();
                     let row_labels = labels.clone();
                     div()
-                        .h(px(DOCKER_ROW_HEIGHT))
+                        .h(px(metrics.docker_row_height()))
                         .flex_none()
                         .child(
                             docker_resource_row(
                                 palette,
+                                metrics,
                                 format!("docker-network-{}", network.id),
                                 index + 1 < networks.len(),
                                 network.name,
@@ -294,12 +300,13 @@ pub(crate) fn docker_resource_static_panel(
 
 fn docker_resource_row(
     palette: ThemePalette,
+    metrics: nyaterm_ui::sizing::UiMetrics,
     id: String,
     has_next: bool,
     title: String,
     detail: String,
 ) -> gpui::Stateful<gpui::Div> {
-    docker_list_row(palette, has_next, 12.)
+    docker_list_row(palette, has_next, 12., metrics)
         .id(SharedString::from(id.clone()))
         .debug_selector({
             let id = id.clone();

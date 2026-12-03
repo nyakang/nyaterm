@@ -38,6 +38,7 @@ impl NyaTermApp {
         let data_directory_notice = self.runtime.data_dir_notice().map(str::to_string);
         SettingsSnapshot {
             chrome: SettingsChrome {
+                metrics: self.effective_ui_metrics(),
                 palette,
                 surface: self.shell_surface_color(palette.bg),
                 transparent_bg: self.shell_transparent_color(palette.bg),
@@ -47,6 +48,13 @@ impl NyaTermApp {
             active_tab,
             settings: SettingsPresentation {
                 summary: Arc::new(self.settings.summary().clone()),
+                workspace_layout: Some(
+                    self.settings
+                        .workspace_layout_draft()
+                        .cloned()
+                        .unwrap_or_else(|| self.live_workspace_layout_preferences()),
+                ),
+                workspace_focus_active: self.workspace_focus_active(),
                 startup_options: super::workspace::startup::startup_options(
                     self.connection_state.groups(),
                     self.connection_state.connections(),

@@ -201,6 +201,9 @@ impl NyaTermApp {
     }
 
     fn collapse_sidebars_for_file_manager(&mut self, cx: &mut Context<Self>) {
+        if self.workspace_focus_active() {
+            return;
+        }
         if !self
             .settings
             .summary()
@@ -244,6 +247,22 @@ impl NyaTermApp {
         let Some(restore) = self.file_manager.take_sidebar_restore() else {
             return;
         };
+        if let Some(base) = &mut self.shell.layout.focus_base {
+            if restore.left_open {
+                base.panels.left_panel_collapsed = restore.left_collapsed;
+                if let Some(item) = restore.left_item {
+                    base.panels.active_left_panel = Some(item.persistence_id().to_string());
+                }
+            }
+            if restore.right_open {
+                base.panels.right_panel_collapsed = restore.right_collapsed;
+                if let Some(item) = restore.right_item {
+                    base.panels.active_right_panel = Some(item.persistence_id().to_string());
+                }
+            }
+            cx.notify();
+            return;
+        }
         if restore.left_open {
             self.shell.panels.left_collapsed = restore.left_collapsed;
             if let Some(item) = restore.left_item

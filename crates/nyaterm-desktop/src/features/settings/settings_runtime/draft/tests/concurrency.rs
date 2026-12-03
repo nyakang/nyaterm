@@ -226,17 +226,18 @@ fn layout_generations_during_a_draft_do_not_commit_or_rollback_header_preview() 
     let mut cx = TestAppContext::single();
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app(&mut cx);
-    let store = cx.update_entity(&app, |app, cx| {
+    let (store, workspace_id) = cx.update_entity(&app, |app, cx| {
         app.begin_settings_draft(cx);
         app.set_header_status_mode(HeaderStatusMode::DateTime, cx);
         // Queue two generations without yielding the UI to the first completion.
         for width in [401, 423] {
-            let mut layout = app.settings.summary().clone();
-            layout.ui_left_panel_width = width;
-            app.settings.replace_summary(layout);
+            // Resize owns geometry in the shell; persistence projects it into
+            // both the settings summary and this window's saved profile.
+            app.shell.set_left_panel_width_for_test(width as f32);
+            app.persist_ui_layout();
             app.queue_settings_save(SettingsSaveKind::UiLayout, cx);
         }
-        app.store_blocking_client()
+        (app.store_blocking_client(), app.workspace_id)
     });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
@@ -254,16 +255,35 @@ fn layout_generations_during_a_draft_do_not_commit_or_rollback_header_preview() 
         );
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
-    let saved = store
-        .request_fn(nyaterm_store::StoreDomain::Settings, |store| {
-            store.load_app_settings_summary()
+    let (saved, workspace_ui) = store
+        .request_fn(nyaterm_store::StoreDomain::Settings, move |store| {
+            let settings = store.load_app_settings_summary()?;
+            let manifest = store.load_workspace_restore_manifest()?;
+            let workspace_ui = manifest
+                .workspaces
+                .into_iter()
+                .find(|workspace| workspace.id == workspace_id)
+                .expect("the resized workspace was saved")
+                .ui;
+            Ok((settings, workspace_ui))
         })
         .unwrap();
     assert_eq!(saved.ui_left_panel_width, 423);
+    assert_eq!(workspace_ui.left_panel_width, 423);
+    assert_eq!(
+        workspace_ui
+            .layout_profiles
+            .unwrap()
+            .standard
+            .panels
+            .left_panel_width,
+        423
+    );
     assert_eq!(saved.ui_header_status_mode, "session");
     cx.update_entity(&app, |app, cx| {
         assert_eq!(app.settings.summary().ui_header_status_mode, "datetime");
         assert_eq!(app.settings.summary().ui_left_panel_width, 423);
+        assert_eq!(app.shell.left_panel_width(), 423.);
         app.cancel_settings(cx);
         assert_eq!(app.settings.summary().ui_header_status_mode, "session");
         assert_eq!(app.settings.summary().ui_left_panel_width, 423);

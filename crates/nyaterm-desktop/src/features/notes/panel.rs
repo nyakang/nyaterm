@@ -26,6 +26,7 @@ pub(in crate::features) struct NotesPanel {
     renaming_id: Option<String>,
     context_target: Rc<RefCell<Option<String>>>,
     scroll: UniformListScrollHandle,
+    metrics: nyaterm_ui::sizing::UiMetrics,
     focus: FocusHandle,
     #[cfg(test)]
     rows_built: usize,
@@ -42,7 +43,11 @@ impl NotesPanel {
         let rename = cx.new(|cx| NyaInputState::new(cx, String::new()).max_chars(Some(120)));
         let app_subscription = cx.observe(
             &app.upgrade().expect("Notes panel is created with its app"),
-            |_, _, cx| cx.notify(),
+            |this, app, cx| {
+                let metrics = app.read(cx).effective_ui_metrics();
+                this.update_metrics(metrics);
+                cx.notify();
+            },
         );
         let search_subscription = cx.subscribe(&search, |_, _, _: &NyaInputEvent, cx| cx.notify());
         let rename_subscription = cx.subscribe(&rename, |this, _, event: &NyaInputEvent, cx| {
@@ -62,12 +67,26 @@ impl NotesPanel {
             renaming_id: None,
             context_target: Rc::new(RefCell::new(None)),
             scroll: UniformListScrollHandle::new(),
+            metrics: Default::default(),
             focus: cx.focus_handle(),
             #[cfg(test)]
             rows_built: 0,
             _app_subscription: app_subscription,
             _search_subscription: search_subscription,
             _rename_subscription: rename_subscription,
+        }
+    }
+
+    fn update_metrics(&mut self, metrics: nyaterm_ui::sizing::UiMetrics) {
+        if self.metrics != metrics {
+            let scroll = self.scroll.0.borrow().base_handle.clone();
+            let offset = scroll.offset();
+            scroll.set_offset(gpui::point(
+                offset.x,
+                offset.y * (metrics.note_row_height() / self.metrics.note_row_height()),
+            ));
+            self.scroll.0.borrow_mut().last_item_size = None;
+            self.metrics = metrics;
         }
     }
 
@@ -156,6 +175,7 @@ impl Render for NotesPanel {
         let Some(app) = self.app.upgrade() else {
             return div().size_full().into_any_element();
         };
+        self.update_metrics(app.read(cx).effective_ui_metrics());
         let search = self.search.read(cx).value(cx);
         let (palette, panel_bg, toolbar_bg, rows, loading, error, selected, catalog_empty) = app
             .read_with(cx, |app, _| {
@@ -206,7 +226,8 @@ impl Render for NotesPanel {
         .track_scroll(&self.scroll);
 
         let search_state = self.search.clone();
-        let mut search_input = NyaSearchInput::new("notes-search", &search_state);
+        let mut search_input =
+            NyaSearchInput::new("notes-search", &search_state).metrics(self.metrics);
         if !search.is_empty() {
             let clear = self.search.clone();
             search_input = search_input.trailing(
@@ -247,7 +268,7 @@ impl Render for NotesPanel {
             .child(
                 div()
                     .px_2()
-                    .py(px(6.))
+                    .py(px(self.metrics.choose(6., 4.)))
                     .bg(toolbar_bg)
                     .border_b_1()
                     .border_color(rgb(palette.border))
@@ -461,7 +482,10 @@ fn note_row(
     nyaterm_notes_gpui::tree::note_row(
         row,
         selected_id,
-        palette,
+        nyaterm_notes_gpui::tree::NoteTreeAppearance {
+            palette,
+            metrics: panel.metrics,
+        },
         rename,
         panel.focus.clone(),
         context_target,

@@ -24,6 +24,23 @@ fn assert_only_row_remeasured(previous: &AiPanelSnapshot, next: &AiPanelSnapshot
 }
 
 #[test]
+fn changing_window_density_remeasures_transcript_without_replacing_rows() {
+    let root = TestConfigDir::new("nyaterm-transcript-density-invalidation");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, vcx) = compact_host(&mut cx, root.path());
+    let previous = vcx.update(|_, cx| app.read(cx).ai_panel.read(cx).snapshot().unwrap().clone());
+    let mut next = previous.clone();
+    next.chrome.metrics.density = nyaterm_ui::sizing::UiDensity::Compact;
+    let rows = AiTranscriptRow::project(&previous.transcript_view());
+    let update = transcript_update(Some(&previous), &next, &rows, &rows);
+    assert!(update.remeasure_all);
+    assert!(!update.reset);
+    assert!(update.splice.is_none());
+    assert_eq!(previous.ui_font_family, next.ui_font_family);
+}
+
+#[test]
 fn unchanged_approval_ids_still_remeasure_changed_native_and_acp_contents() {
     let root = TestConfigDir::new("nyaterm-transcript-approval-invalidation");
     let mut cx = TestAppContext::single();

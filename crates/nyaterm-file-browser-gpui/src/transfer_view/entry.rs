@@ -14,6 +14,7 @@ use std::collections::HashSet;
 pub struct EntryPresentation<'a> {
     pub cut: bool,
     pub palette: ThemePalette,
+    pub metrics: nyaterm_ui::sizing::UiMetrics,
     pub entry: SftpFileEntry,
     pub selected_remote_path: Option<String>,
     pub selected_remote_paths: &'a HashSet<String>,
@@ -25,11 +26,12 @@ pub struct EntryPresentation<'a> {
 pub fn transfer_browser_parent_entry_row<H: BrowserViewHost>(
     palette: ThemePalette,
     column_widths: TransferBrowserColumnWidths,
+    metrics: nyaterm_ui::sizing::UiMetrics,
     cx: &mut Context<H>,
 ) -> impl IntoElement {
     div()
         .id(SharedString::from("transfer-browser-entry-parent"))
-        .h(px(30.))
+        .h(px(metrics.file_row_height()))
         .flex()
         .items_center()
         .rounded_sm()
@@ -123,6 +125,7 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
     let EntryPresentation {
         cut,
         palette,
+        metrics,
         entry,
         selected_remote_path,
         selected_remote_paths,
@@ -219,7 +222,7 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
             let entry_identity = entry_identity.clone();
             move || format!("transfer-browser-entry-{entry_identity}")
         })
-        .h(px(30.))
+        .h(px(metrics.file_row_height()))
         .flex()
         .items_center()
         .bg(if is_marked_or_selected {

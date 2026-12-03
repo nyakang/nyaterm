@@ -17,8 +17,6 @@ use nyaterm_core::connection_list::{
     apply_mixed_order, connection_sections, flatten_connection_rows,
 };
 
-const ROW: f32 = 34.;
-
 #[derive(Default)]
 pub(super) struct TreeDragState {
     active: Option<Session>,
@@ -364,6 +362,9 @@ impl ConnectionPanel {
     }
 
     fn project_tree_drag(&mut self) {
+        let row_height = self.snapshot().map_or(34., |snapshot| {
+            snapshot.chrome.metrics.connection_row_height()
+        });
         let old_positions: HashMap<_, _> = self
             .drag_rows()
             .iter()
@@ -371,7 +372,7 @@ impl ConnectionPanel {
             .filter_map(|(index, row)| match row {
                 DragRow::Item(row) => row
                     .tree_key()
-                    .map(|key| (key, index as f32 * ROW + self.drag_row_shift(row))),
+                    .map(|key| (key, index as f32 * row_height + self.drag_row_shift(row))),
                 _ => None,
             })
             .collect();
@@ -403,7 +404,7 @@ impl ConnectionPanel {
                 })
             })
             .collect();
-        let y = f32::from(drag.pointer.y - drag.bounds.top() - drag.scroll.offset().y) / ROW;
+        let y = f32::from(drag.pointer.y - drag.bounds.top() - drag.scroll.offset().y) / row_height;
         let desired = (drag.initial_depth as i32
             + (f32::from(drag.pointer.x - drag.start_x) / 16.).round() as i32)
             .max(0) as usize;
@@ -457,7 +458,7 @@ impl ConnectionPanel {
                     DragRow::Item(row) => row.tree_key().and_then(|key| {
                         old_positions
                             .get(&key)
-                            .map(|old| (key, old - index as f32 * ROW))
+                            .map(|old| (key, old - index as f32 * row_height))
                     }),
                     _ => None,
                 })

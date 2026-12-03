@@ -126,9 +126,14 @@ impl NyaTermApp {
         let narrow_right = compact_layout && self.shell.viewport_size().0 < 768.;
         let header_status_visible = self.settings.summary().ui_header_status_visible;
         let header_status = self.header_status_content(cx);
+        let integrated_tabs = self.workspace_title_tabs_integrated();
+        let dense = self.workspace_focus_active()
+            || self.workspace_layout_mode()
+                == nyaterm_core::models::workspace_layout::BaseLayoutMode::Compact;
+        let focus = self.workspace_focus_active();
         // Match Tauri Header: h-10.
         div()
-            .h(px(40.))
+            .h(px(self.workspace_title_bar_height()))
             .flex()
             .items_center()
             .justify_between()
@@ -164,7 +169,7 @@ impl NyaTermApp {
                                 .child(logo_mark(palette)),
                         )
                     })
-                    .when(narrow_left, |this| {
+                    .when(narrow_left && !focus, |this| {
                         this.child(
                             div()
                                 .id("title-mobile-left")
@@ -194,11 +199,12 @@ impl NyaTermApp {
                                 })),
                         )
                     })
-                    .when(!macos, |this| {
+                    .when(!macos && !dense && !integrated_tabs, |this| {
                         this.when_some(self.shell.title_menu_bar(), |this, menu_bar| {
                             this.child(menu_bar)
                         })
-                    }),
+                    })
+                    .child(self.workspace_layout_controls(cx)),
             )
             .child(
                 div()
@@ -214,22 +220,31 @@ impl NyaTermApp {
                         title_drag_region(
                             this,
                             "main-title-center",
-                            chrome.drag,
+                            if integrated_tabs {
+                                nyaterm_ui::window_chrome::TitleDragBehavior::Disabled
+                            } else {
+                                chrome.drag
+                            },
                             window,
                             cx,
                             on_event,
                         )
                     })
-                    .when(header_status_visible, |this| {
-                        this.child(self.header_status_control(header_status, window, cx))
-                    }),
+                    .when(integrated_tabs, |this| {
+                        this.child(self.integrated_workspace_tab_strip(cx))
+                    })
+                    .when(
+                        header_status_visible && !integrated_tabs && !focus,
+                        |this| this.child(self.header_status_control(header_status, window, cx)),
+                    ),
             )
             .child(
                 div()
                     .h_full()
                     .flex()
                     .items_center()
-                    .when(narrow_right, |this| {
+                    .child(self.workspace_pending_control(cx))
+                    .when(narrow_right && !focus, |this| {
                         this.child(
                             div()
                                 .id("title-mobile-right")

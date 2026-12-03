@@ -22,9 +22,6 @@ use nyaterm_ui::{
 };
 use rust_i18n::t;
 
-const PORT_ROW_HEIGHT: f32 = 52.;
-const SERVICE_ROW_HEIGHT: f32 = 54.;
-
 fn icon_button(
     palette: ThemePalette,
     id: impl Into<SharedString>,
@@ -244,7 +241,7 @@ fn top_rows(
     vec![
         div()
             .flex_none()
-            .h(px(32.))
+            .h(px(panel.metrics().form_control_height()))
             .flex()
             .items_center()
             .gap_2()
@@ -253,7 +250,7 @@ fn top_rows(
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(NyaSearchInput::new(search_id, &panel.search)),
+                    .child(NyaSearchInput::new(search_id, &panel.search).metrics(panel.metrics())),
             )
             .child(
                 div()
@@ -308,8 +305,11 @@ fn sudo_banner(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .h(px(32.))
-                            .child(NyaInputShell::new("host-tools-sudo", &panel.sudo_input)),
+                            .h(px(panel.metrics().form_control_height()))
+                            .child(
+                                NyaInputShell::new("host-tools-sudo", &panel.sudo_input)
+                                    .metrics(panel.metrics()),
+                            ),
                     )
                     .child(
                         NyaButton::new("host-tools-sudo-ok", t!("hostTools.authorize").to_string())
@@ -395,7 +395,7 @@ fn sort_control(
             div()
                 .w(px(116.))
                 .h(px(nyaterm_ui::NYA_FORM_CONTROL_HEIGHT_PX))
-                .child(NyaSelect::new(&panel.sort_select)),
+                .child(NyaSelect::new(&panel.sort_select).metrics(panel.metrics())),
         )
         .child(
             NyaButton::new(id, direction.marker()).on_click(cx.listener(|panel, _, _, cx| {
@@ -637,7 +637,7 @@ fn port_row(
 
     let header = div()
         .id(SharedString::from(format!("port-row-{key}")))
-        .h(px(PORT_ROW_HEIGHT - 4.))
+        .h(px(panel.metrics().port_row_height() - 4.))
         .w_full()
         .min_w_0()
         .px_2()
@@ -896,7 +896,7 @@ fn service_row(
 
     let header = div()
         .id(SharedString::from(format!("service-row-{}", entry.key())))
-        .h(px(SERVICE_ROW_HEIGHT - 4.))
+        .h(px(panel.metrics().service_row_height() - 4.))
         .w_full()
         .min_w_0()
         .px_2()

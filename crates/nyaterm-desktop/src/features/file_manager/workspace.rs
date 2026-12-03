@@ -46,6 +46,7 @@ pub(in crate::features) struct FileManagerWorkspace {
     pub split_percent: u8,
     pub queue_expanded: bool,
     pub(super) queue_presentation: FileManagerQueuePresentation,
+    pub(super) ui_metrics: nyaterm_ui::sizing::UiMetrics,
     pub queue_height: f32,
     pub queue_filter: FileManagerQueueFilter,
     pub show_all_jobs: bool,
@@ -87,6 +88,7 @@ impl FileManagerWorkspace {
     ) -> Self {
         let observation =
             cx.observe(&app, |this, app, cx| {
+                this.update_ui_metrics(app.read(cx).effective_ui_metrics());
                 this.queue_presentation.dirty = true;
                 for pane in [&mut this.left, &mut this.right] {
                     if pane.completion.source.as_ref().is_some_and(
@@ -143,6 +145,7 @@ impl FileManagerWorkspace {
             split_percent: 50,
             queue_expanded: false,
             queue_presentation: FileManagerQueuePresentation::default(),
+            ui_metrics: Default::default(),
             queue_height: 160.,
             queue_filter: FileManagerQueueFilter::All,
             show_all_jobs: false,
@@ -173,13 +176,34 @@ impl FileManagerWorkspace {
         workspace
     }
 
+    pub(super) fn update_ui_metrics(&mut self, metrics: nyaterm_ui::sizing::UiMetrics) {
+        if self.ui_metrics == metrics {
+            return;
+        }
+        for pane in [&self.left, &self.right] {
+            let old_height = self.ui_metrics.file_row_height()
+                + self.ui_metrics.choose(pane.row_height as f32 - 30., 0.);
+            let next_height =
+                metrics.file_row_height() + metrics.choose(pane.row_height as f32 - 30., 0.);
+            let scroll = pane.list_scroll.0.borrow().base_handle.clone();
+            let offset = scroll.offset();
+            scroll.set_offset(gpui::point(offset.x, offset.y * (next_height / old_height)));
+            pane.list_scroll.0.borrow_mut().last_item_size = None;
+        }
+        self.queue_presentation.scroll.remeasure();
+        self.ui_metrics = metrics;
+    }
+
     pub(in crate::features) fn rebind_app(
         &mut self,
         app: Entity<NyaTermApp>,
         cx: &mut Context<Self>,
     ) {
         self.app = app.downgrade();
-        self._app_observation = cx.observe(&app, |_, _, cx| cx.notify());
+        self._app_observation = cx.observe(&app, |this, app, cx| {
+            this.update_ui_metrics(app.read(cx).effective_ui_metrics());
+            cx.notify();
+        });
         self.left.generation = self.left.generation.wrapping_add(1);
         self.right.generation = self.right.generation.wrapping_add(1);
         self.left.loading = false;

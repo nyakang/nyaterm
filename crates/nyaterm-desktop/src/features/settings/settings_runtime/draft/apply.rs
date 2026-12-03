@@ -48,6 +48,12 @@ impl NyaTermApp {
             .settings_draft_snapshot()
             .expect("settings draft checked above")
             .clone();
+        let workspace_layout_base = base.workspace_layout.clone();
+        let workspace_layout_edited = self
+            .settings
+            .workspace_layout_draft()
+            .cloned()
+            .unwrap_or_else(|| workspace_layout_base.clone());
         let settings_domains = self.settings.draft_dirty_domains();
         let settings_changed = !settings_domains.is_empty();
         let keyword_changed = self.settings.keyword_config() != &base.keyword_highlights;
@@ -75,7 +81,14 @@ impl NyaTermApp {
             cloud_changed && revisions.cloud_sync != base.revisions.cloud_sync;
         let translation_revision_conflict =
             translation_changed && revisions.translation != base.revisions.translation;
-        if settings_revision_conflict
+        let layout_conflict = workspace_layout_edited
+            .reconcile(
+                &workspace_layout_base,
+                &self.live_workspace_layout_preferences(),
+            )
+            .is_none();
+        if layout_conflict
+            || settings_revision_conflict
             || ai_revision_conflict
             || cloud_revision_conflict
             || translation_revision_conflict
@@ -311,6 +324,20 @@ impl NyaTermApp {
                     }
                     this.invalidate_terminal_cell_metrics(cx);
                     this.refresh_visible_terminal_surfaces(cx);
+                    if !this.commit_workspace_layout_draft(
+                        &workspace_layout_base,
+                        &workspace_layout_edited,
+                        cx,
+                    ) {
+                        // A live layout edit can also arrive while the store request runs.
+                        // Keep its draft available instead of overwriting that edit.
+                        let message = t!("settings.changedInAnotherWindow").to_string();
+                        this.settings.update_store_status(message.clone(), false);
+                        this.shell.set_status(message);
+                        this.request_settings_panel_refresh(cx);
+                        cx.notify();
+                        return;
+                    }
                     this.settings.clear_settings_draft_snapshot();
                     this.settings.clear_draft_dirty_domains();
                     this.settings

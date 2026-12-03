@@ -6,13 +6,15 @@ use gpui::{
     KeyDownEvent, MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*, px, relative,
     rgb, svg,
 };
-use nyaterm_ui::presentation::{gpui_code_font_family, panel_header_with_actions};
+use nyaterm_ui::presentation::{gpui_code_font_family, panel_header_with_actions_with_metrics};
+use nyaterm_ui::sizing::UiMetrics;
 use nyaterm_ui::{NyaScrollable, NyaTooltip, ThemePalette};
 use rust_i18n::t;
 use std::time::Duration;
 
 pub fn transfer_job_row<H: TransferQueueHost>(
     palette: ThemePalette,
+    metrics: UiMetrics,
     job: TransferQueueRow,
     selected_job_id: Option<&str>,
     cx: &mut Context<H>,
@@ -56,7 +58,7 @@ pub fn transfer_job_row<H: TransferQueueHost>(
             rgb(palette.surface)
         })
         .px_2()
-        .py(px(6.))
+        .py(px(metrics.choose(6., 4.)))
         .cursor_pointer()
         .on_click({
             let job_id = job.id.clone();
@@ -204,6 +206,7 @@ pub fn transfer_queue_shell<H: TransferQueueHost>(
 ) -> impl IntoElement {
     let TransferQueuePresentation {
         palette,
+        metrics,
         surface,
         section_header,
         has_running,
@@ -229,7 +232,7 @@ pub fn transfer_queue_shell<H: TransferQueueHost>(
         .on_key_down(cx.listener(|panel, event: &KeyDownEvent, window, cx| {
             panel.dispatch_queue(TransferQueueAction::KeyDown(event), Some(window), cx)
         }))
-        .child(panel_header_with_actions(
+        .child(panel_header_with_actions_with_metrics(
             t!("panel.fileTransfer"),
             "",
             palette,
@@ -241,6 +244,7 @@ pub fn transfer_queue_shell<H: TransferQueueHost>(
                     .gap_1()
                     .child(queue_action_button(
                         palette,
+                        metrics,
                         "transfer-pause-all",
                         "icons/transfer/pause.svg",
                         t!("fileTransfer.pauseAll"),
@@ -251,6 +255,7 @@ pub fn transfer_queue_shell<H: TransferQueueHost>(
                     ))
                     .child(queue_action_button(
                         palette,
+                        metrics,
                         "transfer-resume-all",
                         "icons/transfer/play.svg",
                         t!("fileTransfer.resumeAll"),
@@ -261,6 +266,7 @@ pub fn transfer_queue_shell<H: TransferQueueHost>(
                     ))
                     .child(queue_action_button(
                         palette,
+                        metrics,
                         "transfer-cancel-all",
                         "icons/transfer/stop.svg",
                         t!("fileTransfer.cancelAll"),
@@ -271,6 +277,7 @@ pub fn transfer_queue_shell<H: TransferQueueHost>(
                     ))
                     .child(queue_action_button(
                         palette,
+                        metrics,
                         "transfer-clear-completed",
                         "icons/transfer/playlist-remove.svg",
                         t!("fileTransfer.clearCompleted"),
@@ -281,6 +288,7 @@ pub fn transfer_queue_shell<H: TransferQueueHost>(
                     ))
                     .child(queue_action_button(
                         palette,
+                        metrics,
                         "transfer-clear-stopped",
                         "icons/transfer/clear-all.svg",
                         t!("fileTransfer.clearAll"),
@@ -291,6 +299,7 @@ pub fn transfer_queue_shell<H: TransferQueueHost>(
                     ))
                     .into_any_element(),
             ),
+            metrics,
         ))
         .child(
             div()
@@ -343,6 +352,7 @@ pub fn transfer_queue_shell<H: TransferQueueHost>(
 
 fn queue_action_button(
     palette: ThemePalette,
+    metrics: UiMetrics,
     id: impl Into<String>,
     icon_path: &'static str,
     tooltip: impl Into<String>,
@@ -352,7 +362,7 @@ fn queue_action_button(
     let tooltip = tooltip.into();
     div()
         .id(SharedString::from(id.into()))
-        .size(px(28.))
+        .size(px(metrics.panel_action_size()))
         .flex()
         .items_center()
         .justify_center()

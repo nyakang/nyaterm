@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 #[test]
 fn registry_is_complete_unique_and_has_valid_platform_defaults() {
-    assert_eq!(SHORTCUT_REGISTRY.len(), 45);
+    assert_eq!(SHORTCUT_REGISTRY.len(), 49);
     let mut ids = HashSet::new();
     for definition in SHORTCUT_REGISTRY {
         assert!(ids.insert(definition.id));
@@ -27,7 +27,11 @@ fn registry_is_complete_unique_and_has_valid_platform_defaults() {
             definition.default_binding().chords().is_empty(),
             matches!(
                 definition.id,
-                ShortcutId::NextTerminalGroup | ShortcutId::PreviousTerminalGroup
+                ShortcutId::NextTerminalGroup
+                    | ShortcutId::PreviousTerminalGroup
+                    | ShortcutId::SetStandardLayout
+                    | ShortcutId::SetCompactLayout
+                    | ShortcutId::OpenLayoutMenu
             )
         );
         assert_eq!(
@@ -855,4 +859,93 @@ fn invocation_resolution_expands_tab_indices_and_keeps_local_scopes_local() {
             tab_index: None,
         })
     );
+}
+
+#[gpui::test]
+fn workspace_focus_binding_is_configurable_and_does_not_run_in_modal_or_locked_contexts(
+    cx: &mut gpui::TestAppContext,
+) {
+    let definition = SHORTCUT_REGISTRY
+        .iter()
+        .find(|definition| definition.id == ShortcutId::ToggleWorkspaceFocus)
+        .unwrap();
+    for platform in [
+        ShortcutPlatform::Windows,
+        ShortcutPlatform::Linux,
+        ShortcutPlatform::MacOs,
+    ] {
+        let binding = definition.default_binding_for(platform);
+        let key = binding.chords()[0].keystroke();
+        assert_eq!(key.key, "f");
+        assert!(key.modifiers.alt && key.modifiers.shift);
+        assert_eq!(key.modifiers.platform, platform == ShortcutPlatform::MacOs);
+        assert_eq!(key.modifiers.control, platform != ShortcutPlatform::MacOs);
+    }
+    let overrides = HashMap::from([
+        (
+            "view.toggleWorkspaceFocus".to_string(),
+            "ctrl+alt+f9".to_string(),
+        ),
+        ("view.layoutCompact".to_string(), "ctrl+alt+f8".to_string()),
+        ("view.openLayoutMenu".to_string(), "ctrl+alt+f7".to_string()),
+    ]);
+    let resolved = ResolvedKeymap::resolve(&overrides);
+    let keymap = Keymap::new(cx.update(|cx| gpui_bindings(&resolved, cx)));
+    let workspace = KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap();
+    for (key, id) in [
+        ("ctrl-alt-f9", ShortcutId::ToggleWorkspaceFocus),
+        ("ctrl-alt-f8", ShortcutId::SetCompactLayout),
+        ("ctrl-alt-f7", ShortcutId::OpenLayoutMenu),
+    ] {
+        let key = gpui::Keystroke::parse(key).unwrap();
+        assert_eq!(
+            resolve_invocation(&resolved, &key, std::slice::from_ref(&workspace)),
+            Some(ShortcutInvocation {
+                id,
+                tab_index: None
+            })
+        );
+        assert_eq!(
+            keymap
+                .bindings_for_input(std::slice::from_ref(&key), std::slice::from_ref(&workspace))
+                .0
+                .len(),
+            1
+        );
+        for blocked in [MODAL_KEY_CONTEXT, SCREEN_LOCKED_KEY_CONTEXT] {
+            let contexts = [workspace.clone(), KeyContext::parse(blocked).unwrap()];
+            assert_eq!(resolve_invocation(&resolved, &key, &contexts), None);
+            assert!(
+                keymap
+                    .bindings_for_input(std::slice::from_ref(&key), &contexts)
+                    .0
+                    .is_empty()
+            );
+        }
+    }
+}
+
+#[test]
+fn workspace_layout_bindings_report_conflicts_with_existing_workspace_actions() {
+    let new_session_keys = SHORTCUT_REGISTRY
+        .iter()
+        .find(|definition| definition.id == ShortcutId::NewSession)
+        .unwrap()
+        .default_keys();
+    for id in [
+        ShortcutId::ToggleWorkspaceFocus,
+        ShortcutId::SetStandardLayout,
+        ShortcutId::SetCompactLayout,
+        ShortcutId::OpenLayoutMenu,
+    ] {
+        let resolved = ResolvedKeymap::resolve(&HashMap::from([(
+            id.as_str().to_string(),
+            new_session_keys.clone(),
+        )]));
+        assert!(matches!(
+            resolved.diagnostic(id),
+            Some(ShortcutDiagnosticKind::Conflict(ShortcutId::NewSession))
+        ));
+        assert!(!resolved.shortcuts.iter().any(|shortcut| shortcut.id == id));
+    }
 }

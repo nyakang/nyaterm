@@ -99,15 +99,19 @@ impl AiPanel {
 
     pub(super) fn picker_height(&self) -> gpui::Pixels {
         // The picker is anchored above the composer, inside the panel's viewport.
-        let chrome = self.composer_layout.footer_height
-            + super::layout::COMPOSER_PADDING * 2.
-            + super::layout::COMPOSER_GAP;
+        let metrics = self
+            .panel()
+            .map(|snapshot| snapshot.chrome.metrics)
+            .unwrap_or_default();
+        let chrome =
+            self.composer_layout.footer_height + px(metrics.padding()) * 2. + px(metrics.gap());
         let body = self.composer_layout.context_height + self.composer_layout.prompt_height;
         let body = self
             .composer_layout
-            .limits(px(38.))
+            .limits_with_metrics(px(38.), metrics)
             .map_or(body, |limits| body.min(limits.editable));
-        (self.composer_layout.panel_height - chrome - body - px(8.)).clamp(px(40.), px(360.))
+        (self.composer_layout.panel_height - chrome - body - px(metrics.gap()))
+            .clamp(px(40.), px(360.))
     }
 
     pub(super) fn ai_reasoning_selector(

@@ -23,6 +23,7 @@ pub(in crate::features) use helper_resolver::{
 };
 pub(in crate::features) use nyaterm_core::ai::agent::is_agent_command_card;
 pub(in crate::features) use panel::{AI_COMPOSER_RESIZE_HANDLE_ID, AiPanel};
+pub(in crate::features) use state::pending::AiPendingScope;
 pub(in crate::features) use state::{
     AiFeatureFocus, AiFeatureInit, AiFeatureState, AiFullAccessSetting, AiSettingsMutation,
     ConnectionStatus, ProviderSettingsView,

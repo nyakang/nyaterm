@@ -156,7 +156,7 @@ fn docker_container_row(
     let short = compact_id(&container.id);
     let row_id = format!("docker-container-{short}");
 
-    docker_list_row(palette, has_next, 28.)
+    docker_list_row(palette, has_next, 28., context.metrics)
         .id(SharedString::from(row_id.clone()))
         .debug_selector({
             let row_id = row_id.clone();
@@ -235,6 +235,7 @@ fn docker_container_action_menu(
         palette,
         menu_bg,
         labels,
+        ..
     } = context;
     let short = compact_id(&container_id);
     let logs_id = container_id.clone();

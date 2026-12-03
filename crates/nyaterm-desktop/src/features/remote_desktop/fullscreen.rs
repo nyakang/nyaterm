@@ -452,7 +452,11 @@ fn open_fullscreen_window_now(app: Entity<NyaTermApp>, session_id: String, cx: &
     let window_app = app.downgrade();
     let view_session = session_id.clone();
     let close_session = session_id.clone();
+    let parent = app.read(cx).shell.main_window();
     let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
+        if let Some(parent) = parent {
+            nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
+        }
         window.on_window_should_close(cx, move |window, cx| {
             if let Some(app) = window_app.upgrade() {
                 app.update(cx, |app, cx| {

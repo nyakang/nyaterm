@@ -281,6 +281,7 @@ impl NyaTermApp {
     pub(in crate::features) fn panel_chrome(&self) -> PanelChrome {
         let palette = self.theme_palette();
         PanelChrome {
+            metrics: self.effective_ui_metrics(),
             transparent_surface: self.shell_transparent_color(palette.surface),
             surface: self.shell_surface_color(palette.surface),
             transparent_section_header: self.shell_transparent_color(palette.section_header),

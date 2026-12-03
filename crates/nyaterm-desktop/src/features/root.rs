@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::models::{NavItem, PanelResizeSide, PanelSide};
+use crate::models::{BottomPanelMode, NavItem, PanelResizeSide, PanelSide};
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, IntoElement, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, ObjectFit, Render,
@@ -23,6 +23,9 @@ use crate::theme::ThemePalette;
 const WALLPAPER_TILE_ELEMENT_LIMIT: usize = 8192;
 const WALLPAPER_TILE_MIN_SIZE: f32 = 8.;
 pub(in crate::features) const SSH_AUTH_OVERLAY_PADDING_PX: f32 = 12.;
+
+#[cfg(test)]
+mod layout_tests;
 
 /// Which overlays the root chrome should render this frame.
 ///
@@ -572,6 +575,9 @@ impl NyaTermApp {
         let started_at = Instant::now();
         let output = {
             let compact_layout = !cfg!(target_os = "macos");
+            let focus = self.workspace_focus_active();
+            let left_rail_width = self.workspace_activity_bar_width(ActivitySide::Left);
+            let right_rail_width = self.workspace_activity_bar_width(ActivitySide::Right);
             let has_left_activity_items = self.activity_side_has_items(ActivitySide::Left);
             let has_right_activity_items = self.activity_side_has_items(ActivitySide::Right);
             let left_overlay_mode = compact_layout && self.shell.viewport_size().0 < 1024.;
@@ -610,7 +616,7 @@ impl NyaTermApp {
                 .relative()
                 .overflow_hidden()
                 .bg(self.shell_transparent_color(palette.bg))
-                .when(has_left_activity_items, |this| {
+                .when(has_left_activity_items && !focus, |this| {
                     this.child(self.activity_bar(ActivitySide::Left, cx))
                 })
                 .when(
@@ -623,7 +629,45 @@ impl NyaTermApp {
                             .child(self.panel_resize_handle(PanelResizeSide::Left, cx))
                     },
                 )
+                .when_some(
+                    left_floating.filter(|_| self.workspace_focus_panel_pinned(PanelSide::Left)),
+                    |this, panel| {
+                        this.child(
+                            div()
+                                .w(px(self.shell.left_panel_width()))
+                                .h_full()
+                                .flex()
+                                .flex_col()
+                                .child(self.floating_side_panel(
+                                    PanelSide::Left,
+                                    panel,
+                                    window,
+                                    cx,
+                                )),
+                        )
+                        .child(self.panel_resize_handle(PanelResizeSide::Left, cx))
+                    },
+                )
                 .child(self.main_surface(cx))
+                .when_some(
+                    right_floating.filter(|_| self.workspace_focus_panel_pinned(PanelSide::Right)),
+                    |this, panel| {
+                        this.child(self.panel_resize_handle(PanelResizeSide::Right, cx))
+                            .child(
+                                div()
+                                    .w(px(self.shell.right_panel_width()))
+                                    .h_full()
+                                    .flex()
+                                    .flex_col()
+                                    .child(self.floating_side_panel(
+                                        PanelSide::Right,
+                                        panel,
+                                        window,
+                                        cx,
+                                    )),
+                            )
+                    },
+                )
                 .when(
                     has_right_activity_items
                         && self.right_side_open()
@@ -634,11 +678,51 @@ impl NyaTermApp {
                             .child(self.right_panel(false, window, cx))
                     },
                 )
-                .when(has_right_activity_items, |this| {
+                .when(has_right_activity_items && !focus, |this| {
                     this.child(self.activity_bar(ActivitySide::Right, cx))
                 });
 
-            if let Some(panel) = left_floating {
+            if focus
+                && (self.shell.bottom_panel_mode() != BottomPanelMode::Hidden
+                    || self.shell.command_bar_visible())
+            {
+                let left = if self.workspace_focus_panel_pinned(PanelSide::Left)
+                    && left_floating.is_some()
+                {
+                    self.shell.left_panel_width()
+                } else {
+                    0.
+                };
+                let right = if self.workspace_focus_panel_pinned(PanelSide::Right)
+                    && right_floating.is_some()
+                {
+                    self.shell.right_panel_width()
+                } else {
+                    0.
+                };
+                // Temporary tools must not change the terminal grid. Side panels
+                // explicitly pinned by the user still reserve their own space.
+                let bottom = self
+                    .workspace_pointer_boundary("focus-bottom-panel", cx)
+                    .debug_selector(|| "focus-bottom-panel".into())
+                    .absolute()
+                    .bottom_0()
+                    .left(px(left))
+                    .right(px(right))
+                    .flex()
+                    .flex_col()
+                    .occlude()
+                    .shadow_lg()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(self.bottom_panel_resize_handle(cx))
+                    .child(self.bottom_panel_view(cx))
+                    .into_any_element();
+                surface = surface.child(floating_panel_layer(native_presentation, bottom));
+            }
+
+            if let Some(panel) =
+                left_floating.filter(|_| !self.workspace_focus_panel_pinned(PanelSide::Left))
+            {
                 let width = self.shell.left_panel_width();
                 let panel = self
                     .workspace_pointer_boundary("floating-left-panel", cx)
@@ -647,7 +731,7 @@ impl NyaTermApp {
                     .absolute()
                     .top_0()
                     .bottom_0()
-                    .left(px(40.))
+                    .left(px(left_rail_width))
                     .w(px(width))
                     .flex()
                     .border_r_1()
@@ -666,7 +750,9 @@ impl NyaTermApp {
                 surface = surface.child(floating_panel_layer(native_presentation, panel));
             }
 
-            if let Some(panel) = right_floating {
+            if let Some(panel) =
+                right_floating.filter(|_| !self.workspace_focus_panel_pinned(PanelSide::Right))
+            {
                 let width = self.shell.right_panel_width();
                 let panel = self
                     .workspace_pointer_boundary("floating-right-panel", cx)
@@ -675,7 +761,7 @@ impl NyaTermApp {
                     .absolute()
                     .top_0()
                     .bottom_0()
-                    .right(px(40.))
+                    .right(px(right_rail_width))
                     .w(px(width))
                     .flex()
                     .border_l_1()
@@ -714,7 +800,7 @@ impl NyaTermApp {
                         .absolute()
                         .top_0()
                         .bottom_0()
-                        .left(px(40.))
+                        .left(px(left_rail_width))
                         .flex()
                         .shadow_lg()
                         .on_click(|_, _, cx| cx.stop_propagation())
@@ -742,7 +828,7 @@ impl NyaTermApp {
                         .absolute()
                         .top_0()
                         .bottom_0()
-                        .right(px(40.))
+                        .right(px(right_rail_width))
                         .flex()
                         .shadow_lg()
                         .on_click(|_, _, cx| cx.stop_propagation())
@@ -1420,6 +1506,7 @@ fn fit_wallpaper_tile_size(viewport: (f32, f32), intrinsic: (f32, f32)) -> (f32,
 
 impl Render for NyaTermApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        nyaterm_ui::sizing::publish_window_metrics(window, self.effective_ui_metrics(), cx);
         self.reconcile_spice_pointer(window, cx);
         #[cfg(windows)]
         self.schedule_browser_surface_sync(window, cx);

@@ -2,9 +2,6 @@ use gpui::{
     AnyElement, App, ClickEvent, IntoElement, SharedString, Window, WindowControlArea, div,
     prelude::*, px,
 };
-pub(in crate::features) use nyaterm_ui::presentation::{
-    conversation_panel_header_with_actions, panel_header_with_actions,
-};
 
 use super::child_window::ChildWindowChrome;
 use crate::theme::ThemePalette;

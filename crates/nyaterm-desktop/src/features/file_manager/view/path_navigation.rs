@@ -155,6 +155,7 @@ impl FileManagerWorkspace {
                     let tab = cx.entity();
                     let escape = cx.entity();
                     NyaInputShell::new(format!("fm-path-input-{}", pane.as_str()), &field)
+                        .metrics(self.ui_metrics)
                         .bare()
                         .height(px(metrics.control_height))
                         .on_plain_enter(move |_, cx| {

@@ -43,8 +43,9 @@ pub(crate) fn processes_panel(
     let palette = chrome.palette;
     // Built from the handle the snapshot carries. Reading that entity here is wanted:
     // typing notifies it, which invalidates this panel and nothing else.
-    let process_search_input =
-        NyaSearchInput::new("remote.process.filter", &search).into_any_element();
+    let process_search_input = NyaSearchInput::new("remote.process.filter", &search)
+        .metrics(chrome.metrics)
+        .into_any_element();
     if !has_session {
         return div()
             .size_full()
@@ -156,6 +157,7 @@ pub(crate) fn processes_panel(
 
                 process_table_row(
                     ProcessTableRowPresentation {
+                        metrics: chrome.metrics,
                         palette,
                         capabilities,
                         menu_bg,
@@ -295,7 +297,7 @@ pub(crate) fn processes_panel(
                 .flex_1()
                 .min_w_0()
                 .h_full()
-                .child(NyaSelect::new(&sort)),
+                .child(NyaSelect::new(&sort).metrics(chrome.metrics)),
         )
         .child(
             NyaButton::new(
@@ -307,7 +309,7 @@ pub(crate) fn processes_panel(
             })),
         );
     let mut header = div()
-        .h(px(32.))
+        .h(px(chrome.metrics.form_control_height()))
         .flex_none()
         .px_2()
         .flex()
@@ -363,7 +365,7 @@ pub(crate) fn processes_panel(
         .bg(chrome.transparent_surface)
         .child(
             div()
-                .h(px(32.))
+                .h(px(chrome.metrics.form_control_height()))
                 .flex_none()
                 .flex()
                 .items_center()

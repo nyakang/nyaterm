@@ -1014,6 +1014,8 @@
     "switchTerminal": "Open Command Palette"
   },
   "common": {
+    "previous": "Previous",
+    "next": "Next",
     "back": "Back",
     "apply": "Apply",
     "operationSucceeded": "Operation completed",
@@ -4251,7 +4253,11 @@
       "toggleLeftSidebar": "Toggle Left Sidebar",
       "toggleRightSidebar": "Right Sidebar",
       "zoomIn": "Zoom In",
-      "zoomOut": "Zoom Out"
+      "zoomOut": "Zoom Out",
+      "toggleWorkspaceFocus": "Toggle workspace focus",
+      "layoutStandard": "Use standard workspace layout",
+      "layoutCompact": "Use compact workspace layout",
+      "openLayoutMenu": "Open workspace layout menu"
     },
     "showInSearchMenu": "Show in search menu",
     "showCommandBlocks": "Show command block rail",
@@ -5870,5 +5876,40 @@
     "discardChanges": "Discard changes",
     "saveChanges": "Save changes",
     "openFailed": "Could not open the Macros & Scripts window."
+  },
+  "workspaceLayout": {
+    "title": "Workspace layout",
+    "description": "Choose a layout for this window. Fonts and session content stay unchanged.",
+    "standard": "Standard",
+    "standardDesc": "A complete workspace for using tools together.",
+    "compact": "Compact",
+    "compactDesc": "Keep familiar tools with less space between controls.",
+    "focus": "Focus",
+    "focusDesc": "Temporarily hide auxiliary panels and keep your current work.",
+    "focusHint": "Standard, Compact and custom options take effect after Apply. Focus changes this window immediately and restores the previous layout when you exit.",
+    "settings": "Layout settings…",
+    "activityBars": "Activity bars",
+    "titleBar": "Title bar and tabs",
+    "panels": "Side panels",
+    "bottomPanel": "Bottom command panel",
+    "followMode": "Follow mode",
+    "bothSides": "Both sides",
+    "leftSide": "Left",
+    "rightSide": "Right",
+    "separate": "Separate",
+    "integrated": "Integrated when supported",
+    "docked": "Docked",
+    "floating": "Floating",
+    "visible": "Show",
+    "hidden": "Hide",
+    "reset": "Restore mode defaults",
+    "exitFocus": "Exit Focus",
+    "tools": "Tools",
+    "pending": "Pending requests",
+    "pendingRequests": "Pending %{count}",
+    "pendingApprovals": "Approvals %{count}",
+    "pendingQuestions": "Questions %{count}",
+    "pendingExternal": "External tool approvals %{count}",
+    "pendingUnbound": "AI Assistant"
   }
 }
