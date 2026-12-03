@@ -213,7 +213,6 @@ impl SettingsPanel {
             .rounded_md()
             .border_1()
             .border_color(rgba((palette.border << 8) | 0x99))
-            .bg(rgba((palette.bg << 8) | 0x73))
             .overflow_hidden()
             .flex()
             .flex_col();
