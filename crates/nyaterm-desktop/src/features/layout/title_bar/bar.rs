@@ -232,9 +232,7 @@ impl NyaTermApp {
                         )
                     })
                     .when(integrated_tabs, |this| {
-                        // The shorter tab strip must meet the workspace below the title bar.
-                        this.items_end()
-                            .child(self.integrated_workspace_tab_strip(cx))
+                        this.child(self.integrated_workspace_tab_strip(cx))
                     })
                     .when(
                         header_status_visible && !integrated_tabs && !focus,

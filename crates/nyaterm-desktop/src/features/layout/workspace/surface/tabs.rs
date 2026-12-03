@@ -608,7 +608,7 @@ impl NyaTermApp {
             .group(tab_group_name.clone())
             // Keep the strip height definite for the title's hover-card host
             // and fixed-size trailing actions.
-            .h(px(self.effective_ui_metrics().tab_height()))
+            .h(px(self.workspace_tab_height()))
             .min_w(px(SESSION_TAB_MIN_WIDTH))
             .max_w(px(SESSION_TAB_MAX_WIDTH))
             .flex_none()
@@ -1364,7 +1364,7 @@ impl NyaTermApp {
             });
 
         div()
-            .h(px(self.effective_ui_metrics().tab_height()))
+            .h(px(self.workspace_tab_height()))
             .w_full()
             .min_w_0()
             .flex_none()
