@@ -1,4 +1,7 @@
-use nyaterm_core::ai::{AiAgentStepStatus, AiCommandCard, AiMessageRole};
+use nyaterm_ai_gpui::messages::{
+    ActivityThoughtPart, activity_thought_parts, show_activity_step, show_message_answer,
+};
+use nyaterm_core::ai::{AiAgentStepStatus, AiCommandCard};
 
 use super::{TextKey, TextOwner};
 use crate::features::ai::panel::transcript::AiTranscriptRow;
@@ -30,35 +33,50 @@ impl AiPanel {
                     );
                     let owner = TextOwner::Message(message.id.clone());
                     if let Some(prepared) = self.prepared_message(&message.id) {
-                        if let Some(thought) = &prepared.reasoning {
-                            let show = if activity {
-                                thought.trim() != prepared.display.trim()
-                                    && !message
-                                        .command_cards
-                                        .iter()
-                                        .any(|card| card.explanation.trim() == thought.trim())
-                                    && snapshot.activity_thought_open(&message.id)
-                            } else {
-                                !final_answer
-                                    && snapshot.expanded_message_thoughts.contains(&message.id)
-                            };
-                            if show {
+                        if activity {
+                            if snapshot.activity_thought_open(&message.id) {
+                                for part in activity_thought_parts(
+                                    message,
+                                    &prepared.display,
+                                    prepared.reasoning.as_deref(),
+                                    reasoning_only,
+                                ) {
+                                    if let ActivityThoughtPart::CommandExplanation(id) = &part
+                                        && snapshot.card_owner(id) != Some(message.id.as_str())
+                                    {
+                                        continue;
+                                    }
+                                    keys.push(match part {
+                                        ActivityThoughtPart::Reasoning => {
+                                            (owner.clone(), "thought".into())
+                                        }
+                                        ActivityThoughtPart::Narration => {
+                                            (owner.clone(), "answer".into())
+                                        }
+                                        ActivityThoughtPart::CommandExplanation(id) => {
+                                            (TextOwner::Command(id), "explanation".into())
+                                        }
+                                    });
+                                }
+                            }
+                        } else {
+                            if !final_answer
+                                && prepared.reasoning.is_some()
+                                && snapshot.expanded_message_thoughts.contains(&message.id)
+                            {
                                 keys.push((owner.clone(), "thought".into()));
                             }
-                        }
-                        let duplicate = message.role != AiMessageRole::User
-                            && !message.command_cards.is_empty()
-                            && message.command_cards.iter().all(|card| {
-                                !card.explanation.trim().is_empty()
-                                    && card.explanation.trim() == prepared.display.trim()
-                            });
-                        if !reasoning_only && !duplicate {
-                            keys.push((owner, "answer".into()));
+                            if show_message_answer(message, &prepared.display, reasoning_only) {
+                                keys.push((owner, "answer".into()));
+                            }
                         }
                     }
                     if !reasoning_only {
+                        let mut shown = std::collections::HashSet::new();
                         for card in &message.command_cards {
-                            if snapshot.card_owner(&card.id) == Some(message.id.as_str()) {
+                            if shown.insert(&card.id)
+                                && snapshot.card_owner(&card.id) == Some(message.id.as_str())
+                            {
                                 self.command_text_order(snapshot, card, activity, &mut keys);
                             }
                         }
@@ -131,49 +149,39 @@ impl AiPanel {
         &self,
         snapshot: &AiPanelSnapshot,
         presentation: &AiAgentStepPresentation,
-        activity: bool,
+        _activity: bool,
         keys: &mut Vec<TextKey>,
     ) {
         let step = &presentation.step;
+        if !show_activity_step(step) {
+            return;
+        }
         let owner = TextOwner::Step(step.step_index);
         if step.kind == AiAgentStepKind::FinalAnswer {
             keys.push((owner, "detail".into()));
             return;
         }
-        if let Some(thought) = step.thought.as_ref().filter(|text| !text.trim().is_empty()) {
-            let duplicate = step.source_message_id.as_ref().is_some_and(|id| {
-                snapshot
-                    .index
-                    .message(&snapshot.transcript_view(), id)
-                    .is_some_and(|message| {
-                        self.prepared_message(id)
-                            .is_some_and(|prepared| prepared.display.trim() == thought.trim())
-                            || message
-                                .reasoning_content
-                                .as_deref()
-                                .is_some_and(|text| text.trim() == thought.trim())
-                    })
-            });
-            if if activity {
-                step.kind != AiAgentStepKind::Planning && !duplicate
-            } else {
-                presentation.thought_open
-            } {
-                keys.push((owner.clone(), "thought".into()));
-            }
+        if self.step_has_thought(snapshot, step) && presentation.thought_open {
+            keys.push((owner.clone(), "thought".into()));
         }
-        if step.status == AiAgentStepStatus::NeedsApproval
-            || snapshot
-                .expanded_command_scripts
-                .contains(&snapshot.step_command_key(step))
-        {
+        if step.command.is_some() {
             keys.push((owner.clone(), "script".into()));
         }
-        if step.observation.is_some() {
+        if step.exit_code.is_some_and(|code| code != 0) {
+            keys.push((owner.clone(), "exit-code".into()));
+        }
+        if step
+            .observation
+            .as_deref()
+            .is_some_and(|output| !output.trim().is_empty())
+        {
             if presentation.output_open {
                 keys.push((owner, "output".into()));
             }
-        } else if step.kind == AiAgentStepKind::Diagnostic {
+        } else if matches!(
+            step.status,
+            AiAgentStepStatus::Failed | AiAgentStepStatus::Rejected | AiAgentStepStatus::Cancelled
+        ) {
             keys.push((owner, "detail".into()));
         }
     }
@@ -187,69 +195,57 @@ impl AiPanel {
     ) {
         let owner = TextOwner::Command(card.id.clone());
         let phase = snapshot.command_phase(card);
-        if activity {
-            keys.push((owner.clone(), "explanation".into()));
-            if !phase.offers_approval() && !snapshot.expanded_command_scripts.contains(&card.id) {
-                return;
-            }
-        } else {
-            keys.push((owner.clone(), "heading".into()));
+        if let Some(presentation) = snapshot.command_step(&card.id)
+            && self.step_has_thought(snapshot, &presentation.step)
+            && presentation.thought_open
+        {
+            keys.push((owner.clone(), "thought".into()));
         }
         keys.push((owner.clone(), "target-label".into()));
-        if !activity {
-            keys.push((owner.clone(), "remainder".into()));
-        }
-        if phase == AiCommandPhase::NeedsApproval {
-            keys.push((owner.clone(), "risk".into()));
+        if phase.offers_approval() {
             keys.push((owner.clone(), "risk-reason".into()));
         }
+        keys.push((owner.clone(), "script".into()));
         if let Some(presentation) = snapshot.command_step(&card.id) {
             let step = &presentation.step;
             if matches!(
                 phase,
                 AiCommandPhase::Failed | AiCommandPhase::Rejected | AiCommandPhase::Cancelled
-            ) && step.observation.is_none()
+            ) && step
+                .observation
+                .as_deref()
+                .is_none_or(|output| output.trim().is_empty())
             {
                 keys.push((owner.clone(), "detail".into()));
             }
-            let thought_in_message = step.source_message_id.as_ref().is_some_and(|id| {
-                snapshot
-                    .index
-                    .message(&snapshot.transcript_view(), id)
-                    .is_some_and(|message| {
-                        message.reasoning_content.is_some()
-                            || self
-                                .prepared_message(id)
-                                .is_some_and(|prepared| prepared.reasoning.is_some())
-                    })
-            });
-            if !activity
-                && !thought_in_message
-                && step.thought.as_ref().is_some_and(|text| {
-                    !text.trim().is_empty() && text.trim() != card.explanation.trim()
-                })
-                && presentation.thought_open
-            {
-                keys.push((owner.clone(), "thought".into()));
+            if step.exit_code.is_some_and(|code| code != 0) {
+                keys.push((owner.clone(), "exit-code".into()));
             }
-            keys.push((owner.clone(), "output-preview".into()));
-            keys.push((owner.clone(), "exit-code".into()));
-            if presentation.output_open {
+            if presentation.output_open
+                && step
+                    .observation
+                    .as_deref()
+                    .is_some_and(|output| !output.trim().is_empty())
+            {
                 keys.push((owner.clone(), "output".into()));
             }
         }
-        keys.push((owner.clone(), "script".into()));
         if snapshot.expanded_command_details.contains(&card.id) {
-            if card.target_terminal_session_id.is_some() {
-                keys.push((owner.clone(), "target-session".into()));
+            if !activity {
+                keys.push((owner.clone(), "explanation".into()));
             }
-            keys.push((owner.clone(), "host".into()));
-            if phase != AiCommandPhase::NeedsApproval {
-                keys.push((owner.clone(), "risk".into()));
-                keys.push((owner.clone(), "risk-reason".into()));
+            for purpose in [
+                "target-session",
+                "host",
+                "risk-reason",
+                "expected-effect",
+                "rollback",
+            ] {
+                if purpose == "risk-reason" && phase.offers_approval() {
+                    continue;
+                }
+                keys.push((owner.clone(), purpose.into()));
             }
-            keys.push((owner.clone(), "expected-effect".into()));
-            keys.push((owner, "rollback".into()));
         }
     }
 }

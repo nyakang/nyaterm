@@ -9,6 +9,7 @@ use nyaterm_core::ai::harness::{AgentRunStatus, AgentTaskStatus};
 
 use super::execution::AiExecutionGroup;
 use super::view::TranscriptView;
+use crate::messages::show_activity_step;
 use crate::presentation::{AiAgentStepKind, AiCommandPhase};
 use nyaterm_core::ai::AiAgentStepStatus;
 
@@ -146,14 +147,12 @@ impl AiActivitySummary {
                 .iter()
                 .map(|index| &snapshot.agent_steps[*index].step)
                 .filter(|step| {
-                    step.command_card_id.is_none()
-                        && matches!(
-                            step.kind,
-                            AiAgentStepKind::ToolProgress
-                                | AiAgentStepKind::Diagnostic
-                                | AiAgentStepKind::Command
-                                | AiAgentStepKind::Observation
-                        )
+                    !step
+                        .command_card_id
+                        .as_deref()
+                        .is_some_and(|id| snapshot.command_step(id).is_some())
+                        && step.kind != AiAgentStepKind::FinalAnswer
+                        && show_activity_step(step)
                 })
                 .map(|step| AiActivityItem {
                     label: if step.title.trim().is_empty() {

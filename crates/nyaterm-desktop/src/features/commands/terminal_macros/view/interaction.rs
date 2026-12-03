@@ -1,5 +1,7 @@
 use gpui::Context;
-use nyaterm_core::terminal_macro::{DEFAULT_TIMEOUT_MS, MAX_STEPS, MacroKey, MacroStep};
+use nyaterm_core::terminal_macro::{
+    DEFAULT_TIMEOUT_MS, MAX_STEPS, MacroKey, MacroStep, MacroTextMode,
+};
 use rust_i18n::t;
 
 use crate::features::NyaTermApp;
@@ -74,6 +76,7 @@ impl MacroEditor {
             _ => {}
         }
         step.validate().map_err(|_| ())?;
+        step.validate_template().map_err(|_| ())?;
         Ok(Some(step))
     }
 
@@ -94,6 +97,25 @@ impl MacroEditor {
             Err(()) => true,
             Ok(None) => false,
             Ok(Some(step)) => self.document.steps.get(self.selected) != Some(&step.value()),
+        }
+    }
+
+    fn set_text_mode(&mut self, mode: MacroTextMode) {
+        if let Some(step) = self.begin_step_edit() {
+            step.set_text_mode(mode);
+        }
+    }
+
+    fn extract_variable(&mut self) {
+        let index = self.selected + 1;
+        if let Some(step) = self.begin_step_edit() {
+            step.set_text_mode(MacroTextMode::Template);
+            match step {
+                MacroStep::SendText { text, .. }
+                | MacroStep::PasteText { text, .. }
+                | MacroStep::WaitText { text, .. } => *text = format!("{{{{value{index}}}}}"),
+                _ => {}
+            }
         }
     }
 }
@@ -150,6 +172,7 @@ impl NyaTermApp {
         }
         let step = match kind {
             0 => MacroStep::SendText {
+                text_mode: nyaterm_core::terminal_macro::MacroTextMode::Template,
                 text: String::new(),
                 enter: true,
             },
@@ -160,11 +183,13 @@ impl NyaTermApp {
                 timeout_ms: DEFAULT_TIMEOUT_MS,
             },
             3 => MacroStep::WaitText {
+                text_mode: nyaterm_core::terminal_macro::MacroTextMode::Template,
                 text: String::new(),
                 timeout_ms: DEFAULT_TIMEOUT_MS,
             },
             4 => MacroStep::Delay { milliseconds: 1000 },
             6 => MacroStep::PasteText {
+                text_mode: nyaterm_core::terminal_macro::MacroTextMode::Template,
                 text: String::new(),
             },
             _ => MacroStep::RequestInput {
@@ -254,17 +279,20 @@ impl NyaTermApp {
 
     pub(super) fn extract_macro_variable(&mut self, cx: &mut Context<Self>) {
         if let Some(editor) = &mut self.commands.macros.editor {
-            let index = editor.selected + 1;
-            if let Some(
-                MacroStep::SendText { text, .. }
-                | MacroStep::PasteText { text }
-                | MacroStep::WaitText { text, .. },
-            ) = editor.begin_step_edit()
-            {
-                *text = format!("{{{{value{index}}}}}");
-            }
+            editor.extract_variable();
         }
         self.forget_text_inputs("macro.step.text");
+        cx.notify();
+    }
+
+    pub(super) fn set_macro_template_mode(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if let Some(editor) = &mut self.commands.macros.editor {
+            editor.set_text_mode(if enabled {
+                MacroTextMode::Template
+            } else {
+                MacroTextMode::Literal
+            });
+        }
         cx.notify();
     }
 
@@ -334,7 +362,7 @@ impl NyaTermApp {
                 "step.text" => match editor.begin_step_edit() {
                     Some(
                         MacroStep::SendText { text: value, .. }
-                        | MacroStep::PasteText { text: value }
+                        | MacroStep::PasteText { text: value, .. }
                         | MacroStep::WaitText { text: value, .. },
                     ) => *value = text,
                     Some(MacroStep::RequestInput { prompt, .. }) => *prompt = text,
@@ -362,12 +390,12 @@ pub(super) fn step_title(step: &MacroStep) -> String {
 
 pub(super) fn step_summary(step: &MacroStep) -> String {
     match step {
-        MacroStep::SendText { text, enter } => format!(
+        MacroStep::SendText { text, enter, .. } => format!(
             "{}{}",
             nyaterm_core::truncate_preview(text, 60),
             if *enter { " ↵" } else { "" }
         ),
-        MacroStep::PasteText { text } | MacroStep::WaitText { text, .. } => {
+        MacroStep::PasteText { text, .. } | MacroStep::WaitText { text, .. } => {
             nyaterm_core::truncate_preview(text, 60)
         }
         MacroStep::SendKey { key } => key_label(*key).to_string(),

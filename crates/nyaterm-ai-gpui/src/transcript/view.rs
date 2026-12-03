@@ -35,6 +35,7 @@ pub struct TranscriptView<'a> {
     pub expanded_command_details: &'a [String],
     pub expanded_command_scripts: &'a [String],
     pub expanded_execution_groups: &'a [String],
+    pub expanded_execution_plans: &'a [String],
     pub agent_history_expanded: bool,
     pub native_run: Option<NativeRunSummary<'a>>,
     /// Ordered display identities only: no request, parameter or approval capability.
@@ -184,14 +185,11 @@ impl<'a> TranscriptView<'a> {
         source.is_some_and(|id| self.index.message(self, id).is_some())
     }
 
-    /// Reasoning inside Activity stays open while it streams, then folds unless
-    /// the user opened it. Rendering and text order must agree on this.
+    /// Streaming updates preserve the user's disclosure choice. Rendering and
+    /// selectable-text order must agree on which reasoning is visible.
     pub fn activity_thought_open(&self, message_id: &str) -> bool {
         self.expanded_message_thoughts
             .iter()
             .any(|id| id == message_id)
-            || (self.running
-                && self.streaming_assistant_id.as_deref() == Some(message_id)
-                && self.response_phase.shows_thinking())
     }
 }

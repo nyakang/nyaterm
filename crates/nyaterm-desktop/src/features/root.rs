@@ -1423,7 +1423,9 @@ fn fit_wallpaper_tile_size(viewport: (f32, f32), intrinsic: (f32, f32)) -> (f32,
 impl Render for NyaTermApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.reconcile_spice_pointer(window, cx);
-        self.sync_android_visibility(cx);
+        #[cfg(windows)]
+        self.schedule_browser_surface_sync(window, cx);
+        self.sync_android_visibility(window, cx);
         for texture in self.android.retired_textures.drain(..) {
             texture.remove(window);
         }

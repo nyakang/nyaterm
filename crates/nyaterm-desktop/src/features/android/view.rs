@@ -1,4 +1,5 @@
 use super::labels::AndroidError;
+use super::performance::DroppedFrame;
 use crate::features::NyaTermApp;
 use crate::features::view_widgets::color_icon;
 use gpui::{
@@ -100,7 +101,8 @@ impl NyaTermApp {
                         self.android.retired_textures.push(texture);
                     }
                     screen.texture_size = None;
-                    if let Some(frame) = screen.frame.take() {
+                    if let Some((frame, _)) = screen.frame.take() {
+                        screen.performance.dropped(DroppedFrame::Stale);
                         handle.release_frame(frame);
                     }
                     changed = true;
@@ -124,36 +126,48 @@ impl NyaTermApp {
                 _ => {}
             }
         }
-        if let Some(frame) = handle.take_frame() {
+        if let Some((frame, received)) = handle.take_frame_with_receipt() {
             if Some(frame.binding_generation) != expected_binding
                 || frame.generation < screen.generation
             {
+                screen.performance.dropped(DroppedFrame::Stale);
                 handle.release_frame(frame);
-                return changed;
-            }
-            if frame.generation != screen.generation {
-                let _ = handle.send(Control::ReleaseInputs);
-                screen.gesture = None;
-                screen.physical_keys.clear();
-                screen.bounds = None;
-                screen.layout_epoch += 1;
-                screen.pan_drag = None;
-                if let Some(texture) = screen.texture.take() {
-                    self.android.retired_textures.push(texture);
+            } else if screen.error.is_some() {
+                screen.performance.dropped(DroppedFrame::Failed);
+                handle.release_frame(frame);
+            } else {
+                if frame.generation != screen.generation {
+                    let _ = handle.send(Control::ReleaseInputs);
+                    screen.gesture = None;
+                    screen.physical_keys.clear();
+                    screen.bounds = None;
+                    screen.layout_epoch += 1;
+                    screen.pan_drag = None;
+                    if let Some(texture) = screen.texture.take() {
+                        self.android.retired_textures.push(texture);
+                    }
+                    screen.texture_size = None;
                 }
-                screen.texture_size = None;
+                screen.generation = frame.generation;
+                screen.dimensions = (frame.capture_width, frame.capture_height);
+                if let Some((old, _)) = screen.frame.replace((frame, received)) {
+                    screen.performance.dropped(DroppedFrame::Replaced);
+                    handle.release_frame(old);
+                }
+                if !screen.visible
+                    && let Some((frame, _)) = screen.frame.take()
+                {
+                    screen.performance.dropped(DroppedFrame::Hidden);
+                    handle.release_frame(frame);
+                }
+                changed = true;
             }
-            screen.generation = frame.generation;
-            screen.dimensions = (frame.capture_width, frame.capture_height);
-            if let Some(old) = screen.frame.replace(frame) {
-                handle.release_frame(old);
-            }
-            if !screen.visible
-                && let Some(frame) = screen.frame.take()
-            {
-                handle.release_frame(frame);
-            }
-            changed = true;
+        }
+        if screen.error.is_some()
+            && let Some((frame, _)) = screen.frame.take()
+        {
+            screen.performance.dropped(DroppedFrame::Failed);
+            handle.release_frame(frame);
         }
         if screen.error.is_some()
             && let Some(metadata) = self.session.metadata_mut(id)
@@ -176,17 +190,24 @@ impl NyaTermApp {
         }
         changed
     }
-    pub(in crate::features) fn sync_android_visibility(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::features) fn sync_android_visibility(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         let visible: std::collections::HashSet<String> = self
             .visible_terminal_session_ids()
             .into_iter()
             .map(str::to_owned)
             .collect();
         let mut failures = Vec::new();
+        let mut wake = Vec::new();
         for (id, screen) in &mut self.android.screens {
-            let next = visible.contains(id)
+            let next = window.is_visible()
+                && visible.contains(id)
                 && self.shell.selected_nav() == crate::models::NavItem::Workspace;
             if screen.visible != next {
+                wake.push(id.clone());
                 screen.visible = next;
                 if !next {
                     screen.gesture = None;
@@ -204,7 +225,8 @@ impl NyaTermApp {
                     {
                         failures.push(id.clone());
                     }
-                    if !next && let Some(frame) = screen.frame.take() {
+                    if !next && let Some((frame, _)) = screen.frame.take() {
+                        screen.performance.dropped(DroppedFrame::Hidden);
                         handle.release_frame(frame);
                     }
                 }
@@ -212,6 +234,20 @@ impl NyaTermApp {
         }
         for id in failures {
             self.android_input_notice(&id, false, None, cx);
+        }
+        if !wake.is_empty() {
+            // Visibility observers can run inside a surface update. Wake after
+            // releasing that borrow, including when a hidden window stops drawing.
+            let app = cx.weak_entity();
+            cx.defer(move |cx| {
+                let _ = app.update(cx, |app, cx| {
+                    for id in wake {
+                        if let Some(surface) = app.android.surfaces.get(&id) {
+                            surface.read(cx).wake();
+                        }
+                    }
+                });
+            });
         }
     }
     pub(super) fn prepare_android_texture(&mut self, id: &str, window: &mut Window) {
@@ -221,12 +257,13 @@ impl NyaTermApp {
         let Some(screen) = self.android.screens.get_mut(id) else {
             return;
         };
-        if !screen.visible {
+        if !screen.visible || !window.is_visible() || screen.error.is_some() {
             return;
         }
-        let Some(frame) = screen.frame.take() else {
+        let Some((frame, received)) = screen.frame.take() else {
             return;
         };
+        let upload_started = Instant::now();
         let dimensions = (frame.width, frame.height);
         let size = Size::new(
             DevicePixels(frame.width as i32),
@@ -235,6 +272,7 @@ impl NyaTermApp {
         use super::ScreenTexture;
         use nyaterm_android::ipc::PixelFormat;
         if screen.requested_format == Some(PixelFormat::Bgra) && frame.format == PixelFormat::I420 {
+            screen.performance.dropped(DroppedFrame::Format);
             if let Some(handle) = &screen.handle {
                 handle.release_frame(frame);
             }
@@ -276,6 +314,9 @@ impl NyaTermApp {
                 None => Ok(()),
             }
         };
+        screen
+            .performance
+            .upload(frame.pixels.len(), received, upload_started, result.is_ok());
         if result.is_err() {
             if frame.format == PixelFormat::I420 {
                 screen.requested_format = Some(PixelFormat::Bgra);

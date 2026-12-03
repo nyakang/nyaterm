@@ -225,6 +225,7 @@ impl AiFeatureState {
         self.chat.command_scripts_expanded.clear();
         self.chat.agent_history_expanded = false;
         self.chat.execution_groups_expanded.clear();
+        self.chat.execution_plans_expanded.clear();
         self.chat.response_phase = AiResponsePhase::Ended;
         self.chat.streaming_assistant_id = None;
         self.chat.prepared_request = None;

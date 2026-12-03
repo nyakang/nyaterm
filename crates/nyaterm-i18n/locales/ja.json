@@ -5736,7 +5736,13 @@
     "timeout": "待機がタイムアウトしました。待機を続けるか、この手順をスキップしてください",
     "exitStatus": "コマンド終了コード",
     "pasteText": "テキストを貼り付け",
-    "extractVariable": "テキスト全体を実行時の変数に置き換える"
+    "extractVariable": "テキスト全体を実行時の変数に置き換える",
+    "expandVariables": "変数を展開",
+    "literalHint": "テキストをそのまま送信または照合し、二重波括弧の変数は展開しません。",
+    "fileSizeLimit": "ファイルが 16 MiB の上限を超えています。マクロまたはスクリプトを個別にエクスポートしてください。",
+    "categoryConflict": "カテゴリのパスが重複しています。カテゴリを整理して再試行してください。",
+    "metadataConflict": "インポートする拡張情報が既存のデータと競合しています。何もインポートされませんでした。",
+    "notFound": "このマクロまたはスクリプトは存在しません。一覧を更新して再試行してください。"
   },
   "script": {
     "untitled": "無題のスクリプト",
@@ -5767,7 +5773,14 @@
     "cancelled": "キャンセル済み",
     "task": "タスク",
     "running": "実行中",
-    "waiting": "待機中"
+    "waiting": "待機中",
+    "validWithWarnings": "スクリプトは有効ですが、警告があります。",
+    "checkFailed": "エラーを修正してから実行してください。",
+    "warning": "警告",
+    "error": "エラー",
+    "viewSource": "実行時のソースを表示",
+    "exportReport": "実行レポートをエクスポート",
+    "allTasks": "すべてのタスク"
   },
   "automation": {
     "title": "マクロとスクリプト",

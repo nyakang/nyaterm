@@ -15,8 +15,7 @@ use crate::features::{
 use crate::models::{QuickCommandSortMode, QuickCommandViewMode};
 use crate::widgets::small_button;
 use nyaterm_ui::{
-    NyaButton, NyaButtonVariant, NyaContextMenu, NyaDropdownMenu, NyaMenuItem, NyaScrollable,
-    NyaSearchInput,
+    NyaContextMenu, NyaDropdownMenu, NyaIconButton, NyaMenuItem, NyaScrollable, NyaSearchInput,
 };
 
 mod command_bar;
@@ -349,13 +348,6 @@ impl NyaTermApp {
                     })
                     .child(div().flex_1())
                     .child(
-                        NyaButton::new("terminal-macros-open", t!("automation.title"))
-                            .icon("icons/file/code.svg")
-                            .variant(NyaButtonVariant::Ghost)
-                            .height(px(28.))
-                            .on_click(cx.listener(|this, _, _, cx| this.open_terminal_macros(cx))),
-                    )
-                    .child(
                         div()
                             .w(px(144.))
                             .h(px(28.))
@@ -474,6 +466,17 @@ impl NyaTermApp {
                         }),
                     ))
                     .child(quick_command_toolbar_divider(palette))
+                    .child(
+                        NyaIconButton::new("terminal-macros-open", "icons/file/terminal.svg")
+                            .size(px(24.))
+                            .icon_size(px(15.))
+                            .color(rgb(palette.text_muted))
+                            .tooltip(t!("automation.title"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.close_quick_command_toolbar_popovers();
+                                this.open_terminal_macros(cx);
+                            })),
+                    )
                     .child(quick_command_ai_popover_button(
                         toolbar_context,
                         QuickCommandAiPopoverConfig {

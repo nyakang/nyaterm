@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::syntax::SourceLocation;
 use futures::{future::BoxFuture, stream::BoxStream};
 use nyaterm_core::automation::{SecretRef, SessionHandle, stream::OutputStreamEvent};
 
@@ -24,6 +25,8 @@ pub struct AutomationError {
     pub message: String,
     pub line: usize,
     pub column: usize,
+    /// The task that first located this error; propagation must retain it.
+    pub task: Option<u64>,
 }
 
 impl std::fmt::Debug for AutomationError {
@@ -32,17 +35,30 @@ impl std::fmt::Debug for AutomationError {
             .field("kind", &self.kind)
             .field("line", &self.line)
             .field("column", &self.column)
+            .field("task", &self.task)
             .finish_non_exhaustive()
     }
 }
 
 impl AutomationError {
+    pub(crate) fn located(mut self, task: u64, location: SourceLocation) -> Self {
+        // A parent propagating a child's error cannot supply the child's missing location.
+        let same_task = self.task.is_none_or(|origin| origin == task);
+        self.task.get_or_insert(task);
+        if same_task && self.line == 0 {
+            self.line = location.line;
+            self.column = location.column;
+        }
+        self
+    }
+
     pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
         Self {
             kind,
             message: message.into(),
             line: 0,
             column: 0,
+            task: None,
         }
     }
     pub fn fatal(&self) -> bool {
@@ -127,7 +143,10 @@ pub enum RunEvent {
     },
     Log {
         task: u64,
+        location: SourceLocation,
         message: String,
+        /// Runtime log-budget exhaustion, distinct from an identical user message.
+        truncated: bool,
     },
     Session {
         task: u64,

@@ -8,7 +8,15 @@ NyaScript runs interactive tasks using NyaTerm connections, terminals and creden
 
 Scripts share the macro library, categories, import/export, backup and cloud sync. You can save unfinished source as a draft; execution requires a successful check. Diagnostics identify the source line and column. Editing after a run starts does not change that run.
 
+The editor provides NyaScript highlighting, keyword and builtin completion, and function documentation on hover. It checks the source after 500 ms without edits; **Check** checks immediately. Click a diagnostic to locate its source. Warnings allow execution.
+
+Checks validate literal regular expressions, key names, wait patterns and timeouts before execution. Parameter errors that a `try/catch` in the same task can handle produce warnings and retain their runtime behavior. Resource-limit errors still prevent execution. Variables and computed arguments remain validated at runtime.
+
 Before execution, bind script aliases to saved connections, open sessions and credentials. Bindings apply to that run, so passwords need not appear in source. Existing step macros keep their recording and replay behavior. Older NyaTerm versions preserve script documents but display them as unsupported.
+
+Newly recorded step macros send text literally, so `{{...}}` in Docker commands is not automatically treated as a variable. Enable **Expand variables** on a text step to use placeholders; extracting a variable enables this option automatically. Existing macros and manually added steps retain their original variable rules. Older NyaTerm versions preserve new macros containing literal steps but cannot execute them.
+
+Macro and script exports include only their referenced categories and ancestors. Import creates document copies and reuses uniquely matching category paths; ambiguous paths or conflicting extension metadata reject the entire import. Imports and exports both have a 16 MiB limit. Export documents individually when the combined archive exceeds it.
 
 ## Connections and interaction
 
@@ -117,6 +125,8 @@ Pausing freezes script waits and delays while continuing to receive output. Disc
 
 `secret("alias")` returns a secret reference usable only for sending, not logging or concatenation. The selected account is resolved at send time; account groups are not tried in sequence.
 
-The run view shows status, source location and explicit `log` messages, with log export. Each run retains at most 2000 entries and 1 MiB of explicit logs; a truncation marker replaces further messages while execution continues. Results are not automatically stored in the database or cloud sync and do not enter application diagnostic logs. Do not hardcode passwords in source.
+The run view shows status, duration, targets, tasks, source locations and explicit `log` messages, with filtering by task. Clicking a log or error location opens the source snapshot used by that run, even if the original script has since changed.
+
+**Export log** retains the message-only text format. **Export run report** adds timestamps, targets, status, errors and task locations without automatically including full source, terminal output or credentials. Each run retains at most 2000 entries and 1 MiB of explicit logs; a truncation marker replaces further messages while execution continues. In-memory history retains at most 512 runs and applies a combined 64 MiB source/log budget, evicting the oldest completed records first. Results are not automatically stored in the database or cloud sync and do not enter application diagnostic logs. Do not hardcode passwords in source.
 
 Unconsumed output is limited to 1 MiB per session and 8 MiB per run; exceeding the limit fails explicitly. A run allows up to 32 live tasks including the root, 16 sessions and one million interpreter instructions. Source is limited to 1 MiB; expressions, blocks and lists allow up to 64 nesting levels, and runtime values have an 8 MiB memory budget. A wait accepts at most 32 patterns of up to 4 KiB each; matched text and capturing groups have a combined 64 KiB limit. Scripts have no arbitrary file, network, process or module import APIs.

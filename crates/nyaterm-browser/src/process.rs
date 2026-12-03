@@ -16,11 +16,11 @@ use std::collections::VecDeque;
 use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::commands::{CommandBatch, CommandMailbox};
 use crate::protocol::{BrowserCommand, BrowserEvent, FrameError, read_frame, write_frame};
 
 /// How long the helper gets to exit on its own before it is killed.
@@ -198,7 +198,7 @@ impl EventQueue {
 /// One running helper process.
 pub(super) struct RunningHelper {
     child: Child,
-    commands: Option<SyncSender<BrowserCommand>>,
+    commands: Option<Arc<CommandMailbox>>,
     queue: Arc<EventQueue>,
     threads: Vec<JoinHandle<()>>,
     shutting_down: bool,
@@ -283,7 +283,8 @@ impl RunningHelper {
             .push(spawn_named("nyaterm-browser-stderr", move || {
                 log_stderr(stderr)
             })?);
-        let (sender, receiver) = sync_channel::<BrowserCommand>(64);
+        let sender = Arc::new(CommandMailbox::default());
+        let receiver = sender.clone();
         helper
             .threads
             .push(spawn_named("nyaterm-browser-stdin", move || {
@@ -295,10 +296,14 @@ impl RunningHelper {
 
     /// Queues a command for the helper. Never blocks the caller.
     pub fn send(&self, command: BrowserCommand) -> Result<(), HelperError> {
+        self.send_batch(command.into())
+    }
+
+    pub(crate) fn send_batch(&self, batch: CommandBatch) -> Result<(), HelperError> {
         let Some(sender) = self.commands.as_ref() else {
             return Err(HelperError::Closed);
         };
-        sender.try_send(command).map_err(|_| HelperError::Closed)
+        sender.send(batch).map_err(|_| HelperError::Closed)
     }
 
     /// Whether the helper is still running, reaping it if it just exited.
@@ -314,11 +319,11 @@ impl RunningHelper {
             return;
         }
         self.shutting_down = true;
-        // Dropping the sender is the load-bearing part: the writer thread ends,
-        // closes stdin, and a helper that missed the command still sees EOF and
-        // exits on its own.
+        // Closing the mailbox ends the writer after queued commands, closing
+        // stdin even if the shutdown command could not be queued.
         if let Some(sender) = self.commands.take() {
-            let _ = sender.try_send(BrowserCommand::Shutdown);
+            let _ = sender.send(BrowserCommand::Shutdown.into());
+            sender.close();
         }
         let deadline = Instant::now() + GRACEFUL_CLOSE_TIMEOUT;
         loop {
@@ -397,24 +402,23 @@ fn read_events(stdout: std::process::ChildStdout, queue: Arc<EventQueue>) {
     queue.close();
 }
 
-fn write_commands(
-    mut stdin: ChildStdin,
-    receiver: Receiver<BrowserCommand>,
-    queue: Arc<EventQueue>,
-) {
-    while let Ok(mut command) = receiver.recv() {
-        let result = write_frame(&mut stdin, &command);
-        if let BrowserCommand::SetCredentials { password, .. } = &mut command {
-            zeroize::Zeroize::zeroize(password);
-        }
-        if let Err(error) = result {
-            queue.push(BrowserEvent::Fatal {
-                code: "ipc_write".to_string(),
-                message: error.to_string(),
-            });
-            break;
+fn write_commands(mut stdin: ChildStdin, receiver: Arc<CommandMailbox>, queue: Arc<EventQueue>) {
+    'write: while let Some(batch) = receiver.recv() {
+        for mut command in batch.into_commands() {
+            let result = write_frame(&mut stdin, &command);
+            if let BrowserCommand::SetCredentials { password, .. } = &mut command {
+                zeroize::Zeroize::zeroize(password);
+            }
+            if let Err(error) = result {
+                queue.push(BrowserEvent::Fatal {
+                    code: "ipc_write".to_string(),
+                    message: error.to_string(),
+                });
+                break 'write;
+            }
         }
     }
+    receiver.close();
     let _ = stdin.flush();
 }
 

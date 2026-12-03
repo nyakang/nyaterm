@@ -131,6 +131,7 @@ impl AiFeatureState {
                 command_scripts_expanded: HashSet::new(),
                 agent_history_expanded: false,
                 execution_groups_expanded: HashSet::new(),
+                execution_plans_expanded: HashSet::new(),
                 quoted_text: None,
                 command_cards: Vec::new(),
                 focus: focus.chat,

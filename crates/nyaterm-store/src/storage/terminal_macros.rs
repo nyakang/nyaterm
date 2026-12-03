@@ -4,7 +4,7 @@ use super::{
 };
 use nyaterm_core::QuickCommandsConfig;
 use nyaterm_core::terminal_macro::{MacroCatalog, MacroExport, TerminalMacro};
-use std::collections::BTreeMap;
+use redb::ReadableDatabase;
 
 impl ConnectionStore {
     /// Explicit participation activates the existing selected-sync coordinator without
@@ -202,46 +202,34 @@ impl ConnectionStore {
     }
 
     pub fn export_terminal_macros(&self, id: Option<&str>) -> Result<Vec<u8>, StorageError> {
-        let catalog = self.load_terminal_macros()?;
-        let categories = self.load_quick_commands()?.categories;
-        let export = MacroExport {
-            format: "nyaterm-terminal-macros".into(),
-            version: 1,
-            macros: catalog
-                .macros
-                .into_iter()
-                .filter(|item| id.is_none_or(|id| item.id == id))
-                .collect(),
-            categories,
-            extra: catalog.extra,
+        // Categories and documents must come from the same snapshot during a rename/delete.
+        let txn = self.db.begin_read()?;
+        let settings = txn.open_table(SETTINGS_TABLE)?;
+        let catalog: MacroCatalog = match settings.get(SETTINGS_TERMINAL_MACROS)? {
+            Some(raw) => super::deserialize_json(raw.value())?,
+            None => {
+                let opaque = txn.open_table(PORTABLE_OPAQUE_ENTITIES_TABLE)?;
+                match opaque.get("terminal_macros")? {
+                    Some(raw) => serde_json::from_str(raw.value())?,
+                    None => MacroCatalog::default(),
+                }
+            }
         };
-        Ok(serde_json::to_vec_pretty(&export)?)
+        let commands: QuickCommandsConfig = match settings.get(SETTINGS_QUICK_COMMANDS)? {
+            Some(raw) => super::deserialize_json(raw.value())?,
+            None => QuickCommandsConfig::default(),
+        };
+        Ok(MacroExport::from_catalog(&catalog, &commands.categories, id)?.encode()?)
     }
 
     pub fn import_terminal_macros(&self, bytes: &[u8]) -> Result<MacroCatalog, StorageError> {
-        let export = MacroExport::parse(bytes).map_err(|_| invalid())?;
+        let export = MacroExport::parse(bytes)?;
         let txn = self.db.begin_write()?;
-        let mut catalog = self.load_terminal_macros()?;
+        let catalog = self.load_terminal_macros()?;
         let mut commands: QuickCommandsConfig = self.load_quick_commands()?;
-        let ids: BTreeMap<_, _> = export
-            .categories
-            .iter()
-            .map(|category| (category.id.clone(), nyaterm_core::uuid()))
-            .collect();
-        for mut category in export.categories {
-            category.id = ids[&category.id].clone();
-            category.parent_id = category.parent_id.and_then(|id| ids.get(&id).cloned());
-            commands.categories.push(category);
-        }
-        for mut document in export.macros {
-            document.id = nyaterm_core::uuid();
-            document.category_id = document.category_id.and_then(|id| ids.get(&id).cloned());
-            catalog.macros.push(document);
-        }
-        for (key, value) in export.extra {
-            catalog.extra.entry(key).or_insert(value);
-        }
-        validate(&catalog)?;
+        let plan = export.plan_import(&catalog, &commands.categories, nyaterm_core::uuid)?;
+        let catalog = plan.catalog;
+        commands.categories = plan.categories;
         write_json_in_txn(&txn, SETTINGS_TABLE, SETTINGS_QUICK_COMMANDS, &commands)?;
         write_json_in_txn(&txn, SETTINGS_TABLE, SETTINGS_TERMINAL_MACROS, &catalog)?;
         txn.open_table(PORTABLE_OPAQUE_ENTITIES_TABLE)?
@@ -263,6 +251,9 @@ fn macro_sync_key(destination: &str) -> String {
 fn validate(catalog: &MacroCatalog) -> Result<(), StorageError> {
     catalog.validate().map_err(|_| invalid())
 }
+
+#[cfg(test)]
+mod exchange_tests;
 
 #[cfg(test)]
 mod tests {
@@ -344,6 +335,7 @@ mod tests {
         let mut document = TerminalMacro::new("macro".into(), "巡检".into());
         document.steps.push(
             MacroStep::SendText {
+                text_mode: nyaterm_core::terminal_macro::MacroTextMode::Template,
                 text: "pwd".into(),
                 enter: true,
             }
