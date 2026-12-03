@@ -385,6 +385,13 @@ impl NyaTermApp {
                 .cloned()
                 .collect::<Vec<_>>()
                 .into(),
+            expanded_execution_plans: self
+                .ai
+                .expanded_execution_plans()
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>()
+                .into(),
             command_cards: self.ai.chat_command_cards().to_vec().into(),
             agent_steps: self
                 .ai

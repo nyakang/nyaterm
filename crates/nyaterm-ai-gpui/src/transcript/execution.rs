@@ -1,4 +1,5 @@
 use super::view::TranscriptView;
+use crate::messages::show_activity_step;
 use crate::presentation::{AiAgentStepKind, AiResponsePhase};
 use nyaterm_core::ai::{
     AiMessageRole, agent::is_agent_command_card, reasoning_text::think_content_presence,
@@ -141,14 +142,12 @@ impl AiExecutionGroup {
                 .iter()
                 .filter(|index| {
                     let step = &snapshot.agent_steps[**index].step;
-                    step.command_card_id.is_none()
-                        && matches!(
-                            step.kind,
-                            AiAgentStepKind::ToolProgress
-                                | AiAgentStepKind::Diagnostic
-                                | AiAgentStepKind::Command
-                                | AiAgentStepKind::Observation
-                        )
+                    !step
+                        .command_card_id
+                        .as_deref()
+                        .is_some_and(|id| snapshot.command_step(id).is_some())
+                        && step.kind != AiAgentStepKind::FinalAnswer
+                        && show_activity_step(step)
                 })
                 .count()
     }
