@@ -167,8 +167,8 @@ pub(super) fn system(language: &str, agent: bool) -> &'static str {
 /// Append user custom instructions to a built-in Agent system prompt.
 ///
 /// Blank instructions keep the base prompt borrowed; the localized heading
-/// instructs the model to keep the tool protocol and approval rules dominant,
-/// so an instruction may shape style but never rewire execution.
+/// asks the model to preserve the base rules. Command authorization is enforced
+/// separately by the execution layer, not by this prompt.
 pub(super) fn with_custom_instructions<'a>(
     base: &'a str,
     language: &str,

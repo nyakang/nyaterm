@@ -709,7 +709,7 @@
     "agentAwaitingApproval": "等待確認執行…",
     "agentCommandExecutionMode": "命令執行策略",
     "agentCustomInstructions": "內建 Agent 附加指令",
-    "agentCustomInstructionsDesc": "附加至內建 NyaTerm Agent 的預設指令，從下一次請求起生效。留空使用預設行為，不影響 Ask、Codex、Claude Code 或命令審批。指令會傳送給模型供應商，請勿填寫敏感資訊。",
+    "agentCustomInstructionsDesc": "附加至內建 NyaTerm Agent 的預設指令。儲存設定後用於新啟動的 Agent 任務，執行中的任務繼續使用原有指令。留空使用預設行為，不影響 Ask、外部 Agent 或命令審批。指令會傳送給模型供應商，請勿填寫敏感資訊。",
     "agentCustomInstructionsPlaceholder": "例如：優先使用唯讀診斷命令，回答保持簡潔。",
     "agentExecuting": "正在執行命令…",
     "agentMaxSteps": "Agent 最大步數",

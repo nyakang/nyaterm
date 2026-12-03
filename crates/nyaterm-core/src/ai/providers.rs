@@ -107,7 +107,7 @@ pub fn build_openai_compatible_chat_request_body_with_stream(
     history: &[AiMessage],
     stream: bool,
 ) -> serde_json::Value {
-    let mut system_prompt = request_system_prompt(request, settings).to_string();
+    let mut system_prompt = request_system_prompt(request, settings).into_owned();
     system_prompt.push_str(&super::prompts::run_guidance(request));
     let mut messages = Vec::new();
     messages.push(serde_json::json!({
@@ -1210,7 +1210,9 @@ mod tests {
                             roles,
                         );
                         let system = messages[0]["content"].as_str().unwrap();
-                        assert!(system.starts_with(super::request_system_prompt(&request, &settings).as_ref()));
+                        assert!(system.starts_with(
+                            super::request_system_prompt(&request, &settings).as_ref()
+                        ));
                         assert_eq!(system.matches("Remaining tool decisions:").count(), 1);
                         assert!(system.contains(&format!(
                             "Remaining tool decisions: {}.",
