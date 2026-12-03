@@ -299,13 +299,11 @@ impl NyaTermApp {
             self.shell
                 .set_status(format!("closed {}", short_id(&session_id)));
         }
-        // A failed RDP start can leave both a generic last-connect-failure and
-        // an active failed-start entry behind. Closing that session is the
-        // user's dismissal of the failure; keeping either one pins the empty
-        // workspace back on the failure screen instead of the workbench.
-        if closed_failed_remote {
+        // Failed start requests own their retry tabs independently of established
+        // remote-desktop sessions. Only dismiss a residual summary when no failed
+        // request remains; closing this session must never discard another request.
+        if closed_failed_remote && !self.session.start_has_failed() {
             self.shell.clear_last_connect_failure();
-            self.session.discard_active_failed_remote();
         }
         // Closing the last tab can leave `active_id` pointing at a session that
         // no longer exists (a stale legacy split wins the next-tab selection

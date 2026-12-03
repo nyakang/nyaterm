@@ -34,6 +34,19 @@ pub(super) struct SettingsDraftState {
 }
 
 impl SettingsFeatureState {
+    pub(in crate::features) fn adopt_imported_keyword_config(
+        &mut self,
+        config: KeywordHighlightConfig,
+    ) {
+        // Import has already committed this domain. Other settings may have been
+        // edited while the picker or worker was pending and retain their baseline.
+        if let Some(snapshot) = self.draft.snapshot.as_mut() {
+            snapshot.keyword_highlights = config.clone();
+        }
+        self.keyword_config = config;
+        self.keyword_persistence_dirty = false;
+    }
+
     pub(in crate::features) fn settings_draft_snapshot(&self) -> Option<&SettingsDraftSnapshot> {
         self.draft.snapshot.as_ref()
     }
