@@ -157,6 +157,7 @@ impl ExternalMcpSettings {
         self.transport == other.transport
             && self.http_port == other.http_port
             && self.http_allowed_origins == other.http_allowed_origins
+            && self.http_fixed_token == other.http_fixed_token
             && self.enabled == other.enabled
             && self.permission_mode == other.permission_mode
             && self.session_scope == other.session_scope

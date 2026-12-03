@@ -164,6 +164,37 @@ impl NyaTermApp {
         }
         self.request_settings_panel_refresh(cx);
     }
+
+    pub(in crate::features) fn toggle_http_mcp_fixed_token(&mut self, cx: &mut Context<Self>) {
+        let token = self
+            .ai
+            .settings_config()
+            .external_mcp
+            .http_fixed_token
+            .is_none()
+            .then(|| nyaterm_core::SecretString::new(hex::encode(rand::random::<[u8; 32]>())));
+        self.ai.set_settings_mcp_http_fixed_token(token);
+        self.persist_ai_settings_now(cx);
+        self.schedule_http_mcp(false, cx);
+    }
+
+    pub(in crate::features) fn regenerate_http_mcp_fixed_token(&mut self, cx: &mut Context<Self>) {
+        if self
+            .ai
+            .settings_config()
+            .external_mcp
+            .http_fixed_token
+            .is_none()
+        {
+            return;
+        }
+        self.ai
+            .set_settings_mcp_http_fixed_token(Some(nyaterm_core::SecretString::new(hex::encode(
+                rand::random::<[u8; 32]>(),
+            ))));
+        self.persist_ai_settings_now(cx);
+        self.schedule_http_mcp(false, cx);
+    }
 }
 
 #[cfg(test)]

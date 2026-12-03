@@ -41,6 +41,7 @@ impl SettingsPanel {
         let http_view = self.http_mcp_view(cx);
         let is_http = settings.external_mcp.transport
             == nyaterm_core::ai::mcp_http::McpTransport::StreamableHttp;
+        let fixed_http_token = settings.external_mcp.http_fixed_token.is_some();
         let transport = self.form_select_control(
             "ai-mcp-transport",
             vec![
@@ -214,7 +215,46 @@ impl SettingsPanel {
                             .into_any_element(),
                             cx,
                         ))
-                        .child(div().text_sm().child(t!("ai.mcp.httpTokenHint")))
+                        .child(settings_search_item(
+                            "ai.mcp.httpFixedToken",
+                            settings_form_row(
+                                palette,
+                                t!("ai.mcp.httpFixedToken"),
+                                Some(t!("ai.mcp.httpFixedTokenDescription").into()),
+                                settings_switch(
+                                    palette,
+                                    "ai-mcp-http-fixed-token",
+                                    fixed_http_token,
+                                    cx.listener(|panel, _, _, cx| {
+                                        panel.with_app(cx, |app, cx| {
+                                            app.toggle_http_mcp_fixed_token(cx)
+                                        })
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(div().text_sm().child(if fixed_http_token {
+                            t!("ai.mcp.httpFixedTokenHint")
+                        } else {
+                            t!("ai.mcp.httpTokenHint")
+                        }))
+                        .when(fixed_http_token, |this| {
+                            this.child(
+                                NyaButton::new(
+                                    "mcp-http-regenerate-token",
+                                    t!("ai.mcp.httpRegenerateToken"),
+                                )
+                                .on_click(cx.listener(
+                                    |panel, _, _, cx| {
+                                        panel.with_app(cx, |app, cx| {
+                                            app.regenerate_http_mcp_fixed_token(cx)
+                                        })
+                                    },
+                                )),
+                            )
+                        })
                         .child(div().text_sm().child(format!(
                             "{} {}",
                             t!("ai.mcp.httpOwner"),

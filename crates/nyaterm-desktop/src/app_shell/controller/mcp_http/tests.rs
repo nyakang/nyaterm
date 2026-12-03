@@ -81,6 +81,25 @@ fn http_owner_is_explicit_and_closing_it_does_not_transfer_access() {
         controller.configure_http_mcp(second, app.downgrade(), settings.clone(), true, cx);
         assert_eq!(controller.http_mcp_view().owner, Some(second));
         assert!(controller.http_mcp_config("generic").is_err());
+        let mut fixed = settings.clone();
+        fixed.http_fixed_token = Some("a".repeat(64).into());
+        let previous_generation = controller.http_mcp.generation;
+        controller.configure_http_mcp(second, app.downgrade(), fixed.clone(), false, cx);
+        assert!(controller.http_mcp.generation > previous_generation);
+        controller.http_mcp_lock_changed(cx);
+        assert_eq!(
+            controller
+                .http_mcp
+                .settings
+                .as_ref()
+                .unwrap()
+                .http_fixed_token,
+            fixed.http_fixed_token
+        );
+        let previous_generation = controller.http_mcp.generation;
+        fixed.http_fixed_token = Some("b".repeat(64).into());
+        controller.configure_http_mcp(second, app.downgrade(), fixed, false, cx);
+        assert!(controller.http_mcp.generation > previous_generation);
         let mut disabled = settings;
         disabled.enabled = false;
         controller.configure_http_mcp(second, app.downgrade(), disabled, false, cx);

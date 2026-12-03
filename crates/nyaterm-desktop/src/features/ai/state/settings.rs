@@ -299,6 +299,12 @@ impl AiFeatureState {
         self.settings.config.external_mcp.http_port = port;
         self.settings.config.external_mcp.http_allowed_origins = origins;
     }
+    pub(in crate::features) fn set_settings_mcp_http_fixed_token(
+        &mut self,
+        token: Option<nyaterm_core::SecretString>,
+    ) {
+        self.settings.config.external_mcp.http_fixed_token = token;
+    }
     pub(in crate::features) fn set_settings_mcp_scope(&mut self, scope: ExternalMcpSessionScope) {
         self.settings.config.external_mcp.session_scope = scope;
     }

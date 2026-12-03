@@ -1396,6 +1396,10 @@ impl ConnectionStore {
     pub fn save_ai_settings(&self, next: AiSettings) -> Result<AiSettings, StorageError> {
         let current = self.load_ai_settings()?;
         let merged = merge_masked_ai_settings(&current, next);
+        if let Some(token) = &merged.external_mcp.http_fixed_token {
+            nyaterm_core::ai::mcp_http::validate_http_token(token.expose_secret())
+                .map_err(|message| StorageError::InvalidData(message.into()))?;
+        }
         for (index, credential) in merged.provider_credentials.iter().enumerate() {
             nyaterm_core::ai::provider_settings::custom_header_pairs(credential).map_err(
                 |error| StorageError::InvalidData(format!("AI provider {}: {error}", index + 1)),
@@ -1815,6 +1819,11 @@ impl ConnectionStore {
         let crypto = self.credential_crypto()?;
         let master_key_token = self.load_master_key_token()?;
         let master_key_token = master_key_token.as_deref();
+        settings.external_mcp.http_fixed_token = decrypt_optional_secret(
+            &crypto,
+            master_key_token,
+            &settings.external_mcp.http_fixed_token,
+        )?;
         for profile in settings.external_agents.iter_mut().flatten() {
             for variable in &mut profile.environment {
                 variable.value = decrypt_optional_secret(
@@ -1977,6 +1986,11 @@ fn encrypt_ai_settings_secrets(
     crypto: &CredentialCrypto,
     master_key_token: Option<&str>,
 ) -> Result<(), StorageError> {
+    settings.external_mcp.http_fixed_token = encrypt_optional_secret(
+        crypto,
+        master_key_token,
+        &settings.external_mcp.http_fixed_token,
+    )?;
     for profile in settings.external_agents.iter_mut().flatten() {
         for variable in &mut profile.environment {
             variable.value =

@@ -1,3 +1,4 @@
+mod mcp_http;
 mod startup;
 mod terminal_bell;
 

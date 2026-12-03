@@ -21,6 +21,8 @@ const OLLAMA_DEFAULT_BASE_URL: &str = "http://localhost:11434/";
 const OLLAMA_LEGACY_DEFAULT_BASE_URL: &str = "http://localhost:11434/v1/";
 
 pub fn mask_ai_settings(mut settings: AiSettings) -> AiSettings {
+    settings.external_mcp.http_fixed_token =
+        mask_secret(settings.external_mcp.http_fixed_token.take());
     for profile in settings.external_agents.iter_mut().flatten() {
         for variable in &mut profile.environment {
             if !variable.value.is_empty() {
@@ -49,6 +51,10 @@ fn mask_custom_header_values(headers: &mut [AiHttpHeader]) {
 }
 
 pub fn merge_masked_ai_settings(current: &AiSettings, mut next: AiSettings) -> AiSettings {
+    // Unlike API-key forms, None is the explicit switch back to rotating tokens.
+    if next.external_mcp.http_fixed_token.as_deref() == Some(MASKED_SECRET_VALUE) {
+        next.external_mcp.http_fixed_token = current.external_mcp.http_fixed_token.clone();
+    }
     for profile in next.external_agents.iter_mut().flatten() {
         let previous = current
             .external_agents
@@ -255,6 +261,7 @@ pub fn ai_settings_has_secret(settings: &AiSettings) -> bool {
             .iter()
             .any(|variable| !variable.value.is_empty())
     }) || optional_secret_present(&settings.proxy.password)
+        || optional_secret_present(&settings.external_mcp.http_fixed_token)
         || settings
             .provider_profiles
             .iter()
