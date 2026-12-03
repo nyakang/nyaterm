@@ -17,6 +17,7 @@ impl NyaTermApp {
     pub(in crate::features::remote_desktop) fn spice_input_enabled(&self, id: &str) -> bool {
         self.session.metadata(id).is_some_and(|m| matches!(&m.launch_config, SessionLaunchConfig::Spice(c) if !c.session.settings.view_only))
             && self.remote_desktop.sessions.get(id).is_some_and(|s| s.state == RemoteDesktopViewState::Connected)
+            && self.remote_desktop.spice_manager.presentation_input_ready(id)
     }
 
     pub(in crate::features::remote_desktop) fn send_remote_scancodes(

@@ -1,5 +1,5 @@
 use gpui::{AnyElement, Context, IntoElement, SharedString, Window, div, prelude::*, px, rgb};
-use nyaterm_automation_runtime::syntax::BindingKind;
+use nyaterm_automation_runtime::syntax::{BindingKind, DiagnosticSeverity};
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaCheckbox, NyaDocumentEditor, NyaScrollable, NyaSelectOption,
 };
@@ -45,9 +45,15 @@ impl NyaTermApp {
         let (line, column) = source.read(cx).cursor_position(cx);
         let dirty = editor.dirty || editor.expected.is_none();
         let diagnostics = editor.diagnostics.clone();
-        let checking = self.commands.scripts.ui.busy;
         let saving = self.commands.macros.busy;
-        let status = self.commands.scripts.ui.status.clone();
+        let status = [
+            editor.checks.status.as_str(),
+            self.commands.scripts.ui.status.as_str(),
+        ]
+        .into_iter()
+        .filter(|status| !status.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
         let categories = std::iter::once(NyaSelectOption::new(
             "uncategorized",
             t!("quickCommands.uncategorized"),
@@ -180,17 +186,43 @@ impl NyaTermApp {
                         .mt_2()
                         .max_h(px(100.))
                         .overflow_y_scrollbar()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .text_xs()
-                                .text_color(rgb(palette.danger))
-                                .children(diagnostics.into_iter().map(|d| {
-                                    div().child(format!("{}:{}  {}", d.line, d.column, d.message))
-                                })),
-                        ),
+                        .child(div().flex().flex_col().gap_1().text_xs().children(
+                            diagnostics.into_iter().enumerate().map(|(index, d)| {
+                                let source = source.clone();
+                                let warning = d.severity == DiagnosticSeverity::Warning;
+                                NyaButton::new(
+                                    format!("script-diagnostic-{index}"),
+                                    format!(
+                                        "{} · {}:{}  {}",
+                                        if warning {
+                                            t!("script.warning")
+                                        } else {
+                                            t!("script.error")
+                                        },
+                                        d.line,
+                                        d.column,
+                                        d.message
+                                    ),
+                                )
+                                .variant(NyaButtonVariant::Ghost)
+                                .rich_label(
+                                    div()
+                                        .text_color(rgb(if warning {
+                                            palette.warning
+                                        } else {
+                                            palette.danger
+                                        }))
+                                        .child(format!("{}:{}  {}", d.line, d.column, d.message)),
+                                )
+                                .label_left()
+                                .full_width()
+                                .on_click(move |_, window, cx| {
+                                    source.update(cx, |source, cx| {
+                                        source.reveal_location(d.line, d.column, window, cx)
+                                    })
+                                })
+                            }),
+                        )),
                 )
             })
             .child(
@@ -230,8 +262,6 @@ impl NyaTermApp {
                         NyaButton::new("script-check", t!("script.check"))
                             .icon("icons/check.svg")
                             .variant(NyaButtonVariant::Ghost)
-                            .loading(checking)
-                            .disabled(checking)
                             .on_click(
                                 cx.listener(|this, _, _, cx| this.check_script_editor(false, cx)),
                             ),
@@ -239,7 +269,7 @@ impl NyaTermApp {
                     .child(
                         NyaButton::new("script-run", t!("macro.run"))
                             .icon("icons/play.svg")
-                            .disabled(checking || name.trim().is_empty())
+                            .disabled(name.trim().is_empty())
                             .on_click(
                                 cx.listener(|this, _, _, cx| this.check_script_editor(true, cx)),
                             ),
@@ -697,14 +727,31 @@ impl NyaTermApp {
                                 })),
                         );
                 }
-                details_header = details_header.child(
-                    NyaButton::new("script-export-log", t!("script.exportLog"))
-                        .variant(NyaButtonVariant::Ghost)
-                        .icon("icons/fe/download.svg")
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.export_script_run_log(id, cx)),
-                        ),
-                );
+                details_header = details_header
+                    .child(
+                        NyaButton::new("script-view-source", t!("script.viewSource"))
+                            .variant(NyaButtonVariant::Ghost)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.open_script_run_source(id, 1, 1, cx)
+                            })),
+                    )
+                    .child(
+                        NyaButton::new("script-export-report", t!("script.exportReport"))
+                            .variant(NyaButtonVariant::Ghost)
+                            .icon("icons/fe/download.svg")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.export_script_run_report(id, cx)
+                            })),
+                    )
+                    .child(
+                        NyaButton::new("script-export-log", t!("script.exportLog"))
+                            .variant(NyaButtonVariant::Ghost)
+                            .icon("icons/fe/download.svg")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.export_script_run_log(id, cx)
+                            })),
+                    );
+                let selected_task = run.selected_task;
                 let mut tasks = div()
                     .flex()
                     .flex_col()
@@ -712,26 +759,107 @@ impl NyaTermApp {
                     .px_4()
                     .py_2()
                     .text_xs()
-                    .text_color(rgb(palette.text_muted));
-                for (task_id, task) in &run.tasks {
-                    tasks = tasks.child(div().child(format!(
-                        "{} {task_id} · {} · {} {}:{}",
-                        t!("script.task"),
-                        script_status_label(&task.status),
-                        t!("script.line"),
-                        task.line,
-                        task.column
-                    )));
+                    .text_color(rgb(palette.text_muted))
+                    .child(
+                        NyaButton::new("script-task-all", t!("script.allTasks"))
+                            .variant(NyaButtonVariant::Ghost)
+                            .selected(selected_task.is_none())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(run) = this
+                                    .commands
+                                    .scripts
+                                    .runs
+                                    .iter_mut()
+                                    .find(|run| run.id == id)
+                                {
+                                    run.selected_task = None;
+                                }
+                                cx.notify();
+                            })),
+                    );
+                let task_ids: std::collections::BTreeSet<_> = run
+                    .tasks
+                    .keys()
+                    .copied()
+                    .chain(run.logs.iter().filter_map(|entry| entry.task))
+                    .collect();
+                for task_id in task_ids {
+                    let task = run.tasks.get(&task_id);
+                    let label = task.map_or_else(
+                        || format!("{} {task_id}", t!("script.task")),
+                        |task| {
+                            format!(
+                                "{} {task_id} · {} · {} {}:{}",
+                                t!("script.task"),
+                                script_status_label(&task.status),
+                                t!("script.line"),
+                                task.line,
+                                task.column
+                            )
+                        },
+                    );
+                    tasks = tasks.child(
+                        NyaButton::new(format!("script-task-filter-{task_id}"), label)
+                            .variant(NyaButtonVariant::Ghost)
+                            .selected(selected_task == Some(task_id))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(run) = this
+                                    .commands
+                                    .scripts
+                                    .runs
+                                    .iter_mut()
+                                    .find(|run| run.id == id)
+                                {
+                                    run.selected_task = Some(task_id);
+                                }
+                                cx.notify();
+                            })),
+                    );
                 }
                 let mut logs = div().flex().flex_col().gap_1().p_4().text_xs();
-                if run.logs.is_empty() {
+                if !run
+                    .logs
+                    .iter()
+                    .any(|entry| entry.matches_task(selected_task))
+                {
                     logs = logs.child(
                         div()
                             .text_color(rgb(palette.text_muted))
                             .child(t!("automation.noLogs")),
                     );
                 } else {
-                    logs = logs.children(run.logs.iter().cloned().map(|text| div().child(text)));
+                    logs = logs.children(
+                        run.logs
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, entry)| entry.matches_task(selected_task))
+                            .map(|(index, entry)| {
+                                let location = entry.location;
+                                div()
+                                    .id(format!("script-log-entry-{index}"))
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .text_color(rgb(palette.text_muted))
+                                            .child(entry.label(&t!("script.task"))),
+                                    )
+                                    .child(entry.message.to_string())
+                                    .when_some(location, |row, location| {
+                                        row.cursor_pointer().on_click(cx.listener(
+                                            move |this, _, _, cx| {
+                                                this.open_script_run_source(
+                                                    id,
+                                                    location.line,
+                                                    location.column,
+                                                    cx,
+                                                );
+                                            },
+                                        ))
+                                    })
+                            }),
+                    );
                 }
                 body = body.child(
                     div()
@@ -741,6 +869,46 @@ impl NyaTermApp {
                         .flex()
                         .flex_col()
                         .child(details_header)
+                        .child(
+                            div()
+                                .px_4()
+                                .pb_2()
+                                .text_xs()
+                                .text_color(rgb(palette.text_muted))
+                                .child(format!(
+                                    "{} · {} ms",
+                                    run.target_label,
+                                    run.elapsed().as_millis()
+                                )),
+                        )
+                        .when_some(run.error.clone(), |view, error| {
+                            let line = error.line;
+                            let column = error.column;
+                            let mut label = format!("{:?}", error.kind);
+                            if let Some(task) = error.task {
+                                label.push_str(&format!(" · {} {task}", t!("script.task")));
+                            }
+                            if line > 0 {
+                                label.push_str(&format!(" · {line}:{column}"));
+                            }
+                            label.push_str(&format!(" · {}", error.message));
+                            view.child(
+                                div()
+                                    .id("script-run-error")
+                                    .px_4()
+                                    .pb_2()
+                                    .text_xs()
+                                    .text_color(rgb(palette.danger))
+                                    .child(label)
+                                    .when(line > 0, |row| {
+                                        row.cursor_pointer().on_click(cx.listener(
+                                            move |this, _, _, cx| {
+                                                this.open_script_run_source(id, line, column, cx);
+                                            },
+                                        ))
+                                    }),
+                            )
+                        })
                         .child(
                             div()
                                 .id("script-run-tasks")
@@ -792,17 +960,37 @@ impl NyaTermApp {
     }
 
     fn export_script_run_log(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.export_script_run(id, false, cx);
+    }
+
+    fn export_script_run_report(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.export_script_run(id, true, cx);
+    }
+
+    fn export_script_run(&mut self, id: u64, report: bool, cx: &mut Context<Self>) {
         let Some(run) = self.commands.scripts.runs.iter().find(|r| r.id == id) else {
             return;
         };
-        let text = run.logs.iter().cloned().collect::<Vec<_>>().join("\n");
-        let picker = cx.prompt_for_new_path(self.runtime.config_dir(), Some("nyascript-run.txt"));
+        let snapshot = run.export_snapshot();
+        let picker = cx.prompt_for_new_path(
+            self.runtime.config_dir(),
+            Some(if report {
+                "nyascript-report.txt"
+            } else {
+                "nyascript-run.txt"
+            }),
+        );
         let scheduler = self.blocking_jobs.clone();
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = picker.await else {
                 return;
             };
             let job = scheduler.submit_task("script-log-export", move |_| {
+                let text = if report {
+                    snapshot.report()
+                } else {
+                    snapshot.plain_log()
+                };
                 std::fs::write(path, text).map_err(|_| ())
             });
             let ok = matches!(await_blocking_job(job).await, Ok(Ok(())));

@@ -9,11 +9,15 @@ use crate::heartbeat::Heartbeat;
 use crate::presentation::compositor::Compositor;
 use crate::presentation::{RemotePresentation, RemotePresentationId};
 use crate::spice::display::{SPICE_FRAMEBUFFER_LIMITS, SpiceDisplayId, SpiceMonitor};
-use crate::spice::protocol::{SpiceControl, SpiceErrorKind};
+use crate::spice::protocol::{
+    SpiceControl, SpiceErrorKind, SpicePresentationTarget, SpiceSessionState,
+};
 use crate::{DirtyRect, QueueWaker, RemoteFrameEvent};
 
 #[cfg(test)]
 mod benchmarks;
+#[cfg(test)]
+mod selective_tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpicePresentationId {
@@ -46,6 +50,10 @@ pub(crate) enum Command {
     Remove(u32),
     Monitors(Vec<SpiceMonitor>),
     Frame(u32, RemoteFrameEvent),
+    TargetReady {
+        generation: u64,
+        target: Option<SpicePresentationTarget>,
+    },
 }
 
 impl Command {
@@ -57,10 +65,32 @@ impl Command {
     }
 }
 
+#[derive(Default)]
+struct Selection {
+    supported: bool,
+    paused: bool,
+    dirty: bool,
+    request: u64,
+    local_generation: u64,
+    requested_display: Option<SpiceDisplayId>,
+    ready: bool,
+    target: Option<SpicePresentationTarget>,
+}
+
+impl Selection {
+    fn invalidate(&mut self) {
+        self.dirty = self.supported;
+        self.ready = false;
+        self.target = None;
+    }
+}
+
 struct Mailbox {
     commands: VecDeque<Command>,
     bytes: usize,
     visible: bool,
+    selection: Selection,
+    uploaded: Option<SpicePresentationId>,
     selected: Option<SpiceDisplayId>,
     interval: Duration,
     generation: u64,
@@ -81,7 +111,42 @@ pub(crate) struct PresentationClient(Arc<Shared>);
 
 impl PresentationClient {
     pub(crate) fn control(&self, control: &SpiceControl) -> Result<bool, SpiceErrorKind> {
+        if let SpiceControl::State { state: session } = control {
+            let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+            match session {
+                SpiceSessionState::Migrating => {
+                    state.selection.paused = true;
+                    invalidate(&mut state);
+                }
+                SpiceSessionState::Connected if state.selection.paused => {
+                    state.selection.paused = false;
+                    invalidate(&mut state);
+                }
+                _ => {}
+            }
+            self.0.changed.notify_all();
+            return Ok(true);
+        }
+        if let SpiceControl::Capabilities { capabilities } = control {
+            let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+            if capabilities.selective_presentation && !state.selection.supported {
+                state.selection.supported = true;
+                invalidate(&mut state);
+                self.0.changed.notify_all();
+            }
+            return Ok(true);
+        }
         let command = match control {
+            SpiceControl::PresentationTargetReady { generation, target } => {
+                let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+                if !state.selection.supported || state.selection.request == 0 {
+                    return Err(SpiceErrorKind::Protocol);
+                }
+                Command::TargetReady {
+                    generation: *generation,
+                    target: target.clone(),
+                }
+            }
             SpiceControl::SurfaceReset {
                 channel,
                 epoch,
@@ -114,6 +179,13 @@ impl PresentationClient {
             return Err(SpiceErrorKind::ResourceLimit);
         }
         let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        if matches!(
+            command,
+            Command::Reset { .. } | Command::Remove(_) | Command::Monitors(_)
+        ) {
+            // Fence already-taken publications before waiting for compositor capacity.
+            invalidate(&mut state);
+        }
         while !state.closed
             && (state.commands.len() >= 64 || state.bytes + bytes > 16 * 1024 * 1024)
         {
@@ -127,15 +199,6 @@ impl PresentationClient {
         }
         if state.closed {
             return Ok(false);
-        }
-        if matches!(
-            command,
-            Command::Reset { .. } | Command::Remove(_) | Command::Monitors(_)
-        ) {
-            state.generation = state.generation.saturating_add(1);
-            state.presentation = None;
-            state.taken = None;
-            state.acknowledged = None;
         }
         state.bytes += bytes;
         state.commands.push_back(command);
@@ -154,14 +217,56 @@ impl PresentationClient {
         if state.visible != visible || state.selected != selected {
             state.visible = visible;
             state.selected = selected;
-            state.generation = state.generation.saturating_add(1);
-            state.presentation = None;
-            state.taken = None;
-            state.acknowledged = None;
+            invalidate(&mut state);
         }
         state.interval = interval.clamp(Duration::from_millis(8), Duration::from_secs(1));
         drop(state);
         self.0.changed.notify_all();
+    }
+
+    /// The writer is nonblocking. Hold the mailbox until the generation is
+    /// recorded so a fast helper cannot race its acknowledgement against send.
+    pub(crate) fn request_target(
+        &self,
+        send: impl FnOnce(SpiceControl) -> Result<(), SpiceErrorKind>,
+    ) -> Result<(), SpiceErrorKind> {
+        let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        if !state.selection.dirty || state.selection.paused || state.closed {
+            return Ok(());
+        }
+        let generation = state
+            .selection
+            .request
+            .checked_add(1)
+            .ok_or(SpiceErrorKind::Protocol)?;
+        let display = if state.visible { state.selected } else { None };
+        send(SpiceControl::SetPresentationTarget {
+            generation,
+            display,
+        })?;
+        state.selection.request = generation;
+        state.selection.local_generation = state.generation;
+        state.selection.requested_display = display;
+        state.selection.dirty = false;
+        Ok(())
+    }
+
+    pub(crate) fn current(&self, id: SpicePresentationId, display: &SpiceMonitor) -> bool {
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        current(&state, id, display)
+    }
+
+    pub(crate) fn input_ready(&self) -> bool {
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        !state.closed
+            && !state.selection.paused
+            && (!state.selection.supported
+                || (state.visible
+                    && state.selection.ready
+                    && state
+                        .uploaded
+                        .is_some_and(|id| id.frame.generation == state.generation)
+                    && state.selection.target.is_some()))
     }
 
     pub(crate) fn take(&self) -> Option<SpicePresentation> {
@@ -175,6 +280,7 @@ impl PresentationClient {
         let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
         if state.taken == Some(id) && id.frame.generation == state.generation {
             state.acknowledged = Some(id);
+            state.uploaded = Some(id);
             state.taken = None;
         }
         drop(state);
@@ -183,10 +289,7 @@ impl PresentationClient {
 
     pub(crate) fn invalidate(&self) {
         let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
-        state.generation = state.generation.saturating_add(1);
-        state.presentation = None;
-        state.taken = None;
-        state.acknowledged = None;
+        invalidate(&mut state);
         drop(state);
         self.0.changed.notify_all();
     }
@@ -202,6 +305,27 @@ impl PresentationClient {
         drop(state);
         self.0.changed.notify_all();
     }
+}
+
+fn invalidate(state: &mut Mailbox) {
+    state.generation = state.generation.saturating_add(1);
+    state.selection.invalidate();
+    state.presentation = None;
+    state.taken = None;
+    state.acknowledged = None;
+    state.uploaded = None;
+}
+
+fn current(state: &Mailbox, id: SpicePresentationId, display: &SpiceMonitor) -> bool {
+    !state.closed
+        && !state.selection.paused
+        && state.visible
+        && state.generation == id.frame.generation
+        && (!state.selection.supported
+            || (state.selection.ready
+                && state.selection.target.as_ref().is_some_and(|target| {
+                    target.epoch == id.frame.epoch && &target.monitor == display
+                })))
 }
 
 pub(crate) struct PresentationWorker {
@@ -220,6 +344,8 @@ impl PresentationWorker {
                 commands: VecDeque::new(),
                 bytes: 0,
                 visible: false,
+                selection: Selection::default(),
+                uploaded: None,
                 selected: None,
                 interval: Duration::from_millis(16),
                 generation: 1,
@@ -299,6 +425,7 @@ impl Displays {
                     .map_err(map_error)?;
                 self.surfaces.insert(channel, compositor);
             }
+            Command::TargetReady { .. } => {}
             Command::Remove(channel) => {
                 self.surfaces.remove(&channel);
             }
@@ -397,10 +524,58 @@ fn run(shared: &Shared, wake: Option<QueueWaker>) -> Result<(), SpiceErrorKind> 
         }
         let had_command = command.is_some();
         if let Some(command) = command {
-            displays.apply(command)?;
+            if let Command::TargetReady {
+                generation: request,
+                target,
+            } = command
+            {
+                let mut state = shared.state.lock().unwrap_or_else(|p| p.into_inner());
+                let current_generation = state.generation;
+                let selection = &mut state.selection;
+                if current_generation == generation
+                    && selection.request == request
+                    && selection.local_generation == generation
+                    && !selection.dirty
+                {
+                    let expected = selection
+                        .requested_display
+                        .and_then(|id| displays.selected(Some(id)));
+                    let valid = match (&target, expected) {
+                        (None, None) => true,
+                        (Some(target), Some(monitor)) => {
+                            target.monitor == monitor
+                                && displays
+                                    .surfaces
+                                    .get(&monitor.id.channel)
+                                    .and_then(Compositor::id)
+                                    .is_some_and(|id| id.epoch == target.epoch)
+                        }
+                        _ => false,
+                    };
+                    if !valid {
+                        return Err(SpiceErrorKind::Protocol);
+                    }
+                    selection.ready = true;
+                    selection.target = target;
+                }
+            } else {
+                displays.apply(command)?;
+            }
         }
+        let target = {
+            let state = shared.state.lock().unwrap_or_else(|p| p.into_inner());
+            if state.selection.supported {
+                state
+                    .selection
+                    .ready
+                    .then(|| state.selection.target.as_ref().map(|t| t.monitor.clone()))
+                    .flatten()
+            } else {
+                displays.selected(selected)
+            }
+        };
         let mut due = None;
-        if visible && let Some(display) = displays.selected(selected) {
+        if visible && let Some(display) = target {
             let surface = displays
                 .surfaces
                 .get_mut(&display.id.channel)
@@ -426,9 +601,7 @@ fn run(shared: &Shared, wake: Option<QueueWaker>) -> Result<(), SpiceErrorKind> 
                     let output = SpicePresentation { display, frame };
                     let mut state = shared.state.lock().unwrap_or_else(|p| p.into_inner());
                     // A selection/reset can arrive while pixels are being packed.
-                    if state.generation == generation
-                        && state.visible
-                        && !state.closed
+                    if current(&state, output.id(), &output.display)
                         && !state.commands.iter().any(|c| {
                             matches!(
                                 c,

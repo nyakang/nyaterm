@@ -1,7 +1,4 @@
-use std::{
-    collections::VecDeque,
-    sync::{Arc, Mutex},
-};
+use std::sync::{Arc, Mutex};
 
 use futures::{
     SinkExt, Stream,
@@ -43,7 +40,7 @@ pub(super) enum ScriptMessage {
 pub(super) struct DesktopScriptHost {
     pub sender: Mutex<mpsc::Sender<ScriptMessage>>,
     pub finished: Mutex<Option<oneshot::Sender<RunEvent>>>,
-    pub logs: Arc<Mutex<VecDeque<String>>>,
+    pub logs: Arc<Mutex<super::ScriptLogBuffer>>,
     pub deliveries: Arc<Mutex<std::collections::HashMap<SessionHandle, Arc<OutputDelivery>>>>,
 }
 
@@ -116,12 +113,17 @@ impl Host for DesktopScriptHost {
             }
             return;
         }
-        if let RunEvent::Log { message, .. } = event {
-            let mut logs = self.logs.lock().expect("script logs");
-            // The interpreter enforces its 1 MiB / 2,000 entry lifetime budget.
-            if logs.len() < 2000 {
-                logs.push_back(message);
-            }
+        if let RunEvent::Log {
+            task,
+            location,
+            message,
+            truncated,
+        } = event
+        {
+            self.logs
+                .lock()
+                .expect("script logs")
+                .push(task, location, message, truncated);
             let _ = self
                 .sender
                 .lock()

@@ -156,6 +156,7 @@ impl Task {
             {
                 result = Err(error);
             }
+            let result = result.map_err(|error| self.positioned(error));
             let status = match &result {
                 Ok(_) => RunStatus::Succeeded,
                 Err(error) if error.kind == ErrorKind::Cancelled => RunStatus::Cancelled,
@@ -169,12 +170,8 @@ impl Task {
         }
         .boxed()
     }
-    fn positioned(&self, mut error: AutomationError) -> AutomationError {
-        if error.line == 0 {
-            error.line = self.location.line;
-            error.column = self.location.column;
-        }
-        error
+    fn positioned(&self, error: AutomationError) -> AutomationError {
+        error.located(self.id, self.location)
     }
     async fn checkpoint(&mut self) -> Result<(), AutomationError> {
         let instructions = self.shared.instructions.fetch_add(1, Ordering::AcqRel);
@@ -553,10 +550,11 @@ impl Task {
         let control = RunControl::default();
         let child_control = control.clone();
         let shared = self.shared.clone();
+        let origin = self.location;
         let join = tokio::spawn(async move {
             let result = match Task::new(id, shared.clone(), child_control, captured) {
                 Ok(mut task) => task.execute(&body).await,
-                Err(error) => Err(error),
+                Err(error) => Err(error.located(id, origin)),
             };
             shared.tasks.fetch_sub(1, Ordering::AcqRel);
             if let Err(error) = &result
@@ -621,7 +619,13 @@ impl Task {
                     }
                     owners.insert(handle.clone(), self.id);
                 }
-                let session = Session::start(connection, self.shared.clone(), permit);
+                let session = Session::start(
+                    connection,
+                    self.shared.clone(),
+                    permit,
+                    self.id,
+                    self.location,
+                );
                 let state = session.state.clone();
                 self.sessions.insert(handle.clone(), session);
                 while !state.ready() {
@@ -664,28 +668,7 @@ impl Task {
                     return Err(error);
                 }
                 let key = args[1].text()?.to_owned();
-                if ![
-                    "enter",
-                    "tab",
-                    "escape",
-                    "backspace",
-                    "delete",
-                    "up",
-                    "down",
-                    "left",
-                    "right",
-                    "home",
-                    "end",
-                    "ctrl+c",
-                    "ctrl+d",
-                ]
-                .contains(&key.as_str())
-                {
-                    return Err(AutomationError::new(
-                        ErrorKind::Type,
-                        "Unsupported terminal key",
-                    ));
-                }
+                crate::builtins::terminal_key(&key)?;
                 expect_unit(self.host(HostRequest::SendKey { session, key }).await?)?;
                 Ok(Value::Unit)
             }
@@ -818,14 +801,18 @@ impl Task {
                     if !self.shared.log_truncated.swap(true, Ordering::AcqRel) {
                         self.shared.host.event(RunEvent::Log {
                             task: self.id,
+                            location: self.location,
                             message: "Script log truncated".into(),
+                            truncated: true,
                         });
                     }
                     return Ok(Value::Unit);
                 }
                 self.shared.host.event(RunEvent::Log {
                     task: self.id,
+                    location: self.location,
                     message: text.to_owned(),
+                    truncated: false,
                 });
                 Ok(Value::Unit)
             }
@@ -845,14 +832,7 @@ impl Task {
     }
 }
 fn duration(value: &Value) -> Result<Duration, AutomationError> {
-    let milliseconds = value.integer()?;
-    if !(0..=86_400_000).contains(&milliseconds) {
-        return Err(AutomationError::new(
-            ErrorKind::Type,
-            "Duration must be between 0 and 86400000 milliseconds",
-        ));
-    }
-    Ok(Duration::from_millis(milliseconds as u64))
+    crate::builtins::duration(value.integer()?)
 }
 fn arithmetic() -> AutomationError {
     AutomationError::new(ErrorKind::Type, "Integer overflow or division by zero")

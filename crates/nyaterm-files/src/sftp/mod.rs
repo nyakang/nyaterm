@@ -83,6 +83,7 @@ pub const SFTP_TRANSFER_CANCELLED: &str = "SFTP transfer cancelled";
 const SFTP_SMALL_FILE_THRESHOLD: u64 = 512 * 1024;
 const SFTP_DEFAULT_SMALL_FILE_CONCURRENCY: usize = 16;
 const SFTP_MAX_SMALL_FILE_CONCURRENCY: usize = 16;
+const SFTP_SYMLINK_STAT_CONCURRENCY: usize = 16;
 const SFTP_SMALL_FILE_WORKERS_PER_SESSION: usize = 8;
 const SFTP_DEFAULT_SESSION_POOL_SIZE: usize = 2;
 const SFTP_MAX_SESSION_POOL_SIZE: usize = 4;
@@ -900,6 +901,7 @@ impl SftpService {
             let session = factory.open().await?;
             let sftp = &session.sftp;
             let mut entries = Vec::new();
+            let mut symlink_targets: Vec<(usize, Vec<u8>)> = Vec::new();
             for entry in sftp.read_dir_bytes(remote_path_bytes).await? {
                 let name_bytes = entry.file_name_bytes();
                 let name = codec.decode_path_lossy(name_bytes);
@@ -915,14 +917,9 @@ impl SftpService {
                     russh_sftp::protocol::FileType::Symlink => SftpFileType::Symlink,
                     russh_sftp::protocol::FileType::Other => SftpFileType::Other,
                 };
-                let symlink_target_is_directory = file_type == SftpFileType::Symlink
-                    && sftp
-                        .metadata_bytes(raw_path.clone())
-                        .await
-                        .ok()
-                        .is_some_and(|attrs| {
-                            attrs.file_type() == russh_sftp::protocol::FileType::Dir
-                        });
+                if file_type == SftpFileType::Symlink {
+                    symlink_targets.push((entries.len(), raw_path.clone()));
+                }
                 entries.push(SftpFileEntry {
                     mtp_object: None,
                     name,
@@ -934,8 +931,36 @@ impl SftpService {
                     group: metadata.gid.map(|gid| gid.to_string()).unwrap_or_default(),
                     modified_at: metadata.mtime,
                     raw_path_token: Some(URL_SAFE_NO_PAD.encode(raw_path)),
-                    symlink_target_is_directory,
+                    symlink_target_is_directory: false,
                 });
+            }
+            // STAT bypasses the client's READ/WRITE limits, so compatibility
+            // mode must also serialize these requests. Other servers use a
+            // bounded window to overlap round trips without flooding the queue.
+            let stat_concurrency = if config.sftp.compatibility_mode {
+                1
+            } else {
+                SFTP_SYMLINK_STAT_CONCURRENCY
+            };
+            {
+                use futures::StreamExt as _;
+                let mut resolved = futures::stream::iter(symlink_targets.into_iter().map(
+                    |(index, raw_path)| async move {
+                        let is_directory =
+                            sftp.metadata_bytes(raw_path)
+                                .await
+                                .ok()
+                                .is_some_and(|attrs| {
+                                    attrs.file_type() == russh_sftp::protocol::FileType::Dir
+                                });
+                        (index, is_directory)
+                    },
+                ))
+                .buffer_unordered(stat_concurrency);
+                // Apply replies by their original index before directory sorting.
+                while let Some((index, is_directory)) = resolved.next().await {
+                    entries[index].symlink_target_is_directory = is_directory;
+                }
             }
             entries.sort_by(|left, right| {
                 (!left.is_directory())

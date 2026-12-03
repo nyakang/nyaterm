@@ -6,6 +6,7 @@ fn catalog(command: &str) -> MacroCatalog {
     let mut document = TerminalMacro::new("macro".into(), "deploy".into());
     document.steps = vec![
         MacroStep::SendText {
+            text_mode: nyaterm_core::terminal_macro::MacroTextMode::Template,
             text: command.into(),
             enter: true,
         }
@@ -26,7 +27,8 @@ fn committed(plan: &MacroSyncPlan) -> MacroSyncState {
 
 #[test]
 fn script_sources_and_future_fields_round_trip_through_the_existing_sync_protocol() {
-    let mut source = catalog("legacy");
+    let mut source = catalog("{{literal}}");
+    source.macros[0].steps[0]["text_mode"] = serde_json::json!("literal");
     let script: TerminalMacro = serde_json::from_value(serde_json::json!({
         "id": "script", "name": "Script", "version": 2,
         "steps": [{"type": "script", "language": "nyascript", "language_version": 1,

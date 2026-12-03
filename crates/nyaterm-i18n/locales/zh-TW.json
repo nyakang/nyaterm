@@ -5732,7 +5732,13 @@
     "timeout": "等待逾時，可繼續等待或略過此步驟",
     "exitStatus": "命令結束代碼",
     "pasteText": "貼上文字",
-    "extractVariable": "將整段文字替換為執行時變數"
+    "extractVariable": "將整段文字替換為執行時變數",
+    "expandVariables": "展開變數",
+    "literalHint": "文字按原樣傳送或比對，不展開雙大括號變數。",
+    "fileSizeLimit": "檔案超過 16 MiB 限制。匯出時請逐一匯出巨集或指令碼。",
+    "categoryConflict": "存在重複分類路徑，請先整理分類後重試。",
+    "metadataConflict": "匯入檔案的擴充資訊與現有資料衝突，未匯入任何內容。",
+    "notFound": "此巨集或指令碼已不存在，請重新整理清單後重試。"
   },
   "script": {
     "untitled": "未命名指令碼",
@@ -5763,7 +5769,14 @@
     "cancelled": "已取消",
     "task": "工作",
     "running": "執行中",
-    "waiting": "等待中"
+    "waiting": "等待中",
+    "validWithWarnings": "指令碼檢查通過，有提示。",
+    "checkFailed": "請修正錯誤後執行。",
+    "warning": "提示",
+    "error": "錯誤",
+    "viewSource": "檢視執行原始碼",
+    "exportReport": "匯出執行報告",
+    "allTasks": "全部工作"
   },
   "automation": {
     "title": "巨集與指令碼",

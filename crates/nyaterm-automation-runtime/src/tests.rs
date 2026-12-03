@@ -14,7 +14,7 @@ use crate::host::{
     SessionConnection,
 };
 use crate::runtime::{RunControl, RunOptions, run_blocking};
-use crate::syntax::{BindingKind, compile};
+use crate::syntax::{BindingKind, SourceLocation, compile};
 
 #[derive(Default)]
 struct MockState {
@@ -345,6 +345,20 @@ fn log_budget_emits_one_truncation_marker_and_run_continues() {
     );
     assert!(result.succeeded());
     assert_eq!(host.logs(), ["a", "b", "Script log truncated"]);
+    let events = host.0.events.lock().unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(
+                event,
+                RunEvent::Log {
+                    truncated: true,
+                    ..
+                }
+            ))
+            .count(),
+        1
+    );
 }
 
 fn buffer() -> ReceiveBuffer {
@@ -691,4 +705,99 @@ fn cancellation_interrupts_an_unresolved_host_request() {
         ErrorKind::Cancelled
     );
     worker.join().unwrap();
+}
+
+#[test]
+fn static_warnings_preserve_runtime_type_catches_and_list_comparison_behavior() {
+    let host = MockHost::default();
+    let outcome = execute(
+        r#"
+let s=attach("target");
+try {regex("[");} catch error {log(error.kind);}
+try {send_key(s,"ctrl+x");} catch error {log(error.kind);}
+try {sleep(-1);} catch error {log(error.kind);}
+let pattern=regex("ok");
+try {let same=pattern==pattern;} catch error {log(error.kind);}
+if [secret("password")]==[] {fail("wrong");}
+log("completed");
+"#,
+        &host,
+    );
+    assert!(outcome.succeeded(), "{:?}", outcome.error);
+    assert_eq!(host.logs(), ["Type", "Type", "Type", "Type", "completed"]);
+    assert!(
+        !host
+            .0
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|request| matches!(request, HostRequest::SendKey { .. }))
+    );
+}
+
+#[test]
+fn dynamic_parameters_keep_runtime_validation_and_fatal_limits() {
+    let host = MockHost::default();
+    let outcome = execute(
+        r#"
+let s=attach("target");
+let pattern="[";let timeout=-1;let key="unknown";
+try {regex(pattern);} catch error {log(error.kind);}
+try {sleep(timeout);} catch error {log(error.kind);}
+try {send_key(s,key);} catch error {log(error.kind);}
+let patterns=[];
+try {wait_any(s,patterns);} catch error {log("must not catch");}
+"#,
+        &host,
+    );
+    assert_eq!(outcome.error.unwrap().kind, ErrorKind::Limit);
+    assert_eq!(host.logs(), ["Type", "Type", "Type"]);
+}
+
+#[test]
+fn log_events_and_propagated_child_failures_retain_their_source_task() {
+    let host = MockHost::default();
+    let outcome = execute(
+        "let child=spawn {\n    log(\"child message\");\n    fail(\"child failed\");\n};\njoin(child);",
+        &host,
+    );
+    let error = outcome.error.unwrap();
+    assert_eq!(error.task, Some(1));
+    assert_eq!((error.line, error.column), (3, 5));
+    let events = host.0.events.lock().unwrap();
+    assert!(events.iter().any(|event| matches!(
+        event,
+        RunEvent::Log { task: 1, location: SourceLocation { line: 2, column: 5 }, message, truncated: false }
+            if message == "child message"
+    )));
+    assert!(!format!("{events:?}").contains("child message"));
+    assert!(!format!("{error:?}").contains("child failed"));
+}
+
+#[test]
+fn error_location_fills_only_missing_origin_fields() {
+    let error = AutomationError::new(ErrorKind::Type, "fixed diagnostic")
+        .located(7, SourceLocation { line: 3, column: 4 });
+    let propagated = error.clone().located(
+        0,
+        SourceLocation {
+            line: 10,
+            column: 20,
+        },
+    );
+    assert_eq!(propagated, error);
+    let mut unknown_location = AutomationError::new(ErrorKind::Type, "fixed diagnostic");
+    unknown_location.task = Some(7);
+    let propagated = unknown_location.located(
+        0,
+        SourceLocation {
+            line: 10,
+            column: 20,
+        },
+    );
+    assert_eq!(
+        (propagated.line, propagated.column, propagated.task),
+        (0, 0, Some(7))
+    );
 }

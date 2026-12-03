@@ -113,25 +113,23 @@ fn install(app: &mut NyaTermApp, run: u64, ids: &[String]) -> (RunControl, Vec<S
             control: control.clone(),
             access_stamp: app.credential_access_stamp(),
             worker: None,
+            logs: std::sync::Arc::new(std::sync::Mutex::new(super::ScriptLogBuffer::new(
+                std::time::Instant::now(),
+            ))),
             deferred: VecDeque::new(),
             operations: Default::default(),
             deliveries: Default::default(),
         },
     );
-    app.commands.scripts.runs.push(ScriptRunView {
-        id: run,
-        document_name: "Fixture".into(),
-        target_label: "fixture".into(),
-        status: "running".into(),
-        paused: false,
-        step: 0,
-        logs: VecDeque::new(),
-        finished: false,
-        tasks: Default::default(),
-        evicted_task_through: 0,
-        log_bytes: 0,
-        log_truncated: false,
-    });
+    let mut view = ScriptRunView::new(
+        run,
+        "Fixture".into(),
+        "fixture".into(),
+        Arc::from(""),
+        Instant::now(),
+    );
+    view.status = "running".into();
+    app.commands.scripts.runs.push(view);
     let handles = ids
         .iter()
         .map(|id| {
@@ -495,4 +493,89 @@ fn pause_during_compile_survives_worker_start_and_completion_releases_an_attache
         assert!(app.session.input_instance(&fixture.ids[0]).is_some());
     });
     fixture.wire(0, b"from-script\r");
+}
+
+#[test]
+fn manual_takeover_drains_logs_even_when_the_ui_wake_has_not_arrived() {
+    let dir = TestConfigDir::new("nyaterm-script-log-cancel");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, dir.path(), "target");
+    cx.update_entity(&app, |app, _| {
+        install(app, 1, &["target".into()]);
+        let buffer = app.commands.scripts.active[&1].logs.clone();
+        buffer.lock().unwrap().push(
+            7,
+            nyaterm_automation_runtime::syntax::SourceLocation {
+                line: 14,
+                column: 3,
+            },
+            "accepted before stop".into(),
+            false,
+        );
+        app.cancel_script_for_manual_input("target");
+        buffer.lock().unwrap().push(
+            7,
+            nyaterm_automation_runtime::syntax::SourceLocation {
+                line: 15,
+                column: 1,
+            },
+            "after stop".into(),
+            false,
+        );
+        let run = &app.commands.scripts.runs[0];
+        assert_eq!(run.status, "cancelled");
+        assert_eq!(run.plain_log(), "accepted before stop");
+        assert_eq!(run.logs[0].task, Some(7));
+        assert_eq!(run.logs[0].location.unwrap().line, 14);
+        assert_eq!(buffer.lock().unwrap().drain().count(), 0);
+    });
+}
+
+#[test]
+fn late_cancellation_does_not_replace_a_finished_run_result() {
+    let dir = TestConfigDir::new("nyaterm-script-log-final-status");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, dir.path(), "target");
+    cx.update_entity(&app, |app, cx| {
+        install(app, 1, &["target".into()]);
+        app.cancel_script_run_inner(1);
+        app.commands.scripts.runs[0].finish("failed");
+        app.stop_terminal_script(1, cx);
+        assert_eq!(app.commands.scripts.runs[0].status, "failed");
+    });
+}
+
+#[test]
+fn session_failure_preserves_its_kind_and_drains_logs_before_the_error() {
+    let dir = TestConfigDir::new("nyaterm-script-log-session-error");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, dir.path(), "target");
+    cx.update_entity(&app, |app, cx| {
+        install(app, 1, &["target".into()]);
+        app.commands.scripts.active[&1].logs.lock().unwrap().push(
+            3,
+            nyaterm_automation_runtime::syntax::SourceLocation { line: 7, column: 1 },
+            "before disconnect".into(),
+            false,
+        );
+        app.fail_scripts_for_session(
+            "target",
+            nyaterm_automation_runtime::host::ErrorKind::Disconnected,
+            "Disconnected",
+            cx,
+        );
+        let run = &app.commands.scripts.runs[0];
+        assert_eq!(run.status, "failed");
+        assert_eq!(
+            run.error.as_ref().unwrap().kind,
+            nyaterm_automation_runtime::host::ErrorKind::Disconnected
+        );
+        assert_eq!(run.logs[0].message.as_ref(), "before disconnect");
+        assert_eq!(run.logs[0].sequence, 1);
+        assert_eq!(run.logs[1].sequence, 2);
+        assert!(run.logs[1].matches_task(Some(99)));
+    });
 }
