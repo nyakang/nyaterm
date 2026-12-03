@@ -319,6 +319,7 @@ impl NyaTermApp {
         self.start_ai_chat_event_drain(cx);
         self.start_ai_discovery_event_drain(cx);
         self.start_mcp_host_request_drain(cx);
+        self.observe_mcp_approval_notification_activation(window, cx);
         self.start_recording_event_drain(cx);
         self.start_session_start_event_drain(cx);
         self.start_credential_autofill_match_drain(cx);
@@ -1020,6 +1021,7 @@ impl NyaTermApp {
         let overlay = self.root_overlay_visibility(cx);
         let full_access_confirmation = self.pending_ai_full_access();
         self.schedule_mcp_approval_dialog(window, cx);
+        self.schedule_mcp_approval_notification_sync(cx);
 
         content
             .when(overlay.tab_actions_open, |this| {

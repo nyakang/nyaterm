@@ -72,7 +72,7 @@ impl Render for ApprovalPart {
 }
 
 impl NyaTermApp {
-    fn mcp_approval_is_blocked(&self) -> bool {
+    pub(in crate::features) fn mcp_approval_is_blocked(&self) -> bool {
         self.security.screen_locked()
             || self.session.prompt_has_active_ssh_auth()
             || self.modal_child_window_is_open_or_pending()

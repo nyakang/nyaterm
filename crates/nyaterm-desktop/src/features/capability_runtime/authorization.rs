@@ -296,8 +296,10 @@ impl NyaTermApp {
                         .as_ref()
                         .is_some_and(|key| self.mcp.capabilities.has_session_grant(key));
                 if !request.approved && !session_granted {
+                    let external_approval = matches!(request.caller, CapabilityCaller::Mcp);
                     let approval = CapabilityApprovalRequest {
                         request_id: request.request_id.clone(),
+                        approval_instance_id: uuid::Uuid::new_v4().to_string(),
                         client: request.client.clone(),
                         capability: request.tool.clone(),
                         target: mcp_request_target(&request),
@@ -337,6 +339,9 @@ impl NyaTermApp {
                             approval,
                             grant_key,
                         });
+                    if external_approval {
+                        self.schedule_mcp_approval_notification_sync(cx);
+                    }
                     self.defer_ai_panel_snapshot_flush(cx);
                     cx.notify();
                     return None;

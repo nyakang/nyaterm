@@ -1831,6 +1831,14 @@ pub(super) const DEFINITIONS: &[Definition] = &[
     },
     Definition {
         tab: SettingsTab::AiAgents,
+        key: "ai.mcp.systemNotification",
+        description: Some("ai.mcp.systemNotificationDesc"),
+        parent: "__page__",
+        anchor: None,
+        aliases: "",
+    },
+    Definition {
+        tab: SettingsTab::AiAgents,
         key: "ai.externalMcp",
         description: None,
         parent: "__page__",
