@@ -4,18 +4,49 @@ use gpui::{
     Action as _, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Font,
     IntoElement, Render, SharedString, Subscription, Window, div, prelude::*, px,
 };
-use gpui_kit::component::input::{Editor, EditorState, InputEvent, Redo, RopeExt, Undo};
+use gpui_kit::component::input::{
+    Editor, EditorEdit, EditorEditError, EditorSelection, EditorState, EditorViewportChanged,
+    InputEvent, Redo, RopeExt, Undo,
+};
 
 use crate::document_snapshot::NyaDocumentSnapshot;
 use crate::input_focus::{preserve_nya_input_focus_on_pointer_down, register_nya_input_focus};
 
 pub mod language;
 
+/// A source edit planned against a caller-validated document snapshot.
+#[derive(Clone)]
+pub struct NyaDocumentEdit {
+    pub replace_range: Range<usize>,
+    pub replacement: String,
+    pub selected_after: Range<usize>,
+    pub reversed: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NyaDocumentEditError {
+    NotEditable,
+    CompositionActive,
+    InvalidRange,
+    InvalidSelection,
+    PendingContent,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NyaDocumentViewportChanged;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NyaSourceViewportAnchor {
+    pub offset: usize,
+    pub row_fraction: f32,
+    pub layout_version: usize,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NyaDocumentEditorEvent {
     Changed(NyaDocumentSnapshot),
     Blurred(NyaDocumentSnapshot),
-    /// Cursor position changed; visual-only notifications do not emit this.
+    /// Selection or editing capabilities changed; paint-only notifications do not emit this.
     Updated,
 }
 
@@ -27,7 +58,8 @@ pub struct NyaDocumentEditorState {
     editor: Entity<EditorState>,
     subscription: Subscription,
     observation: Subscription,
-    observed_cursor: usize,
+    viewport_subscription: Subscription,
+    observed_selection: (Range<usize>, bool, bool, bool, bool),
     pending_content: Option<SharedString>,
     silent_content: Option<SharedString>,
     read_only: bool,
@@ -118,20 +150,24 @@ impl NyaDocumentEditorState {
                 InputEvent::Focus | InputEvent::PressEnter { .. } => {}
             },
         );
-        let observed_cursor = editor.read(cx).cursor();
+        let observed_selection = editing_observation(editor.read(cx));
         let observation = cx.observe(&editor, |this, editor, cx| {
-            let cursor = editor.read(cx).cursor();
-            if this.observed_cursor != cursor {
-                this.observed_cursor = cursor;
+            let selection = editing_observation(editor.read(cx));
+            if this.observed_selection != selection {
+                this.observed_selection = selection;
                 cx.emit(NyaDocumentEditorEvent::Updated);
             }
             cx.notify();
+        });
+        let viewport_subscription = cx.subscribe(&editor, |_, _, _: &EditorViewportChanged, cx| {
+            cx.emit(NyaDocumentViewportChanged);
         });
         Self {
             editor,
             subscription,
             observation,
-            observed_cursor,
+            viewport_subscription,
+            observed_selection,
             pending_content: None,
             silent_content: None,
             read_only: false,
@@ -208,6 +244,91 @@ impl NyaDocumentEditorState {
         self.editor.read(cx).selected_range()
     }
 
+    pub fn selection_reversed(&self, cx: &App) -> bool {
+        self.editor.read(cx).is_selection_reversed()
+    }
+
+    pub fn can_undo(&self, cx: &App) -> bool {
+        !self.read_only && !self.is_composing(cx) && self.editor.read(cx).can_undo()
+    }
+
+    pub fn can_redo(&self, cx: &App) -> bool {
+        !self.read_only && !self.is_composing(cx) && self.editor.read(cx).can_redo()
+    }
+
+    pub fn is_composing(&self, cx: &App) -> bool {
+        self.editor.read(cx).is_composing()
+    }
+
+    pub fn track_viewport_changes(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.editor
+            .update(cx, |editor, cx| editor.track_viewport_changes(enabled, cx));
+    }
+
+    pub fn source_viewport_anchor(&self, cx: &App) -> Option<NyaSourceViewportAnchor> {
+        self.editor
+            .read(cx)
+            .source_viewport_anchor()
+            .map(|anchor| NyaSourceViewportAnchor {
+                offset: anchor.offset(),
+                row_fraction: anchor.row_fraction(),
+                layout_version: anchor.layout_version(),
+            })
+    }
+
+    pub fn source_y_for_offset(&self, offset: usize, cx: &App) -> Option<f64> {
+        self.editor.read(cx).source_y_for_offset(offset)
+    }
+
+    pub fn source_layout_version(&self, cx: &App) -> u64 {
+        let editor = self.editor.read(cx);
+        (editor.display_map().version() as u64)
+            .wrapping_mul(0x9e37_79b9)
+            .wrapping_add(
+                editor
+                    .line_height()
+                    .map_or(0, |height| u64::from(f32::from(height).to_bits())),
+            )
+    }
+
+    pub fn source_viewport_y(&self, cx: &App) -> Option<f64> {
+        let editor = self.editor.read(cx);
+        editor.line_height().map(|_| -editor.scroll_y_f64())
+    }
+
+    pub fn source_line_height(&self, cx: &App) -> Option<f64> {
+        self.editor
+            .read(cx)
+            .line_height()
+            .map(|height| f64::from(f32::from(height)))
+    }
+
+    pub fn scroll_to_source_y(&mut self, y: f64, cx: &mut Context<Self>) {
+        if y.is_finite() {
+            self.editor
+                .update(cx, |editor, cx| editor.set_scroll_y_f64(-y.max(0.0), cx));
+        }
+    }
+
+    /// Synchronize scrolling without moving the caret or changing focus/folds.
+    pub fn scroll_to_source_anchor(
+        &mut self,
+        offset: usize,
+        row_fraction: f32,
+        cx: &mut Context<Self>,
+    ) {
+        self.editor.update(cx, |editor, cx| {
+            editor.scroll_to_source_anchor(offset, row_fraction, false, cx)
+        });
+    }
+
+    /// Navigate to source while preserving the user's selection and focus.
+    pub fn reveal_source_anchor(&mut self, offset: usize, unfold: bool, cx: &mut Context<Self>) {
+        self.editor.update(cx, |editor, cx| {
+            editor.scroll_to_source_anchor(offset, 0.0, unfold, cx)
+        });
+    }
+
     pub fn snapshot(&self, cx: &App) -> NyaDocumentSnapshot {
         NyaDocumentSnapshot::from_rope(self.editor.read(cx).text())
     }
@@ -279,11 +400,44 @@ impl NyaDocumentEditorState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.editor.update(cx, |editor, cx| {
-            editor.replace(replacement, window, cx);
-            editor.set_selected_range(selected_after, cx);
-            editor.focus(window, cx);
-        });
+        let edit = NyaDocumentEdit {
+            replace_range: self.selected_range(cx),
+            replacement,
+            selected_after,
+            reversed: false,
+        };
+        if self.apply_edit_transaction(edit, window, cx).is_ok() {
+            self.focus(window, cx);
+        }
+    }
+
+    pub fn apply_edit_transaction(
+        &mut self,
+        edit: NyaDocumentEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), NyaDocumentEditError> {
+        if self.read_only {
+            return Err(NyaDocumentEditError::NotEditable);
+        }
+        if self.pending_content.is_some() {
+            return Err(NyaDocumentEditError::PendingContent);
+        }
+        let edit = EditorEdit::new(
+            edit.replace_range,
+            edit.replacement,
+            EditorSelection::new(edit.selected_after).with_reversed(edit.reversed),
+        );
+        self.editor
+            .update(cx, |editor, cx| {
+                editor.apply_edit_transaction(edit, window, cx)
+            })
+            .map_err(|error| match error {
+                EditorEditError::NotEditable => NyaDocumentEditError::NotEditable,
+                EditorEditError::CompositionActive => NyaDocumentEditError::CompositionActive,
+                EditorEditError::InvalidSelection => NyaDocumentEditError::InvalidSelection,
+                _ => NyaDocumentEditError::InvalidRange,
+            })
     }
 
     pub fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -307,6 +461,17 @@ impl NyaDocumentEditorState {
 }
 
 impl EventEmitter<NyaDocumentEditorEvent> for NyaDocumentEditorState {}
+impl EventEmitter<NyaDocumentViewportChanged> for NyaDocumentEditorState {}
+
+fn editing_observation(editor: &EditorState) -> (Range<usize>, bool, bool, bool, bool) {
+    (
+        editor.selected_range(),
+        editor.is_selection_reversed(),
+        editor.can_undo(),
+        editor.can_redo(),
+        editor.is_composing(),
+    )
+}
 
 impl Focusable for NyaDocumentEditorState {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
@@ -318,6 +483,7 @@ impl Render for NyaDocumentEditorState {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _keep_subscription_alive = &self.subscription;
         let _keep_observation_alive = &self.observation;
+        let _keep_viewport_subscription_alive = &self.viewport_subscription;
         if let Some(content) = self.pending_content.take() {
             self.editor
                 .update(cx, |editor, cx| editor.set_value(content, window, cx));
@@ -369,6 +535,72 @@ mod tests {
     use crate::document_snapshot::NyaDocumentSnapshot;
     use crate::root::nya_root;
     use gpui::{AppContext as _, Focusable as _, Modifiers, MouseButton, TestAppContext};
+
+    #[gpui::test]
+    fn source_scroll_geometry_respects_soft_wrap_and_preserves_selection(cx: &mut TestAppContext) {
+        use super::{NyaDocumentEdit, NyaDocumentViewportChanged};
+        use std::{cell::Cell, rc::Rc};
+
+        cx.update(gpui_kit::init);
+        let first = "long source line ".repeat(100);
+        let second_start = first.len() + 1;
+        let content = format!("{first}\n{}", "another line\n".repeat(200));
+        let (document, window_cx) = cx.add_window_view(|window, cx| {
+            let mut document = NyaDocumentEditorState::new_source(window, cx, content, "plain");
+            document.track_viewport_changes(true, cx);
+            document
+        });
+        let count = Rc::new(Cell::new(0));
+        let observed = count.clone();
+        let _subscription = window_cx.update(|_, cx| {
+            cx.subscribe(&document, move |_, _: &NyaDocumentViewportChanged, _| {
+                observed.set(observed.get() + 1)
+            })
+        });
+        window_cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let row_height = document.read(cx).source_line_height(cx).unwrap();
+            let second_y = document
+                .read(cx)
+                .source_y_for_offset(second_start, cx)
+                .unwrap();
+            assert!(
+                second_y > row_height,
+                "the first logical line occupies multiple visual rows"
+            );
+            document.update(cx, |document, cx| {
+                document
+                    .apply_edit_transaction(
+                        NyaDocumentEdit {
+                            replace_range: 0..0,
+                            replacement: String::new(),
+                            selected_after: 0..4,
+                            reversed: true,
+                        },
+                        window,
+                        cx,
+                    )
+                    .unwrap();
+                document.scroll_to_source_y(second_y, cx);
+            });
+            window.draw(cx).clear(cx);
+            assert_eq!(document.read(cx).selected_range(cx), 0..4);
+            assert!(document.read(cx).selection_reversed(cx));
+            assert!(document.read(cx).source_viewport_anchor(cx).unwrap().offset >= second_start);
+            assert!(!document.read(cx).can_undo(cx));
+        });
+        window_cx.run_until_parked();
+        let before = count.get();
+        window_cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+        });
+        window_cx.run_until_parked();
+        assert_eq!(
+            count.get(),
+            before,
+            "painting unchanged geometry must not schedule another sync"
+        );
+    }
 
     #[gpui::test]
     fn read_only_source_switches_language_even_when_content_is_unchanged(cx: &mut TestAppContext) {

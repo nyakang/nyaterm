@@ -47,6 +47,7 @@ gpui-kit = { workspace = true, features = [
     "tree-sitter-zig",
 ] }
 url.workspace = true
+percent-encoding.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

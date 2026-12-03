@@ -20,6 +20,8 @@ use std::sync::Arc;
 pub struct Target {
     pub key: String,
     pub label: String,
+    pub details: String,
+    pub environment: Option<ScriptEnvironment>,
     pub available: bool,
     pub insert_available: bool,
     pub multiline_insert_available: bool,
@@ -35,6 +37,7 @@ pub struct RunbookView {
     pub insert_available: bool,
     pub multiline_insert_available: bool,
     pub selected_error: Option<String>,
+    pub selected_environment: Option<ScriptEnvironment>,
     pub pending: Option<Review>,
     pub feedback: Option<String>,
     pub feedback_details: Option<String>,
@@ -51,6 +54,7 @@ pub struct Review {
 }
 pub enum RunbookAction {
     Select(String),
+    ClearTarget,
     Run {
         code: String,
         language: String,
@@ -127,6 +131,8 @@ pub fn target_selector(
     );
     let color = if view.selected_label.is_some() && !view.selected_available {
         palette.warning
+    } else if view.selected_available {
+        palette.text
     } else {
         palette.text_muted
     };
@@ -141,7 +147,7 @@ pub fn target_selector(
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .text_color(rgb(color))
                     .child(label.clone()),
             )
@@ -162,18 +168,44 @@ pub fn target_selector(
                 .max_width(px(480.))
                 .max_height(px(320.))
                 .scrollable(true)
-                .disabled(view.targets.is_empty())
-                .items(view.targets.iter().map(|target| {
-                    let handler = handler.clone();
-                    let key = target.key.clone();
-                    NyaMenuItem::action(target.label.clone())
-                        .checked(view.selected_key.as_ref() == Some(&key))
-                        .on_click(move |_, window, cx| {
-                            handler(RunbookAction::Select(key.clone()), window, cx)
-                        })
-                })),
+                .disabled(
+                    view.pending.is_some()
+                        || (view.targets.is_empty() && view.selected_key.is_none()),
+                )
+                .items_dynamic({
+                    let view = view.clone();
+                    move |_, _| target_items(&view, &handler)
+                }),
         )
         .into_any_element()
+}
+
+fn target_items(view: &RunbookView, handler: &RunbookHandler) -> Vec<NyaMenuItem> {
+    let mut items: Vec<_> = view
+        .targets
+        .iter()
+        .map(|target| {
+            let handler = handler.clone();
+            let key = target.key.clone();
+            NyaMenuItem::action(target.label.clone())
+                .checked(view.selected_key.as_ref() == Some(&key))
+                .on_click(move |_, window, cx| {
+                    handler(RunbookAction::Select(key.clone()), window, cx)
+                })
+        })
+        .collect();
+    if view.selected_key.is_some() {
+        if !items.is_empty() {
+            items.push(NyaMenuItem::separator());
+        }
+        let handler = handler.clone();
+        items.push(
+            NyaMenuItem::action(t!("notes.runClearTarget"))
+                .disabled(view.pending.is_some())
+                .on_click(move |_, window, cx| handler(RunbookAction::ClearTarget, window, cx)),
+        );
+    }
+    items
 }
 
 pub fn controls(
@@ -381,42 +413,67 @@ fn run_menu(
         .targets
         .iter()
         .filter(|target| Some(&target.key) != view.selected_key.as_ref())
-        .map(|target| {
-            NyaMenuItem::submenu(
-                target.label.clone(),
-                vec![
-                    action_item(
-                        t!("notes.run").to_string(),
-                        code,
-                        language,
-                        Some(target.key.clone()),
-                        false,
-                        idle && target.available,
-                        handler,
-                    ),
-                    action_item(
-                        t!("notes.runInsert").to_string(),
-                        code,
-                        language,
-                        Some(target.key.clone()),
-                        true,
-                        idle && target.insert_available
-                            && (!multiline || target.multiline_insert_available),
-                        handler,
-                    ),
-                ],
-            )
-        })
         .collect();
     if !others.is_empty() {
         items.push(NyaMenuItem::separator());
-        items.push(
-            NyaMenuItem::submenu(t!("notes.runTo"), others)
-                .submenu_max_height(px(320.))
-                .submenu_scrollable(true),
-        );
+        for (label, insert) in [
+            ("notes.runOtherTarget", false),
+            ("notes.insertOtherTarget", true),
+        ] {
+            let targets = others
+                .iter()
+                .map(|target| {
+                    action_item(
+                        target.label.clone(),
+                        code,
+                        language,
+                        Some(target.key.clone()),
+                        insert,
+                        idle && if insert {
+                            target.insert_available
+                                && (!multiline || target.multiline_insert_available)
+                        } else {
+                            target.available
+                        },
+                        handler,
+                    )
+                })
+                .collect();
+            items.push(
+                NyaMenuItem::submenu(t!(label), targets)
+                    .submenu_max_height(px(320.))
+                    .submenu_scrollable(true),
+            );
+        }
     }
     items
+}
+
+fn run_tooltip(view: &RunbookView, language: &str) -> String {
+    if let Some(error) = &view.selected_error {
+        return error.clone();
+    }
+    let Some(target) = view
+        .selected_details
+        .as_ref()
+        .or(view.selected_label.as_ref())
+    else {
+        return t!("notes.runChooseTarget").to_string();
+    };
+    let interpreter = ScriptLanguage::parse(language)
+        .map(|language| match view.selected_environment {
+            Some(environment) => language.interpreter(environment).to_string(),
+            None if language == ScriptLanguage::Python => t!("notes.runPythonUnknown").to_string(),
+            None => language.interpreter(ScriptEnvironment::Posix).to_string(),
+        })
+        .unwrap_or_else(|| language.to_string());
+    format!(
+        "{}: {target}\n{}: {interpreter}\n{}\n{}",
+        t!("notes.runTarget"),
+        t!("notes.runInterpreter"),
+        t!("notes.runChildShell"),
+        t!("notes.runSendHint"),
+    )
 }
 
 fn code_actions(
@@ -476,14 +533,7 @@ fn code_actions(
                                     .text_size(px(11.))
                                     .text_color(rgb(palette.text_muted))
                                     .disabled(!view.selected_available || view.pending.is_some())
-                                    .tooltip(
-                                        view.selected_error
-                                            .clone()
-                                            .or_else(|| view.selected_label.clone())
-                                            .unwrap_or_else(|| {
-                                                t!("notes.runChooseTarget").to_string()
-                                            }),
-                                    )
+                                    .tooltip(run_tooltip(&view, &language))
                                     .on_click(move |_, w, cx| {
                                         run(
                                             RunbookAction::Run {
@@ -564,6 +614,7 @@ pub fn code_presentation(
                 let run = handler.clone();
                 let language = language.to_string();
                 let target = view.selected_key.clone();
+                let tooltip = run_tooltip(&view, &language);
                 NyaCodeBlockDecoration::new(
                     range.clone(),
                     div()
@@ -609,6 +660,7 @@ pub fn code_presentation(
                                             }),
                                     )
                                     .disabled(!enabled)
+                                    .tooltip(tooltip)
                                     .on_click(
                                         move |_, w, cx| {
                                             run(

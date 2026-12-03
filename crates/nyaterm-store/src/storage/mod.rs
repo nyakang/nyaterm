@@ -38,6 +38,7 @@ mod keyword_highlights;
 mod known_hosts;
 pub mod maintenance;
 mod notes;
+mod notes_editor;
 mod portable;
 mod remote_file_backend;
 mod session_import;

@@ -33,6 +33,7 @@ mod configuration_replacement;
 pub(crate) mod idle_lock;
 pub(crate) mod mcp_http;
 pub(crate) mod native_menu;
+mod notes;
 mod restart;
 mod shutdown;
 #[cfg(test)]
@@ -100,6 +101,7 @@ impl RecentActivationCache {
 }
 
 pub struct DesktopController {
+    notes_editor_preferences: notes::NotesEditorDefaults,
     pub(crate) ai_runtime: Result<crate::ai_runtime::AiRuntime, String>,
     runtime: AppRuntime,
     startup: AppShellStartup,
@@ -148,6 +150,7 @@ impl DesktopController {
             .shared_store_runtime()
             .map_or(0, |store| store.sync_mutation_generation());
         Self {
+            notes_editor_preferences: Default::default(),
             ai_runtime: crate::ai_runtime::AiRuntime::new(),
             x11_service: crate::features::session::x11_service::X11Service::new(cx),
             native_menu: Default::default(),

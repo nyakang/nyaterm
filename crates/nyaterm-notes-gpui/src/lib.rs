@@ -6,7 +6,9 @@ rust_i18n::i18n!(
     backend = SharedCatalogBackend
 );
 pub mod editor;
+pub mod formatting;
 pub mod menus;
+pub mod outline;
 pub mod tree;
 
 pub mod runbook;
