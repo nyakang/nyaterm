@@ -521,7 +521,9 @@ fn close_button_on_a_failed_session_returns_to_the_workspace() {
         install(app, saved("builtin", "password"), "Negotiation failure");
     });
     let cx = window(&mut cx, &app);
-    let button = cx.debug_bounds("rdp-close-rdp").expect("close button visible");
+    let button = cx
+        .debug_bounds("rdp-close-rdp")
+        .expect("close button visible");
     cx.simulate_click(button.center(), Modifiers::default());
     cx.run_until_parked();
     cx.update(|window, cx| {
@@ -553,7 +555,8 @@ struct WorkspaceViewHost(Entity<NyaTermApp>);
 
 impl Render for WorkspaceViewHost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.0.update(cx, |app, cx| app.workspace_view(cx).into_any_element())
+        self.0
+            .update(cx, |app, cx| app.workspace_view(cx).into_any_element())
     }
 }
 
@@ -625,9 +628,11 @@ fn single_failed_rdp_tab_close_returns_to_the_workbench() {
         // A failed RDP start leaves the generic last-connect-failure behind.
         app.shell
             .set_last_connect_failure("RDP fixture".into(), "Negotiation failure".into());
-        app.shell.restore_terminal_window_tree(Some(
-            crate::models::TerminalWindowNode::leaf(vec!["rdp".into()], Some("rdp".into())),
-        ));
+        app.shell
+            .restore_terminal_window_tree(Some(crate::models::TerminalWindowNode::leaf(
+                vec!["rdp".into()],
+                Some("rdp".into()),
+            )));
     });
     let cx = workspace_window(&mut cx, &app);
     assert!(

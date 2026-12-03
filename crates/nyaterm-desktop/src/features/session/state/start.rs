@@ -913,28 +913,6 @@ impl SessionFeatureState {
     pub(in crate::features) fn start_has_active_failed(&self) -> bool {
         self.start.has_active_failed()
     }
-    /// Drop the active failed start after the user closed its failed remote
-    /// desktop session. The entry must be removed as well, otherwise
-    /// `start_has_failed` keeps pinning an empty workspace on a failure screen
-    /// with no session behind it. Unrelated protocol failures stay untouched.
-    pub(in crate::features) fn discard_active_failed_remote(&mut self) {
-        let remote = self.start.active_failed().is_some_and(|failed| {
-            matches!(
-                failed.pending.kind,
-                SessionKind::Rdp | SessionKind::Vnc | SessionKind::Spice
-            )
-        });
-        if !remote {
-            return;
-        }
-        if let Some(request_id) = self
-            .start
-            .active_failed_request_id()
-            .map(str::to_string)
-        {
-            self.start.take_failed_for_retry(&request_id);
-        }
-    }
     pub(in crate::features) fn start_request_is_active(&self, request_id: &str) -> bool {
         self.start.request_is_active(request_id)
     }
