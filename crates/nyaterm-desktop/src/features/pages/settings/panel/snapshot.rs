@@ -135,6 +135,8 @@ pub(in crate::features) struct SettingsPresentation {
     pub(in crate::features) summary: Arc<AppSettingsSummary>,
     pub(in crate::features) workspace_layout:
         Option<crate::features::settings::SettingsWorkspaceLayoutDraft>,
+    pub(in crate::features) workspace_layout_mode:
+        nyaterm_core::models::workspace_layout::BaseLayoutMode,
     pub(in crate::features) workspace_focus_active: bool,
     pub(in crate::features) startup_options: Arc<[NyaSelectOption]>,
     pub(in crate::features) theme_options: Arc<[(String, String)]>,
@@ -172,6 +174,7 @@ impl SettingsPresentation {
         Self {
             summary: Arc::new(AppSettingsSummary::default()),
             workspace_layout: None,
+            workspace_layout_mode: Default::default(),
             workspace_focus_active: false,
             startup_options: Arc::from([]),
             theme_options: nyaterm_ui::available_themes(&Default::default()).into(),

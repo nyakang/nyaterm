@@ -41,6 +41,7 @@ pub struct NyaButton {
     cursor_pointer: bool,
     label_left: bool,
     selected: bool,
+    selected_colors: Option<(Hsla, Hsla)>,
     disabled: bool,
     loading: bool,
     tab_stop: bool,
@@ -76,6 +77,7 @@ impl NyaButton {
             cursor_pointer: false,
             label_left: false,
             selected: false,
+            selected_colors: None,
             disabled: false,
             loading: false,
             tab_stop: true,
@@ -196,6 +198,12 @@ impl NyaButton {
 
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    /// Override only this button's selected fill and border, preserving normal hover/focus styles.
+    pub fn selected_colors(mut self, background: impl Into<Hsla>, border: impl Into<Hsla>) -> Self {
+        self.selected_colors = Some((background.into(), border.into()));
         self
     }
 
@@ -380,6 +388,11 @@ impl NyaButton {
         }
         if let Some(radius) = self.radius {
             button = button.rounded(radius);
+        }
+        if self.selected
+            && let Some((background, border)) = self.selected_colors
+        {
+            button = button.bg(background).border_color(border);
         }
         button.disabled(self.disabled).tab_stop(self.tab_stop)
     }

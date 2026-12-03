@@ -5888,7 +5888,7 @@
     "compactDesc": "Keep familiar tools with less space between controls.",
     "focus": "Focus",
     "focusDesc": "Temporarily hide auxiliary panels and keep your current work.",
-    "focusHint": "Standard, Compact and custom options take effect after Apply. Focus changes this window immediately and restores the previous layout when you exit.",
+    "focusHint": "Layout modes take effect immediately; Cancel does not undo mode changes. Custom options take effect after Apply. Exiting Focus restores the previous layout.",
     "settings": "Layout settings…",
     "activityBars": "Activity bars",
     "titleBar": "Title bar and tabs",

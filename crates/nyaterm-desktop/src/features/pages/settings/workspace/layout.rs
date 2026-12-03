@@ -1,4 +1,4 @@
-use gpui::{Context, IntoElement, div, prelude::*, px, rgb};
+use gpui::{Context, IntoElement, div, prelude::*, px, rgb, svg};
 use nyaterm_core::models::workspace_layout::BaseLayoutMode;
 use nyaterm_ui::{NyaButton, NyaSelectOption};
 use rust_i18n::t;
@@ -11,7 +11,7 @@ use crate::features::pages::settings::{
 use crate::theme::ThemePalette;
 
 impl SettingsPanel {
-    pub(super) fn workspace_layout_settings_section(
+    pub(in crate::features::pages::settings) fn workspace_layout_settings_section(
         &mut self,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -44,9 +44,9 @@ impl SettingsPanel {
                 t!("workspaceLayout.focusDesc"),
             ),
         ] {
-            let selected = mode
-                .as_ref()
-                .map_or(focus, |mode| *mode == draft.selected_mode);
+            let selected = mode.as_ref().map_or(focus, |mode| {
+                !focus && *mode == self.settings.workspace_layout_mode
+            });
             let compact = mode != Some(BaseLayoutMode::Standard);
             let is_focus = mode.is_none();
             let preview = layout_preview(palette, compact, is_focus);
@@ -58,31 +58,55 @@ impl SettingsPanel {
                     .flex_col()
                     .gap_2()
                     .child(
-                        NyaButton::new(id, title.clone())
-                            .full_width()
-                            .height(px(112.))
-                            .selected(selected)
-                            .rich_label(
-                                div()
-                                    .w_full()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(preview)
-                                    .child(div().child(title)),
-                            )
-                            .on_click(cx.listener(move |panel, _, _, cx| {
-                                panel.with_app(cx, |app, cx| {
-                                    if let Some(mode) = &mode {
-                                        app.stage_workspace_layout_mode(mode.clone(), cx);
-                                    } else {
-                                        app.toggle_workspace_focus(cx);
-                                        app.request_settings_panel_refresh(cx);
-                                    }
-                                });
-                            })),
+                        div().w_full().debug_selector(move || id.into()).child(
+                            NyaButton::new(id, title.clone())
+                                .full_width()
+                                .height(px(112.))
+                                .selected(selected)
+                                .selected_colors(
+                                    rgb(palette.surface_elevated)
+                                        .blend(rgb(palette.primary).opacity(0.12)),
+                                    rgb(palette.primary),
+                                )
+                                .rich_label(
+                                    div()
+                                        .w_full()
+                                        .min_w_0()
+                                        .flex()
+                                        .flex_col()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(preview)
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap_2()
+                                                .child(div().size(px(16.)))
+                                                .child(div().child(title))
+                                                .child(div().size(px(16.)).when(
+                                                    selected,
+                                                    |this| {
+                                                        this.child(
+                                                            svg()
+                                                                .path("icons/check.svg")
+                                                                .size(px(16.))
+                                                                .text_color(rgb(palette.primary)),
+                                                        )
+                                                    },
+                                                )),
+                                        ),
+                                )
+                                .on_click(cx.listener(move |panel, _, _, cx| {
+                                    panel.with_app(cx, |app, cx| {
+                                        if let Some(mode) = &mode {
+                                            app.set_workspace_layout_mode(mode.clone(), cx);
+                                        } else {
+                                            app.enter_workspace_focus(cx);
+                                        }
+                                    });
+                                })),
+                        ),
                     )
                     .child(
                         div()
@@ -92,7 +116,7 @@ impl SettingsPanel {
                     ),
             );
         }
-        let selected = draft.selected();
+        let selected = draft.profile(&self.settings.workspace_layout_mode);
         let mut rows = settings_preference_rows(palette);
         for (id, key, choices, value) in [
             (

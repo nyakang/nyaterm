@@ -189,8 +189,8 @@ impl NyaTermApp {
                 self.set_workspace_layout_mode(mode.clone(), cx);
                 self.focus_active_workspace_surface(window, cx);
             }
-            TitleMenuCommand::ToggleWorkspaceFocus => {
-                self.toggle_workspace_focus(cx);
+            TitleMenuCommand::EnterWorkspaceFocus => {
+                self.enter_workspace_focus(cx);
                 self.focus_active_workspace_surface(window, cx);
             }
             TitleMenuCommand::WorkspaceLayoutSettings => {
@@ -582,7 +582,7 @@ impl NyaTermApp {
                 .shortcut(
                     self.display_shortcut_for("view.toggleWorkspaceFocus", "Ctrl+Alt+Shift+F"),
                 )
-                .command(TitleMenuCommand::ToggleWorkspaceFocus),
+                .command(TitleMenuCommand::EnterWorkspaceFocus),
             TitleMenuDefinition::separator(),
             TitleMenuDefinition::action(t!("workspaceLayout.settings"))
                 .icon("icons/settings.svg")
