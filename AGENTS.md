@@ -80,7 +80,7 @@ must include explicit conversion logic and tests.
   discovery permissions and owns approval, capability execution, configuration
   paths, generation registration, and ephemeral credential lifetime.
 * `crates/nyaterm-agent-client`: UI-independent ACP clients for Codex, Claude Code,
-  Gemini CLI, OpenCode and custom agents, executable discovery,
+  Gemini CLI, Antigravity CLI, OpenCode and custom agents, executable discovery,
   account/version/authentication probes, and owned child
   process trees and pipe readers. Only core is allowed as a workspace dependency,
   including tests. Desktop injects MCP helper paths/environment and callbacks,

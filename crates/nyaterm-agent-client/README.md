@@ -9,6 +9,7 @@ This change introduces the ACP v1 backend, instance-based Agent configuration an
 | Claude | claude-agent-acp 0.110.0 | Claude Code 2.1.330 (SDK 0.3.330) | Windows strict MCP-only policy; exact adapter and engine checks |
 | Codex | @agentclientprotocol/codex-acp 2.10.0 | Codex 0.171.0 | Windows/Linux; inherited MCP servers disabled, native tools and startup hooks excluded |
 | Gemini CLI | `gemini --acp` | Agent-owned | Generic ACP v1; Windows/Linux/macOS |
+| [Antigravity CLI](https://antigravity.google/docs/cli/acp) | `agy acp` | Agent-owned | Generic ACP v1; Windows/Linux/macOS |
 | OpenCode | `opencode acp` | Agent-owned | Generic ACP v1; Windows/Linux/macOS |
 | Custom ACP | User-specified executable and argument array | Agent-owned | Generic ACP v1; Windows/Linux/macOS |
 | Unknown strategy ID | Saved verbatim | Unknown | Disabled |
@@ -19,7 +20,7 @@ Users install adapters themselves. Nothing in the product downloads an engine. T
 
 ## Generic ACP agents
 
-The preset directory is shared by profile creation and settings. New profiles are disabled until enabled and applied. Gemini uses the current `--acp` flag; older Gemini installations may require `--experimental-acp`, which can be set in Advanced settings. OpenCode uses the `acp` subcommand. Custom ACP profiles require an executable and, if needed, arguments. NyaTerm does not download or install an Agent.
+The preset directory is shared by profile creation and settings. New profiles are disabled until enabled and applied. Gemini uses the current `--acp` flag; older Gemini installations may require `--experimental-acp`, which can be set in Advanced settings. Antigravity CLI is a separate preset using `agy` with the `acp` subcommand; existing Gemini profiles retain their saved executable and arguments. OpenCode uses the `acp` subcommand. Custom ACP profiles require an executable and, if needed, arguments. NyaTerm does not download or install an Agent.
 
 Generic agents retain their own local tools, hooks, settings, and other MCP servers. They run with the user's machine permissions, not in a NyaTerm sandbox. NyaTerm can only review permission requests the Agent actually sends over ACP. Each such request gets a single-use Allow once / Deny card; no approval is inferred from tool names, titles, or an Agent claiming to be NyaTerm. There is no Allow always fallback. NyaTerm MCP keeps its independent capability approvals, so an Agent-side confirmation can be followed by an MCP confirmation.
 
@@ -132,9 +133,10 @@ Run the portable Rust fixture (no model calls, credentials, or shell dependencie
 cargo test -p nyaterm-agent-client --features test-support
 cargo run -p nyaterm-agent-client --example acp_probe -- opencode /path/to/opencode
 cargo run -p nyaterm-agent-client --example acp_probe -- gemini /path/to/gemini
+cargo run -p nyaterm-agent-client --example acp_probe -- antigravity /path/to/agy
 ```
 
-The default-off `test-support` feature supplies a deterministic peer executable and approval fixtures for desktop tests. Tests cover concurrent permission requests, continued streaming while waiting for approval, foreign sessions, single-use decisions, cancellation, optional authentication, both model interfaces, replay suppression, unsupported resume, timeout, and process exit. Run real-Agent probes with isolated configuration and record the Agent version and OS. A handshake does not validate model calls, interactive login, or tool execution.
+The default-off `test-support` feature supplies a deterministic peer executable and approval fixtures for desktop tests. Tests cover the Antigravity preset's `acp` startup arguments through inspection, authentication and prompting, concurrent permission requests, continued streaming while waiting for approval, foreign sessions, single-use decisions, cancellation, optional authentication, both model interfaces, replay suppression, unsupported resume, timeout, and process exit. Run real-Agent probes with isolated configuration and record the Agent version and OS. A handshake does not validate model calls, interactive login, or tool execution.
 
 Linux handshake checks on 2026-11-28 passed with OpenCode 2.3.0 (`opencode acp`, one authentication method) and Gemini CLI 0.71.1 (`gemini --acp`, four authentication methods), using the Rust `acp_probe` and isolated empty configuration directories. No user credentials or model requests were used. Interactive authentication, real model/tool calls, and Windows/macOS native execution are not established by those checks.
 
