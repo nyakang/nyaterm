@@ -7577,6 +7577,8 @@ dependencies = [
  "anyhow",
  "arboard",
  "base64 0.22.1",
+ "core-foundation 0.10.1",
+ "core-foundation-sys",
  "dirs 6.0.0",
  "futures",
  "gpui",
