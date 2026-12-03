@@ -78,11 +78,17 @@ impl NetworkRoute {
         let mut config = self.config.clone();
         config.host = host;
         config.port = port;
-        Self::spawn(config, ConnectionAttempt::default(), None, connect_hosts)
+        Self::spawn(
+            config,
+            ConnectionAttempt::default(),
+            None,
+            connect_hosts,
+            None,
+        )
     }
 
     pub fn start(config: NetworkRouteConfig) -> anyhow::Result<Arc<Self>> {
-        Self::spawn(config, ConnectionAttempt::default(), None, Vec::new())
+        Self::spawn(config, ConnectionAttempt::default(), None, Vec::new(), None)
     }
 
     /// Like [`Self::start`], but proxy or jump establishment observes the
@@ -91,7 +97,7 @@ impl NetworkRoute {
         config: NetworkRouteConfig,
         attempt: ConnectionAttempt,
     ) -> anyhow::Result<Arc<Self>> {
-        Self::spawn(config, attempt, None, Vec::new())
+        Self::spawn(config, attempt, None, Vec::new(), None)
     }
 
     /// Establish one authenticated relay AND its remote stream before handing
@@ -100,11 +106,18 @@ impl NetworkRoute {
     pub(crate) fn connect_with_attempt(
         config: NetworkRouteConfig,
         attempt: ConnectionAttempt,
+        tcp_keepalive: Option<Duration>,
     ) -> Result<(std::net::TcpStream, Arc<Self>), RouteConnectError> {
         attempt.check().map_err(|_| RouteConnectError::Cancelled)?;
         let (ready, result) = oneshot::channel();
-        let route = Self::spawn(config, attempt.clone(), Some(ready), Vec::new())
-            .map_err(RouteConnectError::Establish)?;
+        let route = Self::spawn(
+            config,
+            attempt.clone(),
+            Some(ready),
+            Vec::new(),
+            tcp_keepalive,
+        )
+        .map_err(RouteConnectError::Establish)?;
         let connect = || -> Result<_, RouteConnectError> {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -163,6 +176,7 @@ impl NetworkRoute {
         cancel: ConnectionAttempt,
         ready: Option<ReadySender>,
         connect_hosts: Vec<String>,
+        tcp_keepalive: Option<Duration>,
     ) -> anyhow::Result<Arc<Self>> {
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
         listener.set_nonblocking(true)?;
@@ -203,7 +217,15 @@ impl NetworkRoute {
                             // A terminal owns exactly one route. Closing the listener
                             // also prevents reconnects from reusing a stale relay.
                             drop(listener);
-                            forward(local, config, stop, Some(ready), connect_hosts).await;
+                            forward(
+                                local,
+                                config,
+                                stop,
+                                Some(ready),
+                                connect_hosts,
+                                tcp_keepalive,
+                            )
+                            .await;
                             return;
                         }
                     }
@@ -223,7 +245,8 @@ impl NetworkRoute {
                         let stop = stop.clone();
                         tasks.spawn(async move {
                             if authenticate(&mut local, &token, &stop).await {
-                                forward(local, config, stop, None, connect_hosts).await;
+                                forward(local, config, stop, None, connect_hosts, tcp_keepalive)
+                                    .await;
                             }
                         });
                     }
@@ -269,11 +292,16 @@ async fn forward(
     stop: ConnectionAttempt,
     ready: Option<ReadySender>,
     connect_hosts: Vec<String>,
+    tcp_keepalive: Option<Duration>,
 ) {
     // Preserve interactive terminal latency across the extra loopback hop.
     let _ = local.set_nodelay(true);
     let opened = stop
-        .until_cancelled(open_routed_destination(config, connect_hosts))
+        .until_cancelled(open_routed_destination(
+            config,
+            connect_hosts,
+            tcp_keepalive,
+        ))
         .await;
     let (mut remote, owners) = match opened {
         Ok(Ok(stream)) => stream,
@@ -305,15 +333,16 @@ async fn forward(
 async fn open_routed_destination(
     config: NetworkRouteConfig,
     connect_hosts: Vec<String>,
+    tcp_keepalive: Option<Duration>,
 ) -> anyhow::Result<(Stream, Option<crate::SshHandleChain>)> {
     if connect_hosts.is_empty() {
-        return open_stream(config).await;
+        return open_stream(config, tcp_keepalive).await;
     }
     let mut last_error = None;
     for host in connect_hosts {
         let mut candidate = config.clone();
         candidate.host = host;
-        match open_stream(candidate).await {
+        match open_stream(candidate, tcp_keepalive).await {
             Ok(stream) => return Ok(stream),
             Err(error) => last_error = Some(error),
         }
@@ -323,8 +352,11 @@ async fn open_routed_destination(
 
 async fn open_stream(
     config: NetworkRouteConfig,
+    tcp_keepalive: Option<Duration>,
 ) -> anyhow::Result<(Stream, Option<crate::SshHandleChain>)> {
     if let Some(jump) = config.jump {
+        // SSH owns this route's keepalive. Its direct-tcpip channel has no local
+        // destination socket; never inject Telnet commands to emulate TCP probes.
         let (handle, jumps) = crate::open_authenticated_ssh_handle(&jump).await?;
         let channel = tokio::time::timeout(
             CONNECT_TIMEOUT,
@@ -357,7 +389,7 @@ async fn open_stream(
                             .await?
                         }
                     };
-                    tcp_stream(stream.into_inner())
+                    tcp_stream(stream.into_inner(), tcp_keepalive)?
                 }
                 "http" => {
                     let mut stream = tokio::net::TcpStream::connect(address).await?;
@@ -368,7 +400,7 @@ async fn open_stream(
                         proxy.username.as_deref().zip(proxy.password.as_deref()),
                     )
                     .await?;
-                    tcp_stream(stream)
+                    tcp_stream(stream, tcp_keepalive)?
                 }
                 "proxycommand" => Box::new(
                     crate::open_proxy_command_stream(
@@ -384,7 +416,10 @@ async fn open_stream(
             return Ok((stream, None));
         }
         Ok((
-            tcp_stream(tokio::net::TcpStream::connect((config.host.as_str(), config.port)).await?),
+            tcp_stream(
+                tokio::net::TcpStream::connect((config.host.as_str(), config.port)).await?,
+                tcp_keepalive,
+            )?,
             None,
         ))
     };
@@ -393,9 +428,13 @@ async fn open_stream(
         .map_err(|_| anyhow::anyhow!("network route connection timed out"))?
 }
 
-fn tcp_stream(stream: tokio::net::TcpStream) -> Stream {
+fn tcp_stream(
+    stream: tokio::net::TcpStream,
+    keepalive: Option<Duration>,
+) -> std::io::Result<Stream> {
+    crate::tcp_keepalive::configure(&socket2::SockRef::from(&stream), keepalive)?;
     let _ = stream.set_nodelay(true);
-    Box::new(stream)
+    Ok(Box::new(stream))
 }
 
 #[cfg(test)]

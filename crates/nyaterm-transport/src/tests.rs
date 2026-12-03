@@ -3518,111 +3518,24 @@ impl Write for TimedWriteCapture {
 
 fn test_telnet_writer<W: Write + Send + 'static>(
     output: W,
-    interval: Option<Duration>,
     flush_policy: crate::transport_io::WriterFlushPolicy,
     events: SessionEventQueue,
 ) -> QueuedTransportWriter {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let stream = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let _peer = listener.accept().unwrap();
-    QueuedTransportWriter::spawn_with_telnet_policy(
+    QueuedTransportWriter::spawn_with_lifecycle(
         "keep-alive-test".into(),
         output,
         flush_policy,
         events,
-        Some(crate::transport_io::TelnetWriterPolicy {
-            idle_interval: interval,
-            lifecycle: Arc::new(crate::transport_io::TelnetWriterLifecycle {
-                stopped: std::sync::atomic::AtomicBool::new(false),
-                stream,
-            }),
-        }),
+        Some(Arc::new(crate::transport_io::TelnetWriterLifecycle {
+            stopped: std::sync::atomic::AtomicBool::new(false),
+            stream,
+        })),
         false,
     )
     .unwrap()
-}
-
-#[test]
-fn telnet_writer_waits_a_full_interval_between_raw_nops() {
-    let (tx, rx) = mpsc::channel();
-    let interval = Duration::from_millis(150);
-    let started = Instant::now();
-    let mut writer = test_telnet_writer(
-        TimedWriteCapture(tx),
-        Some(interval),
-        crate::transport_io::WriterFlushPolicy::EachByte,
-        SessionEventQueue::new(),
-    );
-    let (first, first_at) = rx.recv_timeout(Duration::from_secs(3)).unwrap();
-    let (second, second_at) = rx.recv_timeout(Duration::from_secs(3)).unwrap();
-    assert_eq!(first, [0xff, 0xf1]);
-    assert_eq!(second, first);
-    assert!(first_at.duration_since(started) >= interval);
-    assert!(second_at.duration_since(first_at) >= interval);
-    let closed_at = Instant::now();
-    writer.close();
-    assert!(closed_at.elapsed() < Duration::from_secs(1));
-    assert!(matches!(
-        rx.recv_timeout(interval),
-        Err(mpsc::RecvTimeoutError::Disconnected)
-    ));
-}
-
-#[test]
-fn telnet_writer_resets_idle_after_application_control_and_login_sends() {
-    let (tx, rx) = mpsc::channel();
-    let interval = Duration::from_millis(250);
-    let mut writer = test_telnet_writer(
-        TimedWriteCapture(tx),
-        Some(interval),
-        crate::transport_io::WriterFlushPolicy::EachByte,
-        SessionEventQueue::new(),
-    );
-    let mut last_sent_at = Instant::now();
-    for (payload, control) in [
-        (b"x".to_vec(), false),
-        (vec![IAC, DO, 3], true),
-        (b"login\r".to_vec(), true),
-    ] {
-        assert!(matches!(
-            rx.recv_timeout(Duration::from_millis(100)),
-            Err(mpsc::RecvTimeoutError::Timeout)
-        ));
-        if control {
-            crate::transport_io::queue_telnet_control(&writer.command_tx, payload.clone()).unwrap();
-        } else {
-            writer.write(payload.clone()).unwrap();
-        }
-        let (sent, sent_at) = rx.recv_timeout(Duration::from_secs(3)).unwrap();
-        last_sent_at = sent_at;
-        assert_eq!(sent, payload);
-    }
-    let (nop, nop_at) = rx.recv_timeout(Duration::from_secs(3)).unwrap();
-    assert!(nop_at.duration_since(last_sent_at) >= interval);
-    assert_eq!(nop, crate::telnet_codec::NOP);
-    writer.close();
-}
-
-#[test]
-fn telnet_writer_empty_commands_do_not_reset_idle() {
-    let (tx, rx) = mpsc::channel();
-    let mut writer = test_telnet_writer(
-        TimedWriteCapture(tx),
-        Some(Duration::from_millis(500)),
-        crate::transport_io::WriterFlushPolicy::AfterWrite,
-        SessionEventQueue::new(),
-    );
-    assert!(matches!(
-        rx.recv_timeout(Duration::from_millis(250)),
-        Err(mpsc::RecvTimeoutError::Timeout)
-    ));
-    writer
-        .command_tx
-        .send(crate::TransportWriterCommand::Write(Vec::new()))
-        .unwrap();
-    let (nop, _) = rx.recv_timeout(Duration::from_millis(400)).unwrap();
-    assert_eq!(nop, crate::telnet_codec::NOP);
-    writer.close();
 }
 
 #[test]
@@ -3630,7 +3543,6 @@ fn telnet_writer_without_keepalive_blocks_until_close() {
     let (tx, rx) = mpsc::channel();
     let mut writer = test_telnet_writer(
         TimedWriteCapture(tx),
-        None,
         crate::transport_io::WriterFlushPolicy::AfterWrite,
         SessionEventQueue::new(),
     );
@@ -3660,10 +3572,10 @@ fn telnet_writer_failure_reports_error_and_exit_and_stops_lifecycle() {
     let events = SessionEventQueue::new();
     let mut writer = test_telnet_writer(
         FailingWriter,
-        Some(Duration::from_millis(20)),
         crate::transport_io::WriterFlushPolicy::AfterWrite,
         events.clone(),
     );
+    writer.write(b"test".to_vec()).unwrap();
     wait_for_queue_state(
         || writer.worker_thread.as_ref().unwrap().is_finished(),
         "failed Telnet writer to exit",
@@ -3680,62 +3592,99 @@ fn loopback_telnet_session(
     raw_tcp: bool,
     interval_secs: u32,
 ) -> (SessionManager, super::SessionInfo, std::net::TcpStream) {
+    loopback_telnet_config(TelnetSessionConfig {
+        raw_tcp,
+        keep_alive_interval_secs: interval_secs,
+        ..Default::default()
+    })
+}
+
+fn loopback_telnet_config(
+    mut config: TelnetSessionConfig,
+) -> (SessionManager, super::SessionInfo, std::net::TcpStream) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    config.host = "127.0.0.1".into();
+    config.port = listener.local_addr().unwrap().port();
+    config.send_naws = false;
+    config.auto_login.enabled = false;
     let manager = SessionManager::new();
-    let info = manager
-        .create_telnet_session(TelnetSessionConfig {
-            host: "127.0.0.1".into(),
-            port: listener.local_addr().unwrap().port(),
-            raw_tcp,
-            keep_alive_interval_secs: interval_secs,
-            send_naws: false,
-            auto_login: crate::TelnetAutoLoginConfig {
-                enabled: false,
-                ..Default::default()
-            },
-            ..Default::default()
-        })
-        .unwrap();
+    let info = manager.create_telnet_session(config).unwrap();
     let (peer, _) = listener.accept().unwrap();
     peer.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
     (manager, info, peer)
 }
 
 #[test]
-fn telnet_session_sends_nops_while_receiving_output_and_stops_on_close() {
-    let started = Instant::now();
+fn telnet_keepalive_does_not_inject_bytes_while_receiving_output_and_stops_on_close() {
     let (manager, info, mut peer) = loopback_telnet_session(false, 1);
     peer.set_read_timeout(Some(Duration::from_millis(100)))
         .unwrap();
-    let mut received = Vec::new();
-    let mut nop_times = Vec::new();
-    while nop_times.len() < 2 {
-        assert!(started.elapsed() < Duration::from_secs(6), "NOP deadline");
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_millis(2200) {
         peer.write_all(b"server output").unwrap();
-        let mut buf = [0; 2];
-        match peer.read(&mut buf) {
-            Ok(0) => panic!("unexpected EOF"),
-            Ok(count) => {
-                received.extend_from_slice(&buf[..count]);
-                if received.len() >= (nop_times.len() + 1) * 2 {
-                    nop_times.push(Instant::now());
-                }
-            }
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
-                ) => {}
-            Err(error) => panic!("{error}"),
-        }
+        let error = peer.read(&mut [0; 8]).unwrap_err();
+        assert!(matches!(
+            error.kind(),
+            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+        ));
     }
-    assert_eq!(received, [0xff, 0xf1, 0xff, 0xf1]);
-    assert!(nop_times[0].duration_since(started) >= Duration::from_secs(1));
-    assert!(nop_times[1].duration_since(nop_times[0]) >= Duration::from_millis(900));
     let closed_at = Instant::now();
     manager.close(&info.id).unwrap();
     assert!(closed_at.elapsed() < Duration::from_secs(1));
     assert_eq!(peer.read(&mut [0; 8]).unwrap(), 0);
+}
+
+#[test]
+fn telnet_periodic_commands_remain_intact_across_keepalive_deadlines() {
+    for each_byte in [false, true] {
+        let (manager, info, mut peer) = loopback_telnet_config(TelnetSessionConfig {
+            keep_alive_interval_secs: 1,
+            force_character_at_a_time: each_byte,
+            ..Default::default()
+        });
+        for _ in 0..3 {
+            // Cross the idle deadline before sending: the old NOP would precede
+            // the command in the peer's stream and fail this exact-byte check.
+            std::thread::sleep(Duration::from_millis(1050));
+            manager.write(&info.id, b"show fan status\r").unwrap();
+            let mut command = [0; 16];
+            peer.read_exact(&mut command).unwrap();
+            assert_eq!(&command, b"show fan status\r");
+        }
+        manager.close(&info.id).unwrap();
+        assert_eq!(peer.read(&mut [0; 8]).unwrap(), 0);
+    }
+}
+
+#[test]
+fn telnet_session_configures_tcp_keepalive_without_changing_saved_interval() {
+    for (raw_tcp, seconds, enabled, effective) in [
+        (false, 60, true, 60),
+        (false, 1, true, 1),
+        (false, 0, false, 0),
+        (true, 60, false, 0),
+        (false, u32::MAX, true, 32767),
+    ] {
+        let (manager, info, _peer) = loopback_telnet_session(raw_tcp, seconds);
+        {
+            let sessions = manager.sessions.lock().unwrap();
+            let Some(crate::ManagedSession::Tcp(session)) = sessions.get(&info.id) else {
+                panic!("TCP session");
+            };
+            let socket = socket2::SockRef::from(&session.reader_stream);
+            assert_eq!(socket.keepalive().unwrap(), enabled);
+            assert_eq!(session.config.keep_alive_interval_secs, seconds);
+            // Windows exposes setting these values but socket2 has no getters.
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            if enabled {
+                let expected = Duration::from_secs(effective);
+                assert_eq!(socket.tcp_keepalive_time().unwrap(), expected);
+                assert_eq!(socket.tcp_keepalive_interval().unwrap(), expected);
+            }
+            let _ = effective;
+        }
+        manager.close(&info.id).unwrap();
+    }
 }
 
 #[test]
@@ -3858,61 +3807,6 @@ fn dropping_telnet_manager_interrupts_idle_writer() {
 }
 
 #[test]
-fn telnet_slow_write_starts_a_new_idle_interval_instead_of_catching_up() {
-    struct ApplicationWriteGate {
-        started: mpsc::Sender<Instant>,
-        release: Option<mpsc::Receiver<()>>,
-    }
-    impl Write for ApplicationWriteGate {
-        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-            // A busy runner may let the writer send an idle NOP before the test
-            // queues its input. Gate the application payload, not the first NOP.
-            if data == b"x" || self.release.is_none() {
-                self.started.send(Instant::now()).unwrap();
-            }
-            if data == b"x"
-                && let Some(release) = self.release.take()
-            {
-                release.recv().unwrap();
-            }
-            Ok(data.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    let (started_tx, started_rx) = mpsc::channel();
-    let (release_tx, release_rx) = mpsc::channel();
-    let interval = Duration::from_millis(100);
-    let mut writer = test_telnet_writer(
-        ApplicationWriteGate {
-            started: started_tx,
-            release: Some(release_rx),
-        },
-        Some(interval),
-        crate::transport_io::WriterFlushPolicy::AfterWrite,
-        SessionEventQueue::new(),
-    );
-    writer.write(b"x".to_vec()).unwrap();
-    started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-    assert!(matches!(
-        started_rx.recv_timeout(interval * 2),
-        Err(mpsc::RecvTimeoutError::Timeout)
-    ));
-    let released_at = Instant::now();
-    release_tx.send(()).unwrap();
-    // The observing test thread may resume after a complete idle interval on a
-    // busy runner. Measure when the writer sends, rather than when we receive.
-    std::thread::sleep(interval * 2);
-    let next_write_at = started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-    assert!(
-        next_write_at.duration_since(released_at) >= interval,
-        "a slow send must start a full idle interval before the next NOP"
-    );
-    writer.close();
-}
-
-#[test]
 fn telnet_single_writer_keeps_naws_negotiation_login_and_escaped_input_intact() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let config = TelnetSessionConfig {
@@ -4012,7 +3906,7 @@ fn telnet_resize_waits_for_naws_acceptance_and_reports_the_latest_size() {
 }
 
 #[test]
-fn telnet_local_line_buffer_does_not_delay_idle_nop() {
+fn telnet_local_line_buffer_stays_intact_across_keepalive_deadline() {
     let (manager, info, mut peer) = loopback_telnet_session(false, 1);
     {
         let mut sessions = manager.sessions.lock().unwrap();
@@ -4021,17 +3915,18 @@ fn telnet_local_line_buffer_does_not_delay_idle_nop() {
         };
         session.config.local_line_edit = true;
     }
-    let started = Instant::now();
-    peer.set_read_timeout(Some(Duration::from_millis(600)))
-        .unwrap();
-    assert!(peer.read(&mut [0; 2]).is_err());
     manager.write(&info.id, b"buffered").unwrap();
-    peer.set_read_timeout(Some(Duration::from_millis(800)))
+    peer.set_read_timeout(Some(Duration::from_millis(1250)))
         .unwrap();
-    let mut nop = [0; 2];
-    peer.read_exact(&mut nop).unwrap();
-    assert_eq!(nop, crate::telnet_codec::NOP);
-    assert!(started.elapsed() < Duration::from_millis(1600));
+    let error = peer.read(&mut [0; 8]).unwrap_err();
+    assert!(matches!(
+        error.kind(),
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+    ));
+    manager.write(&info.id, b"\r").unwrap();
+    let mut command = [0; 9];
+    peer.read_exact(&mut command).unwrap();
+    assert_eq!(&command, b"buffered\r");
     manager.close(&info.id).unwrap();
 }
 

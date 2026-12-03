@@ -1621,7 +1621,7 @@
     "telnetAutoLoginSuccessPrompt": "成功提示正则",
     "telnetAutoLoginSuccessPromptPlaceholder": "匹配登录成功输出的正则表达式",
     "telnetKeepAliveInterval": "保活间隔（秒）",
-    "telnetKeepAliveIntervalDesc": "成功发送后空闲达到此间隔时发送 Telnet NOP。默认 60 秒，0 禁用。Raw TCP 模式不启用。",
+    "telnetKeepAliveIntervalDesc": "使用 TCP 层保活，不向命令流插入字节。默认 60 秒，0 禁用，实际间隔最多 32767 秒。Raw TCP 模式不启用。SSH 跳板使用 SSH 保活；无法续期其他代理链路或设备的登录闲置超时。",
     "telnetKeepAliveIntervalInvalid": "请输入 0 至 4294967295 之间的整数秒数。",
     "telnetAutoLoginTimeout": "超时（ms）",
     "telnetAutoLoginUsernamePrompt": "用户名提示正则",

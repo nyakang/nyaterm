@@ -8,9 +8,8 @@ use crate::ssh_worker::{SshCommand, TmuxCommandSender, run_ssh_worker};
 use crate::telnet_input::TelnetInputState;
 use crate::transport_io::telnet_naws::TelnetNawsWriter;
 use crate::transport_io::{
-    QueuedTransportWriter, TelnetAutoLoginState, TelnetWriterLifecycle, TelnetWriterPolicy,
-    WriteCapacity, WriterFlushPolicy, open_serial_port, spawn_serial_reader_thread,
-    spawn_tcp_reader_thread,
+    QueuedTransportWriter, TelnetAutoLoginState, TelnetWriterLifecycle, WriteCapacity,
+    WriterFlushPolicy, open_serial_port, spawn_serial_reader_thread, spawn_tcp_reader_thread,
 };
 use crate::transport_io::{
     cancel_tmux_pane_output, spawn_reader_thread, telnet_wire_size, tmux_modem_unsupported,
@@ -606,6 +605,7 @@ impl SessionManager {
                     jump: config.proxy_jump.as_deref().cloned(),
                 },
                 attempt.clone(),
+                crate::tcp_keepalive::telnet_interval(&config),
             )
             .map_err(|source| SessionError::ConnectRoute {
                 addr: addr.clone(),
@@ -621,6 +621,14 @@ impl SessionManager {
                 None,
             )
         };
+        // Routed sessions configure their network socket before entering the relay.
+        if route.is_none() {
+            crate::tcp_keepalive::configure(
+                &socket2::SockRef::from(&stream),
+                crate::tcp_keepalive::telnet_interval(&config),
+            )
+            .map_err(SessionError::ConfigureTcpKeepalive)?;
+        }
         stream.set_nodelay(true).ok();
         stream
             .set_read_timeout(Some(Duration::from_millis(250)))
@@ -669,7 +677,7 @@ impl SessionManager {
             .map_err(|_| SessionError::LockPoisoned)?;
         let auto_login =
             TelnetAutoLoginState::new(&config).map(|state| Arc::new(Mutex::new(state)));
-        let mut writer = QueuedTransportWriter::spawn_with_telnet_policy(
+        let mut writer = QueuedTransportWriter::spawn_with_lifecycle(
             session_id.clone(),
             writer_stream,
             if config.force_character_at_a_time {
@@ -678,11 +686,7 @@ impl SessionManager {
                 WriterFlushPolicy::AfterWrite
             },
             self.event_queue.clone(),
-            Some(TelnetWriterPolicy {
-                idle_interval: (!config.raw_tcp && config.keep_alive_interval_secs != 0)
-                    .then(|| Duration::from_secs(u64::from(config.keep_alive_interval_secs))),
-                lifecycle: lifecycle.clone(),
-            }),
+            Some(lifecycle.clone()),
             false,
         )
         .map_err(SessionError::Worker)?;

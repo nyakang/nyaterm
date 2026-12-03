@@ -1621,7 +1621,7 @@
     "telnetAutoLoginSuccessPrompt": "Expression régulière de l'invite de réussite",
     "telnetAutoLoginSuccessPromptPlaceholder": "Expression régulière pour la sortie de connexion réussie",
     "telnetKeepAliveInterval": "Intervalle de maintien de connexion (secondes)",
-    "telnetKeepAliveIntervalDesc": "Envoyer un NOP Telnet après cet intervalle sans envoi réussi. Par défaut : 60 ; 0 désactive cette fonction. Indisponible en mode Raw TCP.",
+    "telnetKeepAliveIntervalDesc": "Utiliser le keep-alive TCP sans ajouter d’octets aux commandes. Par défaut : 60 secondes ; 0 le désactive. L’intervalle effectif est limité à 32767 secondes. Hors mode Raw TCP. Les rebonds SSH utilisent le keep-alive SSH ; les autres segments proxy et les délais d’inactivité de connexion de l’appareil ne sont pas prolongés.",
     "telnetKeepAliveIntervalInvalid": "Saisissez un nombre entier de secondes entre 0 et 4294967295.",
     "telnetAutoLoginTimeout": "Délai d'expiration (ms)",
     "telnetAutoLoginUsernamePrompt": "Expression régulière de l'invite de nom d'utilisateur",

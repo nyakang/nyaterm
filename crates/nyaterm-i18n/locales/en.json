@@ -1621,7 +1621,7 @@
     "telnetAutoLoginSuccessPrompt": "Success Prompt Regex",
     "telnetAutoLoginSuccessPromptPlaceholder": "Regex for successful login output",
     "telnetKeepAliveInterval": "Keep-alive interval (seconds)",
-    "telnetKeepAliveIntervalDesc": "Send a Telnet NOP after this many seconds without a successful send. Default: 60; 0 disables it. Unavailable in Raw TCP mode.",
+    "telnetKeepAliveIntervalDesc": "Use TCP keepalive without sending command bytes. Default: 60 seconds; 0 disables it. Effective interval is capped at 32767 seconds. Raw TCP is excluded. SSH jumps use SSH keepalive; other proxy hops and device login timeouts are not refreshed.",
     "telnetKeepAliveIntervalInvalid": "Enter an integer between 0 and 4294967295 seconds.",
     "telnetAutoLoginTimeout": "Timeout (ms)",
     "telnetAutoLoginUsernamePrompt": "Username Prompt Regex",
