@@ -440,13 +440,19 @@ impl NyaTermApp {
 
     pub(in crate::features) fn workspace_title_bar_height(&self) -> f32 {
         let metrics = self.effective_ui_metrics();
-        40_f32
-            .max(metrics.form_control_height())
-            .max(if self.workspace_title_tabs_integrated() {
-                metrics.tab_height()
+        let base_height = if cfg!(target_os = "macos") {
+            // Keep room for the native traffic-light controls.
+            40.
+        } else {
+            metrics.choose(40., 32.)
+        };
+        base_height.max(metrics.form_control_height() + 1.).max(
+            if self.workspace_title_tabs_integrated() {
+                metrics.tab_height() + 1.
             } else {
                 0.
-            })
+            },
+        )
     }
 
     pub(in crate::features) fn integrated_workspace_tab_strip(

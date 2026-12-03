@@ -79,7 +79,10 @@ impl NyaTermApp {
             .relative()
             .border_r_1()
             .border_color(rgb(palette.border))
-            .when(!selected, |this| this.border_b_1())
+            .when(
+                !selected && !self.workspace_title_tabs_integrated(),
+                |this| this.border_b_1(),
+            )
             .bg(if selected {
                 self.shell_surface_color(palette.bg)
             } else {
@@ -319,7 +322,10 @@ impl NyaTermApp {
             .relative()
             .border_r_1()
             .border_color(rgb(palette.border))
-            .when(!selected, |this| this.border_b_1())
+            .when(
+                !selected && !self.workspace_title_tabs_integrated(),
+                |this| this.border_b_1(),
+            )
             .bg(if selected {
                 self.shell_surface_color(palette.bg)
             } else {
@@ -551,7 +557,10 @@ impl NyaTermApp {
             .relative()
             .border_r_1()
             .border_color(rgb(palette.border))
-            .when(!selected, |this| this.border_b_1())
+            .when(
+                !selected && !self.workspace_title_tabs_integrated(),
+                |this| this.border_b_1(),
+            )
             .bg(if selected {
                 self.shell_surface_color(palette.bg)
             } else {
@@ -703,7 +712,10 @@ impl NyaTermApp {
             .relative()
             .border_r_1()
             .border_color(rgb(palette.border))
-            .when(!selected, |this| this.border_b_1())
+            .when(
+                !selected && !self.workspace_title_tabs_integrated(),
+                |this| this.border_b_1(),
+            )
             .bg(if selected {
                 self.shell_surface_color(palette.bg)
             } else {
