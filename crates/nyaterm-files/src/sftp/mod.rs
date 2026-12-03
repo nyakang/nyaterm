@@ -934,20 +934,18 @@ impl SftpService {
                     symlink_target_is_directory: false,
                 });
             }
-            // Symlink targets used to be resolved one round trip at a time,
-            // so a link-heavy directory such as /etc paid one SSH round
-            // trip per link before it could render. Resolve them
-            // concurrently instead: the server still answers each request
-            // in turn, but the round trips overlap instead of adding up.
-            // Concurrency is bounded: an unbounded join_all would submit
-            // one in-flight STAT per link, which can exhaust a server's
-            // request queue or this client's connection window on
-            // link-heavy directories.
-            let resolved = {
+            // STAT bypasses the client's READ/WRITE limits, so compatibility
+            // mode must also serialize these requests. Other servers use a
+            // bounded window to overlap round trips without flooding the queue.
+            let stat_concurrency = if config.sftp.compatibility_mode {
+                1
+            } else {
+                SFTP_SYMLINK_STAT_CONCURRENCY
+            };
+            {
                 use futures::StreamExt as _;
-                futures::stream::iter(symlink_targets.into_iter().map(|(index, raw_path)| {
-                    let sftp = std::sync::Arc::clone(sftp);
-                    async move {
+                let mut resolved = futures::stream::iter(symlink_targets.into_iter().map(
+                    |(index, raw_path)| async move {
                         let is_directory =
                             sftp.metadata_bytes(raw_path)
                                 .await
@@ -956,14 +954,13 @@ impl SftpService {
                                     attrs.file_type() == russh_sftp::protocol::FileType::Dir
                                 });
                         (index, is_directory)
-                    }
-                }))
-                .buffer_unordered(SFTP_SYMLINK_STAT_CONCURRENCY)
-                .collect::<Vec<_>>()
-                .await
-            };
-            for (index, is_directory) in resolved {
-                entries[index].symlink_target_is_directory = is_directory;
+                    },
+                ))
+                .buffer_unordered(stat_concurrency);
+                // Apply replies by their original index before directory sorting.
+                while let Some((index, is_directory)) = resolved.next().await {
+                    entries[index].symlink_target_is_directory = is_directory;
+                }
             }
             entries.sort_by(|left, right| {
                 (!left.is_directory())
