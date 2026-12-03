@@ -1,8 +1,12 @@
 //! A deliberately small language: terminal capabilities are the only callable operations.
 
 mod check;
+pub mod editor;
 mod lexer;
 mod parser;
+
+#[cfg(test)]
+mod tests;
 
 use std::sync::Arc;
 
@@ -20,6 +24,13 @@ pub struct Diagnostic {
     pub line: usize,
     pub column: usize,
     pub message: String,
+    pub severity: DiagnosticSeverity,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiagnosticSeverity {
+    Error,
+    Warning,
 }
 
 impl Diagnostic {
@@ -28,6 +39,7 @@ impl Diagnostic {
             line: location.line,
             column: location.column,
             message: message.into(),
+            severity: DiagnosticSeverity::Error,
         }
     }
 }
@@ -49,11 +61,16 @@ pub struct BindingRequirement {
 pub struct Program {
     pub(crate) statements: Arc<Block>,
     bindings: Vec<BindingRequirement>,
+    warnings: Vec<Diagnostic>,
 }
 
 impl Program {
     pub fn bindings(&self) -> &[BindingRequirement] {
         &self.bindings
+    }
+
+    pub fn warnings(&self) -> &[Diagnostic] {
+        &self.warnings
     }
 }
 
@@ -66,10 +83,11 @@ pub fn compile(source: &str) -> Result<Program, Vec<Diagnostic>> {
     }
     let tokens = lexer::lex(source).map_err(|error| vec![error])?;
     let statements = parser::parse(tokens).map_err(|error| vec![error])?;
-    let bindings = check::check(&statements)?;
+    let checked = check::check(&statements)?;
     Ok(Program {
         statements: Arc::new(statements),
-        bindings,
+        bindings: checked.bindings,
+        warnings: checked.warnings,
     })
 }
 

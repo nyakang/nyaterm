@@ -112,12 +112,26 @@ impl NyaTermApp {
             .map(|lease| lease.run)
         {
             self.cancel_script_run_inner(run);
+            self.commands.scripts.trim_run_history();
         }
     }
 
     pub(super) fn cancel_script_run_inner(&mut self, run: u64) {
         if let Some(active) = self.commands.scripts.active.remove(&run) {
             active.control.cancel();
+            let mut logs = active.logs.lock().expect("script logs");
+            logs.close();
+            if let Some(view) = self
+                .commands
+                .scripts
+                .runs
+                .iter_mut()
+                .find(|view| view.id == run)
+            {
+                for entry in logs.drain() {
+                    view.append_log(entry);
+                }
+            }
         }
         let handles: Vec<_> = self
             .commands
@@ -169,11 +183,9 @@ impl NyaTermApp {
             .scripts
             .runs
             .iter_mut()
-            .find(|view| view.id == run)
+            .find(|view| view.id == run && !view.finished)
         {
-            view.status = "cancelled".into();
-            view.finished = true;
-            view.paused = false;
+            view.finish("cancelled");
         }
     }
 }

@@ -8102,10 +8102,12 @@ dependencies = [
 name = "nyaterm-ui"
 version = "2.0.9"
 dependencies = [
+ "anyhow",
  "gpui",
  "gpui-base",
  "gpui-kit",
  "gpui-kit-assets",
+ "lsp-types",
  "nyaterm-core",
  "ropey",
  "rust-i18n",

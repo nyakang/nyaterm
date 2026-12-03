@@ -1,7 +1,7 @@
 //! Explicitly owned, bounded recording of accepted logical input.
 use zeroize::{Zeroize, Zeroizing};
 
-use super::{DEFAULT_TIMEOUT_MS, MAX_PROGRAM_BYTES, MAX_STEPS, MacroKey, MacroStep};
+use super::{DEFAULT_TIMEOUT_MS, MAX_PROGRAM_BYTES, MAX_STEPS, MacroKey, MacroStep, MacroTextMode};
 
 pub struct MacroRecorder {
     pub steps: Vec<MacroStep>,
@@ -135,7 +135,10 @@ impl MacroRecorder {
                 }
                 self.pending.clear();
                 if line.contains(['\r', '\n']) {
-                    self.append(MacroStep::PasteText { text: line.into() });
+                    self.append(MacroStep::PasteText {
+                        text_mode: MacroTextMode::Literal,
+                        text: line.into(),
+                    });
                 } else {
                     self.pending.push_str(line);
                 }
@@ -160,6 +163,7 @@ impl MacroRecorder {
             if text.contains(['\r', '\n']) {
                 self.flush();
                 self.append(MacroStep::SendText {
+                    text_mode: MacroTextMode::Literal,
                     text: text.into(),
                     enter: false,
                 });
@@ -186,10 +190,17 @@ impl MacroRecorder {
         self.begin(now);
         if !self.pending.is_empty() {
             let text = std::mem::take(&mut *self.pending);
-            self.append(MacroStep::SendText { text, enter: false });
+            self.append(MacroStep::SendText {
+                text_mode: MacroTextMode::Literal,
+                text,
+                enter: false,
+            });
         }
         self.raw_delay(now);
-        self.append(MacroStep::PasteText { text: text.into() });
+        self.append(MacroStep::PasteText {
+            text_mode: MacroTextMode::Literal,
+            text: text.into(),
+        });
         self.input_at = Some(now);
         self.raw_boundary = true;
     }
@@ -214,7 +225,11 @@ impl MacroRecorder {
         }
         if !self.pending.is_empty() {
             let text = std::mem::take(&mut *self.pending);
-            self.append(MacroStep::SendText { text, enter: false });
+            self.append(MacroStep::SendText {
+                text_mode: MacroTextMode::Literal,
+                text,
+                enter: false,
+            });
         }
         self.raw_delay(now);
         self.append(MacroStep::SendKey { key });
@@ -241,7 +256,11 @@ impl MacroRecorder {
             self.sensitive_next = false;
         } else {
             let text = std::mem::take(&mut *self.pending);
-            self.append(MacroStep::SendText { text, enter });
+            self.append(MacroStep::SendText {
+                text_mode: MacroTextMode::Literal,
+                text,
+                enter,
+            });
         }
         self.allow_confirmed = true;
         self.last_at = Some(now);

@@ -43,11 +43,13 @@ fn macro_fixture() -> TerminalMacro {
     document.category_id = Some("capture-operations".into());
     document.steps = [
         MacroStep::SendText {
+            text_mode: nyaterm_core::terminal_macro::MacroTextMode::Template,
             text: "printf 'Service ready\\n'".into(),
             enter: true,
         },
         MacroStep::WaitCommand { timeout_ms: 30_000 },
         MacroStep::WaitText {
+            text_mode: nyaterm_core::terminal_macro::MacroTextMode::Template,
             text: "Service ready".into(),
             timeout_ms: 10_000,
         },
@@ -61,6 +63,7 @@ fn macro_fixture() -> TerminalMacro {
             key: MacroKey::Enter,
         },
         MacroStep::PasteText {
+            text_mode: nyaterm_core::terminal_macro::MacroTextMode::Template,
             text: "environment=staging\nowner=example\n".into(),
         },
     ]
@@ -242,6 +245,7 @@ fn automation_native_probe() {
                     ("library", AutomationPage::Library),
                     ("macro-editor", AutomationPage::MacroEditor),
                     ("script-editor", AutomationPage::ScriptEditor),
+                    ("script-runs", AutomationPage::Runs),
                 ] {
                     app.update(cx, |app, cx| match page {
                         AutomationPage::MacroEditor => app.edit_terminal_macro_now(
@@ -256,6 +260,17 @@ fn automation_native_probe() {
                                 Some(script_document.clone()),
                                 cx,
                             );
+                        }
+                        AutomationPage::Runs => {
+                            app.run_terminal_script(
+                                TerminalMacro::new_script(
+                                    "capture-run".into(), "并发巡检报告（演示）".into(),
+                                    "let child = spawn { log(\"子任务检查完成\"); };\nlog(\"开始检查\");\njoin(child);\nfail(\"演示错误：请检查配置\");".into(),
+                                ),
+                                crate::features::commands::terminal_scripts::ScriptBindings::default(),
+                                cx,
+                            ).expect("start synthetic script run");
+                            app.open_automation_page(AutomationPage::Runs, cx);
                         }
                         _ => app.show_automation_library(cx),
                     });

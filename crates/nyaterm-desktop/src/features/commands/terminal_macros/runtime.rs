@@ -114,7 +114,7 @@ impl NyaTermApp {
         let Some(editor) = &self.commands.macros.editor else {
             return;
         };
-        if editor.document.program().is_err() {
+        if editor.document.variables().is_err() {
             self.macro_status("macro.invalid");
             cx.notify();
             return;
@@ -590,13 +590,15 @@ impl NyaTermApp {
                 }
                 RunAction::Send(step) => {
                     let prepared = match step {
-                        MacroStep::SendText { mut text, enter } => {
+                        MacroStep::SendText {
+                            mut text, enter, ..
+                        } => {
                             if enter {
                                 text.push('\r');
                             }
                             Some((text.into_bytes(), StagedCommandInput::Text, false))
                         }
-                        MacroStep::PasteText { text } => {
+                        MacroStep::PasteText { text, .. } => {
                             match self.wrap_terminal_paste_bytes_for_session(&run.session, &text) {
                                 Ok(bytes) => Some((bytes, StagedCommandInput::Bytes, false)),
                                 Err(_) => {
@@ -818,6 +820,7 @@ mod tests {
             let mut document = TerminalMacro::new("m".into(), "M".into());
             document.steps.push(
                 MacroStep::SendText {
+                    text_mode: nyaterm_core::terminal_macro::MacroTextMode::Template,
                     text: "{{value}}".into(),
                     enter: true,
                 }

@@ -601,7 +601,12 @@ impl NyaTermApp {
             return false;
         }
         self.stop_macros_for_session(&session_id, cx);
-        self.fail_scripts_for_session(&session_id, "Terminal output was lost", cx);
+        self.fail_scripts_for_session(
+            &session_id,
+            nyaterm_automation_runtime::host::ErrorKind::OutputLost,
+            "Terminal output was lost",
+            cx,
+        );
         self.note_trzsz_output_discontinuity(&session_id);
         self.cancel_xymodem_transfer(&session_id);
         let mut root_chrome_dirty = self.note_zmodem_output_discontinuity(&session_id, bytes, cx);
@@ -631,7 +636,12 @@ impl NyaTermApp {
         reason: String,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.fail_scripts_for_session(&session_id, "The script session disconnected", cx);
+        self.fail_scripts_for_session(
+            &session_id,
+            nyaterm_automation_runtime::host::ErrorKind::Disconnected,
+            "The script session disconnected",
+            cx,
+        );
         if self.terminal.session_id_is_retired(&session_id) {
             return false;
         }
@@ -695,7 +705,12 @@ impl NyaTermApp {
         message: String,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.fail_scripts_for_session(&session_id, "The script session failed", cx);
+        self.fail_scripts_for_session(
+            &session_id,
+            nyaterm_automation_runtime::host::ErrorKind::Host,
+            "The script session failed",
+            cx,
+        );
         if self.terminal.session_id_is_retired(&session_id) {
             return false;
         }
