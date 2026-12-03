@@ -282,6 +282,8 @@ pub(crate) struct BrowserFeature {
     /// Set once the shell starts shutting down: no new helpers are started, so a
     /// page cannot keep the process alive on the way out.
     pub shutting_down: bool,
+    #[cfg(windows)]
+    surface_schedule: drive::SurfaceSchedule,
 }
 
 impl Default for BrowserFeature {
@@ -292,6 +294,8 @@ impl Default for BrowserFeature {
             wake,
             wake_rx: Some(wake_rx),
             shutting_down: false,
+            #[cfg(windows)]
+            surface_schedule: drive::SurfaceSchedule::default(),
         }
     }
 }
@@ -562,7 +566,7 @@ impl BrowserFeature {
         } else {
             SurfaceState::hidden(scale_milli)
         };
-        tab.sync.plan(desired, now)
+        tab.sync.pending(desired, now)
     }
 }
 
@@ -739,15 +743,11 @@ mod preserved_tests {
         let mut tab = tab();
         tab.rect = PhysicalRect::new(10, 20, 800, 600);
         let now = Instant::now();
-        assert!(
-            BrowserFeature::plan_surface(&mut tab, 1000, true, now).is_some(),
-            "the first state is always sent"
-        );
-        assert!(
-            BrowserFeature::plan_surface(&mut tab, 1000, false, now + Duration::from_millis(16))
-                .is_some(),
-            "hiding is a change"
-        );
+        let shown = BrowserFeature::plan_surface(&mut tab, 1000, true, now).unwrap();
+        tab.sync.commit(shown, now);
+        let hidden_at = now + Duration::from_millis(16);
+        let hidden = BrowserFeature::plan_surface(&mut tab, 1000, false, hidden_at).unwrap();
+        tab.sync.commit(hidden, hidden_at);
         assert!(
             BrowserFeature::plan_surface(&mut tab, 1000, false, now + Duration::from_secs(30))
                 .is_none(),

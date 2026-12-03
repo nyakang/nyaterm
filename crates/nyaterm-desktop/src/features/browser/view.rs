@@ -691,7 +691,10 @@ impl NyaTermApp {
         let opening = self.browser.get(id).is_some_and(|tab| {
             tab.helper.as_ref().is_none_or(|helper| !helper.is_ready()) && tab.error.is_none()
         });
-        let instance = self.browser.get(id).map(|tab| tab.instance);
+        let instance = self
+            .browser
+            .get(id)
+            .map(|tab| (tab.instance, tab.generation));
         let opening_label = match self.browser.get(id) {
             Some(tab) if tab.native.is_none() => t!("browser.preparingComponent"),
             Some(tab) if tab.credentials_pending => t!("browser.preparingCredentials"),
@@ -714,10 +717,15 @@ impl NyaTermApp {
                         let session = session.clone();
                         // Deferred: layout must not mutate application state
                         // while the scene is being built.
-                        window.defer(cx, move |_, cx| {
+                        window.defer(cx, move |window, cx| {
                             app.update(cx, |this, cx| {
-                                if this.browser.get(&session).map(|tab| tab.instance) == instance {
-                                    this.update_browser_viewport(&session, rect, cx);
+                                if this
+                                    .browser
+                                    .get(&session)
+                                    .map(|tab| (tab.instance, tab.generation))
+                                    == instance
+                                {
+                                    this.update_browser_viewport(&session, rect, window, cx);
                                 }
                             });
                         });
@@ -746,7 +754,13 @@ impl NyaTermApp {
             .into_any_element()
     }
 
-    fn update_browser_viewport(&mut self, id: &str, rect: PhysicalRect, cx: &mut Context<Self>) {
+    fn update_browser_viewport(
+        &mut self,
+        id: &str,
+        rect: PhysicalRect,
+        _window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(tab) = self.browser.get_mut(id) else {
             return;
         };
@@ -754,6 +768,8 @@ impl NyaTermApp {
             return;
         }
         tab.rect = rect;
+        #[cfg(windows)]
+        self.request_browser_surface_sync(_window, true, cx);
         cx.notify();
     }
 
