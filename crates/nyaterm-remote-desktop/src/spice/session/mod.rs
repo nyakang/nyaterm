@@ -364,15 +364,14 @@ impl SpiceSessionManager {
                     command,
                 )
             });
-            if let Err(error) = result {
-                if let Some(record) = self
+            if let Err(error) = result
+                && let Some(record) = self
                     .sessions
                     .lock()
                     .ok()
                     .and_then(|s| s.get(id).map(|r| r.queue.clone()))
-                {
-                    record.fail(error);
-                }
+            {
+                record.fail(error);
             }
         }
     }
