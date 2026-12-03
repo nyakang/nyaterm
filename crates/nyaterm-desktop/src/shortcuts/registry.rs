@@ -39,6 +39,10 @@ pub(crate) enum ShortcutId {
     ToggleLeftSidebar,
     ToggleRightSidebar,
     TogglePaneFocus,
+    ToggleWorkspaceFocus,
+    SetStandardLayout,
+    SetCompactLayout,
+    OpenLayoutMenu,
     ToggleNativeFullscreen,
     ToggleRdpFullscreen,
     ZoomIn,
@@ -89,6 +93,10 @@ impl ShortcutId {
             Self::ToggleLeftSidebar => "view.toggleLeftSidebar",
             Self::ToggleRightSidebar => "view.toggleRightSidebar",
             Self::TogglePaneFocus => "view.togglePaneFocus",
+            Self::ToggleWorkspaceFocus => "view.toggleWorkspaceFocus",
+            Self::SetStandardLayout => "view.layoutStandard",
+            Self::SetCompactLayout => "view.layoutCompact",
+            Self::OpenLayoutMenu => "view.openLayoutMenu",
             Self::ToggleNativeFullscreen => "view.toggleNativeFullscreen",
             Self::ToggleRdpFullscreen => "view.toggleRdpFullscreen",
             Self::ZoomIn => "view.zoomIn",
@@ -264,7 +272,7 @@ macro_rules! shortcut {
     };
 }
 
-pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 45] = [
+pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 49] = [
     shortcut!(
         TerminalCopy,
         Terminal,
@@ -616,6 +624,50 @@ pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 45] = [
         "meta+shift+enter",
         Supported,
         "Focuses the active pane."
+    ),
+    shortcut!(
+        ToggleWorkspaceFocus,
+        View,
+        "settings.shortcutLabels.toggleWorkspaceFocus",
+        Workspace,
+        ShortcutKind::Direct,
+        "ctrl+alt+shift+f",
+        "meta+alt+shift+f",
+        Supported,
+        "Temporarily hides auxiliary workspace chrome while preserving the current layout."
+    ),
+    shortcut!(
+        SetStandardLayout,
+        View,
+        "settings.shortcutLabels.layoutStandard",
+        Workspace,
+        ShortcutKind::Direct,
+        "",
+        "",
+        Supported,
+        "Selects the standard workspace layout for the current window."
+    ),
+    shortcut!(
+        SetCompactLayout,
+        View,
+        "settings.shortcutLabels.layoutCompact",
+        Workspace,
+        ShortcutKind::Direct,
+        "",
+        "",
+        Supported,
+        "Selects the compact workspace layout for the current window."
+    ),
+    shortcut!(
+        OpenLayoutMenu,
+        View,
+        "settings.shortcutLabels.openLayoutMenu",
+        Workspace,
+        ShortcutKind::Direct,
+        "",
+        "",
+        Supported,
+        "Opens the workspace layout menu for the current window."
     ),
     shortcut!(
         ToggleNativeFullscreen,

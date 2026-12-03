@@ -63,7 +63,8 @@ impl NyaTermApp {
             let field = if variable.options.is_empty() {
                 let input =
                     self.text_input(key.clone(), &variable.value, TextInputSetup::default(), cx);
-                ordinary_input_box(palette, key, input, cx).into_any_element()
+                ordinary_input_box(palette, self.effective_ui_metrics(), key, input, cx)
+                    .into_any_element()
             } else {
                 // Tauri offers the whole option list at once. Stepping through it with
                 // arrows hid every value but the current one.

@@ -12,7 +12,7 @@ use nyaterm_ui::{
 use rust_i18n::t;
 
 use super::components::{ai_send_button, execution_mode_label};
-use super::layout::{COMPOSER_GAP, COMPOSER_HEIGHT_MAX, COMPOSER_PADDING};
+use super::layout::COMPOSER_HEIGHT_MAX;
 use super::{AI_COMPOSER_RESIZE_HANDLE_ID, AiPanel, AiPanelSnapshot, ai_agent_status_badge};
 use crate::features::view_widgets::{APP_OVERLAY_PRIORITY, horizontal_resize_handle_borderless};
 
@@ -26,16 +26,20 @@ impl AiPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = snapshot.chrome.palette;
+        let metrics = snapshot.chrome.metrics;
+        let composer_padding = px(metrics.padding());
+        let composer_gap = px(metrics.gap());
         let minimum = snapshot
             .prompt_input
             .read(cx)
             .textarea_min_height(cx)
             .unwrap_or(px(38.));
-        let limits = self.composer_layout.limits(minimum);
+        let limits = self.composer_layout.limits_with_metrics(minimum, metrics);
         let scroll_context = limits
             .is_some_and(|limits| self.composer_layout.context_height + minimum > limits.editable);
         let paste_panel = cx.weak_entity();
         let prompt_input = NyaInputShell::new("ai.chat.prompt", &snapshot.prompt_input)
+            .metrics(metrics)
             .multi_line()
             .on_paste(move |_, cx| {
                 paste_panel.upgrade().is_some_and(|panel| {
@@ -56,10 +60,11 @@ impl AiPanel {
                 t!("menu.selectAll").into(),
             ])
             .into_any_element();
-        let model_search_input = snapshot
-            .model_search_input
-            .as_ref()
-            .map(|field| NyaSearchInput::new("ai-model-search", field).into_any_element());
+        let model_search_input = snapshot.model_search_input.as_ref().map(|field| {
+            NyaSearchInput::new("ai-model-search", field)
+                .metrics(metrics)
+                .into_any_element()
+        });
         let composer_disabled = snapshot.history_pending || !snapshot.enabled;
         let send_disabled = !snapshot.running
             && (snapshot.history_pending
@@ -159,7 +164,7 @@ impl AiPanel {
             .min_w_0()
             .flex()
             .flex_col()
-            .gap(COMPOSER_GAP)
+            .gap(composer_gap)
             .on_children_prepainted(move |bounds, _, cx| {
                 let Some(panel) = body_entity.upgrade() else {
                     return;
@@ -171,7 +176,7 @@ impl AiPanel {
                     .filter(|(index, _)| *index != prompt_index)
                     .map(|(_, bounds)| bounds.size.height)
                     .sum::<gpui::Pixels>()
-                    + COMPOSER_GAP * bounds.len().saturating_sub(1) as f32;
+                    + composer_gap * bounds.len().saturating_sub(1) as f32;
                 let layout = panel.read(cx).composer_layout;
                 if (layout.context_height - context_height).abs() <= px(0.5)
                     && (layout.prompt_height - prompt_height).abs() <= px(0.5)
@@ -287,10 +292,10 @@ impl AiPanel {
             )
             .relative()
             .flex_none()
-            .p(COMPOSER_PADDING)
+            .p(composer_padding)
             .flex()
             .flex_col()
-            .gap(COMPOSER_GAP)
+            .gap(composer_gap)
             .when_some(limits, |this, limits| this.max_h(limits.composer))
             .on_children_prepainted(move |bounds, _, cx| {
                 let Some(panel) = composer_entity.upgrade() else {
@@ -300,9 +305,9 @@ impl AiPanel {
                 // fixed chrome, independent of the scroll offset or context size.
                 let footer_height = px(CONTROL_HEIGHT)
                     + bounds[1].size.height
-                    + COMPOSER_PADDING * 2.
+                    + composer_padding * 2.
                     + px(2.)
-                    + COMPOSER_GAP;
+                    + composer_gap;
                 if panel.read(cx).composer_layout.footer_height == footer_height {
                     return;
                 }
@@ -526,6 +531,7 @@ impl AiPanel {
             execution_mode_label(mode)
         };
         let mut button = NyaButton::new("ai-execution-mode-chip", label)
+            .metrics(snapshot.chrome.metrics)
             .small()
             .compact()
             .height(px(CONTROL_HEIGHT))

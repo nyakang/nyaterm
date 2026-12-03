@@ -1194,6 +1194,7 @@ fn prepare_input_component(
 
 #[derive(IntoElement)]
 pub struct NyaInputShell {
+    metrics: Option<crate::sizing::UiMetrics>,
     id: SharedString,
     state: Entity<NyaInputState>,
     accessibility_label: Option<SharedString>,
@@ -1227,6 +1228,7 @@ pub struct NyaInputShell {
 impl NyaInputShell {
     pub fn new(id: impl Into<SharedString>, state: &Entity<NyaInputState>) -> Self {
         Self {
+            metrics: None,
             id: id.into(),
             state: state.clone(),
             accessibility_label: None,
@@ -1257,6 +1259,11 @@ impl NyaInputShell {
     /// Use the 24px input size for controls embedded in compact rows.
     pub fn compact(mut self) -> Self {
         self.size = Size::Small;
+        self
+    }
+
+    pub fn metrics(mut self, metrics: crate::sizing::UiMetrics) -> Self {
+        self.metrics = Some(metrics);
         self
     }
 
@@ -1417,6 +1424,7 @@ impl NyaInputShell {
 impl RenderOnce for NyaInputShell {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let NyaInputShell {
+            metrics,
             id,
             state,
             accessibility_label,
@@ -1442,11 +1450,15 @@ impl RenderOnce for NyaInputShell {
             context_menu_labels,
             on_mask_toggle,
         } = self;
+        let metrics = metrics.unwrap_or_else(|| crate::sizing::window_ui_metrics(window, cx));
         let owner = state.clone();
         let kind = owner.read(cx).kind;
         let masked = owner.read(cx).masked;
         let (state, disabled, readonly, state_multi_line) =
             prepare_input_component(&state, window, cx);
+        if height.is_none() && !multi_line && !state_multi_line && matches!(size, Size::Medium) {
+            height = Some(px(metrics.form_control_height()));
+        }
         let height_limits = height_limits.filter(|_| {
             owner.read(cx).auto_grow.is_some() && matches!(&state, ComponentState::Textarea(_))
         });
@@ -1864,6 +1876,11 @@ impl NyaSearchInput {
     /// Use the 24px input size inside dense toolbars and overlays.
     pub fn compact(mut self) -> Self {
         self.shell = self.shell.compact();
+        self
+    }
+
+    pub fn metrics(mut self, metrics: crate::sizing::UiMetrics) -> Self {
+        self.shell = self.shell.metrics(metrics);
         self
     }
 

@@ -22,7 +22,7 @@ use super::{
     is_default_telnet_auto_login_config, serialize_rdp_backend,
 };
 
-/// Default outbound idle interval for Telnet NOP keepalive, in seconds.
+/// Default TCP idle interval for Telnet socket keepalive, in seconds.
 pub const DEFAULT_TELNET_KEEP_ALIVE_INTERVAL_SECS: u32 = 60;
 
 fn default_telnet_keep_alive_interval_secs() -> u32 {

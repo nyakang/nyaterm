@@ -32,7 +32,7 @@ mod root;
 mod selectable_text;
 mod selection;
 mod settings;
-mod sizing;
+pub mod sizing;
 pub mod tab_close;
 mod tabs;
 pub mod text;

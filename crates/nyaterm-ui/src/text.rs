@@ -47,6 +47,7 @@ pub type NyaCodeBlockPresenter = Arc<
 #[derive(Clone)]
 pub struct NyaTextState {
     inner: Entity<TextViewState>,
+    navigation: crate::markdown::navigation::NavigationState,
     format: NyaTextFormat,
     requested_document: Rc<RefCell<String>>,
     presentation: Rc<RefCell<Option<retention::TextPresentation>>>,
@@ -71,6 +72,7 @@ impl NyaTextState {
         });
         Self {
             inner,
+            navigation: Default::default(),
             format,
             requested_document: Rc::new(RefCell::new(document)),
             presentation: Rc::default(),
@@ -83,6 +85,33 @@ impl NyaTextState {
             retained_selection: Rc::default(),
             applied_selection: Rc::default(),
         }
+    }
+
+    /// Enable source metadata on the existing background Markdown parser.
+    pub fn enable_markdown_navigation(&self, cx: &mut App) {
+        if self.format == NyaTextFormat::Markdown && !self.navigation.enabled.replace(true) {
+            self.inner
+                .update(cx, |state, cx| state.set_source_tracking(true, cx));
+        }
+    }
+
+    /// Return metadata only when its parse exactly matches the requested source.
+    pub fn markdown_syntax(
+        &self,
+        cx: &App,
+    ) -> Option<crate::markdown::navigation::NyaMarkdownSyntax> {
+        let snapshot = self.inner.read(cx).source_snapshot()?;
+        if snapshot.source() != self.requested_document.borrow().as_str() {
+            return None;
+        }
+        Some(self.navigation.syntax(&snapshot))
+    }
+
+    pub(crate) fn navigation_state(&self) -> crate::markdown::navigation::NavigationState {
+        self.navigation.clone()
+    }
+    pub(crate) fn requested_markdown_source(&self) -> Rc<RefCell<String>> {
+        self.requested_document.clone()
     }
 
     /// Compares with the requested source, even while parsing is in flight.
@@ -301,6 +330,13 @@ impl NyaTextState {
             .selectable(true)
             .selection_format(SelectionFormat::Plain)
             .shared_code_block_highlighter(self.code_highlighter.borrow().highlighter.clone());
+        let view = if self.navigation.enabled.get() {
+            view.markdown_extensions(
+                gpui_base::text::MarkdownExtensions::default().source_tracking(true),
+            )
+        } else {
+            view
+        };
         let view = self.image_policy.get().apply(view);
         let view = match self.code_block_presenter.borrow().clone() {
             Some(presenter) => {
@@ -419,6 +455,21 @@ impl NyaTextStyle {
         let mut style = Self::document_preview(palette);
         style.0 = style
             .0
+            .with_paragraph_gap(rems(0.5))
+            .with_heading(|level| {
+                let size = match level {
+                    1 => 24.,
+                    2 => 20.,
+                    3 => 17.,
+                    4 => 16.,
+                    5 => 15.,
+                    _ => 14.,
+                };
+                StyleRefinement::default()
+                    .text_size(px(size))
+                    .line_height(px(size + 8.))
+                    .font_weight(gpui::FontWeight(600.))
+            })
             .with_code_background(rgb(palette.surface).into())
             .with_code_block(
                 StyleRefinement::default()

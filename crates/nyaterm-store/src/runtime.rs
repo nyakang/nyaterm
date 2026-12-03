@@ -1151,6 +1151,8 @@ fn aggregate_barrier_failures(
 
 #[derive(Clone)]
 pub struct BootstrapSnapshot {
+    pub notes_editor_preferences:
+        nyaterm_core::models::notes::editor_preferences::NotesEditorPreferences,
     pub database_path: PathBuf,
     pub connections: Vec<SavedConnection>,
     pub skipped_connections: usize,
@@ -1307,6 +1309,9 @@ impl LoadBootstrap {
             .map(|workspace| workspace.sessions.open_tabs.clone())
             .unwrap_or_default();
         Ok(BootstrapSnapshot {
+            // A damaged optional UI preference must not prevent database startup.
+            // The original document remains untouched until a valid field update.
+            notes_editor_preferences: store.load_notes_editor_preferences().unwrap_or_default(),
             database_path: store.db_path().to_path_buf(),
             connections: sessions.connections,
             skipped_connections: skipped_connections.len(),

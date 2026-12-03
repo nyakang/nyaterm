@@ -13,6 +13,32 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 
+#[tokio::test]
+async fn routed_tcp_socket_applies_and_disables_keepalive_before_type_erasure() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let stream = TcpStream::connect(listener.local_addr().unwrap())
+        .await
+        .unwrap()
+        .into_std()
+        .unwrap();
+    let _peer = listener.accept().await.unwrap();
+    let observer = socket2::SockRef::from(&stream);
+    for interval in [Some(Duration::from_secs(45)), None] {
+        let routed = super::tcp_stream(
+            TcpStream::from_std(stream.try_clone().unwrap()).unwrap(),
+            interval,
+        )
+        .unwrap();
+        assert_eq!(observer.keepalive().unwrap(), interval.is_some());
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(interval) = interval {
+            assert_eq!(observer.tcp_keepalive_time().unwrap(), interval);
+            assert_eq!(observer.tcp_keepalive_interval().unwrap(), interval);
+        }
+        drop(routed);
+    }
+}
+
 async fn echo_target() -> (u16, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -113,7 +139,7 @@ async fn proxy(protocol: &str, target: u16, auth: bool) -> (SshProxyConfig, Join
 async fn exchange(config: NetworkRouteConfig) {
     let address = tokio::task::spawn_blocking(move || {
         let (mut stream, route) =
-            NetworkRoute::connect_with_attempt(config, ConnectionAttempt::default()).unwrap();
+            NetworkRoute::connect_with_attempt(config, ConnectionAttempt::default(), None).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
@@ -199,6 +225,7 @@ async fn cancelling_jump_host_key_confirmation_uses_the_terminal_attempt() {
                 proxy: None,
             },
             attempt,
+            None,
         )
     });
     tokio::time::timeout(Duration::from_secs(5), entered.notified())
@@ -465,6 +492,7 @@ async fn cancellation_interrupts_pending_proxy_handshake_and_closes_the_socket()
                 jump: None,
             },
             attempt,
+            None,
         )
     });
     ready.await.unwrap();
@@ -486,19 +514,22 @@ async fn cancellation_interrupts_pending_proxy_handshake_and_closes_the_socket()
 async fn stalled_proxy_handshake_has_a_network_timeout() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let pending = tokio::spawn(open_stream(NetworkRouteConfig {
-        host: "device.internal".into(),
-        port: 23,
-        proxy: Some(SshProxyConfig {
-            protocol: "socks5".into(),
-            host: "127.0.0.1".into(),
-            port,
-            command: None,
-            username: None,
-            password: None,
-        }),
-        jump: None,
-    }));
+    let pending = tokio::spawn(open_stream(
+        NetworkRouteConfig {
+            host: "device.internal".into(),
+            port: 23,
+            proxy: Some(SshProxyConfig {
+                protocol: "socks5".into(),
+                host: "127.0.0.1".into(),
+                port,
+                command: None,
+                username: None,
+                password: None,
+            }),
+            jump: None,
+        },
+        None,
+    ));
     // Real socket readiness is outside Tokio's virtual clock. Starting paused
     // can advance the connection timeout before the greeting reaches the peer.
     let mut stream = tokio::time::timeout(Duration::from_secs(5), async {
@@ -598,18 +629,26 @@ async fn routed_telnet_keeps_negotiation_naws_login_and_escaped_input_intact() {
 }
 
 #[tokio::test]
-async fn routed_telnet_sends_idle_keepalive_before_the_target_disconnects() {
+async fn routed_telnet_keepalive_does_not_inject_application_bytes() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let (proxy, server) = proxy("http", port, false).await;
+    let (idle_tx, idle_rx) = tokio::sync::oneshot::channel();
     let target = tokio::spawn(async move {
         let (mut stream, _) = listener.accept().await.unwrap();
-        let mut nop = [0; 2];
-        tokio::time::timeout(Duration::from_secs(5), stream.read_exact(&mut nop))
+        let mut bytes = [0; 16];
+        assert!(
+            tokio::time::timeout(Duration::from_millis(1250), stream.read(&mut bytes))
+                .await
+                .is_err()
+        );
+        idle_tx.send(()).unwrap();
+        // No Telnet control bytes may be waiting ahead of the first command.
+        tokio::time::timeout(Duration::from_secs(5), stream.read_exact(&mut bytes))
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(nop, crate::telnet_codec::NOP);
+        assert_eq!(&bytes, b"show fan status\r");
     });
     let manager = Arc::new(SessionManager::new());
     let worker_manager = manager.clone();
@@ -630,6 +669,8 @@ async fn routed_telnet_sends_idle_keepalive_before_the_target_disconnects() {
     .await
     .unwrap()
     .unwrap();
+    idle_rx.await.unwrap();
+    manager.write(&info.id, b"show fan status\r").unwrap();
     target.await.unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -722,6 +763,7 @@ async fn cancelling_a_proxy_command_route_reaps_its_process() {
                 }),
             },
             attempt.clone(),
+            None,
         )
         .unwrap();
         stream
@@ -815,7 +857,8 @@ async fn proxy_command_routes_forward_bytes_and_close_the_owned_process() {
         };
         tokio::task::spawn_blocking(move || {
             let (mut stream, route) =
-                NetworkRoute::connect_with_attempt(config, ConnectionAttempt::default()).unwrap();
+                NetworkRoute::connect_with_attempt(config, ConnectionAttempt::default(), None)
+                    .unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(3)))
                 .unwrap();

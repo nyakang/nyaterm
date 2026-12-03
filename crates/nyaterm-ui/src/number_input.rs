@@ -1,7 +1,7 @@
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement, Render, RenderOnce, SharedString,
-    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _,
+    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_kit::component::Disableable;
 use gpui_kit::component::Sizable;
@@ -10,7 +10,7 @@ use gpui_kit::component::input::{
 };
 
 use crate::input_focus::{preserve_nya_input_focus_on_pointer_down, register_nya_input_focus};
-use crate::sizing::{form_control_height, form_control_size};
+use crate::sizing::form_control_size;
 use crate::theme_bridge::input_surface_color;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -356,7 +356,9 @@ impl Render for NyaNumberInputState {
         self.focused = self.focus.is_focused(window) || component_focus.is_focused(window);
         NumberInput::new(&state)
             .with_size(form_control_size())
-            .h(form_control_height())
+            .h(px(
+                crate::sizing::window_ui_metrics(window, cx).form_control_height()
+            ))
             .bg(input_surface_color(cx))
             .disabled(self.options.disabled)
             .when_some(self.options.prefix.clone(), |this, prefix| {
@@ -370,6 +372,7 @@ impl Render for NyaNumberInputState {
 
 #[derive(IntoElement)]
 pub struct NyaNumberInput {
+    metrics: Option<crate::sizing::UiMetrics>,
     state: Entity<NyaNumberInputState>,
     appearance: bool,
 }
@@ -377,9 +380,15 @@ pub struct NyaNumberInput {
 impl NyaNumberInput {
     pub fn new(state: &Entity<NyaNumberInputState>) -> Self {
         Self {
+            metrics: None,
             state: state.clone(),
             appearance: true,
         }
+    }
+
+    pub fn metrics(mut self, metrics: crate::sizing::UiMetrics) -> Self {
+        self.metrics = Some(metrics);
+        self
     }
 
     pub fn appearance(mut self, appearance: bool) -> Self {
@@ -390,6 +399,9 @@ impl NyaNumberInput {
 
 impl RenderOnce for NyaNumberInput {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let metrics = self
+            .metrics
+            .unwrap_or_else(|| crate::sizing::window_ui_metrics(window, cx));
         let (state, options, focused) = self.state.update(cx, |state, cx| {
             (
                 state.ensure_component(window, cx),
@@ -414,7 +426,7 @@ impl RenderOnce for NyaNumberInput {
                 NumberInput::new(&state)
                     .w_full()
                     .with_size(form_control_size())
-                    .h(form_control_height())
+                    .h(px(metrics.form_control_height()))
                     .appearance(self.appearance)
                     .when(self.appearance, |this| this.bg(input_surface_color(cx)))
                     .disabled(options.disabled)

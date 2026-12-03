@@ -6,14 +6,16 @@ use crate::shortcuts::{
     CloseTab, CopySelectedConnections, DownloadFiles, DuplicateSession,
     DuplicateSessionWithCommand, LockScreen, ManageSyncGroups, MultiplexSsh,
     MultiplexSshWithCommand, NewLocalTerminal, NewSession, NextTab, NextTerminalGroup, OpenChat,
-    OpenNewSessionMenu, OpenSettings, PreviousTab, PreviousTerminalGroup, QuickSwitch, RenameFile,
-    ResetZoom, ShortcutId, ShortcutInvocation, ShowAllCommands, ShowCommandSuggestions,
-    SwitchToTab, TemporarySshLink, TerminalClear, TerminalClearAll, TerminalCommandNext,
-    TerminalCommandPrevious, TerminalCommandSelect, TerminalCopy, TerminalCopyOrInterrupt,
-    TerminalFind, TerminalLocalMode, TerminalPaste, TerminalPasteSelected, TerminalSelectAll,
-    ToggleLeftSidebar, ToggleNativeFullscreen, TogglePaneFocus, ToggleRdpFullscreen,
-    ToggleRecording, ToggleRightSidebar, UploadFile, ZoomIn, ZoomOut,
+    OpenLayoutMenu, OpenNewSessionMenu, OpenSettings, PreviousTab, PreviousTerminalGroup,
+    QuickSwitch, RenameFile, ResetZoom, SetCompactLayout, SetStandardLayout, ShortcutId,
+    ShortcutInvocation, ShowAllCommands, ShowCommandSuggestions, SwitchToTab, TemporarySshLink,
+    TerminalClear, TerminalClearAll, TerminalCommandNext, TerminalCommandPrevious,
+    TerminalCommandSelect, TerminalCopy, TerminalCopyOrInterrupt, TerminalFind, TerminalLocalMode,
+    TerminalPaste, TerminalPasteSelected, TerminalSelectAll, ToggleLeftSidebar,
+    ToggleNativeFullscreen, TogglePaneFocus, ToggleRdpFullscreen, ToggleRecording,
+    ToggleRightSidebar, ToggleWorkspaceFocus, UploadFile, ZoomIn, ZoomOut,
 };
+use nyaterm_core::models::workspace_layout::BaseLayoutMode;
 
 fn shortcut_interceptor_dispatches(id: ShortcutId) -> bool {
     // In the pinned GPUI fork, stopping an interceptor skips the keymap but
@@ -250,6 +252,23 @@ impl NyaTermApp {
                     cx.notify();
                 }
             }
+            ShortcutId::OpenLayoutMenu => {
+                self.shell.close_root_menus();
+                self.shell.set_workspace_layout_menu_open(true);
+                cx.notify();
+            }
+            ShortcutId::ToggleWorkspaceFocus => {
+                self.toggle_workspace_focus(cx);
+                self.focus_active_workspace_surface(window, cx);
+            }
+            ShortcutId::SetStandardLayout => {
+                self.set_workspace_layout_mode(BaseLayoutMode::Standard, cx);
+                self.focus_active_workspace_surface(window, cx);
+            }
+            ShortcutId::SetCompactLayout => {
+                self.set_workspace_layout_mode(BaseLayoutMode::Compact, cx);
+                self.focus_active_workspace_surface(window, cx);
+            }
             ShortcutId::ToggleNativeFullscreen => {
                 // RDP fullscreen is owned solely by Ctrl+Shift+Alt+F11. F11 keeps
                 // its ordinary native fullscreen behaviour for the workspace and
@@ -415,6 +434,10 @@ impl NyaTermApp {
             .on_action(direct_handler!(ToggleLeftSidebar, ToggleLeftSidebar))
             .on_action(direct_handler!(ToggleRightSidebar, ToggleRightSidebar))
             .on_action(direct_handler!(TogglePaneFocus, TogglePaneFocus))
+            .on_action(direct_handler!(OpenLayoutMenu, OpenLayoutMenu))
+            .on_action(direct_handler!(ToggleWorkspaceFocus, ToggleWorkspaceFocus))
+            .on_action(direct_handler!(SetStandardLayout, SetStandardLayout))
+            .on_action(direct_handler!(SetCompactLayout, SetCompactLayout))
             .on_action(direct_handler!(
                 ToggleNativeFullscreen,
                 ToggleNativeFullscreen

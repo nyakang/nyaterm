@@ -147,10 +147,25 @@ mod tests {
 
     #[test]
     fn segmented_interval_accepts_seconds_and_converts_to_integer_milliseconds() {
-        for (input, expected) in [("0", 0), ("0.02", 20), ("1.00", 1000), ("60", 60000)] {
+        for (input, expected) in [
+            ("0", 0),
+            ("0.02", 20),
+            ("1.00", 1000),
+            ("60", 60000),
+            ("300.001", 300001),
+            ("3600", 3600000),
+        ] {
             assert_eq!(super::parse_segmented_send_interval(input), Some(expected));
         }
-        for input in ["", "abc", "-1", "60.01", "NaN", "inf"] {
+        for input in [
+            "",
+            "abc",
+            "-1",
+            "0.0001",
+            "18446744073709551.616",
+            "NaN",
+            "inf",
+        ] {
             assert_eq!(super::parse_segmented_send_interval(input), None);
         }
     }

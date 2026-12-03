@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub mod editor_preferences;
+
 /// A folder in the Notes tree.
 ///
 /// The flattened map deliberately retains fields written by newer NyaTerm

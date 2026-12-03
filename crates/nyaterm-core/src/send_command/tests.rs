@@ -212,8 +212,38 @@ fn interval_editor_round_trips_every_millisecond_without_rounding() {
     for value in 0..=60_000 {
         assert_eq!(parse_interval_ms(&format_interval_ms(value)), Some(value));
     }
-    for value in ["NaN", "inf", "-1", "60.001", "0.0001", "1.2.3", "", "+1"] {
+    for value in [
+        60_001,
+        300_001,
+        3_600_001,
+        86_400_001,
+        u64::MAX - 1,
+        u64::MAX,
+    ] {
+        assert_eq!(parse_interval_ms(&format_interval_ms(value)), Some(value));
+    }
+    for value in ["NaN", "inf", "-1", "0.0001", "1.2.3", "", "+1"] {
         assert_eq!(parse_interval_ms(value), None);
+    }
+}
+
+#[test]
+fn interval_parser_accepts_long_delays_and_rejects_millisecond_overflow() {
+    for (input, expected) in [
+        ("60.001", 60_001),
+        ("300", 300_000),
+        ("3600.025", 3_600_025),
+        ("86400", 86_400_000),
+        ("18446744073709551.615", u64::MAX),
+    ] {
+        assert_eq!(parse_interval_ms(input), Some(expected));
+    }
+    for input in [
+        "18446744073709551.616",
+        "18446744073709552",
+        "18446744073709551616",
+    ] {
+        assert_eq!(parse_interval_ms(input), None);
     }
 }
 

@@ -1,3 +1,5 @@
+mod controlled;
+
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -78,14 +80,14 @@ fn submenu_direction_probe_width(
     (pointer_x + parent_and_child > window_width).then_some(parent_and_child)
 }
 
-pub(crate) fn nya_popup_menu_appearance() -> PopupMenuAppearance {
+fn nya_popup_menu_appearance(metrics: crate::sizing::UiMetrics) -> PopupMenuAppearance {
     PopupMenuAppearance::new()
-        .row_height(px(28.))
+        .row_height(px(metrics.choose(28., 24.)))
         .font_size(px(12.))
         .icon_size(px(16.))
         .icon_slot_width(px(NYA_MENU_ICON_SLOT_WIDTH))
-        .horizontal_padding(px(8.))
-        .item_gap(px(NYA_MENU_ITEM_GAP))
+        .horizontal_padding(px(metrics.padding()))
+        .item_gap(px(metrics.choose(NYA_MENU_ITEM_GAP, 4.)))
         .content_padding(px(4.))
         .row_gap(px(0.))
         .separator_thickness(px(1.))
@@ -127,9 +129,11 @@ pub(crate) fn style_nya_popup_menu(
         .or_default()
         .push(entry);
     let (min_width, max_width) = resolved_menu_widths(min_width, max_width);
-    menu.appearance(nya_popup_menu_appearance())
-        .when_some(min_width, |menu, width| menu.min_w(width))
-        .when_some(max_width, |menu, width| menu.max_w(width))
+    menu.appearance(nya_popup_menu_appearance(crate::sizing::window_ui_metrics(
+        window, cx,
+    )))
+    .when_some(min_width, |menu, width| menu.min_w(width))
+    .when_some(max_width, |menu, width| menu.max_w(width))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -773,6 +777,7 @@ pub struct NyaDropdownMenu {
     scrollable: Option<bool>,
     items: DropdownItemsBuilder,
     on_trigger: Option<MenuClickHandler>,
+    open: Option<bool>,
     on_open_change: Option<MenuOpenChangeHandler>,
 }
 
@@ -802,6 +807,7 @@ impl NyaDropdownMenu {
             scrollable: None,
             items: Rc::new(|_, _| Vec::new()),
             on_trigger: None,
+            open: None,
             on_open_change: None,
         }
     }
@@ -900,6 +906,12 @@ impl NyaDropdownMenu {
         self
     }
 
+    /// Controls the menu state. Pair with `on_open_change` so dismissal updates the owner.
+    pub fn open(mut self, open: bool) -> Self {
+        self.open = Some(open);
+        self
+    }
+
     /// Called when the menu opens or closes, with the new open state.
     pub fn on_open_change(
         mut self,
@@ -912,7 +924,7 @@ impl NyaDropdownMenu {
 
 impl RenderOnce for NyaDropdownMenu {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let mut trigger = Button::new(self.id).small();
+        let mut trigger = Button::new(self.id.clone()).small();
         // Icon-only and composed triggers still need a name in the focus tree.
         if self.label.is_none()
             && let Some(tooltip) = &self.tooltip
@@ -963,9 +975,8 @@ impl RenderOnce for NyaDropdownMenu {
         let max_height = self.max_height;
         let scrollable = self.scrollable;
         let on_open_change = self.on_open_change;
-        let popover = trigger.disabled(self.disabled).dropdown_menu_with_anchor(
-            self.anchor.component_anchor(),
-            move |menu, window, cx| {
+        let build_menu =
+            move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
                 let items = items_builder(window, cx);
                 let menu = style_nya_popup_menu(menu, min_width, max_width, window, cx)
                     .when_some(max_height, |menu, height| menu.max_h(height))
@@ -973,14 +984,28 @@ impl RenderOnce for NyaDropdownMenu {
                 items
                     .iter()
                     .fold(menu, |menu, item| item.append_to(menu, window, cx))
-            },
-        );
+            };
+        if let Some(open) = self.open {
+            return controlled::ControlledDropdown {
+                id: self.id,
+                trigger: trigger.disabled(self.disabled),
+                anchor: self.anchor.component_anchor(),
+                open,
+                on_open_change,
+                build: Rc::new(build_menu),
+            }
+            .render(_window, _cx);
+        }
+        let popover = trigger
+            .disabled(self.disabled)
+            .dropdown_menu_with_anchor(self.anchor.component_anchor(), build_menu);
         match on_open_change {
             Some(handler) => {
                 popover.on_open_change(move |open, window, cx| handler(open, window, cx))
             }
             None => popover,
         }
+        .into_any_element()
     }
 }
 

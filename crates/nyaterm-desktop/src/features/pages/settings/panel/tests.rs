@@ -694,6 +694,33 @@ fn settings_footer_wraps_validation_and_keeps_actions_inside_narrow_panes() {
         } else {
             assert!(status.right() <= apply.left());
         }
+        for tab in [
+            SettingsTab::Keybindings,
+            SettingsTab::AiModels,
+            SettingsTab::AiAgents,
+            SettingsTab::SyncBackup,
+            SettingsTab::General,
+        ] {
+            app.update(vcx, |app, cx| app.focus_settings_tab(tab, cx));
+            for _ in 0..4 {
+                draw(&app, vcx);
+            }
+            let body = vcx.debug_bounds("settings-content-body").unwrap();
+            assert!(
+                body.size.width <= px(760.),
+                "{tab:?} must use the shared width cap"
+            );
+            if width >= 640. {
+                assert_eq!(footer_content.left(), body.left());
+                assert_eq!(footer_content.right(), body.right());
+            }
+            let next = vcx.debug_bounds("settings-confirm").unwrap();
+            assert_eq!(
+                next.right(),
+                confirm.right(),
+                "save actions must stay fixed across tabs"
+            );
+        }
     }
 }
 
@@ -950,10 +977,11 @@ fn keyword_highlights_keep_all_rules_visible_and_disable_dependent_controls() {
     impl Render for KeywordHighlightsHost {
         fn render(
             &mut self,
-            _window: &mut gpui::Window,
+            window: &mut gpui::Window,
             cx: &mut gpui::Context<Self>,
         ) -> impl IntoElement {
             self.panel.update(cx, |panel, cx| {
+                panel.content_width = f32::from(window.viewport_size().width);
                 panel
                     .keyword_highlights_settings_section(cx)
                     .into_any_element()
@@ -987,10 +1015,15 @@ fn keyword_highlights_keep_all_rules_visible_and_disable_dependent_controls() {
             let right = vcx
                 .debug_bounds("settings-keyword-builtin-row-builtin-path")
                 .unwrap();
-            assert!(
-                left.right() <= right.left(),
-                "rule columns must not overlap"
-            );
+            if width >= 520. {
+                assert!(
+                    left.right() <= right.left(),
+                    "rule columns must not overlap"
+                );
+            } else {
+                assert!(left.bottom() <= right.top(), "narrow rules must stack");
+                assert_eq!(left.left(), right.left());
+            }
             assert!(right.right() <= px(width));
             assert!(
                 vcx.debug_bounds("settings-keyword-builtin-row-builtin-variable")
@@ -1072,10 +1105,11 @@ fn keyword_pattern_box_exposes_the_three_matching_options() {
     impl Render for KeywordRuleHost {
         fn render(
             &mut self,
-            _window: &mut gpui::Window,
+            window: &mut gpui::Window,
             cx: &mut gpui::Context<Self>,
         ) -> impl IntoElement {
             self.panel.update(cx, |panel, cx| {
+                panel.content_width = f32::from(window.viewport_size().width);
                 panel
                     .keyword_highlights_settings_section(cx)
                     .into_any_element()
@@ -1780,5 +1814,117 @@ fn every_settings_surface_draws_only_inputs_it_built() {
                 ),
             ],
         );
+    }
+}
+
+#[test]
+fn settings_action_menus_support_keyboard_selection_and_cancel_restores_the_draft() {
+    use crate::models::ConnectionKindTab;
+    use nyaterm_core::ai::external_agents::profiles;
+
+    let dir = TestConfigDir::new("nyaterm-settings-action-menus");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, dir.path());
+    app.update(&mut cx, |app, cx| {
+        app.sync_component_theme(cx);
+        app.open_page(NavItem::Settings, cx);
+        app.flush_settings_panel_snapshots(cx);
+    });
+    let panel = app.read_with(&cx, |app, _| app.settings_panel.clone());
+    let initial_layout = app.read_with(&cx, |app, _| {
+        app.settings.summary().connection_type_layout.clone()
+    });
+    let initial_agents = app.read_with(&cx, |app, _| profiles(&app.ai.pending_settings()).len());
+    let (_, vcx) = cx.add_window_view(|_, _| SettingsBodyHost { panel, width: 760. });
+    vcx.simulate_resize(gpui::size(px(900.), px(1200.)));
+    for _ in 0..4 {
+        draw(&app, vcx);
+    }
+    let menu = vcx.debug_bounds("connection-type-actions-mosh").unwrap();
+    vcx.simulate_click(menu.center(), Modifiers::default());
+    draw(&app, vcx);
+    vcx.simulate_keystrokes("down enter");
+    for _ in 0..4 {
+        draw(&app, vcx);
+    }
+    app.read_with(vcx, |app, _| {
+        let catalog = ConnectionKindTab::catalog_ids();
+        assert_eq!(
+            app.settings
+                .summary()
+                .connection_type_layout
+                .ordered(&catalog)[0],
+            "mosh"
+        );
+    });
+    app.update(vcx, |app, cx| {
+        app.focus_settings_tab(SettingsTab::AiAgents, cx)
+    });
+    for _ in 0..4 {
+        draw(&app, vcx);
+    }
+    let menu = vcx.debug_bounds("settings-add-agent").unwrap();
+    vcx.simulate_click(menu.center(), Modifiers::default());
+    draw(&app, vcx);
+    vcx.simulate_keystrokes("down enter");
+    for _ in 0..4 {
+        draw(&app, vcx);
+    }
+    app.read_with(vcx, |app, _| {
+        assert_eq!(
+            profiles(&app.ai.pending_settings()).len(),
+            initial_agents + 1
+        )
+    });
+    app.update(vcx, |app, cx| app.cancel_settings(cx));
+    app.read_with(vcx, |app, _| {
+        assert_eq!(
+            app.settings.summary().connection_type_layout,
+            initial_layout
+        );
+        assert_eq!(profiles(&app.ai.pending_settings()).len(), initial_agents);
+    });
+}
+
+#[test]
+fn cloud_provider_fields_fill_their_columns_and_stack_in_narrow_panes() {
+    let dir = TestConfigDir::new("nyaterm-cloud-settings-columns");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, dir.path());
+    app.update(&mut cx, |app, cx| {
+        app.sync_component_theme(cx);
+        app.open_page(NavItem::Settings, cx);
+        app.focus_settings_tab(SettingsTab::SyncBackup, cx);
+        app.flush_settings_panel_snapshots(cx);
+    });
+    let panel = app.read_with(&cx, |app, _| app.settings_panel.clone());
+    let (host, vcx) = cx.add_window_view(|_, _| SettingsBodyHost { panel, width: 760. });
+    vcx.simulate_resize(gpui::size(px(1100.), px(1600.)));
+    for width in [1024., 760., 619., 307.] {
+        host.update(vcx, |host, cx| {
+            host.width = width;
+            cx.notify();
+        });
+        for _ in 0..4 {
+            draw(&app, vcx);
+        }
+        let endpoint = vcx
+            .debug_bounds("cloud-provider-field-webdav-endpoint")
+            .unwrap();
+        let root = vcx
+            .debug_bounds("cloud-provider-field-webdav-root")
+            .unwrap();
+        assert!(endpoint.left() >= px(0.) && root.right() <= px(width));
+        assert!((f32::from(endpoint.size.width - root.size.width)).abs() < 1.);
+        if width >= 620. {
+            assert_eq!(endpoint.top(), root.top());
+            assert!(endpoint.right() < root.left());
+            assert!(endpoint.size.width > px(260.));
+        } else {
+            assert_eq!(endpoint.left(), root.left());
+            assert!(endpoint.bottom() < root.top());
+        }
     }
 }

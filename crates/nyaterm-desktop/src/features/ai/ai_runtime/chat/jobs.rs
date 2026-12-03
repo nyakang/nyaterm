@@ -766,6 +766,7 @@ impl NyaTermApp {
             AiChatWorkerEvent::Delta { .. } | AiChatWorkerEvent::AgentToolCallDelta { .. }
         );
         let before = self.ai_header_presentation();
+        let pending_before = (!stream_event).then(|| self.workspace_pending_count());
         let Some(scope) = self.ai.scope_for_ai_session(event.session_id()) else {
             return;
         };
@@ -773,6 +774,9 @@ impl NyaTermApp {
         self.ai.switch_scope(&scope);
         let dirty = self.ai.chat_event_is_wanted() && self.apply_ai_chat_event(event, cx);
         self.ai.switch_scope(&visible_scope);
+        if pending_before.is_some_and(|before| before != self.workspace_pending_count()) {
+            cx.notify();
+        }
         if dirty && scope == visible_scope {
             if stream_event {
                 self.schedule_ai_stream_refresh(cx);

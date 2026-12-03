@@ -608,7 +608,7 @@ impl NyaTermApp {
             .group(tab_group_name.clone())
             // Keep the strip height definite for the title's hover-card host
             // and fixed-size trailing actions.
-            .h(px(36.))
+            .h(px(self.effective_ui_metrics().tab_height()))
             .min_w(px(SESSION_TAB_MIN_WIDTH))
             .max_w(px(SESSION_TAB_MAX_WIDTH))
             .flex_none()
@@ -1173,7 +1173,8 @@ impl NyaTermApp {
                     "workspace-open-tabs-menu-{}",
                     group_id.as_deref().unwrap_or("main")
                 )))
-                .size(px(SESSION_TAB_ACTION_SIZE))
+                .w(px(SESSION_TAB_ACTION_SIZE))
+                .h_full()
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1249,7 +1250,8 @@ impl NyaTermApp {
                 "workspace-new-session-menu-{}",
                 group_id.as_deref().unwrap_or("main")
             )))
-            .size(px(SESSION_TAB_ACTION_SIZE))
+            .w(px(SESSION_TAB_ACTION_SIZE))
+            .h_full()
             .flex()
             .items_center()
             .justify_center()
@@ -1362,7 +1364,10 @@ impl NyaTermApp {
             });
 
         div()
-            .h(px(36.)) // Tauri TabBar: h-9
+            .h(px(self.effective_ui_metrics().tab_height()))
+            .w_full()
+            .min_w_0()
+            .flex_none()
             .flex()
             .items_center()
             .bg(self.shell_surface_color(palette.surface))

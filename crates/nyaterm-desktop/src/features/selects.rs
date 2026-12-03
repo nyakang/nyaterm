@@ -362,6 +362,12 @@ impl NyaTermApp {
         }
         match id {
             "remote.stats.network" => self.select_stats_network_interface(value, cx),
+            "workspace-layout-titlebar"
+            | "workspace-layout-activity"
+            | "workspace-layout-bottom"
+            | "workspace-layout-panels" => {
+                self.stage_workspace_layout_option(id, value, cx);
+            }
             "appearance-ui-theme" => self.update_appearance_theme(value, cx),
             "appearance-light-theme" => self.update_system_theme(
                 nyaterm_core::themes::appearance::SystemAppearance::Light,

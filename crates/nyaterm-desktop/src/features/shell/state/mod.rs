@@ -7,6 +7,7 @@ mod bottom;
 mod chrome;
 mod diagnostics;
 mod hover;
+pub(super) mod layout;
 mod navigation;
 mod panels;
 mod viewport;
@@ -45,6 +46,7 @@ pub(in crate::features) struct ShellFeatureState {
     pub(in crate::features) panels: ShellPanelState,
     pub(super) chrome: ShellChromeState,
     pub(in crate::features) workspace: ShellWorkspaceState,
+    pub(in crate::features) layout: layout::ShellLayoutState,
     pub(super) diagnostics: ShellDiagnosticState,
     resize_handle_hover: ResizeHandleHoverState,
     /// The window `NyaTermApp` itself renders in.
@@ -81,6 +83,7 @@ pub(in crate::features) struct ShellFeatureInit {
 impl ShellFeatureState {
     pub(in crate::features) fn new(init: ShellFeatureInit) -> Self {
         Self {
+            layout: Default::default(),
             tab_strip_motion: HashMap::new(),
             tab_strip_views: HashMap::new(),
             status: init.status,
@@ -136,6 +139,7 @@ impl ShellFeatureState {
                 activity_bar_context_menu: None,
                 header_status: HeaderStatusState::default(),
                 header_status_menu_open: false,
+                workspace_layout_menu_open: false,
                 open_tabs_menu_open: false,
                 new_session_menu_anchor: None,
                 new_session_all_sessions_open: false,

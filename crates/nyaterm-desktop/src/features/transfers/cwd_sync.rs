@@ -204,6 +204,23 @@ impl NyaTermApp {
         was_visible: bool,
         cx: &mut Context<Self>,
     ) {
+        self.apply_transfer_browser_visibility_change(was_visible, false, cx);
+    }
+
+    pub(in crate::features) fn transfer_browser_layout_visibility_changed(
+        &mut self,
+        was_visible: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_transfer_browser_visibility_change(was_visible, true, cx);
+    }
+
+    fn apply_transfer_browser_visibility_change(
+        &mut self,
+        was_visible: bool,
+        preserve_editor: bool,
+        cx: &mut Context<Self>,
+    ) {
         let visible = self.transfer_browser_is_visible();
         if visible == was_visible {
             return;
@@ -219,8 +236,10 @@ impl NyaTermApp {
                 self.transfer.cancel_tree_session_requests(&session_id);
             }
             self.transfer.clear_pending_cwd_sync();
-            self.transfer.finish_browser_path_edit();
-            self.forget_text_inputs("transfer.browser.path");
+            if !preserve_editor {
+                self.transfer.finish_browser_path_edit();
+                self.forget_text_inputs("transfer.browser.path");
+            }
         }
         self.defer_transfer_panel_snapshot_flush(cx);
     }

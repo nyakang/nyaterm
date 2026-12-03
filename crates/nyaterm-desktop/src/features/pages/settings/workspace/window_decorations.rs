@@ -1,7 +1,7 @@
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use gpui::{Context, IntoElement, SharedString, div, prelude::*, px};
 use nyaterm_core::models::window_decoration::WindowDecoration;
-use nyaterm_ui::{NYA_FORM_CONTROL_HEIGHT_PX, NyaSelect, NyaSelectOption};
+use nyaterm_ui::{NyaSelect, NyaSelectOption};
 use rust_i18n::t;
 
 use crate::features::pages::settings::panel::SettingsPanel;
@@ -46,8 +46,8 @@ impl SettingsPanel {
                         div()
                             .id("appearance-window-decorations-control")
                             .w_full()
-                            .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
-                            .child(NyaSelect::new(&select)),
+                            .h(px(self.ui_metrics().form_control_height()))
+                            .child(NyaSelect::new(&select).metrics(self.ui_metrics())),
                     )
                     .into_any_element(),
                     cx,

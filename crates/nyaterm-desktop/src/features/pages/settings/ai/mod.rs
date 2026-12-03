@@ -56,11 +56,13 @@ fn ai_provider_row(
         .child(
             div()
                 .w(px(145.))
-                .text_size(px(12.))
+                .max_w_full()
+                .min_w_0()
+                .text_size(px(13.))
                 .text_color(rgb(palette.text))
                 .child(label.into()),
         )
-        .child(div().min_w(px(170.)).flex_1().child(control))
+        .child(div().min_w(px(170.)).max_w_full().flex_1().child(control))
 }
 
 fn ai_field(

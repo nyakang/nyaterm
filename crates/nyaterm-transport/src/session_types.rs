@@ -175,6 +175,8 @@ pub enum SessionError {
         addr: String,
         source: crate::network_route::RouteConnectError,
     },
+    #[error("failed to configure TCP keepalive: {0}")]
+    ConfigureTcpKeepalive(#[source] std::io::Error),
     #[error("failed to clone TCP stream for session {session_id}: {source}")]
     CloneTcp {
         session_id: String,

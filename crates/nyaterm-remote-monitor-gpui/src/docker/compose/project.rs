@@ -130,7 +130,7 @@ fn docker_compose_project_row(
         .flex()
         .flex_col()
         .child(
-            docker_list_row(palette, expanded, 28.)
+            docker_list_row(palette, expanded, 28., context.metrics)
                 .id(SharedString::from(format!(
                     "docker-compose-body-{project_key}"
                 )))

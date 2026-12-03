@@ -120,6 +120,7 @@ struct ActionPresentation {
 /// Resolved by the application; rendering never reads application globals.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HostToolsAppearance {
+    pub metrics: nyaterm_ui::sizing::UiMetrics,
     pub palette: nyaterm_ui::ThemePalette,
     pub transparent_surface: gpui::Rgba,
     pub code_font_family: &'static str,
@@ -321,8 +322,21 @@ impl HostToolsPanel {
         &self.host_signature
     }
 
+    fn metrics(&self) -> nyaterm_ui::sizing::UiMetrics {
+        self.chrome
+            .map_or_else(nyaterm_ui::sizing::UiMetrics::default, |chrome| {
+                chrome.metrics
+            })
+    }
+
     pub fn set_chrome(&mut self, chrome: HostToolsAppearance, cx: &mut Context<Self>) {
         if self.chrome != Some(chrome) {
+            if self
+                .chrome
+                .is_some_and(|previous| previous.metrics != chrome.metrics)
+            {
+                self.list.remeasure();
+            }
             self.chrome = Some(chrome);
             cx.notify();
         }

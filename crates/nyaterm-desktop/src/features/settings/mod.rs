@@ -18,7 +18,8 @@ pub(in crate::features) use security_state::{
 pub(in crate::features) use state::{
     KeybindingPresentationState, KeywordHighlightPresentationState, SearchEngineMenu,
     SearchEnginePresentationState, SettingsDraftSnapshot, SettingsFeatureFocus,
-    SettingsFeatureInit, SettingsFeatureState, SettingsPersistenceDomain, UiLayoutSettingsUpdate,
+    SettingsFeatureInit, SettingsFeatureState, SettingsPersistenceDomain,
+    SettingsWorkspaceLayoutDraft, UiLayoutSettingsUpdate, WorkspaceLayoutPreferenceDraft,
 };
 pub(super) fn init_key_bindings(cx: &mut gpui::App) {
     // Let the picker controls receive raw keys instead of the enclosing dialog's

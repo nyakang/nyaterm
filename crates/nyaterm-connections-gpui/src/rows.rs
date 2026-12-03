@@ -32,6 +32,18 @@ pub fn saved_connection_row(
     view: ConnectionRow,
     hover_viewport: &gpui::ScrollHandle,
 ) -> Stateful<Div> {
+    saved_connection_row_with_metrics(
+        view,
+        hover_viewport,
+        nyaterm_ui::sizing::UiMetrics::default(),
+    )
+}
+
+pub fn saved_connection_row_with_metrics(
+    view: ConnectionRow,
+    hover_viewport: &gpui::ScrollHandle,
+    metrics: nyaterm_ui::sizing::UiMetrics,
+) -> Stateful<Div> {
     let selected = view.selected;
     let keyboard_active = view.keyboard_active;
     let show_before = view.drop_before;
@@ -44,7 +56,7 @@ pub fn saved_connection_row(
         .id(SharedString::from(row_selector.clone()))
         .debug_selector(move || row_selector.clone())
         .relative()
-        .h(px(CONNECTION_LIST_ROW_HEIGHT_PX))
+        .h(px(metrics.connection_row_height()))
         // The list scrolls sideways, so a row is at least the panel width and
         // grows past it when the name is long.
         .min_w(relative(1.))

@@ -12,6 +12,7 @@ mod discovery;
 pub(in crate::features) mod harness;
 mod history;
 mod panel;
+pub(in crate::features) mod pending;
 mod presentation;
 mod providers;
 mod settings;

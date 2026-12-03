@@ -1,4 +1,5 @@
 mod images;
+pub mod navigation;
 
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,8 @@ pub struct NyaMarkdown {
     code_block_actions: Option<NyaCodeBlockActions>,
     code_block_presenter: Option<NyaCodeBlockPresenter>,
     image_policy: NyaMarkdownImagePolicy,
+    source_layout: Option<(u64, navigation::NyaMarkdownLayoutHandler)>,
+    fragment_handler: Option<navigation::NyaMarkdownFragmentHandler>,
 }
 
 impl NyaMarkdown {
@@ -33,6 +36,8 @@ impl NyaMarkdown {
             code_block_actions: None,
             code_block_presenter: None,
             image_policy: NyaMarkdownImagePolicy::Existing,
+            source_layout: None,
+            fragment_handler: None,
         }
     }
 
@@ -45,6 +50,8 @@ impl NyaMarkdown {
             code_block_actions: None,
             code_block_presenter: None,
             image_policy: NyaMarkdownImagePolicy::Existing,
+            source_layout: None,
+            fragment_handler: None,
         }
     }
 
@@ -62,6 +69,21 @@ impl NyaMarkdown {
     /// In-flow code headers and decorations that retain native text selection.
     pub fn code_block_presenter(mut self, presenter: NyaCodeBlockPresenter) -> Self {
         self.code_block_presenter = Some(presenter);
+        self
+    }
+
+    /// Observe only this visible presentation, not retained selection clones.
+    pub fn source_layout_handler(
+        mut self,
+        view_id: u64,
+        handler: navigation::NyaMarkdownLayoutHandler,
+    ) -> Self {
+        self.source_layout = Some((view_id, handler));
+        self
+    }
+
+    pub fn fragment_handler(mut self, handler: navigation::NyaMarkdownFragmentHandler) -> Self {
+        self.fragment_handler = Some(handler);
         self
     }
 
@@ -93,6 +115,8 @@ impl RenderOnce for NyaMarkdown {
         }
         if self.state.is_none()
             && self.style.is_none()
+            && self.source_layout.is_none()
+            && self.fragment_handler.is_none()
             && self.code_block_presenter.is_none()
             && self.image_policy == NyaMarkdownImagePolicy::Existing
         {
@@ -122,13 +146,56 @@ impl RenderOnce for NyaMarkdown {
         } else {
             view
         };
+        let view =
+            if let (Some(state), Some((view_id, handler))) = (&self.state, self.source_layout) {
+                let navigation = state.navigation_state();
+                let requested = state.requested_markdown_source();
+                view.on_source_layout(view_id, move |layout, window, cx| {
+                    if layout.document().source() != requested.borrow().as_str() {
+                        return;
+                    }
+                    let syntax = navigation.syntax(layout.document());
+                    handler(
+                        navigation::NyaMarkdownLayout {
+                            token: syntax.token,
+                            view_id: layout.view_id(),
+                            source: syntax.source,
+                            bounds: layout.bounds(),
+                            blocks: layout
+                                .blocks()
+                                .iter()
+                                .map(|block| navigation::NyaMarkdownBlockBounds {
+                                    source_range: block.source_range(),
+                                    bounds: block.bounds(),
+                                })
+                                .collect::<Vec<_>>()
+                                .into(),
+                        },
+                        window,
+                        cx,
+                    );
+                })
+            } else {
+                view
+            };
+        let fragment_handler = self.fragment_handler;
         let style = self
             .style
             .unwrap_or_else(|| NyaTextStyle::themed(cx))
             .foreground_color(window.text_style().color);
         let view = self
             .image_policy
-            .apply(style.apply(view).selectable(true).on_link_click(open_link));
+            .apply(style.apply(view).selectable(true).on_link_click(
+                move |url, event, window, cx| {
+                    if url.starts_with('#')
+                        && let Some(handler) = &fragment_handler
+                    {
+                        handler(url.clone(), window, cx);
+                    } else {
+                        open_link(url, event, window, cx);
+                    }
+                },
+            ));
         if let Some(state) = self.state {
             state.present(view, style, window, cx).into_any_element()
         } else {

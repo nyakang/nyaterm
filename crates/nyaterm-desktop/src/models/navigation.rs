@@ -588,7 +588,8 @@ impl ActivityBarLayoutState {
         self.first_panel_on_side_allowing(side, false)
     }
 
-    pub(crate) fn first_panel_on_side_allowing(
+    #[cfg(test)]
+    fn first_panel_on_side_allowing(
         &self,
         side: PanelSide,
         include_quick_commands: bool,
@@ -646,20 +647,6 @@ impl ActivityBarLayoutState {
             }
         }
         ordered
-    }
-
-    /// Hidden entry ids on one side in rail order.
-    pub(crate) fn hidden_entries_on_side(&self, side: PanelSide) -> Vec<String> {
-        let zones = match side {
-            PanelSide::Left => [ActivityBarZone::LeftTop, ActivityBarZone::LeftBottom],
-            PanelSide::Right => [ActivityBarZone::RightTop, ActivityBarZone::RightBottom],
-        };
-        zones
-            .into_iter()
-            .flat_map(|zone| self.zone(zone))
-            .filter(|id| self.is_hidden(id))
-            .cloned()
-            .collect()
     }
 
     /// Merge a reorder of visible ids back into their existing visible slots.

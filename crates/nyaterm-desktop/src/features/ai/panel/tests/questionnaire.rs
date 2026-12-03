@@ -255,6 +255,80 @@ fn questionnaire_draft_survives_scope_switch_and_stale_events_cannot_answer_or_r
 }
 
 #[test]
+fn focus_pending_entry_reopens_background_questionnaire_without_losing_its_draft() {
+    let root = TestConfigDir::new("nyaterm-questionnaire-focus-pending");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, vcx) = sized_host(&mut cx, root.path(), 300.);
+    vcx.update(|_, cx| app.update(cx, |app, _| app.ai.switch_scope("terminal:owner")));
+    let (_, _, questionnaire) = ask(
+        &app,
+        vcx,
+        json!([{"id": "target", "question": "Which target?"}]),
+    );
+    vcx.simulate_input("database host");
+    compact_draw(&app, vcx);
+    let pending = vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.toggle_workspace_focus(cx);
+            app.ai.switch_visible_scope("terminal:other");
+            app.flush_ai_panel_snapshot(cx);
+            assert!(app.workspace_focus_active());
+            assert!(
+                app.ai_panel
+                    .read(cx)
+                    .snapshot()
+                    .unwrap()
+                    .native_questionnaire
+                    .is_none()
+            );
+            let pending = app.workspace_pending_ai_scopes();
+            assert_eq!(pending.len(), 1);
+            assert_eq!(pending[0].scope, "terminal:owner");
+            assert_eq!(pending[0].questions, 1);
+            assert_eq!(app.workspace_pending_count(), 1);
+            pending[0].clone()
+        })
+    });
+    vcx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.reveal_workspace_pending_scope(&pending, window, cx);
+            assert!(app.workspace_focus_active());
+            assert_eq!(app.ai.active_scope_key(), "terminal:owner");
+            assert_eq!(
+                app.ai_panel
+                    .read(cx)
+                    .snapshot()
+                    .unwrap()
+                    .native_questionnaire
+                    .as_ref(),
+                Some(&questionnaire)
+            );
+            assert_eq!(
+                questionnaire.read(cx).answer("target", cx).as_deref(),
+                Some("database host")
+            );
+            let side = app
+                .panel_side_for_item(crate::models::NavItem::AiAssistant)
+                .unwrap();
+            assert_eq!(
+                app.shell.panels.floating_panel(side),
+                Some(crate::models::NavItem::AiAssistant)
+            );
+            app.cancel_ai_chat(cx);
+            app.ai.switch_visible_scope("terminal:other");
+            app.reveal_workspace_pending_scope(&pending, window, cx);
+            assert_eq!(
+                app.ai.active_scope_key(),
+                "terminal:other",
+                "resolved menu entries must not steal focus"
+            );
+            assert_eq!(app.workspace_pending_count(), 0);
+        });
+    });
+}
+
+#[test]
 fn leaving_a_questionnaire_cancels_delayed_choice_confirmation_but_keeps_its_draft() {
     let root = TestConfigDir::new("nyaterm-questionnaire-pending-choice");
     let mut cx = TestAppContext::single();

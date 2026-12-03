@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 
 use crate::ai::RiskLevel;
 
-pub const QUICK_COMMAND_SEGMENTED_SEND_MAX_INTERVAL_MS: u64 = 60_000;
 pub const QUICK_COMMAND_SEGMENTED_SEND_LINE_INTERVAL_MS: u64 = 1_000;
 pub const QUICK_COMMAND_SEGMENTED_SEND_CHARACTER_INTERVAL_MS: u64 = 20;
 
@@ -49,10 +48,7 @@ impl Default for QuickCommandSegmentedSend {
 
 impl QuickCommandSegmentedSend {
     pub fn validate(&self) -> Result<(), String> {
-        if self.unsupported.is_some()
-            || self.version != 1
-            || self.interval_ms > QUICK_COMMAND_SEGMENTED_SEND_MAX_INTERVAL_MS
-        {
+        if self.unsupported.is_some() || self.version != 1 {
             return Err("Unsupported or invalid segmented-send configuration; update NyaTerm before using it".into());
         }
         Ok(())
@@ -100,9 +96,6 @@ impl<'de> Deserialize<'de> for QuickCommandSegmentedSend {
                 _ => return None,
             };
             let interval_ms = object.get("interval_ms")?.as_u64()?;
-            if interval_ms > QUICK_COMMAND_SEGMENTED_SEND_MAX_INTERVAL_MS {
-                return None;
-            }
             let extra = object
                 .iter()
                 .filter(|(key, _)| !matches!(key.as_str(), "mode" | "interval_ms" | "version"))
@@ -763,11 +756,80 @@ mod tests {
 
     #[test]
     fn unsupported_intervals_are_preserved_but_not_executable() {
-        for interval_ms in [-1, 60_001] {
+        for interval_ms in [
+            serde_json::json!(-1),
+            serde_json::json!(0.5),
+            serde_json::json!("1000"),
+            serde_json::json!(null),
+            serde_json::from_str("18446744073709551616").unwrap(),
+        ] {
             let value = serde_json::json!({"mode": "line", "interval_ms": interval_ms});
             let send: QuickCommandSegmentedSend = serde_json::from_value(value.clone()).unwrap();
             assert!(send.validate().is_err());
             assert_eq!(serde_json::to_value(send).unwrap(), value);
+        }
+    }
+
+    #[test]
+    fn legacy_and_long_segmented_intervals_keep_the_wire_format_and_unknown_fields() {
+        for interval_ms in [
+            0,
+            1,
+            20,
+            1_000,
+            60_000,
+            60_001,
+            300_000,
+            3_600_000,
+            86_400_000,
+            u64::MAX,
+        ] {
+            for mode in ["line", "character"] {
+                let value = serde_json::json!({
+                    "id": "paced",
+                    "label": "Paced",
+                    "command": "first\nsecond",
+                    "execution_mode": "append",
+                    "segmented_send": {
+                        "mode": mode,
+                        "interval_ms": interval_ms,
+                        "extension": {"keep": true}
+                    },
+                    "future_property": {"keep": true}
+                });
+                let command: QuickCommand = serde_json::from_value(value.clone()).unwrap();
+                let send = command.segmented_send.as_ref().unwrap();
+                assert!(send.validate().is_ok());
+                assert_eq!(send.interval_ms, interval_ms);
+                let saved = serde_json::to_value(&command).unwrap();
+                assert_eq!(saved["segmented_send"]["version"], 1);
+                assert_eq!(saved["segmented_send"]["mode"], mode);
+                assert_eq!(saved["segmented_send"]["interval_ms"], interval_ms);
+                assert_eq!(
+                    saved["segmented_send"]["extension"],
+                    value["segmented_send"]["extension"]
+                );
+                assert_eq!(saved["future_property"], value["future_property"]);
+                assert_eq!(
+                    serde_json::from_value::<QuickCommand>(saved.clone()).unwrap(),
+                    command
+                );
+
+                let exported = export_quick_commands_json(QuickCommandsConfig {
+                    commands: vec![command],
+                    categories: Vec::new(),
+                })
+                .unwrap();
+                let exported: serde_json::Value = serde_json::from_str(&exported).unwrap();
+                assert_eq!(
+                    exported["commands"][0]["segmented_send"],
+                    saved["segmented_send"]
+                );
+                assert_eq!(
+                    exported["commands"][0]["future_property"],
+                    value["future_property"]
+                );
+            }
         }
     }
 

@@ -146,10 +146,14 @@ pub(super) fn open_window(app: Entity<NyaTermApp>, cx: &mut App) {
     let spec = ChildWindowSpec::modal_editor(t!("automation.title").into_owned(), 1040., 720.)
         .min_size(760., 520.);
     let chrome = spec.chrome();
-    let options = child_window_options(&spec, app.read(cx).shell.main_window(), cx);
+    let parent = app.read(cx).shell.main_window();
+    let options = child_window_options(&spec, parent, cx);
     let close_app = app.clone();
     let view_app = app.clone();
     let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
+        if let Some(parent) = parent {
+            nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
+        }
         window.on_window_should_close(cx, move |window, cx| {
             if window.has_active_nya_dialog(cx) {
                 return false;

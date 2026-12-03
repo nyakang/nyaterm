@@ -33,7 +33,7 @@ impl SendCommandTab {
                 target: SendCommandTarget::Current,
                 count: Some(1),
                 count_input: "1".to_string(),
-                interval_seconds: 1.0,
+                interval_ms: 1_000,
                 interval_input: "1.00".to_string(),
             },
         }
@@ -132,7 +132,7 @@ impl SendCommandFeatureState {
         options.apply_count_input(false);
         options.count_input = options.count_label();
         if nyaterm_core::send_command::parse_interval_ms(&options.interval_input).is_none() {
-            options.interval_seconds = 1.0;
+            options.interval_ms = 1_000;
         }
         options.sync_interval_input();
         let new_id = self.add_tab(cx);

@@ -491,10 +491,7 @@ pub fn parse_interval_ms(input: &str) -> Option<u64> {
     } else {
         fraction.parse::<u64>().ok()? * 10u64.pow(3 - fraction.len() as u32)
     };
-    seconds
-        .checked_mul(1_000)?
-        .checked_add(fraction)
-        .filter(|value| *value <= 60_000)
+    seconds.checked_mul(1_000)?.checked_add(fraction)
 }
 
 pub fn format_interval_ms(interval: u64) -> String {

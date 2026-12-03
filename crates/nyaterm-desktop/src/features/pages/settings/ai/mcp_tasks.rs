@@ -1,7 +1,7 @@
 use crate::features::pages::settings::panel::SettingsPanel;
 use gpui::{Context, IntoElement, div, prelude::*, px, rgb};
 use nyaterm_mcp_protocol::{TerminalJobStatus, TerminalProcessState};
-use nyaterm_ui::{NyaButton, NyaScrollable};
+use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaScrollable};
 use rust_i18n::t;
 
 fn status_label(status: TerminalJobStatus) -> String {
@@ -49,11 +49,14 @@ impl SettingsPanel {
         let palette = self.theme_palette();
         let view = self.ai.background_tasks.clone();
         let mut body = div().flex().flex_col().gap_3().child(
-            NyaButton::new("mcp-background-tasks", t!("ai.mcp.tasks.title"))
-                .form_control()
-                .on_click(cx.listener(|panel, _, _, cx| {
-                    panel.with_app(cx, |app, cx| app.toggle_background_tasks(cx));
-                })),
+            div().flex().justify_end().child(
+                NyaButton::new("mcp-background-tasks", t!("ai.mcp.tasks.title"))
+                    .form_control()
+                    .variant(NyaButtonVariant::Ghost)
+                    .on_click(cx.listener(|panel, _, _, cx| {
+                        panel.with_app(cx, |app, cx| app.toggle_background_tasks(cx));
+                    })),
+            ),
         );
         if !view.open {
             return body;

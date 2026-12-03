@@ -6,6 +6,7 @@ use gpui::{
     prelude::*, px, rgb, svg,
 };
 
+use crate::sizing::UiMetrics;
 use crate::theme::ThemePalette;
 
 /// Tauri EmptyWorkspaceState row: action label (primary) + shortcut key chips.
@@ -315,6 +316,29 @@ pub fn panel_header_icon_button(
     enabled: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
+    panel_header_icon_button_with_metrics(
+        palette,
+        id,
+        icon_path,
+        tooltip,
+        icon_color,
+        enabled,
+        UiMetrics::default(),
+        on_click,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn panel_header_icon_button_with_metrics(
+    palette: ThemePalette,
+    id: impl Into<String>,
+    icon_path: &'static str,
+    tooltip: impl Into<String>,
+    icon_color: Option<u32>,
+    enabled: bool,
+    metrics: UiMetrics,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> gpui::Stateful<gpui::Div> {
     panel_header_icon_button_body(
         palette,
         id.into(),
@@ -322,6 +346,7 @@ pub fn panel_header_icon_button(
         tooltip.into(),
         icon_color,
         enabled,
+        metrics,
     )
     .on_click(move |event, window, cx| {
         if enabled {
@@ -338,11 +363,12 @@ fn panel_header_icon_button_body(
     tooltip: String,
     icon_color: Option<u32>,
     enabled: bool,
+    metrics: UiMetrics,
 ) -> gpui::Stateful<gpui::Div> {
     div()
         .id(SharedString::from(id.clone()))
         .debug_selector(move || id.clone())
-        .size(px(28.))
+        .size(px(metrics.panel_action_size()))
         .flex_none()
         .flex()
         .items_center()
@@ -385,7 +411,32 @@ pub fn panel_header_with_actions(
     background: gpui::Rgba,
     actions: Option<AnyElement>,
 ) -> impl IntoElement {
-    panel_header_with_actions_body(title.into(), meta.into(), palette, background, actions)
+    panel_header_with_actions_with_metrics(
+        title,
+        meta,
+        palette,
+        background,
+        actions,
+        UiMetrics::default(),
+    )
+}
+
+pub fn panel_header_with_actions_with_metrics(
+    title: impl Into<SharedString>,
+    meta: impl Into<SharedString>,
+    palette: ThemePalette,
+    background: gpui::Rgba,
+    actions: Option<AnyElement>,
+    metrics: UiMetrics,
+) -> impl IntoElement {
+    panel_header_with_actions_body(
+        title.into(),
+        meta.into(),
+        palette,
+        background,
+        actions,
+        metrics,
+    )
 }
 
 // Share the visual tree and unwind paths across input types.
@@ -396,6 +447,7 @@ fn panel_header_with_actions_body(
     palette: ThemePalette,
     background: gpui::Rgba,
     actions: Option<AnyElement>,
+    metrics: UiMetrics,
 ) -> gpui::Div {
     let show_meta = !meta.is_empty();
     let heading = div()
@@ -425,7 +477,13 @@ fn panel_header_with_actions_body(
                     .child(meta),
             )
         });
-    panel_header_shell(heading.into_any_element(), palette, background, actions)
+    panel_header_shell(
+        heading.into_any_element(),
+        palette,
+        background,
+        actions,
+        metrics,
+    )
 }
 pub fn conversation_panel_header_with_actions(
     title: impl Into<SharedString>,
@@ -433,7 +491,23 @@ pub fn conversation_panel_header_with_actions(
     background: gpui::Rgba,
     actions: Option<AnyElement>,
 ) -> impl IntoElement {
-    conversation_panel_header_with_actions_body(title.into(), palette, background, actions)
+    conversation_panel_header_with_actions_with_metrics(
+        title,
+        palette,
+        background,
+        actions,
+        UiMetrics::default(),
+    )
+}
+
+pub fn conversation_panel_header_with_actions_with_metrics(
+    title: impl Into<SharedString>,
+    palette: ThemePalette,
+    background: gpui::Rgba,
+    actions: Option<AnyElement>,
+    metrics: UiMetrics,
+) -> impl IntoElement {
+    conversation_panel_header_with_actions_body(title.into(), palette, background, actions, metrics)
 }
 
 // Share the visual tree and unwind paths across input types.
@@ -443,6 +517,7 @@ fn conversation_panel_header_with_actions_body(
     palette: ThemePalette,
     background: gpui::Rgba,
     actions: Option<AnyElement>,
+    metrics: UiMetrics,
 ) -> gpui::Div {
     let heading = div()
         .debug_selector(|| "ai-conversation-title".into())
@@ -454,7 +529,13 @@ fn conversation_panel_header_with_actions_body(
         .text_size(px(11.))
         .text_color(rgb(palette.text_muted))
         .child(title);
-    panel_header_shell(heading.into_any_element(), palette, background, actions)
+    panel_header_shell(
+        heading.into_any_element(),
+        palette,
+        background,
+        actions,
+        metrics,
+    )
 }
 #[inline(never)]
 fn panel_header_shell(
@@ -462,17 +543,18 @@ fn panel_header_shell(
     palette: ThemePalette,
     background: gpui::Rgba,
     actions: Option<AnyElement>,
+    metrics: UiMetrics,
 ) -> gpui::Div {
     // Keep controls in flow; narrow panels may need another row for actions.
     div()
-        .min_h(px(36.))
+        .min_h(px(metrics.panel_header_height()))
         .flex_none()
         .flex()
         .flex_wrap()
         .items_center()
         .justify_between()
-        .gap_x_3()
-        .px_3()
+        .gap_x(px(metrics.panel_padding()))
+        .px(px(metrics.panel_padding()))
         .py(px(3.))
         .border_b_1()
         .border_color(rgb(palette.border))
@@ -497,11 +579,20 @@ pub fn number_input_box_from_state(
     palette: crate::ThemePalette,
     field: Entity<NyaNumberInputState>,
 ) -> impl IntoElement {
+    number_input_box_from_state_with_metrics(id, palette, field, UiMetrics::default())
+}
+
+pub fn number_input_box_from_state_with_metrics(
+    id: SharedString,
+    palette: crate::ThemePalette,
+    field: Entity<NyaNumberInputState>,
+    metrics: UiMetrics,
+) -> impl IntoElement {
     div()
         .id(id)
         // The form or toolbar owns the width, just as for text inputs and selects.
         .w_full()
-        .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
+        .h(px(metrics.form_control_height()))
         .min_w_0()
         .flex()
         .items_center()
@@ -511,7 +602,7 @@ pub fn number_input_box_from_state(
                 .flex_1()
                 .text_xs()
                 .text_color(rgb(palette.text))
-                .child(NyaNumberInput::new(&field)),
+                .child(NyaNumberInput::new(&field).metrics(metrics)),
         )
 }
 
@@ -554,7 +645,7 @@ pub fn compact_id(value: &str) -> String {
     }
 }
 
-use crate::{NYA_FORM_CONTROL_HEIGHT_PX, NyaNumberInput, NyaNumberInputState};
+use crate::{NyaNumberInput, NyaNumberInputState};
 use gpui::Entity;
 
 #[cfg(test)]

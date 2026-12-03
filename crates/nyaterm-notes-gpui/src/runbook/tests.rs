@@ -1,6 +1,6 @@
 use super::{
     RunbookAction, RunbookHandler, RunbookView, Target, code_presentation, has_executable_code,
-    run_menu,
+    run_menu, run_tooltip, target_items,
 };
 use gpui::{
     AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
@@ -62,6 +62,8 @@ fn unavailable_default_keeps_temporary_run_and_insert_actions(cx: &mut TestAppCo
         targets: vec![Target {
             key: "other".into(),
             label: "Development".into(),
+            details: "Development localhost".into(),
+            environment: Some(nyaterm_core::terminal::script::ScriptEnvironment::Posix),
             available: true,
             insert_available: true,
             multiline_insert_available: false,
@@ -71,13 +73,14 @@ fn unavailable_default_keeps_temporary_run_and_insert_actions(cx: &mut TestAppCo
     let items = run_menu(&view, "pwd", "bash", &handler);
     assert!(items[1].test_presentation().3);
     assert!(items[2].test_presentation().3);
-    let submenu = items.last().unwrap().children().unwrap()[0]
-        .children()
-        .unwrap();
-    assert!(!submenu[0].test_presentation().3);
-    assert!(!submenu[1].test_presentation().3);
+    let run_targets = items[items.len() - 2].children().unwrap();
+    let insert_targets = items.last().unwrap().children().unwrap();
+    assert!(!run_targets[0].test_presentation().3);
+    assert!(!insert_targets[0].test_presentation().3);
+    assert!(run_targets[0].children().is_none());
+    assert!(insert_targets[0].children().is_none());
     vcx.update(|window, cx| {
-        submenu[1].test_on_click().unwrap()(&gpui::ClickEvent::default(), window, cx);
+        insert_targets[0].test_on_click().unwrap()(&gpui::ClickEvent::default(), window, cx);
     });
     assert_eq!(
         *actions.lock().unwrap(),
@@ -85,11 +88,44 @@ fn unavailable_default_keeps_temporary_run_and_insert_actions(cx: &mut TestAppCo
     );
     assert_eq!(view.selected_key.as_deref(), Some("disconnected"));
     let multiline = run_menu(&view, "pwd\nls", "bash", &handler);
-    let submenu = multiline.last().unwrap().children().unwrap()[0]
-        .children()
-        .unwrap();
-    assert!(!submenu[0].test_presentation().3);
-    assert!(submenu[1].test_presentation().3);
+    let run_targets = multiline[multiline.len() - 2].children().unwrap();
+    let insert_targets = multiline.last().unwrap().children().unwrap();
+    assert!(!run_targets[0].test_presentation().3);
+    assert!(insert_targets[0].test_presentation().3);
+}
+
+#[test]
+fn disconnected_target_can_be_cleared_without_any_available_sessions() {
+    let view = RunbookView {
+        selected_key: Some("disconnected".into()),
+        selected_label: Some("Production".into()),
+        ..Default::default()
+    };
+    let handler: RunbookHandler = Arc::new(|_, _, _| {});
+    let items = target_items(&view, &handler);
+    assert_eq!(items.len(), 1);
+    assert!(!items[0].test_presentation().3);
+    assert!(items[0].test_on_click().is_some());
+}
+
+#[test]
+fn python_tooltip_uses_the_selected_shell_and_preserves_target_details() {
+    use nyaterm_core::terminal::script::ScriptEnvironment;
+    let mut view = RunbookView {
+        selected_label: Some("Target".into()),
+        selected_details: Some("Target at localhost".into()),
+        selected_environment: Some(ScriptEnvironment::Posix),
+        ..Default::default()
+    };
+    let posix = run_tooltip(&view, "python");
+    assert!(posix.contains("python3"));
+    assert!(posix.contains("Target at localhost"));
+    view.selected_environment = Some(ScriptEnvironment::PowerShell);
+    let powershell = run_tooltip(&view, "python");
+    assert!(powershell.contains("python"));
+    assert!(!powershell.contains("python3"));
+    view.selected_environment = None;
+    assert!(!run_tooltip(&view, "python").contains("python3"));
 }
 
 struct CodeFixture {
