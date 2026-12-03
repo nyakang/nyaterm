@@ -26,6 +26,7 @@ pub mod overlay;
 pub mod plot;
 mod popover;
 pub mod presentation;
+pub mod questionnaire;
 pub mod resize_handle;
 mod root;
 mod selectable_text;

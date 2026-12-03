@@ -486,6 +486,7 @@
       "plan": "任務計畫",
       "waitingForUser": "等待你的回答",
       "answerPlaceholder": "自由文字回答…",
+      "customAnswer": "自訂回答",
       "submitAnswers": "提交回答",
       "cancelRun": "取消任務",
       "verified": "已驗證",

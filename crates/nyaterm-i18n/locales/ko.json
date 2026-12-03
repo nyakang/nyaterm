@@ -486,6 +486,7 @@
       "plan": "작업 계획",
       "waitingForUser": "사용자 응답 대기 중",
       "answerPlaceholder": "자유 응답…",
+      "customAnswer": "직접 입력",
       "submitAnswers": "답변 제출",
       "cancelRun": "작업 취소",
       "verified": "검증됨",

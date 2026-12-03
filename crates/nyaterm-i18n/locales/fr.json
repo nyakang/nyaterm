@@ -486,6 +486,7 @@
       "plan": "Plan de tâche",
       "waitingForUser": "En attente de vos réponses",
       "answerPlaceholder": "Réponse libre…",
+      "customAnswer": "Réponse personnalisée",
       "submitAnswers": "Envoyer les réponses",
       "cancelRun": "Annuler la tâche",
       "verified": "Vérifié",

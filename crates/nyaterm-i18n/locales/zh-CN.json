@@ -986,6 +986,7 @@
       "submitAnswers": "继续",
       "cancelRun": "取消任务",
       "answerPlaceholder": "选择选项或输入回答",
+      "customAnswer": "自定义回答",
       "verified": "已验证",
       "unverified": "未验证",
       "blocked": "受阻"

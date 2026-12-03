@@ -486,6 +486,7 @@
       "plan": "タスク計画",
       "waitingForUser": "回答を待っています",
       "answerPlaceholder": "自由に回答…",
+      "customAnswer": "自由回答",
       "submitAnswers": "回答を送信",
       "cancelRun": "タスクをキャンセル",
       "verified": "検証済み",

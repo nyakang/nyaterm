@@ -128,7 +128,12 @@ fn control_batch_stops_at_the_question_and_cancelled_answers_cannot_execute_its_
             assert!(!nyaterm_ai_gpui::messages::show_activity_step(plan_step));
             assert!(app.ai.native_request_context().unwrap().turns.is_empty());
             app.cancel_ai_chat(cx);
-            app.submit_native_agent_answers(&view.run_id, "ask", cx);
+            app.submit_native_agent_answers(
+                &view.run_id,
+                "ask",
+                &[("target".into(), "server".into())],
+                cx,
+            );
             assert_eq!(
                 app.ai.native_run_view().unwrap().status,
                 AgentRunStatus::Cancelled

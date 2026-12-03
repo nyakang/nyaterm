@@ -986,6 +986,7 @@
       "submitAnswers": "Continue",
       "cancelRun": "Cancel task",
       "answerPlaceholder": "Choose an option or enter an answer",
+      "customAnswer": "Custom answer",
       "verified": "Verified",
       "unverified": "Unverified",
       "blocked": "Blocked"

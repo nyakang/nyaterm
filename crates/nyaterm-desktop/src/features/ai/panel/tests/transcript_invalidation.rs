@@ -114,7 +114,6 @@ fn native_run_details_remeasure_when_borrowed_summary_stays_the_same() {
             question: "Which directory?".into(),
             options: None,
         }],
-        answers: Default::default(),
         verification: Some(AgentVerification {
             status: AgentVerificationStatus::Unverified,
             summary: "Pending verification".into(),
@@ -125,15 +124,12 @@ fn native_run_details_remeasure_when_borrowed_summary_stays_the_same() {
         .iter()
         .position(|row| matches!(row, AiTranscriptRow::NativeRun { .. }))
         .unwrap();
-    for field in ["call", "question", "answer", "verification"] {
+    for field in ["call", "question", "verification"] {
         let mut next = previous.clone();
         let run = next.native_run.as_mut().unwrap();
         match field {
             "call" => run.call_id = Some("another-call".into()),
             "question" => run.questions[0].question = "Which destination directory?".into(),
-            "answer" => {
-                run.answers.insert("question".into(), "/tmp".into());
-            }
             "verification" => {
                 run.verification.as_mut().unwrap().summary = "New evidence".into();
             }
