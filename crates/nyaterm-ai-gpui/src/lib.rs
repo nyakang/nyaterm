@@ -11,6 +11,7 @@ pub mod composer;
 pub mod layout;
 pub mod messages;
 pub mod presentation;
+pub mod questionnaire;
 pub mod tool_call;
 
 pub mod attachments;

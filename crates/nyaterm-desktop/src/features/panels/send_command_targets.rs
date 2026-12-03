@@ -1,4 +1,4 @@
-//! One projection for the picker, send summary, terminal markers and delivery.
+//! One projection for the picker, send summary, target previews and delivery.
 use std::collections::HashSet;
 
 use gpui::Context;
@@ -309,8 +309,6 @@ impl NyaTermApp {
         SendTargetResolution { rows, mode_label }
     }
 
-    // Eligibility is also used by lightweight terminal/tab markers; they must
-    // not rebuild and format the entire workspace projection for every pane.
     fn send_command_target_status(&self, id: &str) -> (bool, Option<UnavailableTarget>) {
         let frozen = self.send_command.frozen_targets();
         let mode = self.send_command.target();
@@ -392,13 +390,9 @@ impl NyaTermApp {
         }
     }
 
-    pub(in crate::features) fn send_command_target_marker(&self, id: &str) -> (bool, bool) {
-        if self.shell.bottom_panel_mode() != BottomPanelMode::CommandSend {
-            return (false, false);
-        }
-        let preview = self.send_command.previewed_target() == Some(id);
-        let (selected, unavailable) = self.send_command_target_status(id);
-        (selected && unavailable.is_none(), preview)
+    pub(in crate::features) fn send_command_target_preview(&self, id: &str) -> bool {
+        self.shell.bottom_panel_mode() == BottomPanelMode::CommandSend
+            && self.send_command.previewed_target() == Some(id)
     }
 }
 

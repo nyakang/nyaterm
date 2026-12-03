@@ -428,13 +428,13 @@ impl NyaTermApp {
         &mut self,
         run_id: &str,
         call_id: &str,
+        answers: &[(String, String)],
         cx: &mut Context<Self>,
     ) {
-        let Some(answers) = self.ai.native_answers(run_id, call_id) else {
+        let Some(answers) = self.ai.native_answers(run_id, call_id, answers) else {
             return;
         };
         self.record_native_control_audit("request_user_input", true, cx);
-        self.forget_text_inputs(&format!("ai.agent-answer.{run_id}."));
         if self.ai.complete_native_call(
             run_id,
             AgentToolResult {
@@ -453,61 +453,6 @@ impl NyaTermApp {
             self.start_native_agent_continuation(cx);
             self.defer_ai_panel_snapshot_flush(cx);
         }
-    }
-
-    pub(in crate::features) fn submit_native_answer_input(
-        &mut self,
-        id: &str,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(view) = self.ai.native_run_view() else {
-            return;
-        };
-        let Some(call_id) = view.call_id else {
-            return;
-        };
-        if view.questions.iter().enumerate().any(|(index, _)| {
-            id == super::panel::harness::answer_input_id(&view.run_id, &call_id, index)
-        }) {
-            self.submit_native_agent_answers(&view.run_id, &call_id, cx);
-        }
-    }
-
-    pub(in crate::features) fn apply_native_answer_input(
-        &mut self,
-        id: &str,
-        text: String,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(view) = self.ai.native_run_view() else {
-            return;
-        };
-        let Some(call_id) = view.call_id else {
-            return;
-        };
-        for (index, question) in view.questions.iter().enumerate() {
-            if id == super::panel::harness::answer_input_id(&view.run_id, &call_id, index) {
-                self.apply_native_agent_answer(&view.run_id, &call_id, &question.id, text, cx);
-                return;
-            }
-        }
-    }
-
-    pub(in crate::features) fn apply_native_agent_answer(
-        &mut self,
-        run_id: &str,
-        call_id: &str,
-        question_id: &str,
-        text: String,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let accepted = self
-            .ai
-            .set_native_answer(run_id, call_id, question_id, text);
-        if accepted {
-            self.defer_ai_panel_snapshot_flush(cx);
-        }
-        accepted
     }
 
     pub(in crate::features) fn dispatch_native_terminal_execute(

@@ -45,6 +45,42 @@ fn execute(
 }
 
 #[test]
+fn antigravity_preset_launches_acp_for_inspection_authentication_and_prompt() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut profile = ExternalAgentProfile::new("antigravity-fixture".into(), "antigravity");
+    profile.enabled = true;
+    profile.executable = env!("CARGO_BIN_EXE_nyaterm-acp-test-agent").into();
+    profile.working_directory = Some(directory.path().to_string_lossy().into_owned());
+    let cancel = AtomicBool::new(false);
+    let mut auth_methods = Vec::new();
+    execute(&profile, AgentOperation::Inspect, &cancel, &mut |event| {
+        if let AgentEvent::Capabilities {
+            auth_methods: methods,
+            ..
+        } = event
+        {
+            auth_methods = methods;
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(auth_methods.len(), 1);
+    assert_eq!(auth_methods[0].0, "login");
+    execute(
+        &profile,
+        AgentOperation::Authenticate {
+            method: auth_methods[0].0.clone(),
+        },
+        &cancel,
+        &mut |_| Ok(()),
+    )
+    .unwrap();
+    let result = execute(&profile, prompt(None), &cancel, &mut |_| Ok(())).unwrap();
+    assert_eq!(result.text, "fresh");
+    assert!(result.binding.is_some());
+}
+
+#[test]
 fn handshake_optional_auth_models_and_fresh_process_resume() {
     let directory = tempfile::tempdir().unwrap();
     for scenario in ["modern-model", "legacy-model"] {

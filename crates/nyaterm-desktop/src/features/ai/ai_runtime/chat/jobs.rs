@@ -24,9 +24,6 @@ impl NyaTermApp {
         {
             self.record_native_control_audit("request_user_input", false, cx);
         }
-        if let Some(view) = self.ai.native_run_view() {
-            self.forget_text_inputs(&format!("ai.agent-answer.{}.", view.run_id));
-        }
         self.mcp
             .capabilities
             .terminal_executions

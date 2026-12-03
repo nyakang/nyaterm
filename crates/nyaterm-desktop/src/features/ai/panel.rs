@@ -89,7 +89,7 @@ pub(in crate::features) struct AiPanelSnapshot {
     pub native_run: Option<super::state::harness::NativeRunView>,
     pub native_approvals: Arc<[NativeCapabilityApproval]>,
     pub acp_approvals: Arc<[nyaterm_core::ai::external_agents::AcpPermissionView]>,
-    pub native_answer_inputs: Vec<Entity<nyaterm_ui::NyaInputState>>,
+    pub native_questionnaire: Option<Entity<nyaterm_ui::questionnaire::NyaQuestionnaireState>>,
     pub chrome: AiPanelChrome,
     pub ui_font_family: SharedString,
     pub enabled: bool,
@@ -179,10 +179,15 @@ pub(in crate::features) struct AiPanel {
     model_scroll: ScrollHandle,
     history_scroll: ScrollHandle,
     picker_reveal_pending: bool,
-    focused_question: Option<(String, String)>,
+    focused_question: Option<(
+        String,
+        String,
+        Entity<nyaterm_ui::questionnaire::NyaQuestionnaireState>,
+    )>,
     layout: AiPanelLayout,
     composer_layout: AiComposerLayout,
     prompt_observation: Option<Subscription>,
+    questionnaire_observation: Option<Subscription>,
     reasoning_slider: Option<reasoning::ReasoningSlider>,
     #[cfg(test)]
     paint_count: usize,
@@ -212,6 +217,7 @@ impl AiPanel {
             layout: AiPanelLayout::default(),
             composer_layout: AiComposerLayout::default(),
             prompt_observation: None,
+            questionnaire_observation: None,
             reasoning_slider: None,
             #[cfg(test)]
             paint_count: 0,
@@ -232,6 +238,25 @@ impl AiPanel {
         {
             self.prompt_observation =
                 Some(cx.observe(&snapshot.prompt_input, |_, _, cx| cx.notify()));
+        }
+        if self
+            .snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.native_questionnaire.as_ref())
+            != snapshot.native_questionnaire.as_ref()
+        {
+            self.questionnaire_observation = snapshot.native_questionnaire.as_ref().map(|state| {
+                cx.observe(state, |panel, _, cx| {
+                    if let Some(index) = panel.transcript_rows.iter().position(|row| {
+                        matches!(row, AiTranscriptRow::NativeRun { history: false, .. })
+                    }) {
+                        panel.transcript_scroll.update(cx, |scroll, cx| {
+                            scroll.remeasure_items(index..index + 1, cx);
+                        });
+                    }
+                    cx.notify();
+                })
+            });
         }
         self.sync_reasoning_slider(&snapshot, cx);
         snapshot.index = Arc::new(nyaterm_ai_gpui::transcript::TranscriptIndex::build(
@@ -1833,15 +1858,28 @@ impl gpui::Render for AiPanel {
                 window.focus(&focus, cx);
             }
         }
+        if let Some((_, _, previous)) = &self.focused_question
+            && self
+                .snapshot
+                .as_ref()
+                .and_then(|snapshot| snapshot.native_questionnaire.as_ref())
+                != Some(previous)
+        {
+            previous.update(cx, |state, cx| state.deactivate(window, cx));
+        }
         if let Some(snapshot) = &self.snapshot
             && let Some(view) = snapshot.native_run.as_ref().filter(|view| {
                 view.status == nyaterm_core::ai::harness::AgentRunStatus::WaitingForUser
             })
-            && let (Some(call_id), Some(input)) =
-                (&view.call_id, snapshot.native_answer_inputs.first())
+            && let (Some(call_id), Some(questionnaire)) =
+                (&view.call_id, snapshot.native_questionnaire.as_ref())
         {
             let key = (view.run_id.clone(), call_id.clone());
-            if self.focused_question.as_ref() != Some(&key) {
+            if self
+                .focused_question
+                .as_ref()
+                .is_none_or(|(run, call, _)| (run, call) != (&key.0, &key.1))
+            {
                 if let Some(index) = self.transcript_rows.iter().position(|row| {
                     matches!(row, AiTranscriptRow::NativeRun { run_id, .. } if run_id == &view.run_id)
                 }) {
@@ -1849,9 +1887,17 @@ impl gpui::Render for AiPanel {
                         scroll.scroll_to_item(index, cx);
                     });
                 }
-                window.focus(&input.read(cx).focus_handle(), cx);
-                self.focused_question = Some(key);
+                questionnaire.update(cx, |state, cx| state.focus(window, cx));
+                self.focused_question = Some((key.0, key.1, questionnaire.clone()));
             }
+        } else if let Some((run_id, _, _)) = self.focused_question.take()
+            && let Some(snapshot) = &self.snapshot
+            && snapshot
+                .native_run
+                .as_ref()
+                .is_some_and(|view| view.run_id == run_id)
+        {
+            window.focus(&snapshot.prompt_input.read(cx).focus_handle(), cx);
         }
         // The virtual list detects width changes itself. Font metrics and
         // translated labels also invalidate heights of off-screen rows.

@@ -9,8 +9,8 @@ use http_body_util::{BodyExt, Full, Limited, combinators::UnsyncBoxBody};
 use hyper::{body::Incoming, service::service_fn};
 use hyper_util::rt::TokioIo;
 use nyaterm_core::{
-    SecretString,
-    ai::mcp_http::{normalize_origin, validate_http_settings},
+    SecretBytes, SecretString,
+    ai::mcp_http::{normalize_origin, validate_http_settings, validate_http_token},
 };
 use nyaterm_mcp_protocol::http_control::{
     CONTROL_VERSION, HttpBootstrap, HttpControlEvent, MAX_CONTROL_BYTES,
@@ -496,20 +496,22 @@ async fn managed() -> Result<(), Box<dyn std::error::Error>> {
         .spawn(move || {
             use std::io::{BufRead, Read};
             let mut input = std::io::BufReader::new(std::io::stdin());
-            let mut line = Vec::new();
+            let mut line = SecretBytes::default();
             let result = (&mut input)
                 .take((MAX_CONTROL_BYTES + 1) as u64)
-                .read_until(b'\n', &mut line);
+                .read_until(b'\n', line.expose_secret_mut());
             let _ = bootstrap_tx.send(result.map(|_| line));
             let mut byte = [0];
             let _ = input.read(&mut byte);
             reader_stop.cancel();
         })?;
     let line = tokio::time::timeout(Duration::from_secs(10), bootstrap_rx).await???;
-    if line.len() > MAX_CONTROL_BYTES || line.last() != Some(&b'\n') {
+    if line.expose_secret().len() > MAX_CONTROL_BYTES || line.expose_secret().last() != Some(&b'\n')
+    {
         return Err("Invalid bootstrap".into());
     }
-    let config: HttpBootstrap = serde_json::from_slice(&line)?;
+    let mut config: HttpBootstrap = serde_json::from_slice(line.expose_secret())?;
+    drop(line);
     if config.version != CONTROL_VERSION
         || config.bridge_port == 0
         || config.bridge_token.is_empty()
@@ -518,8 +520,15 @@ async fn managed() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Invalid bootstrap".into());
     }
     let origins = validate_http_settings(config.port, &config.allowed_origins)?;
+    let token = match config.http_fixed_token.take() {
+        Some(token) => {
+            let token = SecretString::new(token);
+            validate_http_token(token.expose_secret())?;
+            token
+        }
+        None => SecretString::new(hex::encode(rand::random::<[u8; 32]>())),
+    };
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, config.port)).await?;
-    let token = SecretString::new(hex::encode(rand::random::<[u8; 32]>()));
     if ct.is_cancelled() {
         return Err("Parent disconnected".into());
     }
@@ -539,10 +548,11 @@ async fn managed() -> Result<(), Box<dyn std::error::Error>> {
         port: config.port,
         token: token.expose_secret().into(),
     };
-    let mut bytes = serde_json::to_vec(&ready)?;
-    bytes.push(b'\n');
-    tokio::io::stdout().write_all(&bytes).await?;
+    let mut bytes = SecretBytes::new(serde_json::to_vec(&ready)?);
+    bytes.expose_secret_mut().push(b'\n');
+    tokio::io::stdout().write_all(bytes.expose_secret()).await?;
     tokio::io::stdout().flush().await?;
+    drop(bytes);
     serve(listener, server, ct).await?;
     Ok(())
 }

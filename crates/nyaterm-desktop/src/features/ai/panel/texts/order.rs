@@ -130,12 +130,6 @@ impl AiPanel {
                         if *history {
                             keys.push((owner.clone(), "verification".into()));
                         }
-                        if view.status == nyaterm_core::ai::harness::AgentRunStatus::WaitingForUser
-                        {
-                            for index in 0..view.questions.len() {
-                                keys.push((owner.clone(), format!("question-{index}")));
-                            }
-                        }
                     }
                 }
                 _ => {}

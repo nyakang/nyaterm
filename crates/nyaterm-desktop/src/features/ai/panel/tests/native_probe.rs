@@ -1,6 +1,5 @@
 //! Optional native rendering fixture using only synthetic messages and targets.
 
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -113,7 +112,6 @@ fn fixture(snapshot: &mut AiPanelSnapshot, output_open: bool) {
             ],
         },
         questions: Vec::new(),
-        answers: HashMap::new(),
         verification: None,
     });
 }

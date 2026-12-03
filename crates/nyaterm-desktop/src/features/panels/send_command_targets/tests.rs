@@ -111,7 +111,7 @@ fn same_names_follow_both_layout_levels_and_actual_tab_order_without_retargeting
 }
 
 #[test]
-fn preview_and_selection_do_not_activate_targets_and_markers_hide_with_the_bar() {
+fn preview_and_selection_do_not_activate_targets_and_preview_hides_with_the_bar() {
     let root = TestConfigDir::new("nyaterm-send-target-preview");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
@@ -123,16 +123,20 @@ fn preview_and_selection_do_not_activate_targets_and_markers_hide_with_the_bar()
         app.send_command.set_target_picker_open(true);
         app.preview_send_command_target("a", true, false, cx);
         app.preview_send_command_target("b", true, true, cx);
-        assert_eq!(app.send_command_target_marker("b"), (false, true));
+        assert!(app.send_command_target_preview("b"));
         assert_eq!(app.send_command_target_session_ids(), ["a"]);
         app.send_command
             .toggle_target_session("b".into(), SessionKind::LocalPty);
         assert_eq!(app.session.active_id(), Some("a"));
-        assert_eq!(app.send_command_target_marker("b"), (true, true));
+        assert_eq!(app.send_command_target_session_ids(), ["b"]);
+        assert!(app.send_command_target_preview("b"));
         app.send_command.set_target_picker_open(false);
-        assert_eq!(app.send_command_target_marker("b"), (true, false));
+        assert!(!app.send_command_target_preview("b"));
+        app.send_command.set_target_picker_open(true);
+        app.preview_send_command_target("b", true, false, cx);
+        assert!(app.send_command_target_preview("b"));
         app.set_bottom_panel_mode(BottomPanelMode::Hidden);
-        assert_eq!(app.send_command_target_marker("b"), (false, false));
+        assert!(!app.send_command_target_preview("b"));
     });
 }
 

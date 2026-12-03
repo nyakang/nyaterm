@@ -162,7 +162,6 @@ pub(super) fn transcript_update(
                     || old.status != next_run.status
                     || old.plan != next_run.plan
                     || old.questions != next_run.questions
-                    || old.answers != next_run.answers
                     || old.verification != next_run.verification
             });
             if changed {

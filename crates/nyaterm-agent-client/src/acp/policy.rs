@@ -30,7 +30,7 @@ pub fn admit_execution(profile: &ExternalAgentProfile) -> Result<(), AgentError>
         return Err(AgentError::UnsupportedPlatform);
     }
     match profile.strategy.0.as_str() {
-        "claude" | "codex" | "gemini" | "opencode" | "custom_acp" => Ok(()),
+        "claude" | "codex" | "gemini" | "antigravity" | "opencode" | "custom_acp" => Ok(()),
         _ => Err(AgentError::UnsupportedStrategy),
     }
 }

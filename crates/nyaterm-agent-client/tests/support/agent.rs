@@ -18,11 +18,11 @@ fn delta(session: &str, text: &str) {
 }
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    assert_eq!(
-        args.first().map(String::as_str),
-        Some("fixture argument with spaces")
-    );
-    let scenario = args[1].as_str();
+    let scenario = match args.as_slice() {
+        [subcommand] if subcommand == "acp" => "modern-model",
+        [argument, scenario] if argument == "fixture argument with spaces" => scenario.as_str(),
+        _ => panic!("unexpected fixture arguments"),
+    };
     let mut prompt = Value::Null;
     let mut replies = 0;
     let mut token = String::new();

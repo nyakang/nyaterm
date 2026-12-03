@@ -609,6 +609,10 @@
       "httpOwner": "HTTP 归属窗口：",
       "httpApply": "应用 HTTP 设置",
       "httpUseWindow": "使用此窗口 / 重试",
+      "httpFixedToken": "使用固定 Token",
+      "httpFixedTokenDescription": "自动生成访问令牌并加密保存，重启 NyaTerm 后继续使用。",
+      "httpFixedTokenHint": "启用或重新生成固定 Token 后，请保存设置并复制客户端配置。浏览器来源必须明确加入允许列表。",
+      "httpRegenerateToken": "重新生成 Token",
       "httpTokenHint": "HTTP 服务每次重启都会更换访问令牌，请重新复制客户端配置。浏览器来源必须明确加入允许列表。",
       "allSessions": "全部会话",
       "allowOnce": "仅允许一次",
@@ -982,6 +986,7 @@
       "submitAnswers": "继续",
       "cancelRun": "取消任务",
       "answerPlaceholder": "选择选项或输入回答",
+      "customAnswer": "自定义回答",
       "verified": "已验证",
       "unverified": "未验证",
       "blocked": "受阻"

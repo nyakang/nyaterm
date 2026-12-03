@@ -1,4 +1,4 @@
-//! Local HTTP MCP configuration. Runtime credentials never belong in settings.
+//! Local HTTP MCP configuration. Internal bridge credentials remain runtime-only.
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,6 +34,14 @@ impl From<McpTransport> for String {
 }
 pub const fn default_http_port() -> u16 {
     8002
+}
+
+pub fn validate_http_token(token: &str) -> Result<(), &'static str> {
+    if token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err("HTTP MCP token must contain exactly 64 hexadecimal characters")
+    }
 }
 
 pub fn normalize_origin(value: &str) -> Result<String, &'static str> {
@@ -78,8 +86,12 @@ pub fn client_config(client: &str, port: u16, token: &str) -> Result<String, &'s
 
 #[cfg(test)]
 mod tests {
-    use super::{McpTransport, normalize_origin, validate_http_settings};
-    use crate::ai::ExternalMcpSettings;
+    use super::{McpTransport, normalize_origin, validate_http_settings, validate_http_token};
+    use crate::ai::{
+        AiSettings, ExternalMcpSettings, ai_settings_has_secret, mask_ai_settings,
+        merge_masked_ai_settings,
+    };
+    use crate::cloud_sync::MASKED_SECRET_VALUE;
     #[test]
     fn legacy_settings_and_future_fields_survive_round_trips() {
         let mut value: serde_json::Value =
@@ -87,6 +99,7 @@ mod tests {
         let settings: ExternalMcpSettings = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(settings.transport, McpTransport::Stdio);
         assert_eq!(settings.http_port, 8002);
+        assert!(settings.http_fixed_token.is_none());
         assert_eq!(
             serde_json::to_value(settings).unwrap()["future"],
             value["future"]
@@ -129,14 +142,70 @@ mod tests {
             let mut settings: crate::ai::AiSettings = serde_json::from_str(fixture).unwrap();
             assert_eq!(settings.external_mcp.transport, McpTransport::Stdio);
             assert_eq!(settings.external_mcp.http_port, 8002);
+            assert!(settings.external_mcp.http_fixed_token.is_none());
             settings.external_mcp.transport = McpTransport::StreamableHttp;
             settings.external_mcp.http_port = 9002;
             settings.external_mcp.http_allowed_origins = vec!["https://client.example".into()];
+            settings.external_mcp.http_fixed_token = Some("a".repeat(64).into());
             let encoded = serde_json::to_value(&settings).unwrap();
             assert!(encoded["external_mcp"].get("token").is_none());
             let decoded: crate::ai::AiSettings = serde_json::from_value(encoded).unwrap();
             assert_eq!(decoded.external_mcp, settings.external_mcp);
         }
+    }
+    #[test]
+    fn fixed_http_tokens_reject_invalid_or_header_unsafe_values() {
+        assert!(validate_http_token(&"aF01".repeat(16)).is_ok());
+        for token in [
+            String::new(),
+            "a".repeat(63),
+            "a".repeat(65),
+            "g".repeat(64),
+            format!("{}\r\n", "a".repeat(62)),
+            "é".repeat(32),
+            MASKED_SECRET_VALUE.into(),
+        ] {
+            assert!(validate_http_token(&token).is_err());
+        }
+    }
+
+    #[test]
+    fn fixed_http_tokens_are_masked_preserved_and_explicitly_cleared() {
+        let mut settings = AiSettings::default();
+        assert!(!ai_settings_has_secret(&settings));
+        settings.external_mcp.http_fixed_token = Some("a".repeat(64).into());
+        assert!(ai_settings_has_secret(&settings));
+        assert!(!format!("{settings:?}").contains(&"a".repeat(64)));
+        let mut masked = mask_ai_settings(settings.clone());
+        assert_eq!(
+            masked.external_mcp.http_fixed_token.as_deref(),
+            Some(MASKED_SECRET_VALUE)
+        );
+        assert_eq!(
+            merge_masked_ai_settings(&settings, masked.clone()).external_mcp,
+            settings.external_mcp
+        );
+        masked.external_mcp.http_fixed_token = None;
+        let cleared = merge_masked_ai_settings(&settings, masked);
+        assert!(cleared.external_mcp.http_fixed_token.is_none());
+        assert!(!ai_settings_has_secret(&cleared));
+        assert!(
+            serde_json::to_value(cleared).unwrap()["external_mcp"]["http_fixed_token"].is_null()
+        );
+    }
+
+    #[test]
+    fn rotating_fixed_tokens_changes_runtime_configuration() {
+        let mut current = ExternalMcpSettings::default();
+        let mut next = current.clone();
+        next.http_fixed_token = Some("a".repeat(64).into());
+        assert!(!next.runtime_eq(&current));
+        current = next.clone();
+        assert!(next.runtime_eq(&current));
+        next.http_fixed_token = Some("b".repeat(64).into());
+        assert!(!next.runtime_eq(&current));
+        next.http_fixed_token = None;
+        assert!(!next.runtime_eq(&current));
     }
     #[test]
     fn client_configuration_uses_each_clients_native_format() {

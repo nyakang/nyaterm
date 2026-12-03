@@ -1,0 +1,296 @@
+use std::time::Duration;
+
+use gpui::{Entity, TestAppContext, VisualTestContext};
+use nyaterm_core::AiMode;
+use nyaterm_core::ai::harness::{AgentRunStatus, AgentToolRegistry};
+use nyaterm_ui::questionnaire::{NyaQuestionnaireEvent, NyaQuestionnaireState};
+use serde_json::{Value, json};
+
+use super::{compact_draw, sized_host};
+use crate::features::NyaTermApp;
+use crate::test_support::{TestAppCleanup, TestConfigDir};
+
+fn ask(
+    app: &Entity<NyaTermApp>,
+    vcx: &mut VisualTestContext,
+    questions: Value,
+) -> (String, String, Entity<NyaQuestionnaireState>) {
+    let result = vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            // Keep the synthetic model job pending so submitting cannot start a provider.
+            app.ai
+                .begin_chat_request("Inspect resources".into(), AiMode::Agent, None);
+            app.ai.begin_native_run(
+                serde_json::from_value(json!({
+                    "mode": "agent", "action": "generate_command", "userInput": "Inspect resources"
+                }))
+                .unwrap(),
+            );
+            let call = AgentToolRegistry::parse(
+                &[],
+                &json!({"action": "request_user_input", "arguments": {"questions": questions}})
+                    .to_string(),
+            )
+            .unwrap();
+            let call_id = call.id.clone();
+            let questions = serde_json::from_value(call.arguments["questions"].clone()).unwrap();
+            let (run_id, _, _) = app.ai.begin_native_call(call).unwrap();
+            app.ai.wait_native_user(questions).unwrap();
+            app.flush_ai_panel_snapshot(cx);
+            let questionnaire = app
+                .ai_panel
+                .read(cx)
+                .snapshot()
+                .unwrap()
+                .native_questionnaire
+                .clone()
+                .unwrap();
+            (run_id, call_id, questionnaire)
+        })
+    });
+    compact_draw(app, vcx);
+    result
+}
+
+fn settle_choice(app: &Entity<NyaTermApp>, vcx: &mut VisualTestContext) {
+    vcx.run_until_parked();
+    vcx.executor().advance_clock(Duration::from_secs(1));
+    compact_draw(app, vcx);
+}
+
+#[test]
+fn narrow_questionnaire_wraps_choices_and_click_submits_the_original_answer() {
+    let root = TestConfigDir::new("nyaterm-questionnaire-narrow");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, vcx) = sized_host(&mut cx, root.path(), 300.);
+    let long_answer = "Show available memory, the processes using the most memory, and whether the server is under memory pressure.";
+    ask(
+        &app,
+        vcx,
+        json!([{
+            "id": "memory", "question": "Which memory information should be inspected?",
+            "options": [long_answer, "Totals only"]
+        }]),
+    );
+    let host = vcx.debug_bounds("ai-compact-host").unwrap();
+    let first = vcx.debug_bounds("nya-questionnaire-choice-0-0").unwrap();
+    let second = vcx.debug_bounds("nya-questionnaire-choice-0-1").unwrap();
+    assert!(first.left() >= host.left() && first.right() <= host.right());
+    assert!(
+        second.top() >= first.bottom(),
+        "choices form a vertical list"
+    );
+    assert!(first.size.height > second.size.height, "long options wrap");
+    vcx.simulate_click(first.center(), gpui::Modifiers::default());
+    settle_choice(&app, vcx);
+    vcx.update(|window, cx| {
+        let app = app.read(cx);
+        let context = app.ai.native_request_context().unwrap();
+        assert_eq!(context.turns.len(), 1);
+        assert_eq!(context.turns[0].results.len(), 1);
+        assert_eq!(
+            context.turns[0].results[0].value,
+            json!({"answers": {"memory": long_answer}})
+        );
+        let snapshot = app.ai_panel.read(cx).snapshot().unwrap();
+        assert!(snapshot.native_questionnaire.is_none());
+        assert!(
+            snapshot
+                .prompt_input
+                .read(cx)
+                .component_focus_handle(cx)
+                .is_focused(window)
+        );
+    });
+}
+
+#[test]
+fn questionnaire_back_navigation_preserves_choices_and_freeform_enter_submits_all_answers() {
+    let root = TestConfigDir::new("nyaterm-questionnaire-navigation");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, vcx) = sized_host(&mut cx, root.path(), 300.);
+    let (_, _, questionnaire) = ask(
+        &app,
+        vcx,
+        json!([
+            {"id": "metric", "question": "Which metric?", "options": ["Memory", "Disk"]},
+            {"id": "target", "question": "Which target?", "options": ["All hosts", "Current host"]}
+        ]),
+    );
+    let first = vcx.debug_bounds("nya-questionnaire-choice-0-0").unwrap();
+    vcx.simulate_click(first.center(), gpui::Modifiers::default());
+    settle_choice(&app, vcx);
+    vcx.update(|_, cx| {
+        assert_eq!(questionnaire.read(cx).current_index(cx), Some(1));
+        assert_eq!(
+            app.read(cx).ai.native_run_view().unwrap().status,
+            AgentRunStatus::WaitingForUser
+        );
+    });
+    let previous = vcx.debug_bounds("nya-questionnaire-previous").unwrap();
+    vcx.simulate_click(previous.center(), gpui::Modifiers::default());
+    compact_draw(&app, vcx);
+    vcx.update(|_, cx| {
+        assert_eq!(questionnaire.read(cx).current_index(cx), Some(0));
+        assert_eq!(
+            questionnaire.read(cx).answer("metric", cx).as_deref(),
+            Some("Memory")
+        );
+    });
+    vcx.simulate_keystrokes("2");
+    settle_choice(&app, vcx);
+    vcx.update(|window, cx| {
+        let input = questionnaire.read(cx).input(1).unwrap();
+        window.focus(&input.read(cx).component_focus_handle(cx), cx);
+    });
+    vcx.simulate_keystrokes("enter");
+    compact_draw(&app, vcx);
+    vcx.update(|_, cx| {
+        assert_eq!(
+            app.read(cx).ai.native_run_view().unwrap().status,
+            AgentRunStatus::WaitingForUser
+        );
+    });
+    vcx.simulate_input("2 database hosts");
+    compact_draw(&app, vcx);
+    vcx.update(|_, cx| {
+        assert_eq!(
+            questionnaire.read(cx).answer("target", cx).as_deref(),
+            Some("2 database hosts")
+        );
+        assert_eq!(questionnaire.read(cx).current_index(cx), Some(1));
+    });
+    vcx.simulate_keystrokes("enter");
+    compact_draw(&app, vcx);
+    vcx.update(|_, cx| {
+        let context = app.read(cx).ai.native_request_context().unwrap();
+        assert_eq!(
+            context.turns[0].results[0].value,
+            json!({"answers": {"metric": "Disk", "target": "2 database hosts"}})
+        );
+    });
+}
+
+#[test]
+fn questionnaire_draft_survives_scope_switch_and_stale_events_cannot_answer_or_restart_a_run() {
+    let root = TestConfigDir::new("nyaterm-questionnaire-scope");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, vcx) = sized_host(&mut cx, root.path(), 300.);
+    vcx.update(|_, cx| app.update(cx, |app, _| app.ai.switch_scope("terminal:owner")));
+    let (_, _, questionnaire) = ask(
+        &app,
+        vcx,
+        json!([{"id": "target", "question": "Which target?"}]),
+    );
+    vcx.simulate_input("database host");
+    compact_draw(&app, vcx);
+    vcx.update(|_, cx| {
+        assert_eq!(
+            questionnaire.read(cx).answer("target", cx).as_deref(),
+            Some("database host")
+        );
+        app.update(cx, |app, cx| {
+            app.ai.switch_scope("terminal:other");
+            app.flush_ai_panel_snapshot(cx);
+        });
+        questionnaire.update(cx, |_, cx| {
+            cx.emit(NyaQuestionnaireEvent::Submitted(vec![(
+                "target".into(),
+                "stale answer".into(),
+            )]));
+        });
+    });
+    compact_draw(&app, vcx);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            assert_eq!(app.ai.active_scope_key(), "terminal:other");
+            app.ai.switch_scope("terminal:owner");
+            assert_eq!(
+                app.ai.native_run_view().unwrap().status,
+                AgentRunStatus::WaitingForUser
+            );
+            assert!(app.ai.native_request_context().unwrap().turns.is_empty());
+            app.flush_ai_panel_snapshot(cx);
+            assert_eq!(
+                app.ai_panel
+                    .read(cx)
+                    .snapshot()
+                    .unwrap()
+                    .native_questionnaire
+                    .as_ref(),
+                Some(&questionnaire)
+            );
+        });
+        assert_eq!(
+            questionnaire.read(cx).answer("target", cx).as_deref(),
+            Some("database host")
+        );
+    });
+    compact_draw(&app, vcx);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| app.cancel_ai_chat(cx));
+        questionnaire.update(cx, |_, cx| {
+            cx.emit(NyaQuestionnaireEvent::Submitted(vec![(
+                "target".into(),
+                "stale answer".into(),
+            )]));
+        });
+    });
+    compact_draw(&app, vcx);
+    vcx.update(|_, cx| {
+        let app = app.read(cx);
+        assert_eq!(
+            app.ai.native_run_view().unwrap().status,
+            AgentRunStatus::Cancelled
+        );
+        assert!(!app.ai.chat_is_pending());
+        assert_eq!(
+            app.ai.native_request_context().unwrap().turns[0].results[0].value["code"],
+            "cancelled"
+        );
+    });
+}
+
+#[test]
+fn leaving_a_questionnaire_cancels_delayed_choice_confirmation_but_keeps_its_draft() {
+    let root = TestConfigDir::new("nyaterm-questionnaire-pending-choice");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, vcx) = sized_host(&mut cx, root.path(), 300.);
+    vcx.update(|_, cx| app.update(cx, |app, _| app.ai.switch_scope("terminal:owner")));
+    let (_, _, questionnaire) = ask(
+        &app,
+        vcx,
+        json!([{"id": "target", "question": "Which target?", "options": ["Database", "Web"]}]),
+    );
+    let choice = vcx.debug_bounds("nya-questionnaire-choice-0-0").unwrap();
+    vcx.simulate_click(choice.center(), gpui::Modifiers::default());
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.ai.switch_scope("terminal:other");
+            app.flush_ai_panel_snapshot(cx);
+        });
+    });
+    compact_draw(&app, vcx);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.ai.switch_scope("terminal:owner");
+            app.flush_ai_panel_snapshot(cx);
+        });
+    });
+    settle_choice(&app, vcx);
+    vcx.update(|_, cx| {
+        assert_eq!(
+            questionnaire.read(cx).answer("target", cx).as_deref(),
+            Some("Database")
+        );
+        assert_eq!(
+            app.read(cx).ai.native_run_view().unwrap().status,
+            AgentRunStatus::WaitingForUser,
+            "returning to a question must not revive the previous delayed submission"
+        );
+    });
+}
