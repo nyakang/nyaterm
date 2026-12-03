@@ -200,8 +200,25 @@ impl NyaTermApp {
         // torn down: the remaining panes still close and the layout is still pruned.
         let mut close_error = None;
         let mut closed_any = false;
+        let mut closed_failed_remote = false;
         for close_id in &close_ids {
-            let disconnected = self.session.is_disconnected(close_id);
+            // A Failed/Disconnected remote-desktop tab is display-only: its
+            // backend ownership was already released when the session entered
+            // that state (see `drain_remote_desktop_queues`). A manager close
+            // error here can only mean a reaper hiccup or a leaked helper
+            // process; stranding the tab's UI state on that error leaves a
+            // blank orphan pane instead of the workspace, so close anyway.
+            let failed_remote = matches!(
+                self.remote_desktop.session_view_state(close_id),
+                Some(
+                    nyaterm_remote_desktop::RemoteDesktopViewState::Failed
+                        | nyaterm_remote_desktop::RemoteDesktopViewState::Disconnected
+                )
+            );
+            let disconnected = self.session.is_disconnected(close_id) || failed_remote;
+            if failed_remote {
+                closed_failed_remote = true;
+            }
             let close_result = if matches!(
                 self.android.kind(close_id),
                 Some(
@@ -282,6 +299,28 @@ impl NyaTermApp {
             self.shell
                 .set_status(format!("closed {}", short_id(&session_id)));
         }
+        // A failed RDP start can leave both a generic last-connect-failure and
+        // an active failed-start entry behind. Closing that session is the
+        // user's dismissal of the failure; keeping either one pins the empty
+        // workspace back on the failure screen instead of the workbench.
+        if closed_failed_remote {
+            self.shell.clear_last_connect_failure();
+            self.session.discard_active_failed_remote();
+        }
+        // Closing the last tab can leave `active_id` pointing at a session that
+        // no longer exists (a stale legacy split wins the next-tab selection
+        // during pruning). An active dead session renders an empty terminal
+        // canvas, so clear it and let the workspace show its empty state.
+        let dead_active = self.session.active_id_owned().filter(|id| {
+            crate::models::WorkspaceTabId::from_layout_key(id).is_terminal_session()
+                && !self.session.has_session(id)
+                && !self.remote_desktop.is_session(id)
+                && !self.session.start_reconnect_is_pending(id)
+        });
+        if dead_active.is_some() {
+            self.session.clear_active_session();
+            self.sync_ai_active_scope(cx);
+        }
         if let Some(error) = close_error {
             self.shell.set_status(format!("close failed: {error}"));
         }
@@ -345,7 +384,17 @@ impl NyaTermApp {
             return;
         }
         let was_active = self.session.active_id() == Some(pane_id.as_str());
-        let disconnected = self.session.is_disconnected(&pane_id);
+        let disconnected = self.session.is_disconnected(&pane_id)
+            // Same display-only rule as `close_session`: a Failed/Disconnected
+            // remote-desktop pane has no backend owner left to release, so a
+            // manager close error must not strand its UI state.
+            || matches!(
+                self.remote_desktop.session_view_state(&pane_id),
+                Some(
+                    nyaterm_remote_desktop::RemoteDesktopViewState::Failed
+                        | nyaterm_remote_desktop::RemoteDesktopViewState::Disconnected
+                )
+            );
         let close_result = if self.remote_desktop.is_session(&pane_id) {
             self.close_remote_desktop_runtime(&pane_id, cx)
         } else {
