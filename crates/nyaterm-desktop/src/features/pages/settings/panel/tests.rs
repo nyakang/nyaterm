@@ -677,9 +677,8 @@ fn settings_footer_wraps_validation_and_keeps_actions_inside_narrow_panes() {
         let footer_content = vcx.debug_bounds("settings-footer-content").unwrap();
         if width >= 640. {
             let body = vcx.debug_bounds("settings-content-body").unwrap();
-            assert_eq!(footer_content.center().x, body.center().x);
-            assert!(footer_content.left() <= body.left());
-            assert!(footer_content.right() >= body.right());
+            assert_eq!(footer_content.left(), body.left());
+            assert_eq!(footer_content.right(), body.right());
         }
         let status = vcx.debug_bounds("settings-footer-status").unwrap();
         let apply = vcx.debug_bounds("settings-apply").unwrap();
@@ -696,12 +695,25 @@ fn settings_footer_wraps_validation_and_keeps_actions_inside_narrow_panes() {
             assert!(status.right() <= apply.left());
         }
         for tab in [
+            SettingsTab::Keybindings,
+            SettingsTab::AiModels,
             SettingsTab::AiAgents,
             SettingsTab::SyncBackup,
             SettingsTab::General,
         ] {
             app.update(vcx, |app, cx| app.focus_settings_tab(tab, cx));
-            draw(&app, vcx);
+            for _ in 0..4 {
+                draw(&app, vcx);
+            }
+            let body = vcx.debug_bounds("settings-content-body").unwrap();
+            assert!(
+                body.size.width <= px(760.),
+                "{tab:?} must use the shared width cap"
+            );
+            if width >= 640. {
+                assert_eq!(footer_content.left(), body.left());
+                assert_eq!(footer_content.right(), body.right());
+            }
             let next = vcx.debug_bounds("settings-confirm").unwrap();
             assert_eq!(
                 next.right(),

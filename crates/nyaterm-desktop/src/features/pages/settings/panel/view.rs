@@ -19,6 +19,8 @@ use rust_i18n::t;
 
 use super::{SettingsPanel, SettingsSnapshot};
 
+const SETTINGS_CONTENT_MAX_WIDTH: f32 = 760.;
+
 impl Render for SettingsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
@@ -133,7 +135,7 @@ impl SettingsPanel {
         .search_control(search_control)
         .content_scroll_handle(scroll_handle)
         .viewport_width(self.pane_width)
-        .content_max_width(settings_content_max_width(snapshot.active_tab))
+        .content_max_width(SETTINGS_CONTENT_MAX_WIDTH)
         .on_content_width_changed(move |width, _, cx| {
             let _ = measured_panel.update(cx, |panel, cx| {
                 if panel.content_width != width {
@@ -336,7 +338,7 @@ impl SettingsPanel {
                         ),
                     ),
             );
-        NyaSettingsLayout::aligned_footer(self.pane_width, 1024., content)
+        NyaSettingsLayout::aligned_footer(self.pane_width, SETTINGS_CONTENT_MAX_WIDTH, content)
             .debug_selector(|| "settings-footer".into())
             .flex_none()
             .border_t_1()
@@ -349,16 +351,6 @@ impl SettingsSnapshot {
         self.expanded_groups
             .iter()
             .any(|expanded| expanded == group)
-    }
-}
-
-fn settings_content_max_width(tab: SettingsTab) -> f32 {
-    match tab {
-        SettingsTab::Keybindings
-        | SettingsTab::AiModels
-        | SettingsTab::AiAgents
-        | SettingsTab::SyncBackup => 1024.,
-        _ => 760.,
     }
 }
 
