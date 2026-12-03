@@ -1,8 +1,8 @@
 //! Process-wide admission and asynchronous lifetime ownership.
+use crate::commands::CommandQueue;
 use crate::process::{EventQueue, HelperError, RunningHelper, SpawnOptions};
 use crate::profile::Profile;
 use crate::protocol::{BrowserCommand, BrowserEvent};
-use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
@@ -17,7 +17,7 @@ struct Control {
     wake: Condvar,
 }
 struct State {
-    commands: VecDeque<BrowserCommand>,
+    commands: CommandQueue,
     visible: bool,
     active: Instant,
 }
@@ -73,7 +73,7 @@ impl BrowserHelper {
             evicted: AtomicBool::new(false),
             finished: AtomicBool::new(false),
             state: Mutex::new(State {
-                commands: VecDeque::new(),
+                commands: CommandQueue::default(),
                 visible: true,
                 active: Instant::now(),
             }),
@@ -121,8 +121,8 @@ impl BrowserHelper {
                             .state
                             .lock()
                             .unwrap_or_else(|e| e.into_inner());
-                        for command in state.commands.drain(..) {
-                            helper.send(command)?;
+                        while let Some(batch) = state.commands.pop() {
+                            helper.send_batch(batch)?;
                         }
                         if ping.elapsed() >= Duration::from_secs(5) {
                             helper.send(BrowserCommand::Ping {
@@ -154,30 +154,11 @@ impl BrowserHelper {
             return Err(HelperError::Closed);
         }
         let mut state = self.control.state.lock().unwrap_or_else(|e| e.into_inner());
-        if let BrowserCommand::SetVisible { visible } = &command {
-            state.visible = *visible;
-            if *visible {
-                state.active = Instant::now();
-            }
-        }
-        // Coalesce only adjacent presentation commands; never move a viewport
-        // mutation across Initialize/Navigate or another ordered command.
-        if let Some(last) = state.commands.back_mut()
-            && matches!(
-                (&*last, &command),
-                (
-                    BrowserCommand::SetBounds { .. },
-                    BrowserCommand::SetBounds { .. }
-                ) | (
-                    BrowserCommand::SetVisible { .. },
-                    BrowserCommand::SetVisible { .. }
-                )
-            )
-        {
-            *last = command;
-            return Ok(());
-        }
-        if state.commands.len() >= 64 {
+        let visibility = match &command {
+            BrowserCommand::SetVisible { visible } => Some(*visible),
+            _ => None,
+        };
+        if state.commands.push(command.into()).is_err() {
             self.queue.push(BrowserEvent::Fatal {
                 code: "command_overflow".into(),
                 message: "Browser command queue overflow".into(),
@@ -185,7 +166,12 @@ impl BrowserHelper {
             self.control.stop.store(true, Ordering::Release);
             return Err(HelperError::Closed);
         }
-        state.commands.push_back(command);
+        if let Some(visible) = visibility {
+            state.visible = visible;
+            if visible {
+                state.active = Instant::now();
+            }
+        }
         self.control.wake.notify_one();
         Ok(())
     }
@@ -227,9 +213,9 @@ impl Drop for BrowserHelper {
 
 #[cfg(test)]
 mod tests {
+    use crate::commands::CommandQueue;
     use crate::process::HelperError;
     use crate::supervisor::{Control, State, admit};
-    use std::collections::VecDeque;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Condvar, Mutex};
     use std::time::{Duration, Instant};
@@ -239,7 +225,7 @@ mod tests {
             evicted: AtomicBool::new(false),
             finished: AtomicBool::new(false),
             state: Mutex::new(State {
-                commands: VecDeque::new(),
+                commands: CommandQueue::default(),
                 visible: true,
                 active,
             }),

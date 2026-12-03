@@ -151,27 +151,12 @@ impl NyaTermApp {
             .collect()
     }
 
-    pub(super) fn drive_native_rdp_sessions(
+    /// Shared native-window scope policy; performs no ActiveX operation.
+    pub(in crate::features) fn sync_native_child_surface_scope(
         &mut self,
         window: &mut gpui::Window,
-        visible_tab_roots: &HashSet<String>,
-        obscured: bool,
-        cx: &mut Context<Self>,
+        _cx: &mut Context<Self>,
     ) -> bool {
-        if self.remote_desktop.native_shutting_down {
-            return false;
-        }
-        // ActiveX fullscreen is the main window's native fullscreen mode, so
-        // native child presentation is always driven from that window.
-        // Any other window lacks `native_child_surfaces`, and failing to enable
-        // overlays there would fail every native session.
-        if self
-            .shell
-            .main_window()
-            .is_some_and(|main| gpui::AnyWindowHandle::from(main) != window.window_handle())
-        {
-            return false;
-        }
         let needs_native = self.native_surface_needed();
         if needs_native {
             if let Err(error) = nyaterm_ui::enable_native_child_overlays(window) {
@@ -200,6 +185,33 @@ impl NyaTermApp {
             // drops the popup and the hook and restores ordinary GPUI
             // composition for the next session.
             let _ = window.set_native_child_surface_mode(false);
+        }
+        false
+    }
+
+    pub(super) fn drive_native_rdp_sessions(
+        &mut self,
+        window: &mut gpui::Window,
+        visible_tab_roots: &HashSet<String>,
+        obscured: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.remote_desktop.native_shutting_down {
+            return false;
+        }
+        // ActiveX fullscreen is the main window's native fullscreen mode, so
+        // native child presentation is always driven from that window.
+        // Any other window lacks `native_child_surfaces`, and failing to enable
+        // overlays there would fail every native session.
+        if self
+            .shell
+            .main_window()
+            .is_some_and(|main| gpui::AnyWindowHandle::from(main) != window.window_handle())
+        {
+            return false;
+        }
+        if self.sync_native_child_surface_scope(window, cx) {
+            return true;
         }
         let visible: HashSet<String> = self
             .remote_desktop
