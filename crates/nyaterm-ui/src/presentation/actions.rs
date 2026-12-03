@@ -27,7 +27,7 @@ pub fn quick_command_toolbar_button(
         } else {
             rgb(palette.text_muted)
         })
-        .cursor_pointer()
+        .cursor_default()
         .hover(|this| this.bg(rgb(palette.hover)).text_color(rgb(palette.text)))
         .child(
             svg()

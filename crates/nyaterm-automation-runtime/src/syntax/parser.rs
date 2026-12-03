@@ -1,3 +1,4 @@
+use super::editor::KEYWORDS;
 use super::lexer::{Kind, Token};
 use super::{
     Binary, Block, Diagnostic, Expr, ExprKind, MAX_NESTING, SourceLocation, Statement,
@@ -64,12 +65,7 @@ impl Parser {
     fn name(&mut self) -> Result<String, Diagnostic> {
         let token = self.take();
         if let Kind::Ident(name) = token.kind {
-            if [
-                "let", "if", "else", "while", "for", "in", "break", "continue", "return", "try",
-                "catch", "spawn", "true", "false",
-            ]
-            .contains(&name.as_str())
-            {
+            if KEYWORDS.contains(&name.as_str()) {
                 return Err(Diagnostic::at(
                     token.location,
                     "Reserved word is not a variable name",

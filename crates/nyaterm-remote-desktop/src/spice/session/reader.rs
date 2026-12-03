@@ -90,6 +90,7 @@ fn read(
                     }
                     SpiceControl::State { .. }
                     | SpiceControl::Capabilities { .. }
+                    | SpiceControl::PresentationTargetReady { .. }
                     | SpiceControl::Monitors { .. }
                     | SpiceControl::ClipboardOffer { .. }
                     | SpiceControl::TransferProgress { .. }
@@ -100,6 +101,13 @@ fn read(
                     && !presentation.control(&control)?
                 {
                     return Ok(());
+                }
+                if matches!(control, SpiceControl::PresentationTargetReady { .. }) {
+                    // The ordered compositor consumes this barrier, not the UI event queue.
+                    if presentation.is_none() {
+                        return Err(SpiceErrorKind::Protocol);
+                    }
+                    continue;
                 }
                 SpiceEvent::Control(control)
             }

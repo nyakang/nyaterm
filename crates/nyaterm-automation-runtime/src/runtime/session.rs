@@ -9,6 +9,7 @@ use tokio::sync::Notify;
 use super::Shared;
 use crate::expect::{MatchResult, Patterns, ReceiveBuffer};
 use crate::host::{AutomationError, ErrorKind, SessionConnection};
+use crate::syntax::SourceLocation;
 
 pub(super) struct Session {
     pub handle: SessionHandle,
@@ -122,6 +123,8 @@ impl Session {
         connection: SessionConnection,
         shared: Arc<Shared>,
         permit: SessionPermit,
+        task: u64,
+        location: SourceLocation,
     ) -> Self {
         let state = Arc::new(State {
             buffer: Mutex::new(ReceiveBuffer::default()),
@@ -137,7 +140,7 @@ impl Session {
                 output_state.changed.notify_waiters();
                 if let Err(error) = result {
                     if !output_state.closing.load(Ordering::Acquire) {
-                        shared.fail(error);
+                        shared.fail(error.located(task, location));
                     }
                     return;
                 }
@@ -147,7 +150,7 @@ impl Session {
             output_state.fail(error.clone());
             output_state.changed.notify_waiters();
             if !output_state.closing.load(Ordering::Acquire) {
-                shared.fail(error);
+                shared.fail(error.located(task, location));
             }
         });
         Self {

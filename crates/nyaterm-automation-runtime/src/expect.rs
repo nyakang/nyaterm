@@ -46,12 +46,7 @@ impl std::fmt::Debug for MatchResult {
 
 impl Patterns {
     pub fn new(patterns: &[Pattern]) -> Result<Self, AutomationError> {
-        if patterns.is_empty() || patterns.len() > MAX_PATTERNS {
-            return Err(AutomationError::new(
-                ErrorKind::Limit,
-                "Expect requires between 1 and 32 patterns",
-            ));
-        }
+        validate_pattern_count(patterns.len())?;
         let mut compiled = Vec::new();
         for pattern in patterns {
             let source = match pattern {
@@ -147,6 +142,17 @@ impl Patterns {
             }
         }
         Ok(best.map(|(_, end, result)| (end, result)))
+    }
+}
+
+pub(crate) fn validate_pattern_count(count: usize) -> Result<(), AutomationError> {
+    if count == 0 || count > MAX_PATTERNS {
+        Err(AutomationError::new(
+            ErrorKind::Limit,
+            "Expect requires between 1 and 32 patterns",
+        ))
+    } else {
+        Ok(())
     }
 }
 

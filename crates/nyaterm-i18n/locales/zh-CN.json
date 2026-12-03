@@ -5732,7 +5732,13 @@
     "timeout": "等待超时，可继续等待或跳过此步骤",
     "exitStatus": "命令退出码",
     "pasteText": "粘贴文本",
-    "extractVariable": "将整段文本替换为运行时变量"
+    "extractVariable": "将整段文本替换为运行时变量",
+    "expandVariables": "展开变量",
+    "literalHint": "文本按原样发送或匹配，不展开双花括号变量。",
+    "fileSizeLimit": "文件超过 16 MiB 限制。导出时请逐条导出宏或脚本。",
+    "categoryConflict": "存在重复分类路径，请先整理分类后重试。",
+    "metadataConflict": "导入文件的扩展信息与现有数据冲突，未导入任何内容。",
+    "notFound": "该宏或脚本已不存在，请刷新列表后重试。"
   },
   "script": {
     "untitled": "未命名脚本",
@@ -5763,7 +5769,14 @@
     "cancelled": "已取消",
     "task": "任务",
     "running": "运行中",
-    "waiting": "等待中"
+    "waiting": "等待中",
+    "validWithWarnings": "脚本检查通过，有提示。",
+    "checkFailed": "请修正错误后运行。",
+    "warning": "提示",
+    "error": "错误",
+    "viewSource": "查看运行源码",
+    "exportReport": "导出运行报告",
+    "allTasks": "全部任务"
   },
   "automation": {
     "title": "宏与脚本",

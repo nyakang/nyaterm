@@ -24,6 +24,9 @@ fn validate_helper_hello(protocol: u32, version: &str) -> AdbResult<()> {
     Ok(())
 }
 
+#[cfg(feature = "test-support")]
+pub mod test_support;
+
 const INPUT_LIMIT: usize = 256;
 
 #[derive(Clone)]
@@ -153,7 +156,7 @@ impl Drop for Resources {
 struct State {
     input: VecDeque<Control>,
     events: VecDeque<Control>,
-    latest: Option<Frame>,
+    latest: Option<(Frame, Instant)>,
     pixels: Vec<Vec<u8>>,
     closed: bool,
     finished: bool,
@@ -407,7 +410,7 @@ impl ScreenHandle {
                         .unwrap_or_else(|p| p.into_inner());
                     match packet {
                         Packet::Frame(frame) if frame.binding_generation == binding_generation => {
-                            if let Some(old) = state.latest.replace(frame) {
+                            if let Some((old, _)) = state.latest.replace((frame, Instant::now())) {
                                 state.acknowledge(old.sequence);
                                 if state.pixels.len() < 2 {
                                     state.pixels.push(old.pixels);
@@ -698,6 +701,12 @@ impl ScreenHandle {
     }
 
     pub fn take_frame(&self) -> Option<Frame> {
+        self.take_frame_with_receipt().map(|(frame, _)| frame)
+    }
+
+    /// Monotonic local receipt time, never the untrusted device timestamp.
+    /// It includes mailbox/UI scheduling delay in presentation diagnostics.
+    pub fn take_frame_with_receipt(&self) -> Option<(Frame, Instant)> {
         self.mailbox
             .state
             .lock()

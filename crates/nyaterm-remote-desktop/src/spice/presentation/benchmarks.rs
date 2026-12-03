@@ -9,11 +9,12 @@ use crate::{DirtyRect, PixelFormat, RemoteFrameEvent};
 #[test]
 #[ignore = "release-mode performance baseline; run with --ignored --nocapture"]
 fn spice_compositor_upload_preparation_baseline() {
-    for (name, width, height, channels, sparse) in [
-        ("1080p_full", 1920u32, 1080u32, 1u32, false),
-        ("4k_full", 3840, 2160, 1, false),
-        ("4k_sparse", 3840, 2160, 1, true),
-        ("dual_4k_one_visible", 3840, 2160, 2, false),
+    for (name, width, height, channels, received_channels, sparse) in [
+        ("1080p_full", 1920u32, 1080u32, 1u32, 1u32, false),
+        ("4k_full", 3840, 2160, 1, 1, false),
+        ("4k_sparse", 3840, 2160, 1, 1, true),
+        ("dual_4k_one_visible", 3840, 2160, 2, 2, false),
+        ("dual_4k_selective", 3840, 2160, 2, 1, false),
     ] {
         let mut displays = Displays::default();
         for channel in 0..channels {
@@ -33,9 +34,14 @@ fn spice_compositor_upload_preparation_baseline() {
         }
         let mut samples = Vec::new();
         let mut upload_bytes = 0;
+        let received_bytes = if sparse {
+            256 * 128 * 4
+        } else {
+            width * height * 4
+        } * received_channels;
         for iteration in 0..65 {
             let start = Instant::now();
-            for channel in 0..channels {
+            for channel in 0..received_channels {
                 let rect = if sparse {
                     DirtyRect {
                         x: width / 3,
@@ -98,7 +104,7 @@ fn spice_compositor_upload_preparation_baseline() {
         }
         samples.sort_by(f64::total_cmp);
         println!(
-            "{name}: mean_ms={:.3} p95_ms={:.3} upload_bytes={upload_bytes} samples={}",
+            "{name}: mean_ms={:.3} p95_ms={:.3} upload_bytes={upload_bytes} received_bytes={received_bytes} samples={}",
             samples.iter().sum::<f64>() / samples.len() as f64,
             samples[(samples.len() as f64 * 0.95).ceil() as usize - 1],
             samples.len()

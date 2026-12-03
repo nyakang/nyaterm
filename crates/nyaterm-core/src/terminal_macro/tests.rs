@@ -1,6 +1,6 @@
 use super::recorder::MacroRecorder;
 use super::runner::{MacroRunner, PauseReason, RunAction, TextMatcher, WaitResult};
-use super::{MacroError, MacroStep, TerminalMacro, substitute};
+use super::{MacroError, MacroStep, MacroTextMode, TerminalMacro, substitute};
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -32,6 +32,119 @@ fn substitutions_do_not_reinterpret_values_or_recursively_expand() {
 }
 
 #[test]
+fn released_template_steps_keep_their_wire_shape_and_mixed_literal_steps_are_not_expanded() {
+    let raw = json!({"type":"send_text", "text":"echo {{value}}", "enter":true});
+    let template: MacroStep = serde_json::from_value(raw.clone()).unwrap();
+    assert_eq!(template.text_mode(), Some(MacroTextMode::Template));
+    assert_eq!(template.value(), raw);
+    let literal = MacroStep::SendText {
+        text: "docker inspect --format '{{json .}}' container; echo '{{'".into(),
+        enter: true,
+        text_mode: MacroTextMode::Literal,
+    };
+    let paste = MacroStep::PasteText {
+        text: "中文 {{\n{{value}}".into(),
+        text_mode: MacroTextMode::Literal,
+    };
+    let wait = MacroStep::WaitText {
+        text: "{{ready}}".into(),
+        timeout_ms: 100,
+        text_mode: MacroTextMode::Literal,
+    };
+    let mut document = TerminalMacro::new("m".into(), "Mixed".into());
+    document.steps = vec![
+        literal.value(),
+        template.value(),
+        paste.value(),
+        wait.value(),
+    ];
+    assert_eq!(document.variables().unwrap(), vec!["value"]);
+    let mut runner =
+        MacroRunner::new(&document, &BTreeMap::from([("value".into(), "ok".into())])).unwrap();
+    assert_eq!(runner.poll(0), RunAction::Send(literal));
+    runner.sent();
+    assert!(
+        matches!(runner.poll(0), RunAction::Send(MacroStep::SendText { text, .. }) if text == "echo ok")
+    );
+    runner.sent();
+    assert_eq!(
+        runner.poll(0),
+        RunAction::Arm {
+            step: 3,
+            condition: wait
+        }
+    );
+    runner.armed(3);
+    assert_eq!(runner.poll(0), RunAction::Send(paste));
+}
+
+#[test]
+fn recording_preserves_template_delimiters_as_literal_through_round_trip() {
+    let text = "docker inspect --format '{{json .}}' c; echo '{{'";
+    let mut recorder = MacroRecorder::default();
+    recorder.text(0, text, false, None);
+    recorder.text(1, "\r", false, Some(text));
+    let mut document = TerminalMacro::new("m".into(), "Recorded".into());
+    document.steps = recorder.finish().iter().map(MacroStep::value).collect();
+    let loaded: TerminalMacro =
+        serde_json::from_slice(&serde_json::to_vec(&document).unwrap()).unwrap();
+    assert!(loaded.variables().unwrap().is_empty());
+    let mut runner = MacroRunner::new(&loaded, &BTreeMap::new()).unwrap();
+    assert!(
+        matches!(runner.poll(0), RunAction::Send(MacroStep::SendText { text: actual, text_mode: MacroTextMode::Literal, .. }) if actual == text)
+    );
+}
+
+#[test]
+fn literal_extensions_are_opaque_to_released_readers_and_future_modes_remain_opaque() {
+    #[derive(serde::Deserialize)]
+    #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+    enum ReleasedStep {
+        SendText {
+            #[serde(rename = "text")]
+            _text: String,
+            #[serde(rename = "enter")]
+            _enter: bool,
+        },
+    }
+    let mut document = TerminalMacro::new("m".into(), "Literal".into());
+    document.steps.push(
+        json!({"type":"send_text", "text":"{{literal}}", "enter":true, "text_mode":"literal"}),
+    );
+    assert!(serde_json::from_value::<ReleasedStep>(document.steps[0].clone()).is_err());
+    let loaded: TerminalMacro =
+        serde_json::from_value(serde_json::to_value(&document).unwrap()).unwrap();
+    assert_eq!(loaded, document);
+    for extension in [json!({"text_mode":"future"}), json!({"future_option":true})] {
+        let mut future = document.clone();
+        future.steps[0]
+            .as_object_mut()
+            .unwrap()
+            .extend(extension.as_object().unwrap().clone());
+        assert_eq!(future.program(), Err(MacroError::Unsupported));
+        assert_eq!(
+            serde_json::from_slice::<TerminalMacro>(&serde_json::to_vec(&future).unwrap()).unwrap(),
+            future
+        );
+    }
+}
+
+#[test]
+fn invalid_legacy_templates_remain_structurally_editable_and_can_explicitly_become_literal() {
+    let mut document = TerminalMacro::new("m".into(), "Editable".into());
+    document
+        .steps
+        .push(json!({"type":"send_text", "text":"echo '{{'", "enter":true}));
+    let mut steps = document.program().unwrap();
+    assert!(document.variables().is_err());
+    assert!(steps[0].validate_template().is_err());
+    steps[0].set_text_mode(MacroTextMode::Literal);
+    assert!(steps[0].validate_template().is_ok());
+    document.steps[0] = steps[0].value();
+    assert!(document.variables().unwrap().is_empty());
+}
+
+#[test]
 fn accepted_recording_preserves_edits_paste_and_replaces_secrets() {
     let mut recorder = MacroRecorder::default();
     recorder.text(0, "ecoh", false, None);
@@ -44,6 +157,7 @@ fn accepted_recording_preserves_edits_paste_and_replaces_secrets() {
     assert_eq!(
         steps[0],
         MacroStep::SendText {
+            text_mode: crate::terminal_macro::MacroTextMode::Literal,
             text: "echo 中文".into(),
             enter: true
         }
@@ -60,6 +174,7 @@ fn accepted_recording_preserves_edits_paste_and_replaces_secrets() {
     assert_eq!(
         steps[4],
         MacroStep::SendText {
+            text_mode: crate::terminal_macro::MacroTextMode::Literal,
             text: "for x in a b; do\n echo $x\ndone\n".into(),
             enter: false
         }
@@ -76,6 +191,7 @@ fn runner_arms_before_sending_retains_fast_response_and_never_repeats_accepted_i
     let mut document = TerminalMacro::new("m".into(), "M".into());
     document.steps = vec![
         MacroStep::SendText {
+            text_mode: crate::terminal_macro::MacroTextMode::Template,
             text: "deploy".into(),
             enter: true,
         }
@@ -96,6 +212,7 @@ fn timeout_pause_and_stop_do_not_resend_previous_steps() {
     let mut document = TerminalMacro::new("m".into(), "M".into());
     document.steps = vec![
         MacroStep::WaitText {
+            text_mode: crate::terminal_macro::MacroTextMode::Template,
             text: "ready".into(),
             timeout_ms: 10,
         }
@@ -132,6 +249,7 @@ fn confirmed_submission_replaces_tab_and_cursor_edits_instead_of_sending_twice()
     assert_eq!(
         recorder.finish(),
         vec![MacroStep::SendText {
+            text_mode: crate::terminal_macro::MacroTextMode::Literal,
             text: "echo hi".into(),
             enter: true
         }]
@@ -144,6 +262,7 @@ fn nonzero_exit_requires_confirmation_then_continues_without_waiting_twice() {
     document.steps = vec![
         MacroStep::WaitCommand { timeout_ms: 30 }.value(),
         MacroStep::SendText {
+            text_mode: crate::terminal_macro::MacroTextMode::Template,
             text: "next".into(),
             enter: true,
         }
@@ -200,9 +319,11 @@ fn multiline_paste_remains_one_paste_until_explicit_enter() {
         recorder.finish(),
         vec![
             MacroStep::PasteText {
+                text_mode: crate::terminal_macro::MacroTextMode::Literal,
                 text: "echo a\necho b".into()
             },
             MacroStep::SendText {
+                text_mode: crate::terminal_macro::MacroTextMode::Literal,
                 text: String::new(),
                 enter: true
             }

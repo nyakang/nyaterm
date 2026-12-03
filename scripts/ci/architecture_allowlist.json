@@ -15,6 +15,7 @@
     {"path": "crates/nyaterm-desktop/src/features/remote_desktop/keyboard_capture.rs", "max_count": 1, "reason": "Windows keyboard capture owns the hook thread, posts WM_QUIT, unhooks, and joins it."},
     {"path": "crates/nyaterm-desktop/src/features/root.rs", "max_count": 1, "reason": "The ignored root-render benchmark joins its large-stack test thread."},
     {"path": "crates/nyaterm-desktop/src/features/pages/workspace/group_tests.rs", "max_count": 1, "reason": "The workspace stack-regression test uses a named one-MiB-stack thread and joins it before returning."},
+    {"path": "crates/nyaterm-desktop/src/features/notes/editor/preview_tests.rs", "max_count": 1, "reason": "The note-preview stack regression uses a named thread with a constrained UI stack and joins it before returning."},
     {"path": "crates/nyaterm-desktop/src/features/session/auth_runtime.rs", "max_count": 1, "reason": "The prompt broker test joins its named request thread."},
     {"path": "crates/nyaterm-desktop/src/app_shell/session_hub/ssh_connections.rs", "max_count": 1, "reason": "SshConnectionPool owns its process-wide disconnect worker and DisconnectWorker joins it during shutdown."},
     {"path": "crates/nyaterm-desktop/src/app_shell/session_hub/ssh_connections/background.rs", "max_count": 1, "reason": "Background SSH acquisition coalesces callers onto one connector per cached entry, tracks completion in EntryState, and cancels the dial when the last waiter cancels; a dedicated connector lets each waiting scheduler job respect its own cancellation and deadline."},

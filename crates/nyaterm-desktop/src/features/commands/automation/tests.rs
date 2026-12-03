@@ -288,6 +288,7 @@ fn cancelling_run_parameters_returns_to_editor_without_starting_a_macro(cx: &mut
     let mut document = TerminalMacro::new("parameters".into(), "Parameters".into());
     document.steps.push(
         MacroStep::SendText {
+            text_mode: nyaterm_core::terminal_macro::MacroTextMode::Template,
             text: "{{value}}".into(),
             enter: true,
         }

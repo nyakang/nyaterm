@@ -128,7 +128,6 @@ impl NyaTermApp {
             {
                 editor.document.category_id = category;
                 editor.dirty = true;
-                self.commands.scripts.ui.invalidate_check();
             }
         } else if let Some(index) = field
             .strip_prefix("binding.")

@@ -354,6 +354,8 @@ impl NyaTermApp {
             this.reconcile_spice_pointer(window, cx);
             this.sync_remote_presentation_visibility(window);
             this.sync_spice_presentation_visibility(window);
+            #[cfg(windows)]
+            this.schedule_browser_surface_sync(window, cx);
             if visibility.is_visible() {
                 this.resume_remote_desktop_uploads(window, cx);
             }
