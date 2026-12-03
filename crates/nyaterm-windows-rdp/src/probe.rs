@@ -225,7 +225,10 @@ fn drive_probe(
                 NativeRdpConnectionEvent::Failed(error) => {
                     outcome = Some(Err(NativeRdpProbeError::new(error.message)));
                 }
+                // SurfaceReady only means the transport is usable; the probe
+                // must keep waiting for the real login report.
                 NativeRdpConnectionEvent::Reconnecting
+                | NativeRdpConnectionEvent::SurfaceReady
                 | NativeRdpConnectionEvent::ToggleFullscreen => {}
             }
             // The first terminal outcome decides the test. A session that

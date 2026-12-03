@@ -446,8 +446,12 @@ fn apply_connection_event(
     match kind {
         NativeRdpEventKind::Connected => {
             focus_surface = true;
-            // OnConnected can expose a logon screen before authentication.
-            // Only OnLoginComplete below reports a successful session.
+            // The surface is usable now, but OnConnected can expose a logon
+            // screen before authentication and servers such as xrdp never
+            // raise OnLoginComplete. SurfaceReady lets the UI dismiss the
+            // connecting overlay while only OnLoginComplete below reports a
+            // successful session to observers such as probes.
+            events.push_back(NativeRdpConnectionEvent::SurfaceReady);
         }
         NativeRdpEventKind::LoginComplete | NativeRdpEventKind::Reconnected => {
             display.login_complete(now);
@@ -519,6 +523,11 @@ mod tests {
             now,
             &mut runtime.display,
             &mut runtime.events,
+        );
+        assert_eq!(
+            runtime.events.pop_front(),
+            Some(NativeRdpConnectionEvent::SurfaceReady),
+            "the transport connection must surface the desktop without reporting a login"
         );
         assert!(runtime.events.is_empty());
         super::apply_connection_event(

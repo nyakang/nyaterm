@@ -30,6 +30,12 @@ impl NativeRdpRect {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NativeRdpConnectionEvent {
+    /// The transport connected and the remote surface is operable. Authentication
+    /// may still be pending: servers such as xrdp complete the login inside the
+    /// remote session and never raise OnLoginComplete. Observers that must only
+    /// treat a session as logged in wait for [`NativeRdpConnectionEvent::Connected`].
+    SurfaceReady,
+    /// A login was reported complete (OnLoginComplete / successful reconnect).
     Connected,
     Reconnecting,
     Disconnected(NativeRdpDisconnectInfo),
