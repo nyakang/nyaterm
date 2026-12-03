@@ -2001,6 +2001,62 @@ mod operation_path_tests {
             }
         }
     }
+
+    #[test]
+    fn concurrent_renames_to_the_same_target_keep_exactly_one_winner() {
+        // The no-replace guarantee is atomic (renameat2
+        // RENAME_NOREPLACE on Linux): two threads racing different
+        // sources onto one target must leave exactly one winner, the
+        // target holding one of the two sources intact, and the loser
+        // reporting an error instead of silently overwriting it.
+        let root = TestTempDir::new("nyaterm-concurrent-rename");
+        std::fs::create_dir_all(root.path()).unwrap();
+        let service = FileBrowserService::local();
+        let first = root.join("first");
+        let second = root.join("second");
+        let target = root.join("target");
+        std::fs::write(&first, b"first").unwrap();
+        std::fs::write(&second, b"second").unwrap();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let first_thread = {
+            let service = service.clone();
+            let source = first.clone();
+            let target = target.clone();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                service.rename_remote_paths_no_replace(
+                    &RemoteFilePath::new(source.to_string_lossy()),
+                    &RemoteFilePath::new(target.to_string_lossy()),
+                )
+            })
+        };
+        let second_thread = {
+            let service = service.clone();
+            let source = second.clone();
+            let target = target.clone();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                service.rename_remote_paths_no_replace(
+                    &RemoteFilePath::new(source.to_string_lossy()),
+                    &RemoteFilePath::new(target.to_string_lossy()),
+                )
+            })
+        };
+        let first_result = first_thread.join().expect("first rename thread panicked");
+        let second_result = second_thread.join().expect("second rename thread panicked");
+        let winners = [first_result.is_ok(), second_result.is_ok()]
+            .into_iter()
+            .filter(|won| *won)
+            .count();
+        assert_eq!(winners, 1, "exactly one rename must win");
+        let content = std::fs::read(&target).unwrap();
+        assert!(content == b"first" || content == b"second");
+        // The loser's source is untouched and the winner's is gone.
+        assert_eq!(first.exists(), second_result.is_ok());
+        assert_eq!(second.exists(), first_result.is_ok());
+    }
 }
 
 fn canonical_target(path: &Path) -> anyhow::Result<PathBuf> {
