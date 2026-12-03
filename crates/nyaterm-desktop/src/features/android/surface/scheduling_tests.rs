@@ -39,9 +39,10 @@ impl Render for ReadsApp {
 
 #[test]
 fn receive_schedules_before_render_and_hidden_owner_releases_credit_without_drawing() {
-    let root = TestConfigDir::new("android-frame-scheduling");
+    let root = TestConfigDir::new("nyaterm-android-frame-scheduling");
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
+    cx.update(nyaterm_ui::init_components);
     let app = app_with_visible_android_session(&mut cx, root.path(), "screen", "/sdcard/");
     let (handle, peer) = ScreenPeer::new();
     let generation = app.update(&mut cx, |app, cx| {
