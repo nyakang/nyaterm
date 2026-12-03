@@ -214,7 +214,7 @@ pub fn execute_file_operation(
                         {
                             return Err(error);
                         }
-                        reject_existing(&target_service, &target)?;
+                        reject_existing(&target_service, &target_path)?;
                     }
                 }
             }
@@ -256,13 +256,13 @@ pub fn execute_file_operation(
                 FileMutation::CreateFile(name) => {
                     validate_name(source_service.kind(), &name)?;
                     let target = source_service.child_path(&directory, &name)?;
-                    reject_existing(&source_service, &target.display_path)?;
+                    reject_existing(&source_service, &target)?;
                     source_service.create_file_remote_path(&target, Some(0o644))
                 }
                 FileMutation::Rename { source, name } => {
                     validate_name(source_service.kind(), &name)?;
                     let target = source_service.child_path(&directory, &name)?;
-                    reject_existing(&source_service, &target.display_path)?;
+                    reject_existing(&source_service, &target)?;
                     source_service.rename_remote_paths_no_replace(&source, &target)
                 }
             };
@@ -287,19 +287,18 @@ fn validate_name(kind: FileBrowserBackendKind, name: &str) -> anyhow::Result<()>
     }
 }
 
-fn reject_existing(service: &FileBrowserService, target: &str) -> anyhow::Result<()> {
-    // A single stat of the destination is enough. The previous full
-    // directory listing cost a round trip per symlink plus identity
-    // lookups on SFTP, and any transient listing failure aborted an
-    // otherwise valid rename, copy or create. The probe uses lstat
-    // semantics (see `remote_file_properties`), so even a dangling
-    // link at the destination is still detected as existing.
+fn reject_existing(service: &FileBrowserService, target: &RemoteFilePath) -> anyhow::Result<()> {
+    // Probe the complete destination, retaining opaque filename bytes. An
+    // absent SFTP destination needs only one LSTAT, without listing siblings
+    // or resolving their symlink targets and identities. Existing symlinks
+    // may require additional queries, but lstat semantics still detect a
+    // dangling link as an existing destination.
     // The probe is only a fast preflight: the rename itself must not
     // replace a concurrently created destination. That guarantee comes
     // from the backend (SFTP v3 RENAME, renameat2 RENAME_NOREPLACE,
     // MoveFileExW with no replace flag, `mv -n`); FTP has no atomic
     // rename and keeps its documented stat-check fallback.
-    match service.remote_file_properties(&RemoteFilePath::new(target)) {
+    match service.remote_file_properties(target) {
         Ok(_) => Err(anyhow::anyhow!(
             "destination already exists; source was kept"
         )),
@@ -312,37 +311,31 @@ fn reject_existing(service: &FileBrowserService, target: &str) -> anyhow::Result
 /// and the operation may proceed. Any other probe failure is reported
 /// instead of being mistaken for an absent destination.
 ///
-/// Typed matches cover every backend whose probe error is typed:
-/// SFTP (russh status), local (io), ADB, MTP and FTP. The string
-/// fallback exists only for shell backends, whose probe runs
-/// `LC_ALL=C stat`/`ls` through `exec_ok` and surfaces the failure as
-/// a plain "remote file operation failed with status …" message
-/// carrying the command's stderr. It is checked against the deepest
-/// cause only, so an outer context that merely mentions a missing file
-/// cannot misclassify a permission or connection failure.
+/// The first known backend error in the chain is authoritative, including
+/// non-missing errors whose message or nested cause mentions a missing file.
+/// When no known type exists, the deepest message retains compatibility with
+/// shell probes, which surface `LC_ALL=C stat`/`ls` stderr through `exec_ok`.
 fn file_error_is_not_found(error: &anyhow::Error) -> bool {
-    if error.chain().any(|cause| {
-        matches!(
-            cause.downcast_ref::<russh_sftp::client::error::Error>(),
-            Some(russh_sftp::client::error::Error::Status(status))
-                if status.status_code == russh_sftp::protocol::StatusCode::NoSuchFile
-        ) || matches!(
-            cause
-                .downcast_ref::<std::io::Error>()
-                .map(std::io::Error::kind),
-            Some(std::io::ErrorKind::NotFound)
-        ) || matches!(
-            cause.downcast_ref::<nyaterm_android::error::AdbError>(),
-            Some(nyaterm_android::error::AdbError::FileMissing)
-        ) || matches!(
-            cause.downcast_ref::<nyaterm_android::mtp::ErrorCode>(),
-            Some(nyaterm_android::mtp::ErrorCode::NotFound)
-        ) || matches!(
-            cause.downcast_ref::<crate::ftp::FtpError>(),
-            Some(crate::ftp::FtpError::NotFound)
-        )
-    }) {
-        return true;
+    for cause in error.chain() {
+        if let Some(error) = cause.downcast_ref::<russh_sftp::client::error::Error>() {
+            return matches!(
+                error,
+                russh_sftp::client::error::Error::Status(status)
+                    if status.status_code == russh_sftp::protocol::StatusCode::NoSuchFile
+            );
+        }
+        if let Some(error) = cause.downcast_ref::<std::io::Error>() {
+            return error.kind() == std::io::ErrorKind::NotFound;
+        }
+        if let Some(error) = cause.downcast_ref::<nyaterm_android::error::AdbError>() {
+            return matches!(error, nyaterm_android::error::AdbError::FileMissing);
+        }
+        if let Some(error) = cause.downcast_ref::<nyaterm_android::mtp::ErrorCode>() {
+            return matches!(error, nyaterm_android::mtp::ErrorCode::NotFound);
+        }
+        if let Some(error) = cause.downcast_ref::<crate::ftp::FtpError>() {
+            return matches!(error, crate::ftp::FtpError::NotFound);
+        }
     }
     error.chain().last().is_some_and(|cause| {
         cause

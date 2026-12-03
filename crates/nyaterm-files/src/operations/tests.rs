@@ -279,49 +279,87 @@ fn verified_move_keeps_source_if_it_changes_during_copy() {
 fn file_error_is_not_found_matches_typed_backend_errors() {
     use super::file_error_is_not_found;
 
-    // SFTP: an explicit NoSuchFile status.
-    let status = russh_sftp::client::error::Error::Status(russh_sftp::protocol::Status {
+    let missing_status = russh_sftp::client::error::Error::Status(russh_sftp::protocol::Status {
         id: 0,
         status_code: russh_sftp::protocol::StatusCode::NoSuchFile,
         error_message: String::new(),
         language_tag: String::new(),
     });
-    assert!(file_error_is_not_found(&anyhow::anyhow!(status)));
-
-    // SFTP: any other status must not match.
-    let status = russh_sftp::client::error::Error::Status(russh_sftp::protocol::Status {
+    let denied_status = russh_sftp::client::error::Error::Status(russh_sftp::protocol::Status {
         id: 0,
         status_code: russh_sftp::protocol::StatusCode::PermissionDenied,
         error_message: String::new(),
         language_tag: String::new(),
     });
-    assert!(!file_error_is_not_found(&anyhow::anyhow!(status)));
+    for (error, missing) in [
+        (anyhow::anyhow!(missing_status), true),
+        (anyhow::anyhow!(denied_status), false),
+        (
+            anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::NotFound)),
+            true,
+        ),
+        (
+            anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::PermissionDenied)),
+            false,
+        ),
+        (
+            anyhow::anyhow!(nyaterm_android::error::AdbError::FileMissing),
+            true,
+        ),
+        (
+            anyhow::anyhow!(nyaterm_android::mtp::ErrorCode::NotFound),
+            true,
+        ),
+        (anyhow::anyhow!(crate::ftp::FtpError::NotFound), true),
+        (anyhow::anyhow!(crate::ftp::FtpError::Connection), false),
+    ] {
+        assert_eq!(file_error_is_not_found(&error), missing, "{error:#}");
+        let wrapped = error.context("destination probe failed");
+        assert_eq!(file_error_is_not_found(&wrapped), missing, "{wrapped:#}");
+    }
+}
 
-    // Local: io NotFound, and only NotFound.
-    assert!(file_error_is_not_found(&anyhow::Error::from(
-        std::io::Error::from(std::io::ErrorKind::NotFound)
-    )));
-    assert!(!file_error_is_not_found(&anyhow::Error::from(
-        std::io::Error::from(std::io::ErrorKind::PermissionDenied)
-    )));
+#[test]
+fn file_error_is_not_found_does_not_override_typed_failures_with_message_text() {
+    use super::file_error_is_not_found;
 
-    // ADB and MTP typed missing errors.
-    assert!(file_error_is_not_found(&anyhow::anyhow!(
-        nyaterm_android::error::AdbError::FileMissing
-    )));
-    assert!(file_error_is_not_found(&anyhow::anyhow!(
-        nyaterm_android::mtp::ErrorCode::NotFound
-    )));
+    let message = "permission denied accessing '/dir/no such file or directory.txt'";
+    let status_error = |status_code| {
+        anyhow::anyhow!(russh_sftp::client::error::Error::Status(
+            russh_sftp::protocol::Status {
+                id: 0,
+                status_code,
+                error_message: message.into(),
+                language_tag: String::new(),
+            }
+        ))
+    };
+    for error in [
+        status_error(russh_sftp::protocol::StatusCode::PermissionDenied),
+        status_error(russh_sftp::protocol::StatusCode::Failure),
+        anyhow::Error::from(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            message,
+        )),
+        anyhow::anyhow!(crate::ftp::FtpError::Protocol(message.into())),
+        anyhow::anyhow!(nyaterm_android::error::AdbError::Protocol(message)),
+    ] {
+        assert!(!file_error_is_not_found(&error), "{error:#}");
+        let wrapped = error.context("destination probe failed");
+        assert!(!file_error_is_not_found(&wrapped), "{wrapped:#}");
+    }
+}
 
-    // FTP: a typed NotFound whose message does not contain the
-    // "No such file" phrase. Without the typed match this backend
-    // would report every absent destination as an error.
-    assert!(file_error_is_not_found(&anyhow::anyhow!(
-        crate::ftp::FtpError::NotFound
-    )));
-    assert!(!file_error_is_not_found(&anyhow::anyhow!(
-        crate::ftp::FtpError::Connection
-    )));
+#[test]
+fn file_error_is_not_found_preserves_a_typed_outer_failure() {
+    use super::file_error_is_not_found;
+
+    // A missing I/O resource does not establish that the Android target is absent.
+    let error = anyhow::anyhow!(nyaterm_android::error::AdbError::Io(std::io::Error::from(
+        std::io::ErrorKind::NotFound
+    )))
+    .context("destination probe failed");
+    assert!(!file_error_is_not_found(&error));
 }
 
 #[test]
@@ -330,7 +368,7 @@ fn file_error_is_not_found_string_fallback_is_scoped_to_the_root_cause() {
 
     // Shell backends surface probe failures as a plain message
     // carrying the command's stderr, e.g. `LC_ALL=C stat` reporting
-    // a missing path. That is the only string-error source.
+    // a missing path. Keep this compatibility fallback for untyped failures.
     let shell_missing = anyhow::anyhow!(
         "remote file operation failed with status 1: stat: cannot statx '/dir/new.txt': No such file or directory"
     );
