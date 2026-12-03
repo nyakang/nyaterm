@@ -675,16 +675,6 @@ impl NyaTermApp {
                             .child(new_session_label),
                     ),
             )
-            .child(
-                nyaterm_ui::NyaButton::new(
-                    format!("spice-open-file-{menu_id_suffix}"),
-                    t!("spice.openFile"),
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.close_new_session_menu(cx);
-                    this.prompt_spice_connection_file(cx);
-                })),
-            )
             .child(all_sessions_popover);
 
         menu = menu
