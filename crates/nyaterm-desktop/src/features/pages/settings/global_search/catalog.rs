@@ -342,6 +342,14 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         aliases: "",
     },
     Definition {
+        tab: SettingsTab::AiGeneral,
+        key: "ai.agentCustomInstructions",
+        description: Some("ai.agentCustomInstructionsDesc"),
+        parent: "__page__",
+        anchor: None,
+        aliases: "",
+    },
+    Definition {
         tab: SettingsTab::AiRules,
         key: "ai.maxAiFileSize",
         description: Some("ai.maxAiFileSizeDesc"),

@@ -107,7 +107,7 @@ pub fn build_openai_compatible_chat_request_body_with_stream(
     history: &[AiMessage],
     stream: bool,
 ) -> serde_json::Value {
-    let mut system_prompt = request_system_prompt(request).to_string();
+    let mut system_prompt = request_system_prompt(request, settings).to_string();
     system_prompt.push_str(&super::prompts::run_guidance(request));
     let mut messages = Vec::new();
     messages.push(serde_json::json!({
@@ -225,7 +225,7 @@ pub fn build_anthropic_chat_request_body_with_stream(
     }
     let mut body = serde_json::json!({
         "model": genai_model_name(&resolved_model.provider_kind, &resolved_model.model_name),
-        "system": format!("{}{}", request_system_prompt(request), super::prompts::run_guidance(request)),
+        "system": format!("{}{}", request_system_prompt(request, settings), super::prompts::run_guidance(request)),
         "max_tokens": 4096,
         "messages": messages,
         "stream": stream,
@@ -278,7 +278,7 @@ pub fn build_gemini_chat_request_body(
     let mut body = serde_json::json!({
         "systemInstruction": {
                 "parts": [{
-                    "text": format!("{}{}", request_system_prompt(request), super::prompts::run_guidance(request)),
+                    "text": format!("{}{}", request_system_prompt(request, settings), super::prompts::run_guidance(request)),
                 }],
             },
         "contents": contents,
@@ -1092,7 +1092,7 @@ mod tests {
         assert_eq!(messages[0]["role"], "system");
         assert_eq!(
             messages[0]["content"],
-            super::request_system_prompt(&request)
+            super::request_system_prompt(&request, &settings).as_ref()
         );
         assert!(
             messages[1..]
@@ -1210,7 +1210,7 @@ mod tests {
                             roles,
                         );
                         let system = messages[0]["content"].as_str().unwrap();
-                        assert!(system.starts_with(super::request_system_prompt(&request)));
+                        assert!(system.starts_with(super::request_system_prompt(&request, &settings).as_ref()));
                         assert_eq!(system.matches("Remaining tool decisions:").count(), 1);
                         assert!(system.contains(&format!(
                             "Remaining tool decisions: {}.",
