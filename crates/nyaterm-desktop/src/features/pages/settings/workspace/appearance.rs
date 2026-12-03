@@ -219,6 +219,11 @@ impl SettingsPanel {
             ))
             .child(self.appearance_font_stack_settings_section(false, cx))
             .child(self.appearance_font_stack_settings_section(true, cx))
+            .map(|element| {
+                #[cfg(target_os = "macos")]
+                let element = element.child(self.font_smoothing_section(cx));
+                element
+            })
             .child(settings_search_item(
                 "settings.cursorSettings",
                 settings_preference_section(
@@ -261,6 +266,40 @@ impl SettingsPanel {
                 .into_any_element(),
                 cx,
             ))
+    }
+
+    #[cfg(target_os = "macos")]
+    fn font_smoothing_section(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = self.theme_palette();
+        settings_search_item(
+            "settings.fontRendering",
+            settings_preference_section(
+                palette,
+                Some(t!("settings.fontRendering")),
+                None,
+                settings_preference_rows(palette).child(settings_search_item(
+                    "settings.fontSmoothing",
+                    settings_preference_toggle_row(
+                        palette,
+                        self.content_width,
+                        t!("settings.fontSmoothing"),
+                        Some(SharedString::from(t!("settings.fontSmoothingDesc"))),
+                        settings_switch(
+                            palette,
+                            "appearance-font-smoothing",
+                            self.settings.summary().font_smoothing,
+                            cx.listener(|this, _, _, cx| {
+                                this.toggle_font_smoothing(cx);
+                            }),
+                        ),
+                    )
+                    .into_any_element(),
+                    cx,
+                )),
+            )
+            .into_any_element(),
+            cx,
+        )
     }
 
     fn appearance_font_stack_settings_section(
