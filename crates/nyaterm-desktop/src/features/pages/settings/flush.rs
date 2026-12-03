@@ -54,6 +54,7 @@ impl NyaTermApp {
                         .cloned()
                         .unwrap_or_else(|| self.live_workspace_layout_preferences()),
                 ),
+                workspace_layout_mode: self.workspace_layout_mode(),
                 workspace_focus_active: self.workspace_focus_active(),
                 startup_options: super::workspace::startup::startup_options(
                     self.connection_state.groups(),

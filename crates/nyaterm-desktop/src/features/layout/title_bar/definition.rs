@@ -44,7 +44,7 @@ pub(crate) enum TitleMenuCommand {
         action: SessionToolbarAction,
     },
     SetWorkspaceLayoutMode(BaseLayoutMode),
-    ToggleWorkspaceFocus,
+    EnterWorkspaceFocus,
     WorkspaceLayoutSettings,
     TogglePanelFloating,
     TogglePanelMultiOpen,
@@ -88,7 +88,6 @@ impl TitleMenuCommand {
             Self::OpenSettings => Box::new(shortcuts::OpenSettings),
             Self::ToggleLeftSidebar => Box::new(shortcuts::ToggleLeftSidebar),
             Self::ToggleRightSidebar => Box::new(shortcuts::ToggleRightSidebar),
-            Self::ToggleWorkspaceFocus => Box::new(shortcuts::ToggleWorkspaceFocus),
             Self::SetWorkspaceLayoutMode(BaseLayoutMode::Standard) => {
                 Box::new(shortcuts::SetStandardLayout)
             }

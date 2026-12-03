@@ -4,8 +4,11 @@ pub(crate) mod mstsc;
 #[cfg(target_os = "linux")]
 pub(crate) mod linux;
 
+#[cfg(all(target_os = "macos", not(test)))]
+pub(crate) mod macos;
+
 #[cfg(windows)]
-mod windows;
+pub(crate) mod windows;
 
 #[cfg(windows)]
 pub(crate) mod windows_acl;
