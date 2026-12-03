@@ -168,6 +168,7 @@ russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "2dc1ddef236
 rusty-leveldb = "4.0"
 rust-embed = { version = "8.11", features = ["include-exclude", "debug-embed"] }
 rust-i18n = "4.2"
+sys-locale = "0.3"
 schemars = "=1.2.2"
 serialport = { version = "4", default-features = false }
 serde = { version = "1", features = ["derive"] }

@@ -7744,6 +7744,7 @@ dependencies = [
  "rust-i18n",
  "serde",
  "serde_json",
+ "sys-locale",
 ]
 
 [[package]]
