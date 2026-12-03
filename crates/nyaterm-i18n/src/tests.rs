@@ -187,10 +187,18 @@ fn system_locale_detection_maps_to_shipped_catalogs() {
     ] {
         assert_eq!(detect_locale_from_list([raw]), expected, "for {raw:?}");
     }
-    assert_eq!(detect_locale_from_list(std::iter::empty()), "en");
+    assert_eq!(detect_locale_from_list(std::iter::empty::<&str>()), "en");
     assert_eq!(detect_locale_from_list(["de-DE", "zh-CN"]), "zh-CN");
     assert_eq!(detect_locale_from_list(["en-US", "zh-CN"]), "en");
     assert_eq!(detect_locale_from_list(["de-DE"]), "en");
+}
+
+#[test]
+fn untranslated_locale_preferences_stop_catalog_fallback() {
+    for locale in ["C", "POSIX", "C.UTF-8"] {
+        assert_eq!(detect_locale_from_list(["de-DE", locale, "zh-CN"]), "en");
+    }
+    assert_eq!(detect_locale_from_list(["zh-CN", "C"]), "zh-CN");
 }
 
 #[test]
