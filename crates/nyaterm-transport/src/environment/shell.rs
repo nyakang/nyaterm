@@ -275,7 +275,14 @@ async fn run_shell_script(
     script: &str,
     timeout: Duration,
 ) -> Result<Zeroizing<Vec<u8>>, ShellEnvironmentError> {
-    let mut command = build_shell_command(shell_path, script);
+    run_shell_command(build_shell_command(shell_path, script), timeout).await
+}
+
+#[cfg(any(unix, windows))]
+pub(super) async fn run_shell_command(
+    mut command: Command,
+    timeout: Duration,
+) -> Result<Zeroizing<Vec<u8>>, ShellEnvironmentError> {
     command
         .env(SHELL_ENV_READER_VARIABLE, "1")
         .stdin(std::process::Stdio::null())
@@ -611,7 +618,7 @@ where
     Ok(output)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 pub(super) fn decode_windows_cmd_output(
     stdout: Zeroizing<Vec<u8>>,
 ) -> Result<Zeroizing<Vec<u8>>, ShellEnvironmentError> {
@@ -619,25 +626,28 @@ pub(super) fn decode_windows_cmd_output(
     // UTF-16LE, independent of the console code page. Decode it before the
     // existing UTF-8 parsers run so Chinese paths and other non-ASCII values do
     // not fail with `ValueEncoding` on a non-UTF-8 Windows console.
-    if !stdout.len().is_multiple_of(2) {
+    let (units, remainder) = stdout.as_chunks::<2>();
+    if !remainder.is_empty() {
         return Err(ShellEnvironmentError::OutputEncoding);
     }
-    let units: Zeroizing<Vec<u16>> = Zeroizing::new(
-        stdout
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| u16::from_le_bytes(*pair))
-            .collect(),
-    );
-    let text = Zeroizing::new(
-        String::from_utf16(&units).map_err(|_| ShellEnvironmentError::ValueEncoding)?,
-    );
-    Ok(Zeroizing::new(text.as_bytes().to_vec()))
+    // Decode directly into a protected buffer: String::from_utf16 can free an
+    // unprotected prefix on error or reallocation. Three UTF-8 bytes per UTF-16
+    // unit also cover surrogate pairs, so this buffer never needs to grow.
+    let capacity = units
+        .len()
+        .checked_mul(3)
+        .ok_or(ShellEnvironmentError::OutputTooLarge)?;
+    let mut decoded = Zeroizing::new(Vec::with_capacity(capacity));
+    let mut encoded = Zeroizing::new([0_u8; 4]);
+    for character in char::decode_utf16(units.iter().map(|pair| u16::from_le_bytes(*pair))) {
+        let character = character.map_err(|_| ShellEnvironmentError::ValueEncoding)?;
+        decoded.extend_from_slice(character.encode_utf8(&mut *encoded).as_bytes());
+    }
+    Ok(decoded)
 }
 
 #[cfg(windows)]
-fn decode_shell_output(
+pub(super) fn decode_shell_output(
     shell_path: &Path,
     stdout: Zeroizing<Vec<u8>>,
 ) -> Result<Zeroizing<Vec<u8>>, ShellEnvironmentError> {

@@ -289,17 +289,16 @@ fn decode_utf8_environment_value(
     Ok(EnvironmentValue::new(value))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 /// Parse `cmd.exe`'s `set NAME` output while ignoring localized shell noise.
 pub(super) fn parse_cmd_shell_output(
     marker: &str,
     output: &[u8],
     variables: &[String],
 ) -> Result<HashMap<String, EnvironmentValue>, ShellEnvironmentError> {
-    // `cmd.exe` may emit localized diagnostics in the active code page. Protocol
-    // markers and assignment names remain ASCII, so scan each line as bytes and
-    // treat everything else as shell noise. If a requested value is not valid
-    // UTF-8, fail instead of caching a replacement-character-corrupted path.
+    // The shell adapter converts `cmd /u` output to UTF-8 before parsing.
+    // Ignore diagnostics outside requested assignments, but reject malformed
+    // values instead of caching a replacement-character-corrupted path.
     let start = format!("{marker}:START");
     let variable_start_prefix = format!("{marker}:VARIABLE_START:");
     let variable_end_prefix = format!("{marker}:VARIABLE_END:");
@@ -363,7 +362,7 @@ pub(super) fn parse_cmd_shell_output(
     Ok(result)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 /// Parse the complete `set` output from `cmd.exe`.
 pub(super) fn parse_complete_cmd_shell_output(
     marker: &str,
@@ -419,7 +418,7 @@ pub(super) fn parse_complete_cmd_shell_output(
     Ok(result)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 fn is_ascii_environment_name(name: &[u8]) -> bool {
     !name.is_empty()
         && name.iter().all(|byte| {
