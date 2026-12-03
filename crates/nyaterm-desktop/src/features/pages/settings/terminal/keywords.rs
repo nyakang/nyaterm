@@ -20,8 +20,8 @@ use nyaterm_ui::{
 };
 
 use super::super::{
-    settings_form_row, settings_form_section, settings_preference_toggle_row, settings_switch,
-    settings_switch_with_enabled,
+    settings_form_row, settings_preference_section, settings_preference_toggle_row,
+    settings_switch, settings_switch_with_enabled,
 };
 use super::helpers::parse_keyword_swatch;
 
@@ -261,7 +261,7 @@ impl SettingsPanel {
         let expanded = self.settings.keyword_highlight_presentation().expanded_id;
         let untitled_rule_label = t!("settings.keywordHighlightNewRule");
 
-        settings_form_section(
+        settings_preference_section(
             palette,
             Some(t!("settings.keywordHighlighting")),
             None,
