@@ -18,34 +18,50 @@ impl NyaTermApp {
                 16
             },
         );
-        for (id, session) in &mut self.remote_desktop.sessions {
+        // A detached RDP window also observes visibility. Only the window
+        // owning this session may hide it or invalidate its target snapshot.
+        let visibility = self
+            .remote_desktop
+            .sessions
+            .iter()
+            .filter(|(id, session)| {
+                session.spice.is_some() && self.remote_desktop_session_in_window(id, window)
+            })
+            .map(|(id, session)| {
+                (
+                    id.clone(),
+                    !session.uploads_stopped && self.remote_desktop_session_visible(id, window),
+                )
+            })
+            .collect::<Vec<_>>();
+        for (id, visible) in visibility {
+            let Some(session) = self.remote_desktop.sessions.get_mut(&id) else {
+                continue;
+            };
             let Some(spice) = session.spice.as_mut() else {
                 continue;
             };
-            let visible = !session.uploads_stopped
-                && window.is_visible()
-                && self.session.active_id() == Some(id.as_str());
             if spice.visible != Some(visible)
                 && self
                     .remote_desktop
                     .spice_manager
-                    .send(id, SpiceControl::SetVisible { visible })
+                    .send(&id, SpiceControl::SetVisible { visible })
                     .is_ok()
             {
                 spice.visible = Some(visible);
             }
+            if visible && session.texture_dirty {
+                self.remote_desktop
+                    .spice_manager
+                    .invalidate_presentation(&id);
+                session.texture_dirty = false;
+            }
             self.remote_desktop.spice_manager.configure_presentation(
-                id,
+                &id,
                 visible,
                 spice.selected,
                 interval,
             );
-            if visible && session.texture_dirty {
-                self.remote_desktop
-                    .spice_manager
-                    .invalidate_presentation(id);
-                session.texture_dirty = false;
-            }
         }
     }
 
@@ -103,7 +119,13 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !window.is_visible() || self.session.active_id() != Some(id) {
+        if !window.is_visible()
+            || self.session.active_id() != Some(id)
+            || !self
+                .remote_desktop
+                .spice_manager
+                .presentation_is_current(id, &presentation)
+        {
             return;
         }
         let Some(session) = self.remote_desktop.sessions.get_mut(id) else {
@@ -119,13 +141,17 @@ impl NyaTermApp {
         }
         // A frame prepared before a monitor switch must never restore old input
         // coordinates or acknowledge pixels for the newly selected monitor.
-        if session
-            .spice
-            .as_ref()
-            .and_then(|s| s.selected)
-            .is_some_and(|selected| selected != presentation.display.id)
-        {
-            return;
+        if let Some(spice) = session.spice.as_mut() {
+            if spice.capabilities.selective_presentation {
+                // Only a current, completely covered helper target reaches here;
+                // reconcile its fallback when the requested monitor disappeared.
+                spice.selected = Some(presentation.display.id);
+            } else if spice
+                .selected
+                .is_some_and(|selected| selected != presentation.display.id)
+            {
+                return;
+            }
         }
         let incoming = presentation.id();
         if let Some(RemoteDesktopFrameSource::Spice { id, .. }) = session.framebuffer.as_ref()

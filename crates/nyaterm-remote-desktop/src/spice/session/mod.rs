@@ -282,6 +282,12 @@ impl SpiceSessionManager {
     /// Nonblocking UI-side commands. Input overflow queues ReleaseAll before
     /// accepting later keys, using the shared helper mailbox recovery policy.
     pub fn send(&self, id: &str, command: SpiceControl) -> Result<(), SpiceErrorKind> {
+        if matches!(&command, SpiceControl::Input { events }
+            if events.iter().any(|event| !matches!(event, SpiceInput::ReleaseAll)))
+            && !self.presentation_input_ready(id)
+        {
+            return Err(SpiceErrorKind::Connection);
+        }
         let writer = self
             .sessions
             .lock()
@@ -347,7 +353,44 @@ impl SpiceSessionManager {
     ) {
         if let Some(client) = self.presentation(id) {
             client.configure(visible, display, interval);
+            let writer = self
+                .sessions
+                .lock()
+                .ok()
+                .and_then(|s| s.get(id).map(|r| r.writer.clone()));
+            let result = client.request_target(|command| {
+                send_critical(
+                    writer.as_deref().ok_or(SpiceErrorKind::Connection)?,
+                    command,
+                )
+            });
+            if let Err(error) = result {
+                if let Some(record) = self
+                    .sessions
+                    .lock()
+                    .ok()
+                    .and_then(|s| s.get(id).map(|r| r.queue.clone()))
+                {
+                    record.fail(error);
+                }
+            }
         }
+    }
+
+    /// Revalidate a taken frame immediately before desktop upload. Topology
+    /// received on the reader thread may already have invalidated its generation.
+    pub fn presentation_is_current(
+        &self,
+        id: &str,
+        frame: &crate::spice::presentation::SpicePresentation,
+    ) -> bool {
+        self.presentation(id)
+            .is_some_and(|client| client.current(frame.id(), &frame.display))
+    }
+
+    pub fn presentation_input_ready(&self, id: &str) -> bool {
+        self.presentation(id)
+            .is_none_or(|client| client.input_ready())
     }
 
     pub fn take_presentation(

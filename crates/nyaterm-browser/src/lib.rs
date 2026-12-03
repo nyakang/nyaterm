@@ -1,6 +1,7 @@
 //! UI-independent browser supervisor, profile leases and viewport synchronization.
 //! The independent native component owns WebView2 and the shared wire contract.
 
+mod commands;
 pub mod error;
 pub mod process;
 pub mod profile;
