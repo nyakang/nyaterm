@@ -1621,7 +1621,7 @@
     "telnetAutoLoginSuccessPrompt": "성공 프롬프트 정규식",
     "telnetAutoLoginSuccessPromptPlaceholder": "로그인 성공 출력용 정규식",
     "telnetKeepAliveInterval": "연결 유지 간격(초)",
-    "telnetKeepAliveIntervalDesc": "전송 성공 후 이 시간 동안 전송이 없으면 Telnet NOP를 보냅니다. 기본값은 60초이며 0은 비활성화합니다. Raw TCP 모드에서는 사용할 수 없습니다.",
+    "telnetKeepAliveIntervalDesc": "명령에 바이트를 추가하지 않고 TCP keepalive를 사용합니다. 기본값은 60초, 0은 비활성화입니다. 실제 간격은 최대 32767초입니다. Raw TCP는 제외됩니다. SSH 점프는 SSH keepalive를 사용합니다. 다른 프록시 구간이나 장치 로그인 유휴 시간은 연장되지 않습니다.",
     "telnetKeepAliveIntervalInvalid": "0에서 4294967295 사이의 정수 초를 입력하세요.",
     "telnetAutoLoginTimeout": "제한 시간(ms)",
     "telnetAutoLoginUsernamePrompt": "사용자 이름 프롬프트 정규식",

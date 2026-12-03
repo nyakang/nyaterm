@@ -141,7 +141,7 @@ pub struct TelnetSessionConfig {
     pub force_character_at_a_time: bool,
     pub send_naws: bool,
     pub send_sga: bool,
-    /// Outbound idle seconds before a Telnet NOP. Zero disables it; Raw TCP ignores it.
+    /// TCP idle seconds before an OS keepalive probe. Zero disables it; Raw TCP ignores it.
     pub keep_alive_interval_secs: u32,
     pub auto_login: TelnetAutoLoginConfig,
     pub encoding: String,

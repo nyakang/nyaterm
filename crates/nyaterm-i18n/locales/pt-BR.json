@@ -1621,7 +1621,7 @@
     "telnetAutoLoginSuccessPrompt": "Regex do prompt de sucesso",
     "telnetAutoLoginSuccessPromptPlaceholder": "Regex para saída de login bem-sucedida",
     "telnetKeepAliveInterval": "Intervalo de manutenção de atividade (segundos)",
-    "telnetKeepAliveIntervalDesc": "Envie um Telnet NOP após esses segundos sem um envio bem-sucedido. Padrão: 60; 0 o desativa. Indisponível no modo Raw TCP.",
+    "telnetKeepAliveIntervalDesc": "Use keep-alive TCP sem inserir bytes nos comandos. Padrão: 60 segundos; 0 desativa. O intervalo efetivo é limitado a 32767 segundos. Não se aplica ao modo Raw TCP. Saltos SSH usam keep-alive SSH; outros trechos de proxy e limites de inatividade de login do dispositivo não são renovados.",
     "telnetKeepAliveIntervalInvalid": "Insira um número inteiro entre 0 e 4294967295 segundos.",
     "telnetAutoLoginTimeout": "Tempo limite (ms)",
     "telnetAutoLoginUsernamePrompt": "Regex do prompt de nome de usuário",
