@@ -37,6 +37,7 @@ pub(super) struct Files {
     pub(super) attributes: HashMap<Vec<u8>, FileAttributes>,
     pub(super) links: HashMap<Vec<u8>, Vec<u8>>,
     pub(super) stat_error: Option<u32>,
+    pub(super) rename_error_once: Option<u32>,
     pub(super) chmod_error: Option<u32>,
     pub(super) ignore_chmod: bool,
     pub(super) fail_chmod_once: bool,
@@ -556,6 +557,9 @@ fn reply(
         18 => {
             let source = string(&mut input);
             let target = string(&mut input);
+            if let Some(error) = files.rename_error_once.take() {
+                return status(id, error);
+            }
             let content = files.contents.remove(&source).unwrap();
             files.contents.insert(target, content);
             return status(id, 0);
