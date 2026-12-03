@@ -7,7 +7,7 @@ pub mod child_window;
 mod command;
 mod compact_menu;
 mod dialog;
-mod document_editor;
+pub mod document_editor;
 pub mod document_snapshot;
 pub mod document_syntax;
 pub mod file_navigation;

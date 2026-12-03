@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub mod exchange;
 pub mod recorder;
 pub mod runner;
 pub mod script;
@@ -55,15 +56,34 @@ impl std::fmt::Debug for MacroCatalog {
     }
 }
 
+/// Missing modes retain the released v1 variable-substitution behavior.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MacroTextMode {
+    #[default]
+    Template,
+    Literal,
+}
+
+impl MacroTextMode {
+    pub fn is_template(&self) -> bool {
+        *self == Self::Template
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MacroStep {
     SendText {
         text: String,
         enter: bool,
+        #[serde(default, skip_serializing_if = "MacroTextMode::is_template")]
+        text_mode: MacroTextMode,
     },
     PasteText {
         text: String,
+        #[serde(default, skip_serializing_if = "MacroTextMode::is_template")]
+        text_mode: MacroTextMode,
     },
     SendKey {
         key: MacroKey,
@@ -74,6 +94,8 @@ pub enum MacroStep {
     WaitText {
         text: String,
         timeout_ms: u64,
+        #[serde(default, skip_serializing_if = "MacroTextMode::is_template")]
+        text_mode: MacroTextMode,
     },
     Delay {
         milliseconds: u64,
@@ -148,11 +170,65 @@ pub enum MacroError {
     Invalid,
     #[error("Macro size or step limit exceeded")]
     Limit,
+    #[error("Macro archive exceeds the import/export size limit")]
+    ArchiveLimit,
     #[error("A macro variable has no value")]
     MissingVariable,
+    #[error("A macro category path is ambiguous")]
+    CategoryConflict,
+    #[error("Unknown macro metadata conflicts with existing data")]
+    MetadataConflict,
+    #[error("The selected macro no longer exists")]
+    NotFound,
 }
 
 impl MacroStep {
+    pub fn text_mode(&self) -> Option<MacroTextMode> {
+        match self {
+            Self::SendText { text_mode, .. }
+            | Self::PasteText { text_mode, .. }
+            | Self::WaitText { text_mode, .. } => Some(*text_mode),
+            _ => None,
+        }
+    }
+
+    pub fn set_text_mode(&mut self, mode: MacroTextMode) {
+        match self {
+            Self::SendText { text_mode, .. }
+            | Self::PasteText { text_mode, .. }
+            | Self::WaitText { text_mode, .. } => *text_mode = mode,
+            _ => {}
+        }
+    }
+
+    pub fn template_text(&self) -> Option<&str> {
+        match self {
+            Self::SendText {
+                text,
+                text_mode: MacroTextMode::Template,
+                ..
+            }
+            | Self::PasteText {
+                text,
+                text_mode: MacroTextMode::Template,
+            }
+            | Self::WaitText {
+                text,
+                text_mode: MacroTextMode::Template,
+                ..
+            } => Some(text),
+            _ => None,
+        }
+    }
+
+    /// Keep editable structural decoding separate from template syntax validation.
+    pub fn validate_template(&self) -> Result<(), MacroError> {
+        if let Some(text) = self.template_text() {
+            visit_variables(text, |_| {})?;
+        }
+        Ok(())
+    }
+
     pub fn value(&self) -> Value {
         serde_json::to_value(self).expect("macro step serialization")
     }
@@ -167,7 +243,7 @@ impl MacroStep {
             Self::WaitText { text, .. } if text.is_empty() || text.len() > 4096 => {
                 Err(MacroError::Invalid)
             }
-            Self::SendText { text, .. } | Self::PasteText { text }
+            Self::SendText { text, .. } | Self::PasteText { text, .. }
                 if text.len() > MAX_PROGRAM_BYTES =>
             {
                 Err(MacroError::Limit)
@@ -225,11 +301,8 @@ impl TerminalMacro {
     pub fn variables(&self) -> Result<Vec<String>, MacroError> {
         let mut names = BTreeSet::new();
         for step in self.program()? {
-            if let MacroStep::SendText { text, .. }
-            | MacroStep::PasteText { text }
-            | MacroStep::WaitText { text, .. } = step
-            {
-                visit_variables(&text, |name| {
+            if let Some(text) = step.template_text() {
+                visit_variables(text, |name| {
                     names.insert(name.to_owned());
                 })?;
             }
@@ -306,7 +379,7 @@ pub struct MacroExport {
 impl MacroExport {
     pub fn parse(bytes: &[u8]) -> Result<Self, MacroError> {
         if bytes.len() > MAX_IMPORT_BYTES {
-            return Err(MacroError::Limit);
+            return Err(MacroError::ArchiveLimit);
         }
         let raw: Value = serde_json::from_slice(bytes).map_err(|_| MacroError::Invalid)?;
         // Shared categories have no extension storage; reject rather than discard new fields.
@@ -322,36 +395,53 @@ impl MacroExport {
             }
         }
         let export: Self = serde_json::from_value(raw).map_err(|_| MacroError::Invalid)?;
-        if export.format != "nyaterm-terminal-macros" || export.version != 1 {
+        export.validate_archive()?;
+        Ok(export)
+    }
+
+    fn validate_archive(&self) -> Result<(), MacroError> {
+        if self
+            .extra
+            .keys()
+            .any(|key| matches!(key.as_str(), "format" | "version" | "macros" | "categories"))
+        {
+            return Err(MacroError::MetadataConflict);
+        }
+        if self.format != "nyaterm-terminal-macros" || self.version != 1 {
             return Err(MacroError::Unsupported);
         }
         MacroCatalog {
-            macros: export.macros.clone(),
+            macros: self.macros.clone(),
             extra: BTreeMap::new(),
         }
         .validate()?;
         let mut ids = BTreeSet::new();
-        for category in &export.categories {
+        for category in &self.categories {
             if category.id.is_empty() || !ids.insert(&category.id) {
                 return Err(MacroError::Invalid);
             }
         }
-        let parents: BTreeMap<_, _> = export
+        let parents: BTreeMap<_, _> = self
             .categories
             .iter()
             .map(|category| (category.id.as_str(), category.parent_id.as_deref()))
             .collect();
-        for category in &export.categories {
+        let mut verified = BTreeSet::new();
+        for category in &self.categories {
             let mut visited = BTreeSet::new();
             let mut current = Some(category.id.as_str());
             while let Some(id) = current {
+                if verified.contains(id) {
+                    break;
+                }
                 if !visited.insert(id) {
                     return Err(MacroError::Invalid);
                 }
                 current = *parents.get(id).ok_or(MacroError::Invalid)?;
             }
+            verified.extend(visited);
         }
-        Ok(export)
+        Ok(())
     }
 }
 

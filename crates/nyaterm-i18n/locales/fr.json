@@ -5732,7 +5732,13 @@
     "timeout": "Délai dépassé — continuez à attendre ou ignorez cette étape",
     "exitStatus": "Code de sortie de la commande",
     "pasteText": "Coller du texte",
-    "extractVariable": "Remplacer tout le texte par une variable d’exécution"
+    "extractVariable": "Remplacer tout le texte par une variable d’exécution",
+    "expandVariables": "Développer les variables",
+    "literalHint": "Le texte est envoyé ou comparé tel quel ; les variables entre doubles accolades ne sont pas développées.",
+    "fileSizeLimit": "Le fichier dépasse la limite de 16 Mio. Exportez les macros ou scripts individuellement.",
+    "categoryConflict": "Un chemin de catégorie est ambigu. Corrigez les catégories en double et réessayez.",
+    "metadataConflict": "Les métadonnées importées sont en conflit avec les données existantes. Rien n’a été importé.",
+    "notFound": "Cette macro ou ce script n’existe plus. Actualisez la liste et réessayez."
   },
   "script": {
     "untitled": "Script sans titre",
@@ -5763,7 +5769,14 @@
     "cancelled": "Annulé",
     "task": "Tâche",
     "running": "En cours",
-    "waiting": "En attente"
+    "waiting": "En attente",
+    "validWithWarnings": "Le script est valide avec des avertissements.",
+    "checkFailed": "Corrigez les erreurs avant l’exécution.",
+    "warning": "Avertissement",
+    "error": "Erreur",
+    "viewSource": "Voir le code exécuté",
+    "exportReport": "Exporter le rapport d’exécution",
+    "allTasks": "Toutes les tâches"
   },
   "automation": {
     "title": "Macros et scripts",

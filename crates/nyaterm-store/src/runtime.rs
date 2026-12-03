@@ -112,6 +112,18 @@ impl From<StorageError> for StoreOperationError {
             _ => None,
         };
         let category = match &error {
+            StorageError::TerminalMacro(error) => match error {
+                nyaterm_core::terminal_macro::MacroError::ArchiveLimit => "macro_size_limit",
+                nyaterm_core::terminal_macro::MacroError::CategoryConflict => {
+                    "macro_category_conflict"
+                }
+                nyaterm_core::terminal_macro::MacroError::MetadataConflict => {
+                    "macro_metadata_conflict"
+                }
+                nyaterm_core::terminal_macro::MacroError::NotFound => "macro_not_found",
+                nyaterm_core::terminal_macro::MacroError::Unsupported => "macro_unsupported",
+                _ => "macro_invalid",
+            },
             StorageError::PortableSnapshot(
                 nyaterm_core::PortableSnapshotError::LocalReplicaPayloadTooLarge { .. },
             ) => "replica_payload_too_large",

@@ -2635,6 +2635,7 @@ fn macro_accepted_transport_input_uses_confirmed_shell_text_without_prompt_or_au
         assert_eq!(
             program[0],
             MacroStep::SendText {
+                text_mode: nyaterm_core::terminal_macro::MacroTextMode::Literal,
                 text: "echo hi".into(),
                 enter: true
             }

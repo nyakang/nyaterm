@@ -35,6 +35,11 @@ impl NyaTermApp {
         // Every queued root uses the same run-click snapshot, including roots
         // launched after an earlier target completes.
         bindings.frozen_connections = Some(connections);
+        let Ok(source) = document.script_source() else {
+            self.commands.scripts.ui.status = t!("script.invalidDocument").into_owned();
+            return false;
+        };
+        bindings.frozen_source = Some(source.source.into());
         self.commands.scripts.ui.batch_summary = ScriptBatchSummary {
             total: targets.len(),
             ..Default::default()

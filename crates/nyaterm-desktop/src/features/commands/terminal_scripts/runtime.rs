@@ -4,7 +4,7 @@ use futures::{
 };
 use gpui::Context;
 use nyaterm_automation_runtime::{
-    host::{RunEvent, RunStatus},
+    host::{AutomationError, ErrorKind, RunEvent, RunStatus},
     runtime::{RunControl, RunOptions},
     syntax,
 };
@@ -12,11 +12,11 @@ use nyaterm_core::terminal_macro::TerminalMacro;
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use super::host::{DesktopScriptHost, ScriptMessage};
-use super::{ActiveRun, ScriptBindings, ScriptRunView};
+use super::{ActiveRun, ScriptBindings, ScriptLogBuffer, ScriptRunView};
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job};
 
 impl NyaTermApp {
@@ -48,10 +48,15 @@ impl NyaTermApp {
         if self.security.screen_locked() || self.commands.scripts.active.len() >= 16 {
             return Err("Script execution is unavailable".into());
         }
-        let source = document
-            .script_source()
-            .map_err(|_| "Invalid NyaScript document")?
-            .source;
+        let source = match &bindings.frozen_source {
+            Some(source) => source.clone(),
+            None => Arc::<str>::from(
+                document
+                    .script_source()
+                    .map_err(|_| "Invalid NyaScript document")?
+                    .source,
+            ),
+        };
         let connections = match &bindings.frozen_connections {
             Some(connections) => connections.clone(),
             None => self.snapshot_script_connections(bindings.targets.values())?,
@@ -59,9 +64,6 @@ impl NyaTermApp {
         let target_label = bindings
             .targets
             .iter()
-            .filter(|(alias, _)| {
-                !bindings.targets.contains_key("target") || alias.as_str() == "target"
-            })
             .map(|(alias, target)| {
                 let label = match target {
                     super::ScriptTarget::Saved { connection_id } => connections
@@ -87,7 +89,8 @@ impl NyaTermApp {
         let id = self.commands.scripts.next_id;
         let (sender, mut receiver) = mpsc::channel(128);
         let (finish_sender, finish_receiver) = oneshot::channel();
-        let logs = Arc::new(Mutex::new(VecDeque::new()));
+        let started = Instant::now();
+        let logs = Arc::new(Mutex::new(ScriptLogBuffer::new(started)));
         let deliveries = Arc::new(Mutex::new(std::collections::HashMap::new()));
         let host = Arc::new(DesktopScriptHost {
             sender: Mutex::new(sender.clone()),
@@ -104,44 +107,45 @@ impl NyaTermApp {
                 control: RunControl::default(),
                 access_stamp,
                 worker: None,
+                logs: logs.clone(),
                 deferred: VecDeque::new(),
                 operations: Default::default(),
                 deliveries,
             },
         );
-        self.commands.scripts.runs.push(ScriptRunView {
+        self.commands.scripts.runs.push(ScriptRunView::new(
             id,
-            document_name: document.name,
+            document.name,
             target_label,
-            status: "compiling".into(),
-            paused: false,
-            step: 0,
-            logs: VecDeque::new(),
-            finished: false,
-            tasks: Default::default(),
-            evicted_task_through: 0,
-            log_bytes: 0,
-            log_truncated: false,
-        });
-        if self.commands.scripts.runs.len() > 512
-            && let Some(index) = self
-                .commands
-                .scripts
-                .runs
-                .iter()
-                .position(|run| run.finished)
-        {
-            self.commands.scripts.runs.remove(index);
-        }
+            source.clone(),
+            started,
+        ));
+        self.commands.scripts.trim_run_history();
         let compile = self
             .blocking_jobs
             .submit_task("script-compile", move |_| syntax::compile(&source));
         cx.spawn(async move |this, cx| {
-            let program = match await_blocking_job(compile).await {
-                Ok(Ok(program)) => program,
-                _ => {
+            let compiled = match await_blocking_job(compile).await {
+                Ok(Ok(program)) => Ok(program),
+                Ok(Err(diagnostics)) => {
+                    let mut error = AutomationError::new(ErrorKind::Compile, "Script compilation failed");
+                    if let Some(diagnostic) = diagnostics.into_iter().next() {
+                        error.message = diagnostic.message;
+                        error.line = diagnostic.line;
+                        error.column = diagnostic.column;
+                    }
+                    Err(error)
+                }
+                Err(_) => Err(AutomationError::new(ErrorKind::Host, "Unable to check script")),
+            };
+            let program = match compiled {
+                Ok(program) => program,
+                Err(error) => {
                     let _ = this.update(cx, |this, cx| {
                         if this.commands.scripts.active.contains_key(&id) {
+                            if let Some(view) = this.commands.scripts.runs.iter_mut().find(|view| view.id == id) {
+                                view.record_error(error);
+                            }
                             this.finish_terminal_script(id, "compile_failed", cx);
                         }
                     });
@@ -165,7 +169,13 @@ impl NyaTermApp {
                         // Keep this root cancellable while their bounded cleanup releases a slot.
                         Err(error) if error.kind == nyaterm_automation_runtime::host::ErrorKind::Limit
                             && admission_started.elapsed() < Duration::from_secs(10) => None,
-                        Err(_) => { this.finish_terminal_script(id, "failed", cx); Some(false) }
+                        Err(error) => {
+                            if let Some(view) = this.commands.scripts.runs.iter_mut().find(|view| view.id == id) {
+                                view.record_error(error);
+                            }
+                            this.finish_terminal_script(id, "failed", cx);
+                            Some(false)
+                        }
                     }
                 }).unwrap_or(Some(false));
                 match started {
@@ -185,7 +195,7 @@ impl NyaTermApp {
                         while let Ok(message) = receiver.try_recv() {
                             if let ScriptMessage::Event(event) = message { events.push(event); }
                         }
-                        let queued_logs: Vec<_> = logs.lock().expect("script logs").drain(..).collect();
+                        let queued_logs: Vec<_> = logs.lock().expect("script logs").drain().collect();
                         let _ = this.update(cx, |this, cx| {
                             for event in events { this.apply_script_event(id, event, cx); }
                             if let Some(view) = this.commands.scripts.runs.iter_mut().find(|view| view.id == id) {
@@ -203,8 +213,9 @@ impl NyaTermApp {
                                 ScriptMessage::Event(event) => this.apply_script_event(id, event, cx),
                                 ScriptMessage::Wake => {
                                     if let Some(view) = this.commands.scripts.runs.iter_mut().find(|view| view.id == id) {
-                                        for message in logs.lock().expect("script logs").drain(..) { view.append_log(message); }
+                                        for message in logs.lock().expect("script logs").drain() { view.append_log(message); }
                                     }
+                                    this.commands.scripts.trim_run_history();
                                     cx.notify();
                                 }
                             }
@@ -248,8 +259,7 @@ impl NyaTermApp {
                     .iter_mut()
                     .find(|view| view.id == id)
             {
-                view.step = error.line;
-                view.append_log(error.message);
+                view.record_error(error);
             }
             self.finish_terminal_script(id, status, cx);
             return;
@@ -288,9 +298,6 @@ impl NyaTermApp {
                     projection.column = column;
                 }
             }
-            RunEvent::Log { message, .. } => {
-                view.append_log(message);
-            }
             RunEvent::Task { task, status } => {
                 if let Some(projection) = view.task_projection(task) {
                     projection.status = format!("{status:?}").to_lowercase();
@@ -325,12 +332,11 @@ impl NyaTermApp {
             .iter_mut()
             .find(|view| view.id == id)
         {
-            view.status = status.into();
-            view.finished = true;
-            view.paused = false;
+            view.finish(status);
         }
         self.close_cancelled_script_starts(cx);
         self.pump_script_batch(cx);
+        self.commands.scripts.trim_run_history();
         cx.notify();
     }
 
@@ -358,6 +364,7 @@ impl NyaTermApp {
         self.cancel_script_run_inner(id);
         self.close_cancelled_script_starts(cx);
         self.pump_script_batch(cx);
+        self.commands.scripts.trim_run_history();
         cx.notify();
     }
 
@@ -368,6 +375,7 @@ impl NyaTermApp {
             self.cancel_script_run_inner(id);
         }
         self.close_cancelled_script_starts(cx);
+        self.commands.scripts.trim_run_history();
         cx.notify();
     }
 
@@ -390,6 +398,7 @@ impl NyaTermApp {
     pub(in crate::features) fn fail_scripts_for_session(
         &mut self,
         session: &str,
+        kind: ErrorKind,
         message: &str,
         cx: &mut Context<Self>,
     ) {
@@ -400,6 +409,13 @@ impl NyaTermApp {
             .get(session)
             .map(|lease| lease.run)
         {
+            let logs: Vec<_> = if let Some(active) = self.commands.scripts.active.get(&id) {
+                let mut logs = active.logs.lock().expect("script logs");
+                logs.close();
+                logs.drain().collect()
+            } else {
+                Vec::new()
+            };
             if let Some(view) = self
                 .commands
                 .scripts
@@ -407,7 +423,12 @@ impl NyaTermApp {
                 .iter_mut()
                 .find(|view| view.id == id)
             {
-                view.append_log(message.into());
+                for entry in logs {
+                    view.append_log(entry);
+                }
+                view.record_error(nyaterm_automation_runtime::host::AutomationError::new(
+                    kind, message,
+                ));
             }
             self.finish_terminal_script(id, "failed", cx);
         }

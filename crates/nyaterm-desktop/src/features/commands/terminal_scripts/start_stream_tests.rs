@@ -55,6 +55,9 @@ impl Fixture {
                     control: RunControl::default(),
                     access_stamp: app.credential_access_stamp(),
                     worker: None,
+                    logs: std::sync::Arc::new(std::sync::Mutex::new(super::ScriptLogBuffer::new(
+                        std::time::Instant::now(),
+                    ))),
                     deferred: VecDeque::new(),
                     operations: Default::default(),
                     deliveries: Default::default(),

@@ -1,9 +1,9 @@
 use std::collections::{BTreeSet, VecDeque};
 
-use gpui::{Entity, Subscription};
+use gpui::{Entity, Subscription, Task};
 use nyaterm_automation_runtime::syntax::{BindingRequirement, Diagnostic};
 use nyaterm_core::terminal_macro::TerminalMacro;
-use nyaterm_ui::NyaDocumentEditorState;
+use nyaterm_ui::{NyaDocumentEditorState, document_snapshot::NyaDocumentSnapshot};
 
 use super::ScriptBindings;
 use crate::models::CredentialAutofillTarget;
@@ -13,22 +13,12 @@ pub(in crate::features) struct ScriptUiState {
     pub busy: bool,
     pub status: String,
     pub generation: u64,
+    pub editor_generation: u64,
     pub editor: Option<ScriptEditor>,
     pub pending: Option<ScriptRunPrompt>,
     pub batch: Option<ScriptBatch>,
     pub selected_run: Option<u64>,
     pub batch_summary: ScriptBatchSummary,
-}
-
-impl ScriptUiState {
-    pub(super) fn invalidate_check(&mut self) {
-        self.generation += 1;
-        self.busy = false;
-        self.status.clear();
-        if let Some(editor) = &mut self.editor {
-            editor.diagnostics.clear();
-        }
-    }
 }
 
 pub(in crate::features) struct ScriptEditor {
@@ -39,6 +29,55 @@ pub(in crate::features) struct ScriptEditor {
     pub source: ScriptSource,
     pub diagnostics: Vec<Diagnostic>,
     pub dirty: bool,
+    pub checks: ScriptEditorChecks,
+}
+
+#[derive(Default)]
+pub(in crate::features) struct ScriptEditorChecks {
+    pub revision: u64,
+    pub next_request: u64,
+    pub pending: Option<ScriptEditorCheck>,
+    pub in_flight: Option<u64>,
+    pub debounce: Option<Task<()>>,
+    pub status: String,
+}
+
+pub(in crate::features) struct ScriptEditorCheck {
+    pub id: u64,
+    pub revision: u64,
+    pub snapshot: NyaDocumentSnapshot,
+    pub run: Option<TerminalMacro>,
+    pub run_request: Option<u64>,
+    pub ready: bool,
+}
+
+impl ScriptEditorChecks {
+    pub fn queue(
+        &mut self,
+        snapshot: NyaDocumentSnapshot,
+        run: Option<TerminalMacro>,
+        immediate: bool,
+    ) -> u64 {
+        self.next_request += 1;
+        self.pending = Some(ScriptEditorCheck {
+            id: self.next_request,
+            revision: self.revision,
+            snapshot,
+            run,
+            run_request: None,
+            ready: immediate,
+        });
+        self.next_request
+    }
+
+    pub fn take_ready(&mut self) -> Option<ScriptEditorCheck> {
+        if self.in_flight.is_some() || !self.pending.as_ref().is_some_and(|pending| pending.ready) {
+            return None;
+        }
+        let pending = self.pending.take()?;
+        self.in_flight = Some(pending.id);
+        Some(pending)
+    }
 }
 
 pub(in crate::features) enum ScriptSource {
