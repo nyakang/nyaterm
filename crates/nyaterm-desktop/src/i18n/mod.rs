@@ -1,6 +1,6 @@
 //! GPUI adapters for the shared locale catalog.
 pub(crate) use nyaterm_i18n::{
-    apply_locale, available_locales, locale_display_name, normalize_locale,
+    apply_locale, available_locales, detect_system_locale, locale_display_name, normalize_locale,
 };
 pub(crate) fn configure_input_labels(cx: &mut gpui::App) {
     nyaterm_ui::set_nya_input_label_provider(

@@ -159,13 +159,14 @@ impl NyaTermApp {
                             on_event,
                         )
                     })
-                    .when(!macos && !linux_server, |this| {
+                    .when(!macos && !linux_server && !dense, |this| {
                         this.child(
                             div()
                                 .flex()
                                 .items_center()
                                 .gap_2()
                                 .mr_2()
+                                .debug_selector(|| "workspace-title-logo".into())
                                 .child(logo_mark(palette)),
                         )
                     })
