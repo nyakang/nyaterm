@@ -20,6 +20,7 @@ const FIELD_CHARS: usize = 120;
 pub(super) struct McpApprovalNotificationState {
     entries: HashMap<String, McpApprovalNotificationEntry>,
     sync_scheduled: bool,
+    #[cfg(all(windows, not(test)))]
     attention_request: Option<isize>,
 }
 
@@ -66,12 +67,6 @@ impl McpApprovalNotificationState {
         (token, true)
     }
 
-    fn entry_is_interacted(&self, token: &str) -> bool {
-        self.entries
-            .get(token)
-            .is_some_and(|entry| entry.interacted)
-    }
-
     fn token_request(&self, token: &str) -> Option<(String, String)> {
         let entry = self.entries.get(token)?;
         if entry.interacted || entry.cancellation.is_cancelled() {
@@ -101,6 +96,18 @@ impl McpApprovalNotificationState {
             current
         });
         retired
+    }
+
+    // Keep a tombstone until the approval ends: returning to the background
+    // must not post the same approval again, even if the OS cannot retract it.
+    fn invalidate_actions(&mut self) -> Vec<String> {
+        let mut invalidated = Vec::new();
+        for (token, entry) in &mut self.entries {
+            if !std::mem::replace(&mut entry.interacted, true) {
+                invalidated.push(token.clone());
+            }
+        }
+        invalidated
     }
 
     fn retire_all(&mut self) -> Vec<String> {
@@ -187,6 +194,29 @@ fn risk_label(risk: &str) -> String {
 }
 
 impl NyaTermApp {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn needs_mcp_approval_attention(&self) -> bool {
+        self.ai.settings_config().external_mcp.system_notification
+            && !self.mcp_approval_is_blocked()
+            && !self
+                .mcp
+                .capabilities
+                .external_approval_requests()
+                .is_empty()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn schedule_mcp_application_attention_refresh(&self, cx: &mut Context<Self>) {
+        let Some(controller) = self.desktop_controller.clone() else {
+            return;
+        };
+        cx.defer(move |cx| {
+            let _ = controller.update(cx, |controller, cx| {
+                controller.refresh_mcp_application_attention(cx);
+            });
+        });
+    }
+
     pub(in crate::features) fn schedule_mcp_approval_notification_sync(
         &mut self,
         cx: &mut Context<Self>,
@@ -215,6 +245,10 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Locking, SSH prompts and child windows can change while the main
+        // window is minimized. Lifecycle cleanup must not wait for a repaint.
+        cx.observe_self(|this, cx| this.schedule_mcp_approval_notification_sync(cx))
+            .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             this.sync_mcp_approval_notifications(window, cx);
         })
@@ -238,15 +272,16 @@ impl NyaTermApp {
 
         let suppress_notifications =
             !enabled || window.is_window_active() || self.mcp_approval_is_blocked();
-        let retired = if suppress_notifications {
-            self.mcp.approval_notifications.retire_all()
-        } else {
-            self.mcp.approval_notifications.retire_invalid(&valid)
-        };
+        let mut retired = self.mcp.approval_notifications.retire_invalid(&valid);
+        if suppress_notifications {
+            retired.extend(self.mcp.approval_notifications.invalidate_actions());
+        }
         for token in retired {
             cx.dismiss_system_notification(&mcp_approval_notification_tag(workspace_id, &token))
                 .detach();
         }
+        #[cfg(target_os = "macos")]
+        self.schedule_mcp_application_attention_refresh(cx);
         if suppress_notifications || !has_pending {
             self.cancel_mcp_approval_attention();
         }
@@ -254,11 +289,6 @@ impl NyaTermApp {
             return;
         }
 
-        #[cfg(all(target_os = "macos", not(test)))]
-        if has_pending && self.mcp.approval_notifications.attention_request.is_none() {
-            self.mcp.approval_notifications.attention_request =
-                crate::platform::macos::request_critical_user_attention();
-        }
         #[cfg(all(windows, not(test)))]
         if has_pending && self.mcp.approval_notifications.attention_request.is_none() {
             self.mcp.approval_notifications.attention_request =
@@ -279,7 +309,7 @@ impl NyaTermApp {
                 .mcp
                 .approval_notifications
                 .ensure_token(&request, &view.cancellation);
-            if !created || self.mcp.approval_notifications.entry_is_interacted(&token) {
+            if !created {
                 continue;
             }
             #[cfg(any(not(any(target_os = "macos", windows)), test))]
@@ -306,13 +336,6 @@ impl NyaTermApp {
         }
     }
 
-    #[cfg(all(target_os = "macos", not(test)))]
-    fn cancel_mcp_approval_attention(&mut self) {
-        if let Some(request) = self.mcp.approval_notifications.attention_request.take() {
-            crate::platform::macos::cancel_user_attention_request(request);
-        }
-    }
-
     #[cfg(all(windows, not(test)))]
     fn cancel_mcp_approval_attention(&mut self) {
         if let Some(hwnd) = self.mcp.approval_notifications.attention_request.take() {
@@ -320,13 +343,13 @@ impl NyaTermApp {
         }
     }
 
-    #[cfg(any(not(any(target_os = "macos", windows)), test))]
-    fn cancel_mcp_approval_attention(&mut self) {
-        let _ = self.mcp.approval_notifications.attention_request.take();
-    }
+    #[cfg(any(not(windows), test))]
+    fn cancel_mcp_approval_attention(&mut self) {}
 
     pub(crate) fn dismiss_mcp_approval_notifications(&mut self, cx: &mut Context<Self>) {
         self.cancel_mcp_approval_attention();
+        #[cfg(target_os = "macos")]
+        self.schedule_mcp_application_attention_refresh(cx);
         let workspace_id = self.workspace_id;
         for token in self.mcp.approval_notifications.retire_all() {
             cx.dismiss_system_notification(&mcp_approval_notification_tag(workspace_id, &token))
@@ -341,6 +364,22 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> McpApprovalNotificationEffect {
+        if !matches!(
+            action_id,
+            None | Some(
+                MCP_NOTIFICATION_ACTION_VIEW
+                    | MCP_NOTIFICATION_ACTION_ALLOW_ONCE
+                    | MCP_NOTIFICATION_ACTION_DENY
+            )
+        ) {
+            return McpApprovalNotificationEffect::Ignored;
+        }
+        if !self.ai.settings_config().external_mcp.system_notification
+            || self.mcp_approval_is_blocked()
+        {
+            self.sync_mcp_approval_notifications(window, cx);
+            return McpApprovalNotificationEffect::Ignored;
+        }
         let Some((request_id, approval_instance_id)) =
             self.mcp.approval_notifications.token_request(token)
         else {
@@ -353,9 +392,6 @@ impl NyaTermApp {
             .is_none_or(|approval| approval.approval_instance_id != approval_instance_id)
         {
             self.sync_mcp_approval_notifications(window, cx);
-            return McpApprovalNotificationEffect::Ignored;
-        }
-        if self.mcp_approval_is_blocked() {
             return McpApprovalNotificationEffect::Ignored;
         }
         let Some((request_id, _)) = self.mcp.approval_notifications.consume_token(token) else {
@@ -464,6 +500,22 @@ mod tests {
             state.entries.keys().cloned().collect::<Vec<_>>(),
             vec![second]
         );
+    }
+
+    #[test]
+    fn suppressing_notifications_invalidates_actions_without_forgetting_the_approval() {
+        let cancellation = CancellationToken::new();
+        let mut state = McpApprovalNotificationState::default();
+        let (token, _) = state.ensure_token(&request("req-1"), &cancellation);
+        assert_eq!(state.invalidate_actions(), vec![token.clone()]);
+        assert!(state.invalidate_actions().is_empty());
+        assert!(state.consume_token(&token).is_none());
+        assert_eq!(
+            state.ensure_token(&request("req-1"), &cancellation),
+            (token, false)
+        );
+        assert_eq!(state.retire_invalid(&HashMap::new()).len(), 1);
+        assert!(state.entries.is_empty());
     }
 
     #[test]
