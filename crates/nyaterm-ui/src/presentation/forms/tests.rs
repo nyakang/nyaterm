@@ -61,9 +61,9 @@ fn settings_rows_align_controls_and_wrap_without_clipping_text(cx: &mut TestAppC
                 assert!(control.bottom() <= row.bottom());
                 assert!(row.size.height >= px(if description { 56. } else { 44. }));
                 if width >= 556. {
-                    assert_eq!(control.left() - row.left(), px(296.));
+                    assert_eq!(control.right(), row.right());
                 } else {
-                    assert_eq!(control.left(), row.left());
+                    assert_eq!(control.right() - row.left(), px(width.min(260.)));
                     assert!(
                         control.top() >= row.top() + px(32.),
                         "control must move below the label"

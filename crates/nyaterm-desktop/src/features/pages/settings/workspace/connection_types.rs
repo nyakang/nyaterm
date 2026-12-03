@@ -3,7 +3,9 @@ use gpui::{
     Window, div, prelude::*, px, rgb, rgba,
 };
 use nyaterm_ui::icons::{connection_type_icon, mono_icon, resolve_connection_icon};
-use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaIconButton, NyaSwitch, NyaTooltip, ThemePalette};
+use nyaterm_ui::{
+    NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaMenuItem, NyaSwitch, NyaTooltip, ThemePalette,
+};
 use rust_i18n::t;
 
 use crate::features::pages::settings::panel::SettingsPanel;
@@ -333,6 +335,8 @@ impl SettingsPanel {
                 visibility_switch = visibility_switch.tooltip(keep_one_hint.clone());
             }
 
+            let up_panel = cx.weak_entity();
+            let down_panel = cx.weak_entity();
             let controls = div()
                 .flex_none()
                 .flex()
@@ -340,52 +344,37 @@ impl SettingsPanel {
                 .gap_2()
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap_0p5()
-                        .opacity(0.55)
-                        .group_hover(row_group.clone(), |style| style.opacity(1.))
+                        .debug_selector(move || format!("connection-type-actions-{id_str}"))
                         .child(
-                            div()
-                                .debug_selector(move || format!("connection-type-up-{id_str}"))
-                                .child(
-                                    NyaIconButton::new(
-                                        format!("connection-type-up-{id_str}"),
-                                        "icons/chevron-up.svg",
-                                    )
-                                    .size(px(24.))
-                                    .icon_size(px(14.))
-                                    .tooltip(move_up_tooltip.clone())
-                                    .disabled(index == 0)
-                                    .on_click(cx.listener(
-                                        move |this, _, _, cx| {
-                                            this.with_app(cx, |app, cx| {
-                                                app.move_connection_type(kind, false, cx)
+                            NyaDropdownMenu::new(format!("connection-type-actions-{id_str}"))
+                                .icon("icons/conn/more.svg")
+                                .tooltip(format!(
+                                    "{} · {}",
+                                    kind.display_label(),
+                                    t!("common.more")
+                                ))
+                                .items([
+                                    NyaMenuItem::action(move_up_tooltip.clone())
+                                        .icon("icons/chevron-up.svg")
+                                        .disabled(index == 0)
+                                        .on_click(move |_, _, cx| {
+                                            let _ = up_panel.update(cx, |panel, cx| {
+                                                panel.with_app(cx, |app, cx| {
+                                                    app.move_connection_type(kind, false, cx)
+                                                });
                                             });
-                                        },
-                                    )),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .debug_selector(move || format!("connection-type-down-{id_str}"))
-                                .child(
-                                    NyaIconButton::new(
-                                        format!("connection-type-down-{id_str}"),
-                                        "icons/chevron-down.svg",
-                                    )
-                                    .size(px(24.))
-                                    .icon_size(px(14.))
-                                    .tooltip(move_down_tooltip.clone())
-                                    .disabled(index + 1 == total)
-                                    .on_click(cx.listener(
-                                        move |this, _, _, cx| {
-                                            this.with_app(cx, |app, cx| {
-                                                app.move_connection_type(kind, true, cx)
+                                        }),
+                                    NyaMenuItem::action(move_down_tooltip.clone())
+                                        .icon("icons/chevron-down.svg")
+                                        .disabled(index + 1 == total)
+                                        .on_click(move |_, _, cx| {
+                                            let _ = down_panel.update(cx, |panel, cx| {
+                                                panel.with_app(cx, |app, cx| {
+                                                    app.move_connection_type(kind, true, cx)
+                                                });
                                             });
-                                        },
-                                    )),
-                                ),
+                                        }),
+                                ]),
                         ),
                 )
                 .child(

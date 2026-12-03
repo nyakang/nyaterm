@@ -375,6 +375,7 @@
     "showLabel": "显示工具名称"
   },
   "ai": {
+    "addAgent": "添加 Agent",
     "attachFile": "添加文件",
     "attachImage": "添加图片",
     "attachmentPreparing": "正在准备附件…",

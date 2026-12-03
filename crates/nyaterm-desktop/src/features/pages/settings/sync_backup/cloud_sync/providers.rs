@@ -18,8 +18,9 @@ impl SettingsPanel {
     ) -> AnyElement {
         div()
             .grid()
-            .grid_cols(2)
-            .gap_2()
+            .grid_cols(if self.content_width >= 620. { 2 } else { 1 })
+            .gap_x_4()
+            .gap_y_3()
             .child(self.cloud_sync_input(
                 "cloud-webdav-endpoint",
                 t!("settings.webdavEndpoint"),
@@ -66,8 +67,9 @@ impl SettingsPanel {
             .child(
                 div()
                     .grid()
-                    .grid_cols(2)
-                    .gap_2()
+                    .grid_cols(if self.content_width >= 620. { 2 } else { 1 })
+                    .gap_x_4()
+                    .gap_y_3()
                     .child(self.cloud_sync_input(
                         "cloud-s3-endpoint",
                         t!("settings.s3Endpoint"),
@@ -187,8 +189,9 @@ impl SettingsPanel {
 
         div()
             .grid()
-            .grid_cols(2)
-            .gap_2()
+            .grid_cols(if self.content_width >= 620. { 2 } else { 1 })
+            .gap_x_4()
+            .gap_y_3()
             .child(self.cloud_sync_input(
                 if provider == "google_drive" {
                     "cloud-google-drive-root"
@@ -257,8 +260,9 @@ impl SettingsPanel {
     ) -> AnyElement {
         div()
             .grid()
-            .grid_cols(2)
-            .gap_2()
+            .grid_cols(if self.content_width >= 620. { 2 } else { 1 })
+            .gap_x_4()
+            .gap_y_3()
             .child(self.cloud_sync_input(
                 "cloud-aliyun-drive-root",
                 t!("settings.providerRoot"),
@@ -318,8 +322,9 @@ impl SettingsPanel {
     ) -> AnyElement {
         div()
             .grid()
-            .grid_cols(2)
-            .gap_2()
+            .grid_cols(if self.content_width >= 620. { 2 } else { 1 })
+            .gap_x_4()
+            .gap_y_3()
             .child(
                 self.cloud_sync_input(
                     "cloud-gitee-endpoint",

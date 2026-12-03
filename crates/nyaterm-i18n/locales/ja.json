@@ -375,6 +375,7 @@
     "showLabel": "ラベルを表示"
   },
   "ai": {
+    "addAgent": "Agent を追加",
     "attachFile": "ファイルを追加",
     "attachImage": "画像を追加",
     "attachmentPreparing": "添付ファイルを準備中…",

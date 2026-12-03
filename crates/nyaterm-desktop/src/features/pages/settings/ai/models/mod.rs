@@ -109,12 +109,12 @@ impl SettingsPanel {
                     } else {
                         palette.border
                     }))
-                    .bg(rgb(palette.surface_elevated))
+                    .bg(gpui::rgba((palette.surface_elevated << 8) | 0x66))
                     .overflow_hidden()
                     .child(
                         NyaButton::new(format!("ai-provider-{id}"), "")
                             .variant(NyaButtonVariant::Ghost)
-                            .height(px(64.))
+                            .height(px(56.))
                             .full_width()
                             .selected(is_selected)
                             .tooltip(name.clone())

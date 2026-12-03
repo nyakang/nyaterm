@@ -375,6 +375,7 @@
     "showLabel": "레이블 표시"
   },
   "ai": {
+    "addAgent": "Agent 추가",
     "attachFile": "파일 추가",
     "attachImage": "이미지 추가",
     "attachmentPreparing": "첨부 파일 준비 중…",

@@ -20,7 +20,8 @@ use nyaterm_ui::{
 };
 
 use super::super::{
-    settings_form_row, settings_form_section, settings_switch, settings_switch_with_enabled,
+    settings_form_row, settings_form_section, settings_preference_toggle_row, settings_switch,
+    settings_switch_with_enabled,
 };
 use super::helpers::parse_keyword_swatch;
 
@@ -268,8 +269,9 @@ impl SettingsPanel {
                 .flex()
                 .flex_col()
                 .gap_0()
-                .child(settings_search_item("settings.keywordHighlighting", settings_form_row(
+                .child(settings_search_item("settings.keywordHighlighting", settings_preference_toggle_row(
                     palette,
+                    self.content_width,
                     t!("settings.keywordHighlighting"),
                     Some(t!("settings.keywordHighlightMasterHint").into()),
                     settings_switch(
@@ -281,8 +283,9 @@ impl SettingsPanel {
                         }),
                     ),
                 ).into_any_element(), cx))
-                .child(settings_search_item("settings.lineRoleHighlighting", settings_form_row(
+                .child(settings_search_item("settings.lineRoleHighlighting", settings_preference_toggle_row(
                     palette,
+                    self.content_width,
                     t!("settings.lineRoleHighlighting"),
                     Some(SharedString::from(
                         t!("settings.lineRoleHighlightingHint").to_string(),
@@ -847,81 +850,84 @@ impl SettingsPanel {
                 )
             })
             .child(
-                div().grid().grid_cols(2).gap_2().children(
-                    builtin_keyword_rule_ids()
-                        .iter()
-                        .copied()
-                        .filter(|id| builtin_keyword_rule_is_specialized(id) == specialized)
-                        .map(|id| {
-                            let swatch = self.settings.builtin_keyword_swatch(id);
-                            let checked = self
-                                .settings
-                                .keyword_config()
-                                .builtin_rules
-                                .get(id)
-                                .copied()
-                                .unwrap_or(true);
-                            let color = parse_keyword_swatch(&swatch).unwrap_or(0x79c0ff);
-                            div()
-                                .debug_selector(move || {
-                                    format!("settings-keyword-builtin-row-{id}")
-                                })
-                                .min_w_0()
-                                .rounded_md()
-                                .border_1()
-                                .border_color(rgb(palette.border))
-                                .bg(rgb(palette.bg))
-                                .px_3()
-                                .py_2()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .min_w_0()
-                                        .opacity(if enabled { 1.0 } else { 0.5 })
-                                        .child(
-                                            div()
-                                                .size(px(10.))
-                                                .flex_none()
-                                                .rounded_full()
-                                                .bg(rgb(color))
-                                                .border_1()
-                                                .border_color(rgb(palette.border)),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(12.))
-                                                .text_color(rgb(palette.text_muted))
-                                                .overflow_hidden()
-                                                .child(builtin_keyword_rule_label(id)),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .flex_none()
-                                        .debug_selector(move || {
-                                            format!("settings-keyword-builtin-control-{id}")
-                                        })
-                                        .child(settings_switch_with_enabled(
-                                            palette,
-                                            format!("settings-keyword-builtin-{id}"),
-                                            checked,
-                                            enabled,
-                                            cx.listener(move |this, _, _, cx| {
-                                                this.toggle_keyword_highlight_builtin(
-                                                    id.to_string(),
-                                                    cx,
-                                                );
-                                            }),
-                                        )),
-                                )
-                        }),
-                ),
+                div()
+                    .grid()
+                    .grid_cols(if self.content_width >= 520. { 2 } else { 1 })
+                    .gap_x_4()
+                    .children(
+                        builtin_keyword_rule_ids()
+                            .iter()
+                            .copied()
+                            .filter(|id| builtin_keyword_rule_is_specialized(id) == specialized)
+                            .map(|id| {
+                                let swatch = self.settings.builtin_keyword_swatch(id);
+                                let checked = self
+                                    .settings
+                                    .keyword_config()
+                                    .builtin_rules
+                                    .get(id)
+                                    .copied()
+                                    .unwrap_or(true);
+                                let color = parse_keyword_swatch(&swatch).unwrap_or(0x79c0ff);
+                                div()
+                                    .debug_selector(move || {
+                                        format!("settings-keyword-builtin-row-{id}")
+                                    })
+                                    .min_w_0()
+                                    .border_b_1()
+                                    .border_color(rgba((palette.border << 8) | 0x66))
+                                    .min_h(px(40.))
+                                    .px_2()
+                                    .py_2()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .min_w_0()
+                                            .opacity(if enabled { 1.0 } else { 0.5 })
+                                            .child(
+                                                div()
+                                                    .size(px(10.))
+                                                    .flex_none()
+                                                    .rounded_full()
+                                                    .bg(rgb(color))
+                                                    .border_1()
+                                                    .border_color(rgb(palette.border)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(12.))
+                                                    .text_color(rgb(palette.text_muted))
+                                                    .overflow_hidden()
+                                                    .child(builtin_keyword_rule_label(id)),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .debug_selector(move || {
+                                                format!("settings-keyword-builtin-control-{id}")
+                                            })
+                                            .child(settings_switch_with_enabled(
+                                                palette,
+                                                format!("settings-keyword-builtin-{id}"),
+                                                checked,
+                                                enabled,
+                                                cx.listener(move |this, _, _, cx| {
+                                                    this.toggle_keyword_highlight_builtin(
+                                                        id.to_string(),
+                                                        cx,
+                                                    );
+                                                }),
+                                            )),
+                                    )
+                            }),
+                    ),
             )
     }
 }
