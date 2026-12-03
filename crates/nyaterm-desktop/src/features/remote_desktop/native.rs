@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::time::Instant;
 
 use gpui::{
     Bounds, Context, IntoElement, ParentElement as _, Pixels, Styled as _, canvas, div, rgb,
@@ -31,7 +32,7 @@ impl NyaTermApp {
             .remote_desktop
             .sessions
             .get(&session_id)
-            .is_some_and(|session| session.state == RemoteDesktopViewState::Connecting);
+            .is_some_and(native_connecting_overlay_visible);
         let mut view = div().size_full().relative().bg(rgb(0x101010)).child(
             canvas(
                 move |bounds, window, cx| {
@@ -101,6 +102,8 @@ impl NyaTermApp {
                 native.set_local_input(overlay.obscured, overlay.restore_focus);
                 session.native_rdp = Some(native);
                 session.state = RemoteDesktopViewState::Connecting;
+                session.native_surface_ready = false;
+                session.native_surface_ready_at = None;
                 session.error = None;
                 self.ensure_presentation_clock(cx);
             }
@@ -296,6 +299,15 @@ impl NyaTermApp {
                 }
                 dirty = true;
             }
+            // Servers such as xrdp authenticate inside the remote session and
+            // never report OnLoginComplete. Once the surface is operable, do
+            // not hold the session in Connecting forever: promote it so
+            // Connected-gated features (clipboard, dialogs, metrics) engage.
+            if native_login_completion_due(session, Instant::now()) {
+                session.state = RemoteDesktopViewState::Connected;
+                session.native_surface_ready_at = None;
+                dirty = true;
+            }
         }
         // The ActiveX child HWND consumes Ctrl+Shift+Alt+F11 before GPUI sees
         // it. Toggle after the session borrow ends so the main window can enter
@@ -321,21 +333,39 @@ pub(super) fn apply_native_connection_event(
     event: NativeRdpConnectionEvent,
 ) {
     match event {
+        // The transport connected and the desktop is operable, but the login
+        // may still be pending (xrdp never reports OnLoginComplete). Keep the
+        // session in Connecting; the overlay stops covering the surface and a
+        // timeout below eventually promotes the session to Connected.
+        NativeRdpConnectionEvent::SurfaceReady => {
+            session.native_surface_ready = true;
+            if session.native_surface_ready_at.is_none() {
+                session.native_surface_ready_at = Some(Instant::now());
+            }
+        }
         NativeRdpConnectionEvent::Connected => {
             session.state = RemoteDesktopViewState::Connected;
+            session.native_surface_ready = true;
+            session.native_surface_ready_at = None;
             session.error = None;
         }
         NativeRdpConnectionEvent::Reconnecting => {
             session.state = RemoteDesktopViewState::Reconnecting;
+            session.native_surface_ready = false;
+            session.native_surface_ready_at = None;
         }
         NativeRdpConnectionEvent::Disconnected(info) => {
             session.state = RemoteDesktopViewState::Failed;
             session.error =
                 Some(RdpError::new(RdpErrorKind::Session, native_disconnect_message(&info)).into());
+            session.native_surface_ready = false;
+            session.native_surface_ready_at = None;
         }
         NativeRdpConnectionEvent::Failed(error) => {
             session.state = RemoteDesktopViewState::Failed;
             session.error = Some(error.into());
+            session.native_surface_ready = false;
+            session.native_surface_ready_at = None;
         }
         // Handled by the event drain, which owns the window and fullscreen
         // state. Reaching this helper is harmless.
@@ -352,6 +382,26 @@ pub(super) fn apply_native_connection_event(
 pub(in crate::features) struct NativeRdpOverlayState {
     pub obscured: bool,
     pub restore_focus: bool,
+}
+
+/// How long a surface-ready session may stay in `Connecting` while waiting
+/// for OnLoginComplete before it is promoted to `Connected`.
+const NATIVE_LOGIN_COMPLETE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// The connecting overlay must only cover the surface before it is operable.
+/// Once `SurfaceReady` arrived, the remote desktop shows through even though
+/// OnLoginComplete may never arrive (xrdp logs on inside the remote session).
+fn native_connecting_overlay_visible(session: &RemoteDesktopSessionState) -> bool {
+    session.state == RemoteDesktopViewState::Connecting && !session.native_surface_ready
+}
+
+/// Whether a surface-ready session has overstayed `Connecting` and should be
+/// promoted to `Connected` (idempotent; no extra event is emitted to probes).
+fn native_login_completion_due(session: &RemoteDesktopSessionState, now: Instant) -> bool {
+    session.state == RemoteDesktopViewState::Connecting
+        && session
+            .native_surface_ready_at
+            .is_some_and(|at| now.duration_since(at) >= NATIVE_LOGIN_COMPLETE_TIMEOUT)
 }
 
 fn native_rdp_surface_visible(
@@ -413,7 +463,7 @@ fn fit_native_desktop_dimensions(rect: NativeRdpRect) -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{native_disconnect_message, native_rdp_surface_visible};
+    use super::{native_disconnect_message, native_login_completion_due, native_rdp_surface_visible};
     use nyaterm_remote_desktop::RemoteDesktopViewState;
     use nyaterm_remote_desktop::activex::NativeRdpDisconnectInfo;
 
@@ -433,5 +483,57 @@ mod tests {
             ..Default::default()
         };
         assert!(native_disconnect_message(&info).contains("taken over"));
+    }
+
+    #[test]
+    fn a_surface_ready_session_is_no_longer_covered_by_the_connecting_overlay() {
+        use super::{RemoteDesktopSessionState, native_connecting_overlay_visible};
+        let mut session = RemoteDesktopSessionState::default();
+        assert!(native_connecting_overlay_visible(&session));
+        super::apply_native_connection_event(
+            &mut session,
+            super::NativeRdpConnectionEvent::SurfaceReady,
+        );
+        assert!(!native_connecting_overlay_visible(&session));
+        assert_eq!(session.state, RemoteDesktopViewState::Connecting);
+    }
+
+    #[test]
+    fn an_overdue_surface_ready_session_is_promoted_to_connected() {
+        use super::{RemoteDesktopSessionState, NATIVE_LOGIN_COMPLETE_TIMEOUT};
+        use std::time::{Duration, Instant};
+        let mut session = RemoteDesktopSessionState::default();
+        let now = Instant::now();
+        assert!(!native_login_completion_due(&session, now), "not ready yet");
+        super::apply_native_connection_event(
+            &mut session,
+            super::NativeRdpConnectionEvent::SurfaceReady,
+        );
+        let just_ready = now + Duration::from_secs(1);
+        assert!(!native_login_completion_due(&session, just_ready));
+        let overdue = now + NATIVE_LOGIN_COMPLETE_TIMEOUT + Duration::from_secs(1);
+        assert!(native_login_completion_due(&session, overdue));
+        // Promotion is idempotent: after Connected the deadline never re-fires.
+        session.state = RemoteDesktopViewState::Connected;
+        assert!(!native_login_completion_due(&session, overdue));
+    }
+
+    #[test]
+    fn a_login_complete_arriving_late_wins_over_the_timeout() {
+        use super::RemoteDesktopSessionState;
+        let mut session = RemoteDesktopSessionState::default();
+        super::apply_native_connection_event(
+            &mut session,
+            super::NativeRdpConnectionEvent::SurfaceReady,
+        );
+        super::apply_native_connection_event(
+            &mut session,
+            super::NativeRdpConnectionEvent::Connected,
+        );
+        assert_eq!(session.state, RemoteDesktopViewState::Connected);
+        assert!(
+            session.native_surface_ready_at.is_none(),
+            "a real login report must disarm the promotion timeout"
+        );
     }
 }
