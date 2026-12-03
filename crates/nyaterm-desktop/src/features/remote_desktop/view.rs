@@ -341,14 +341,18 @@ impl NyaTermApp {
                                     )),
                             )
                         })
-                        .child(small_button(
-                            palette,
-                            format!("rdp-close-{session_id}"),
-                            t!("remoteDesktop.close"),
-                            cx.listener(move |this, _, _, cx| {
-                                this.close_session(close_id.clone(), cx);
-                            }),
-                        )),
+                        .child(
+                            div()
+                                .debug_selector(|| format!("rdp-close-{session_id}"))
+                                .child(small_button(
+                                    palette,
+                                    format!("rdp-close-{session_id}"),
+                                    t!("remoteDesktop.close"),
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.close_session(close_id.clone(), cx);
+                                    }),
+                                )),
+                        ),
                 )
                 .into_any_element();
         }
