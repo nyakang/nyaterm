@@ -1514,6 +1514,9 @@ impl AiFeatureState {
             AiInputField::ClaudeConfigDirectory => {
                 self.settings.config.claude_code.config_directory = non_empty(text)
             }
+            AiInputField::AgentCustomInstructions => {
+                self.settings.config.agent_custom_instructions = text
+            }
         }
         self.panel.status = "AI settings edited".to_string();
     }
