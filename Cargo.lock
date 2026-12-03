@@ -4002,7 +4002,7 @@ dependencies = [
 [[package]]
 name = "gpui-base"
 version = "0.12.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=7d72d0cd91df794bb8ef22152d66c44a0fae86ac#7d72d0cd91df794bb8ef22152d66c44a0fae86ac"
+source = "git+https://github.com/nyakang/gpui-kit?rev=919d2467152b7a753873b3f480b50ead1d3f7ea8#919d2467152b7a753873b3f480b50ead1d3f7ea8"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -4044,7 +4044,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.12.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=7d72d0cd91df794bb8ef22152d66c44a0fae86ac#7d72d0cd91df794bb8ef22152d66c44a0fae86ac"
+source = "git+https://github.com/nyakang/gpui-kit?rev=919d2467152b7a753873b3f480b50ead1d3f7ea8#919d2467152b7a753873b3f480b50ead1d3f7ea8"
 dependencies = [
  "anyhow",
  "core-text",
@@ -4120,7 +4120,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "0.12.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=7d72d0cd91df794bb8ef22152d66c44a0fae86ac#7d72d0cd91df794bb8ef22152d66c44a0fae86ac"
+source = "git+https://github.com/nyakang/gpui-kit?rev=919d2467152b7a753873b3f480b50ead1d3f7ea8#919d2467152b7a753873b3f480b50ead1d3f7ea8"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -4455,7 +4455,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit"
 version = "0.12.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=7d72d0cd91df794bb8ef22152d66c44a0fae86ac#7d72d0cd91df794bb8ef22152d66c44a0fae86ac"
+source = "git+https://github.com/nyakang/gpui-kit?rev=919d2467152b7a753873b3f480b50ead1d3f7ea8#919d2467152b7a753873b3f480b50ead1d3f7ea8"
 dependencies = [
  "gpui",
  "gpui-base",
@@ -4471,7 +4471,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit-assets"
 version = "0.12.0"
-source = "git+https://github.com/nyakang/gpui-kit?rev=7d72d0cd91df794bb8ef22152d66c44a0fae86ac#7d72d0cd91df794bb8ef22152d66c44a0fae86ac"
+source = "git+https://github.com/nyakang/gpui-kit?rev=919d2467152b7a753873b3f480b50ead1d3f7ea8#919d2467152b7a753873b3f480b50ead1d3f7ea8"
 dependencies = [
  "anyhow",
  "gpui",
@@ -8109,6 +8109,7 @@ dependencies = [
  "gpui-kit-assets",
  "lsp-types",
  "nyaterm-core",
+ "percent-encoding",
  "ropey",
  "rust-i18n",
  "serde_json",

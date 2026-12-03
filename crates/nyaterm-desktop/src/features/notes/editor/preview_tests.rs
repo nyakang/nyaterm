@@ -78,7 +78,7 @@ fn markdown_preview_follows_edits_and_survives_note_view_mode_changes() {
         NoteViewMode::Split,
     ] {
         editor.update(vcx, |editor, cx| {
-            editor.mode = mode;
+            editor.layout.mode = mode;
             cx.notify();
         });
         vcx.update(|window, cx| {
@@ -98,7 +98,7 @@ fn markdown_preview_follows_edits_and_survives_note_view_mode_changes() {
         cx.emit(NyaDocumentEditorEvent::Changed(script.into()));
     });
     editor.update(vcx, |editor, cx| {
-        editor.mode = NoteViewMode::Preview;
+        editor.layout.mode = NoteViewMode::Preview;
         cx.notify();
     });
     for width in [320., 640., 900., 1400.] {
@@ -210,7 +210,7 @@ fn note_moves_between_workspace_and_window_without_replacing_editor_state() {
             assert_eq!(view.in_workspace, !detached);
             assert_eq!(view.editor.entity_id(), surface.entity_id());
             assert_eq!(view.editor.read(cx).value(cx), before);
-            assert_eq!(view.mode, NoteViewMode::Split);
+            assert_eq!(view.layout.mode, NoteViewMode::Split);
         });
         app.read_with(vcx, |app, _| {
             assert_eq!(

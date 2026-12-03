@@ -11,6 +11,46 @@ use crate::theme::theme_palette;
 
 const DOCUMENT: &str = "# 标题\n\nHello **bold** and `code` and [link](https://example.invalid).\n\n- bullet\n- [x] done\n\n1. numbered\n\n> quote line 1\n> quote line 2\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n| short |\n\n```rust\nlet x = 1;\n```\n\n---";
 
+#[gpui::test]
+fn navigation_rejects_retired_source_and_disambiguates_heading_fragments(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let text = cx.update(|cx| {
+        let text = NyaTextState::new(
+            NyaTextFormat::Markdown,
+            "# 中文 标题\n\n# 中文 标题\n\n# 中文 标题-1",
+            cx,
+        );
+        text.enable_markdown_navigation(cx);
+        text
+    });
+    cx.run_until_parked();
+    let original = cx.update(|cx| text.markdown_syntax(cx).expect("committed syntax"));
+    assert_eq!(
+        original
+            .headings
+            .iter()
+            .map(|heading| heading.slug.as_ref())
+            .collect::<Vec<_>>(),
+        ["中文-标题", "中文-标题-1", "中文-标题-1-1"]
+    );
+    assert_eq!(
+        original
+            .heading_for_fragment("#%E4%B8%AD%E6%96%87-%E6%A0%87%E9%A2%98")
+            .unwrap()
+            .source_range,
+        original.headings[0].source_range
+    );
+    cx.update(|cx| {
+        text.set_text("## replacement", cx);
+        assert!(text.markdown_syntax(cx).is_none());
+    });
+    cx.run_until_parked();
+    let replacement = cx.update(|cx| text.markdown_syntax(cx).expect("replacement committed"));
+    assert_eq!(replacement.source.as_ref(), "## replacement");
+    assert_ne!(original.token, replacement.token);
+    assert_eq!(replacement.headings[0].level, 2);
+}
+
 struct PreviewFixture {
     text: NyaTextState,
     visible: bool,

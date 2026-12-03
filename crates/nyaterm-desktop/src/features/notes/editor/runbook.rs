@@ -24,6 +24,13 @@ pub(super) struct NoteRunState {
     last_target: Option<NoteTerminalTarget>,
 }
 impl NoteRunState {
+    fn clear_target(&mut self) {
+        self.target = None;
+        self.pending = None;
+        self.feedback = None;
+        self.last_target = None;
+    }
+
     fn command_groups(&self) -> nyaterm_notes_gpui::runbook::CommandGrouping {
         let cache = self.command_cache.clone();
         Arc::new(move |language, source| {
@@ -94,6 +101,8 @@ impl NoteEditor {
                     Target {
                         key: target_key(target),
                         label: target.label.clone(),
+                        details: target.details.clone(),
+                        environment: input.as_ref().and_then(|input| input.environment),
                         available: input.is_some(),
                         insert_available: input.is_some(),
                         multiline_insert_available: input
@@ -113,6 +122,7 @@ impl NoteEditor {
                 .target
                 .as_ref()
                 .and_then(|target| app.note_terminal_input(target).err()),
+            selected_environment: input.as_ref().and_then(|input| input.environment),
             pending: self.run.pending.as_ref().map(|pending| Review {
                 target: pending.target.label.clone(),
                 target_details: pending.target.details.clone(),
@@ -168,12 +178,18 @@ impl NoteEditor {
         };
         match action {
             RunbookAction::Select(key) => {
+                if self.run.pending.is_some() {
+                    return;
+                }
                 self.run.target = app
                     .read(cx)
                     .note_terminal_targets()
                     .into_iter()
                     .find(|target| target_key(target) == key);
                 self.run.feedback = None;
+            }
+            RunbookAction::ClearTarget => {
+                self.run.clear_target();
             }
             RunbookAction::Cancel => {
                 self.run.pending = None;
@@ -295,5 +311,40 @@ impl NoteEditor {
             Err(error) => error,
         });
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NoteRunState, PendingRun};
+    use crate::features::terminal::note_scripts::NoteTerminalTarget;
+    use nyaterm_core::terminal::script::{ScriptEnvironment, ScriptLanguage};
+
+    #[test]
+    fn clearing_target_cancels_review_and_drops_feedback_for_the_old_session() {
+        let target = NoteTerminalTarget {
+            session_id: "target".into(),
+            instance: 7,
+            label: "Server".into(),
+            details: "Server localhost".into(),
+        };
+        let mut run = NoteRunState {
+            target: Some(target.clone()),
+            pending: Some(PendingRun {
+                target: target.clone(),
+                source: "pwd".into(),
+                language: ScriptLanguage::Bash,
+                environment: Some(ScriptEnvironment::Posix),
+                generation: 1,
+            }),
+            feedback: Some("Sent".into()),
+            last_target: Some(target),
+            ..Default::default()
+        };
+        run.clear_target();
+        assert!(run.target.is_none());
+        assert!(run.pending.is_none());
+        assert!(run.feedback.is_none());
+        assert!(run.last_target.is_none());
     }
 }

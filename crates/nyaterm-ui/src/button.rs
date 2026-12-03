@@ -42,6 +42,7 @@ pub struct NyaButton {
     selected: bool,
     disabled: bool,
     loading: bool,
+    tab_stop: bool,
     autofocus: bool,
     focus_handle: Option<FocusHandle>,
     accessibility_label: Option<SharedString>,
@@ -75,6 +76,7 @@ impl NyaButton {
             selected: false,
             disabled: false,
             loading: false,
+            tab_stop: true,
             autofocus: false,
             focus_handle: None,
             accessibility_label: None,
@@ -197,6 +199,12 @@ impl NyaButton {
 
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
+        self
+    }
+
+    /// Let a composite control own keyboard navigation for its button rows.
+    pub fn tab_stop(mut self, tab_stop: bool) -> Self {
+        self.tab_stop = tab_stop;
         self
     }
 
@@ -353,7 +361,7 @@ impl NyaButton {
         if let Some(radius) = self.radius {
             button = button.rounded(radius);
         }
-        button.disabled(self.disabled)
+        button.disabled(self.disabled).tab_stop(self.tab_stop)
     }
 }
 

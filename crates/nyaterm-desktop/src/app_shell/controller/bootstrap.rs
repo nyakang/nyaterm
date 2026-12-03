@@ -43,6 +43,8 @@ impl DesktopController {
         snapshot: BootstrapSnapshot,
         cx: &mut Context<Self>,
     ) {
+        self.notes_editor_preferences
+            .initialize(snapshot.notes_editor_preferences);
         self.x11_service
             .manager
             .set_clipboard(snapshot.settings.x11_clipboard);
