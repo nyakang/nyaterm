@@ -4,6 +4,76 @@ use gpui::AppContext as _;
 use gpui::TestAppContext;
 
 #[test]
+fn fixed_http_mcp_token_is_masked_and_follows_settings_apply_and_cancel() {
+    use nyaterm_core::ai::mcp_http::validate_http_token;
+    use nyaterm_core::cloud_sync::MASKED_SECRET_VALUE;
+    use nyaterm_store::StoreDomain;
+
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx);
+    let token = app.update(&mut cx, |app, cx| {
+        app.begin_settings_draft(cx);
+        app.toggle_http_mcp_fixed_token(cx);
+        let first = app.http_mcp_settings().http_fixed_token.unwrap();
+        assert!(validate_http_token(first.expose_secret()).is_ok());
+        app.regenerate_http_mcp_fixed_token(cx);
+        let token = app.http_mcp_settings().http_fixed_token.unwrap();
+        assert_ne!(first, token);
+        assert!(validate_http_token(token.expose_secret()).is_ok());
+        assert_eq!(
+            app.build_settings_snapshot()
+                .ai
+                .config
+                .external_mcp
+                .http_fixed_token
+                .as_deref(),
+            Some(MASKED_SECRET_VALUE)
+        );
+        let stored = app
+            .store_blocking_client()
+            .request_fn(StoreDomain::Ai, |store| store.load_ai_settings())
+            .unwrap();
+        assert!(stored.external_mcp.http_fixed_token.is_none());
+        app.apply_settings_draft(false, cx);
+        token
+    });
+    finish_settings_apply(&app, &mut cx);
+    app.update(&mut cx, |app, cx| {
+        let stored = app
+            .store_blocking_client()
+            .request_fn(StoreDomain::Ai, |store| store.load_ai_settings())
+            .unwrap();
+        assert_eq!(stored.external_mcp.http_fixed_token.as_ref(), Some(&token));
+        app.regenerate_http_mcp_fixed_token(cx);
+        assert_ne!(
+            app.http_mcp_settings().http_fixed_token.as_ref(),
+            Some(&token)
+        );
+        app.cancel_settings(cx);
+        assert_eq!(
+            app.http_mcp_settings().http_fixed_token.as_ref(),
+            Some(&token)
+        );
+        app.begin_settings_draft(cx);
+        app.toggle_http_mcp_fixed_token(cx);
+        assert!(app.http_mcp_settings().http_fixed_token.is_none());
+        app.apply_settings_draft(false, cx);
+    });
+    finish_settings_apply(&app, &mut cx);
+    app.update(&mut cx, |app, cx| {
+        let stored = app
+            .store_blocking_client()
+            .request_fn(StoreDomain::Ai, |store| store.load_ai_settings())
+            .unwrap();
+        assert!(stored.external_mcp.http_fixed_token.is_none());
+        app.regenerate_http_mcp_fixed_token(cx);
+        assert!(app.http_mcp_settings().http_fixed_token.is_none());
+        assert!(!app.settings_draft_dirty());
+    });
+}
+
+#[test]
 fn startup_draft_cancel_and_apply_preserve_ordered_targets() {
     use nyaterm_core::models::startup::{StartupMode, StartupTarget};
     let mut cx = TestAppContext::single();

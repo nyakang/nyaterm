@@ -1,6 +1,6 @@
 //! Owned HTTP forwarder process. All child I/O and reaping run off the UI thread.
 use futures::channel::{mpsc, oneshot};
-use nyaterm_core::SecretString;
+use nyaterm_core::{SecretBytes, SecretString, ai::mcp_http::validate_http_token};
 use nyaterm_mcp_protocol::http_control::{
     CONTROL_VERSION, HttpBootstrap, HttpControlEvent, MAX_CONTROL_BYTES,
 };
@@ -82,11 +82,21 @@ impl Drop for HttpSidecar {
 
 async fn supervise(
     helper: PathBuf,
-    bootstrap: HttpBootstrap,
+    mut bootstrap: HttpBootstrap,
     stop: CancellationToken,
     events: &mpsc::UnboundedSender<SidecarEvent>,
 ) -> Result<(), ()> {
     let expected_port = bootstrap.port;
+    if let Some(token) = &bootstrap.http_fixed_token {
+        validate_http_token(token).map_err(|_| ())?;
+    }
+    let mut bytes = SecretBytes::new(serde_json::to_vec(&bootstrap).map_err(|_| ())?);
+    bytes.expose_secret_mut().push(b'\n');
+    if bytes.expose_secret().len() > MAX_CONTROL_BYTES {
+        return Err(());
+    }
+    let expected_token = bootstrap.http_fixed_token.take().map(SecretString::new);
+    drop(bootstrap);
     let mut command = tokio::process::Command::new(helper);
     command
         .args(["--transport", "streamable-http", "--managed"])
@@ -100,36 +110,45 @@ async fn supervise(
     let result = async {
         let mut input = child.stdin.take().ok_or(())?;
         let output = child.stdout.take().ok_or(())?;
-        let mut bytes = serde_json::to_vec(&bootstrap).map_err(|_| ())?;
-        bytes.push(b'\n');
-        if bytes.len() > MAX_CONTROL_BYTES {
-            return Err(());
-        }
         let ready = async {
-            input.write_all(&bytes).await.map_err(|_| ())?;
+            input
+                .write_all(bytes.expose_secret())
+                .await
+                .map_err(|_| ())?;
             input.flush().await.map_err(|_| ())?;
+            drop(bytes);
             let mut output = BufReader::new(output).take((MAX_CONTROL_BYTES + 1) as u64);
-            let mut line = Vec::new();
-            output.read_until(b'\n', &mut line).await.map_err(|_| ())?;
-            if line.len() > MAX_CONTROL_BYTES || line.last() != Some(&b'\n') {
+            let mut line = SecretBytes::default();
+            output
+                .read_until(b'\n', line.expose_secret_mut())
+                .await
+                .map_err(|_| ())?;
+            if line.expose_secret().len() > MAX_CONTROL_BYTES
+                || line.expose_secret().last() != Some(&b'\n')
+            {
                 return Err(());
             }
-            let event: HttpControlEvent = serde_json::from_slice(&line).map_err(|_| ())?;
+            let event: HttpControlEvent =
+                serde_json::from_slice(line.expose_secret()).map_err(|_| ())?;
+            drop(line);
             match event {
                 HttpControlEvent::Ready {
                     version,
                     port,
                     token,
-                } if version == CONTROL_VERSION
-                    && port == expected_port
-                    && token.len() == 64
-                    && token.bytes().all(|b| b.is_ascii_hexdigit()) =>
-                {
+                } => {
+                    let token = SecretString::new(token);
+                    if version != CONTROL_VERSION
+                        || port != expected_port
+                        || validate_http_token(token.expose_secret()).is_err()
+                        // An older helper may ignore the new bootstrap field. Never publish
+                        // a rotating credential when the user selected a fixed one.
+                        || expected_token.as_ref().is_some_and(|expected| *expected != token)
+                    {
+                        return Err(());
+                    }
                     events
-                        .unbounded_send(SidecarEvent::Ready {
-                            port,
-                            token: SecretString::new(token),
-                        })
+                        .unbounded_send(SidecarEvent::Ready { port, token })
                         .map_err(|_| ())?;
                     Ok(())
                 }
@@ -177,6 +196,7 @@ mod tests {
             version: CONTROL_VERSION,
             port: 8002,
             allowed_origins: vec![],
+            http_fixed_token: None,
             bridge_port: 1,
             bridge_token: "fixture".into(),
             bridge_generation: "fixture".into(),
@@ -215,5 +235,38 @@ mod tests {
             Some(SidecarEvent::Failed(SidecarFailure::Unavailable))
         ));
         runtime.shutdown().unwrap().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn supervisor_requires_the_helper_to_honor_the_fixed_token() {
+        for matches in [true, false] {
+            let temp = tempfile::tempdir().unwrap();
+            let helper = temp.path().join("helper");
+            let token = if matches { "a" } else { "b" }.repeat(64);
+            std::fs::write(
+                &helper,
+                format!(
+                    "#!/bin/sh\nread -r bootstrap\nprintf '%s\\n' '{{\"type\":\"ready\",\"version\":1,\"port\":8002,\"token\":\"{token}\"}}'\nread -r shutdown\n"
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let mut config = bootstrap();
+            config.http_fixed_token = Some("a".repeat(64));
+            let (runtime, mut events) = HttpSidecar::spawn(helper, config, None).unwrap();
+            let event = tokio::time::timeout(Duration::from_secs(5), events.next())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(matches!(
+                (matches, event),
+                (true, SidecarEvent::Ready { .. })
+                    | (false, SidecarEvent::Failed(SidecarFailure::Unavailable))
+            ));
+            tokio::time::timeout(Duration::from_secs(5), runtime.shutdown().unwrap())
+                .await
+                .unwrap()
+                .unwrap();
+        }
     }
 }

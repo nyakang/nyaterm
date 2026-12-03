@@ -145,9 +145,16 @@ In **Settings → AI → Agents → MCP**, select **Streamable HTTP**, set a por
 8002), and enable external MCP access. NyaTerm starts and supervises the helper.
 The endpoint is `http://127.0.0.1:8002/mcp`; the bind address and path are fixed.
 Use **Copy config** for Codex (TOML), Claude Code, Cursor, or generic HTTP settings.
-Each service start generates a fresh bearer token. After restarting, unlocking,
-changing HTTP/permission settings, or switching the owning window, copy the
-configuration again. Tokens are not stored in application settings or sync data.
+By default, each service start generates a fresh bearer token. After restarting,
+unlocking, changing HTTP/permission settings, or switching the owning window,
+copy the configuration again.
+
+Enable **Use fixed token** and save the settings to reuse an automatically generated
+token across restarts. The fixed token uses the existing encrypted credential
+storage. Copy the client configuration
+once after enabling it. **Regenerate token** replaces it and requires copying the
+configuration again; disabling fixed tokens restores rotation on every service
+start. Settings previews keep the token masked.
 
 There is one HTTP service per application process. **Use this window / Retry**
 selects its owning window and restarts it. Focusing another window does not move
@@ -170,7 +177,7 @@ preflight. 2025-03-26 batches share a response stream without a replay cursor.
 There are limits of 64 HTTP sessions, 64 batch members and 4 MiB per request.
 Sessions expire after ten minutes of inactivity. Disconnecting an SSE stream
 neither cancels nor replays submitted commands. Service restarts invalidate all
-HTTP sessions and credentials.
+HTTP sessions; fixed tokens remain valid until regenerated or disabled.
 Stopping the service cancels its clients' background jobs and pending starts;
 embedded Agent jobs keep their independent credentials and lifetime.
 
