@@ -56,7 +56,10 @@ fn host<'a>(
     &'a mut VisualTestContext,
     Rc<Cell<usize>>,
 ) {
-    cx.update(init_components);
+    cx.update(|cx| {
+        init_components(cx);
+        cx.set_app_identity("dev.nyaterm.test", "NyaTerm Test");
+    });
     let app = app_with_visible_local_session(cx, path, "s");
     cx.update_entity(&app, |app, cx| app.sync_component_theme(cx));
     let host_app = app.clone();
@@ -664,3 +667,5 @@ fn background_mcp_approval_posts_a_single_use_actionable_system_notification() {
             .contains(&notification.tag)
     );
 }
+
+mod notifications;

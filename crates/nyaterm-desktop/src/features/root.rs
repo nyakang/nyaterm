@@ -1021,7 +1021,6 @@ impl NyaTermApp {
         let overlay = self.root_overlay_visibility(cx);
         let full_access_confirmation = self.pending_ai_full_access();
         self.schedule_mcp_approval_dialog(window, cx);
-        self.schedule_mcp_approval_notification_sync(cx);
 
         content
             .when(overlay.tab_actions_open, |this| {

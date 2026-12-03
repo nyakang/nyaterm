@@ -31,6 +31,8 @@ mod auto_sync;
 mod bootstrap;
 mod configuration_replacement;
 pub(crate) mod idle_lock;
+#[cfg(any(target_os = "macos", test))]
+mod mcp_attention;
 pub(crate) mod mcp_http;
 pub(crate) mod native_menu;
 mod notes;
@@ -134,6 +136,8 @@ pub struct DesktopController {
     auto_sync: AutoSyncCoordinator,
     http_mcp: mcp_http::HttpMcpState,
     native_menu: native_menu::NativeMenuState,
+    #[cfg(target_os = "macos")]
+    mcp_attention: mcp_attention::McpApplicationAttention,
 }
 
 impl DesktopController {
@@ -155,6 +159,8 @@ impl DesktopController {
             ai_runtime: crate::ai_runtime::AiRuntime::new(),
             x11_service: crate::features::session::x11_service::X11Service::new(cx),
             native_menu: Default::default(),
+            #[cfg(target_os = "macos")]
+            mcp_attention: Default::default(),
             plugin_process: cx
                 .new(|cx| crate::features::plugins::PluginProcess::new(runtime.clone(), cx)),
             runtime,
