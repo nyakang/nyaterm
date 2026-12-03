@@ -194,22 +194,21 @@ impl Render for AndroidSurface {
             kick = true;
         }
         let _ = self.app.update(cx, |app, _| {
-            if let Some(screen) = app.android.screens.get_mut(&self.id) {
-                if screen.requested_format.is_none()
-                    && let Some(handle) = &screen.handle
+            if let Some(screen) = app.android.screens.get_mut(&self.id)
+                && screen.requested_format.is_none()
+                && let Some(handle) = &screen.handle
+            {
+                let format = if window.supports_video_textures() {
+                    nyaterm_android::ipc::PixelFormat::I420
+                } else {
+                    nyaterm_android::ipc::PixelFormat::Bgra
+                };
+                if handle
+                    .send(nyaterm_android::ipc::Control::FrameFormat { format })
+                    .is_ok()
                 {
-                    let format = if window.supports_video_textures() {
-                        nyaterm_android::ipc::PixelFormat::I420
-                    } else {
-                        nyaterm_android::ipc::PixelFormat::Bgra
-                    };
-                    if handle
-                        .send(nyaterm_android::ipc::Control::FrameFormat { format })
-                        .is_ok()
-                    {
-                        screen.requested_format = Some(format);
-                        kick = true;
-                    }
+                    screen.requested_format = Some(format);
+                    kick = true;
                 }
             }
         });
