@@ -9,7 +9,10 @@
 
 use super::filename_tests::{Files, service};
 use crate::file_browser::FileBrowserService;
-use crate::operations::{FileMutation, FileOperationRequest, execute_file_operation};
+use crate::operations::{
+    FileMutation, FileOperationRequest, FileOperationResult, FileTransferOperation,
+    FileTransferRequest, execute_file_operation,
+};
 use crate::remote_file::RemoteFileService;
 use crate::sftp::{RemoteFilePath, SftpTransferControl};
 use crate::sftp_transfer_types::{SftpDuplicatePolicy, SftpPathTransferOptions};
@@ -346,5 +349,157 @@ fn create_file_rejects_existing_target() -> anyhow::Result<()> {
         Some(b"kept".as_slice()),
         "existing target must be kept"
     );
+    Ok(())
+}
+
+#[test]
+fn rename_preserves_gbk_opaque_parent_path() -> anyhow::Result<()> {
+    let (sftp, files) = service("GBK");
+    let browser = FileBrowserService::Remote(Arc::new(RemoteFileService::with_test_sftp(sftp)));
+    {
+        let mut files = files.lock().unwrap();
+        files.directories.insert(b"/dir/\xff".to_vec());
+        files
+            .contents
+            .insert(b"/dir/\xff/old.txt".to_vec(), b"original".to_vec());
+    }
+    execute_file_operation(
+        FileOperationRequest::Mutation {
+            directory: RemoteFilePath::from_raw("/dir/�", b"/dir/\xff"),
+            mutation: FileMutation::Rename {
+                source: RemoteFilePath::from_raw("/dir/�/old.txt", b"/dir/\xff/old.txt"),
+                name: "new.txt".to_string(),
+            },
+        },
+        browser.clone(),
+        browser,
+        SftpTransferControl::new(),
+        SftpPathTransferOptions::new(SftpDuplicatePolicy::Skip, None, Default::default()),
+        |_| {},
+    )?;
+    let files = files.lock().unwrap();
+    assert!(!files.contents.contains_key(b"/dir/\xff/old.txt".as_slice()));
+    assert_eq!(
+        files
+            .contents
+            .get(b"/dir/\xff/new.txt".as_slice())
+            .map(Vec::as_slice),
+        Some(b"original".as_slice())
+    );
+    Ok(())
+}
+
+#[test]
+fn create_file_preserves_gbk_opaque_parent_path() -> anyhow::Result<()> {
+    let (sftp, files) = service("GBK");
+    let browser = FileBrowserService::Remote(Arc::new(RemoteFileService::with_test_sftp(sftp)));
+    files
+        .lock()
+        .unwrap()
+        .directories
+        .insert(b"/dir/\xff".to_vec());
+    execute_file_operation(
+        FileOperationRequest::Mutation {
+            directory: RemoteFilePath::from_raw("/dir/�", b"/dir/\xff"),
+            mutation: FileMutation::CreateFile("new.txt".to_string()),
+        },
+        browser.clone(),
+        browser,
+        SftpTransferControl::new(),
+        SftpPathTransferOptions::new(SftpDuplicatePolicy::Skip, None, Default::default()),
+        |_| {},
+    )?;
+    assert_eq!(
+        files
+            .lock()
+            .unwrap()
+            .contents
+            .get(b"/dir/\xff/new.txt".as_slice())
+            .map(Vec::as_slice),
+        Some(b"".as_slice())
+    );
+    Ok(())
+}
+
+#[test]
+fn rename_does_not_confuse_opaque_parent_with_its_utf8_display_path() -> anyhow::Result<()> {
+    let (browser, files) = remote_service();
+    {
+        let mut files = files.lock().unwrap();
+        files.directories.insert(b"/dir/\xff".to_vec());
+        files.directories.insert("/dir/�".as_bytes().to_vec());
+        files
+            .contents
+            .insert(b"/dir/\xff/old.txt".to_vec(), b"original".to_vec());
+        files
+            .contents
+            .insert("/dir/�/new.txt".as_bytes().to_vec(), b"unrelated".to_vec());
+    }
+    execute_file_operation(
+        FileOperationRequest::Mutation {
+            directory: RemoteFilePath::from_raw("/dir/�", b"/dir/\xff"),
+            mutation: FileMutation::Rename {
+                source: RemoteFilePath::from_raw("/dir/�/old.txt", b"/dir/\xff/old.txt"),
+                name: "new.txt".to_string(),
+            },
+        },
+        browser.clone(),
+        browser,
+        SftpTransferControl::new(),
+        SftpPathTransferOptions::new(SftpDuplicatePolicy::Skip, None, Default::default()),
+        |_| {},
+    )?;
+    let files = files.lock().unwrap();
+    assert!(!files.contents.contains_key(b"/dir/\xff/old.txt".as_slice()));
+    assert_eq!(files.contents[b"/dir/\xff/new.txt".as_slice()], b"original");
+    assert_eq!(files.contents["/dir/�/new.txt".as_bytes()], b"unrelated");
+    Ok(())
+}
+
+#[test]
+fn move_fallback_preserves_gbk_opaque_target_parent_path() -> anyhow::Result<()> {
+    let (sftp, files) = service("GBK");
+    let browser = FileBrowserService::Remote(Arc::new(RemoteFileService::with_test_sftp(sftp)));
+    {
+        let mut files = files.lock().unwrap();
+        for directory in [b"/source".as_slice(), b"/target", b"/target/\xff"] {
+            files.directories.insert(directory.to_vec());
+        }
+        files
+            .contents
+            .insert(b"/source/old.txt".to_vec(), b"original".to_vec());
+        // SFTP servers may report a cross-device rename as a generic Failure.
+        files.rename_error_once = Some(4);
+    }
+    let entry = browser
+        .list_dir_path(&RemoteFilePath::new("/source"))?
+        .pop()
+        .unwrap();
+    let result = execute_file_operation(
+        FileOperationRequest::Transfer(FileTransferRequest {
+            entry,
+            target_directory: RemoteFilePath::from_raw("/target/�", b"/target/\xff"),
+            operation: FileTransferOperation::Move,
+            same_endpoint: true,
+        }),
+        browser.clone(),
+        browser,
+        SftpTransferControl::new(),
+        SftpPathTransferOptions::new(SftpDuplicatePolicy::Skip, None, Default::default()),
+        |_| {},
+    )?;
+    let FileOperationResult::Completed(summary) = result else {
+        panic!("failed rename must complete through verified copy/delete");
+    };
+    assert_eq!(summary.bytes, b"original".len() as u64);
+    let files = files.lock().unwrap();
+    assert!(files.rename_error_once.is_none());
+    assert!(!files.contents.contains_key(b"/source/old.txt".as_slice()));
+    assert_eq!(
+        files.contents[b"/target/\xff/old.txt".as_slice()],
+        b"original"
+    );
+    assert!(files.read_paths.contains(b"/source/old.txt".as_slice()));
+    assert!(!files.writes.is_empty());
     Ok(())
 }
