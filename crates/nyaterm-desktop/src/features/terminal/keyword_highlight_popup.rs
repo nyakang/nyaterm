@@ -275,9 +275,13 @@ fn open_editor(app: Entity<NyaTermApp>, session_id: String, prefill: String, cx:
     )
     .min_size(640., 460.);
     let chrome = spec.chrome();
-    let options = child_window_options(&spec, app.read(cx).shell.main_window(), cx);
+    let parent = app.read(cx).shell.main_window();
+    let options = child_window_options(&spec, parent, cx);
     let view_app = app.clone();
     let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
+        if let Some(parent) = parent {
+            nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
+        }
         let editor = cx.new(|cx| {
             KeywordHighlightWindow::new(
                 view_app.clone(),

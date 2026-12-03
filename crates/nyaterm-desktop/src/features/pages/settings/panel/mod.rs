@@ -350,6 +350,10 @@ impl SettingsPanel {
             .unwrap_or(crate::features::mcp::McpHostStatus::Unavailable)
     }
 
+    pub(in crate::features) fn ui_metrics(&self) -> nyaterm_ui::sizing::UiMetrics {
+        self.settings_chrome().metrics
+    }
+
     pub(in crate::features) fn theme_palette(&self) -> ThemePalette {
         self.settings_chrome().palette
     }

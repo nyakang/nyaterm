@@ -115,6 +115,13 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn sync_component_theme(&self, cx: &mut App) {
+        if let Some(owner) = self.shell.main_window() {
+            nyaterm_ui::sizing::publish_window_metrics_for_handle(
+                owner.into(),
+                self.effective_ui_metrics(),
+                cx,
+            );
+        }
         apply_component_theme(
             self.theme_palette(),
             self.gpui_ui_font().font(),

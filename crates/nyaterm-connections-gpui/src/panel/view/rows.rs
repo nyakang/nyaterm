@@ -343,7 +343,7 @@ pub(crate) fn saved_connection_row(
     let show_after = drop_position == Some(ConnectionDropPosition::After);
     let show_inside = drop_position == Some(ConnectionDropPosition::Inside);
     let palette = snapshot.chrome.palette;
-    crate::rows::saved_connection_row(
+    crate::rows::saved_connection_row_with_metrics(
         crate::rows::ConnectionRow {
             id: connection.id.clone(),
             name: connection.name.clone(),
@@ -360,6 +360,7 @@ pub(crate) fn saved_connection_row(
             share_text,
         },
         hover_viewport,
+        snapshot.chrome.metrics,
     )
     .on_drag(
         ConnectionDragPayload {

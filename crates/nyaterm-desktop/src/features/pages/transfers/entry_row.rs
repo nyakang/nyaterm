@@ -15,9 +15,10 @@ pub(in crate::features) use nyaterm_file_browser_gpui::formatting::format_browse
 pub(super) fn transfer_browser_parent_entry_row(
     palette: ThemePalette,
     widths: TransferBrowserColumnWidths,
+    metrics: nyaterm_ui::sizing::UiMetrics,
     cx: &mut Context<TransferPanel>,
 ) -> impl IntoElement {
-    entry::transfer_browser_parent_entry_row(palette, widths, cx)
+    entry::transfer_browser_parent_entry_row(palette, widths, metrics, cx)
 }
 pub(super) fn transfer_browser_entry_row(
     presentation: TransferBrowserEntryRowPresentation<'_>,
@@ -26,6 +27,7 @@ pub(super) fn transfer_browser_entry_row(
     let TransferBrowserEntryRowPresentation {
         cut,
         palette,
+        metrics,
         entry,
         selected_remote_path,
         selected_remote_paths,
@@ -67,6 +69,7 @@ pub(super) fn transfer_browser_entry_row(
         EntryPresentation {
             cut,
             palette,
+            metrics,
             entry,
             selected_remote_path,
             selected_remote_paths,
@@ -81,6 +84,7 @@ pub(super) fn transfer_browser_entry_row(
 pub(super) struct TransferBrowserEntryRowPresentation<'a> {
     pub cut: bool,
     pub palette: ThemePalette,
+    pub metrics: nyaterm_ui::sizing::UiMetrics,
     pub entry: SftpFileEntry,
     pub selected_remote_path: Option<String>,
     pub selected_remote_paths: &'a HashSet<String>,

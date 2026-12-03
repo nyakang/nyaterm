@@ -79,6 +79,13 @@ impl NyaTermApp {
         &self,
         zone: ActivityBarZone,
     ) -> Vec<ActivityBarEntry> {
+        self.workspace_activity_zones(zone)
+            .iter()
+            .flat_map(|zone| self.raw_activity_entries_for_zone(*zone))
+            .collect()
+    }
+
+    fn raw_activity_entries_for_zone(&self, zone: ActivityBarZone) -> Vec<ActivityBarEntry> {
         self.shell
             .chrome
             .activity_bar_layout
@@ -86,6 +93,49 @@ impl NyaTermApp {
             .iter()
             .filter(|id| !self.shell.chrome.activity_bar_layout.is_hidden(id))
             .filter_map(|id| ActivityBarEntry::from_persistence_id(id))
+            .collect()
+    }
+
+    fn workspace_activity_zones(&self, zone: ActivityBarZone) -> &'static [ActivityBarZone] {
+        use nyaterm_core::models::workspace_layout::LayoutActivityBars;
+        match (self.workspace_layout_overrides().activity_bars, zone) {
+            (LayoutActivityBars::Left, ActivityBarZone::LeftTop)
+            | (LayoutActivityBars::Right, ActivityBarZone::RightTop) => {
+                &[ActivityBarZone::LeftTop, ActivityBarZone::RightTop]
+            }
+            (LayoutActivityBars::Left, ActivityBarZone::LeftBottom)
+            | (LayoutActivityBars::Right, ActivityBarZone::RightBottom) => {
+                &[ActivityBarZone::LeftBottom, ActivityBarZone::RightBottom]
+            }
+            (
+                LayoutActivityBars::Left,
+                ActivityBarZone::RightTop | ActivityBarZone::RightBottom,
+            )
+            | (LayoutActivityBars::Right, ActivityBarZone::LeftTop | ActivityBarZone::LeftBottom) => {
+                &[]
+            }
+            (_, ActivityBarZone::LeftTop) => &[ActivityBarZone::LeftTop],
+            (_, ActivityBarZone::LeftBottom) => &[ActivityBarZone::LeftBottom],
+            (_, ActivityBarZone::RightTop) => &[ActivityBarZone::RightTop],
+            (_, ActivityBarZone::RightBottom) => &[ActivityBarZone::RightBottom],
+        }
+    }
+
+    pub(in crate::features) fn hidden_activity_entry_ids_on_side(
+        &self,
+        side: PanelSide,
+    ) -> Vec<String> {
+        let zones = match side {
+            PanelSide::Left => [ActivityBarZone::LeftTop, ActivityBarZone::LeftBottom],
+            PanelSide::Right => [ActivityBarZone::RightTop, ActivityBarZone::RightBottom],
+        };
+        zones
+            .into_iter()
+            .flat_map(|zone| self.workspace_activity_zones(zone))
+            .flat_map(|zone| self.shell.chrome.activity_bar_layout.zone(*zone))
+            .filter(|id| self.shell.chrome.activity_bar_layout.is_hidden(id))
+            .filter(|id| ActivityBarEntry::from_persistence_id(id).is_some())
+            .cloned()
             .collect()
     }
 
@@ -192,6 +242,12 @@ impl NyaTermApp {
         event: &MouseDownEvent,
         cx: &mut Context<Self>,
     ) {
+        let (zone, index) = self
+            .shell
+            .chrome
+            .activity_bar_layout
+            .find_entry(&entry_id)
+            .unwrap_or((zone, index));
         self.shell.chrome.activity_bar_context_menu = Some(ActivityBarContextMenuState {
             target: ActivityBarContextTarget::Entry {
                 entry_id,
@@ -231,7 +287,8 @@ impl NyaTermApp {
             .shell
             .chrome
             .activity_bar_layout
-            .side_for_entry(&entry_id);
+            .side_for_entry(&entry_id)
+            .map(|side| self.workspace_panel_side(side));
         if !self.shell.chrome.activity_bar_layout.hide_entry(&entry_id) {
             self.shell.chrome.activity_bar_context_menu = None;
             cx.notify();
@@ -340,9 +397,33 @@ impl NyaTermApp {
             return;
         };
 
+        // Drag indices refer to the visible rail, which may combine both saved
+        // sides. Resolve its insertion anchor before mutating either raw zone.
+        // Menu moves have no index and deliberately target the named saved zone.
+        let (target_zone, target_index) = if let Some(index) = target_index {
+            let visible = self.activity_entries_for_zone(target_zone);
+            let anchor = visible.get(index).map(|entry| entry.persistence_id());
+            let zone = anchor
+                .and_then(|id| self.shell.chrome.activity_bar_layout.find_entry(id))
+                .map(|(zone, _)| zone)
+                .or_else(|| self.workspace_activity_zones(target_zone).last().copied())
+                .unwrap_or(target_zone);
+            let raw_visible = self.raw_activity_entries_for_zone(zone);
+            let index = anchor
+                .and_then(|anchor| {
+                    raw_visible
+                        .iter()
+                        .position(|entry| entry.persistence_id() == anchor)
+                })
+                .unwrap_or(raw_visible.len());
+            (zone, Some(index))
+        } else {
+            (target_zone, None)
+        };
+
         if source_zone == target_zone {
             let mut visible_ids = self
-                .activity_entries_for_zone(source_zone)
+                .raw_activity_entries_for_zone(source_zone)
                 .into_iter()
                 .map(|entry| entry.persistence_id().to_string())
                 .collect::<Vec<_>>();
@@ -354,7 +435,7 @@ impl NyaTermApp {
             };
             let moved = visible_ids.remove(source_visible_index);
             let mut insert_at = target_index.unwrap_or(visible_ids.len());
-            if source_visible_index < insert_at {
+            if target_index.is_some() && source_visible_index < insert_at {
                 insert_at = insert_at.saturating_sub(1);
             }
             insert_at = insert_at.min(visible_ids.len());
@@ -376,7 +457,7 @@ impl NyaTermApp {
                 .zone_mut(source_zone)
                 .remove(source_index);
             let visible_target_ids = self
-                .activity_entries_for_zone(target_zone)
+                .raw_activity_entries_for_zone(target_zone)
                 .into_iter()
                 .map(|entry| entry.persistence_id().to_string())
                 .collect::<Vec<_>>();
@@ -407,8 +488,8 @@ impl NyaTermApp {
         // Moving an open panel across sides closes its docked source. A
         // transient floating selection follows the item and replaces any panel
         // already floating on the destination side.
-        let source_side = Self::activity_zone_side(source_zone);
-        let target_side = Self::activity_zone_side(target_zone);
+        let source_side = self.workspace_panel_side(Self::activity_zone_side(source_zone));
+        let target_side = self.workspace_panel_side(Self::activity_zone_side(target_zone));
         if source_side != target_side {
             let moved_floating = self
                 .shell
@@ -594,6 +675,9 @@ mod tests {
     use std::path::Path;
 
     use gpui::{AppContext as _, TestAppContext};
+    use nyaterm_core::models::workspace_layout::{
+        BaseLayoutMode, LayoutActivityBars, WorkspaceLayoutOverrides,
+    };
     use nyaterm_core::{AppRuntime, RuntimeMode};
 
     use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
@@ -615,6 +699,167 @@ mod tests {
             overlays: cx.new(|_| OverlayStore::default()),
         };
         cx.new(|cx| NyaTermApp::new(runtime, stores, cx))
+    }
+
+    #[test]
+    fn first_layout_profiles_inherit_the_live_window_rail_instead_of_a_shared_summary() {
+        let test_dir = TestConfigDir::new("nyaterm-first-layout-rail");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = test_app(&mut cx, test_dir.path());
+        cx.update_entity(&app, |app, _| {
+            app.restore_workspace_layout_profiles(None);
+            app.shell.chrome.activity_bar_layout.left_top =
+                vec!["notes".into(), "fileExplorer".into()];
+            app.shell.chrome.activity_bar_layout.hidden_items = vec!["aiAssistant".into()];
+            let mut shared = app.settings.summary().clone();
+            shared.ui_activity_bar_left_top = vec!["network".into()];
+            shared.ui_activity_bar_hidden_items.clear();
+            app.settings.replace_summary(shared);
+            let profiles = app.capture_workspace_layout_profiles().unwrap();
+            assert_eq!(
+                profiles.standard.activity_bar.left_top,
+                ["notes", "fileExplorer"]
+            );
+            assert_eq!(
+                profiles.compact.activity_bar,
+                profiles.standard.activity_bar
+            );
+            assert_eq!(profiles.compact.activity_bar.hidden_items, ["aiAssistant"]);
+        });
+    }
+
+    #[test]
+    fn single_rail_layout_routes_stacked_panels_and_hidden_recovery_to_the_visible_side() {
+        let test_dir = TestConfigDir::new("nyaterm-single-rail-layout");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = test_app(&mut cx, test_dir.path());
+        cx.update_entity(&app, |app, cx| {
+            app.shell.viewport.size = (1440., 900.);
+            app.shell.panels.multi_open = true;
+            app.ensure_panel_in_stack(NavItem::Transfers, cx);
+            app.ensure_panel_in_stack(NavItem::Stats, cx);
+            app.ensure_panel_in_stack(NavItem::AiAssistant, cx);
+            for (rail, side, other) in [
+                (LayoutActivityBars::Left, PanelSide::Left, PanelSide::Right),
+                (LayoutActivityBars::Right, PanelSide::Right, PanelSide::Left),
+            ] {
+                app.update_workspace_layout_profile_preferences(
+                    BaseLayoutMode::Standard,
+                    WorkspaceLayoutOverrides {
+                        activity_bars: rail,
+                        ..Default::default()
+                    },
+                    "docked".into(),
+                    cx,
+                );
+                app.ensure_panel_in_stack(NavItem::AiAssistant, cx);
+                assert_eq!(app.panel_side_for_item(NavItem::AiAssistant), Some(side));
+                assert_eq!(app.side_overlay_panel(side), Some(NavItem::AiAssistant));
+                assert!(
+                    app.side_open_panel_ids(side)
+                        .contains(&"resourceMonitor".to_string())
+                );
+                assert!(
+                    app.side_open_panel_ids(side)
+                        .contains(&"fileExplorer".to_string())
+                );
+                assert!(app.side_open_panel_ids(other).is_empty());
+                assert!(app.panel_is_rendered(NavItem::AiAssistant));
+                assert!(app.first_side_panel_on_side(other).is_none());
+                app.hide_activity_entry("aiAssistant".into(), cx);
+                assert!(!app.panel_entry_selected(NavItem::AiAssistant));
+                assert!(app.side_overlay_panel(side).is_none());
+                assert!(app.panel_is_rendered(NavItem::Transfers));
+                assert!(app.panel_is_rendered(NavItem::Stats));
+                assert!(
+                    app.hidden_activity_entry_ids_on_side(side)
+                        .contains(&"aiAssistant".to_string())
+                );
+                assert!(app.hidden_activity_entry_ids_on_side(other).is_empty());
+                app.show_activity_entry("aiAssistant".into(), cx);
+            }
+            app.ensure_panel_in_stack(NavItem::AiAssistant, cx);
+            app.update_workspace_layout_profile_preferences(
+                BaseLayoutMode::Standard,
+                WorkspaceLayoutOverrides {
+                    activity_bars: LayoutActivityBars::Both,
+                    ..Default::default()
+                },
+                "docked".into(),
+                cx,
+            );
+            assert!(
+                app.side_open_panel_ids(PanelSide::Left)
+                    .contains(&"fileExplorer".to_string())
+            );
+            assert!(
+                app.side_open_panel_ids(PanelSide::Right)
+                    .contains(&"resourceMonitor".to_string())
+            );
+            assert_eq!(
+                app.side_overlay_panel(PanelSide::Right),
+                Some(NavItem::AiAssistant)
+            );
+        });
+    }
+
+    #[test]
+    fn single_rail_layout_drag_resolves_raw_anchors_without_duplicating_entries() {
+        let test_dir = TestConfigDir::new("nyaterm-single-rail-drag");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = test_app(&mut cx, test_dir.path());
+        cx.update_entity(&app, |app, cx| {
+            app.update_workspace_layout_profile_preferences(
+                BaseLayoutMode::Standard,
+                WorkspaceLayoutOverrides {
+                    activity_bars: LayoutActivityBars::Left,
+                    ..Default::default()
+                },
+                "docked".into(),
+                cx,
+            );
+            app.shell.chrome.activity_bar_layout.left_top =
+                vec!["fileExplorer".into(), "futureEntry".into(), "notes".into()];
+            app.shell.chrome.activity_bar_layout.right_top =
+                vec!["aiAssistant".into(), "resourceMonitor".into()];
+            app.shell.chrome.activity_bar_layout.hidden_items.clear();
+            // Move a saved right-side item into the middle of the combined rail.
+            app.move_activity_entry("aiAssistant".into(), ActivityBarZone::LeftTop, Some(1), cx);
+            assert_eq!(
+                app.shell.activity_bar_layout().left_top,
+                ["fileExplorer", "futureEntry", "aiAssistant", "notes"]
+            );
+            assert_eq!(
+                app.shell.activity_bar_layout().right_top,
+                ["resourceMonitor"]
+            );
+            // Appending a saved left-side item resolves the end of the right zone.
+            app.move_activity_entry("fileExplorer".into(), ActivityBarZone::LeftTop, Some(4), cx);
+            assert_eq!(
+                app.shell.activity_bar_layout().left_top,
+                ["futureEntry", "aiAssistant", "notes"]
+            );
+            assert_eq!(
+                app.shell.activity_bar_layout().right_top,
+                ["resourceMonitor", "fileExplorer"]
+            );
+            let ids = app
+                .activity_entries_for_zone(ActivityBarZone::LeftTop)
+                .into_iter()
+                .map(|entry| entry.persistence_id())
+                .collect::<Vec<_>>();
+            assert_eq!(
+                ids,
+                ["aiAssistant", "notes", "resourceMonitor", "fileExplorer"]
+            );
+            assert_eq!(
+                app.panel_side_for_item(NavItem::Transfers),
+                Some(PanelSide::Left)
+            );
+        });
     }
 
     #[test]

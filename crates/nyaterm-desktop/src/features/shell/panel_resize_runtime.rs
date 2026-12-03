@@ -132,7 +132,7 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn persist_ui_layout(&mut self) {
-        let update = UiLayoutSettingsUpdate {
+        let mut update = UiLayoutSettingsUpdate {
             left_panel_width: self.shell.panels.left_width.round().clamp(160., 720.) as u32,
             right_panel_width: self.shell.panels.right_width.round().clamp(200., 720.) as u32,
             transfer_height: self.transfer.panel_height().round().clamp(60., 600.) as u32,
@@ -199,6 +199,7 @@ impl NyaTermApp {
                 })
                 .collect(),
         };
+        self.project_persistent_workspace_layout(&mut update);
         self.settings.apply_ui_layout(update);
         self.shell.mark_ui_layout_persist_pending();
     }

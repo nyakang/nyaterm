@@ -118,6 +118,9 @@ impl NyaTermApp {
             let close_app = app.clone();
             let result: anyhow::Result<NyaWindowHandle> =
                 cx.open_window(options, move |window, cx| {
+                    if let Some(parent) = parent {
+                        nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
+                    }
                     window.on_window_should_close(cx, move |window, cx| {
                         if forget_window(&close_app, window, cx) {
                             restore_focus(&close_app, &close_focus, cx);

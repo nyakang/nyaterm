@@ -135,6 +135,8 @@ pub struct WorkspaceUiState {
     pub panel_stack_sizes: BTreeMap<String, u32>,
     #[serde(default = "default_current_page")]
     pub current_page: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout_profiles: Option<super::workspace_layout::WorkspaceLayoutProfiles>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -159,7 +161,24 @@ impl Default for WorkspaceUiState {
             right_open_panels: Vec::new(),
             panel_stack_sizes: BTreeMap::new(),
             current_page: default_current_page(),
+            layout_profiles: None,
             extra: BTreeMap::new(),
+        }
+    }
+}
+
+impl WorkspaceUiState {
+    /// Retain fields this application does not own when replacing a UI snapshot.
+    pub fn preserve_unknown_from(&mut self, previous: &Self) {
+        for (key, value) in &previous.extra {
+            self.extra
+                .entry(key.clone())
+                .or_insert_with(|| value.clone());
+        }
+        match (&mut self.layout_profiles, &previous.layout_profiles) {
+            (Some(current), Some(previous)) => current.preserve_unknown_from(previous),
+            (None, Some(previous)) => self.layout_profiles = Some(previous.clone()),
+            _ => {}
         }
     }
 }
@@ -515,6 +534,7 @@ mod tests {
             right_open_panels: vec!["savedConnections".to_string()],
             panel_stack_sizes: stack_sizes,
             current_page: "fileExplorer".to_string(),
+            layout_profiles: None,
             extra: BTreeMap::from([("future".to_string(), json!(true))]),
         };
 

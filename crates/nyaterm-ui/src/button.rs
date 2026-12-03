@@ -5,7 +5,7 @@ use gpui::{
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, Icon, Selectable, Sizable};
 
-use crate::sizing::{form_control_height, form_control_size};
+use crate::sizing::{UiDensity, UiMetrics, form_control_size};
 
 type NyaButtonClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -19,6 +19,7 @@ pub enum NyaButtonVariant {
 
 #[derive(IntoElement)]
 pub struct NyaButton {
+    metrics: Option<UiMetrics>,
     id: SharedString,
     label: SharedString,
     rich_label: Option<AnyElement>,
@@ -53,6 +54,7 @@ pub struct NyaButton {
 impl NyaButton {
     pub fn new(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
         Self {
+            metrics: None,
             id: id.into(),
             label: label.into(),
             rich_label: None,
@@ -111,6 +113,11 @@ impl NyaButton {
 
     pub fn height(mut self, height: Pixels) -> Self {
         self.height = Some(height);
+        self
+    }
+
+    pub fn metrics(mut self, metrics: UiMetrics) -> Self {
+        self.metrics = Some(metrics);
         self
     }
 
@@ -243,6 +250,9 @@ impl NyaButton {
     // deeply nested surfaces such as workspace Markdown previews.
     #[inline(never)]
     fn build(self, window: &mut Window, cx: &mut App) -> Button {
+        let metrics = self
+            .metrics
+            .unwrap_or_else(|| crate::sizing::window_ui_metrics(window, cx));
         let icon_only = self.label.is_empty()
             && self.rich_label.is_none()
             && self.icon_path.is_some()
@@ -316,14 +326,24 @@ impl NyaButton {
         if self.compact {
             button = button.compact();
         }
+        if !self.small
+            && !self.compact
+            && (metrics.density == UiDensity::Compact || metrics.form_control_height() > 32.)
+        {
+            button = button.h(gpui::px(metrics.form_control_height()));
+        }
         if self.form_control {
+            let height = gpui::px(self.text_size.map_or_else(
+                || metrics.form_control_height(),
+                |size| metrics.form_control_height_for_line(f32::from(size) * 1.5),
+            ));
             button = button
                 .with_size(form_control_size())
-                .h(form_control_height())
-                .min_w(form_control_height())
-                .px_3()
+                .h(height)
+                .min_w(height)
+                .px(gpui::px(metrics.panel_padding()))
                 .flex_none()
-                .when(icon_only, |this| this.w(form_control_height()).px_0());
+                .when(icon_only, |this| this.w(height).px_0());
         }
         if self.full_width {
             button = button.w_full();
@@ -374,6 +394,8 @@ impl RenderOnce for NyaButton {
 
 #[derive(IntoElement)]
 pub struct NyaIconButton {
+    metrics: Option<UiMetrics>,
+    form_control: bool,
     id: SharedString,
     icon_path: SharedString,
     icon_size: Option<Pixels>,
@@ -391,6 +413,8 @@ pub struct NyaIconButton {
 impl NyaIconButton {
     pub fn new(id: impl Into<SharedString>, icon_path: impl Into<SharedString>) -> Self {
         Self {
+            metrics: None,
+            form_control: false,
             id: id.into(),
             icon_path: icon_path.into(),
             icon_size: None,
@@ -408,6 +432,11 @@ impl NyaIconButton {
 
     pub fn icon_size(mut self, size: Pixels) -> Self {
         self.icon_size = Some(size);
+        self
+    }
+
+    pub fn metrics(mut self, metrics: UiMetrics) -> Self {
+        self.metrics = Some(metrics);
         self
     }
 
@@ -440,8 +469,9 @@ impl NyaIconButton {
     }
 
     /// Gives a trailing input action the same height and a square hit target.
-    pub fn form_control(self) -> Self {
-        self.size(form_control_height())
+    pub fn form_control(mut self) -> Self {
+        self.form_control = true;
+        self
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -470,7 +500,10 @@ impl NyaIconButton {
 }
 
 impl RenderOnce for NyaIconButton {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let metrics = self
+            .metrics
+            .unwrap_or_else(|| crate::sizing::window_ui_metrics(window, cx));
         let icon = Icon::default()
             .path(self.icon_path)
             .when_some(self.icon_size, |icon, size| icon.with_size(size));
@@ -486,7 +519,15 @@ impl RenderOnce for NyaIconButton {
         if let Some(toggled) = self.toggled {
             button = button.toggled(toggled);
         }
-        if let Some(size) = self.size {
+        let size = self.size.or_else(|| {
+            if self.form_control {
+                Some(gpui::px(metrics.form_control_height()))
+            } else {
+                (self.metrics.is_some() || metrics.density == UiDensity::Compact)
+                    .then(|| gpui::px(metrics.panel_action_size()))
+            }
+        });
+        if let Some(size) = size {
             button = button.size(size).flex_none();
         }
         if let Some(color) = self.color {

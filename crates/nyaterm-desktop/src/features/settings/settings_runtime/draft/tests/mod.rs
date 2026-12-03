@@ -13,6 +13,7 @@ mod cloud;
 mod concurrency;
 mod lifecycle;
 mod terminal;
+mod workspace_layout;
 
 /// A real store runtime, because these tests are about what reaches disk.
 pub(super) fn app(cx: &mut TestAppContext) -> gpui::Entity<NyaTermApp> {

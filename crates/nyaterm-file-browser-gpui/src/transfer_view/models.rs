@@ -128,6 +128,7 @@ pub struct TransferQueueRow {
 }
 pub struct TransferQueuePresentation {
     pub palette: nyaterm_ui::ThemePalette,
+    pub metrics: nyaterm_ui::sizing::UiMetrics,
     pub surface: gpui::Rgba,
     pub section_header: gpui::Rgba,
     pub has_running: bool,

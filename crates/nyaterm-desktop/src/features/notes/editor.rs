@@ -790,6 +790,7 @@ impl Render for NoteEditor {
             return div().into_any_element();
         };
         let palette = app.read(cx).theme_palette();
+        let metrics = app.read(cx).effective_ui_metrics();
         let title = format!("{}{}", if self.dirty { "* " } else { "" }, self.note.title);
         if !self.in_workspace {
             window.set_window_title(&title);
@@ -874,7 +875,7 @@ impl Render for NoteEditor {
                 })
                 .unwrap_or_default()
         };
-        let toolbar = nyaterm_notes_gpui::editor::toolbar(
+        let toolbar = nyaterm_notes_gpui::editor::toolbar_with_metrics(
             &NoteToolbarView {
                 mode,
                 layout: self.toolbar_layout,
@@ -885,6 +886,7 @@ impl Render for NoteEditor {
                 sync_scroll: self.layout.sync_scroll,
             },
             palette,
+            metrics,
             handler.clone(),
         );
         let toolbar = self.wrap_outline_popup(toolbar, palette, cx);
@@ -959,7 +961,7 @@ impl Render for NoteEditor {
             .child(
                 div()
                     .debug_selector(|| "note-editor-toolbar".into())
-                    .h(px(42.))
+                    .h(px(metrics.choose(42., 36.)))
                     .px_2()
                     .flex()
                     .items_center()

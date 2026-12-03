@@ -23,7 +23,6 @@ pub(in crate::features::pages::transfers) fn transfer_queue_view(
     let has_completed = queue.has_completed;
     let has_stopped = queue.has_stopped;
     let download_path = queue.download_path.clone();
-    let selected_remote_path = snapshot.browser.selected_remote_path.clone();
     let selected_job_id = queue.selected_job_id.clone();
 
     {
@@ -89,10 +88,10 @@ pub(in crate::features::pages::transfers) fn transfer_queue_view(
                         .pb(px(2.))
                         .child(transfer_job_row(
                             palette,
+                            chrome.metrics,
                             job,
                             directory_progress,
                             row_labels.clone(),
-                            selected_remote_path.clone(),
                             selected_job_id.clone(),
                             cx,
                         ))
@@ -107,6 +106,7 @@ pub(in crate::features::pages::transfers) fn transfer_queue_view(
         nyaterm_file_browser_gpui::transfer_view::queue::transfer_queue_shell(
             nyaterm_file_browser_gpui::transfer_view::models::TransferQueuePresentation {
                 palette,
+                metrics: chrome.metrics,
                 surface: chrome.transparent_surface,
                 section_header: chrome.transparent_section_header,
                 has_running,

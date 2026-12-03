@@ -15,6 +15,7 @@ pub mod window_decoration;
 pub mod window_material;
 pub mod window_state;
 pub mod workspace;
+pub mod workspace_layout;
 pub mod workspace_manifest;
 pub use connection::*;
 pub use connection_batch::*;

@@ -188,7 +188,7 @@ fn docker_compose_service_row(
     let can_enter = running_container_id.is_some();
     let row_id = format!("docker-compose-service-{project_name}-{service_name}");
 
-    docker_list_row(palette, has_next, 28.)
+    docker_list_row(palette, has_next, 28., context.metrics)
         .id(SharedString::from(row_id.clone()))
         .debug_selector({
             let row_id = row_id.clone();

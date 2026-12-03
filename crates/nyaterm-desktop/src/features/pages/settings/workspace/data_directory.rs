@@ -4,7 +4,6 @@ use gpui::{
 };
 use nyaterm_core::app_identity::AppFlavor;
 use nyaterm_store::data_directory::{self, DataDirectoryError, PreparedSwitch, SwitchMode};
-use nyaterm_ui::NYA_FORM_CONTROL_HEIGHT_PX;
 use rust_i18n::t;
 
 use crate::features::pages::settings::panel::SettingsPanel;
@@ -112,7 +111,7 @@ impl SettingsPanel {
                                     .border_color(rgb(palette.border))
                                     .bg(rgb(palette.input))
                                     .px_3()
-                                    .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
+                                    .h(px(self.ui_metrics().form_control_height()))
                                     .flex()
                                     .items_center()
                                     .child(

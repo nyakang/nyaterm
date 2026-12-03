@@ -238,6 +238,7 @@ impl Render for FileManagerWorkspace {
         let Some(app) = self.app.upgrade() else {
             return div().into_any_element();
         };
+        self.update_ui_metrics(app.read(cx).effective_ui_metrics());
         let palette = app.read(cx).theme_palette();
         div()
             .id(SharedString::from(format!("file-manager-{}", self.id)))

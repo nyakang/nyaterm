@@ -33,13 +33,35 @@ impl WorkspaceCloseSnapshot {
             workspace.sessions = sessions;
         }
         let mut ui = self.ui;
-        ui.extra = std::mem::take(&mut workspace.ui.extra);
+        ui.preserve_unknown_from(&workspace.ui);
         workspace.ui = ui;
     }
 }
 
 impl NyaTermApp {
     pub(crate) fn capture_workspace_ui_state(&self) -> WorkspaceUiState {
+        let mut ui = self.capture_live_workspace_ui_state();
+        ui.layout_profiles = self.capture_workspace_layout_profiles();
+        let saved_panels = self
+            .shell
+            .layout
+            .focus_base
+            .as_ref()
+            .map(|profile| profile.panels.clone())
+            .or_else(|| {
+                ui.layout_profiles
+                    .as_ref()
+                    .filter(|profiles| profiles.is_supported())
+                    .map(|profiles| profiles.profile(&profiles.effective_mode()).panels.clone())
+            });
+        if let Some(panels) = saved_panels {
+            panels.apply_to_ui(&mut ui);
+        }
+        ui
+    }
+
+    /// Raw panel state for the layout owner to capture before changing a preset.
+    pub(in crate::features) fn capture_live_workspace_ui_state(&self) -> WorkspaceUiState {
         let bottom_panel_mode = match self.shell.bottom_panel_mode() {
             crate::models::BottomPanelMode::QuickCommands => "quick_commands",
             crate::models::BottomPanelMode::CommandSend => "command_send",
@@ -48,7 +70,7 @@ impl NyaTermApp {
         WorkspaceUiState {
             left_panel_width: self.shell.left_panel_width().round().clamp(160., 720.) as u32,
             right_panel_width: self.shell.right_panel_width().round().clamp(200., 720.) as u32,
-            bottom_panel_height: self.shell.quick_commands_height().round().clamp(60., 600.) as u32,
+            bottom_panel_height: self.shell.quick_commands_height().round().clamp(36., 520.) as u32,
             transfer_panel_height: self.transfer.panel_height().round().clamp(60., 600.) as u32,
             serial_send_panel_height: self.shell.command_send_height().round() as u32,
             bottom_panel_mode: bottom_panel_mode.to_string(),
@@ -77,6 +99,7 @@ impl NyaTermApp {
                 })
                 .collect(),
             current_page: self.shell.selected_nav().persistence_id().to_string(),
+            layout_profiles: None,
             extra: Default::default(),
         }
     }
@@ -461,6 +484,56 @@ mod tests {
     use nyaterm_core::{AiAgentKind, AiMode};
 
     use crate::features::test_support::app_with_visible_local_session;
+
+    #[gpui::test]
+    fn focus_layout_save_preserves_base_legacy_panels_with_opaque_or_unknown_profiles(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::models::{BottomPanelMode, NavItem};
+        use nyaterm_core::models::workspace_layout::{
+            BaseLayoutMode, WorkspaceLayoutProfiles, WorkspacePanelLayout,
+        };
+        use serde_json::json;
+
+        let directory = TestTempDir::new("nyaterm-focus-layout-future-save");
+        let app = app_with_visible_local_session(cx, directory.path(), "focus-future");
+        let mut unknown_mode = serde_json::to_value(WorkspaceLayoutProfiles::default()).unwrap();
+        unknown_mode["active_mode"] = json!("future_mode");
+        for raw in [
+            json!({"version": 9, "standard": ["future-shape"], "future": true}),
+            unknown_mode,
+        ] {
+            cx.update_entity(&app, |app, cx| {
+                app.restore_workspace_layout_profiles(Some(
+                    serde_json::from_value(raw.clone()).unwrap(),
+                ));
+                app.shell.set_left_panel_width_for_test(398.);
+                app.shell.set_right_panel_width_for_test(499.);
+                app.shell.panels.active_left = Some(NavItem::Transfers);
+                app.shell.panels.left_collapsed = false;
+                app.shell
+                    .set_bottom_panel_mode_silent(BottomPanelMode::QuickCommands);
+                let before = WorkspacePanelLayout::from_ui(&app.capture_live_workspace_ui_state());
+                app.toggle_workspace_focus(cx);
+                app.shell.set_left_panel_width_for_test(220.);
+                app.ensure_panel_open(NavItem::AiAssistant, cx);
+                let captured = app.capture_workspace_ui_state();
+                assert_eq!(WorkspacePanelLayout::from_ui(&captured), before);
+                assert_eq!(
+                    serde_json::to_value(captured.layout_profiles.unwrap()).unwrap(),
+                    raw
+                );
+                app.toggle_workspace_focus(cx);
+                app.set_workspace_layout_mode(BaseLayoutMode::Standard, cx);
+                let profiles = app.capture_workspace_layout_profiles().unwrap();
+                if raw["version"] == 1 {
+                    assert_eq!(profiles.active_mode, BaseLayoutMode::Standard);
+                } else {
+                    assert_eq!(serde_json::to_value(profiles).unwrap(), raw);
+                }
+            });
+        }
+    }
 
     #[gpui::test]
     fn workspace_shutdown_cancels_agents_in_inactive_terminal_scopes(cx: &mut TestAppContext) {

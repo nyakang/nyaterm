@@ -26,13 +26,21 @@ pub struct AiComposerLimits {
 
 impl AiComposerLayout {
     pub fn limits(self, single_row: Pixels) -> Option<AiComposerLimits> {
+        self.limits_with_metrics(single_row, nyaterm_ui::sizing::UiMetrics::default())
+    }
+
+    pub fn limits_with_metrics(
+        self,
+        single_row: Pixels,
+        metrics: nyaterm_ui::sizing::UiMetrics,
+    ) -> Option<AiComposerLimits> {
         if self.panel_height <= px(0.) || self.footer_height <= px(0.) {
             return None;
         }
         // The handle's 5px hit strip overlaps its neighbours by 2px on each
         // side. footer_height includes the card chrome and both action rows.
         let available = (self.panel_height - self.banner_height - px(1.)).max(px(0.));
-        let chrome = self.footer_height + COMPOSER_PADDING * 2. + COMPOSER_GAP;
+        let chrome = self.footer_height + px(metrics.padding()) * 2. + px(metrics.gap());
         let editable_room = (available - chrome).max(px(0.));
         let transcript = (editable_room - self.context_height - single_row).clamp(px(0.), px(80.));
         let editable = (editable_room - transcript).max(px(0.));

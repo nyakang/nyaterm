@@ -205,6 +205,7 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                     .items_center()
                     .child(
                         NyaSearchInput::new("transfer-browser-search", &field)
+                            .metrics(chrome.metrics)
                             .compact()
                             .bare()
                             .trailing(close)
@@ -252,6 +253,7 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                     .child(transfer_browser_parent_entry_row(
                         palette,
                         column_widths,
+                        chrome.metrics,
                         cx,
                     ))
                     .into_any_element()
@@ -320,7 +322,7 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                     for index in range {
                         if has_parent_entry && index == 0 {
                             items.push(
-                                transfer_browser_parent_entry_row(palette, column_widths, cx)
+                                transfer_browser_parent_entry_row(palette, column_widths, chrome.metrics, cx)
                                     .into_any_element(),
                             );
                             continue;
@@ -344,6 +346,7 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                                     )),
                                     &field,
                                 )
+                                .metrics(chrome.metrics)
                                 .compact()
                                 .into_any_element()
                             });
@@ -351,6 +354,7 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                             transfer_browser_entry_row(
                                 TransferBrowserEntryRowPresentation {
                                     palette,
+                                    metrics: chrome.metrics,
                                     cut: browser.cut_paths.contains(&entry.identity_key()),
                                     entry,
                                     selected_remote_path: selected_remote_path.clone(),
@@ -410,7 +414,7 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                 this.child(
                     div()
                         .relative()
-                        .h(px(36.))
+                        .h(px(chrome.metrics.panel_header_height()))
                         .px_1()
                         .border_b_1()
                         .border_color(rgb(palette.border))

@@ -1014,6 +1014,8 @@
     "switchTerminal": "명령 팔레트 열기"
   },
   "common": {
+    "previous": "이전",
+    "next": "다음",
     "back": "뒤로",
     "apply": "적용",
     "operationSucceeded": "작업이 완료되었습니다",
@@ -4251,7 +4253,11 @@
       "toggleLeftSidebar": "왼쪽 사이드바 전환",
       "toggleRightSidebar": "오른쪽 사이드바",
       "zoomIn": "확대",
-      "zoomOut": "축소"
+      "zoomOut": "축소",
+      "toggleWorkspaceFocus": "작업 공간 집중 모드 전환",
+      "layoutStandard": "표준 작업 공간 레이아웃 사용",
+      "layoutCompact": "간결한 작업 공간 레이아웃 사용",
+      "openLayoutMenu": "작업 공간 레이아웃 메뉴 열기"
     },
     "showInSearchMenu": "검색 메뉴에 표시",
     "showCommandBlocks": "명령 블록 표시줄 표시",
@@ -5870,5 +5876,40 @@
     "discardChanges": "변경 사항 버리기",
     "saveChanges": "변경 사항 저장",
     "openFailed": "매크로 및 스크립트 창을 열 수 없습니다."
+  },
+  "workspaceLayout": {
+    "title": "작업 공간 레이아웃",
+    "description": "현재 창의 레이아웃을 선택합니다. 글꼴과 세션 내용은 변경되지 않습니다.",
+    "standard": "표준",
+    "standardDesc": "여러 도구를 함께 사용하는 작업 공간입니다.",
+    "compact": "간결",
+    "compactDesc": "자주 쓰는 도구를 유지하고 컨트롤 간격을 줄입니다.",
+    "focus": "집중",
+    "focusDesc": "보조 패널을 잠시 숨기고 현재 작업을 유지합니다.",
+    "focusHint": "표준, 간결 및 사용자 설정은 적용 후 반영됩니다. 집중 모드는 현재 창에 즉시 적용되며 종료 시 이전 레이아웃을 복원합니다.",
+    "settings": "레이아웃 설정…",
+    "activityBars": "기능 모음 위치",
+    "titleBar": "제목 표시줄과 탭",
+    "panels": "측면 패널",
+    "bottomPanel": "하단 명령 패널",
+    "followMode": "모드 따르기",
+    "bothSides": "양쪽",
+    "leftSide": "왼쪽",
+    "rightSide": "오른쪽",
+    "separate": "분리",
+    "integrated": "지원 시 통합",
+    "docked": "고정",
+    "floating": "떠 있음",
+    "visible": "표시",
+    "hidden": "숨기기",
+    "reset": "모드 기본값 복원",
+    "exitFocus": "집중 종료",
+    "tools": "도구",
+    "pending": "대기 중인 요청",
+    "pendingRequests": "대기 중 %{count}",
+    "pendingApprovals": "승인 대기 %{count}",
+    "pendingQuestions": "답변 대기 %{count}",
+    "pendingExternal": "외부 도구 승인 %{count}",
+    "pendingUnbound": "AI 도우미"
   }
 }

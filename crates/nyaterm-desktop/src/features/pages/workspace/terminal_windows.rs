@@ -137,7 +137,9 @@ impl NyaTermApp {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .child(strip)
+            .when(!self.workspace_title_tabs_integrated(), |this| {
+                this.child(strip)
+            })
             .child(content)
             .into_any_element()
     }

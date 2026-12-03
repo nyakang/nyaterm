@@ -22,6 +22,7 @@ use std::sync::Arc;
 /// alone and have to be resolved where the shell settings live.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::features) struct TransferChrome {
+    pub metrics: nyaterm_ui::sizing::UiMetrics,
     pub palette: ThemePalette,
     pub transparent_surface: Rgba,
     pub transparent_section_header: Rgba,
@@ -150,6 +151,18 @@ impl TransferPanel {
         snapshot: TransferSnapshot,
         cx: &mut Context<Self>,
     ) {
+        if let Some(previous) = &self.snapshot
+            && previous.chrome.metrics != snapshot.chrome.metrics
+        {
+            let scroll = &snapshot.browser.list_scroll;
+            let base_scroll = scroll.0.borrow().base_handle.clone();
+            let offset = base_scroll.offset();
+            let ratio = snapshot.chrome.metrics.file_row_height()
+                / previous.chrome.metrics.file_row_height();
+            base_scroll.set_offset(gpui::point(offset.x, offset.y * ratio));
+            scroll.0.borrow_mut().last_item_size = None;
+            self.queue_scroll.remeasure();
+        }
         let offset = self.queue_scroll.logical_scroll_top();
         let anchor = self
             .snapshot

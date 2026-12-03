@@ -22,12 +22,16 @@ mod prompts;
 mod search_engines;
 mod security;
 mod values;
+mod workspace_layout;
 
 pub(in crate::features) use draft::SettingsDraftSnapshot;
 pub(in crate::features) use keybindings::KeybindingPresentationState;
 pub(in crate::features) use keyword_highlights::KeywordHighlightPresentationState;
 pub(in crate::features) use persistence::SettingsPersistenceDomain;
 pub(in crate::features) use search_engines::{SearchEngineMenu, SearchEnginePresentationState};
+pub(in crate::features) use workspace_layout::{
+    SettingsWorkspaceLayoutDraft, WorkspaceLayoutPreferenceDraft,
+};
 
 pub(in crate::features) struct SettingsFeatureState {
     /// Compatibility-sensitive values loaded and persisted through `nyaterm-core`.

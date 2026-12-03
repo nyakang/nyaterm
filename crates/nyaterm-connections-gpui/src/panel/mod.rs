@@ -29,6 +29,7 @@ use nyaterm_core::connection_list::ConnectionListRow;
 /// alone and have to be resolved where the shell settings live.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ConnectionChrome {
+    pub metrics: nyaterm_ui::sizing::UiMetrics,
     pub palette: ThemePalette,
     pub transparent_surface: Rgba,
     pub transparent_section_header: Rgba,
@@ -187,6 +188,7 @@ pub struct ConnectionPanel {
     handler: ConnectionPanelHandler,
     menu_provider: ConnectionMenuProvider,
     snapshot: Option<ConnectionListSnapshot>,
+    list_scroll: gpui::UniformListScrollHandle,
     focus: FocusHandle,
     tree_drag: drag::TreeDragState,
     #[cfg(any(test, feature = "test-support"))]
@@ -206,6 +208,7 @@ impl ConnectionPanel {
             menu_provider,
             tree_drag: Default::default(),
             snapshot: None,
+            list_scroll: gpui::UniformListScrollHandle::new(),
             focus,
             #[cfg(any(test, feature = "test-support"))]
             paint_count: 0,
@@ -252,6 +255,17 @@ impl ConnectionPanel {
     }
 
     pub fn set_snapshot(&mut self, snapshot: ConnectionListSnapshot, cx: &mut Context<Self>) {
+        if let Some(previous) = &self.snapshot {
+            let old_height = previous.chrome.metrics.connection_row_height();
+            let new_height = snapshot.chrome.metrics.connection_row_height();
+            if old_height != new_height {
+                let scroll = self.list_scroll.0.borrow().base_handle.clone();
+                let mut offset = scroll.offset();
+                offset.y *= new_height / old_height;
+                scroll.set_offset(offset);
+                self.cancel_tree_drag(cx);
+            }
+        }
         self.snapshot = Some(snapshot);
         cx.notify();
     }

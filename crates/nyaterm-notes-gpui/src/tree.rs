@@ -76,15 +76,22 @@ pub struct TreeHandlers {
     pub can_move: CanMoveHandler,
 }
 
+#[derive(Clone, Copy)]
+pub struct NoteTreeAppearance {
+    pub palette: ThemePalette,
+    pub metrics: nyaterm_ui::sizing::UiMetrics,
+}
+
 pub fn note_row(
     row: NoteTreeRow,
     selected_id: Option<&str>,
-    palette: ThemePalette,
+    appearance: NoteTreeAppearance,
     rename: Option<&Entity<NyaInputState>>,
     focus: FocusHandle,
     context_target: Rc<RefCell<Option<String>>>,
     handlers: TreeHandlers,
 ) -> gpui::AnyElement {
+    let NoteTreeAppearance { palette, metrics } = appearance;
     let TreeHandlers {
         action: handler,
         can_move,
@@ -99,7 +106,7 @@ pub fn note_row(
     };
     if let Some(rename) = rename {
         return div()
-            .h(px(28.))
+            .h(px(metrics.note_row_height()))
             .w_full()
             .flex_none()
             .pl(px(48. + row.depth as f32 * 14.))
@@ -107,10 +114,11 @@ pub fn note_row(
             .flex()
             .items_center()
             .child(
-                div()
-                    .w_full()
-                    .h(px(24.))
-                    .child(NyaInputShell::new("notes-inline-rename", rename)),
+                div().w_full().h(px(metrics.note_row_height() - 4.)).child(
+                    NyaInputShell::new("notes-inline-rename", rename)
+                        .metrics(metrics)
+                        .height(px(metrics.note_row_height() - 4.)),
+                ),
             )
             .into_any_element();
     }
@@ -162,7 +170,7 @@ pub fn note_row(
     let base = div()
         .id(SharedString::from(format!("notes-row-{}", row.id)))
         .debug_selector(move || row_selector.clone())
-        .h(px(28.))
+        .h(px(metrics.note_row_height()))
         .w_full()
         .flex_none()
         .flex()

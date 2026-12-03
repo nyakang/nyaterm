@@ -505,6 +505,10 @@ impl NyaTermApp {
         snapshot: AppSettingsSummary,
         cx: &mut Context<Self>,
     ) {
+        // Capture the window and both profile snapshots before entering the worker;
+        // a mode switch while this write is queued cannot retarget the result.
+        let workspace_ui = matches!(kind, SettingsSaveKind::UiLayout)
+            .then(|| (self.workspace_id, self.capture_workspace_ui_state()));
         let operation = move |store: &nyaterm_store::ConnectionStore| match kind {
             SettingsSaveKind::Diagnostics => store.save_diagnostics_settings(&snapshot),
             SettingsSaveKind::General => store.save_general_settings(&snapshot),
@@ -516,7 +520,13 @@ impl NyaTermApp {
             SettingsSaveKind::Terminal => store.save_terminal_settings(&snapshot),
             SettingsSaveKind::QuickCommands => store.save_quick_command_ui_settings(&snapshot),
             SettingsSaveKind::Appearance => store.save_appearance_settings(&snapshot),
-            SettingsSaveKind::UiLayout => store.save_workspace_layout_settings(&snapshot),
+            SettingsSaveKind::UiLayout => {
+                let saved = store.save_workspace_layout_settings(&snapshot)?;
+                if let Some((workspace_id, ui)) = workspace_ui {
+                    store.save_workspace_ui_state(workspace_id, ui)?;
+                }
+                Ok(saved)
+            }
             SettingsSaveKind::HeaderStatus => store.save_header_status_settings(&snapshot),
             SettingsSaveKind::Keybindings => store.save_keybindings(&snapshot.keybindings),
             SettingsSaveKind::FileExplorer => store.save_file_explorer_favorite_dirs(&snapshot),

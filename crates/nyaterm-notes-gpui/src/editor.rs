@@ -1,6 +1,7 @@
 use gpui::{App, Entity, IntoElement, SharedString, Window, div, prelude::*, px, rgb};
 use nyaterm_ui::icons::mono_icon;
 use nyaterm_ui::markdown::{NyaMarkdown, NyaMarkdownImagePolicy};
+use nyaterm_ui::sizing::UiMetrics;
 use nyaterm_ui::text::{NyaTextState, NyaTextStyle};
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDocumentEditor, NyaDocumentEditorState, NyaDropdownMenu,
@@ -237,6 +238,15 @@ pub fn toolbar(
     palette: ThemePalette,
     handler: EditorActionHandler,
 ) -> gpui::AnyElement {
+    toolbar_with_metrics(view, palette, UiMetrics::default(), handler)
+}
+
+pub fn toolbar_with_metrics(
+    view: &NoteToolbarView,
+    palette: ThemePalette,
+    metrics: UiMetrics,
+    handler: EditorActionHandler,
+) -> gpui::AnyElement {
     let mut bar = div().flex().items_center().gap_1();
     if view.mode != NoteViewMode::Preview {
         let mut overflow = Vec::new();
@@ -267,7 +277,8 @@ pub fn toolbar(
             } else {
                 bar = bar.child(
                     NyaIconButton::new(id, icon)
-                        .size(px(28.))
+                        .metrics(metrics)
+                        .size(px(metrics.panel_action_size()))
                         .icon_size(px(16.))
                         .disabled(!enabled)
                         .tooltip(t!(label))
@@ -334,8 +345,9 @@ pub fn toolbar(
                         .icon(icon)
                         .variant(NyaButtonVariant::Ghost)
                         .compact()
-                        .width(px(28.))
-                        .height(px(28.))
+                        .metrics(metrics)
+                        .width(px(metrics.panel_action_size()))
+                        .height(px(metrics.panel_action_size()))
                         .selected(state == FormatState::On)
                         .disabled(state == FormatState::Unavailable)
                         .tooltip(format_tooltip(label, state))
@@ -349,7 +361,8 @@ pub fn toolbar(
             bar = bar
                 .child(
                     NyaIconButton::new("note-format-link", "icons/settings/link.svg")
-                        .size(px(28.))
+                        .metrics(metrics)
+                        .size(px(metrics.panel_action_size()))
                         .icon_size(px(16.))
                         .tooltip(t!("notes.linkDialogTitle"))
                         .disabled(
@@ -413,8 +426,9 @@ pub fn toolbar(
                     .icon(icon)
                     .variant(NyaButtonVariant::Ghost)
                     .compact()
-                    .width(px(28.))
-                    .height(px(28.))
+                    .metrics(metrics)
+                    .width(px(metrics.panel_action_size()))
+                    .height(px(metrics.panel_action_size()))
                     .selected(view.mode == mode)
                     .tooltip(t!(label))
                     .on_click(on_action(&handler, EditorAction::Mode(mode))),
@@ -464,7 +478,8 @@ pub fn toolbar(
         ] {
             bar = bar.child(
                 NyaIconButton::new(id, icon)
-                    .size(px(28.))
+                    .metrics(metrics)
+                    .size(px(metrics.panel_action_size()))
                     .icon_size(px(16.))
                     .toggled(selected)
                     .color(rgb(if selected {

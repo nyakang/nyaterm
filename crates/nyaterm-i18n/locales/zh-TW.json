@@ -1014,6 +1014,8 @@
     "switchTerminal": "開啟命令面板"
   },
   "common": {
+    "previous": "上一步",
+    "next": "下一步",
     "back": "返回",
     "apply": "套用",
     "operationSucceeded": "操作完成",
@@ -4251,7 +4253,11 @@
       "toggleLeftSidebar": "切換左側邊欄",
       "toggleRightSidebar": "切換右側邊欄",
       "zoomIn": "放大",
-      "zoomOut": "縮小"
+      "zoomOut": "縮小",
+      "toggleWorkspaceFocus": "切換工作區專注模式",
+      "layoutStandard": "使用標準工作區版面配置",
+      "layoutCompact": "使用精簡工作區版面配置",
+      "openLayoutMenu": "開啟工作區配置選單"
     },
     "showInSearchMenu": "在搜尋選單顯示",
     "showCommandBlocks": "顯示命令區塊欄",
@@ -5870,5 +5876,40 @@
     "discardChanges": "放棄修改",
     "saveChanges": "儲存修改",
     "openFailed": "無法開啟巨集與指令碼視窗。"
+  },
+  "workspaceLayout": {
+    "title": "工作區版面配置",
+    "description": "為目前視窗選擇版面配置。不會修改字型或工作階段內容。",
+    "standard": "標準",
+    "standardDesc": "完整工作區，方便多種工具協作。",
+    "compact": "精簡",
+    "compactDesc": "保留常用工具，減少控制項間距。",
+    "focus": "專注",
+    "focusDesc": "暫時收起輔助面板，保留目前工作。",
+    "focusHint": "標準、精簡和自訂選項在套用後生效。專注立即作用於目前視窗，結束後恢復原版面配置。",
+    "settings": "版面配置設定…",
+    "activityBars": "功能列位置",
+    "titleBar": "標題列與分頁",
+    "panels": "側邊面板",
+    "bottomPanel": "底部命令面板",
+    "followMode": "跟隨模式",
+    "bothSides": "兩側",
+    "leftSide": "左側",
+    "rightSide": "右側",
+    "separate": "分開顯示",
+    "integrated": "支援時整合",
+    "docked": "停駐",
+    "floating": "浮動",
+    "visible": "顯示",
+    "hidden": "隱藏",
+    "reset": "恢復模式預設值",
+    "exitFocus": "結束專注",
+    "tools": "工具",
+    "pending": "待處理請求",
+    "pendingRequests": "待處理 %{count}",
+    "pendingApprovals": "待審批 %{count}",
+    "pendingQuestions": "待回答 %{count}",
+    "pendingExternal": "外部工具審批 %{count}",
+    "pendingUnbound": "AI 助手"
   }
 }

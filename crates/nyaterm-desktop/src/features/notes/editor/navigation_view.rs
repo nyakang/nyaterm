@@ -191,7 +191,7 @@ impl NoteEditor {
                 this.outline_action(action, token, window, cx)
             });
         });
-        nyaterm_notes_gpui::outline::outline(
+        nyaterm_notes_gpui::outline::outline_with_metrics(
             syntax
                 .as_ref()
                 .map(|syntax| syntax.headings.as_ref())
@@ -201,6 +201,10 @@ impl NoteEditor {
             &self.navigation.outline_focus,
             &self.navigation.outline_scroll,
             palette,
+            self.app
+                .upgrade()
+                .map(|app| app.read(cx).effective_ui_metrics())
+                .unwrap_or_default(),
             handler,
         )
     }
@@ -312,7 +316,14 @@ impl NoteEditor {
             .map_or(0, |syntax| syntax.headings.len());
         let max_height =
             (f32::from(self.navigation.root_bounds.size.height) - 70.).clamp(80., 420.);
-        let height = nyaterm_notes_gpui::outline::preferred_height(heading_count).min(max_height);
+        let height = nyaterm_notes_gpui::outline::preferred_height_with_metrics(
+            heading_count,
+            self.app
+                .upgrade()
+                .map(|app| app.read(cx).effective_ui_metrics())
+                .unwrap_or_default(),
+        )
+        .min(max_height);
         let owner = cx.weak_entity();
         NyaPopover::new(
             "note-outline-popup",

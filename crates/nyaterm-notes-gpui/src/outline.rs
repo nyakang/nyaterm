@@ -3,19 +3,22 @@ use std::rc::Rc;
 
 use gpui::{App, FocusHandle, IntoElement, ScrollHandle, Window, div, prelude::*, px, rgb};
 use nyaterm_ui::markdown::navigation::NyaMarkdownHeading;
+use nyaterm_ui::sizing::UiMetrics;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaScrollable as _, ThemePalette};
 use rust_i18n::t;
 
-const HEADER_HEIGHT: f32 = 32.;
-const ROW_HEIGHT: f32 = 28.;
 const EMPTY_HEIGHT: f32 = 48.;
 
 pub fn preferred_height(heading_count: usize) -> f32 {
-    HEADER_HEIGHT
+    preferred_height_with_metrics(heading_count, UiMetrics::default())
+}
+
+pub fn preferred_height_with_metrics(heading_count: usize, metrics: UiMetrics) -> f32 {
+    metrics.toolbar_height()
         + if heading_count == 0 {
             EMPTY_HEIGHT
         } else {
-            ROW_HEIGHT * heading_count as f32
+            metrics.note_row_height() * heading_count as f32
         }
 }
 
@@ -36,6 +39,29 @@ pub fn outline(
     focus: &FocusHandle,
     scroll: &ScrollHandle,
     palette: ThemePalette,
+    handler: OutlineHandler,
+) -> gpui::AnyElement {
+    outline_with_metrics(
+        headings,
+        active,
+        selected,
+        focus,
+        scroll,
+        palette,
+        UiMetrics::default(),
+        handler,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn outline_with_metrics(
+    headings: &[NyaMarkdownHeading],
+    active: Option<usize>,
+    selected: Option<usize>,
+    focus: &FocusHandle,
+    scroll: &ScrollHandle,
+    palette: ThemePalette,
+    metrics: UiMetrics,
     handler: OutlineHandler,
 ) -> gpui::AnyElement {
     let keys = handler.clone();
@@ -62,7 +88,7 @@ pub fn outline(
         })
         .child(
             div()
-                .h(px(HEADER_HEIGHT))
+                .h(px(metrics.toolbar_height()))
                 .flex_shrink_0()
                 .flex()
                 .items_center()
@@ -111,7 +137,8 @@ pub fn outline(
                                     NyaButton::new(format!("note-heading-{index}"), label.clone())
                                         .tab_stop(false)
                                         .variant(NyaButtonVariant::Ghost)
-                                        .height(px(ROW_HEIGHT))
+                                        .metrics(metrics)
+                                        .height(px(metrics.note_row_height()))
                                         .full_width()
                                         .label_left()
                                         .text_size(px(12.))

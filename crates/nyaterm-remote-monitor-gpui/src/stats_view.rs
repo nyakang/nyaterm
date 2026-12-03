@@ -413,7 +413,9 @@ pub(crate) fn gpu_panel(
     let palette = chrome.palette;
     // Built from the handle the snapshot carries. Reading that entity here is wanted:
     // typing notifies it, which invalidates this panel and nothing else.
-    let gpu_search_input = NyaSearchInput::new("remote.gpu.filter", &search).into_any_element();
+    let gpu_search_input = NyaSearchInput::new("remote.gpu.filter", &search)
+        .metrics(chrome.metrics)
+        .into_any_element();
     if !has_session {
         return div()
             .size_full()
@@ -423,7 +425,7 @@ pub(crate) fn gpu_panel(
     }
     let content = match gpu_state.data.as_ref() {
         Some(overview) if overview.available && !overview.gpus.is_empty() => rich_gpu_panel(
-            palette,
+            chrome,
             panel_width,
             overview,
             &gpu_state,
@@ -463,7 +465,9 @@ pub(crate) fn npu_panel(
     cx: &mut Context<RemoteMonitorPanel>,
 ) -> gpui::AnyElement {
     let palette = chrome.palette;
-    let npu_search_input = NyaSearchInput::new("remote.npu.filter", &search).into_any_element();
+    let npu_search_input = NyaSearchInput::new("remote.npu.filter", &search)
+        .metrics(chrome.metrics)
+        .into_any_element();
     if !has_session {
         return div()
             .size_full()
@@ -473,7 +477,7 @@ pub(crate) fn npu_panel(
     }
     let content = match npu_state.data.as_ref() {
         Some(overview) if overview.available && !overview.npus.is_empty() => rich_npu_panel(
-            palette,
+            chrome,
             panel_width,
             overview,
             &npu_state,
@@ -502,9 +506,8 @@ pub(crate) fn npu_panel(
         .into_any_element()
 }
 
+#[cfg(test)]
 const ACCELERATOR_PROCESS_ROW_HEIGHT_PX: f32 = 72.;
-const ACCELERATOR_PROCESS_LIST_MAX_HEIGHT_PX: f32 =
-    ACCELERATOR_PROCESS_ROW_HEIGHT_PX * ACCELERATOR_PROCESS_VIEWPORT_ROWS as f32;
 
 #[derive(Clone)]
 struct GpuSummary {
@@ -525,7 +528,7 @@ struct NpuSummary {
 }
 
 fn rich_gpu_panel(
-    palette: nyaterm_ui::ThemePalette,
+    chrome: PanelChrome,
     panel_width: f32,
     overview: &RemoteGpuOverview,
     state: &GpuPresentationState,
@@ -533,6 +536,8 @@ fn rich_gpu_panel(
     search_input: gpui::AnyElement,
     cx: &mut Context<RemoteMonitorPanel>,
 ) -> gpui::AnyElement {
+    let palette = chrome.palette;
+    let metrics = chrome.metrics;
     let summary = build_gpu_summary(overview);
     let normalized_query = state.search_draft.trim().to_ascii_lowercase();
     // Filtered, sorted and offset-clamped by `RemoteOpsFeatureState`, which reconciles
@@ -540,7 +545,7 @@ fn rich_gpu_panel(
     let total_processes = processes.len();
     let offset = state.process_list_offset;
     let visible_processes = accelerator_visible_window(&processes, offset);
-    let list_height = accelerator_process_list_height(total_processes);
+    let list_height = accelerator_process_list_height(total_processes, metrics);
 
     let mut cards = div()
         .w_full()
@@ -596,12 +601,13 @@ fn rich_gpu_panel(
         .child(cards)
         .child(accelerator_process_section(
             palette,
+            metrics,
             search_input,
             total_processes,
             AcceleratorProcessWindow {
                 rows: visible_processes
                     .into_iter()
-                    .map(|process| gpu_process_row(palette, &process))
+                    .map(|process| gpu_process_row(palette, &process, metrics))
                     .collect(),
                 list_height,
             },
@@ -625,7 +631,7 @@ fn rich_gpu_panel(
 }
 
 fn rich_npu_panel(
-    palette: nyaterm_ui::ThemePalette,
+    chrome: PanelChrome,
     panel_width: f32,
     overview: &RemoteNpuOverview,
     state: &NpuPresentationState,
@@ -633,6 +639,8 @@ fn rich_npu_panel(
     search_input: gpui::AnyElement,
     cx: &mut Context<RemoteMonitorPanel>,
 ) -> gpui::AnyElement {
+    let palette = chrome.palette;
+    let metrics = chrome.metrics;
     let summary = build_npu_summary(overview);
     let normalized_query = state.search_draft.trim().to_ascii_lowercase();
     // Filtered, sorted and offset-clamped by `RemoteOpsFeatureState`, which reconciles
@@ -640,7 +648,7 @@ fn rich_npu_panel(
     let total_processes = processes.len();
     let offset = state.process_list_offset;
     let visible_processes = accelerator_visible_window(&processes, offset);
-    let list_height = accelerator_process_list_height(total_processes);
+    let list_height = accelerator_process_list_height(total_processes, metrics);
 
     let mut cards = div()
         .w_full()
@@ -696,12 +704,13 @@ fn rich_npu_panel(
         .child(cards)
         .child(accelerator_process_section(
             palette,
+            metrics,
             search_input,
             total_processes,
             AcceleratorProcessWindow {
                 rows: visible_processes
                     .into_iter()
-                    .map(|process| npu_process_row(palette, &process))
+                    .map(|process| npu_process_row(palette, &process, metrics))
                     .collect(),
                 list_height,
             },
@@ -1245,6 +1254,7 @@ struct AcceleratorProcessWindow {
 
 fn accelerator_process_section(
     palette: nyaterm_ui::ThemePalette,
+    metrics: nyaterm_ui::sizing::UiMetrics,
     search_input: gpui::AnyElement,
     total_processes: usize,
     window: AcceleratorProcessWindow,
@@ -1290,7 +1300,9 @@ fn accelerator_process_section(
         .child(
             div()
                 .h(px(list_height))
-                .max_h(px(ACCELERATOR_PROCESS_LIST_MAX_HEIGHT_PX))
+                .max_h(px(
+                    metrics.accelerator_row_height() * ACCELERATOR_PROCESS_VIEWPORT_ROWS as f32
+                ))
                 .overflow_hidden()
                 .flex()
                 .flex_col()
@@ -1299,9 +1311,14 @@ fn accelerator_process_section(
         )
 }
 
-fn gpu_process_row(palette: nyaterm_ui::ThemePalette, process: &RemoteGpuProcess) -> gpui::Div {
+fn gpu_process_row(
+    palette: nyaterm_ui::ThemePalette,
+    process: &RemoteGpuProcess,
+    metrics: nyaterm_ui::sizing::UiMetrics,
+) -> gpui::Div {
     accelerator_process_row(
         palette,
+        metrics,
         if process.process_name.trim().is_empty() {
             "-".to_string()
         } else {
@@ -1321,9 +1338,14 @@ fn gpu_process_row(palette: nyaterm_ui::ThemePalette, process: &RemoteGpuProcess
     )
 }
 
-fn npu_process_row(palette: nyaterm_ui::ThemePalette, process: &RemoteNpuProcess) -> gpui::Div {
+fn npu_process_row(
+    palette: nyaterm_ui::ThemePalette,
+    process: &RemoteNpuProcess,
+    metrics: nyaterm_ui::sizing::UiMetrics,
+) -> gpui::Div {
     accelerator_process_row(
         palette,
+        metrics,
         if process.process_name.trim().is_empty() {
             "-".to_string()
         } else {
@@ -1343,6 +1365,7 @@ fn npu_process_row(palette: nyaterm_ui::ThemePalette, process: &RemoteNpuProcess
 
 fn accelerator_process_row(
     palette: nyaterm_ui::ThemePalette,
+    metrics: nyaterm_ui::sizing::UiMetrics,
     name: String,
     meta: String,
     memory: String,
@@ -1351,7 +1374,7 @@ fn accelerator_process_row(
     div()
         .w_full()
         .min_w_0()
-        .h(px(ACCELERATOR_PROCESS_ROW_HEIGHT_PX))
+        .h(px(metrics.accelerator_row_height()))
         .flex_none()
         .pb_1()
         .child(
@@ -1408,7 +1431,15 @@ fn handle_accelerator_process_scroll(
     }
     let delta_rows = match event.delta {
         ScrollDelta::Lines(delta) => delta.y,
-        ScrollDelta::Pixels(delta) => f32::from(delta.y) / ACCELERATOR_PROCESS_ROW_HEIGHT_PX,
+        ScrollDelta::Pixels(delta) => {
+            f32::from(delta.y)
+                / panel
+                    .snapshot_key()
+                    .map_or_else(nyaterm_ui::sizing::UiMetrics::default, |key| {
+                        key.chrome.metrics
+                    })
+                    .accelerator_row_height()
+        }
     };
     let next = (current as f32 - delta_rows)
         .round()
@@ -1431,14 +1462,11 @@ fn accelerator_visible_window<T: Clone>(items: &[T], offset: usize) -> Vec<T> {
     items[start..end].to_vec()
 }
 
-fn accelerator_process_list_height(total: usize) -> f32 {
-    (total as f32 * ACCELERATOR_PROCESS_ROW_HEIGHT_PX)
-        .min(ACCELERATOR_PROCESS_LIST_MAX_HEIGHT_PX)
-        .max(if total == 0 {
-            ACCELERATOR_PROCESS_ROW_HEIGHT_PX
-        } else {
-            0.
-        })
+fn accelerator_process_list_height(total: usize, metrics: nyaterm_ui::sizing::UiMetrics) -> f32 {
+    let row_height = metrics.accelerator_row_height();
+    (total as f32 * row_height)
+        .min(row_height * ACCELERATOR_PROCESS_VIEWPORT_ROWS as f32)
+        .max(if total == 0 { row_height } else { 0. })
 }
 
 fn build_gpu_summary(overview: &RemoteGpuOverview) -> GpuSummary {
@@ -2429,7 +2457,7 @@ mod responsive_tests {
             vec![94, 95, 96, 97, 98, 99]
         );
         assert_eq!(
-            accelerator_process_list_height(items.len()),
+            accelerator_process_list_height(items.len(), nyaterm_ui::sizing::UiMetrics::default()),
             ACCELERATOR_PROCESS_ROW_HEIGHT_PX * ACCELERATOR_PROCESS_VIEWPORT_ROWS as f32
         );
         assert!(accelerator_visible_window::<usize>(&[], 10).is_empty());

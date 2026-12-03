@@ -26,6 +26,7 @@ pub(super) fn docker_compose_project_action_menu(
         palette,
         menu_bg,
         labels,
+        ..
     } = context;
     let short = project_key.replace(['/', ':', ' '], "-");
     div()
@@ -128,6 +129,7 @@ pub(super) fn docker_compose_service_action_menu(
         palette,
         menu_bg,
         labels,
+        ..
     } = context;
     let DockerComposeServiceMenu {
         project_name,

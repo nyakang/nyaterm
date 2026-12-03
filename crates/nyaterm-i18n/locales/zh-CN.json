@@ -1014,6 +1014,8 @@
     "switchTerminal": "打开命令面板"
   },
   "common": {
+    "previous": "上一步",
+    "next": "下一步",
     "back": "返回",
     "apply": "应用",
     "operationSucceeded": "操作完成",
@@ -4251,7 +4253,11 @@
       "toggleLeftSidebar": "切换左侧边栏",
       "toggleRightSidebar": "切换右侧边栏",
       "zoomIn": "放大",
-      "zoomOut": "缩小"
+      "zoomOut": "缩小",
+      "toggleWorkspaceFocus": "切换工作区专注模式",
+      "layoutStandard": "使用标准工作区布局",
+      "layoutCompact": "使用紧凑工作区布局",
+      "openLayoutMenu": "打开工作区布局菜单"
     },
     "showInSearchMenu": "在搜索菜单显示",
     "showCommandBlocks": "显示命令块栏",
@@ -5870,5 +5876,40 @@
     "discardChanges": "放弃修改",
     "saveChanges": "保存修改",
     "openFailed": "无法打开宏与脚本窗口。"
+  },
+  "workspaceLayout": {
+    "title": "工作区布局",
+    "description": "为当前窗口选择布局。不会修改字体或会话内容。",
+    "standard": "标准",
+    "standardDesc": "完整工作区，方便多种工具协作。",
+    "compact": "紧凑",
+    "compactDesc": "保留常用工具，减少控件间距。",
+    "focus": "专注",
+    "focusDesc": "临时收起辅助面板，保留当前工作。",
+    "focusHint": "标准、紧凑和自定义选项在应用后生效。专注立即作用于当前窗口，退出后恢复原布局。",
+    "settings": "布局设置…",
+    "activityBars": "功能栏位置",
+    "titleBar": "标题栏与标签",
+    "panels": "侧边面板",
+    "bottomPanel": "底部命令面板",
+    "followMode": "跟随模式",
+    "bothSides": "双侧",
+    "leftSide": "左侧",
+    "rightSide": "右侧",
+    "separate": "独立显示",
+    "integrated": "支持时融合",
+    "docked": "停靠",
+    "floating": "浮动",
+    "visible": "显示",
+    "hidden": "隐藏",
+    "reset": "恢复模式默认值",
+    "exitFocus": "退出专注",
+    "tools": "工具",
+    "pending": "待处理请求",
+    "pendingRequests": "待处理 %{count}",
+    "pendingApprovals": "待审批 %{count}",
+    "pendingQuestions": "待回答 %{count}",
+    "pendingExternal": "外部工具审批 %{count}",
+    "pendingUnbound": "AI 助手"
   }
 }
