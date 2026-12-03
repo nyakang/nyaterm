@@ -358,7 +358,7 @@ impl NyaTermApp {
                 t!("workspaceLayout.title"),
                 self.workspace_layout_menu_definitions(cx),
             )
-            .icon("icons/menu/sidebar.svg"),
+            .icon("icons/menu/panels-top-left.svg"),
             TitleMenuDefinition::submenu(t!("menu.theme"), self.title_theme_menu_items(cx))
                 .icon("icons/menu/palette.svg"),
             TitleMenuDefinition::submenu(
