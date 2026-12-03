@@ -709,7 +709,7 @@
     "agentAwaitingApproval": "承認待ち...",
     "agentCommandExecutionMode": "コマンド実行ポリシー",
     "agentCustomInstructions": "内蔵 Agent 追加指示",
-    "agentCustomInstructionsDesc": "次のリクエストから内蔵 NyaTerm Agent のデフォルト指示に追加されます。空欄の場合はデフォルトの動作になります。Ask、Codex、Claude Code、コマンド承認には影響しません。指示はモデルプロバイダーに送信されるため、機密情報は入力しないでください。",
+    "agentCustomInstructionsDesc": "内蔵 NyaTerm Agent のデフォルト指示に追加されます。設定を保存すると、新しく開始する Agent タスクに適用されます。実行中のタスクは従来の指示を使い続けます。空欄の場合はデフォルトの動作になります。Ask、外部 Agent、コマンド承認には影響しません。指示はモデルプロバイダーに送信されるため、機密情報は入力しないでください。",
     "agentCustomInstructionsPlaceholder": "例：読み取り専用の診断コマンドを優先し、簡潔に回答する。",
     "agentExecuting": "コマンドを実行中…",
     "agentMaxSteps": "Agent の最大ステップ数",

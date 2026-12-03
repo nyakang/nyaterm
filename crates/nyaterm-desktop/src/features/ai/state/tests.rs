@@ -2766,15 +2766,17 @@ fn provider_edits_keep_running_snapshot_and_deletion_cancels_inactive_run() {
         .base_url = Some("http://localhost:12345/v1".into());
     state.add_settings_manual_model(&id, "test-model");
     let mut request: nyaterm_core::ai::AiChatRequest = serde_json::from_value(
-        serde_json::json!({"mode":"ask","action":"explain_output","userInput":"test"}),
+        serde_json::json!({"mode":"agent","action":"explain_output","userInput":"test"}),
     )
     .unwrap();
     request.model_id = state.settings.config.default_model_id.clone();
-    state.begin_chat_request("test".into(), AiMode::Ask, None);
+    state.settings.config.agent_custom_instructions = "original-instructions".into();
+    state.begin_chat_request("test".into(), AiMode::Agent, None);
     let initial = state.provider_session(&request).unwrap();
     let mut config = state.settings_config_cloned();
     config.agent_command_execution_mode = nyaterm_core::AgentCommandExecutionMode::Auto;
     config.agent_step_timeout_ms = Some(4321);
+    config.agent_custom_instructions = "edited-instructions".into();
     config
         .provider_credentials
         .iter_mut()
@@ -2792,8 +2794,12 @@ fn provider_edits_keep_running_snapshot_and_deletion_cancels_inactive_run() {
         state.run_settings().agent_step_timeout_ms,
         initial.settings.agent_step_timeout_ms
     );
+    assert_eq!(
+        state.run_settings().agent_custom_instructions,
+        "original-instructions"
+    );
     assert!(state.chat.pending);
-    state.begin_chat_request("new".into(), AiMode::Ask, None);
+    state.begin_chat_request("new".into(), AiMode::Agent, None);
     let next = state.provider_session(&request).unwrap();
     assert!(!Arc::ptr_eq(&initial, &next));
     assert_eq!(
@@ -2801,6 +2807,10 @@ fn provider_edits_keep_running_snapshot_and_deletion_cancels_inactive_run() {
         nyaterm_core::AgentCommandExecutionMode::Auto
     );
     assert_eq!(state.run_settings().agent_step_timeout_ms, Some(4321));
+    assert_eq!(
+        state.run_settings().agent_custom_instructions,
+        "edited-instructions"
+    );
     assert!(
         next.settings
             .provider_credentials

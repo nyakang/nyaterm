@@ -695,7 +695,7 @@
     "agentAwaitingApproval": "Aguardando aprovação...",
     "agentCommandExecutionMode": "Política de execução de comando",
     "agentCustomInstructions": "Instruções personalizadas do Agent integrado",
-    "agentCustomInstructionsDesc": "Adicionadas às instruções padrão do NyaTerm Agent integrado a partir da próxima solicitação. Deixe em branco para usar o comportamento padrão. Não afeta Ask, Codex, Claude Code ou aprovações de comandos. Essas instruções são enviadas ao seu provedor de modelo; não inclua segredos.",
+    "agentCustomInstructionsDesc": "Adicionadas às instruções padrão do NyaTerm Agent integrado. Salve as configurações para aplicá-las às novas tarefas do Agent; as tarefas em andamento mantêm as instruções atuais. Deixe em branco para usar o comportamento padrão. Não afeta Ask, agentes externos ou aprovações de comandos. Essas instruções são enviadas ao seu provedor de modelo; não inclua segredos.",
     "agentCustomInstructionsPlaceholder": "ex.: Prefira diagnósticos somente leitura e responda de forma concisa.",
     "agentExecuting": "Executando comando…",
     "agentMaxSteps": "Etapas máximas do agente",
