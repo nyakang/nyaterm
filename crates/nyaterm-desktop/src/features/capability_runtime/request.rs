@@ -37,6 +37,7 @@ pub(in crate::features) struct CapabilityRequest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::features) struct CapabilityApprovalRequest {
     pub request_id: String,
+    pub approval_instance_id: String,
     pub client: String,
     pub capability: String,
     pub target: Option<String>,

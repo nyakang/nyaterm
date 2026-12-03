@@ -217,6 +217,16 @@ impl NyaTermApp {
         cx.notify();
     }
 
+    pub(in crate::features) fn toggle_ai_mcp_system_notification(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) {
+        self.ai.toggle_settings_mcp_system_notification();
+        self.persist_ai_settings_now(cx);
+        self.schedule_mcp_approval_notification_sync(cx);
+        cx.notify();
+    }
+
     fn reconfigure_mcp_host_and_report(&mut self, cx: &mut Context<Self>) {
         self.schedule_http_mcp(false, cx);
         if self.http_mcp_settings().transport != nyaterm_core::ai::mcp_http::McpTransport::Stdio {

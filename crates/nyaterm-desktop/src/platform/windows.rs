@@ -1,12 +1,50 @@
 use std::sync::Once;
 
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::System::LibraryLoader::{
     GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
 use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    FLASHW_ALL, FLASHW_STOP, FLASHW_TIMERNOFG, FLASHWINFO, FLASHWINFO_FLAGS, FlashWindowEx,
+};
 use windows_sys::core::{s, w};
 
 static NATIVE_MENU_THEME_INIT: Once = Once::new();
+
+pub(crate) fn request_continuous_window_attention(window: &impl HasWindowHandle) -> Option<isize> {
+    let hwnd = win32_hwnd(window)?;
+    flash_window(hwnd, FLASHW_ALL | FLASHW_TIMERNOFG);
+    Some(hwnd)
+}
+
+pub(crate) fn cancel_window_attention(hwnd: isize) {
+    flash_window(hwnd, FLASHW_STOP);
+}
+
+fn win32_hwnd(window: &impl HasWindowHandle) -> Option<isize> {
+    let handle = window.window_handle().ok()?;
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return None;
+    };
+    Some(handle.hwnd.get() as isize)
+}
+
+fn flash_window(hwnd: isize, flags: FLASHWINFO_FLAGS) {
+    let info = FLASHWINFO {
+        cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
+        hwnd: hwnd as _,
+        dwFlags: flags,
+        uCount: 0,
+        dwTimeout: 0,
+    };
+    // SAFETY: the HWND is obtained from GPUI's live raw window handle when
+    // flashing starts. If shutdown races window destruction, FlashWindowEx is
+    // still safe to call with the stale handle; it simply cannot flash it.
+    unsafe {
+        FlashWindowEx(&info);
+    }
+}
 
 pub(super) fn window_material_capabilities() -> super::WindowMaterialCapabilities {
     let composition_disabled = std::env::var("GPUI_DISABLE_DIRECT_COMPOSITION")
