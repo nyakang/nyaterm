@@ -1,10 +1,10 @@
 use crate::presentation::{AiAgentStepKind, AiAgentStepView};
 use gpui::{
-    AnyElement, App, ClickEvent, ClipboardItem, FontWeight, IntoElement, SharedString, Window, div,
-    prelude::*, px, rgb,
+    AnyElement, App, ClickEvent, ClipboardItem, FontWeight, IntoElement, RenderOnce, SharedString,
+    Window, div, prelude::*, px, rgb,
 };
 use nyaterm_core::ai::{AiAgentStepStatus, AiCommandCard};
-use nyaterm_ui::chat::{NyaDisclosure, NyaShimmerText};
+use nyaterm_ui::chat::{NyaDisclosure, NyaShimmerText, running_indicator};
 use nyaterm_ui::notification::{NyaNotificationKind, NyaNotificationWindowExt as _};
 use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaIconButton, ThemePalette};
 use rust_i18n::t;
@@ -56,30 +56,64 @@ pub fn message_footer(
     timestamp: Option<String>,
     palette: ThemePalette,
 ) -> AnyElement {
-    div()
-        .flex()
-        .items_center()
-        .justify_end()
-        .gap_2()
-        .when_some(timestamp, |row, timestamp| {
-            row.child(
-                div()
-                    .relative()
-                    // A glyph's optical center sits above its line-box center,
-                    // so nudge it down to meet the icon's middle.
-                    .top(px(2.))
-                    .text_size(px(10.))
-                    // Match the 20px copy button height so the glyphs share
-                    // its vertical center instead of hanging near the top.
-                    .line_height(px(20.))
-                    // Main text at reduced alpha: a middle step between the
-                    // theme's muted and dimmed tiers that follows the theme.
-                    .text_color(rgb(palette.text).opacity(0.8))
-                    .child(timestamp),
-            )
-        })
-        .child(copy_message_button(id, text, palette))
-        .into_any_element()
+    MessageFooter {
+        id: id.into(),
+        text: text.into(),
+        timestamp,
+        palette,
+    }
+    .into_any_element()
+}
+
+#[derive(IntoElement)]
+struct MessageFooter {
+    id: String,
+    text: String,
+    timestamp: Option<String>,
+    palette: ThemePalette,
+}
+
+impl RenderOnce for MessageFooter {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let footer_id = SharedString::from(format!("ai-message-footer-{}", self.id));
+        let focus_handle = window
+            .use_keyed_state(footer_id.clone(), cx, |_, cx| {
+                cx.focus_handle().tab_stop(false)
+            })
+            .read(cx)
+            .clone();
+        let focused = window.last_input_was_keyboard() && focus_handle.contains_focused(window, cx);
+        div()
+            .id(footer_id)
+            .track_focus(&focus_handle)
+            // Reserve the footer's space and keep keyboard copy reachable while hidden.
+            .when(!focused, |row| row.opacity(0.))
+            .group_hover(format!("ai-message-hover-{}", self.id), |style| {
+                style.opacity(1.)
+            })
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap_2()
+            .when_some(self.timestamp, |row, timestamp| {
+                row.child(
+                    div()
+                        .relative()
+                        // A glyph's optical center sits above its line-box center,
+                        // so nudge it down to meet the icon's middle.
+                        .top(px(2.))
+                        .text_size(px(10.))
+                        // Match the 20px copy button height so the glyphs share
+                        // its vertical center instead of hanging near the top.
+                        .line_height(px(20.))
+                        // Main text at reduced alpha: a middle step between the
+                        // theme's muted and dimmed tiers that follows the theme.
+                        .text_color(rgb(self.palette.text).opacity(0.8))
+                        .child(timestamp),
+                )
+            })
+            .child(copy_message_button(&self.id, &self.text, self.palette))
+    }
 }
 
 pub fn copy_message_button(id: &str, text: &str, palette: ThemePalette) -> AnyElement {
@@ -153,11 +187,7 @@ pub fn step_heading(step: &AiAgentStepView) -> String {
     match step.kind {
         AiAgentStepKind::Planning => t!("ai.thinking").to_string(),
         AiAgentStepKind::ToolProgress => {
-            let name = step
-                .title
-                .trim()
-                .strip_prefix("Tool ")
-                .unwrap_or(step.title.trim());
+            let name = tool_step_name(step);
             let key = match name {
                 "get_environment" => "ai.activityEnvironment",
                 "session_get" => "ai.activitySession",
@@ -169,6 +199,7 @@ pub fn step_heading(step: &AiAgentStepView) -> String {
                 "tool_output_read" => "ai.activityToolOutput",
                 "request_user_input" => "ai.harness.waitingForUser",
                 "update_plan" => "ai.harness.plan",
+                _ if !internal_tool_label(name) => return name.to_string(),
                 _ if step.status == AiAgentStepStatus::Tool => "ai.preparingNextCommand",
                 _ => "ai.workingOnStep",
             };
@@ -178,21 +209,24 @@ pub fn step_heading(step: &AiAgentStepView) -> String {
     }
 }
 
-pub fn agent_turn_header(
-    palette: ThemePalette,
-    name: &str,
-    agent_mode: bool,
-    live: bool,
-) -> AnyElement {
+fn tool_step_name(step: &AiAgentStepView) -> &str {
+    let title = step.title.trim();
+    title.strip_prefix("Tool ").unwrap_or(title).trim()
+}
+
+fn internal_tool_label(name: &str) -> bool {
+    // These labels originate in orchestration, never in the reasoning payload.
+    matches!(
+        name,
+        "" | "tool" | "result" | "Auto Execute" | "Needs Approval" | "Waiting for user"
+    )
+}
+
+pub fn agent_identity_header(palette: ThemePalette, name: &str, agent_mode: bool) -> gpui::Div {
     let title = if agent_mode {
         format!("{name} {}", t!("ai.modeAgent"))
     } else {
         name.to_string()
-    };
-    let status = if live {
-        t!("ai.activity.running")
-    } else {
-        t!("ai.activity.completed")
     };
     div()
         .debug_selector(|| "ai-agent-turn".to_string())
@@ -206,6 +240,20 @@ pub fn agent_turn_header(
                 .text_color(rgb(palette.text))
                 .child(title),
         )
+}
+
+pub fn agent_turn_header(
+    palette: ThemePalette,
+    name: &str,
+    agent_mode: bool,
+    live: bool,
+) -> AnyElement {
+    let status = if live {
+        t!("ai.activity.running")
+    } else {
+        t!("ai.activity.completed")
+    };
+    agent_identity_header(palette, name, agent_mode)
         .child(
             div()
                 .text_size(px(11.))
@@ -250,17 +298,82 @@ pub fn show_message_answer(
     !reasoning_only && !display.is_empty() && !duplicate
 }
 
+/// One source per visible thought block, shared by rendering and text selection order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ActivityThoughtPart {
+    Reasoning,
+    Narration,
+    CommandExplanation(String),
+}
+
+pub fn activity_thought_parts(
+    message: &nyaterm_core::ai::AiMessage,
+    display: &str,
+    reasoning: Option<&str>,
+    reasoning_only: bool,
+) -> Vec<ActivityThoughtPart> {
+    let mut parts = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    if let Some(reasoning) = reasoning.filter(|text| !text.trim().is_empty()) {
+        seen.insert(reasoning.trim());
+        parts.push(ActivityThoughtPart::Reasoning);
+    }
+    if !reasoning_only {
+        if !display.trim().is_empty() && seen.insert(display.trim()) {
+            parts.push(ActivityThoughtPart::Narration);
+        }
+        let mut cards = std::collections::HashSet::new();
+        for card in &message.command_cards {
+            if cards.insert(card.id.as_str())
+                && !card.explanation.trim().is_empty()
+                && seen.insert(card.explanation.trim())
+            {
+                parts.push(ActivityThoughtPart::CommandExplanation(card.id.clone()));
+            }
+        }
+    }
+    parts
+}
+
+/// Internal phase updates and successful plan updates already have an activity summary.
+pub fn show_activity_step(step: &AiAgentStepView) -> bool {
+    if matches!(
+        step.status,
+        AiAgentStepStatus::Failed
+            | AiAgentStepStatus::Rejected
+            | AiAgentStepStatus::Cancelled
+            | AiAgentStepStatus::NeedsApproval
+    ) {
+        return true;
+    }
+    if step.kind == AiAgentStepKind::Planning {
+        return false;
+    }
+    if step.kind == AiAgentStepKind::ToolProgress {
+        let name = tool_step_name(step);
+        return name != "update_plan"
+            && (!internal_tool_label(name)
+                || [&step.command, &step.observation, &step.thought]
+                    .into_iter()
+                    .any(|text| text.as_deref().is_some_and(|text| !text.trim().is_empty())));
+    }
+    true
+}
+
 pub fn message_bubble(
     view: MessageBubble,
     on_toggle_thought: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let palette = view.palette;
     let selector_id = view.id.clone();
+    let hover_group = SharedString::from(format!("ai-message-hover-{}", view.id));
     let mut body = div()
         .id(SharedString::from(format!("ai-msg-{}", view.id)))
         .debug_selector(move || format!("ai-message-{selector_id}"))
         .min_w_0()
-        .when(!view.is_user, |body| body.w_full())
+        .when(!view.is_user, |body| {
+            body.w_full().group(hover_group.clone())
+        })
         .flex()
         .flex_col()
         .gap_2()
@@ -285,21 +398,37 @@ pub fn message_bubble(
                 .items_center()
                 .gap_1()
                 .text_color(rgb(palette.text_muted))
+                .when(view.activity && view.thinking.is_some(), |header| {
+                    header.child(running_indicator(
+                        format!("ai-thinking-{}", view.id),
+                        rgb(palette.link),
+                    ))
+                })
                 .child(disclosure(
                     format!("ai-thought-toggle-{}", view.id),
-                    t!("ai.thoughtProcess"),
+                    if view.activity {
+                        view.thinking
+                            .clone()
+                            .unwrap_or_else(|| t!("ai.thoughtProcess").into())
+                    } else {
+                        t!("ai.thoughtProcess").into()
+                    },
                     view.thought_open,
                     on_toggle_thought,
                 ))
-                .when_some(view.thinking.clone(), |header, label| {
-                    header.child(thinking_indicator(&view.id, label))
-                }),
+                .when_some(
+                    view.thinking.clone().filter(|_| !view.activity),
+                    |header, label| header.child(thinking_indicator(&view.id, label)),
+                ),
         );
         if let Some(thought) = view.thought {
             body = body.child(
                 div()
                     .min_w_0()
                     .w_full()
+                    .when(view.activity, |body| {
+                        body.pl_2().border_l_1().border_color(rgb(palette.border))
+                    })
                     .text_color(rgb(palette.text_muted))
                     .child(thought),
             );
@@ -330,6 +459,7 @@ pub fn message_bubble(
     if view.is_user {
         // User bubbles add spacing beyond the transcript's ordinary row gap.
         let mut row = div()
+            .group(hover_group)
             .w_full()
             .min_w_0()
             .pt(px(6.))
@@ -352,8 +482,12 @@ pub fn message_bubble(
 
 #[cfg(test)]
 mod tests {
-    use super::show_message_answer;
-    use nyaterm_core::ai::{AiCommandCard, AiMessage, AiMessageRole};
+    use super::{
+        ActivityThoughtPart, activity_thought_parts, show_activity_step, show_message_answer,
+        step_heading,
+    };
+    use crate::presentation::{AiAgentStepKind, AiAgentStepView};
+    use nyaterm_core::ai::{AiAgentStepStatus, AiCommandCard, AiMessage, AiMessageRole};
 
     fn message() -> AiMessage {
         AiMessage {
@@ -404,5 +538,101 @@ mod tests {
         assert!(show_message_answer(&message, "Explanation", false));
         assert!(!show_message_answer(&message, "Explanation", true));
         assert!(!show_message_answer(&message, "", false));
+    }
+
+    #[test]
+    fn thought_sources_deduplicate_explanations_without_changing_saved_messages() {
+        let mut message = message();
+        let duplicate = message.command_cards[0].clone();
+        message.command_cards.push(duplicate);
+        let original = message.clone();
+        assert_eq!(
+            activity_thought_parts(&message, " Explanation ", Some("Explanation\n"), false),
+            vec![ActivityThoughtPart::Reasoning],
+        );
+        assert_eq!(
+            activity_thought_parts(&message, "Additional context", Some("Reasoning"), false),
+            vec![
+                ActivityThoughtPart::Reasoning,
+                ActivityThoughtPart::Narration,
+                ActivityThoughtPart::CommandExplanation("card".into()),
+            ],
+        );
+        assert_eq!(message, original);
+    }
+
+    #[test]
+    fn final_reasoning_rows_never_repeat_the_answer_or_command_explanations() {
+        let message = message();
+        assert_eq!(
+            activity_thought_parts(&message, "Final answer", Some("Reasoning"), true),
+            vec![ActivityThoughtPart::Reasoning],
+        );
+        assert!(activity_thought_parts(&message, "Final answer", Some(" \n "), true).is_empty());
+    }
+
+    fn progress_step(title: &str) -> AiAgentStepView {
+        AiAgentStepView {
+            kind: AiAgentStepKind::ToolProgress,
+            source_message_id: None,
+            command_card_id: None,
+            exit_code: None,
+            step_index: 0,
+            status: AiAgentStepStatus::Completed,
+            title: title.into(),
+            detail: String::new(),
+            thought: None,
+            command: None,
+            observation: None,
+        }
+    }
+
+    #[test]
+    fn internal_progress_and_successful_plan_updates_do_not_add_activity_cards() {
+        for title in [
+            "Tool tool",
+            "Tool result",
+            "update_plan",
+            "Tool update_plan",
+        ] {
+            assert!(!show_activity_step(&progress_step(title)), "{title}");
+        }
+        let mut planning = progress_step("Planning");
+        planning.kind = AiAgentStepKind::Planning;
+        planning.status = AiAgentStepStatus::Planning;
+        assert!(!show_activity_step(&planning));
+
+        let mut result = progress_step("Tool result");
+        result.observation = Some("Read 5 files".into());
+        assert!(
+            show_activity_step(&result),
+            "legacy results retain their payload"
+        );
+    }
+
+    #[test]
+    fn unfamiliar_agent_tools_keep_their_names_and_remain_visible() {
+        for name in ["Search project files", "mcp__custom__inspect", "检查文件"] {
+            let step = progress_step(&format!("Tool {name}"));
+            assert!(show_activity_step(&step));
+            assert_eq!(step_heading(&step), name);
+        }
+    }
+
+    #[test]
+    fn failed_interrupted_and_pending_decisions_are_never_filtered_as_progress() {
+        for status in [
+            AiAgentStepStatus::Failed,
+            AiAgentStepStatus::Rejected,
+            AiAgentStepStatus::Cancelled,
+            AiAgentStepStatus::NeedsApproval,
+        ] {
+            for kind in [AiAgentStepKind::Planning, AiAgentStepKind::ToolProgress] {
+                let mut step = progress_step("update_plan");
+                step.status = status;
+                step.kind = kind;
+                assert!(show_activity_step(&step));
+            }
+        }
     }
 }

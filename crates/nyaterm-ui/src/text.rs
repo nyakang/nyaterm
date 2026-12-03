@@ -119,21 +119,32 @@ impl NyaTextState {
         });
     }
 
+    /// Whether the last line-limited layout overflowed its visual line budget.
+    /// Query while a line limit is active; unlimited views retain the last measurement.
+    pub fn is_clamped(&self, cx: &App) -> bool {
+        self.inner.read(cx).is_clamped()
+    }
+
     /// Parsing may finish asynchronously. Selection and color changes must not
-    /// invalidate measured list rows, so observe only committed documents.
+    /// invalidate measured list rows; only documents and clamp transitions do.
     pub fn observe_layout<V: 'static>(
         &self,
         cx: &mut Context<V>,
         mut callback: impl FnMut(&mut V, &mut Context<V>) + 'static,
     ) -> Subscription {
         let mut document = self.inner.read(cx).rendered_text();
+        let mut clamped = self.inner.read(cx).is_clamped();
         let requested = self.requested_document.clone();
         cx.observe(&self.inner, move |owner, state, cx| {
             let next = state.read(cx).rendered_text();
-            if document != next
-                && (next.source() == *requested.borrow() || !next.source().is_empty())
-            {
+            let next_clamped = state.read(cx).is_clamped();
+            let document_changed = document != next
+                && (next.source() == *requested.borrow() || !next.source().is_empty());
+            if document_changed {
                 document = next;
+            }
+            if document_changed || clamped != next_clamped {
+                clamped = next_clamped;
                 callback(owner, cx);
             }
         })
@@ -208,6 +219,8 @@ impl NyaTextState {
         let copy_valid = self.copy_valid.clone();
         let gesture_state = self.clone();
         let outside_state = self.clone();
+        let clamp_state = self.inner.clone();
+        let previous_clamp = clamp_state.read(cx).is_clamped();
         div()
             .min_w_0()
             .w_full()
@@ -226,6 +239,17 @@ impl NyaTextState {
                 }
             })
             .child(view)
+            .on_prepaint(move |_, _, cx| {
+                if clamp_state.read(cx).is_clamped() != previous_clamp {
+                    // TextView measures the clamp during prepaint, when GPUI
+                    // suppresses synchronous view notifications. Deliver the
+                    // transition after drawing so list owners can remeasure.
+                    let state = clamp_state.downgrade();
+                    cx.defer(move |cx| {
+                        let _ = state.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            })
     }
 
     fn full_text(&self, cx: &App) -> String {

@@ -138,6 +138,8 @@ const PROXY_SECRET_PREFIX: &str = "nyaterm-proxy-secret-v4:";
 #[derive(Debug, Error)]
 pub enum StorageError {
     #[error(transparent)]
+    TerminalMacro(#[from] nyaterm_core::terminal_macro::MacroError),
+    #[error(transparent)]
     CredentialResolution(#[from] nyaterm_core::models::credentials::CredentialResolveError),
     #[error("database is missing: {0}")]
     MissingDatabase(PathBuf),

@@ -4,14 +4,40 @@ use super::{
     update::{ExternalRowKey, TranscriptInvalidation},
     view::TranscriptView,
 };
-use crate::presentation::{AiAgentStepKind, AiCommandPhase};
+use crate::messages::show_activity_step;
+use crate::presentation::{AiAgentStepKind, AiAgentStepView, AiCommandPhase, AiResponsePhase};
+use nyaterm_core::ai::{AiAgentStepStatus, AiMessage};
 use std::collections::{HashMap, HashSet};
 
-fn auxiliary_step(kind: AiAgentStepKind) -> bool {
-    matches!(
-        kind,
-        AiAgentStepKind::Planning | AiAgentStepKind::ToolProgress | AiAgentStepKind::Diagnostic
-    )
+fn auxiliary_step(step: &AiAgentStepView) -> bool {
+    step.kind == AiAgentStepKind::Diagnostic
+        && !matches!(
+            step.status,
+            AiAgentStepStatus::Failed
+                | AiAgentStepStatus::Rejected
+                | AiAgentStepStatus::Cancelled
+                | AiAgentStepStatus::NeedsApproval
+        )
+}
+
+fn has_activity_content(snapshot: &TranscriptView<'_>, message: &AiMessage) -> bool {
+    !message.content.trim().is_empty()
+        || message
+            .reasoning_content
+            .as_deref()
+            .is_some_and(|reasoning| !reasoning.trim().is_empty())
+        || !message.attachments.is_empty()
+        || message
+            .command_cards
+            .iter()
+            .any(|card| snapshot.card_owner(&card.id) == Some(message.id.as_str()))
+        || snapshot
+            .message_steps(&message.id)
+            .any(|presentation| show_activity_step(&presentation.step))
+        || (snapshot.running
+            && snapshot.streaming_assistant_id.as_deref() == Some(message.id.as_str())
+            && (snapshot.response_phase.shows_thinking()
+                || snapshot.response_phase == AiResponsePhase::ToolArguments))
 }
 
 /// Stable identity and a lookup into the immutable panel snapshot. Domain data
@@ -112,7 +138,7 @@ impl AiTranscriptRow {
                                         reasoning_only: true,
                                     });
                                 }
-                            } else {
+                            } else if has_activity_content(snapshot, message) {
                                 rows.push(Self::ActivityMessage {
                                     index,
                                     id: message.id.clone(),
@@ -182,11 +208,14 @@ impl AiTranscriptRow {
                     && step.source_message_id.as_ref().is_some_and(|id| {
                         snapshot.messages.iter().any(|message| &message.id == id)
                     });
-                !linked_command && !linked_answer && !snapshot.step_in_message(step.step_index)
+                show_activity_step(step)
+                    && !linked_command
+                    && !linked_answer
+                    && !snapshot.step_in_message(step.step_index)
             })
             .collect();
         if steps.iter().any(|(_, presentation)| {
-            auxiliary_step(presentation.step.kind)
+            auxiliary_step(&presentation.step)
                 && !snapshot.step_is_active(presentation.step.step_index)
         }) {
             rows.push(Self::AgentHeader);
@@ -195,7 +224,7 @@ impl AiTranscriptRow {
             steps
                 .into_iter()
                 .filter(|(_, presentation)| {
-                    !auxiliary_step(presentation.step.kind)
+                    !auxiliary_step(&presentation.step)
                         || snapshot.step_is_active(presentation.step.step_index)
                         || snapshot.agent_history_expanded
                 })
@@ -346,6 +375,9 @@ impl AiTranscriptRow {
                     || (b.is_live(next) && previous.response_phase != next.response_phase)
                     || previous.expanded_execution_groups.contains(&a.id)
                         != next.expanded_execution_groups.contains(&b.id)
+                    || (next.expanded_execution_groups.contains(&b.id)
+                        && previous.expanded_execution_plans.contains(&a.id)
+                            != next.expanded_execution_plans.contains(&b.id))
                     || a.steps
                         .iter()
                         .map(|index| &previous.agent_steps[*index])

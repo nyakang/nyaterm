@@ -5736,7 +5736,13 @@
     "timeout": "Wait timed out — continue waiting or skip this step",
     "exitStatus": "Command exit status",
     "pasteText": "Paste text",
-    "extractVariable": "Replace entire text with a runtime variable"
+    "extractVariable": "Replace entire text with a runtime variable",
+    "expandVariables": "Expand variables",
+    "literalHint": "Text is sent or matched literally; double-brace variables are not expanded.",
+    "fileSizeLimit": "The file exceeds the 16 MiB limit. Export macros or scripts individually.",
+    "categoryConflict": "A category path is ambiguous. Resolve duplicate categories and try again.",
+    "metadataConflict": "Imported metadata conflicts with existing data. Nothing was imported.",
+    "notFound": "This macro or script no longer exists. Refresh the list and try again."
   },
   "script": {
     "untitled": "Untitled script",
@@ -5767,7 +5773,14 @@
     "cancelled": "Cancelled",
     "task": "Task",
     "running": "Running",
-    "waiting": "Waiting"
+    "waiting": "Waiting",
+    "validWithWarnings": "Script is valid with warnings.",
+    "checkFailed": "Fix the errors before running.",
+    "warning": "Warning",
+    "error": "Error",
+    "viewSource": "View run source",
+    "exportReport": "Export run report",
+    "allTasks": "All tasks"
   },
   "automation": {
     "title": "Macros & Scripts",

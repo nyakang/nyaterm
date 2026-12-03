@@ -4,10 +4,12 @@ use gpui::{
     Action as _, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Font,
     IntoElement, Render, SharedString, Subscription, Window, div, prelude::*, px,
 };
-use gpui_kit::component::input::{Editor, EditorState, InputEvent, Redo, Undo};
+use gpui_kit::component::input::{Editor, EditorState, InputEvent, Redo, RopeExt, Undo};
 
 use crate::document_snapshot::NyaDocumentSnapshot;
 use crate::input_focus::{preserve_nya_input_focus_on_pointer_down, register_nya_input_focus};
+
+pub mod language;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NyaDocumentEditorEvent {
@@ -204,6 +206,47 @@ impl NyaDocumentEditorState {
 
     pub fn selected_range(&self, cx: &App) -> Range<usize> {
         self.editor.read(cx).selected_range()
+    }
+
+    pub fn snapshot(&self, cx: &App) -> NyaDocumentSnapshot {
+        NyaDocumentSnapshot::from_rope(self.editor.read(cx).text())
+    }
+
+    /// Locations use one-based Unicode scalar columns, matching source diagnostics.
+    pub fn reveal_location(
+        &mut self,
+        line: usize,
+        column: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.editor.update(cx, |editor, cx| {
+            let offset = language::location_offset(editor.text(), line, column);
+            editor.unfold_at(editor.text().offset_to_position(offset), cx);
+            editor.set_selected_range(offset..offset, cx);
+            editor.focus(window, cx);
+        });
+    }
+
+    pub fn set_language_support(
+        &mut self,
+        language: &str,
+        support: std::sync::Arc<dyn language::DocumentLanguageSupport>,
+        cx: &mut Context<Self>,
+    ) {
+        self.editor.update(cx, |editor, cx| {
+            language::install(editor, language, support, cx);
+        });
+    }
+
+    pub fn set_source_diagnostics(
+        &mut self,
+        diagnostics: &[language::SourceDiagnostic],
+        cx: &mut Context<Self>,
+    ) {
+        self.editor.update(cx, |editor, cx| {
+            language::set_diagnostics(editor, diagnostics, cx);
+        });
     }
 
     pub fn move_cursor_to_end(&mut self, cx: &mut Context<Self>) {

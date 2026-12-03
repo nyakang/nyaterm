@@ -1,15 +1,15 @@
-use nyaterm_ui::notification::{NyaNotificationKind, NyaNotificationWindowExt as _};
 use std::collections::HashSet;
 
-use gpui::{AnyElement, ClipboardItem, Context, FontWeight, IntoElement, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px, rgb};
+use nyaterm_ai_gpui::messages::{ActivityThoughtPart, activity_thought_parts, show_activity_step};
+use nyaterm_ai_gpui::tool_call::{
+    ToolCallHeader, command_surface, output_disclosure, tool_call_header,
+};
 use nyaterm_core::ai::{AiAgentStepStatus, AiCommandCard, AiMessage, AiMessageRole, RiskLevel};
-use nyaterm_ui::chat::{NyaShimmerText, running_indicator};
-use nyaterm_ui::{NyaButton, NyaButtonVariant};
 use rust_i18n::t;
 
-use crate::features::ai::panel::components::ai_command_target_label;
 use crate::features::ai::panel::texts::TextOwner;
-use crate::features::ai::panel::tool_call::{AiToolCallView, tool_call_title};
+use crate::features::ai::panel::tool_call::AiToolCallView;
 use crate::features::ai::panel::transcript::AiTranscriptRow;
 use crate::features::ai::panel::{AiAgentStepPresentation, AiPanel, AiPanelSnapshot};
 use crate::features::ai::presentation::{AiAgentStepKind, AiCommandPhase, AiResponsePhase};
@@ -32,9 +32,6 @@ impl AiPanelSnapshot {
     pub(super) fn step_command_key(&self, step: &AiAgentStepView) -> String {
         self.transcript_view().step_command_key(step)
     }
-    pub(super) fn step_is_active(&self, step_index: u16) -> bool {
-        self.transcript_view().step_is_active(step_index)
-    }
     pub(super) fn command_step(&self, card_id: &str) -> Option<&AiAgentStepPresentation> {
         self.transcript_view().command_step(card_id)
     }
@@ -55,8 +52,10 @@ impl AiPanelSnapshot {
     }
 }
 
+use nyaterm_ai_gpui::messages::step_heading;
 pub(super) use nyaterm_ai_gpui::messages::{command_heading, disclosure, text_preview};
-use nyaterm_ai_gpui::messages::{secondary, step_heading};
+
+mod commands;
 
 impl AiPanel {
     pub(super) fn ai_message_bubble(
@@ -117,7 +116,9 @@ impl AiPanel {
         let is_user = message.role == AiMessageRole::User;
         let streaming = snapshot.streaming_assistant_id.as_deref() == Some(message.id.as_str());
         let thinking = streaming
-            && snapshot.message_steps(&message.id).next().is_none()
+            && snapshot
+                .message_steps(&message.id)
+                .all(|presentation| !show_activity_step(&presentation.step))
             && (snapshot.response_phase.shows_thinking()
                 || snapshot.response_phase == AiResponsePhase::ToolArguments);
         let activity_label = if snapshot.response_phase == AiResponsePhase::ToolArguments {
@@ -130,14 +131,18 @@ impl AiPanel {
             .map(|content| content.display.as_str())
             .unwrap_or_default();
         let reasoning = prepared.and_then(|content| content.reasoning.as_deref());
+        let thought_parts: Vec<_> =
+            activity_thought_parts(message, display, reasoning, reasoning_only)
+                .into_iter()
+                .filter(|part| match part {
+                    ActivityThoughtPart::CommandExplanation(id) => {
+                        snapshot.card_owner(id) == Some(message.id.as_str())
+                    }
+                    _ => true,
+                })
+                .collect();
         let show_thought = if activity {
-            reasoning.is_some_and(|text| {
-                text.trim() != display.trim()
-                    && !message
-                        .command_cards
-                        .iter()
-                        .any(|card| card.explanation.trim() == text.trim())
-            })
+            !thought_parts.is_empty() || thinking
         } else {
             reasoning.is_some() && !final_answer
         };
@@ -149,9 +154,31 @@ impl AiPanel {
         let show_answer =
             nyaterm_ai_gpui::messages::show_message_answer(message, display, reasoning_only);
         let thought = (show_thought && thought_open).then(|| {
-            self.selectable_text(TextOwner::Message(message.id.clone()), "thought", false, cx)
+            if activity {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .children(thought_parts.into_iter().map(|part| {
+                        let (owner, purpose) = match part {
+                            ActivityThoughtPart::Reasoning => {
+                                (TextOwner::Message(message.id.clone()), "thought")
+                            }
+                            ActivityThoughtPart::Narration => {
+                                (TextOwner::Message(message.id.clone()), "answer")
+                            }
+                            ActivityThoughtPart::CommandExplanation(id) => {
+                                (TextOwner::Command(id), "explanation")
+                            }
+                        };
+                        self.selectable_text(owner, purpose, false, cx)
+                    }))
+                    .into_any_element()
+            } else {
+                self.selectable_text(TextOwner::Message(message.id.clone()), "thought", false, cx)
+            }
         });
-        let answer = show_answer.then(|| {
+        let answer = (show_answer && !activity).then(|| {
             self.selectable_text(
                 TextOwner::Message(message.id.clone()),
                 "answer",
@@ -180,7 +207,14 @@ impl AiPanel {
                 }
             }
             for step in snapshot.message_steps(&message.id) {
-                details.push(self.ai_agent_step_card_inner(snapshot, step.clone(), activity, cx));
+                if !activity || show_activity_step(&step.step) {
+                    details.push(self.ai_agent_step_card_inner(
+                        snapshot,
+                        step.clone(),
+                        activity,
+                        cx,
+                    ));
+                }
             }
         }
         let id = message.id.clone();
@@ -198,7 +232,7 @@ impl AiPanel {
                 thought,
                 answer,
                 details,
-                copy_text: show_answer.then(|| display.to_string()),
+                copy_text: (show_answer && !activity).then(|| display.to_string()),
                 timestamp: format_ai_message_time(&message.created_at),
             },
             cx.listener(move |panel, _, _, cx| {
@@ -220,705 +254,215 @@ impl AiPanel {
         self.ai_agent_step_card_inner(snapshot, presentation, false, cx)
     }
 
+    pub(super) fn step_has_thought(
+        &self,
+        snapshot: &AiPanelSnapshot,
+        step: &AiAgentStepView,
+    ) -> bool {
+        step.kind != AiAgentStepKind::Planning
+            && step.thought.as_ref().is_some_and(|thought| {
+                !thought.trim().is_empty()
+                    && !step.source_message_id.as_ref().is_some_and(|id| {
+                        snapshot
+                            .index
+                            .message(&snapshot.transcript_view(), id)
+                            .is_some_and(|message| {
+                                self.prepared_message(id).is_some_and(|prepared| {
+                                    prepared.display.trim() == thought.trim()
+                                        || prepared.reasoning.as_deref().is_some_and(|reasoning| {
+                                            reasoning.trim() == thought.trim()
+                                        })
+                                }) || message
+                                    .command_cards
+                                    .iter()
+                                    .any(|card| card.explanation.trim() == thought.trim())
+                            })
+                    })
+            })
+    }
+
     fn ai_agent_step_card_inner(
         &self,
         snapshot: &AiPanelSnapshot,
         presentation: AiAgentStepPresentation,
-        activity: bool,
+        _activity: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = snapshot.chrome.palette;
-        let step = presentation.step;
+        let step = &presentation.step;
         let index = step.step_index;
-        let heading = step_heading(&step);
-        // Only the current live step animates; historical progress remains still.
-        let active = snapshot.step_is_active(index);
-        let mut row = div()
-            .id(format!("ai-agent-step-{index}"))
-            .debug_selector(move || format!("ai-agent-step-{index}"))
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .text_size(px(12.))
-            .line_height(px(18.));
-        if step.command.is_some() || step.observation.is_some() {
-            row = AiToolCallView::from_step(&step).apply_frame(row, palette);
-        }
-        // Unlinked progress stays compact; commands and answers are explicit payload kinds.
-        let mut title = div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .text_size(px(11.))
-            .text_color(rgb(palette.text_muted));
-        if active && step.status == AiAgentStepStatus::Planning {
-            title = title
-                .child(NyaShimmerText::new(heading.clone()).id(format!("ai-planning-{index}")));
-        } else {
-            if active
-                && matches!(
-                    step.status,
-                    AiAgentStepStatus::Tool | AiAgentStepStatus::Running
-                )
-            {
-                title = title.child(
-                    div()
-                        .debug_selector(move || format!("ai-step-running-{index}"))
-                        .child(running_indicator(
-                            format!("ai-step-running-{index}"),
-                            rgb(palette.link),
-                        )),
-                );
-            }
-            title = title.child(heading);
-        }
-        row = row.child(title);
-        if step.kind == AiAgentStepKind::ToolProgress && !active {
-            let key = match step.status {
-                AiAgentStepStatus::Completed => "ai.commandCompleted",
-                AiAgentStepStatus::Failed => "ai.commandFailed",
-                AiAgentStepStatus::Rejected => "ai.commandRejected",
-                AiAgentStepStatus::Cancelled => "ai.commandCancelled",
-                _ => "ai.commandHistoryUnknown",
-            };
-            row = row.child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(rgb(palette.text_muted))
-                    .child(t!(key)),
-            );
+        if !show_activity_step(step) {
+            return div().into_any_element();
         }
         if step.kind == AiAgentStepKind::FinalAnswer {
-            return row
-                .child(self.selectable_text(TextOwner::Step(index), "detail", true, cx))
-                .into_any_element();
+            return self.selectable_text(TextOwner::Step(index), "detail", true, cx);
         }
-        if let Some(thought) = step.thought.as_ref().filter(|text| !text.trim().is_empty()) {
-            let duplicate = step.source_message_id.as_ref().is_some_and(|id| {
-                snapshot
-                    .index
-                    .message(&snapshot.transcript_view(), id)
-                    .is_some_and(|message| {
-                        &message.id == id
-                            && (self
-                                .prepared_message(&message.id)
-                                .is_some_and(|prepared| prepared.display.trim() == thought.trim())
-                                || message
-                                    .reasoning_content
-                                    .as_deref()
-                                    .is_some_and(|text| text.trim() == thought.trim()))
-                    })
-            });
-            if activity {
-                // Planning metadata is an internal progress hint. Provider reasoning
-                // is already displayed as prose in the owning activity message.
-                if step.kind != AiAgentStepKind::Planning && !duplicate {
-                    row = row.child(self.selectable_text(
-                        TextOwner::Step(index),
-                        "thought",
-                        false,
-                        cx,
-                    ));
-                }
-            } else {
-                row = row.child(disclosure(
-                    format!("ai-agent-thought-{index}"),
-                    t!("ai.thoughtProcess"),
-                    presentation.thought_open,
-                    cx.listener(move |panel, _, _, cx| {
-                        panel.with_app(cx, move |app, cx| {
-                            app.toggle_ai_agent_thought_expanded(index, cx)
-                        })
-                    }),
-                ));
-                if presentation.thought_open {
-                    row = row.child(self.selectable_text(
-                        TextOwner::Step(index),
-                        "thought",
-                        false,
-                        cx,
-                    ));
-                }
-            }
-        }
-        if let Some(_command) = &step.command {
-            let source = step.source_message_id.clone();
-            let key = snapshot.step_command_key(&step);
-            let open = step.status == AiAgentStepStatus::NeedsApproval
-                || snapshot.expanded_command_scripts.contains(&key);
-            let id = key.clone();
-            row = row.child(disclosure(
-                key,
-                t!("ai.terminalCommand"),
-                open,
-                cx.listener(move |panel, _, _, cx| {
-                    let anchor = panel.transcript_rows.iter().position(|row| match row {
-                        AiTranscriptRow::AgentStep { step_index, .. } => *step_index == index,
-                        AiTranscriptRow::ActivityMessage { id, .. } => source.as_ref() == Some(id),
-                        _ => false,
-                    });
-                    if !open && let Some(index) = anchor {
-                        panel.transcript_scroll.update(cx, |scroll, cx| {
-                            scroll.scroll_to_item(index, cx);
-                        });
-                    }
-                    let id = id.clone();
-                    panel.with_app(cx, move |app, cx| {
-                        app.ai.toggle_command_script(id);
-                        app.defer_ai_panel_snapshot_flush(cx);
-                    });
-                }),
-            ));
-            if open {
-                row = row.child(
-                    div()
-                        .debug_selector(move || format!("ai-step-command-body-{index}"))
-                        .font_family(gpui_code_font_family())
-                        .text_color(rgb(palette.text))
-                        .child(self.selectable_text(TextOwner::Step(index), "script", false, cx)),
-                );
-            }
-        }
-        if let Some(_output) = step.observation {
-            row = row.child(disclosure(
-                format!("ai-agent-output-{index}"),
-                t!("ai.executionOutput"),
-                presentation.output_open,
-                cx.listener(move |panel, _, _, cx| {
-                    panel.with_app(cx, move |app, cx| {
-                        app.toggle_ai_agent_output_expanded(index, cx)
-                    })
-                }),
-            ));
-            if presentation.output_open {
-                row = row.child(
-                    div()
-                        .font_family(gpui_code_font_family())
-                        .text_color(rgb(palette.text_muted))
-                        .child(self.selectable_text(TextOwner::Step(index), "output", false, cx)),
-                );
-            }
-        } else if step.kind == AiAgentStepKind::Diagnostic && !step.detail.is_empty() {
-            row = row.child(
-                div()
-                    .text_color(rgb(palette.text_muted))
-                    .child(self.selectable_text(TextOwner::Step(index), "detail", false, cx)),
-            );
-        }
-        row.into_any_element()
-    }
-
-    pub(super) fn ai_command_card_view(
-        &self,
-        snapshot: &AiPanelSnapshot,
-        card: AiCommandCard,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render_command_card(snapshot, card, false, cx)
-    }
-
-    fn ai_execution_command_view(
-        &self,
-        snapshot: &AiPanelSnapshot,
-        card: AiCommandCard,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let key = card.id.clone();
-        let phase = snapshot.command_phase(&card);
-        let open = phase.offers_approval() || snapshot.expanded_command_scripts.contains(&key);
-        let mut row = AiToolCallView::from_phase(phase)
-            .frame(snapshot.chrome.palette)
-            .debug_selector({
-                let key = key.clone();
-                move || format!("ai-tool-call-{key}")
-            })
+        let owner = TextOwner::Step(index);
+        let phase = AiCommandPhase::from_step(step);
+        let group = format!("ai-step-hover-{index}");
+        let tool = AiToolCallView::from_phase(phase);
+        let mut card = tool
+            .frame(palette)
+            .id(format!("ai-agent-step-{index}"))
+            .debug_selector(move || format!("ai-agent-step-{index}"))
+            .group(group.clone())
             .flex()
             .flex_col()
             .gap_2()
-            .child(self.selectable_text(TextOwner::Command(key.clone()), "explanation", false, cx));
-        if phase.offers_approval() {
-            return row
-                .child(self.render_command_card(snapshot, card, true, cx))
-                .into_any_element();
-        }
-        let id = key.clone();
-        let mut command_header = div().flex().items_center().gap_1();
-        if phase == AiCommandPhase::Running {
-            command_header = command_header.child(running_indicator(
-                format!("ai-command-live-{key}"),
-                rgb(snapshot.chrome.palette.link),
-            ));
-        }
-        row = row.child(command_header.child(disclosure(
-            format!("ai-command-toggle-{key}"),
-            format!(
-                "{} · {}",
-                tool_call_title(&ai_command_target_label(&card)),
-                t!(phase.label_key())
-            ),
-            open,
-            cx.listener(move |panel, _, _, cx| {
-                let anchor = panel.transcript_rows.iter().position(|row| {
-                    matches!(row, AiTranscriptRow::ActivityMessage { index, .. }
-                        if panel.panel().is_some_and(|snapshot|
-                            snapshot.messages[*index].command_cards.iter().any(|card| card.id == id)))
-                });
-                if !open && let Some(index) = anchor {
-                    panel.transcript_scroll.update(cx, |scroll, cx| {
-                        scroll.scroll_to_item(index, cx);
-                    });
-                }
-                let id = id.clone();
-                panel.with_app(cx, move |app, cx| {
-                    app.ai.toggle_command_script(id);
-                    app.defer_ai_panel_snapshot_flush(cx);
-                });
-            }),
-        )));
-        if open {
-            row = row.child(self.render_command_card(snapshot, card, true, cx));
-        }
-        row.into_any_element()
-    }
-
-    fn render_command_card(
-        &self,
-        snapshot: &AiPanelSnapshot,
-        card: AiCommandCard,
-        in_timeline: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let palette = snapshot.chrome.palette;
-        let phase = snapshot.command_phase(&card);
-        let linked = snapshot.command_step(&card.id);
-        let key = card.id.clone();
-        let tool = AiToolCallView::from_phase(phase);
-        let color = tool.status_color(palette);
-        let target = ai_command_target_label(&card);
-        let heading = command_heading(&card);
-        let script_open = in_timeline
-            || phase.offers_approval()
-            || snapshot.expanded_command_scripts.contains(&key);
-        let long_command = card.command.lines().count() > 3 || card.command.chars().count() > 160;
-        let mut block = div()
-            .id(format!("ai-command-card-{key}"))
-            .debug_selector({
-                let key = key.clone();
-                move || format!("ai-command-{key}")
-            })
-            .min_w_0()
-            .w_full()
-            .when(!in_timeline, |block| tool.apply_frame(block, palette))
-            .flex()
-            .flex_col()
-            .gap(px(6.))
             .text_size(px(12.))
             .line_height(px(18.))
-            .text_color(rgb(palette.text))
-            .when(!in_timeline, |block| {
-                block.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex_1()
-                                .text_size(px(13.))
-                                .text_color(rgb(palette.text))
-                                .font_weight(FontWeight(600.))
-                                .child(self.selectable_text(
-                                    TextOwner::Command(key.clone()),
-                                    "heading",
-                                    false,
-                                    cx,
-                                )),
-                        )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .text_size(px(10.))
-                                .line_height(px(16.))
-                                .text_color(rgb(color))
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .when(phase == AiCommandPhase::Running, |status| {
-                                    status.child(
-                                        div()
-                                            .debug_selector({
-                                                let key = key.clone();
-                                                move || format!("ai-running-{key}")
-                                            })
-                                            .child(running_indicator(
-                                                format!("ai-running-{key}"),
-                                                rgb(color),
-                                            )),
-                                    )
-                                })
-                                .child(if phase == AiCommandPhase::Preparing && snapshot.running {
-                                    NyaShimmerText::new(t!(phase.label_key()))
-                                        .id(format!("ai-preparing-{key}"))
-                                        .into_any_element()
-                                } else {
-                                    div().child(t!(phase.label_key())).into_any_element()
-                                }),
-                        ),
-                )
-            })
-            .when(!target.is_empty(), |block| {
-                block.child(
-                    div()
-                        .min_w_0()
-                        .text_size(px(10.))
-                        .line_height(px(14.))
-                        .text_color(rgb(palette.text_muted))
-                        .text_ellipsis()
-                        .child(self.selectable_text(
-                            TextOwner::Command(key.clone()),
-                            "target-label",
-                            false,
-                            cx,
-                        )),
-                )
-            });
-        if !in_timeline && !card.explanation.trim().is_empty() && heading != card.explanation.trim()
-        {
-            let explanation = card.explanation.trim();
-            let remainder = explanation
-                .strip_prefix(&heading)
-                .map(|rest| rest.trim_start_matches(['，', '。', ',', ';', '；', ' ']))
-                .unwrap_or(explanation);
-            if !remainder.is_empty() {
-                block = block.child(div().text_color(rgb(palette.text_muted)).child(
-                    self.selectable_text(TextOwner::Command(key.clone()), "remainder", false, cx),
-                ));
-            }
-        }
-        if phase == AiCommandPhase::NeedsApproval {
-            block = block.child(
-                div()
-                    .text_color(rgb(palette.warning))
-                    .child(self.selectable_text(
-                        TextOwner::Command(key.clone()),
-                        "risk",
-                        false,
-                        cx,
-                    )),
-            );
-            if let Some(_reason) = &card.risk_reason {
-                block = block.child(div().text_color(rgb(palette.warning)).child(
-                    self.selectable_text(TextOwner::Command(key.clone()), "risk-reason", false, cx),
-                ));
-            }
-        }
-        if let Some(presentation) = linked {
-            let step = &presentation.step;
-            if matches!(
+            .child(tool_call_header(ToolCallHeader {
+                id: format!("ai-step-header-{index}"),
+                title: if step.command.is_some() {
+                    t!("ai.terminalCommand").into()
+                } else {
+                    step_heading(step).into()
+                },
+                icon: if step.command.is_some() {
+                    "icons/conn/terminal.svg"
+                } else {
+                    "icons/commands.svg"
+                },
                 phase,
-                AiCommandPhase::Failed | AiCommandPhase::Rejected | AiCommandPhase::Cancelled
-            ) && step.observation.is_none()
-                && !step.detail.trim().is_empty()
-            {
-                block = block.child(div().text_color(rgb(color)).child(self.selectable_text(
-                    TextOwner::Command(key.clone()),
-                    "detail",
-                    false,
-                    cx,
-                )));
-            }
-            let thought_in_message = step.source_message_id.as_ref().is_some_and(|id| {
-                snapshot
-                    .index
-                    .message(&snapshot.transcript_view(), id)
-                    .is_some_and(|message| {
-                        &message.id == id
-                            && (message.reasoning_content.is_some()
-                                || self
-                                    .prepared_message(&message.id)
-                                    .is_some_and(|prepared| prepared.reasoning.is_some()))
-                    })
-            });
-            if let Some(_thought) = step.thought.as_ref().filter(|thought| {
-                !in_timeline
-                    && !thought_in_message
-                    && !thought.trim().is_empty()
-                    && thought.trim() != card.explanation.trim()
-            }) {
-                let index = step.step_index;
-                block = block.child(disclosure(
-                    format!("ai-command-thought-{key}"),
-                    t!("ai.thoughtProcess"),
-                    presentation.thought_open,
+                risk: None,
+                show_risk: step.command.is_some(),
+                palette,
+            }));
+        if step.command.is_some() {
+            let key = snapshot.step_command_key(step);
+            let open = phase.offers_approval() || snapshot.expanded_command_scripts.contains(&key);
+            let long_command = open || self.command_preview_overflows(&owner, cx);
+            if long_command && !phase.offers_approval() {
+                let source = step.source_message_id.clone();
+                let id = key.clone();
+                card = card.child(disclosure(
+                    key,
+                    if open {
+                        t!("ai.collapseCommand")
+                    } else {
+                        t!("ai.expandCommand")
+                    },
+                    open,
                     cx.listener(move |panel, _, _, cx| {
+                        if !open {
+                            let anchor = panel.transcript_rows.iter().position(|row| match row {
+                                AiTranscriptRow::AgentStep { step_index, .. } => {
+                                    *step_index == index
+                                }
+                                AiTranscriptRow::ActivityMessage { id, .. }
+                                | AiTranscriptRow::FinalMessage { id, .. } => {
+                                    source.as_ref() == Some(id)
+                                }
+                                _ => false,
+                            });
+                            if let Some(index) = anchor {
+                                panel
+                                    .transcript_scroll
+                                    .update(cx, |scroll, cx| scroll.scroll_to_item(index, cx));
+                            }
+                        }
+                        let id = id.clone();
                         panel.with_app(cx, move |app, cx| {
-                            app.toggle_ai_agent_thought_expanded(index, cx)
-                        })
+                            app.ai.toggle_command_script(id);
+                            app.defer_ai_panel_snapshot_flush(cx);
+                        });
                     }),
                 ));
-                if presentation.thought_open {
-                    block = block.child(self.selectable_text(
-                        TextOwner::Command(key.clone()),
-                        "thought",
-                        false,
-                        cx,
-                    ));
-                }
             }
-            if let Some(_output) = &step.observation {
-                block = block.child(
-                    div()
-                        .debug_selector({
-                            let key = key.clone();
-                            move || format!("ai-command-result-{key}")
-                        })
-                        .min_w_0()
-                        .w_full()
-                        .text_color(rgb(palette.text_muted))
-                        .child(self.selectable_text(
-                            TextOwner::Command(key.clone()),
-                            "output-preview",
-                            false,
-                            cx,
-                        )),
-                );
-                if step.exit_code.is_some() {
-                    block = block.child(div().text_size(px(11.)).text_color(rgb(color)).child(
-                        self.selectable_text(
-                            TextOwner::Command(key.clone()),
-                            "exit-code",
-                            false,
-                            cx,
-                        ),
-                    ));
-                }
-                let index = step.step_index;
-                block = block.child(disclosure(
-                    format!("ai-command-output-{key}"),
-                    t!("ai.executionOutput"),
+            card = card.child(
+                command_surface(palette, open)
+                    .debug_selector(move || format!("ai-step-command-body-{index}"))
+                    .font_family(gpui_code_font_family())
+                    .child(self.selectable_command_text(owner.clone(), open, cx)),
+            );
+        }
+        if step.exit_code.is_some_and(|code| code != 0) {
+            card = card.child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(rgb(palette.danger))
+                    .child(self.selectable_text(owner.clone(), "exit-code", false, cx)),
+            );
+        }
+        let output = step
+            .observation
+            .as_deref()
+            .filter(|output| !output.trim().is_empty());
+        if output.is_none()
+            && !step.detail.trim().is_empty()
+            && matches!(
+                step.status,
+                AiAgentStepStatus::Failed
+                    | AiAgentStepStatus::Rejected
+                    | AiAgentStepStatus::Cancelled
+            )
+        {
+            card = card.child(
+                div()
+                    .text_color(rgb(tool.status_color(palette)))
+                    .child(self.selectable_text(owner.clone(), "detail", false, cx)),
+            );
+        }
+        if output.is_some() || step.command.is_some() {
+            let mut footer = div().min_w_0().w_full().flex().items_center().gap_1();
+            if let Some(output) = output {
+                footer = footer.child(div().min_w_0().flex_1().child(output_disclosure(
+                    format!("ai-agent-output-{index}"),
+                    output,
                     presentation.output_open,
+                    palette,
                     cx.listener(move |panel, _, _, cx| {
                         panel.with_app(cx, move |app, cx| {
                             app.toggle_ai_agent_output_expanded(index, cx)
-                        })
+                        });
                     }),
+                )));
+            } else {
+                footer = footer.child(div().flex_1());
+            }
+            if let Some(command) = &step.command {
+                footer = footer.child(div().flex_none().child(
+                    nyaterm_ai_gpui::tool_call::ToolCallActions {
+                        id: format!("step-{index}"),
+                        group: group.into(),
+                        palette,
+                        copy_text: command.clone(),
+                        menu_items: Vec::new(),
+                    },
                 ));
-                if presentation.output_open {
-                    block = block.child(
-                        div()
-                            .min_w_0()
-                            .w_full()
-                            .text_color(rgb(palette.text_muted))
-                            .font_family(gpui_code_font_family())
-                            .child(self.selectable_text(
-                                TextOwner::Command(key.clone()),
-                                "output",
-                                false,
-                                cx,
-                            )),
-                    );
-                }
             }
+            card = card.child(footer);
         }
-        block = block.child(
-            div()
-                .debug_selector({
-                    let key = key.clone();
-                    move || format!("ai-command-body-{key}")
-                })
-                .min_w_0()
-                .w_full()
-                .py_1()
-                .font_family(gpui_code_font_family())
-                .when(long_command && !script_open, |body| {
-                    body.max_h(px(62.)).overflow_hidden()
-                })
-                .child(self.selectable_text(TextOwner::Command(key.clone()), "script", false, cx)),
-        );
-        if long_command && !phase.offers_approval() && !in_timeline {
-            let id = key.clone();
-            block = block.child(disclosure(
-                format!("ai-command-script-{key}"),
-                if script_open {
-                    t!("ai.collapseCommand")
-                } else {
-                    t!("ai.expandCommand")
-                },
-                script_open,
-                cx.listener(move |panel, _, _, cx| {
-                    let id = id.clone();
-                    panel.with_app(cx, move |app, cx| {
-                        app.ai.toggle_command_script(id);
-                        app.defer_ai_panel_snapshot_flush(cx);
-                    });
-                }),
-            ));
-        }
-        let details_open = snapshot.expanded_command_details.contains(&key);
-        if card.target_terminal_session_id.is_some()
-            || !card.expected_effect.is_empty()
-            || card.rollback.is_some()
-            || (phase != AiCommandPhase::NeedsApproval && card.risk_reason.is_some())
-        {
-            let id = key.clone();
-            block = block.child(disclosure(
-                format!("ai-command-details-{key}"),
-                t!("ai.commandDetails"),
-                details_open,
-                cx.listener(move |panel, _, _, cx| {
-                    let id = id.clone();
-                    panel.with_app(cx, move |app, cx| {
-                        app.ai.toggle_command_details(id);
-                        app.defer_ai_panel_snapshot_flush(cx);
-                    });
-                }),
-            ));
-            if details_open {
-                let mut details = div()
-                    .flex()
-                    .flex_col()
-                    .min_w_0()
-                    .gap_1()
-                    .text_size(px(11.))
-                    .line_height(px(16.))
-                    .text_color(rgb(palette.text_muted));
-                if let Some(_session_id) = &card.target_terminal_session_id {
-                    details = details.child(div().min_w_0().child(self.selectable_text(
-                        TextOwner::Command(key.clone()),
-                        "target-session",
-                        false,
-                        cx,
-                    )));
-                }
-                if let Some(host) = card.target.as_ref().and_then(|target| target.host.as_ref())
-                    && !host.is_empty()
-                {
-                    details = details.child(self.selectable_text(
-                        TextOwner::Command(key.clone()),
-                        "host",
-                        false,
-                        cx,
-                    ));
-                }
-                if phase != AiCommandPhase::NeedsApproval {
-                    details = details.child(self.selectable_text(
-                        TextOwner::Command(key.clone()),
-                        "risk",
-                        false,
-                        cx,
-                    ));
-                    if let Some(_reason) = &card.risk_reason {
-                        details = details.child(self.selectable_text(
-                            TextOwner::Command(key.clone()),
-                            "risk-reason",
-                            false,
-                            cx,
-                        ));
-                    }
-                }
-                if !card.expected_effect.is_empty() {
-                    details = details.child(self.selectable_text(
-                        TextOwner::Command(key.clone()),
-                        "expected-effect",
-                        false,
-                        cx,
-                    ));
-                }
-                if let Some(_rollback) = &card.rollback {
-                    details = details.child(self.selectable_text(
-                        TextOwner::Command(key.clone()),
-                        "rollback",
-                        false,
-                        cx,
-                    ));
-                }
-                block = block.child(details);
-            }
-        }
-        let mut actions = div().flex().flex_wrap().items_center().gap_1();
-        if phase.offers_approval() || phase.offers_run() {
-            let id = key.clone();
-            actions = actions.child(
-                div()
-                    .debug_selector({
-                        let key = key.clone();
-                        move || format!("ai-command-run-{key}")
-                    })
-                    .child(
-                        NyaButton::new(
-                            format!("ai-command-run-{key}"),
-                            if phase.offers_approval() {
-                                t!("ai.approveCommand")
-                            } else {
-                                t!("ai.runCommand")
-                            },
-                        )
-                        .small()
-                        .variant(NyaButtonVariant::Primary)
-                        .on_click(cx.listener(move |panel, _, _, cx| {
-                            let id = id.clone();
-                            panel
-                                .with_app(cx, move |app, cx| app.run_ai_command_card_by_id(id, cx));
-                        })),
-                    ),
+        if output.is_some() && presentation.output_open {
+            card = card.child(
+                command_surface(palette, true)
+                    .debug_selector(move || format!("ai-agent-output-body-{index}"))
+                    .font_family(gpui_code_font_family())
+                    .child(self.selectable_text(owner.clone(), "output", false, cx)),
             );
         }
-        if phase.offers_approval() {
-            let id = key.clone();
-            actions = actions.child(secondary(
-                format!("ai-command-reject-{key}"),
-                t!("ai.rejectCommand"),
-                NyaButtonVariant::Secondary,
+        let mut row = div().min_w_0().w_full().flex().flex_col().gap_2();
+        if self.step_has_thought(snapshot, step) {
+            row = row.child(disclosure(
+                format!("ai-agent-thought-{index}"),
+                t!("ai.thoughtProcess"),
+                presentation.thought_open,
                 cx.listener(move |panel, _, _, cx| {
-                    let id = id.clone();
                     panel.with_app(cx, move |app, cx| {
-                        app.reject_ai_agent_command_card_by_id(id, cx)
+                        app.toggle_ai_agent_thought_expanded(index, cx)
                     });
                 }),
             ));
-        }
-        if phase.offers_reuse() {
-            let id = key.clone();
-            actions = actions.child(secondary(
-                format!("ai-command-insert-{key}"),
-                t!("ai.insertCommand"),
-                NyaButtonVariant::Ghost,
-                cx.listener(move |panel, _, _, cx| {
-                    let id = id.clone();
-                    panel.with_app(cx, move |app, cx| app.insert_ai_command_card_by_id(id, cx));
-                }),
-            ));
-        }
-        let command = card.command.clone();
-        actions = actions.child(secondary(
-            format!("ai-command-copy-{key}"),
-            t!("ai.copyCommand"),
-            NyaButtonVariant::Ghost,
-            cx.listener(move |_, _, window, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(command.clone()));
-                window.notify_operation(
-                    "copy-ai-command",
-                    NyaNotificationKind::Success,
-                    t!("common.copied").to_string(),
-                    cx,
+            if presentation.thought_open {
+                row = row.child(
+                    div()
+                        .pl_2()
+                        .border_l_1()
+                        .border_color(rgb(palette.border))
+                        .child(self.selectable_text(owner, "thought", false, cx)),
                 );
-            }),
-        ));
-        if phase.offers_reuse() {
-            let id = key.clone();
-            actions = actions.child(secondary(
-                format!("ai-command-save-{key}"),
-                t!("ai.saveCommand"),
-                NyaButtonVariant::Ghost,
-                cx.listener(move |panel, _, _, cx| {
-                    let id = id.clone();
-                    panel.with_app(cx, move |app, cx| app.save_ai_command_card_by_id(id, cx));
-                }),
-            ));
+            }
         }
-        block.child(actions).into_any_element()
+        row.child(card).into_any_element()
     }
 }

@@ -2179,6 +2179,32 @@ fn response_phases_stop_thinking_when_visible_text_or_tool_arguments_arrive() {
     assert_eq!(state.response_phase(), AiResponsePhase::Waiting);
 }
 
+#[test]
+fn nameless_tool_deltas_keep_the_current_tool_name_but_never_reuse_a_prior_step() {
+    use crate::features::ai::presentation::AiAgentStepKind;
+    let cx = TestAppContext::single();
+    let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    let launch = state.begin_chat_request("inspect".into(), AiMode::Agent, None);
+    assert!(state.apply_agent_tool_delta(launch.job_id, Some("Search project files"), 0));
+    assert!(state.apply_agent_tool_delta(launch.job_id, None, 32));
+    assert_eq!(state.agent_steps()[0].title, "Tool Search project files");
+    assert!(state.apply_agent_tool_delta(launch.job_id, Some("  "), 8));
+    assert_eq!(state.agent_steps()[0].title, "Tool Search project files");
+
+    state.upsert_agent_step(
+        0,
+        AiAgentStepStatus::Planning,
+        AiAgentStepKind::Planning,
+        "Planning",
+        "Choosing another tool",
+    );
+    assert!(state.apply_agent_tool_delta(launch.job_id, None, 8));
+    assert_eq!(state.agent_steps()[0].title, "Tool tool");
+    assert!(state.apply_agent_tool_delta(launch.job_id, Some("mcp__custom__inspect"), 4));
+    assert_eq!(state.agent_steps()[0].title, "Tool mcp__custom__inspect");
+}
+
 fn presentation_command(id: &str) -> nyaterm_core::AiCommandCard {
     nyaterm_core::AiCommandCard {
         id: id.into(),
@@ -2474,6 +2500,66 @@ fn payload_categories_do_not_depend_on_english_titles() {
 }
 
 #[test]
+fn planning_status_hints_do_not_become_reasoning_when_a_tool_starts() {
+    use crate::features::ai::presentation::AiAgentStepKind;
+    let cx = TestAppContext::single();
+    let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    let hint = "正在选择下一项工具";
+    state.upsert_agent_step(
+        0,
+        AiAgentStepStatus::Planning,
+        AiAgentStepKind::Planning,
+        "Planning",
+        hint,
+    );
+    assert!(state.agent_steps()[0].thought.is_none());
+
+    // An already-created step may still contain the former derived status hint.
+    state.agent.steps[0].thought = Some(hint.into());
+    state.upsert_agent_step(
+        0,
+        AiAgentStepStatus::Tool,
+        AiAgentStepKind::ToolProgress,
+        "Tool update_plan",
+        "Updating tasks",
+    );
+    assert!(state.agent_steps()[0].thought.is_none());
+}
+
+#[test]
+fn tool_transitions_preserve_reasoning_supplied_separately_from_planning_status() {
+    use crate::features::ai::presentation::AiAgentStepKind;
+    let cx = TestAppContext::single();
+    let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    state.upsert_agent_step(
+        0,
+        AiAgentStepStatus::Planning,
+        AiAgentStepKind::Planning,
+        "Planning",
+        "Choosing the next tool",
+    );
+    let reasoning = "Check filesystem capacity before inspecting directories";
+    state.agent.steps[0].thought = Some(reasoning.into());
+    state.upsert_agent_step(
+        0,
+        AiAgentStepStatus::Running,
+        AiAgentStepKind::Command,
+        "Running",
+        "df -h",
+    );
+    state.upsert_agent_step(
+        0,
+        AiAgentStepStatus::Completed,
+        AiAgentStepKind::Observation,
+        "Observed",
+        "Filesystem capacity available",
+    );
+    assert_eq!(state.agent_steps()[0].thought.as_deref(), Some(reasoning));
+}
+
+#[test]
 fn message_disclosure_choices_follow_their_conversation_scope() {
     let cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
@@ -2484,25 +2570,31 @@ fn message_disclosure_choices_follow_their_conversation_scope() {
     state.toggle_command_script("agent-a".into());
     state.toggle_agent_history();
     state.toggle_execution_group("user-a".into());
+    state.toggle_execution_plan("user-a".into());
     state.switch_scope("terminal:b");
     assert!(state.expanded_message_thoughts().is_empty());
     assert!(state.expanded_command_details().is_empty());
     assert!(state.expanded_command_scripts().is_empty());
     assert!(!state.agent_history_expanded());
     assert!(state.expanded_execution_groups().is_empty());
+    assert!(state.expanded_execution_plans().is_empty());
     state.toggle_message_thought("assistant-b".into());
+    state.toggle_execution_plan("user-b".into());
     state.switch_scope("terminal:a");
     assert!(state.expanded_message_thoughts().contains("assistant-a"));
     assert!(!state.expanded_message_thoughts().contains("assistant-b"));
     assert!(state.expanded_command_scripts().contains("agent-a"));
     assert!(state.agent_history_expanded());
     assert!(state.expanded_execution_groups().contains("user-a"));
+    assert!(state.expanded_execution_plans().contains("user-a"));
+    assert!(!state.expanded_execution_plans().contains("user-b"));
     state.start_new_chat();
     assert!(state.expanded_message_thoughts().is_empty());
     assert!(state.expanded_command_details().is_empty());
     assert!(state.expanded_command_scripts().is_empty());
     assert!(!state.agent_history_expanded());
     assert!(state.expanded_execution_groups().is_empty());
+    assert!(state.expanded_execution_plans().is_empty());
 }
 
 #[test]

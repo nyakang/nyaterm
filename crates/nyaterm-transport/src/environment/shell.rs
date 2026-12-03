@@ -240,6 +240,8 @@ async fn query_shell_environment(
     let script = build_windows_shell_script(shell_path, &marker, variables);
     let stdout = run_shell_script(shell_path, &script, timeout).await?;
     #[cfg(windows)]
+    let stdout = decode_shell_output(shell_path, stdout)?;
+    #[cfg(windows)]
     if !is_powershell_shell(shell_path) {
         return parse_cmd_shell_output(&marker, &stdout, variables);
     }
@@ -259,6 +261,8 @@ async fn query_complete_shell_environment(
     let stdout = run_shell_script(shell_path, &script, timeout).await?;
 
     #[cfg(windows)]
+    let stdout = decode_shell_output(shell_path, stdout)?;
+    #[cfg(windows)]
     if !is_powershell_shell(shell_path) {
         return parse_complete_cmd_shell_output(&marker, &stdout);
     }
@@ -271,7 +275,14 @@ async fn run_shell_script(
     script: &str,
     timeout: Duration,
 ) -> Result<Zeroizing<Vec<u8>>, ShellEnvironmentError> {
-    let mut command = build_shell_command(shell_path, script);
+    run_shell_command(build_shell_command(shell_path, script), timeout).await
+}
+
+#[cfg(any(unix, windows))]
+pub(super) async fn run_shell_command(
+    mut command: Command,
+    timeout: Duration,
+) -> Result<Zeroizing<Vec<u8>>, ShellEnvironmentError> {
     command
         .env(SHELL_ENV_READER_VARIABLE, "1")
         .stdin(std::process::Stdio::null())
@@ -607,6 +618,46 @@ where
     Ok(output)
 }
 
+#[cfg(any(windows, test))]
+pub(super) fn decode_windows_cmd_output(
+    stdout: Zeroizing<Vec<u8>>,
+) -> Result<Zeroizing<Vec<u8>>, ShellEnvironmentError> {
+    // `cmd.exe /u` writes the output of internal commands such as `set` as
+    // UTF-16LE, independent of the console code page. Decode it before the
+    // existing UTF-8 parsers run so Chinese paths and other non-ASCII values do
+    // not fail with `ValueEncoding` on a non-UTF-8 Windows console.
+    let (units, remainder) = stdout.as_chunks::<2>();
+    if !remainder.is_empty() {
+        return Err(ShellEnvironmentError::OutputEncoding);
+    }
+    // Decode directly into a protected buffer: String::from_utf16 can free an
+    // unprotected prefix on error or reallocation. Three UTF-8 bytes per UTF-16
+    // unit also cover surrogate pairs, so this buffer never needs to grow.
+    let capacity = units
+        .len()
+        .checked_mul(3)
+        .ok_or(ShellEnvironmentError::OutputTooLarge)?;
+    let mut decoded = Zeroizing::new(Vec::with_capacity(capacity));
+    let mut encoded = Zeroizing::new([0_u8; 4]);
+    for character in char::decode_utf16(units.iter().map(|pair| u16::from_le_bytes(*pair))) {
+        let character = character.map_err(|_| ShellEnvironmentError::ValueEncoding)?;
+        decoded.extend_from_slice(character.encode_utf8(&mut *encoded).as_bytes());
+    }
+    Ok(decoded)
+}
+
+#[cfg(windows)]
+pub(super) fn decode_shell_output(
+    shell_path: &Path,
+    stdout: Zeroizing<Vec<u8>>,
+) -> Result<Zeroizing<Vec<u8>>, ShellEnvironmentError> {
+    if is_powershell_shell(shell_path) {
+        Ok(stdout)
+    } else {
+        decode_windows_cmd_output(stdout)
+    }
+}
+
 #[cfg(any(unix, windows))]
 pub(super) fn build_shell_command(shell_path: &Path, script: &str) -> Command {
     #[cfg(unix)]
@@ -631,7 +682,9 @@ pub(super) fn build_shell_command(shell_path: &Path, script: &str) -> Command {
         if is_powershell_shell(shell_path) {
             command.args(["-NoLogo", "-Command", script]);
         } else {
-            command.args(["/d", "/s", "/c", script]);
+            // `/u` makes internal commands (`echo`, `set`) emit UTF-16LE, so
+            // the environment values survive a non-UTF-8 console code page.
+            command.args(["/d", "/s", "/u", "/c", script]);
         }
         // Environment discovery is a pipe-only background probe. NyaTerm is a
         // GUI-subsystem process, so an ordinary console child would otherwise

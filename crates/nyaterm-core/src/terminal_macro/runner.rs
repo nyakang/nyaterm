@@ -1,7 +1,7 @@
 //! Deterministic execution policy. Callers authorize and acknowledge every write.
 use std::collections::BTreeMap;
 
-use super::{MacroError, MacroStep, TerminalMacro, substitute};
+use super::{MacroError, MacroStep, MacroTextMode, TerminalMacro, substitute};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PauseReason {
@@ -46,9 +46,20 @@ impl MacroRunner {
         let mut expanded_bytes = 0usize;
         for step in &mut steps {
             match step {
-                MacroStep::SendText { text, .. }
-                | MacroStep::PasteText { text }
-                | MacroStep::WaitText { text, .. } => *text = substitute(text, variables)?,
+                MacroStep::SendText {
+                    text,
+                    text_mode: MacroTextMode::Template,
+                    ..
+                }
+                | MacroStep::PasteText {
+                    text,
+                    text_mode: MacroTextMode::Template,
+                }
+                | MacroStep::WaitText {
+                    text,
+                    text_mode: MacroTextMode::Template,
+                    ..
+                } => *text = substitute(text, variables)?,
                 _ => {}
             }
             step.validate()?;

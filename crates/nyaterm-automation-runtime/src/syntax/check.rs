@@ -1,8 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::expect::{Pattern, Patterns, validate_pattern_count};
+use crate::host::{AutomationError, ErrorKind};
+
 use super::{
-    Binary, BindingKind, BindingRequirement, Block, Diagnostic, Expr, ExprKind, SourceLocation,
-    StatementKind, Unary,
+    Binary, BindingKind, BindingRequirement, Block, Diagnostic, DiagnosticSeverity, Expr, ExprKind,
+    SourceLocation, StatementKind, Unary,
 };
 
 #[derive(Clone, PartialEq, Eq)]
@@ -21,6 +24,13 @@ enum Type {
     Any,
 }
 impl Type {
+    fn contains_noncomparable_value(&self) -> bool {
+        match self {
+            Self::Secret | Self::Pattern | Self::Match | Self::Error => true,
+            Self::List(inner) => inner.contains_noncomparable_value(),
+            _ => false,
+        }
+    }
     fn handles(&self) -> bool {
         match self {
             Self::Session | Self::Task => true,
@@ -39,26 +49,52 @@ struct Checker {
     scopes: Vec<BTreeMap<String, Type>>,
     bindings: BTreeSet<BindingRequirement>,
     errors: Vec<Diagnostic>,
+    warnings: Vec<Diagnostic>,
     loops: usize,
     capture_floor: Option<usize>,
+    recoverable_error_is_caught: bool,
 }
 
-pub(super) fn check(block: &Block) -> Result<Vec<BindingRequirement>, Vec<Diagnostic>> {
+pub(super) struct Checked {
+    pub bindings: Vec<BindingRequirement>,
+    pub warnings: Vec<Diagnostic>,
+}
+
+pub(super) fn check(block: &Block) -> Result<Checked, Vec<Diagnostic>> {
     let mut checker = Checker {
         scopes: vec![BTreeMap::new()],
         bindings: BTreeSet::new(),
         errors: Vec::new(),
+        warnings: Vec::new(),
         loops: 0,
         capture_floor: None,
+        recoverable_error_is_caught: false,
     };
     checker.block(block);
     if checker.errors.is_empty() {
-        Ok(checker.bindings.into_iter().collect())
+        Ok(Checked {
+            bindings: checker.bindings.into_iter().collect(),
+            warnings: checker.warnings,
+        })
     } else {
         Err(checker.errors)
     }
 }
 impl Checker {
+    fn warning(&mut self, location: SourceLocation, message: &str) {
+        if self.warnings.len() < 100 {
+            let mut diagnostic = Diagnostic::at(location, message);
+            diagnostic.severity = DiagnosticSeverity::Warning;
+            self.warnings.push(diagnostic);
+        }
+    }
+    fn runtime_error(&mut self, location: SourceLocation, error: AutomationError) {
+        if self.recoverable_error_is_caught && !error.fatal() {
+            self.warning(location, &error.message);
+        } else {
+            self.error(location, &error.message);
+        }
+    }
     fn error(&mut self, location: SourceLocation, message: &str) {
         if self.errors.len() < 100 {
             self.errors.push(Diagnostic::at(location, message));
@@ -158,7 +194,10 @@ impl Checker {
                     }
                 }
                 StatementKind::Try(body, name, handler) => {
+                    let outer_catch = self.recoverable_error_is_caught;
+                    self.recoverable_error_is_caught = true;
                     self.block(body);
+                    self.recoverable_error_is_caught = outer_catch;
                     self.scopes
                         .push(BTreeMap::from([(name.clone(), Type::Error)]));
                     self.block(handler);
@@ -212,6 +251,25 @@ impl Checker {
                             || right == Type::Secret
                         {
                             self.error(location, "Opaque handles cannot be compared");
+                        } else if matches!(left, Type::Pattern | Type::Match | Type::Error)
+                            || matches!(right, Type::Pattern | Type::Match | Type::Error)
+                        {
+                            self.runtime_error(
+                                location,
+                                AutomationError::new(
+                                    ErrorKind::Type,
+                                    "This value does not support equality comparison",
+                                ),
+                            );
+                        } else if left.contains_noncomparable_value()
+                            || right.contains_noncomparable_value()
+                        {
+                            // Different lengths or an earlier unequal element may return false
+                            // without comparing an opaque element. Preserve that runtime behavior.
+                            self.warning(
+                                location,
+                                "List comparison may fail when opaque elements are compared",
+                            );
                         }
                         self.expect(location, &right, &left);
                         Type::Bool
@@ -261,11 +319,14 @@ impl Checker {
             ExprKind::Spawn(body) => {
                 let old_loops = self.loops;
                 let old_capture = self.capture_floor;
+                let outer_catch = self.recoverable_error_is_caught;
+                self.recoverable_error_is_caught = false;
                 self.capture_floor = Some(self.scopes.len());
                 self.loops = 0;
                 self.block(body);
                 self.capture_floor = old_capture;
                 self.loops = old_loops;
+                self.recoverable_error_is_caught = outer_catch;
                 Type::Task
             }
             ExprKind::Call(name, args) => self.call(name, args, location),
@@ -291,6 +352,7 @@ impl Checker {
             self.error(location, "Incorrect number of arguments");
             return result;
         }
+        self.literal_arguments(name, args);
         match name {
             "connect" | "attach" | "secret" => {
                 if let ExprKind::String(alias) = &args[0].kind {
@@ -354,5 +416,61 @@ impl Checker {
             _ => {}
         }
         result
+    }
+
+    fn literal_arguments(&mut self, name: &str, args: &[Expr]) {
+        let pattern = match name {
+            "text" | "regex" => Some((&args[0], name == "regex")),
+            "wait" | "wait_regex" => Some((&args[1], name == "wait_regex")),
+            _ => None,
+        };
+        if let Some((argument, regex)) = pattern
+            && let ExprKind::String(value) = &argument.kind
+        {
+            let pattern = if regex {
+                Pattern::Regex(value.clone())
+            } else {
+                Pattern::Text(value.clone())
+            };
+            // Reuse the runtime's limits and fixed diagnostics. Do not retain a regex
+            // per source expression: source length does not bound their compiled size.
+            if let Err(error) = Patterns::new(&[pattern]) {
+                self.runtime_error(argument.location, error);
+            }
+        }
+        if name == "wait_any"
+            && let ExprKind::List(values) = &args[1].kind
+            && let Err(error) = validate_pattern_count(values.len())
+        {
+            self.runtime_error(args[1].location, error);
+        }
+        if name == "send_key"
+            && let ExprKind::String(key) = &args[1].kind
+            && let Err(error) = crate::builtins::terminal_key(key)
+        {
+            self.runtime_error(args[1].location, error);
+        }
+        let duration = match name {
+            "sleep" => Some(&args[0]),
+            "wait" | "wait_regex" | "wait_any" if args.len() == 3 => Some(&args[2]),
+            _ => None,
+        };
+        if let Some(argument) = duration
+            && let Some(milliseconds) = literal_integer(argument)
+            && let Err(error) = crate::builtins::duration(milliseconds)
+        {
+            self.runtime_error(argument.location, error);
+        }
+    }
+}
+
+fn literal_integer(expression: &Expr) -> Option<i64> {
+    match &expression.kind {
+        ExprKind::Integer(value) => Some(*value),
+        ExprKind::Unary(Unary::Negate, value) => match value.kind {
+            ExprKind::Integer(value) => value.checked_neg(),
+            _ => None,
+        },
+        _ => None,
     }
 }

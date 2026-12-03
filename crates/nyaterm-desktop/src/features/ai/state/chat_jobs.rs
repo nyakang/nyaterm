@@ -286,16 +286,36 @@ impl AiFeatureState {
             return false;
         }
         self.chat.response_phase = AiResponsePhase::ToolArguments;
+        let step_index = self.last_agent_step_index();
         let tool_label = tool_name
-            .filter(|name| !name.trim().is_empty())
-            .unwrap_or("tool");
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                // Argument and ACP status deltas can omit the previously supplied name.
+                self.agent
+                    .steps
+                    .iter()
+                    .find(|step| {
+                        step.step_index == step_index
+                            && step.kind == AiAgentStepKind::ToolProgress
+                            && matches!(
+                                step.status,
+                                AiAgentStepStatus::Tool | AiAgentStepStatus::Running
+                            )
+                    })
+                    .and_then(|step| step.title.strip_prefix("Tool "))
+                    .filter(|name| !name.trim().is_empty())
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| "tool".into());
         self.panel.status = if arguments_delta_len == 0 {
             format!("AI Agent selected {tool_label}")
         } else {
             format!("AI Agent streaming {tool_label} arguments (+{arguments_delta_len} chars)")
         };
         self.upsert_agent_step(
-            self.last_agent_step_index(),
+            step_index,
             AiAgentStepStatus::Tool,
             AiAgentStepKind::ToolProgress,
             format!("Tool {tool_label}"),

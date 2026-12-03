@@ -201,7 +201,7 @@ impl NyaTermApp {
             );
             let text = match &step {
                 MacroStep::SendText { text, .. }
-                | MacroStep::PasteText { text }
+                | MacroStep::PasteText { text, .. }
                 | MacroStep::WaitText { text, .. } => Some((t!("automation.text"), text.clone())),
                 MacroStep::RequestInput { prompt, .. } => {
                     Some((t!("automation.prompt"), prompt.clone()))
@@ -312,12 +312,7 @@ impl NyaTermApp {
                         })),
                 );
             }
-            if matches!(
-                step,
-                MacroStep::SendText { .. }
-                    | MacroStep::PasteText { .. }
-                    | MacroStep::WaitText { .. }
-            ) {
+            if let Some(mode) = step.text_mode() {
                 detail = detail.child(
                     div()
                         .flex()
@@ -328,11 +323,20 @@ impl NyaTermApp {
                         .rounded_md()
                         .bg(rgb(palette.surface))
                         .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(palette.text_muted))
-                                .child(t!("macro.variableHint")),
+                            NyaCheckbox::new("macro-step-template")
+                                .label(t!("macro.expandVariables"))
+                                .checked(mode.is_template())
+                                .on_click(cx.listener(|this, checked, _, cx| {
+                                    this.set_macro_template_mode(*checked, cx)
+                                })),
                         )
+                        .child(div().text_xs().text_color(rgb(palette.text_muted)).child(
+                            if mode.is_template() {
+                                t!("macro.variableHint")
+                            } else {
+                                t!("macro.literalHint")
+                            },
+                        ))
                         .child(
                             button("macro-extract-variable", t!("macro.extractVariable"))
                                 .variant(NyaButtonVariant::Ghost)

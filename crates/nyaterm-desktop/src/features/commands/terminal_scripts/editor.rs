@@ -2,7 +2,9 @@ use gpui::{AppContext, Context, Window};
 use nyaterm_automation_runtime::syntax;
 use nyaterm_core::terminal_macro::TerminalMacro;
 use nyaterm_store::{StoreDomain, store_mutation};
-use nyaterm_ui::{NyaDocumentEditorEvent, NyaDocumentEditorState};
+use nyaterm_ui::{
+    NyaDocumentEditorEvent, NyaDocumentEditorState, document_snapshot::NyaDocumentSnapshot,
+};
 use rust_i18n::t;
 
 use super::ui_state::{ScriptEditor, ScriptSource};
@@ -11,6 +13,9 @@ use crate::features::{
 };
 
 const TEMPLATE: &str = "let s = attach(\"target\");\ndiscard_pending(s);\nsendln(s, \"show version\");\nwait_regex(s, r\"(?m)^[^\\r\\n]+[>#]\\s*$\", 30000);\nlog(\"Completed\");\n";
+
+#[cfg(test)]
+mod tests;
 
 impl NyaTermApp {
     pub(in crate::features) fn new_terminal_script(&mut self, cx: &mut Context<Self>) {
@@ -49,6 +54,7 @@ impl NyaTermApp {
         };
         self.forget_text_inputs("script.");
         self.commands.scripts.ui.generation += 1;
+        self.commands.scripts.ui.editor_generation += 1;
         self.commands.scripts.ui.busy = false;
         self.commands.scripts.ui.pending = None;
         self.commands.scripts.ui.editor = Some(ScriptEditor {
@@ -57,6 +63,7 @@ impl NyaTermApp {
             source: ScriptSource::Dormant(script.source),
             diagnostics: Vec::new(),
             dirty: false,
+            checks: Default::default(),
         });
         self.commands.scripts.ui.status.clear();
         self.commands.macros.status.clear();
@@ -75,7 +82,15 @@ impl NyaTermApp {
             return;
         };
         let source = std::mem::take(source);
-        let entity = cx.new(|cx| NyaDocumentEditorState::new_source(window, cx, source, "plain"));
+        let entity = cx.new(|cx| {
+            let mut editor = NyaDocumentEditorState::new_source(window, cx, source, "nyascript");
+            editor.set_language_support(
+                "nyascript",
+                super::editor_language::script_language_support(),
+                cx,
+            );
+            editor
+        });
         let subscription = cx.subscribe(&entity, |this, source, event, cx| {
             let current_source = this.commands.scripts.ui.editor.as_ref().is_some_and(|editor| {
                 matches!(&editor.source, ScriptSource::Mounted { entity, .. } if entity == &source)
@@ -83,11 +98,14 @@ impl NyaTermApp {
             if !current_source {
                 return;
             }
-            if matches!(event, NyaDocumentEditorEvent::Changed(_)) {
-                this.commands.scripts.ui.invalidate_check();
+            if let NyaDocumentEditorEvent::Changed(snapshot) = event {
                 if let Some(editor) = &mut this.commands.scripts.ui.editor {
                     editor.dirty = true;
+                    editor.checks.revision += 1;
+                    editor.diagnostics.clear();
                 }
+                source.update(cx, |source, cx| source.set_source_diagnostics(&[], cx));
+                this.queue_script_editor_check(snapshot.clone(), None, false, cx);
             }
             cx.notify();
         });
@@ -99,18 +117,22 @@ impl NyaTermApp {
             .as_mut()
             .expect("script editor")
             .source = ScriptSource::Mounted {
-            entity,
+            entity: entity.clone(),
             _subscription: subscription,
         };
+        let snapshot = entity.read(cx).snapshot(cx);
+        self.queue_script_editor_check(snapshot, None, false, cx);
     }
 
     pub(in crate::features) fn unmount_script_editor(&mut self, cx: &mut Context<Self>) {
+        self.commands.scripts.ui.editor_generation += 1;
         let Some(editor) = &mut self.commands.scripts.ui.editor else {
             return;
         };
         if let ScriptSource::Mounted { entity, .. } = &editor.source {
             editor.source = ScriptSource::Dormant(entity.read(cx).value(cx));
         }
+        editor.checks = Default::default();
     }
 
     pub(in crate::features) fn focus_script_editor(
@@ -222,7 +244,160 @@ impl NyaTermApp {
         let Some(document) = self.script_editor_snapshot(cx) else {
             return;
         };
-        self.check_script_document(document, run, cx);
+        let snapshot = match self
+            .commands
+            .scripts
+            .ui
+            .editor
+            .as_ref()
+            .map(|editor| &editor.source)
+        {
+            Some(ScriptSource::Mounted { entity, .. }) => entity.read(cx).snapshot(cx),
+            Some(ScriptSource::Dormant(source)) => NyaDocumentSnapshot::from(source.as_str()),
+            None => return,
+        };
+        self.queue_script_editor_check(snapshot, run.then_some(document), true, cx);
+    }
+
+    fn queue_script_editor_check(
+        &mut self,
+        snapshot: NyaDocumentSnapshot,
+        run: Option<TerminalMacro>,
+        immediate: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let generation = self.commands.scripts.ui.editor_generation;
+        let run_request = if run.is_some() {
+            self.commands.scripts.ui.generation += 1;
+            self.commands.scripts.ui.busy = false;
+            Some(self.commands.scripts.ui.generation)
+        } else {
+            None
+        };
+        let Some(editor) = &mut self.commands.scripts.ui.editor else {
+            return;
+        };
+        editor.checks.debounce.take();
+        let id = editor.checks.queue(snapshot, run, immediate);
+        editor
+            .checks
+            .pending
+            .as_mut()
+            .expect("queued check")
+            .run_request = run_request;
+        editor.checks.status = t!("script.checking").into_owned();
+        if immediate {
+            self.pump_script_editor_check(cx);
+        } else {
+            let task = cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(500))
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.commands.scripts.ui.editor_generation != generation {
+                        return;
+                    }
+                    let Some(pending) = this
+                        .commands
+                        .scripts
+                        .ui
+                        .editor
+                        .as_mut()
+                        .and_then(|editor| editor.checks.pending.as_mut())
+                    else {
+                        return;
+                    };
+                    if pending.id != id {
+                        return;
+                    }
+                    pending.ready = true;
+                    this.pump_script_editor_check(cx);
+                });
+            });
+            self.commands
+                .scripts
+                .ui
+                .editor
+                .as_mut()
+                .expect("script editor")
+                .checks
+                .debounce = Some(task);
+        }
+        cx.notify();
+    }
+
+    fn pump_script_editor_check(&mut self, cx: &mut Context<Self>) {
+        let generation = self.commands.scripts.ui.editor_generation;
+        let Some(check) = self
+            .commands
+            .scripts
+            .ui
+            .editor
+            .as_mut()
+            .and_then(|editor| editor.checks.take_ready())
+        else {
+            return;
+        };
+        let snapshot = check.snapshot;
+        let job = self
+            .blocking_jobs
+            .submit_task("script-editor-compile", move |_| {
+                syntax::compile(snapshot.as_str())
+                    .map(|program| (program.bindings().to_vec(), program.warnings().to_vec()))
+            });
+        cx.spawn(async move |this, cx| {
+            let result = await_blocking_job(job).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.commands.scripts.ui.editor_generation != generation {
+                    return;
+                }
+                let Some(editor) = &mut this.commands.scripts.ui.editor else {
+                    return;
+                };
+                if editor.checks.in_flight != Some(check.id) {
+                    return;
+                }
+                editor.checks.in_flight = None;
+                let current = editor.checks.revision == check.revision
+                    && editor.checks.next_request == check.id;
+                let mut bindings = None;
+                if current {
+                    match result {
+                        Ok(Ok((requirements, warnings))) => {
+                            editor.checks.status = if warnings.is_empty() {
+                                t!("script.valid")
+                            } else {
+                                t!("script.validWithWarnings")
+                            }
+                            .into_owned();
+                            editor.diagnostics = warnings;
+                            bindings = Some(requirements);
+                        }
+                        Ok(Err(diagnostics)) => {
+                            editor.checks.status = t!("script.checkFailed").into_owned();
+                            editor.diagnostics = diagnostics;
+                        }
+                        Err(_) => editor.checks.status = t!("macro.failed").into_owned(),
+                    }
+                    if let ScriptSource::Mounted { entity, .. } = &editor.source {
+                        let diagnostics =
+                            super::editor_language::source_diagnostics(&editor.diagnostics);
+                        entity.update(cx, |editor, cx| {
+                            editor.set_source_diagnostics(&diagnostics, cx)
+                        });
+                    }
+                }
+                let run_current = check.run_request == Some(this.commands.scripts.ui.generation);
+                if let (true, Some(document), Some(bindings)) =
+                    (current && run_current, check.run, bindings)
+                {
+                    this.prepare_script_bindings(document, bindings, cx);
+                }
+                this.pump_script_editor_check(cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(in crate::features) fn request_script_run(
@@ -243,14 +418,14 @@ impl NyaTermApp {
         let Ok(script) = document.script_source() else {
             return;
         };
-        let updates_editor = self.script_editor_snapshot(cx).as_ref() == Some(&document);
         self.commands.macros.status.clear();
         self.commands.scripts.ui.generation += 1;
         let generation = self.commands.scripts.ui.generation;
         self.commands.scripts.ui.busy = true;
         self.commands.scripts.ui.status = t!("script.checking").into_owned();
         let job = self.blocking_jobs.submit_task("script-compile", move |_| {
-            syntax::compile(&script.source).map(|program| program.bindings().to_vec())
+            syntax::compile(&script.source)
+                .map(|program| (program.bindings().to_vec(), program.warnings().to_vec()))
         });
         cx.spawn(async move |this, cx| {
             let result = await_blocking_job(job).await;
@@ -260,12 +435,16 @@ impl NyaTermApp {
                 }
                 this.commands.scripts.ui.busy = false;
                 match result {
-                    Ok(Ok(bindings)) => {
-                        this.commands.scripts.ui.status = t!("script.valid").into_owned();
-                        if updates_editor && let Some(editor) = &mut this.commands.scripts.ui.editor
-                        {
-                            editor.diagnostics.clear();
-                        }
+                    Ok(Ok((bindings, warnings))) => {
+                        this.commands.scripts.ui.status = if warnings.is_empty() {
+                            t!("script.valid").into_owned()
+                        } else {
+                            warnings
+                                .iter()
+                                .map(|d| format!("{}:{} {}", d.line, d.column, d.message))
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                        };
                         if run {
                             this.prepare_script_bindings(document, bindings, cx);
                         }
@@ -276,10 +455,6 @@ impl NyaTermApp {
                             .map(|d| format!("{}:{} {}", d.line, d.column, d.message))
                             .collect::<Vec<_>>()
                             .join("\n");
-                        if updates_editor && let Some(editor) = &mut this.commands.scripts.ui.editor
-                        {
-                            editor.diagnostics = diagnostics;
-                        }
                     }
                     Err(_) => this.commands.scripts.ui.status = t!("macro.failed").into_owned(),
                 }
@@ -303,7 +478,6 @@ impl NyaTermApp {
                 {
                     editor.document.name = text;
                     editor.dirty = true;
-                    self.commands.scripts.ui.invalidate_check();
                 }
             }
             "description" => {
@@ -312,7 +486,6 @@ impl NyaTermApp {
                 {
                     editor.document.description = text;
                     editor.dirty = true;
-                    self.commands.scripts.ui.invalidate_check();
                 }
             }
             "concurrency" => {

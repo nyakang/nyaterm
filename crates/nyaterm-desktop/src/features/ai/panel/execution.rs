@@ -2,6 +2,7 @@ pub(super) use nyaterm_ai_gpui::transcript::AiExecutionGroup;
 // Request-scoped execution groups projected from the existing transcript.
 
 use gpui::{Context, IntoElement, div, prelude::*, px, rgb};
+use nyaterm_ai_gpui::messages::agent_identity_header;
 use nyaterm_ui::chat::running_indicator;
 use rust_i18n::t;
 
@@ -49,7 +50,6 @@ impl AiPanel {
             .current_label
             .clone()
             .unwrap_or(status_label.to_string());
-        let live = group.is_live(&snapshot.transcript_view());
         let mut card = div()
             .debug_selector({
                 let id = id.clone();
@@ -63,7 +63,11 @@ impl AiPanel {
             .pb_2()
             .border_b_1()
             .border_color(rgb(palette.border))
-            .child(self.ai_agent_turn_header(snapshot, live))
+            .child(agent_identity_header(
+                palette,
+                &snapshot.agent_label,
+                snapshot.agent_mode,
+            ))
             .child(
                 div()
                     .min_w_0()
@@ -128,6 +132,45 @@ impl AiPanel {
                     ),
             );
         if open && summary.from_plan && !summary.items.is_empty() {
+            let plan_open = snapshot.expanded_execution_plans.contains(&group.id);
+            let plan_id = group.id.clone();
+            let plan_completed = summary
+                .items
+                .iter()
+                .filter(|item| item.state == AiActivityItemState::Completed)
+                .count();
+            card = card.child(disclosure(
+                format!("ai-activity-plan-toggle-{plan_id}"),
+                format!(
+                    "{} · {}",
+                    t!("ai.harness.plan"),
+                    t!(
+                        "ai.activity.progress",
+                        completed = plan_completed,
+                        total = total
+                    )
+                ),
+                plan_open,
+                cx.listener(move |panel, _, _, cx| {
+                    if !plan_open
+                        && let Some(index) = panel.transcript_rows.iter().position(
+                            |row| matches!(row, AiTranscriptRow::Execution { group } if group.id == plan_id),
+                        )
+                    {
+                        panel.transcript_scroll.update(cx, |scroll, cx| {
+                            scroll.scroll_to_item(index, cx);
+                        });
+                    }
+                    let id = plan_id.clone();
+                    panel.with_app(cx, move |app, cx| {
+                        app.ai.toggle_execution_plan(id);
+                        app.defer_ai_panel_snapshot_flush(cx);
+                    });
+                }),
+            ));
+            if !plan_open {
+                return card.into_any_element();
+            }
             let mut list = div()
                 .debug_selector({
                     let id = group.id.clone();

@@ -12,7 +12,6 @@ use rust_i18n::t;
 
 use super::components::ai_command_target_label;
 use super::messages::{command_heading, localized_risk, text_preview};
-use super::tool_call::tool_call_title;
 
 mod order;
 use super::transcript::AiTranscriptRow;
@@ -101,6 +100,14 @@ impl AiPanel {
             if let Some(command) = &step.command {
                 put(owner.clone(), "script", NyaTextFormat::Code, command);
             }
+            if let Some(code) = step.exit_code {
+                put(
+                    owner.clone(),
+                    "exit-code",
+                    NyaTextFormat::Plain,
+                    t!("ai.commandExitCode", code = code).as_ref(),
+                );
+            }
             if let Some(output) = &step.observation {
                 put(owner, "output", NyaTextFormat::Plain, output);
             }
@@ -137,7 +144,7 @@ impl AiPanel {
                 owner.clone(),
                 "target-label",
                 NyaTextFormat::Plain,
-                &tool_call_title(&ai_command_target_label(card)),
+                &ai_command_target_label(card),
             );
             put(
                 owner.clone(),
@@ -189,15 +196,15 @@ impl AiPanel {
                 if let Some(thought) = &step.thought {
                     put(owner.clone(), "thought", NyaTextFormat::Markdown, thought);
                 }
+                if let Some(code) = step.exit_code {
+                    put(
+                        owner.clone(),
+                        "exit-code",
+                        NyaTextFormat::Plain,
+                        t!("ai.commandExitCode", code = code).as_ref(),
+                    );
+                }
                 if let Some(output) = &step.observation {
-                    if let Some(code) = step.exit_code {
-                        put(
-                            owner.clone(),
-                            "exit-code",
-                            NyaTextFormat::Plain,
-                            t!("ai.commandExitCode", code = code).as_ref(),
-                        );
-                    }
                     put(owner.clone(), "output", NyaTextFormat::Plain, output);
                     let preview = if output.trim().is_empty() {
                         t!("ai.commandOutputEmpty").to_string()
@@ -346,6 +353,39 @@ impl AiPanel {
         answer: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.selectable_text_with_limit(owner, purpose, answer, None, cx)
+    }
+
+    pub(super) fn command_preview_overflows(&self, owner: &TextOwner, cx: &Context<Self>) -> bool {
+        self.texts
+            .entries
+            .get(&(owner.clone(), "script".into()))
+            .is_some_and(|entry| entry.state.is_clamped(cx))
+    }
+
+    pub(super) fn selectable_command_text(
+        &self,
+        owner: TextOwner,
+        expanded: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.selectable_text_with_limit(
+            owner,
+            "script",
+            false,
+            (!expanded).then_some(nyaterm_ai_gpui::tool_call::COMMAND_PREVIEW_LINES),
+            cx,
+        )
+    }
+
+    fn selectable_text_with_limit(
+        &self,
+        owner: TextOwner,
+        purpose: &str,
+        answer: bool,
+        max_lines: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(entry) = self
             .texts
             .entries
@@ -365,6 +405,7 @@ impl AiPanel {
                     .cloned()
                     .unwrap_or_else(|| Arc::from([])),
             )
+            .when_some(max_lines, |view, lines| view.max_lines(lines))
             .into_any_element(),
             NyaTextFormat::Markdown => NyaMarkdown::from_state(&entry.state)
                 .style(style)

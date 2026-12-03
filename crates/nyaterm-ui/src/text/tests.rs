@@ -601,3 +601,111 @@ fn transcript_inline_code_is_readable_in_every_builtin_theme() {
         }
     }
 }
+
+struct ClampedCodeFixture {
+    state: NyaTextState,
+    width: f32,
+    max_lines: Option<usize>,
+    layout_changes: usize,
+    _observation: gpui::Subscription,
+}
+
+impl ClampedCodeFixture {
+    fn new(source: &str, cx: &mut Context<Self>) -> Self {
+        let state = NyaTextState::new(NyaTextFormat::Code, source, cx);
+        let observation = state.observe_layout(cx, |owner, cx| {
+            owner.layout_changes += 1;
+            cx.notify();
+        });
+        Self {
+            state,
+            width: 120.,
+            max_lines: Some(6),
+            layout_changes: 0,
+            _observation: observation,
+        }
+    }
+}
+
+impl Render for ClampedCodeFixture {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
+        let mut code = super::NyaSelectableCode::from_state(
+            &self.state,
+            super::NyaTextStyle::default(),
+            Vec::new().into(),
+        );
+        if let Some(max_lines) = self.max_lines {
+            code = code.max_lines(max_lines);
+        }
+        div()
+            .w(px(self.width))
+            .text_size(px(12.))
+            .line_height(px(18.))
+            .child(div().debug_selector(|| "clamped-code".into()).child(code))
+    }
+}
+
+#[gpui::test]
+fn selectable_code_clamps_wrapped_lines_and_preserves_the_complete_source(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let source = "printf '%s' 中文😀 ".repeat(40);
+    let fixture = cx.new(|cx| ClampedCodeFixture::new(&source, cx));
+    let (_, vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
+    let vcx: &mut VisualTestContext = vcx;
+    draw(vcx);
+    let collapsed = vcx.debug_bounds("clamped-code").unwrap();
+    assert!(collapsed.size.height <= px(6. * 18. + 1.));
+    vcx.update(|_, cx| {
+        let state = fixture.read(cx).state.clone();
+        assert!(
+            state.is_clamped(cx),
+            "a single source line still wraps past six visual lines"
+        );
+        state.select_all(cx);
+        assert_eq!(state.selected_text(cx), source);
+        fixture.update(cx, |fixture, cx| {
+            fixture.max_lines = None;
+            cx.notify();
+        });
+    });
+    draw(vcx);
+    assert!(vcx.debug_bounds("clamped-code").unwrap().size.height > collapsed.size.height);
+    vcx.update(|_, cx| {
+        let state = fixture.read(cx).state.clone();
+        state.select_all(cx);
+        assert_eq!(state.selected_text(cx), source);
+    });
+}
+
+#[gpui::test]
+fn code_clamp_changes_invalidate_layout_without_reparsing_or_selection_notifications(
+    cx: &mut TestAppContext,
+) {
+    cx.update(gpui_kit::init);
+    let source = "word ".repeat(40);
+    let fixture = cx.new(|cx| ClampedCodeFixture::new(&source, cx));
+    let (_, vcx) = cx.add_window_view(|window, cx| nya_root(fixture.clone(), window, cx));
+    let vcx: &mut VisualTestContext = vcx;
+    draw(vcx);
+    let before = vcx.update(|_, cx| {
+        let view = fixture.read(cx);
+        assert!(view.state.is_clamped(cx));
+        view.layout_changes
+    });
+    vcx.update(|_, cx| {
+        fixture.update(cx, |fixture, cx| {
+            fixture.width = 640.;
+            cx.notify();
+        });
+    });
+    draw(vcx);
+    vcx.update(|_, cx| {
+        let view = fixture.read(cx);
+        assert!(!view.state.is_clamped(cx));
+        assert_eq!(view.layout_changes, before + 1);
+        let state = view.state.clone();
+        state.select_all(cx);
+    });
+    draw(vcx);
+    vcx.update(|_, cx| assert_eq!(fixture.read(cx).layout_changes, before + 1));
+}

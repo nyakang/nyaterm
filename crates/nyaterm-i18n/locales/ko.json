@@ -5736,7 +5736,13 @@
     "timeout": "대기 시간이 초과되었습니다. 계속 기다리거나 이 단계를 건너뛰세요",
     "exitStatus": "명령 종료 코드",
     "pasteText": "텍스트 붙여넣기",
-    "extractVariable": "전체 텍스트를 실행 시 입력할 변수로 바꾸기"
+    "extractVariable": "전체 텍스트를 실행 시 입력할 변수로 바꾸기",
+    "expandVariables": "변수 확장",
+    "literalHint": "텍스트를 그대로 보내거나 일치시키며 이중 중괄호 변수는 확장하지 않습니다.",
+    "fileSizeLimit": "파일이 16 MiB 제한을 초과합니다. 매크로나 스크립트를 개별적으로 내보내세요.",
+    "categoryConflict": "범주 경로가 중복됩니다. 범주를 정리한 후 다시 시도하세요.",
+    "metadataConflict": "가져올 확장 정보가 기존 데이터와 충돌합니다. 아무것도 가져오지 않았습니다.",
+    "notFound": "이 매크로나 스크립트가 더 이상 존재하지 않습니다. 목록을 새로 고친 후 다시 시도하세요."
   },
   "script": {
     "untitled": "제목 없는 스크립트",
@@ -5767,7 +5773,14 @@
     "cancelled": "취소됨",
     "task": "작업",
     "running": "실행 중",
-    "waiting": "대기 중"
+    "waiting": "대기 중",
+    "validWithWarnings": "스크립트가 유효하지만 경고가 있습니다.",
+    "checkFailed": "오류를 수정한 후 실행하세요.",
+    "warning": "경고",
+    "error": "오류",
+    "viewSource": "실행 소스 보기",
+    "exportReport": "실행 보고서 내보내기",
+    "allTasks": "모든 작업"
   },
   "automation": {
     "title": "매크로 및 스크립트",

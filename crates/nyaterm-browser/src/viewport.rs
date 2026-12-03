@@ -95,6 +95,13 @@ impl SurfaceSync {
     /// Callers pass the wall-clock instant so tests can drive the heartbeat
     /// without sleeping.
     pub fn plan(&mut self, desired: SurfaceState, now: Instant) -> Option<SurfaceState> {
+        let desired = self.pending(desired, now)?;
+        self.commit(desired, now);
+        Some(desired)
+    }
+
+    /// Plans without advancing delivery state; callers commit only after enqueue succeeds.
+    pub fn pending(&self, desired: SurfaceState, now: Instant) -> Option<SurfaceState> {
         let desired = SurfaceState {
             rect: desired.rect.sanitized(),
             ..desired
@@ -109,9 +116,12 @@ impl SurfaceSync {
         if !changed && !resend {
             return None;
         }
-        self.sent = Some(desired);
-        self.sent_at = Some(now);
         Some(desired)
+    }
+
+    pub fn commit(&mut self, sent: SurfaceState, now: Instant) {
+        self.sent = Some(sent);
+        self.sent_at = Some(now);
     }
 }
 
@@ -128,6 +138,18 @@ mod tests {
             scale_milli: 1000,
             visible,
         }
+    }
+
+    #[test]
+    fn failed_enqueue_keeps_the_surface_pending_until_a_successful_commit() {
+        let mut sync = SurfaceSync::default();
+        let now = Instant::now();
+        let desired = state(42, true);
+        assert_eq!(sync.pending(desired, now), Some(desired));
+        assert_eq!(sync.last_sent(), None);
+        assert_eq!(sync.pending(desired, now), Some(desired));
+        sync.commit(desired, now);
+        assert_eq!(sync.pending(desired, now), None);
     }
 
     #[test]

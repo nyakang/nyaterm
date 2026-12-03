@@ -14,6 +14,7 @@ use std::time::Instant;
 mod input;
 pub(in crate::features) mod labels;
 mod mtp;
+mod performance;
 mod runtime;
 mod settings;
 mod surface;
@@ -70,7 +71,8 @@ pub(super) struct ScreenState {
     handle: Option<ScreenHandle>,
     attempt: u64,
     physical_keys: HashSet<u32>,
-    frame: Option<Frame>,
+    frame: Option<(Frame, Instant)>,
+    performance: performance::PresentationMetrics,
     texture: Option<ScreenTexture>,
     texture_size: Option<(u32, u32)>,
     requested_format: Option<nyaterm_android::ipc::PixelFormat>,
@@ -105,6 +107,7 @@ impl ScreenState {
             attempt,
             physical_keys: HashSet::new(),
             frame: None,
+            performance: performance::PresentationMetrics::default(),
             texture: None,
             texture_size: None,
             requested_format: None,

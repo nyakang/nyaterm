@@ -214,7 +214,7 @@ pub fn execute_file_operation(
                         {
                             return Err(error);
                         }
-                        reject_existing(&target_service, &intent.target_directory, &target)?;
+                        reject_existing(&target_service, &target_path)?;
                     }
                 }
             }
@@ -256,13 +256,13 @@ pub fn execute_file_operation(
                 FileMutation::CreateFile(name) => {
                     validate_name(source_service.kind(), &name)?;
                     let target = source_service.child_path(&directory, &name)?;
-                    reject_existing(&source_service, &directory, &target.display_path)?;
+                    reject_existing(&source_service, &target)?;
                     source_service.create_file_remote_path(&target, Some(0o644))
                 }
                 FileMutation::Rename { source, name } => {
                     validate_name(source_service.kind(), &name)?;
                     let target = source_service.child_path(&directory, &name)?;
-                    reject_existing(&source_service, &directory, &target.display_path)?;
+                    reject_existing(&source_service, &target)?;
                     source_service.rename_remote_paths_no_replace(&source, &target)
                 }
             };
@@ -287,22 +287,62 @@ fn validate_name(kind: FileBrowserBackendKind, name: &str) -> anyhow::Result<()>
     }
 }
 
-fn reject_existing(
-    service: &FileBrowserService,
-    directory: &RemoteFilePath,
-    target: &str,
-) -> anyhow::Result<()> {
-    if service
-        .list_dir_path(directory)?
-        .iter()
-        .any(|entry| crate::file_browser::file_browser_path_eq(service.kind(), &entry.path, target))
-    {
-        Err(anyhow::anyhow!(
+fn reject_existing(service: &FileBrowserService, target: &RemoteFilePath) -> anyhow::Result<()> {
+    // Probe the complete destination, retaining opaque filename bytes. An
+    // absent SFTP destination needs only one LSTAT, without listing siblings
+    // or resolving their symlink targets and identities. Existing symlinks
+    // may require additional queries, but lstat semantics still detect a
+    // dangling link as an existing destination.
+    // The probe is only a fast preflight: the rename itself must not
+    // replace a concurrently created destination. That guarantee comes
+    // from the backend (SFTP v3 RENAME, renameat2 RENAME_NOREPLACE,
+    // MoveFileExW with no replace flag, `mv -n`); FTP has no atomic
+    // rename and keeps its documented stat-check fallback.
+    match service.remote_file_properties(target) {
+        Ok(_) => Err(anyhow::anyhow!(
             "destination already exists; source was kept"
-        ))
-    } else {
-        Ok(())
+        )),
+        Err(error) if file_error_is_not_found(&error) => Ok(()),
+        Err(error) => Err(error),
     }
+}
+
+/// True when the error means "no such file": the destination is absent
+/// and the operation may proceed. Any other probe failure is reported
+/// instead of being mistaken for an absent destination.
+///
+/// The first known backend error in the chain is authoritative, including
+/// non-missing errors whose message or nested cause mentions a missing file.
+/// When no known type exists, the deepest message retains compatibility with
+/// shell probes, which surface `LC_ALL=C stat`/`ls` stderr through `exec_ok`.
+fn file_error_is_not_found(error: &anyhow::Error) -> bool {
+    for cause in error.chain() {
+        if let Some(error) = cause.downcast_ref::<russh_sftp::client::error::Error>() {
+            return matches!(
+                error,
+                russh_sftp::client::error::Error::Status(status)
+                    if status.status_code == russh_sftp::protocol::StatusCode::NoSuchFile
+            );
+        }
+        if let Some(error) = cause.downcast_ref::<std::io::Error>() {
+            return error.kind() == std::io::ErrorKind::NotFound;
+        }
+        if let Some(error) = cause.downcast_ref::<nyaterm_android::error::AdbError>() {
+            return matches!(error, nyaterm_android::error::AdbError::FileMissing);
+        }
+        if let Some(error) = cause.downcast_ref::<nyaterm_android::mtp::ErrorCode>() {
+            return matches!(error, nyaterm_android::mtp::ErrorCode::NotFound);
+        }
+        if let Some(error) = cause.downcast_ref::<crate::ftp::FtpError>() {
+            return matches!(error, crate::ftp::FtpError::NotFound);
+        }
+    }
+    error.chain().last().is_some_and(|cause| {
+        cause
+            .to_string()
+            .to_ascii_lowercase()
+            .contains("no such file or directory")
+    })
 }
 
 #[cfg(test)]

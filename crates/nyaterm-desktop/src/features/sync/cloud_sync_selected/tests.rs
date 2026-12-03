@@ -455,6 +455,7 @@ fn macro_selected_sync_preserves_opt_out_and_rejects_stale_preview_atomically() 
         let mut document = TerminalMacro::new("macro".into(), "Original".into());
         document.steps.push(
             MacroStep::SendText {
+                text_mode: nyaterm_core::terminal_macro::MacroTextMode::Template,
                 text: "macro-fixture".into(),
                 enter: true,
             }
