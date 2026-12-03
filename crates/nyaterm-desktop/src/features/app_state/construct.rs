@@ -123,6 +123,8 @@ impl NyaTermApp {
         let mut settings = settings;
         // Localized child views cache placeholders while they are constructed, so
         // the persisted locale must be active before any of those entities exist.
+        // Initial bootstrap stores the detected system locale first, so the
+        // summary read here already reflects a fresh install's choice.
         crate::i18n::apply_locale(&settings.language);
         crate::i18n::configure_input_labels(cx);
         let notes_in_layout = settings
