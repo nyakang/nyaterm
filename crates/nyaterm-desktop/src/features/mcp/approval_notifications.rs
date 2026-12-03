@@ -386,7 +386,16 @@ impl NyaTermApp {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::collections::HashMap;
+
+    use nyaterm_core::WorkspaceId;
+    use tokio_util::sync::CancellationToken;
+    use uuid::Uuid;
+
+    use super::{
+        McpApprovalNotificationState, McpApprovalRequest, NOTIFICATION_TAG_PREFIX,
+        mcp_approval_notification_tag, notification_body, parse_mcp_approval_notification_tag,
+    };
 
     fn request(request_id: &str) -> McpApprovalRequest {
         McpApprovalRequest {
