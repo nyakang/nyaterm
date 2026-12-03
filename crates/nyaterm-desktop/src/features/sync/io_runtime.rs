@@ -105,16 +105,21 @@ pub(crate) struct IoScope {
     trigger: &'static str,
     root: bool,
     outcome: &'static str,
+    skip_reason: Option<&'static str>,
+    started_at: Instant,
 }
 
 impl IoScope {
     pub(crate) fn new(trigger: &'static str) -> Self {
+        let started_at = Instant::now();
         let (stats, root) = crate::http::cloud_sync::metrics::begin_scope();
         Self {
             stats,
             trigger,
             root,
             outcome: "interrupted",
+            skip_reason: None,
+            started_at,
         }
     }
     pub(crate) fn finish<T>(&mut self, result: &Result<T, CloudSyncError>) {
@@ -123,8 +128,9 @@ impl IoScope {
             .map_or_else(|e| e.classification(), |_| "success");
     }
 
-    pub(super) fn skipped(&mut self, reason: &'static str) {
-        self.outcome = reason;
+    pub(super) fn skipped(&mut self, outcome: &'static str, reason: &'static str) {
+        self.outcome = outcome;
+        self.skip_reason = Some(reason);
     }
 }
 
@@ -141,6 +147,12 @@ impl Drop for IoScope {
         tracing::info!(
             trigger = self.trigger,
             outcome = self.outcome,
+            skip_reason = self.skip_reason,
+            duration_ms = self
+                .started_at
+                .elapsed()
+                .as_millis()
+                .min(u128::from(u64::MAX)) as u64,
             requests = stats.requests,
             uploaded_bytes = stats.uploaded_bytes,
             downloaded_bytes = stats.downloaded_bytes,
@@ -223,6 +235,174 @@ mod tests {
     use crate::test_support::{TestConfigDir, blocking_test_store};
     use nyaterm_core::{CloudSyncSettings, LocalCloudSyncOptions};
     use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct LogCapture(Arc<Mutex<Vec<u8>>>);
+
+    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogCapture {
+        type Writer = Self;
+
+        fn make_writer(&'a self) -> Self::Writer {
+            self.clone()
+        }
+    }
+
+    impl std::io::Write for LogCapture {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn startup_skip_after_network_activity_has_fresh_counters_and_a_reason() {
+        use crate::features::sync::auto_sync::{
+            AutoSyncRequest, AutoSyncResult, AutoSyncSkipReason, AutoSyncTrigger, run_auto_sync,
+        };
+        use crate::features::sync::operation::AutoSyncOperationControls;
+        use crate::http::cloud_sync::{CloudStorageFixture, NativeWebdavRemote};
+        use nyaterm_core::{AppRuntime, CloudSyncRemote, RuntimeMode};
+        use nyaterm_store::StoreDomain;
+        use std::time::{Duration, Instant};
+
+        let dir = TestConfigDir::new("nyaterm-sync-startup-io");
+        let store = blocking_test_store(dir.path());
+        store
+            .request_fn(StoreDomain::CloudSync, |s| {
+                s.save_cloud_sync_settings(CloudSyncSettings {
+                    enabled: true,
+                    auto_check_on_startup: false,
+                    ..Default::default()
+                })
+            })
+            .unwrap();
+        let runtime = AppRuntime::from_parts_for_test(
+            RuntimeMode::Portable,
+            dir.path().into(),
+            dir.join("config"),
+            dir.join("logs"),
+            dir.join("cache"),
+            None,
+        );
+        let server = CloudStorageFixture::storage();
+        let capture = LogCapture::default();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .with_writer(capture.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            {
+                let mut outer = IoScope::new("fixture_network");
+                let inner = IoScope::new("fixture_nested");
+                let remote = NativeWebdavRemote::new(&server.webdav()).unwrap();
+                remote.create_dir("").unwrap();
+                remote.write("object", b"fixture-body").unwrap();
+                assert_eq!(
+                    remote.read_if_exists("object").unwrap().unwrap(),
+                    b"fixture-body"
+                );
+                assert!(inner.stats.lock().unwrap().requests > 0);
+                drop(inner);
+                outer.finish(&Ok::<(), nyaterm_core::CloudSyncError>(()));
+            }
+            let deadline = Instant::now() + Duration::from_secs(60);
+            loop {
+                let result = run_auto_sync(
+                    &store,
+                    &runtime,
+                    AutoSyncRequest {
+                        trigger: AutoSyncTrigger::Startup,
+                        change_elapsed: Duration::ZERO,
+                        pull_safe: true,
+                        remote_available: false,
+                    },
+                    &|| panic!("startup skip must not request apply permission"),
+                    &AutoSyncOperationControls::default(),
+                )
+                .unwrap();
+                if matches!(result, AutoSyncResult::Busy) {
+                    assert!(Instant::now() < deadline);
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
+                assert!(matches!(
+                    result,
+                    AutoSyncResult::Skipped(AutoSyncSkipReason::StartupCheckDisabled)
+                ));
+                break;
+            }
+        });
+        let bytes = capture.0.lock().unwrap();
+        let entries: Vec<serde_json::Value> = std::str::from_utf8(&bytes)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let fields: Vec<_> = entries
+            .iter()
+            .map(|entry| &entry["fields"])
+            .filter(|fields| fields["trigger"].is_string())
+            .collect();
+        assert_eq!(
+            fields
+                .iter()
+                .filter(|fields| fields["trigger"] == "fixture_network")
+                .count(),
+            1
+        );
+        assert!(
+            !fields
+                .iter()
+                .any(|fields| fields["trigger"] == "fixture_nested")
+        );
+        let skipped = fields
+            .iter()
+            .find(|fields| fields["outcome"] == "skipped")
+            .unwrap();
+        assert_eq!(skipped["skip_reason"], "startup_check_disabled");
+        assert!(skipped["duration_ms"].is_u64());
+        for field in [
+            "requests",
+            "uploaded_bytes",
+            "downloaded_bytes",
+            "not_modified",
+            "cache_hits",
+            "full_validations",
+        ] {
+            assert_eq!(skipped[field], 0, "stale {field}");
+        }
+        assert!(
+            !std::str::from_utf8(&bytes)
+                .unwrap()
+                .contains("fixture-body")
+        );
+    }
+
+    #[test]
+    fn root_io_scopes_clear_counters_after_error_and_unwinding() {
+        use nyaterm_core::CloudSyncError;
+
+        {
+            let mut scope = IoScope::new("fixture_error");
+            scope.stats.lock().unwrap().requests = 22;
+            scope.finish(&Err::<(), _>(CloudSyncError::Cancelled));
+        }
+        let unwound = std::panic::catch_unwind(|| {
+            let scope = IoScope::new("fixture_panic");
+            assert!(scope.root);
+            assert_eq!(scope.stats.lock().unwrap().requests, 0);
+            scope.stats.lock().unwrap().requests = 42;
+            panic!("fixture scope panic");
+        });
+        assert!(unwound.is_err());
+        let scope = IoScope::new("fixture_after_panic");
+        assert!(scope.root);
+        assert_eq!(scope.stats.lock().unwrap().requests, 0);
+    }
 
     #[test]
     fn cloud_sync_cache_context_is_shared_and_isolates_accounts_passwords_roots_and_databases() {
