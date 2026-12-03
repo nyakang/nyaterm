@@ -12,7 +12,6 @@ impl NyaTermApp {
         &self,
     ) -> SettingsWorkspaceLayoutDraft {
         SettingsWorkspaceLayoutDraft {
-            selected_mode: self.workspace_layout_mode(),
             standard: WorkspaceLayoutPreferenceDraft::from_profile(
                 self.workspace_layout_profile(BaseLayoutMode::Standard),
             ),
@@ -22,26 +21,15 @@ impl NyaTermApp {
         }
     }
 
-    pub(in crate::features) fn stage_workspace_layout_mode(
-        &mut self,
-        mode: BaseLayoutMode,
-        cx: &mut Context<Self>,
-    ) {
-        if self.settings.edit_workspace_layout_draft(|draft| {
-            draft.selected_mode = mode.effective();
-        }) {
-            self.workspace_layout_draft_changed(cx);
-        }
-    }
-
     pub(in crate::features) fn stage_workspace_layout_option(
         &mut self,
         id: &str,
         value: &str,
         cx: &mut Context<Self>,
     ) {
+        let mode = self.workspace_layout_mode();
         if self.settings.edit_workspace_layout_draft(|draft| {
-            let preference = draft.selected_mut();
+            let preference = draft.profile_mut(&mode);
             match id {
                 "workspace-layout-titlebar" => {
                     preference.overrides.title_bar = match value {
@@ -79,8 +67,9 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn reset_workspace_layout_draft(&mut self, cx: &mut Context<Self>) {
+        let mode = self.workspace_layout_mode();
         if self.settings.edit_workspace_layout_draft(|draft| {
-            let preference = draft.selected_mut();
+            let preference = draft.profile_mut(&mode);
             preference.overrides.title_bar = LayoutTitleBar::Auto;
             preference.overrides.activity_bars = LayoutActivityBars::Auto;
             preference.overrides.bottom_panel = LayoutBottomPanel::Auto;
@@ -119,9 +108,6 @@ impl NyaTermApp {
                     cx,
                 );
             }
-        }
-        if live.selected_mode != merged.selected_mode {
-            self.set_workspace_layout_mode(merged.selected_mode, cx);
         }
         true
     }

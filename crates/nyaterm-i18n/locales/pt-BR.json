@@ -5888,7 +5888,7 @@
     "compactDesc": "Mantenha as ferramentas habituais com menos espaço entre os controles.",
     "focus": "Foco",
     "focusDesc": "Oculte temporariamente os painéis auxiliares e mantenha seu trabalho.",
-    "focusHint": "Padrão, Compacto e as opções personalizadas entram em vigor após Aplicar. Foco afeta esta janela imediatamente e restaura o layout anterior ao sair.",
+    "focusHint": "Os modos de layout entram em vigor imediatamente; Cancelar não desfaz a mudança de modo. As opções personalizadas entram em vigor após Aplicar. Sair do Foco restaura o layout anterior.",
     "settings": "Configurações de layout…",
     "activityBars": "Barras de atividades",
     "titleBar": "Barra de título e abas",

@@ -5888,7 +5888,7 @@
     "compactDesc": "Conservez les outils habituels avec des commandes moins espacées.",
     "focus": "Concentration",
     "focusDesc": "Masquez temporairement les panneaux auxiliaires et conservez votre travail.",
-    "focusHint": "Les modes Standard, Compact et les options personnalisées prennent effet après Appliquer. Concentration agit immédiatement sur cette fenêtre et restaure la disposition précédente à la sortie.",
+    "focusHint": "Les modes de disposition s’appliquent immédiatement ; Annuler ne rétablit pas le mode précédent. Les options personnalisées prennent effet après application. Quitter le mode Concentration restaure la disposition précédente.",
     "settings": "Paramètres de disposition…",
     "activityBars": "Barres d’activités",
     "titleBar": "Barre de titre et onglets",

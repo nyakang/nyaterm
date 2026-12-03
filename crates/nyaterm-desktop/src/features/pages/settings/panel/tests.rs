@@ -1928,3 +1928,143 @@ fn cloud_provider_fields_fill_their_columns_and_stack_in_narrow_panes() {
         }
     }
 }
+
+struct WorkspaceLayoutHost {
+    panel: Entity<SettingsPanel>,
+    width: f32,
+}
+
+impl Render for WorkspaceLayoutHost {
+    fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        let body = self.panel.update(cx, |panel, cx| {
+            panel.content_width = self.width;
+            panel.workspace_layout_settings_section(cx)
+        });
+        div().w(px(self.width)).child(body)
+    }
+}
+
+#[test]
+fn workspace_layout_cards_switch_immediately_and_paint_one_selection_in_both_themes() {
+    use nyaterm_core::models::workspace_layout::BaseLayoutMode;
+
+    let dir = TestConfigDir::new("nyaterm-layout-card-selection");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, dir.path());
+    app.update(&mut cx, |app, cx| {
+        app.open_page(NavItem::Settings, cx);
+        app.focus_settings_tab(SettingsTab::Appearance, cx);
+        app.sync_component_theme(cx);
+        app.flush_settings_panel_snapshots(cx);
+    });
+    let panel = app.read_with(&cx, |app, _| app.settings_panel.clone());
+    let (host, vcx) = cx.add_window_view(|_, _| WorkspaceLayoutHost { panel, width: 900. });
+    vcx.simulate_resize(gpui::size(px(1200.), px(4000.)));
+    let draw = |vcx: &mut VisualTestContext| {
+        for _ in 0..3 {
+            vcx.run_until_parked();
+            vcx.update(|window, cx| {
+                window.refresh();
+                _ = window.draw(cx);
+            });
+        }
+    };
+    let ids = [
+        "workspace-layout-standard",
+        "workspace-layout-compact",
+        "workspace-layout-focus",
+    ];
+    for theme in ["github-dark", "github-light"] {
+        app.update(vcx, |app, cx| {
+            app.update_appearance_theme(theme, cx);
+            app.sync_component_theme(cx);
+            app.flush_settings_panel_snapshots(cx);
+        });
+        for width in [900., 360.] {
+            host.update(vcx, |host, cx| {
+                host.width = width;
+                cx.notify();
+            });
+            draw(vcx);
+            for selected in [0, 1, 2, 2, 0] {
+                let before = ids.map(|id| vcx.debug_bounds(id).expect("layout card"));
+                vcx.simulate_click(before[selected].center(), Modifiers::default());
+                draw(vcx);
+                let palette = app.read_with(vcx, |app, _| {
+                    assert_eq!(app.workspace_focus_active(), selected == 2);
+                    assert_eq!(
+                        app.workspace_layout_mode(),
+                        if selected == 0 {
+                            BaseLayoutMode::Standard
+                        } else {
+                            BaseLayoutMode::Compact
+                        }
+                    );
+                    app.theme_palette()
+                });
+                for (index, id) in ids.iter().enumerate() {
+                    let bounds = vcx.debug_bounds(id).expect("layout card after selection");
+                    assert_eq!(bounds, before[index], "selection must not move cards");
+                    assert!(bounds.left() >= px(0.) && bounds.right() <= px(width));
+                    let (fill, border) = vcx.update(|window, _| {
+                        let scale = window.scale_factor();
+                        let background: gpui::Background = gpui::rgb(palette.surface_elevated)
+                            .blend(gpui::rgb(palette.primary).opacity(0.12))
+                            .into();
+                        let quads = window.painted_quads();
+                        // GPUI snaps to device pixels and paints rounded fills and borders separately.
+                        let card_quads = quads
+                            .iter()
+                            .filter(|quad| {
+                                let painted = quad.bounds.map(|value| px(value.0 / scale));
+                                [
+                                    (painted.left(), bounds.left()),
+                                    (painted.top(), bounds.top()),
+                                    (painted.right(), bounds.right()),
+                                    (painted.bottom(), bounds.bottom()),
+                                ]
+                                .iter()
+                                .all(|(painted, layout)| {
+                                    f32::from(*painted - *layout).abs() <= 0.51 / scale
+                                })
+                            })
+                            .collect::<Vec<_>>();
+                        (
+                            card_quads.iter().any(|quad| quad.background == background),
+                            card_quads.iter().any(|quad| {
+                                quad.border_color == gpui::Hsla::from(gpui::rgb(palette.primary))
+                                    && quad.border_widths.top.0 > 0.
+                            }),
+                        )
+                    });
+                    assert_eq!(fill, index == selected, "{id}: {theme}, width {width}");
+                    if index == selected {
+                        assert!(border, "selected card needs an accent border: {id}");
+                    }
+                    // An unselected card can retain a separate accent-colored keyboard focus ring.
+                }
+            }
+            // Pointer activation deliberately preserves focus. Traverse from the section's start.
+            vcx.update(|window, cx| {
+                window.blur(cx);
+                window.focus_next(cx);
+            });
+            draw(vcx);
+            vcx.update(|window, cx| window.focus_next(cx));
+            draw(vcx);
+            let keystroke = gpui::Keystroke::parse("enter").unwrap();
+            vcx.simulate_event(gpui::KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            vcx.simulate_event(gpui::KeyUpEvent { keystroke });
+            draw(vcx);
+            app.read_with(vcx, |app, _| {
+                assert_eq!(app.workspace_layout_mode(), BaseLayoutMode::Compact);
+                assert!(!app.workspace_focus_active());
+            });
+        }
+    }
+}

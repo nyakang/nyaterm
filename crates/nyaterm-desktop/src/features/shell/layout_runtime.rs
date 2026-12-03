@@ -238,6 +238,13 @@ impl NyaTermApp {
         self.finish_workspace_layout_change(was_visible, cx);
     }
 
+    /// Selecting Focus is idempotent; the shortcut and exit button still toggle it.
+    pub(in crate::features) fn enter_workspace_focus(&mut self, cx: &mut Context<Self>) {
+        if !self.workspace_focus_active() {
+            self.toggle_workspace_focus(cx);
+        }
+    }
+
     pub(in crate::features) fn toggle_workspace_focus(&mut self, cx: &mut Context<Self>) {
         let was_visible = self.transfer_browser_is_visible();
         self.shell.layout.focus_pinned = [false; 2];
