@@ -2489,6 +2489,8 @@
     "outline": "Outline",
     "outlineEmpty": "No headings in this note",
     "syncScroll": "Sync source and preview scrolling",
+    "enableSyncScroll": "Enable synchronized scrolling",
+    "disableSyncScroll": "Disable synchronized scrolling",
     "resetSplit": "Reset split to equal widths",
     "layout": "Note layout",
     "runClearTarget": "Clear execution target",

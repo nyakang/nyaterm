@@ -2489,6 +2489,8 @@
     "outline": "Plan",
     "outlineEmpty": "Cette note ne contient aucun titre",
     "syncScroll": "Synchroniser le défilement de la source et de l’aperçu",
+    "enableSyncScroll": "Activer le défilement synchronisé",
+    "disableSyncScroll": "Désactiver le défilement synchronisé",
     "resetSplit": "Rétablir des volets de même largeur",
     "layout": "Disposition de la note",
     "runClearTarget": "Effacer la cible d’exécution",

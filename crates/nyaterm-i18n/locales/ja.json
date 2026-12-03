@@ -2489,6 +2489,8 @@
     "outline": "アウトライン",
     "outlineEmpty": "このノートには見出しがありません",
     "syncScroll": "ソースとプレビューのスクロールを同期",
+    "enableSyncScroll": "同期スクロールを有効にする",
+    "disableSyncScroll": "同期スクロールを無効にする",
     "resetSplit": "分割幅を均等に戻す",
     "layout": "ノートのレイアウト",
     "runClearTarget": "実行先を解除",
