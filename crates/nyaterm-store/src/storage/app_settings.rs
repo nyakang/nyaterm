@@ -2124,6 +2124,38 @@ impl ConnectionStore {
         })
     }
 
+    /// Update one window's auxiliary layout without replacing its sessions or other windows.
+    pub fn save_workspace_ui_state(
+        &self,
+        workspace_id: WorkspaceId,
+        mut ui: WorkspaceUiState,
+    ) -> Result<(), StorageError> {
+        let mut manifest = self.load_workspace_restore_manifest()?;
+        if let Some(profiles) = &ui.layout_profiles
+            && profiles.is_supported()
+        {
+            let panels = profiles.profile(&profiles.effective_mode()).panels.clone();
+            panels.apply_to_ui(&mut ui);
+        }
+        if let Some(workspace) = manifest
+            .workspaces
+            .iter_mut()
+            .find(|entry| entry.id == workspace_id)
+        {
+            ui.preserve_unknown_from(&workspace.ui);
+            workspace.ui = ui;
+            workspace.revision = workspace.revision.saturating_add(1);
+        } else {
+            let mut workspace = WorkspaceRestoreState::empty(workspace_id);
+            workspace.ui = ui;
+            manifest.workspaces.push(workspace);
+        }
+        if manifest.most_recent_workspace_id.is_none() {
+            manifest.most_recent_workspace_id = Some(workspace_id);
+        }
+        self.save_workspace_restore_manifest(&manifest)
+    }
+
     pub fn save_workspace_restore_manifest(
         &self,
         manifest: &WorkspaceRestoreManifest,
@@ -2239,6 +2271,29 @@ impl ConnectionStore {
                 &["ui", "panel_stack_sizes"],
                 serde_json::to_value(&workspace.ui.panel_stack_sizes)?,
             );
+            if let Some(profiles) = &workspace.ui.layout_profiles
+                && profiles.is_supported()
+            {
+                let activity = &profiles.profile(&profiles.effective_mode()).activity_bar;
+                for (key, entries) in [
+                    ("left_top", &activity.left_top),
+                    ("left_bottom", &activity.left_bottom),
+                    ("right_top", &activity.right_top),
+                    ("right_bottom", &activity.right_bottom),
+                    ("hidden_items", &activity.hidden_items),
+                ] {
+                    set_nested_json_value(
+                        &mut value,
+                        &["ui", "activity_bar_layout", key],
+                        string_vec_json_value(entries, 32),
+                    );
+                }
+                set_nested_json_value(
+                    &mut value,
+                    &["ui", "activity_bar_layout", "show_labels"],
+                    serde_json::Value::Bool(activity.show_labels),
+                );
+            }
         }
         self.save_settings_value(&value)
     }

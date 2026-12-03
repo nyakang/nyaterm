@@ -38,6 +38,7 @@ use super::SettingsPanel;
 /// content opacity must travel inside the snapshot to reach it.
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::features) struct SettingsChrome {
+    pub metrics: nyaterm_ui::sizing::UiMetrics,
     pub palette: ThemePalette,
     /// The page's single tinted layer, honouring content opacity.
     pub surface: gpui::Rgba,
@@ -132,6 +133,9 @@ impl SettingsSnapshot {
 #[derive(Clone, PartialEq)]
 pub(in crate::features) struct SettingsPresentation {
     pub(in crate::features) summary: Arc<AppSettingsSummary>,
+    pub(in crate::features) workspace_layout:
+        Option<crate::features::settings::SettingsWorkspaceLayoutDraft>,
+    pub(in crate::features) workspace_focus_active: bool,
     pub(in crate::features) startup_options: Arc<[NyaSelectOption]>,
     pub(in crate::features) theme_options: Arc<[(String, String)]>,
     pub(in crate::features) system_appearance: nyaterm_core::themes::appearance::SystemAppearance,
@@ -167,6 +171,8 @@ impl SettingsPresentation {
     pub(super) fn empty(cx: &mut Context<SettingsPanel>) -> Self {
         Self {
             summary: Arc::new(AppSettingsSummary::default()),
+            workspace_layout: None,
+            workspace_focus_active: false,
             startup_options: Arc::from([]),
             theme_options: nyaterm_ui::available_themes(&Default::default()).into(),
             system_appearance: Default::default(),

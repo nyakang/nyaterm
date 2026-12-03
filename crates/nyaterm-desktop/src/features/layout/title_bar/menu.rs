@@ -3,13 +3,15 @@ use rust_i18n::t;
 use std::borrow::Cow;
 
 use gpui::{App, Context};
+use nyaterm_core::models::workspace_layout::BaseLayoutMode;
 use nyaterm_core::packaging;
 use nyaterm_ui::{NyaAppMenuBar, NyaDialogWindowExt as _, NyaMenuItem};
 
 use super::definition::{TitleMenuCommand, TitleMenuDefinition, TitleMenuKind};
 use crate::features::NyaTermApp;
 use crate::models::{
-    ActivityBarEntry, ActivityBarZone, NavItem, PanelOpenMode, PanelSide, SmartSplitMode, TitleMenu,
+    ActivityBarEntry, ActivityBarZone, NavItem, PanelOpenMode, PanelSide, SettingsTab,
+    SmartSplitMode, TitleMenu,
 };
 
 impl NyaTermApp {
@@ -183,6 +185,17 @@ impl NyaTermApp {
             TitleMenuCommand::SessionToolbarAction { session_id, action } => {
                 self.execute_session_toolbar_action(session_id, *action, window, cx);
             }
+            TitleMenuCommand::SetWorkspaceLayoutMode(mode) => {
+                self.set_workspace_layout_mode(mode.clone(), cx);
+                self.focus_active_workspace_surface(window, cx);
+            }
+            TitleMenuCommand::ToggleWorkspaceFocus => {
+                self.toggle_workspace_focus(cx);
+                self.focus_active_workspace_surface(window, cx);
+            }
+            TitleMenuCommand::WorkspaceLayoutSettings => {
+                self.open_settings_page(Some(SettingsTab::Appearance), cx);
+            }
             TitleMenuCommand::TogglePanelFloating => {
                 let mode = if self.shell.panel_open_mode().is_floating() {
                     PanelOpenMode::Docked
@@ -341,6 +354,11 @@ impl NyaTermApp {
             .as_deref()
             .unwrap_or("");
         vec![
+            TitleMenuDefinition::submenu(
+                t!("workspaceLayout.title"),
+                self.workspace_layout_menu_definitions(cx),
+            )
+            .icon("icons/menu/sidebar.svg"),
             TitleMenuDefinition::submenu(t!("menu.theme"), self.title_theme_menu_items(cx))
                 .icon("icons/menu/palette.svg"),
             TitleMenuDefinition::submenu(
@@ -542,6 +560,43 @@ impl NyaTermApp {
                     .checked(checked)
                     .command(TitleMenuCommand::SetLanguage(locale.to_string()))
             })
+            .collect()
+    }
+
+    pub(crate) fn workspace_layout_menu_definitions(&self, _cx: &App) -> Vec<TitleMenuDefinition> {
+        let mode = self.workspace_layout_mode();
+        let focused = self.workspace_focus_active();
+        vec![
+            TitleMenuDefinition::action(t!("workspaceLayout.standard"))
+                .checked(!focused && mode == BaseLayoutMode::Standard)
+                .command(TitleMenuCommand::SetWorkspaceLayoutMode(
+                    BaseLayoutMode::Standard,
+                )),
+            TitleMenuDefinition::action(t!("workspaceLayout.compact"))
+                .checked(!focused && mode == BaseLayoutMode::Compact)
+                .command(TitleMenuCommand::SetWorkspaceLayoutMode(
+                    BaseLayoutMode::Compact,
+                )),
+            TitleMenuDefinition::action(t!("workspaceLayout.focus"))
+                .checked(focused)
+                .shortcut(
+                    self.display_shortcut_for("view.toggleWorkspaceFocus", "Ctrl+Alt+Shift+F"),
+                )
+                .command(TitleMenuCommand::ToggleWorkspaceFocus),
+            TitleMenuDefinition::separator(),
+            TitleMenuDefinition::action(t!("workspaceLayout.settings"))
+                .icon("icons/settings.svg")
+                .command(TitleMenuCommand::WorkspaceLayoutSettings),
+        ]
+    }
+
+    pub(in crate::features) fn workspace_layout_menu_items(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Vec<NyaMenuItem> {
+        self.workspace_layout_menu_definitions(cx)
+            .into_iter()
+            .map(|item| item.into_window_item(cx))
             .collect()
     }
 

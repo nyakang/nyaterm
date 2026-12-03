@@ -173,7 +173,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if let Some(interval) = self.commands.set_quick_editor_segmented_mode(mode) {
-            self.reset_number_input("quick-command.editor.segmented-interval", &interval, cx);
+            self.reset_text_input("quick-command.editor.segmented-interval", &interval, cx);
             cx.notify();
         }
     }

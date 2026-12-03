@@ -122,6 +122,7 @@ pub(super) fn transcript_update(
     let mut invalidation = TranscriptInvalidation::default();
     if let Some(previous) = previous {
         invalidation.layout_changed = previous.chrome.palette != next.chrome.palette
+            || previous.chrome.metrics != next.chrome.metrics
             || previous.ui_font_family != next.ui_font_family
             || previous.chrome.viewport_width != next.chrome.viewport_width
             || previous.chrome.viewport_height != next.chrome.viewport_height;

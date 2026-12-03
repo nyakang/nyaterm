@@ -30,7 +30,8 @@ impl FileManagerWorkspace {
         let state = self.pane(pane);
         let columns = state.table_columns(self.pane_width(pane) - 2.);
         let width: f32 = columns.iter().map(|(_, width)| f32::from(*width)).sum();
-        let row_height = state.row_height;
+        let row_height = self.ui_metrics.file_row_height()
+            + self.ui_metrics.choose(state.row_height as f32 - 30., 0.);
         let scroll = state.list_scroll.clone();
         let horizontal = state.horizontal_scroll.clone();
         let endpoint = state.endpoint.clone();
@@ -65,7 +66,7 @@ impl FileManagerWorkspace {
                         if index == 0 {
                             div()
                                 .id(SharedString::from(format!("fm-parent-{}", pane.as_str())))
-                                .h(px(row_height as f32))
+                                .h(px(row_height))
                                 .w(px(width))
                                 .flex()
                                 .items_center()
@@ -420,7 +421,10 @@ impl FileManagerWorkspace {
                 pane.as_str()
             )))
             .w(px(width))
-            .h(px(state.row_height as f32))
+            .h(px(self.ui_metrics.file_row_height()
+                + self
+                    .ui_metrics
+                    .choose(state.row_height as f32 - 30., 0.)))
             .flex()
             .items_center()
             .overflow_hidden()

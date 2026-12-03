@@ -8,6 +8,7 @@ use nyaterm_remote_ops::docker::{
     DockerComposeProject, DockerComposeService, DockerContainer, DockerImage, DockerNetwork,
     DockerVolume, RemoteDockerOverview,
 };
+use nyaterm_ui::sizing::{UiDensity, UiMetrics};
 use nyaterm_ui::{NyaInputState, ThemePalette};
 
 use crate::actions::RemoteMonitorAction;
@@ -33,6 +34,7 @@ struct DockerListFixture {
     tab: DockerTab,
     scroll: UniformListScrollHandle,
     palette: ThemePalette,
+    metrics: UiMetrics,
 }
 
 impl DockerListFixture {
@@ -56,6 +58,7 @@ impl DockerListFixture {
 
 impl Render for DockerListFixture {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        nyaterm_ui::sizing::publish_window_metrics(window, self.metrics, cx);
         let overview = self.state.overview.as_ref().unwrap();
         let data = match self.tab {
             DockerTab::Containers => {
@@ -69,6 +72,7 @@ impl Render for DockerListFixture {
             }
         };
         let chrome = PanelChrome {
+            metrics: self.metrics,
             palette: self.palette,
             surface: rgb(self.palette.surface),
             transparent_surface: rgb(self.palette.surface),
@@ -165,6 +169,7 @@ fn fixture(
         tab: DockerTab::Containers,
         scroll: UniformListScrollHandle::new(),
         palette: nyaterm_ui::theme_palette("github-dark"),
+        metrics: UiMetrics::default(),
         state: DockerPresentationState {
             overview: Some(Arc::new(overview(count))),
             loaded_resources: TABS.into_iter().collect(),
@@ -212,12 +217,17 @@ fn docker_rows_keep_two_lines_and_actions_inside_narrow_panels() {
     let fixture = fixture(&mut cx, 2, Rc::default());
     let (_, cx) =
         cx.add_window_view(|window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
-    for theme in ["github-dark", "github-light"] {
+    for (theme, density) in ["github-dark", "github-light"]
+        .into_iter()
+        .flat_map(|theme| [UiDensity::Standard, UiDensity::Compact].map(|density| (theme, density)))
+    {
+        let metrics = UiMetrics::new(density);
         for width in [200., 320., 480.] {
             cx.simulate_resize(size(px(width), px(320.)));
             for tab in TABS {
                 fixture.update(cx, |fixture, cx| {
                     fixture.tab = tab;
+                    fixture.metrics = metrics;
                     fixture.palette = nyaterm_ui::theme_palette(theme);
                     nyaterm_ui::apply_component_theme(
                         fixture.palette,
@@ -233,11 +243,15 @@ fn docker_rows_keep_two_lines_and_actions_inside_narrow_panels() {
                 let next = row_bounds(cx, &fixture, 1).expect("second row");
                 let title = bounds(cx, format!("{id}-title")).unwrap();
                 let detail = bounds(cx, format!("{id}-detail")).unwrap();
-                assert_eq!(row.size.height, px(56.), "{tab:?}/{width}/{theme}");
+                assert_eq!(
+                    row.size.height,
+                    px(metrics.docker_row_height()),
+                    "{tab:?}/{width}/{theme}/{density:?}"
+                );
                 assert_eq!(next.top(), row.bottom(), "no card gaps");
                 assert_eq!(
                     row.top(),
-                    px(88.),
+                    px(metrics.choose(88., 80.)),
                     "search and tabs directly precede the list"
                 );
                 assert!(
@@ -264,9 +278,15 @@ fn docker_virtual_lists_reach_the_last_row_at_the_same_height() {
     let (_, cx) =
         cx.add_window_view(|window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
     cx.simulate_resize(size(px(320.), px(320.)));
-    for tab in TABS.into_iter().filter(|tab| *tab != DockerTab::Compose) {
+    for (tab, density) in TABS
+        .into_iter()
+        .filter(|tab| *tab != DockerTab::Compose)
+        .flat_map(|tab| [UiDensity::Standard, UiDensity::Compact].map(|density| (tab, density)))
+    {
+        let metrics = UiMetrics::new(density);
         fixture.update(cx, |fixture, cx| {
             fixture.tab = tab;
+            fixture.metrics = metrics;
             fixture.scroll = UniformListScrollHandle::new();
             cx.notify();
         });
@@ -280,7 +300,7 @@ fn docker_virtual_lists_reach_the_last_row_at_the_same_height() {
         });
         draw(cx);
         let last = row_bounds(cx, &fixture, 99).expect("last row reachable");
-        assert_eq!(last.size.height, px(56.));
+        assert_eq!(last.size.height, px(metrics.docker_row_height()));
         assert!(last.bottom() <= px(312.));
         assert!(row_bounds(cx, &fixture, 0).is_none());
     }

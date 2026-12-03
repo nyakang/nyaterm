@@ -3,7 +3,7 @@ use rust_i18n::t;
 
 use gpui::{
     AnyElement, Context, IntoElement, KeyDownEvent, ListHorizontalSizingBehavior, MouseButton,
-    MouseDownEvent, SharedString, UniformListScrollHandle, div,
+    MouseDownEvent, SharedString, div,
     prelude::{
         FluentBuilder as _, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled,
     },
@@ -18,7 +18,6 @@ use nyaterm_core::connection_list::ConnectionImportReportView;
 use nyaterm_core::connection_list::ConnectionSortMode;
 use nyaterm_ui::ThemePalette;
 
-use super::CONNECTION_LIST_ROW_HEIGHT_PX;
 use super::actions::ConnectionRowActionsDecoration;
 use super::rows::{connection_inline_group_editor_row, connection_section, saved_connection_row};
 use crate::forms::{connection_tree_indent_px, icon_action_button, icon_action_button_styled};
@@ -34,7 +33,7 @@ use nyaterm_core::connection_list::ConnectionListRow;
 /// `ConnectionPanel::dispatch`.
 pub(crate) fn connections_panel(
     panel: &mut ConnectionPanel,
-    window: &mut gpui::Window,
+    _window: &mut gpui::Window,
     cx: &mut Context<ConnectionPanel>,
 ) -> AnyElement {
     // Before the first flush there is nothing to draw and nothing to draw it from.
@@ -58,14 +57,7 @@ pub(crate) fn connections_panel(
     let nothing_matched = flat_rows.is_empty();
     let widest_row = snapshot.widest_row;
 
-    let list_scroll = window
-        .use_keyed_state(
-            SharedString::from("connections-list-scroll-handle"),
-            cx,
-            |_, _| UniformListScrollHandle::new(),
-        )
-        .read(cx)
-        .clone();
+    let list_scroll = panel.list_scroll.clone();
 
     let mut list = div()
         .id(SharedString::from("connections-list-scroll"))
@@ -169,7 +161,7 @@ pub(crate) fn connections_panel(
                         // their `min_w(relative(1.))` and still overflow it when
                         // the name is long. It tracks the horizontal scroll.
                         let item = div()
-                            .h(px(CONNECTION_LIST_ROW_HEIGHT_PX))
+                            .h(px(snapshot.chrome.metrics.connection_row_height()))
                             .w_full()
                             .flex_none()
                             .flex()
@@ -183,7 +175,8 @@ pub(crate) fn connections_panel(
                                             .ml(px(8. + depth as f32 * 16.))
                                             .mr_2()
                                             .flex_1()
-                                            .h(px(30.))
+                                            .h(px(snapshot.chrome.metrics.connection_row_height()
+                                                - 4.))
                                             .rounded_sm()
                                             .border_1()
                                             .border_color(rgb(palette.link))
@@ -636,7 +629,13 @@ fn connections_search_bar(
                 .flex()
                 .items_center()
                 .on_click(|_, _, cx| cx.stop_propagation())
-                .child(search_input.compact().bare().trailing(close));
+                .child(
+                    search_input
+                        .metrics(chrome.metrics)
+                        .compact()
+                        .bare()
+                        .trailing(close),
+                );
             (None, Some(overlay.into_any_element()))
         } else {
             let compact = div()
@@ -651,14 +650,14 @@ fn connections_search_bar(
                 .on_click(cx.listener(|panel, _, window, cx| {
                     panel.dispatch(A::FocusSearch, Some(window), cx);
                 }))
-                .child(search_input.compact().bare());
+                .child(search_input.metrics(chrome.metrics).compact().bare());
             (Some(compact.into_any_element()), None)
         };
 
     // Tauri search strip: px-2 py-1.5, input h-7.
     div()
         .relative()
-        .h(px(36.))
+        .h(px(chrome.metrics.panel_header_height()))
         .px_2()
         .flex()
         .items_center()

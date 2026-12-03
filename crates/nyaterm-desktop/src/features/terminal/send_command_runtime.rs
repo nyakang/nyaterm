@@ -1,4 +1,6 @@
-use crate::features::commands::staged::{StagedCommandHistory, StagedQuickCommandTarget};
+use crate::features::commands::staged::{
+    StagedCommandDelay, StagedCommandHistory, StagedQuickCommandTarget,
+};
 use crate::features::terminal::terminal_runtime::StagedCommandInput;
 use futures::{FutureExt as _, StreamExt as _};
 use std::sync::atomic::Ordering;
@@ -179,7 +181,7 @@ impl NyaTermApp {
             SendCommandTarget::Current | SendCommandTarget::Sessions(_)
         );
         let skipped = resolution.unavailable();
-        let interval = Duration::from_secs_f64(run.interval_seconds);
+        let interval = Duration::from_millis(run.interval_ms);
         self.shell.set_status(format!(
             "sending {units_per_round} unit(s), {skipped} unavailable target(s) skipped"
         ));
@@ -211,7 +213,10 @@ impl NyaTermApp {
                             history: StagedCommandHistory::default(),
                             plan,
                             pending,
-                            ready_at: now + if round > 1 { interval } else { Duration::ZERO },
+                            delay: StagedCommandDelay::new(
+                                now,
+                                if round > 1 { interval } else { Duration::ZERO },
+                            ),
                             finished: false,
                         }
                     })
@@ -499,10 +504,8 @@ fn normalize_send_command_control_input(control: SendCommandControlFocus, text: 
                 ch.is_ascii_digit() || matches!(ch, 'i' | 'n' | 'f' | 'I' | 'N' | 'F' | '∞')
             })
             .collect(),
-        SendCommandControlFocus::Interval => text
-            .chars()
-            .filter(|ch| ch.is_ascii_digit() || *ch == '.')
-            .collect(),
+        // Keep invalid drafts visible so validation rejects them rather than changing their value.
+        SendCommandControlFocus::Interval => text.to_string(),
     }
 }
 
@@ -519,10 +522,12 @@ mod control_input_tests {
     }
 
     #[test]
-    fn interval_input_keeps_decimal_characters() {
-        assert_eq!(
-            normalize_send_command_control_input(SendCommandControlFocus::Interval, "1s.25"),
-            "1.25"
-        );
+    fn interval_input_preserves_values_for_validation() {
+        for value in ["300.001", "-1", "1s.25", "0.0001", "18446744073709551.615"] {
+            assert_eq!(
+                normalize_send_command_control_input(SendCommandControlFocus::Interval, value),
+                value
+            );
+        }
     }
 }

@@ -11,7 +11,6 @@
 //! A panel needs no state of its own beyond the value it already keeps, and
 //! edits arrive as one event with the id attached.
 
-pub(in crate::features) use nyaterm_ui::presentation::number_input_box_from_state;
 use std::collections::HashMap;
 
 use gpui::{
@@ -20,8 +19,8 @@ use gpui::{
     prelude::FluentBuilder as _, px, rgb,
 };
 use nyaterm_ui::{
-    NYA_FORM_CONTROL_HEIGHT_PX, NyaInput, NyaInputEvent, NyaInputKind, NyaInputShell,
-    NyaInputState, NyaNumberInputEvent, NyaNumberInputOptions, NyaNumberInputState, NyaSearchInput,
+    NyaInput, NyaInputEvent, NyaInputKind, NyaInputShell, NyaInputState, NyaNumberInputEvent,
+    NyaNumberInputOptions, NyaNumberInputState, NyaSearchInput,
 };
 
 use super::NyaTermApp;
@@ -310,7 +309,7 @@ impl NyaTermApp {
         let id = id.into();
         let multi_line = setup.multi_line;
         let field = self.text_input(id.clone(), seed, setup, cx);
-        let shell = NyaInputShell::new(id, &field);
+        let shell = NyaInputShell::new(id, &field).metrics(self.effective_ui_metrics());
         if multi_line {
             shell.multi_line()
         } else {
@@ -329,7 +328,7 @@ impl NyaTermApp {
         let id = id.into();
         let multi_line = setup.multi_line;
         let field = self.text_input_with_language(id.clone(), seed, setup, Some(language), cx);
-        let shell = NyaInputShell::new(id, &field);
+        let shell = NyaInputShell::new(id, &field).metrics(self.effective_ui_metrics());
         if multi_line {
             shell.multi_line()
         } else {
@@ -346,7 +345,7 @@ impl NyaTermApp {
     ) -> impl IntoElement + use<I> {
         let id = id.into();
         let field = self.text_input(id.clone(), seed, setup, cx);
-        NyaSearchInput::new(id, &field)
+        NyaSearchInput::new(id, &field).metrics(self.effective_ui_metrics())
     }
 
     /// A caption above the input for `id`.
@@ -455,7 +454,12 @@ impl NyaTermApp {
         let id = id.into();
         let palette = self.theme_palette();
         let field = self.number_input(id.clone(), seed, setup, cx);
-        number_input_box_from_state(id, palette, field)
+        nyaterm_ui::presentation::number_input_box_from_state_with_metrics(
+            id,
+            palette,
+            field,
+            self.effective_ui_metrics(),
+        )
     }
 
     /// Push a value the runtime changed back into its input.
@@ -791,6 +795,7 @@ impl NyaTermApp {
 /// input only paints the text line.
 pub(in crate::features) fn ordinary_input_box(
     palette: crate::theme::ThemePalette,
+    metrics: nyaterm_ui::sizing::UiMetrics,
     id: impl Into<SharedString>,
     field: Entity<NyaInputState>,
     cx: &Context<NyaTermApp>,
@@ -802,7 +807,7 @@ pub(in crate::features) fn ordinary_input_box(
     div()
         .id(id)
         .debug_selector(move || debug_selector)
-        .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
+        .h(px(metrics.form_control_height()))
         .min_w_0()
         .px(px(ORDINARY_INPUT_SHELL_PADDING_X_PX))
         .flex()
@@ -848,7 +853,7 @@ mod tests {
     };
     use nyaterm_ui::{NyaNumberInputOptions, NyaNumberInputState};
 
-    use super::number_input_box_from_state;
+    use nyaterm_ui::presentation::number_input_box_from_state;
 
     struct NumberBoxFixture {
         field: Entity<NyaNumberInputState>,

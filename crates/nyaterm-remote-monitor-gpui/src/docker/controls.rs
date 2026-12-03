@@ -44,7 +44,10 @@ pub(crate) fn docker_tab_bar(
         loaded_resources,
     } = state;
     let DockerRenderContext {
-        palette, menu_bg, ..
+        palette,
+        menu_bg,
+        metrics,
+        ..
     } = context;
     let DockerTabBarLabels {
         tabs: labels,
@@ -118,7 +121,7 @@ pub(crate) fn docker_tab_bar(
     let mut bar = div()
         .id("docker-tab-bar")
         .relative()
-        .h(px(32.))
+        .h(px(metrics.form_control_height()))
         .flex_none()
         .flex()
         .items_center()
@@ -126,6 +129,7 @@ pub(crate) fn docker_tab_bar(
     bar = bar.child(
         div().min_w_0().flex_1().child(
             NyaTabs::new("docker-tabs")
+                .metrics(metrics)
                 .items(
                     visible_tabs
                         .iter()

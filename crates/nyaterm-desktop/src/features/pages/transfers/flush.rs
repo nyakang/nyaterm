@@ -44,6 +44,7 @@ impl NyaTermApp {
             }
         };
         TransferChrome {
+            metrics: self.effective_ui_metrics(),
             transparent_surface: self.shell_transparent_color(palette.surface),
             transparent_section_header: self.shell_transparent_color(palette.section_header),
             surface: self.shell_surface_color(palette.surface),

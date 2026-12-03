@@ -15,14 +15,14 @@ use nyaterm_core::truncate_preview;
 
 use crate::features::NyaTermApp;
 use crate::features::pages::remote::HostToolKind;
-use crate::features::view_widgets::{
-    conversation_panel_header_with_actions, panel_header_with_actions,
-};
 use crate::models::{
     ActivityBarZone, NavItem, NetworkTab, PanelOpenMode, PanelSide, RightFocus, SecurityAuthTab,
     SettingsTab,
 };
 use crate::theme::ThemePalette;
+use nyaterm_ui::presentation::{
+    conversation_panel_header_with_actions_with_metrics, panel_header_with_actions_with_metrics,
+};
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDialogWindowExt as _, NyaTooltip, nya_popup_is_active,
 };
@@ -33,11 +33,6 @@ type PanelStackMeasurements = Rc<RefCell<Vec<(String, f32)>>>;
 
 const EXCLUSIVE_PANEL_IDS: &[&str] = &["aiAssistant"];
 const NON_PANEL_IDS: &[&str] = &["settings", "lock", "quickCmdBar", "serialSend"];
-
-/// Fixed chrome sizes the floating containers are positioned against: the
-/// title bar sits above the workspace surface, and the activity rail is inset.
-const FLOATING_PANEL_TITLE_BAR_HEIGHT: f32 = 40.;
-const FLOATING_PANEL_ACTIVITY_BAR_WIDTH: f32 = 40.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SidePanelStackRenderMode {
@@ -105,10 +100,20 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn first_side_panel_on_side(&self, side: PanelSide) -> Option<NavItem> {
-        self.shell
-            .chrome
-            .activity_bar_layout
-            .first_panel_on_side_allowing(side, self.commands.quick_view_mode().is_sidebar())
+        let zones = match side {
+            PanelSide::Left => [ActivityBarZone::LeftTop, ActivityBarZone::LeftBottom],
+            PanelSide::Right => [ActivityBarZone::RightTop, ActivityBarZone::RightBottom],
+        };
+        zones
+            .into_iter()
+            .flat_map(|zone| self.activity_entries_for_zone(zone))
+            .find_map(|entry| {
+                NavItem::from_persistence_id(entry.persistence_id()).filter(|item| {
+                    !item.opens_settings()
+                        && (self.commands.quick_view_mode().is_sidebar()
+                            || *item != NavItem::QuickCommands)
+                })
+            })
     }
 
     pub(in crate::features) fn toggle_panel_multi_open(&mut self, cx: &mut Context<Self>) {
@@ -235,7 +240,17 @@ impl NyaTermApp {
         &mut self,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(side) = self.shell.panels.last_floating_side else {
+        let Some(side) = self
+            .shell
+            .panels
+            .last_floating_side
+            .into_iter()
+            .chain([PanelSide::Left, PanelSide::Right])
+            .find(|side| {
+                !self.workspace_focus_panel_pinned(*side)
+                    && self.shell.panels.floating_panel(*side).is_some()
+            })
+        else {
             return false;
         };
         self.close_floating_panel(side, cx);
@@ -244,11 +259,9 @@ impl NyaTermApp {
 
     /// Window-coordinate rectangle of an open floating overlay.
     ///
-    /// Derived from the same fixed offsets the render code uses
-    /// (`top_0/left(px(40.))` inside the surface that starts below the 40px
-    /// title bar), so the input path never reads layout.
+    /// Uses the same resolved chrome metrics as painting, without reading layout.
     fn floating_panel_window_bounds(&self, side: PanelSide) -> Option<Bounds<Pixels>> {
-        if !self.shell.panel_is_floating() {
+        if !self.shell.panel_is_floating() || self.workspace_focus_panel_pinned(side) {
             return None;
         }
         self.shell.panels.floating_panel(side)?;
@@ -261,12 +274,20 @@ impl NyaTermApp {
             PanelSide::Right => self.shell.right_panel_width(),
         };
         let left = match side {
-            PanelSide::Left => FLOATING_PANEL_ACTIVITY_BAR_WIDTH,
-            PanelSide::Right => viewport_width - FLOATING_PANEL_ACTIVITY_BAR_WIDTH - panel_width,
+            PanelSide::Left => {
+                self.workspace_activity_bar_width(crate::features::runtime_jobs::ActivitySide::Left)
+            }
+            PanelSide::Right => {
+                viewport_width
+                    - self.workspace_activity_bar_width(
+                        crate::features::runtime_jobs::ActivitySide::Right,
+                    )
+                    - panel_width
+            }
         };
-        let height = (viewport_height - FLOATING_PANEL_TITLE_BAR_HEIGHT).max(0.);
+        let height = (viewport_height - self.workspace_title_bar_height()).max(0.);
         Some(Bounds::new(
-            point(px(left), px(FLOATING_PANEL_TITLE_BAR_HEIGHT)),
+            point(px(left), px(self.workspace_title_bar_height())),
             size(px(panel_width), px(height)),
         ))
     }
@@ -446,7 +467,11 @@ impl NyaTermApp {
             return;
         }
         let browser_was_visible = self.transfer_browser_is_visible();
-        self.shell.panels.clear_floating();
+        for side in [PanelSide::Left, PanelSide::Right] {
+            if !self.workspace_focus_panel_pinned(side) {
+                self.shell.panels.set_floating_panel(side, None);
+            }
+        }
         self.transfer_browser_visibility_changed(browser_was_visible, cx);
         self.sync_host_tools(cx);
         cx.notify();
@@ -478,9 +503,10 @@ impl NyaTermApp {
         };
         let mut ordered = Vec::new();
         for zone in zones {
-            for id in self.shell.chrome.activity_bar_layout.zone(zone) {
+            for entry in self.activity_entries_for_zone(zone) {
+                let id = entry.persistence_id();
                 if open_set.contains(id) && self.is_stackable_panel_entry(id) {
-                    ordered.push(id.clone());
+                    ordered.push(id.to_string());
                 }
             }
         }
@@ -569,6 +595,7 @@ impl NyaTermApp {
             .side_for_entry(item.persistence_id())
             .or_else(|| item.is_left_panel().then_some(PanelSide::Left))
             .or_else(|| item.is_right_panel().then_some(PanelSide::Right))
+            .map(|side| self.workspace_panel_side(side))
     }
 
     pub(in crate::features) fn open_or_toggle_panel(
@@ -831,6 +858,7 @@ impl NyaTermApp {
     ) -> impl IntoElement {
         let close_button = (panel != NavItem::Plugins).then(|| {
             header_svg_icon_button(
+                self.effective_ui_metrics(),
                 self.theme_palette(),
                 match side {
                     PanelSide::Left => "floating-left-panel-close",
@@ -839,12 +867,44 @@ impl NyaTermApp {
                 "icons/window/close.svg",
                 t!("common.close"),
                 true,
-                cx.listener(move |this, _, _, cx| {
+                cx.listener(move |this, _, window, cx| {
                     this.close_floating_panel(side, cx);
+                    this.focus_active_workspace_surface(window, cx);
                 }),
             )
             .into_any_element()
         });
+        let close_button = if self.workspace_focus_active() {
+            Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        NyaButton::new(
+                            match side {
+                                PanelSide::Left => "focus-pin-left",
+                                PanelSide::Right => "focus-pin-right",
+                            },
+                            "",
+                        )
+                        .icon("icons/pin.svg")
+                        .compact()
+                        .tooltip(if self.workspace_focus_panel_pinned(side) {
+                            t!("quickCommands.unpin")
+                        } else {
+                            t!("quickCommands.pin")
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.toggle_workspace_focus_panel_pin(side, cx)
+                        })),
+                    )
+                    .children(close_button)
+                    .into_any_element(),
+            )
+        } else {
+            close_button
+        };
         self.single_side_panel(side, panel, close_button, window, cx)
     }
 
@@ -992,15 +1052,24 @@ impl NyaTermApp {
     ) -> AnyElement {
         let background = self.shell_transparent_color(palette.section_header);
         if panel == NavItem::AiAssistant {
-            conversation_panel_header_with_actions(
+            conversation_panel_header_with_actions_with_metrics(
                 self.ai_header_presentation().conversation_title,
                 palette,
                 background,
                 actions,
+                self.effective_ui_metrics(),
             )
             .into_any_element()
         } else {
-            panel_header_with_actions(title, meta, palette, background, actions).into_any_element()
+            panel_header_with_actions_with_metrics(
+                title,
+                meta,
+                palette,
+                background,
+                actions,
+                self.effective_ui_metrics(),
+            )
+            .into_any_element()
         }
     }
 
@@ -1174,6 +1243,7 @@ impl NyaTermApp {
                         .gap_1()
                         .children(sudo)
                         .child(header_svg_icon_button(
+                            self.effective_ui_metrics(),
                             palette,
                             "transfer-browser-open-file-manager",
                             "icons/file-manager.svg",
@@ -1199,6 +1269,7 @@ impl NyaTermApp {
                         // handler so a second click can toggle the menu closed.
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(header_svg_icon_button(
+                            self.effective_ui_metrics(),
                             palette,
                             "ai-header-history-toggle",
                             "icons/ai/history.svg",
@@ -1209,6 +1280,7 @@ impl NyaTermApp {
                             }),
                         ))
                         .child(header_svg_icon_button(
+                            self.effective_ui_metrics(),
                             palette,
                             "ai-header-open-settings",
                             "icons/ai/settings.svg",
@@ -1220,6 +1292,7 @@ impl NyaTermApp {
                             }),
                         ))
                         .child(header_svg_icon_button(
+                            self.effective_ui_metrics(),
                             palette,
                             "ai-header-new-chat",
                             "icons/ai/new.svg",
@@ -1241,6 +1314,7 @@ impl NyaTermApp {
                 };
                 Some(
                     header_svg_icon_button(
+                        self.effective_ui_metrics(),
                         palette,
                         "host-tools-header-refresh",
                         "icons/fe/refresh.svg",
@@ -1261,6 +1335,7 @@ impl NyaTermApp {
                 let app = cx.entity().downgrade();
                 Some(
                     header_svg_icon_button(
+                        self.effective_ui_metrics(),
                         palette,
                         "stats-header-refresh",
                         if manual_refreshing {
@@ -1303,6 +1378,7 @@ impl NyaTermApp {
                     && !self.remote_ops.gpu_is_pending();
                 Some(
                     header_svg_icon_button(
+                        self.effective_ui_metrics(),
                         palette,
                         "gpu-header-refresh",
                         "icons/fe/refresh.svg",
@@ -1323,6 +1399,7 @@ impl NyaTermApp {
                     && !self.remote_ops.npu_is_pending();
                 Some(
                     header_svg_icon_button(
+                        self.effective_ui_metrics(),
                         palette,
                         "npu-header-refresh",
                         "icons/fe/refresh.svg",
@@ -1342,6 +1419,7 @@ impl NyaTermApp {
                     && !self.remote_ops.process_is_pending();
                 Some(
                     header_svg_icon_button(
+                        self.effective_ui_metrics(),
                         palette,
                         "process-header-refresh",
                         "icons/fe/refresh.svg",
@@ -1369,6 +1447,7 @@ impl NyaTermApp {
                         .items_center()
                         .gap_1()
                         .child(header_svg_icon_button(
+                            self.effective_ui_metrics(),
                             palette,
                             "docker-header-refresh",
                             "icons/fe/refresh.svg",
@@ -1384,6 +1463,7 @@ impl NyaTermApp {
                                 .relative()
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                 .child(header_svg_icon_button(
+                                    self.effective_ui_metrics(),
                                     palette,
                                     "docker-header-more",
                                     "icons/session/more.svg",
@@ -1456,6 +1536,7 @@ impl NyaTermApp {
                         .items_center()
                         .gap_1()
                         .child(header_svg_icon_button(
+                            self.effective_ui_metrics(),
                             palette,
                             "sync-history-push-now",
                             "icons/fe/upload.svg",
@@ -1466,6 +1547,7 @@ impl NyaTermApp {
                             }),
                         ))
                         .child(header_svg_icon_button(
+                            self.effective_ui_metrics(),
                             palette,
                             "sync-history-pull-now",
                             "icons/fe/download.svg",
@@ -1476,6 +1558,7 @@ impl NyaTermApp {
                             }),
                         ))
                         .child(header_svg_icon_button(
+                            self.effective_ui_metrics(),
                             palette,
                             "sync-history-header-refresh",
                             "icons/fe/refresh.svg",
@@ -1577,6 +1660,7 @@ fn panel_meta_version_or_dash(value: &str) -> String {
 }
 
 fn header_svg_icon_button(
+    metrics: nyaterm_ui::sizing::UiMetrics,
     palette: ThemePalette,
     id: impl Into<String>,
     icon_path: &'static str,
@@ -1584,20 +1668,8 @@ fn header_svg_icon_button(
     enabled: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
-    header_svg_icon_button_with_color(palette, id, icon_path, tooltip, None, enabled, on_click)
-}
-
-fn header_svg_icon_button_with_color(
-    palette: ThemePalette,
-    id: impl Into<String>,
-    icon_path: &'static str,
-    tooltip: impl Into<String>,
-    icon_color: Option<u32>,
-    enabled: bool,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> gpui::Stateful<gpui::Div> {
-    nyaterm_ui::presentation::panel_header_icon_button(
-        palette, id, icon_path, tooltip, icon_color, enabled, on_click,
+    nyaterm_ui::presentation::panel_header_icon_button_with_metrics(
+        palette, id, icon_path, tooltip, None, enabled, metrics, on_click,
     )
 }
 

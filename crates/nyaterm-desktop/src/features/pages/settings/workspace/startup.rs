@@ -3,9 +3,7 @@ use gpui::{Context, IntoElement, div, prelude::*, px, rgb, rgba};
 use nyaterm_core::connection_tree::NodeKind;
 use nyaterm_core::models::sessions::{Group, SavedConnection};
 use nyaterm_core::models::startup::{StartupMode, supports_automatic_start};
-use nyaterm_ui::{
-    NYA_FORM_CONTROL_HEIGHT_PX, NyaRadioGroup, NyaScrollable, NyaSelect, NyaSelectOption,
-};
+use nyaterm_ui::{NyaRadioGroup, NyaScrollable, NyaSelect, NyaSelectOption};
 use rust_i18n::t;
 use std::collections::HashMap;
 
@@ -83,8 +81,8 @@ impl SettingsPanel {
         select.update(cx, |select, cx| select.set_searchable(true, cx));
         div()
             .w_full()
-            .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
-            .child(NyaSelect::new(&select))
+            .h(px(self.ui_metrics().form_control_height()))
+            .child(NyaSelect::new(&select).metrics(self.ui_metrics()))
     }
 
     pub(in crate::features::pages::settings) fn startup_settings_section(

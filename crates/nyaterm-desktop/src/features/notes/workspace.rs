@@ -239,11 +239,15 @@ pub(super) fn mount_editor(
         }
         let spec = ChildWindowSpec::document(editor.read(cx).note.title.clone(), 1040., 760.)
             .min_size(720., 480.);
-        let options = child_window_options(&spec, app.read(cx).shell.main_window(), cx);
+        let parent = app.read(cx).shell.main_window();
+        let options = child_window_options(&spec, parent, cx);
         let view = editor.clone();
         let weak = editor.downgrade();
         let close_app = app.downgrade();
         let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
+            if let Some(parent) = parent {
+                nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
+            }
             window.on_window_should_close(cx, move |_, cx| {
                 let Some(view) = weak.upgrade() else {
                     return true;

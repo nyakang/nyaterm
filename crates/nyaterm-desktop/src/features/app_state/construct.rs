@@ -545,6 +545,7 @@ impl NyaTermApp {
             #[cfg(test)]
             _test_config_dir: None,
         };
+        app.restore_workspace_layout_profiles(workspace_ui.layout_profiles.clone());
         if skipped_connections > 0 {
             app.shell.set_status(
                 t!("connection.skippedUnsupported", count = skipped_connections).to_string(),
@@ -657,4 +658,11 @@ fn apply_workspace_ui_to_settings(
     settings.ui_left_open_panels = ui.left_open_panels.clone();
     settings.ui_right_open_panels = ui.right_open_panels.clone();
     settings.ui_panel_stack_sizes = ui.panel_stack_sizes.clone().into_iter().collect();
+    if let Some(profiles) = &ui.layout_profiles
+        && profiles.is_supported()
+    {
+        profiles
+            .profile(&profiles.effective_mode())
+            .apply_to_settings(settings);
+    }
 }

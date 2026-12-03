@@ -29,6 +29,67 @@ impl Render for CommandPanelFixture {
 }
 
 #[test]
+fn send_interval_input_preserves_long_decimal_values_after_blur_and_locks_during_send() {
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let root = TestTempDir::new("nyaterm-send-long-interval-input");
+    let app = crate::features::test_support::app_with_visible_local_session(
+        &mut cx,
+        root.path(),
+        "interval-session",
+    );
+    app.update(&mut cx, |app, cx| {
+        app.sync_component_theme(cx);
+        app.set_bottom_panel_mode(BottomPanelMode::CommandSend);
+        app.send_command.apply_draft("one\ntwo".into());
+    });
+    let fixture_app = app.clone();
+    let (_, cx) = cx.add_window_view(move |_, cx| {
+        cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
+        CommandPanelFixture {
+            app: fixture_app,
+            width: 1200.,
+        }
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        _ = window.draw(cx);
+    });
+    let input = app.read_with(cx, |app, _| {
+        app.existing_text_input("send-command.tab.1.interval")
+            .unwrap()
+    });
+    for text in ["300.001", "3600", "18446744073709551.615"] {
+        cx.update(|window, cx| {
+            window.focus(&input.read(cx).component_focus_handle(cx), cx);
+        });
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(text);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| app.focus_send_command_composer(window, cx));
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            _ = window.draw(cx);
+        });
+        assert_eq!(input.read_with(cx, |input, cx| input.value(cx)), text);
+        app.read_with(cx, |app, cx| {
+            assert_eq!(app.send_command.presentation(cx).interval_input, text);
+            assert!(app.send_command.payload_statistics(None, cx).is_ok());
+        });
+    }
+    app.update(cx, |app, cx| {
+        app.send_command.begin_send(2);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        _ = window.draw(cx);
+    });
+    assert!(input.read_with(cx, |input, _| input.is_disabled()));
+}
+
+#[test]
 fn command_panel_keeps_editor_and_action_inside_empty_workspace_at_all_sizes() {
     let root = TestTempDir::new("nyaterm-command-panel-layout");
     let mut cx = TestAppContext::single();

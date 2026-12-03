@@ -22,6 +22,8 @@
     {"path": "crates/nyaterm-desktop/src/features/session/xymodem_runtime.rs", "max_count": 1, "reason": "Per-session X/YMODEM state owns, stops, and joins its upload worker."}
   ],
   "raw_scroll_container": [
+    {"path": "crates/nyaterm-notes-gpui/src/editor.rs", "max_count": 1, "reason": "Note preview tracks the desktop-owned ScrollHandle for outline navigation and bidirectional source synchronization; the non-scrolling parent attaches vertical_scrollbar to the same handle."},
+    {"path": "crates/nyaterm-notes-gpui/src/outline.rs", "max_count": 1, "reason": "The heading list tracks the desktop-owned ScrollHandle to reveal keyboard selection; its non-scrolling parent attaches vertical_scrollbar to the same handle."},
     {"path": "crates/nyaterm-desktop/src/features/panels/quick_commands_panel/panel/command_bar.rs", "max_count": 1, "reason": "The command-bar popup tracks the command feature's ScrollHandle for keyboard highlight reveal; the non-scrolling parent attaches vertical_scrollbar to the same handle inside the positioned popup shell."},
     {"path": "crates/nyaterm-desktop/src/features/panels/quick_commands_panel/panel/sidebar_tree.rs", "max_count": 1, "reason": "The sidebar tree tracks the command feature's ScrollHandle to preserve scroll position and anchor hover cards to its viewport; the non-scrolling parent attaches vertical_scrollbar to the same handle."},
     {"path": "crates/nyaterm-desktop/src/features/panels/send_command_bar/tabs.rs", "max_count": 1, "reason": "Command tabs track a caller-owned ScrollHandle for active-tab reveal and wheel input; the non-scrolling parent attaches horizontal_scrollbar to the same handle."},

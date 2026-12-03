@@ -18,10 +18,11 @@ struct KeywordSectionHost {
 impl Render for KeywordSectionHost {
     fn render(
         &mut self,
-        _window: &mut gpui::Window,
+        window: &mut gpui::Window,
         cx: &mut gpui::Context<Self>,
     ) -> impl IntoElement {
         let section = self.panel.update(cx, |panel, cx| {
+            panel.content_width = f32::from(window.viewport_size().width);
             panel
                 .keyword_highlights_settings_section(cx)
                 .into_any_element()
@@ -115,6 +116,10 @@ fn settings_layout_native_probe() {
                     .map(|tab| (tab, 1280., "github-dark", "zh-CN"))
                     .chain([
                         (SettingsTab::General, 395., "github-dark", "en"),
+                        (SettingsTab::Keybindings, 395., "github-dark", "fr"),
+                        (SettingsTab::AiAgents, 395., "github-dark", "fr"),
+                        (SettingsTab::SyncBackup, 395., "github-dark", "fr"),
+                        (SettingsTab::AiModels, 640., "github-light", "en"),
                         (SettingsTab::Appearance, 640., "github-dark", "fr"),
                         (SettingsTab::Interaction, 395., "github-dark", "fr"),
                         (SettingsTab::Interaction, 1600., "github-light", "en"),
@@ -126,6 +131,21 @@ fn settings_layout_native_probe() {
                         app.update(cx, |app, cx| {
                             app.update_ui_language(locale, cx);
                             app.update_appearance_theme(theme, cx);
+                            if tab == SettingsTab::AiModels
+                                && !app
+                                    .ai
+                                    .pending_settings()
+                                    .provider_credentials
+                                    .iter()
+                                    .any(|provider| provider.enabled)
+                            {
+                                for _ in 0..3 {
+                                    app.add_ai_provider_preset(
+                                        nyaterm_core::AiProviderKind::OpenaiCompatible,
+                                        cx,
+                                    );
+                                }
+                            }
                             app.focus_settings_tab(tab, cx);
                             app.flush_settings_panel_snapshots(cx);
                         })
@@ -138,7 +158,8 @@ fn settings_layout_native_probe() {
                         .timer(Duration::from_millis(600))
                         .await;
                     let image = cx
-                        .update_window(window.into(), |_, window, _| {
+                        .update_window(window.into(), |_, window, cx| {
+                            let _ = window.draw(cx);
                             window.render_to_image().unwrap()
                         })
                         .unwrap();
@@ -278,7 +299,8 @@ fn settings_layout_native_probe() {
                     .timer(Duration::from_millis(600))
                     .await;
                 let image = cx
-                    .update_window(window.into(), |_, window, _| {
+                    .update_window(window.into(), |_, window, cx| {
+                        let _ = window.draw(cx);
                         window.render_to_image().unwrap()
                     })
                     .unwrap();
@@ -371,7 +393,8 @@ fn keyword_highlight_settings_native_probe() {
                     .await;
 
                 let image = cx
-                    .update_window(window.into(), |_, window, _| {
+                    .update_window(window.into(), |_, window, cx| {
+                        let _ = window.draw(cx);
                         window.render_to_image().unwrap()
                     })
                     .unwrap();

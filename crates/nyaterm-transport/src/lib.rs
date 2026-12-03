@@ -95,6 +95,7 @@ mod ssh_auth_tests;
 pub mod ssh_authentication;
 pub mod ssh_keys;
 mod ssh_mailbox;
+mod tcp_keepalive;
 mod telnet_codec;
 mod telnet_input;
 mod telnet_prompts;

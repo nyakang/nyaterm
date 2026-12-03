@@ -835,13 +835,23 @@ fn panels_render_with_injected_appearance_without_an_application_entity() {
             )
         });
         let (_, cx) = cx.add_window_view(|window, cx| nya_root(panel.clone(), window, cx));
-        for theme in ["windterm-dark", "windterm-light"] {
+        for (theme, density) in ["windterm-dark", "windterm-light"]
+            .into_iter()
+            .flat_map(|theme| {
+                [
+                    nyaterm_ui::sizing::UiDensity::Standard,
+                    nyaterm_ui::sizing::UiDensity::Compact,
+                ]
+                .map(|density| (theme, density))
+            })
+        {
             cx.update(|window, cx| {
                 let palette = theme_palette(theme);
                 apply_component_theme(palette, font("Consolas"), px(14.), cx);
                 panel.update(cx, |panel, cx| {
                     panel.set_chrome(
                         HostToolsAppearance {
+                            metrics: nyaterm_ui::sizing::UiMetrics::new(density),
                             palette,
                             transparent_surface: rgb(palette.surface),
                             code_font_family: "Consolas",

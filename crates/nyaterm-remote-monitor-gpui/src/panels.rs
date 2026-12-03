@@ -61,6 +61,7 @@ impl RemoteMonitorKind {
 /// point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PanelChrome {
+    pub metrics: nyaterm_ui::sizing::UiMetrics,
     pub palette: ThemePalette,
     /// `shell_transparent_color(palette.surface)`.
     pub transparent_surface: Rgba,
@@ -276,6 +277,18 @@ impl RemoteMonitorPanel {
         {
             self.network_scroll = ScrollHandle::new();
         }
+        if let Some(previous) = &self.snapshot {
+            let old_height = previous.key.chrome.metrics.docker_row_height();
+            let new_height = snapshot.key.chrome.metrics.docker_row_height();
+            if old_height != new_height {
+                for scroll in [&self.docker_container_scroll, &self.docker_resource_scroll] {
+                    let handle = scroll.0.borrow().base_handle.clone();
+                    let mut offset = handle.offset();
+                    offset.y *= new_height / old_height;
+                    handle.set_offset(offset);
+                }
+            }
+        }
         self.network_clock = Instant::now();
         self.reconcile_scroll_state(&snapshot);
         self.snapshot = Some(snapshot);
@@ -335,6 +348,7 @@ impl RemoteMonitorPanel {
                                 || previous_selected_index != selected_index
                                 || previous_mode != mode
                                 || previous.key.panel_width != snapshot.key.panel_width
+                                || previous.key.chrome.metrics != snapshot.key.chrome.metrics
                                 || (selected_index.is_some()
                                     && previous.key.revision != snapshot.key.revision),
                         )
@@ -346,8 +360,10 @@ impl RemoteMonitorPanel {
                     self.process_list.remeasure();
                 } else if needs_reset {
                     let previous_top = self.process_list.logical_scroll_top();
-                    let row_height =
-                        process_row_height_px(process_display_mode(snapshot.key.panel_width));
+                    let row_height = process_row_height_px(
+                        process_display_mode(snapshot.key.panel_width),
+                        snapshot.key.chrome.metrics,
+                    );
                     self.process_list
                         .reset_with_uniform_height(processes.len(), px(row_height));
                     let restored_top = if reset_to_top {

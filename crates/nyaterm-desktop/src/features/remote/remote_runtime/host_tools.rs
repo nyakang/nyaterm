@@ -185,6 +185,7 @@ impl NyaTermApp {
         let signature = self.host_tools_signature();
         let chrome = self.panel_chrome();
         let chrome = HostToolsAppearance {
+            metrics: self.effective_ui_metrics(),
             palette: chrome.palette,
             transparent_surface: chrome.transparent_surface,
             code_font_family: crate::features::shell::gpui_code_font_family(),

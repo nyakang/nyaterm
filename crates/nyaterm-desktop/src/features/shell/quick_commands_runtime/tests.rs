@@ -721,3 +721,63 @@ fn sidebar_categories_default_to_collapsed_and_persist_expanded_ids_across_resta
         );
     });
 }
+
+#[test]
+fn workspace_layout_shortcuts_move_focus_out_of_the_hidden_panel_search() {
+    use nyaterm_core::models::workspace_layout::BaseLayoutMode;
+
+    for intercept in [false, true] {
+        for action in [
+            ShortcutId::ToggleWorkspaceFocus,
+            ShortcutId::SetCompactLayout,
+            ShortcutId::SetStandardLayout,
+        ] {
+            let mut cx = TestAppContext::single();
+            let _cleanup = TestAppCleanup::new(&cx);
+            let root = TestTempDir::new("nyaterm-layout-shortcut-focus");
+            let app = app_with_visible_local_session(&mut cx, root.path(), "local");
+            app.update(&mut cx, |app, cx| {
+                app.set_bottom_panel_mode(BottomPanelMode::Hidden);
+                app.shell.bottom_panel.quick_commands_height = 200.;
+                if action == ShortcutId::SetStandardLayout {
+                    app.set_workspace_layout_mode(BaseLayoutMode::Compact, cx);
+                }
+            });
+            let overrides = HashMap::from([
+                (
+                    ShortcutId::ShowAllCommands.as_str().into(),
+                    "ctrl+alt+f7".into(),
+                ),
+                (action.as_str().into(), "ctrl+alt+f8".into()),
+            ]);
+            let cx = window(&mut cx, &app, false, intercept, overrides);
+            cx.simulate_keystrokes("ctrl-alt-f7");
+            draw(cx);
+            let search = app.read_with(cx, |app, _| {
+                app.existing_text_input("quick-command.search").unwrap()
+            });
+            cx.update(|window, cx| {
+                assert!(
+                    search
+                        .read(cx)
+                        .component_focus_handle(cx)
+                        .is_focused(window)
+                );
+            });
+            cx.simulate_keystrokes("ctrl-alt-f8");
+            draw(cx);
+            app.read_with(cx, |app, _| {
+                assert_eq!(app.shell.bottom_panel_mode(), BottomPanelMode::Hidden)
+            });
+            cx.update(|window, cx| {
+                assert!(app.read(cx).terminal.input_focus().is_focused(window));
+                assert!(
+                    !search
+                        .read(cx)
+                        .component_focus_handle(cx)
+                        .is_focused(window)
+                );
+            });
+        }
+    }
+}

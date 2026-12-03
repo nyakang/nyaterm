@@ -1,5 +1,5 @@
 //! Settings transaction baseline and dirty domains have one feature owner.
-use super::{SettingsFeatureState, SettingsPersistenceDomain};
+use super::{SettingsFeatureState, SettingsPersistenceDomain, SettingsWorkspaceLayoutDraft};
 use std::collections::HashSet;
 
 use nyaterm_core::{
@@ -12,6 +12,7 @@ use crate::models::{CloudSyncSecretDraft, TranslationSecretDraft};
 pub(in crate::features) struct SettingsDraftSnapshot {
     pub revisions: crate::app_shell::SettingsDraftRevisions,
     pub settings: AppSettingsSummary,
+    pub workspace_layout: SettingsWorkspaceLayoutDraft,
     pub ai_settings: AiSettings,
     pub ai_model_draft: String,
     pub ai_base_url_draft: String,
@@ -28,6 +29,7 @@ pub(in crate::features) struct SettingsDraftSnapshot {
 #[derive(Default)]
 pub(super) struct SettingsDraftState {
     snapshot: Option<SettingsDraftSnapshot>,
+    pub(super) workspace_layout: Option<SettingsWorkspaceLayoutDraft>,
     pub(super) dirty_domains: HashSet<SettingsPersistenceDomain>,
 }
 
@@ -44,16 +46,19 @@ impl SettingsFeatureState {
         &mut self,
         snapshot: SettingsDraftSnapshot,
     ) {
+        self.draft.workspace_layout = Some(snapshot.workspace_layout.clone());
         self.draft.snapshot = Some(snapshot);
     }
 
     pub(in crate::features) fn take_settings_draft_snapshot(
         &mut self,
     ) -> Option<SettingsDraftSnapshot> {
+        self.draft.workspace_layout = None;
         self.draft.snapshot.take()
     }
 
     pub(in crate::features) fn clear_settings_draft_snapshot(&mut self) -> bool {
+        self.draft.workspace_layout = None;
         self.draft.snapshot.take().is_some()
     }
 }

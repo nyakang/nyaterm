@@ -73,13 +73,7 @@ impl NyaTermApp {
         target: &ActivityBarContextTarget,
     ) -> Vec<String> {
         match target {
-            ActivityBarContextTarget::Bar { side } => self
-                .shell
-                .activity_bar_layout()
-                .hidden_entries_on_side(*side)
-                .into_iter()
-                .filter(|id| ActivityBarEntry::from_persistence_id(id).is_some())
-                .collect(),
+            ActivityBarContextTarget::Bar { side } => self.hidden_activity_entry_ids_on_side(*side),
             ActivityBarContextTarget::Entry { .. } => Vec::new(),
         }
     }
@@ -518,7 +512,9 @@ impl NyaTermApp {
         bottom = bottom.child(self.activity_zone_end_drop_target(bottom_zone, bottom_len, cx));
 
         div()
-            .w(px(40.))
+            .w(px(self
+                .effective_ui_metrics()
+                .activity_bar_width(show_labels)))
             .flex_none()
             .flex()
             .flex_col()
@@ -630,7 +626,7 @@ impl NyaTermApp {
             })
             .when(!show_labels, |this| {
                 this.w_full()
-                    .h(px(36.))
+                    .h(px(self.effective_ui_metrics().activity_item_height(false)))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -656,7 +652,11 @@ impl NyaTermApp {
                     .when(side == ActivitySide::Left, |this| this.left_0())
                     .when(side == ActivitySide::Right, |this| this.right_0()),
             )
-            .child(activity_icon(icon_path, icon_color.into(), 18.))
+            .child(activity_icon(
+                icon_path,
+                icon_color.into(),
+                self.effective_ui_metrics().activity_icon_size(),
+            ))
             .when(show_labels, |this| {
                 this.child(
                     div()

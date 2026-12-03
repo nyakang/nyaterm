@@ -21,6 +21,7 @@ pub(in crate::features::shell) struct ShellChromeState {
     pub(in crate::features::shell) activity_bar_context_menu: Option<ActivityBarContextMenuState>,
     pub(in crate::features::shell) header_status: HeaderStatusState,
     pub(in crate::features::shell) header_status_menu_open: bool,
+    pub(in crate::features::shell) workspace_layout_menu_open: bool,
     pub(in crate::features::shell) open_tabs_menu_open: bool,
     pub(in crate::features::shell) new_session_menu_anchor: Option<NewSessionMenuAnchor>,
     pub(in crate::features::shell) new_session_all_sessions_open: bool,
@@ -93,10 +94,19 @@ impl ShellFeatureState {
         self.chrome.activity_bar_context_menu.as_ref()
     }
 
+    pub(in crate::features) fn workspace_layout_menu_open(&self) -> bool {
+        self.chrome.workspace_layout_menu_open
+    }
+
+    pub(in crate::features) fn set_workspace_layout_menu_open(&mut self, open: bool) {
+        self.chrome.workspace_layout_menu_open = open;
+    }
+
     pub(in crate::features) fn close_root_menus(&mut self) -> bool {
+        let layout_open = std::mem::take(&mut self.chrome.workspace_layout_menu_open);
         let mut changed = self.chrome.close_open_tabs_menu();
         changed |= self.chrome.close_new_session_menu();
-        changed
+        changed || layout_open
     }
 
     pub(in crate::features) fn header_status_rendered_minute(&self) -> i64 {

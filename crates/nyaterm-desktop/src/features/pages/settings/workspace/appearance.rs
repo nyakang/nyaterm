@@ -10,7 +10,7 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, SharedString, Window, div,
     prelude::*, px, rgb,
 };
-use nyaterm_ui::{NYA_FORM_CONTROL_HEIGHT_PX, NyaSelectOption};
+use nyaterm_ui::NyaSelectOption;
 
 use crate::features::{
     FontAvailability, FontCatalogLoadState, FontResolutionSource, FontResolutionStatus,
@@ -104,6 +104,7 @@ impl SettingsPanel {
                 .into_any_element(),
                 cx,
             ))
+            .child(self.workspace_layout_settings_section(cx))
             .child(self.window_background_section(cx))
             .map(|element| {
                 #[cfg(target_os = "linux")]
@@ -152,7 +153,7 @@ impl SettingsPanel {
                                     .gap_2()
                                     .child(
                                         div()
-                                            .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
+                                            .h(px(self.ui_metrics().form_control_height()))
                                             .flex()
                                             .items_center()
                                             .min_w_0()
@@ -495,7 +496,7 @@ impl SettingsPanel {
                     .child(
                         div()
                             .w(px(96.))
-                            .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
+                            .h(px(self.ui_metrics().form_control_height()))
                             .flex_none()
                             .flex()
                             .items_center()

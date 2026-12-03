@@ -1,7 +1,7 @@
 use rust_i18n::t;
 
 use gpui::{Context, FontWeight, IntoElement, KeyDownEvent, div, prelude::*, px, rgb};
-use nyaterm_ui::{NyaKbd, NyaSearchInput};
+use nyaterm_ui::{NyaButtonVariant, NyaKbd, NyaSearchInput};
 
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::pages::settings::settings_button;
@@ -11,7 +11,7 @@ use crate::shortcuts::{
     format_hotkey_for_display, hotkey_keystrokes_for_display, shortcut_keys_for,
 };
 
-use super::super::settings_form_section;
+use super::super::{settings_form_section, settings_preference_rows};
 
 impl SettingsPanel {
     pub(in crate::features) fn keybindings_settings_section(
@@ -107,7 +107,7 @@ impl SettingsPanel {
         if !needle.is_empty() && shortcuts.is_empty() {
             return div().into_any_element();
         }
-        let mut rows = div().flex().flex_col().gap_1();
+        let mut rows = settings_preference_rows(palette);
         for shortcut in shortcuts {
             rows = rows.child(self.shortcut_registry_row(shortcut, resolved, cx));
         }
@@ -239,16 +239,14 @@ impl SettingsPanel {
         let shortcut_id = shortcut.id.as_str().to_string();
         let reset_shortcut_id = shortcut.id.as_str().to_string();
 
+        let stacked = self.content_width < 620.;
         let row = div()
-            .rounded_md()
+            .id(format!("settings-shortcut-row-{}", shortcut.id.as_str()))
+            .min_w_0()
+            .min_h(px(44.))
             .px_2()
-            .py_1()
-            .border_1()
-            .border_color(if is_recording {
-                rgb(0x1f6feb)
-            } else {
-                rgb(palette.surface_elevated)
-            })
+            .py_1p5()
+            .hover(|row| row.bg(rgb(palette.hover)))
             .bg(if is_recording {
                 rgb(palette.hover)
             } else {
@@ -259,34 +257,47 @@ impl SettingsPanel {
             .items_center()
             .gap_2()
             .child(
-                div().min_w_0().flex_1().flex().flex_col().child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .font_weight(FontWeight(600.))
-                                .text_color(rgb(palette.text))
-                                .overflow_hidden()
-                                .child(shortcut_label),
-                        )
-                        .when(is_custom, |this| {
-                            this.child(
+                div()
+                    .debug_selector(move || {
+                        format!("settings-shortcut-label-{}", shortcut.id.as_str())
+                    })
+                    .min_w_0()
+                    .when(stacked, |label| label.w_full().flex_none())
+                    .when(!stacked, |label| label.flex_1())
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
                                 div()
-                                    .text_size(px(10.))
-                                    .font_weight(FontWeight(600.))
-                                    .text_color(rgb(0xbc8cff))
-                                    .child(custom_label),
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::NORMAL)
+                                    .text_color(rgb(palette.text))
+                                    .overflow_hidden()
+                                    .child(shortcut_label),
                             )
-                        }),
-                ),
+                            .when(is_custom, |this| {
+                                this.child(
+                                    div()
+                                        .text_size(px(10.))
+                                        .font_weight(FontWeight(600.))
+                                        .text_color(rgb(0xbc8cff))
+                                        .child(custom_label),
+                                )
+                            }),
+                    ),
             )
             .child(
                 div()
-                    .flex_none()
+                    .min_w_0()
+                    .max_w_full()
+                    .when(stacked, |keys| keys.flex_1())
+                    .when(!stacked, |keys| keys.flex_none())
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_1()
                     .child(key_display)
@@ -321,13 +332,20 @@ impl SettingsPanel {
                         ))
                     })
                     .when(!is_recording, |this| {
-                        this.child(settings_button(
-                            format!("keybinding-record-{}", shortcut.id.as_str()),
-                            t!("common.edit"),
-                            cx.listener(move |this, _, window, cx| {
-                                this.start_keybinding_recording(shortcut_id.clone(), window, cx);
-                            }),
-                        ))
+                        this.child(
+                            settings_button(
+                                format!("keybinding-record-{}", shortcut.id.as_str()),
+                                t!("common.edit"),
+                                cx.listener(move |this, _, window, cx| {
+                                    this.start_keybinding_recording(
+                                        shortcut_id.clone(),
+                                        window,
+                                        cx,
+                                    );
+                                }),
+                            )
+                            .variant(NyaButtonVariant::Ghost),
+                        )
                     })
                     .when(is_custom && !is_recording, |this| {
                         this.child(settings_button(

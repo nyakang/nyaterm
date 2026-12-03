@@ -109,11 +109,6 @@ pub(crate) struct TelnetWriterLifecycle {
     pub(crate) stream: TcpStream,
 }
 
-pub(crate) struct TelnetWriterPolicy {
-    pub(crate) idle_interval: Option<Duration>,
-    pub(crate) lifecycle: Arc<TelnetWriterLifecycle>,
-}
-
 #[derive(Clone, Copy)]
 pub(crate) enum WriterFlushPolicy {
     Never,
@@ -212,7 +207,7 @@ impl QueuedTransportWriter {
     where
         W: Write + Send + 'static,
     {
-        Self::spawn_with_telnet_policy(session_id, writer, flush_policy, event_queue, None, false)
+        Self::spawn_with_lifecycle(session_id, writer, flush_policy, event_queue, None, false)
     }
 
     /// A serial port writer. Unlike the other transports, a failed write means
@@ -227,15 +222,15 @@ impl QueuedTransportWriter {
     where
         W: Write + Send + 'static,
     {
-        Self::spawn_with_telnet_policy(session_id, writer, flush_policy, event_queue, None, true)
+        Self::spawn_with_lifecycle(session_id, writer, flush_policy, event_queue, None, true)
     }
 
-    pub(crate) fn spawn_with_telnet_policy<W>(
+    pub(crate) fn spawn_with_lifecycle<W>(
         session_id: String,
         writer: W,
         flush_policy: WriterFlushPolicy,
         event_queue: SessionEventQueue,
-        telnet_policy: Option<TelnetWriterPolicy>,
+        telnet_lifecycle: Option<Arc<TelnetWriterLifecycle>>,
         exit_on_write_error: bool,
     ) -> std::io::Result<Self>
     where
@@ -243,9 +238,7 @@ impl QueuedTransportWriter {
     {
         let command_tx = WriterMailbox::default();
         let command_rx = command_tx.clone();
-        let telnet_lifecycle = telnet_policy
-            .as_ref()
-            .map(|policy| policy.lifecycle.clone());
+        let worker_lifecycle = telnet_lifecycle.clone();
         let worker_thread = nyaterm_core::runtime::worker::spawn(
             format!("transport-writer-{session_id}"),
             move || {
@@ -255,7 +248,7 @@ impl QueuedTransportWriter {
                     flush_policy,
                     command_rx,
                     event_queue,
-                    telnet_policy,
+                    worker_lifecycle,
                     exit_on_write_error,
                 )
             },
@@ -338,43 +331,21 @@ pub(crate) fn run_transport_writer<W>(
     flush_policy: WriterFlushPolicy,
     command_rx: WriterMailbox,
     event_queue: SessionEventQueue,
-    telnet_policy: Option<TelnetWriterPolicy>,
+    telnet_lifecycle: Option<Arc<TelnetWriterLifecycle>>,
     exit_on_write_error: bool,
 ) where
     W: Write,
 {
     let stopped = || {
         command_rx.is_stopped()
-            || telnet_policy
+            || telnet_lifecycle
                 .as_ref()
-                .is_some_and(|policy| policy.lifecycle.is_stopped())
+                .is_some_and(|lifecycle| lifecycle.is_stopped())
     };
-    let idle_interval = telnet_policy
-        .as_ref()
-        .and_then(|policy| policy.idle_interval);
-    let mut last_sent = Instant::now();
     while !stopped() {
-        let (command, _permit) = match command_rx
-            .receive(idle_interval.map(|interval| interval.saturating_sub(last_sent.elapsed())))
-        {
+        let (command, _permit) = match command_rx.receive(None) {
             Ok(Some(command)) => command,
-            Ok(None) => {
-                match command_rx.send(TransportWriterCommand::TelnetControl(
-                    telnet_codec::NOP.to_vec(),
-                )) {
-                    Ok(()) => {}
-                    // Input can race the idle deadline. Consume that accepted
-                    // input before considering another keepalive.
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
-                    Err(error) => {
-                        if !stopped() {
-                            send_session_error(&event_queue, &session_id, error);
-                        }
-                        break;
-                    }
-                }
-                continue;
-            }
+            Ok(None) => continue,
             Err(_) => break,
         };
         if stopped() {
@@ -423,15 +394,10 @@ pub(crate) fn run_transport_writer<W>(
             }
             break;
         }
-        // Count completed sends, including negotiation and NOP; never catch up
-        // missed deadlines after a slow write.
-        last_sent = Instant::now();
     }
     command_rx.stop();
-    if let Some(policy) = telnet_policy {
-        policy
-            .lifecycle
-            .exit(&event_queue, &session_id, "TCP writer stopped");
+    if let Some(lifecycle) = telnet_lifecycle {
+        lifecycle.exit(&event_queue, &session_id, "TCP writer stopped");
     }
 }
 
@@ -1187,6 +1153,7 @@ pub fn probe_telnet_connection(
                 jump: config.proxy_jump.as_deref().cloned(),
             },
             attempt.clone(),
+            None,
         )
         .map_err(|error| error.to_string())?;
         (stream, Some(route))

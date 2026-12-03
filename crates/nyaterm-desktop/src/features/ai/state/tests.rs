@@ -2883,6 +2883,34 @@ fn cancelling_agent_configuration_restores_drafts_without_stopping_tasks() {
 }
 
 #[test]
+fn pending_attention_includes_background_approvals_and_excludes_resolved_requests() {
+    use nyaterm_agent_client::acp::permissions::AgentPermissionRequest;
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    state.chat.agent_kind = AiAgentKind::Acp("fixture".into());
+    let job = state.begin_chat_request("inspect".into(), AiMode::Agent, None);
+    let (request, reply) = AgentPermissionRequest::fixture("fixture");
+    let request_id = request.view().id.clone();
+    assert!(state.add_acp_approval(job.job_id, request));
+    let session_id = state.chat_session_id().to_string();
+    state.switch_scope("terminal:other");
+    let scopes = state.pending_scope_candidates();
+    assert_eq!(scopes.len(), 1);
+    assert_eq!(scopes[0].scope, "unbound:");
+    assert_eq!(scopes[0].ai_session_id, session_id);
+    assert_eq!(scopes[0].approvals, 1);
+    assert_eq!(state.active_scope_key(), "terminal:other");
+    state.switch_scope("unbound:");
+    state.respond_to_acp_approval(&request_id, false);
+    assert!(!futures::executor::block_on(reply).unwrap());
+    state.switch_scope("terminal:other");
+    assert!(state.pending_scope_candidates().is_empty());
+    state.switch_scope("unbound:");
+    state.cancel_chat_and_agent();
+}
+
+#[test]
 fn acp_approvals_are_owned_by_the_current_job_profile_and_conversation() {
     use nyaterm_agent_client::acp::permissions::AgentPermissionRequest;
     let cx = TestAppContext::single();

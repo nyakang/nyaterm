@@ -159,8 +159,11 @@ impl SettingsPanel {
                     Some(t!("ai.externalMcpDesc").into()),
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
                         .gap_2()
+                        .text_size(px(12.))
+                        .text_color(rgb(palette.text_muted))
                         .child(mcp_status)
                         .child(settings_switch(
                             palette,

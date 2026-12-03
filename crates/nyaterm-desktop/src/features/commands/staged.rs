@@ -1,7 +1,7 @@
 use futures::channel::mpsc::{self, Receiver, Sender};
 use nyaterm_core::send_command::{SendCommandBatch, SendCommandPlan};
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use zeroize::Zeroizing;
 
@@ -11,8 +11,29 @@ pub(in crate::features) struct StagedQuickCommandTarget {
     pub(in crate::features) history: StagedCommandHistory,
     pub(in crate::features) plan: SendCommandPlan,
     pub(in crate::features) pending: Option<SendCommandBatch>,
-    pub(in crate::features) ready_at: Instant,
+    pub(in crate::features) delay: StagedCommandDelay,
     pub(in crate::features) finished: bool,
+}
+
+pub(in crate::features) struct StagedCommandDelay {
+    started_at: Instant,
+    duration: Duration,
+}
+
+impl StagedCommandDelay {
+    pub(in crate::features) fn new(started_at: Instant, duration: Duration) -> Self {
+        Self {
+            started_at,
+            duration,
+        }
+    }
+
+    pub(in crate::features) fn remaining(&self, now: Instant) -> Duration {
+        // Intervals can exceed a platform's Instant range; only measure elapsed
+        // time, never add the configured delay to an absolute deadline.
+        self.duration
+            .saturating_sub(now.saturating_duration_since(self.started_at))
+    }
 }
 
 /// Session ownership is independent of focus and invalidated by competing input.
@@ -235,8 +256,37 @@ impl StagedCommandHistory {
 
 #[cfg(test)]
 mod tests {
-    use super::StagedQuickCommands;
+    use super::{StagedCommandDelay, StagedQuickCommands};
     use futures::{FutureExt as _, StreamExt as _};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn maximum_millisecond_delay_remains_pending_without_an_absolute_deadline() {
+        let started_at = Instant::now();
+        let duration = Duration::from_millis(u64::MAX);
+        let delay = StagedCommandDelay::new(started_at, duration);
+        assert_eq!(delay.remaining(started_at), duration);
+        let elapsed = Duration::from_secs(120);
+        assert_eq!(delay.remaining(started_at + elapsed), duration - elapsed);
+    }
+
+    #[test]
+    fn staged_delay_expires_at_the_configured_millisecond() {
+        let started_at = Instant::now();
+        let delay = StagedCommandDelay::new(started_at, Duration::from_millis(60_001));
+        assert_eq!(
+            delay.remaining(started_at + Duration::from_secs(60)),
+            Duration::from_millis(1)
+        );
+        assert_eq!(
+            delay.remaining(started_at + Duration::from_millis(60_001)),
+            Duration::ZERO
+        );
+        assert_eq!(
+            delay.remaining(started_at + Duration::from_secs(61)),
+            Duration::ZERO
+        );
+    }
 
     #[test]
     fn shared_runs_release_only_their_own_targets_and_wake_on_cancel() {

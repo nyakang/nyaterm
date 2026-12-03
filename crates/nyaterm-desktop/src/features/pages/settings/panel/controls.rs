@@ -1,6 +1,5 @@
 use crate::features::FontCatalogLoadState;
 use crate::features::normalize_font_family;
-use crate::features::text_inputs::number_input_box_from_state;
 use gpui::AnyElement;
 use gpui::AppContext as _;
 use gpui::Context;
@@ -14,11 +13,11 @@ use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::rgb;
-use nyaterm_ui::NYA_FORM_CONTROL_HEIGHT_PX;
 use nyaterm_ui::NyaInputShell;
 use nyaterm_ui::NyaSelect;
 use nyaterm_ui::NyaSelectOption;
 use nyaterm_ui::NyaSelectState;
+use nyaterm_ui::presentation::number_input_box_from_state_with_metrics;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -91,8 +90,8 @@ impl SettingsPanel {
         div()
             .id(id)
             .w_full()
-            .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
-            .child(NyaSelect::new(&select))
+            .h(px(self.ui_metrics().form_control_height()))
+            .child(NyaSelect::new(&select).metrics(self.ui_metrics()))
     }
 
     pub(in crate::features::pages::settings) fn font_select_option_catalog(
@@ -135,8 +134,8 @@ impl SettingsPanel {
         div()
             .id(id)
             .w_full()
-            .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
-            .child(NyaSelect::new(&select))
+            .h(px(self.ui_metrics().form_control_height()))
+            .child(NyaSelect::new(&select).metrics(self.ui_metrics()))
     }
 
     pub(in crate::features::pages::settings) fn font_select_control<I>(
@@ -155,14 +154,16 @@ impl SettingsPanel {
         let placeholder = selected_value.clone().unwrap_or_default();
         let select = self.select_entity_shared(id.clone(), options, selected_value, disabled, cx);
         select.update(cx, |state, cx| state.set_placeholder(placeholder, cx));
-        let mut select_element = NyaSelect::new(&select).appearance(true);
+        let mut select_element = NyaSelect::new(&select)
+            .metrics(self.ui_metrics())
+            .appearance(true);
         if let Some(content) = placeholder_content {
             select_element = select_element.placeholder_content(content);
         }
         div()
             .id(id)
             .w_full()
-            .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
+            .h(px(self.ui_metrics().form_control_height()))
             .child(select_element)
     }
 
@@ -190,7 +191,7 @@ impl SettingsPanel {
             .clamp(0., 260.);
         div()
             .w_full()
-            .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
+            .h(px(self.ui_metrics().form_control_height()))
             .debug_selector(move || format!("{id}-choice"))
             .child(
                 nyaterm_ui::NyaTabs::new(id)
@@ -201,7 +202,7 @@ impl SettingsPanel {
                         div()
                             .w_full()
                             .debug_selector(move || format!("{id}-select-fallback"))
-                            .child(NyaSelect::new(&select)),
+                            .child(NyaSelect::new(&select).metrics(self.ui_metrics())),
                     )
                     .on_select(cx.listener(move |panel, index: &usize, _, cx| {
                         if let Some(option) = options.get(*index) {
@@ -285,7 +286,7 @@ impl SettingsPanel {
         let id = id.into();
         match self.existing_text_input(&id) {
             Some(field) => {
-                let shell = NyaInputShell::new(id, &field);
+                let shell = NyaInputShell::new(id, &field).metrics(self.ui_metrics());
                 if multi_line {
                     shell.multi_line().into_any_element()
                 } else {
@@ -309,7 +310,7 @@ impl SettingsPanel {
         let id = id.into();
         match self.existing_text_input(&id) {
             Some(field) => {
-                let shell = configure(NyaInputShell::new(id, &field));
+                let shell = configure(NyaInputShell::new(id, &field).metrics(self.ui_metrics()));
                 if multi_line {
                     shell.multi_line().into_any_element()
                 } else {
@@ -361,7 +362,10 @@ impl SettingsPanel {
         let id = id.into();
         let palette = self.theme_palette();
         match self.number_inputs.get(id.as_ref()).cloned() {
-            Some(field) => number_input_box_from_state(id, palette, field).into_any_element(),
+            Some(field) => {
+                number_input_box_from_state_with_metrics(id, palette, field, self.ui_metrics())
+                    .into_any_element()
+            }
             None => {
                 debug_assert!(false, "settings number input {id} was never built");
                 div().into_any_element()

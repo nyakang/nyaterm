@@ -107,7 +107,12 @@ impl NyaTermApp {
         self.ai.clear_panel_refresh_request();
         let snapshot = self.build_ai_panel_snapshot(cx);
         let panel = self.ai_panel.clone();
+        let pending_changed =
+            panel.read(cx).window_pending_count() != snapshot.window_pending_count;
         panel.update(cx, |panel, cx| panel.set_snapshot(snapshot, cx));
+        if pending_changed {
+            cx.notify();
+        }
     }
 
     fn ai_model_provider_presentation(
@@ -271,6 +276,7 @@ impl NyaTermApp {
         let (viewport_width, viewport_height) = self.shell.viewport_size();
 
         AiPanelSnapshot {
+            window_pending_count: self.workspace_pending_count(),
             index: Arc::default(),
             native_run,
             native_approvals,
@@ -282,6 +288,7 @@ impl NyaTermApp {
                 self.gpui_ui_font().family.into()
             },
             chrome: AiPanelChrome {
+                metrics: self.effective_ui_metrics(),
                 palette,
                 transparent_surface: self.shell_transparent_color(palette.surface),
                 surface: self.shell_surface_color(palette.surface),

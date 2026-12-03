@@ -82,6 +82,7 @@ where
     Kill: Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 {
     let ProcessTableRowPresentation {
+        metrics,
         palette,
         capabilities,
         menu_bg,
@@ -101,7 +102,7 @@ where
         on_cont,
         on_kill,
     } = actions;
-    let row_h = process_row_height_px(mode);
+    let row_h = process_row_height_px(mode, metrics);
 
     let menu = div()
         .relative()
@@ -331,6 +332,7 @@ pub(crate) struct ProcessTableLabels {
 
 #[derive(Clone)]
 pub(crate) struct ProcessTableRowPresentation {
+    pub metrics: nyaterm_ui::sizing::UiMetrics,
     pub palette: ThemePalette,
     pub capabilities: ProcessControlCapabilities,
     pub menu_bg: gpui::Rgba,

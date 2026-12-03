@@ -173,6 +173,9 @@ fn open_quick_command_window_now_from_app(app: Entity<NyaTermApp>, cx: &mut App)
     let close_app = app.clone();
     let view_app = app.clone();
     let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
+        if let Some(parent) = parent {
+            nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
+        }
         window.on_window_should_close(cx, move |_, cx| {
             close_app.update(cx, |app, cx| {
                 app.commands.close_quick_editor();

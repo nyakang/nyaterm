@@ -9,7 +9,7 @@ use gpui_kit::component::{
     tooltip::Tooltip,
 };
 
-use crate::sizing::form_control_size;
+use crate::sizing::{UiMetrics, form_control_size};
 
 type NyaTabSelectHandler = Box<dyn Fn(&usize, &mut Window, &mut App)>;
 
@@ -112,6 +112,7 @@ impl NyaTabItem {
 
 #[derive(IntoElement)]
 pub struct NyaTabs {
+    metrics: Option<UiMetrics>,
     id: SharedString,
     items: Vec<NyaTabItem>,
     selected_index: Option<usize>,
@@ -127,6 +128,7 @@ pub struct NyaTabs {
 impl NyaTabs {
     pub fn new(id: impl Into<SharedString>) -> Self {
         Self {
+            metrics: None,
             id: id.into(),
             items: Vec::new(),
             selected_index: Some(0),
@@ -138,6 +140,11 @@ impl NyaTabs {
             label_overflow_fallback: None,
             on_select: None,
         }
+    }
+
+    pub fn metrics(mut self, metrics: UiMetrics) -> Self {
+        self.metrics = Some(metrics);
+        self
     }
 
     pub fn item(mut self, item: NyaTabItem) -> Self {
@@ -223,6 +230,10 @@ impl NyaTabs {
     }
 
     fn render_fitted(self, available: Pixels, window: &mut Window, cx: &mut App) -> AnyElement {
+        let metrics = self
+            .metrics
+            .unwrap_or_else(|| crate::sizing::window_ui_metrics(window, cx));
+        let height = px(metrics.form_control_height());
         let label_widths = self.measure_label_widths(window);
         let all_items_have_icons = self.items.iter().all(|item| item.icon_path.is_some());
         let layout =
@@ -242,6 +253,7 @@ impl NyaTabs {
         let mut tabs = TabBar::new(self.id)
             .with_size(form_control_size())
             .segmented()
+            .h(height)
             .w_full();
         if let Some(selected_index) = self.selected_index {
             tabs = tabs.selected_index(selected_index);
@@ -261,7 +273,11 @@ impl NyaTabs {
                     .clone()
                     .unwrap_or_else(|| item.label.clone());
                 let show_tooltip = show_icons || item.accessible_label.is_some();
+                // Kit sets its own height during render; min/max preserve the
+                // resolved hit target while keeping its normal text size.
                 Tab::new()
+                    .min_h(height)
+                    .max_h(height)
                     .label(item.label)
                     .aria_label(tooltip.clone())
                     .when_some(item.icon_path.filter(|_| show_icons), |tab, path| {
@@ -299,6 +315,9 @@ impl NyaTabs {
 
 impl RenderOnce for NyaTabs {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let metrics = self
+            .metrics
+            .unwrap_or_else(|| crate::sizing::window_ui_metrics(window, cx));
         if let Some((available, fallback)) = self.label_overflow_fallback.take() {
             let widths = self.measure_label_widths(window);
             let widest = widths.iter().copied().fold(0., f32::max);
@@ -312,7 +331,13 @@ impl RenderOnce for NyaTabs {
         if let (Some(available), NyaTabsVariant::Segmented) = (self.fit_width, self.variant) {
             return self.render_fitted(available, window, cx);
         }
-        let mut tabs = TabBar::new(self.id).with_size(form_control_size());
+        let height = px(match self.variant {
+            NyaTabsVariant::Underline => metrics.form_control_height() + 4.,
+            _ => metrics.form_control_height(),
+        });
+        let mut tabs = TabBar::new(self.id)
+            .with_size(form_control_size())
+            .h(height);
         if let Some(selected_index) = self.selected_index {
             tabs = tabs.selected_index(selected_index);
         }
@@ -337,6 +362,8 @@ impl RenderOnce for NyaTabs {
         let tabs = tabs
             .children(self.items.into_iter().map(|item| {
                 Tab::new()
+                    .min_h(height)
+                    .max_h(height)
                     .label(item.label)
                     .when_some(item.accessible_label, |tab, label| {
                         tab.aria_label(label.clone()).tooltip(move |window, cx| {

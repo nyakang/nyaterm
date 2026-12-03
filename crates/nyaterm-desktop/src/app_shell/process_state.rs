@@ -204,6 +204,12 @@ fn preserve_workspace_local_settings(
     incoming.ui_left_open_panels = local.ui_left_open_panels.clone();
     incoming.ui_right_open_panels = local.ui_right_open_panels.clone();
     incoming.ui_panel_stack_sizes = local.ui_panel_stack_sizes.clone();
+    incoming.ui_activity_bar_left_top = local.ui_activity_bar_left_top.clone();
+    incoming.ui_activity_bar_left_bottom = local.ui_activity_bar_left_bottom.clone();
+    incoming.ui_activity_bar_right_top = local.ui_activity_bar_right_top.clone();
+    incoming.ui_activity_bar_right_bottom = local.ui_activity_bar_right_bottom.clone();
+    incoming.ui_activity_bar_hidden_items = local.ui_activity_bar_hidden_items.clone();
+    incoming.ui_activity_bar_show_labels = local.ui_activity_bar_show_labels;
 }
 
 #[cfg(test)]
@@ -247,6 +253,9 @@ mod tests {
             .ui_panel_stack_sizes
             .insert("left:notes".to_string(), 700);
         state.snapshot.settings.ui_active_left_panel = Some("sessions".to_string());
+        state.snapshot.settings.ui_activity_bar_left_top = vec!["notes".into()];
+        state.snapshot.settings.ui_activity_bar_hidden_items = vec!["sftp".into()];
+        state.snapshot.settings.ui_activity_bar_show_labels = true;
         let mut settings = state.snapshot.settings.clone();
         settings.language = "ja".to_string();
         settings.ui_left_panel_width = 999;
@@ -258,6 +267,9 @@ mod tests {
         settings.ui_left_open_panels.clear();
         settings.ui_panel_stack_sizes.clear();
         settings.ui_active_left_panel = Some("notes".to_string());
+        settings.ui_activity_bar_left_top.clear();
+        settings.ui_activity_bar_hidden_items.clear();
+        settings.ui_activity_bar_show_labels = false;
 
         let event = state.apply_mutation(GlobalStateMutation::UpdateSettings(Box::new(settings)));
 
@@ -278,6 +290,12 @@ mod tests {
             state.snapshot.settings.ui_active_left_panel.as_deref(),
             Some("sessions")
         );
+        assert_eq!(state.snapshot.settings.ui_activity_bar_left_top, ["notes"]);
+        assert_eq!(
+            state.snapshot.settings.ui_activity_bar_hidden_items,
+            ["sftp"]
+        );
+        assert!(state.snapshot.settings.ui_activity_bar_show_labels);
         assert_eq!(
             state.settings_draft_revisions(),
             SettingsDraftRevisions {
@@ -294,12 +312,14 @@ mod tests {
         state.snapshot.settings.ui_quick_cmd_visible = false;
         state.snapshot.settings.ui_serial_send_visible = true;
         state.snapshot.settings.ui_left_open_panels = vec!["notes".to_string()];
+        state.snapshot.settings.ui_activity_bar_right_top = vec!["aiAssistant".into()];
         let mut snapshot = state.snapshot.clone();
         snapshot.settings.language = "ja".to_string();
         snapshot.settings.ui_left_panel_width = 999;
         snapshot.settings.ui_quick_cmd_visible = true;
         snapshot.settings.ui_serial_send_visible = false;
         snapshot.settings.ui_left_open_panels.clear();
+        snapshot.settings.ui_activity_bar_right_top.clear();
 
         let event = state.apply_mutation(GlobalStateMutation::ReplaceSnapshot {
             snapshot: Box::new(snapshot),
@@ -312,6 +332,10 @@ mod tests {
         assert!(!state.snapshot.settings.ui_quick_cmd_visible);
         assert!(state.snapshot.settings.ui_serial_send_visible);
         assert_eq!(state.snapshot.settings.ui_left_open_panels, ["notes"]);
+        assert_eq!(
+            state.snapshot.settings.ui_activity_bar_right_top,
+            ["aiAssistant"]
+        );
     }
 
     #[test]

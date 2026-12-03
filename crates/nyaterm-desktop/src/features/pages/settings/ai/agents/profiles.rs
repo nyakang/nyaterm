@@ -1,10 +1,10 @@
 use crate::features::ai::agent_management::AgentManagementView;
 use crate::features::ai::agent_settings::status::{ProfileAction, project};
 use crate::features::ai::agent_settings::{default_selectable, execution_unavailable_key};
-use crate::features::pages::settings::ai::{ai_field, ai_section};
+use crate::features::pages::settings::ai::ai_field;
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::panel::SettingsPanel;
-use crate::features::pages::settings::settings_form_row;
+use crate::features::pages::settings::{settings_form_row, settings_preference_row};
 use gpui::{Context, FontWeight, div, prelude::*, px, rgb};
 use nyaterm_core::AiSettings;
 use nyaterm_core::ai::external_agents::{
@@ -47,25 +47,22 @@ impl SettingsPanel {
             false,
             cx,
         );
-        let mut content = div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(settings_search_item(
-                "ai.defaultAgent",
-                ai_field(palette, t!("ai.defaultAgent"), None, default_agent).into_any_element(),
-                cx,
-            ))
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(rgb(palette.text_muted))
-                    .child(t!("ai.acp.draftHint")),
-            );
+        let mut content = div().flex().flex_col().gap_4().child(settings_search_item(
+            "ai.defaultAgent",
+            settings_preference_row(
+                palette,
+                self.content_width,
+                t!("ai.defaultAgent"),
+                Some(t!("ai.acp.draftHint").into()),
+                default_agent,
+            )
+            .into_any_element(),
+            cx,
+        ));
         if profiles(settings).is_empty() {
             content = content.child(div().py_4().child(t!("ai.acp.empty")));
         }
-        let mut actions = div().flex().flex_wrap().gap_2().child(
+        let mut actions = div().flex().flex_wrap().items_center().gap_2().child(
             NyaButton::new("acp-refresh", t!("ai.acp.refresh"))
                 .form_control()
                 .loading(status.pending)
@@ -84,23 +81,31 @@ impl SettingsPanel {
                     })),
             );
         }
-        for preset in AGENT_PRESETS {
-            let strategy = preset.strategy;
-            let label = if strategy == "custom_acp" {
-                t!("ai.acp.custom").to_string()
-            } else {
-                preset.name.into()
-            };
-            actions = actions.child(
-                NyaButton::new(format!("acp-add-{strategy}"), format!("+ {label}"))
-                    .form_control()
-                    .on_click(cx.listener(move |panel, _, _, cx| {
+        let add_panel = cx.weak_entity();
+        let add = NyaDropdownMenu::new("acp-add")
+            .label(t!("ai.addAgent"))
+            .icon("icons/settings/plus.svg")
+            .items(AGENT_PRESETS.iter().map(|preset| {
+                let strategy = preset.strategy;
+                let panel = add_panel.clone();
+                let label = if strategy == "custom_acp" {
+                    t!("ai.acp.custom").to_string()
+                } else {
+                    preset.name.to_owned()
+                };
+                NyaMenuItem::action(label).on_click(move |_, _, cx| {
+                    let _ = panel.update(cx, |panel, cx| {
                         panel.with_app(cx, |app, cx| {
                             app.edit_acp_profile("", "add", strategy.into(), cx)
                         });
-                    })),
-            );
-        }
+                    });
+                })
+            }));
+        actions = actions.child(div().flex_1()).child(
+            div()
+                .debug_selector(|| "settings-add-agent".into())
+                .child(add),
+        );
         content = content.child(actions);
         for profile in profiles(settings) {
             content = content.child(self.ai_agent_profile_card(profile, status, cx));
@@ -109,12 +114,7 @@ impl SettingsPanel {
             content = content.child(div().text_color(rgb(palette.warning)).child(error.clone()));
         }
         // Unknown strategies remain editable for compatibility, but are not offered as runnable agents.
-        settings_search_item(
-            "ai.localAgents",
-            ai_section(palette, div().child(t!("ai.localAgents")), div(), content)
-                .into_any_element(),
-            cx,
-        )
+        settings_search_item("ai.localAgents", content.into_any_element(), cx)
     }
 
     fn ai_agent_profile_card(
