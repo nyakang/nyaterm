@@ -1374,7 +1374,7 @@
     "rdpReconnectAttempts": "Attempts",
     "rdpSecurity": "Security",
     "rdpUseNla": "Network Level Authentication",
-    "rdpUseNlaDesc": "Use NLA/CredSSP when the remote host supports it.",
+    "rdpUseNlaDesc": "Force Network Level Authentication (NLA/CredSSP) when connecting. Disable this for hosts that only support standard RDP security (e.g. xrdp).",
     "rdpAdministrativeSession": "Request an administrative session",
     "rdpAdministrativeSessionDesc": "Request an administrative session; the server determines the session assignment.",
     "rdpWidth": "Width",
@@ -5110,6 +5110,8 @@
     "trustAndRemember": "Trust And Remember",
     "trustOnce": "Trust Once",
     "waitingFrame": "Preparing the desktop image...",
+    "rdpNlaUnsupported": "RDP negotiation failed: the target host only supports standard RDP security and does not support Network Level Authentication (NLA). Disable NLA for this connection and retry.",
+    "rdpRetryWithoutNla": "The target host only supports standard RDP security — retrying without NLA…",
     "rdpNlaRequired": "RDP negotiation failed: the target host requires Network Level Authentication (NLA). Enable NLA and provide a password for this connection.",
     "rdpNlaRequiredNoAuth": "The target host requires NLA, but this connection uses No authentication. Use password authentication, or switch to the Windows native (ActiveX) backend.",
     "rdpLogonFailed": "RDP authentication failed: the target host rejected the username or password.",
@@ -5117,7 +5119,8 @@
     "rdpSwitchToNativeBackend": "Use Windows native backend",
     "rdpSwitchToBuiltinBackend": "Use Builtin backend",
     "rdpReenterPassword": "Re-enter password",
-    "rdpTechnicalDetails": "Technical details"
+    "rdpTechnicalDetails": "Technical details",
+    "rdpCopyError": "Copy error"
   },
   "updater": {
     "packageAuthorizing": "Waiting for system authorization or installing the update…",

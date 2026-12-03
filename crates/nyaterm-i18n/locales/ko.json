@@ -1374,7 +1374,7 @@
     "rdpReconnectAttempts": "시도 횟수",
     "rdpSecurity": "보안",
     "rdpUseNla": "네트워크 수준 인증",
-    "rdpUseNlaDesc": "원격 호스트가 지원하면 NLA/CredSSP를 사용합니다.",
+    "rdpUseNlaDesc": "연결 시 네트워크 수준 인증(NLA/CredSSP)을 강제합니다. 표준 RDP 보안만 지원하는 호스트(예: xrdp)에서는 비활성화하세요.",
     "rdpAdministrativeSession": "관리 세션 요청",
     "rdpAdministrativeSessionDesc": "관리 세션을 요청합니다. 실제 세션 할당은 서버가 결정합니다.",
     "rdpWidth": "너비",
@@ -5110,6 +5110,8 @@
     "trustAndRemember": "신뢰하고 기억",
     "trustOnce": "한 번만 신뢰",
     "waitingFrame": "데스크톱 화면을 준비하는 중...",
+    "rdpNlaUnsupported": "RDP 협상에 실패했습니다. 대상 호스트는 표준 RDP 보안만 지원하며 네트워크 수준 인증(NLA)을 지원하지 않습니다. 이 연결에서 NLA를 비활성화하고 다시 시도하세요.",
+    "rdpRetryWithoutNla": "대상 호스트는 표준 RDP 보안만 지원합니다. NLA를 비활성화하고 다시 시도합니다…",
     "rdpNlaRequired": "RDP 협상에 실패했습니다. 대상 호스트에 네트워크 수준 인증(NLA)이 필요합니다. 이 연결에서 NLA를 활성화하고 비밀번호를 입력하세요.",
     "rdpNlaRequiredNoAuth": "대상 호스트에 NLA가 필요하지만 이 연결은 인증 안 함으로 설정되어 있습니다. 비밀번호 인증 또는 Windows 네이티브(ActiveX) 백엔드를 사용하세요.",
     "rdpLogonFailed": "RDP 인증에 실패했습니다. 대상 호스트가 사용자 이름 또는 비밀번호를 거부했습니다.",
@@ -5117,7 +5119,8 @@
     "rdpSwitchToNativeBackend": "Windows 네이티브 백엔드 사용",
     "rdpSwitchToBuiltinBackend": "내장 백엔드 사용",
     "rdpReenterPassword": "비밀번호 다시 입력",
-    "rdpTechnicalDetails": "기술 세부 정보"
+    "rdpTechnicalDetails": "기술 세부 정보",
+    "rdpCopyError": "오류 복사"
   },
   "updater": {
     "packageAuthorizing": "시스템 인증 대기 또는 업데이트 설치 중…",

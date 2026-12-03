@@ -659,3 +659,172 @@ fn single_failed_rdp_tab_close_returns_to_the_workbench() {
         "single failed RDP tab must fall back to the workbench after close"
     );
 }
+
+#[test]
+fn copy_error_button_copies_guidance_and_protocol_reason() {
+    crate::preload_i18n().unwrap();
+    let root = TestConfigDir::new("nyaterm-rdp-copy-error");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
+    const RAW: &str = "client advertised HYBRID | HYBRID_EX, but server selected STANDARD_RDP_SECURITY";
+    app.update(&mut cx, |app, _| {
+        install(app, saved("builtin", "password"), RAW)
+    });
+    let cx = window(&mut cx, &app);
+    let button = cx.debug_bounds("rdp-copy-error-rdp").unwrap();
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let copied = cx.read_from_clipboard().and_then(|item| item.text()).unwrap();
+        assert!(
+            copied.contains(RAW),
+            "copied text must include the raw protocol reason: {copied}"
+        );
+        assert!(
+            copied.contains("NLA"),
+            "copied text must include the actionable guidance: {copied}"
+        );
+    });
+}
+
+#[test]
+fn standard_security_error_downgrades_nla_once_per_session() {
+    // C2 recovery: the automatic downgrade turns NLA off exactly once and
+    // restarts; a second standard-security rejection (NLA already off) still
+    // fails with the guidance instead of looping.
+    let root = TestConfigDir::new("nyaterm-rdp-standard-security-downgrade");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
+    app.update(&mut cx, |app, _| {
+        install(app, saved("builtin", "password"), STANDARD_SECURITY_MISMATCH);
+    });
+    let cx = window(&mut cx, &app);
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            let event = || RdpRuntimeEvent::Error {
+                session_id: "rdp".into(),
+                fatal: true,
+                error: RdpError::new(RdpErrorKind::Negotiation, STANDARD_SECURITY_MISMATCH),
+            };
+            app.apply_rdp_control_event("rdp", event(), window, cx);
+            {
+                let session = &app.remote_desktop.sessions["rdp"];
+                assert!(session.error.is_none());
+                let (config, _) = session
+                    .deferred_start
+                    .as_ref()
+                    .expect("downgrade retry must be planned");
+                assert!(!config.use_nla, "the retry must run without NLA");
+            }
+            // Simulate rejection of the replacement, after its deferred launch
+            // was consumed: with NLA already off the retry is ineligible.
+            app.remote_desktop
+                .sessions
+                .get_mut("rdp")
+                .unwrap()
+                .deferred_start = None;
+            app.apply_rdp_control_event("rdp", event(), window, cx);
+            let session = &app.remote_desktop.sessions["rdp"];
+            assert_eq!(session.state, RemoteDesktopViewState::Failed);
+            assert!(session.deferred_start.is_none());
+            let SessionLaunchConfig::Rdp(config) = &app.session.metadata("rdp").unwrap().launch_config
+            else {
+                panic!("RDP");
+            };
+            assert!(!config.use_nla);
+        });
+    });
+}
+
+#[test]
+fn standard_security_downgrade_skips_retargeted_saved_connection() {
+    let root = TestConfigDir::new("nyaterm-rdp-downgrade-retargeted");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
+    app.update(&mut cx, |app, cx| {
+        install(app, saved("builtin", "password"), STANDARD_SECURITY_MISMATCH);
+        let mut edited = saved("builtin", "password");
+        if let nyaterm_core::ConnectionType::Rdp { host, .. } = &mut edited.config {
+            *host = "127.0.0.3".into();
+        }
+        app.connection_state.replace_loaded(vec![edited], vec![]);
+        assert!(!app.retry_rdp_without_nla("rdp", cx));
+        assert!(app.remote_desktop.sessions["rdp"].deferred_start.is_none());
+        let SessionLaunchConfig::Rdp(config) = &app.session.metadata("rdp").unwrap().launch_config
+        else {
+            panic!("RDP");
+        };
+        assert!(config.use_nla, "the downgrade must stay gated on matching targets");
+    });
+}
+
+const STANDARD_SECURITY_MISMATCH: &str = "Negotiation: [Initiation] reason: client advertised HYBRID | HYBRID_EX, but server selected STANDARD_RDP_SECURITY";
+
+#[test]
+fn standard_security_error_never_flips_nla_directly() {
+    // A server that only offers standard security (#1451) must not be "fixed"
+    // by enabling NLA — that replays the exact handshake it just rejected.
+    let root = TestConfigDir::new("nyaterm-rdp-standard-security-direct");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
+    app.update(&mut cx, |app, cx| {
+        install(app, saved("builtin", "password"), STANDARD_SECURITY_MISMATCH);
+        let SessionLaunchConfig::Rdp(config) =
+            &mut app.session.metadata_mut("rdp").unwrap().launch_config
+        else {
+            panic!("RDP");
+        };
+        config.use_nla = false;
+        assert!(!app.retry_rdp_with_nla("rdp", cx));
+        assert!(app.remote_desktop.sessions["rdp"].deferred_start.is_none());
+        let SessionLaunchConfig::Rdp(config) = &app.session.metadata("rdp").unwrap().launch_config
+        else {
+            panic!("RDP");
+        };
+        assert!(!config.use_nla, "NLA must stay off for a standard-only server");
+    });
+}
+
+#[test]
+fn standard_security_error_event_fails_without_nla_restart() {
+    let root = TestConfigDir::new("nyaterm-rdp-standard-security-event");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
+    app.update(&mut cx, |app, _| {
+        install(app, saved("builtin", "password"), "initial failure");
+        let SessionLaunchConfig::Rdp(config) =
+            &mut app.session.metadata_mut("rdp").unwrap().launch_config
+        else {
+            panic!("RDP");
+        };
+        config.use_nla = false;
+    });
+    let cx = window(&mut cx, &app);
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            let event = || RdpRuntimeEvent::Error {
+                session_id: "rdp".into(),
+                fatal: true,
+                error: RdpError::new(RdpErrorKind::Negotiation, STANDARD_SECURITY_MISMATCH),
+            };
+            app.apply_rdp_control_event("rdp", event(), window, cx);
+            let session = &app.remote_desktop.sessions["rdp"];
+            assert_eq!(session.state, RemoteDesktopViewState::Failed);
+            assert!(
+                session.deferred_start.is_none(),
+                "must not restart with NLA turned on"
+            );
+            let SessionLaunchConfig::Rdp(config) =
+                &app.session.metadata("rdp").unwrap().launch_config
+            else {
+                panic!("RDP");
+            };
+            assert!(!config.use_nla, "NLA must stay off for a standard-only server");
+        });
+    });
+}
