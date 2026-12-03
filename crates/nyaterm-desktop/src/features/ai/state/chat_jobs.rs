@@ -175,6 +175,7 @@ impl AiFeatureState {
         self.chat.native_task = None;
         if let Some(native) = &mut self.agent.native {
             native.cancellation.cancel();
+            native.questionnaire = None;
             native.run.cancel();
         }
         if let Some(cancel) = self.chat.cancel.as_ref() {

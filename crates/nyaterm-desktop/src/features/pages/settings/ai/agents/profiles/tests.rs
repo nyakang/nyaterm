@@ -70,7 +70,7 @@ fn agent_settings_native_probe() {
                 app.open_page(NavItem::Settings, cx);
                 app.focus_settings_tab(SettingsTab::AiAgents, cx);
                 if std::env::var_os("NYATERM_AGENT_PROBE_GENERIC").is_some() {
-                    for strategy in ["gemini", "opencode", "custom_acp"] {
+                    for strategy in ["gemini", "antigravity", "opencode", "custom_acp"] {
                         app.edit_acp_profile("", "add", strategy.into(), cx);
                     }
                     let ids: Vec<_> =

@@ -63,6 +63,13 @@ pub const AGENT_PRESETS: &[AgentPreset] = &[
         documentation: "https://geminicli.com/docs/",
     },
     AgentPreset {
+        strategy: "antigravity",
+        name: "Antigravity CLI",
+        executable: "agy",
+        args: &["acp"],
+        documentation: "https://antigravity.google/docs/cli/acp",
+    },
+    AgentPreset {
         strategy: "opencode",
         name: "OpenCode",
         executable: "opencode",
@@ -87,7 +94,10 @@ impl AgentStrategy {
 
     /// These agents retain their own local tools and configuration.
     pub fn manages_local_tools(&self) -> bool {
-        matches!(self.0.as_str(), "gemini" | "opencode" | "custom_acp")
+        matches!(
+            self.0.as_str(),
+            "gemini" | "antigravity" | "opencode" | "custom_acp"
+        )
     }
 
     pub fn supported(&self) -> bool {
@@ -342,6 +352,7 @@ mod tests {
     fn generic_presets_round_trip_with_arguments_secrets_and_future_fields() {
         for (strategy, executable, args) in [
             ("gemini", "gemini", vec!["--acp"]),
+            ("antigravity", "agy", vec!["acp"]),
             ("opencode", "opencode", vec!["acp"]),
             ("custom_acp", "", vec![]),
         ] {
@@ -372,6 +383,34 @@ mod tests {
                     .unwrap()
                     .contains("fixture-secret")
             );
+        }
+    }
+
+    #[test]
+    fn saved_gemini_profiles_keep_their_launch_settings() {
+        for (executable, args) in [("gemini", vec!["--acp"]), ("agy", vec!["acp"])] {
+            let saved_profile = serde_json::json!({
+                "id": "existing-gemini",
+                "name": "My Agent",
+                "strategy": "gemini",
+                "revision": 3,
+                "enabled": true,
+                "executable": executable,
+                "args": args,
+                "futureOptions": {"version": 1}
+            });
+            let mut settings: AiSettings = serde_json::from_value(serde_json::json!({
+                "schema_version": 8,
+                "external_agents": [saved_profile.clone()]
+            }))
+            .unwrap();
+            migrate_profiles(&mut settings);
+            let profiles = settings.external_agents.as_ref().unwrap();
+            assert_eq!(profiles.len(), 1);
+            let restored = serde_json::to_value(&profiles[0]).unwrap();
+            for (key, value) in saved_profile.as_object().unwrap() {
+                assert_eq!(&restored[key], value, "saved field {key}");
+            }
         }
     }
 

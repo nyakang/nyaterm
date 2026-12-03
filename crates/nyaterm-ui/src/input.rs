@@ -696,6 +696,19 @@ impl NyaInputState {
         }
     }
 
+    /// Share a single-line editor with a composite component without exposing
+    /// its initialization or focus registration outside the UI boundary.
+    pub(crate) fn ensure_single_line_component(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        match self.ensure_component(window, cx) {
+            ComponentState::Input(state) => state,
+            _ => unreachable!("composite single-line input must not use a multiline state"),
+        }
+    }
+
     /// Height the auto-grow layout gives this textarea for its current
     /// content, frame included. Independent of any outer height constraint,
     /// so callers can clamp manual sizing against the "natural" box without
@@ -1183,6 +1196,7 @@ fn prepare_input_component(
 pub struct NyaInputShell {
     id: SharedString,
     state: Entity<NyaInputState>,
+    accessibility_label: Option<SharedString>,
     size: Size,
     multi_line: bool,
     search: bool,
@@ -1215,6 +1229,7 @@ impl NyaInputShell {
         Self {
             id: id.into(),
             state: state.clone(),
+            accessibility_label: None,
             size: Size::Medium,
             multi_line: false,
             search: false,
@@ -1242,6 +1257,13 @@ impl NyaInputShell {
     /// Use the 24px input size for controls embedded in compact rows.
     pub fn compact(mut self) -> Self {
         self.size = Size::Small;
+        self
+    }
+
+    /// A composite control supplies the visible label separately from its
+    /// single-line editor; preserve that label in the editor's semantics.
+    pub(crate) fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
         self
     }
 
@@ -1397,6 +1419,7 @@ impl RenderOnce for NyaInputShell {
         let NyaInputShell {
             id,
             state,
+            accessibility_label,
             size,
             multi_line,
             search,
@@ -1460,6 +1483,7 @@ impl RenderOnce for NyaInputShell {
         let input = match state {
             ComponentState::Input(state) => {
                 let mut input = Input::new(&state)
+                    .when_some(accessibility_label, |input, label| input.aria_label(label))
                     .with_size(size)
                     .appearance(framed)
                     .bordered(framed)

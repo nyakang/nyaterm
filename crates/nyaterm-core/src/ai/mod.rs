@@ -149,6 +149,9 @@ pub struct ExternalMcpSettings {
     pub http_port: u16,
     #[serde(default)]
     pub http_allowed_origins: Vec<String>,
+    /// A saved public HTTP credential. Internal bridge credentials stay ephemeral.
+    #[serde(default)]
+    pub http_fixed_token: Option<SecretString>,
     #[serde(default, flatten)]
     pub extra: std::collections::BTreeMap<String, serde_json::Value>,
     #[serde(default)]
@@ -171,6 +174,7 @@ impl Default for ExternalMcpSettings {
             transport: Default::default(),
             http_port: mcp_http::default_http_port(),
             http_allowed_origins: Vec::new(),
+            http_fixed_token: None,
             extra: Default::default(),
             enabled: false,
             permission_mode: Default::default(),

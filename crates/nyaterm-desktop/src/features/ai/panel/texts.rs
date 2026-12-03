@@ -265,14 +265,6 @@ impl AiPanel {
                     &verification.summary,
                 );
             }
-            for (index, question) in view.questions.iter().enumerate() {
-                put(
-                    owner.clone(),
-                    &format!("question-{index}"),
-                    NyaTextFormat::Plain,
-                    &question.question,
-                );
-            }
         }
         let keys: HashSet<_> = sources.keys().cloned().collect();
         self.texts.entries.retain(|key, entry| {

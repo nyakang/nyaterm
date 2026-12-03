@@ -1751,6 +1751,14 @@ pub(super) const DEFINITIONS: &[Definition] = &[
     },
     Definition {
         tab: SettingsTab::AiAgents,
+        key: "ai.mcp.httpFixedToken",
+        description: Some("ai.mcp.httpFixedTokenDescription"),
+        parent: "ai.mcp.transport",
+        anchor: None,
+        aliases: "token bearer authentication MCP HTTP",
+    },
+    Definition {
+        tab: SettingsTab::AiAgents,
         key: "ai.permission.title",
         description: None,
         parent: "__page__",

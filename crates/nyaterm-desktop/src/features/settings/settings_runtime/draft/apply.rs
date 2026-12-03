@@ -269,7 +269,9 @@ impl NyaTermApp {
                     }
                     this.request_shared_state_refresh(crate::app_shell::SharedStateDomain::All, cx);
                     this.settings.rebase_master_password();
+                    let previous_mcp = this.http_mcp_settings();
                     this.ai.replace_settings_config(saved_ai_settings, true);
+                    this.reconcile_mcp_after_shared_settings(&previous_mcp, cx);
                     this.cloud_sync
                         .replace_loaded(saved_cloud_sync_settings, saved_cloud_sync_state);
                     this.translation.replace_settings(

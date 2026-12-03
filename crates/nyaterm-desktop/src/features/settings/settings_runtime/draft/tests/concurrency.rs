@@ -440,6 +440,84 @@ fn completing_host_tool_slots_does_not_mask_concurrent_visibility_or_placement_c
 }
 
 #[test]
+fn cancelling_a_stale_mcp_draft_preserves_another_windows_token_change() {
+    use crate::app_shell::{GlobalStateMutation, SharedStateDomain};
+    use nyaterm_core::SecretString;
+    use nyaterm_core::ai::mcp_http::McpTransport;
+    use nyaterm_store::StoreDomain;
+
+    for fixed_token in [Some(SecretString::new("b".repeat(64))), None] {
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app(&mut cx);
+        app.update(&mut cx, |app, cx| {
+            let store = app.store_blocking_client();
+            let baseline = store
+                .request_fn(StoreDomain::Ai, |store| {
+                    let mut settings = store.load_ai_settings()?;
+                    settings.external_mcp.enabled = true;
+                    settings.external_mcp.transport = McpTransport::StreamableHttp;
+                    settings.external_mcp.http_fixed_token =
+                        Some(SecretString::new("a".repeat(64)));
+                    store.save_ai_settings(settings)
+                })
+                .unwrap();
+            let mut shared = app.process_state.read(cx).snapshot().clone();
+            shared.ai_settings = baseline;
+            let event = app.process_state.update(cx, |state, cx| {
+                state.mutate(
+                    GlobalStateMutation::ReplaceSnapshot {
+                        snapshot: Box::new(shared.clone()),
+                        domain: SharedStateDomain::Ai,
+                    },
+                    cx,
+                )
+            });
+            app.apply_shared_state(shared, event, cx);
+            app.begin_settings_draft(cx);
+            app.regenerate_http_mcp_fixed_token(cx);
+            let staged = app.http_mcp_settings().http_fixed_token;
+            assert!(app.settings_draft_dirty());
+
+            // The other window commits while this window keeps an edited draft.
+            let next_token = fixed_token.clone();
+            let saved = store
+                .request_fn(StoreDomain::Ai, move |store| {
+                    let mut settings = store.load_ai_settings()?;
+                    settings.external_mcp.http_fixed_token = next_token;
+                    store.save_ai_settings(settings)
+                })
+                .unwrap();
+            let mut shared = app.process_state.read(cx).snapshot().clone();
+            shared.ai_settings = saved;
+            let event = app.process_state.update(cx, |state, cx| {
+                state.mutate(
+                    GlobalStateMutation::ReplaceSnapshot {
+                        snapshot: Box::new(shared.clone()),
+                        domain: SharedStateDomain::Ai,
+                    },
+                    cx,
+                )
+            });
+            app.apply_shared_state(shared, event, cx);
+            assert_eq!(app.http_mcp_settings().http_fixed_token, staged);
+
+            app.cancel_settings(cx);
+            assert_eq!(app.http_mcp_settings().http_fixed_token, fixed_token);
+            assert!(!app.settings.has_settings_draft());
+            assert_eq!(
+                store
+                    .request_fn(StoreDomain::Ai, |store| store.load_ai_settings())
+                    .unwrap()
+                    .external_mcp
+                    .http_fixed_token,
+                fixed_token
+            );
+        });
+    }
+}
+
+#[test]
 fn stale_draft_cannot_overwrite_settings_saved_by_another_window() {
     let mut cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);

@@ -143,6 +143,13 @@ impl NyaTermApp {
         self.settings.theme_designer_mut().reset();
         self.hide_ai_provider_secret(cx);
         if let Some(mut snapshot) = self.settings.take_settings_draft_snapshot() {
+            let previous_mcp = self.http_mcp_settings();
+            let shared = self.process_state.read(cx);
+            if shared.settings_draft_revisions().ai != snapshot.revisions.ai {
+                // A cancelled draft must not restore a token another window revoked.
+                snapshot.ai_settings.external_mcp =
+                    shared.snapshot().ai_settings.external_mcp.clone();
+            }
             copy_settings_shell_state(&mut snapshot.settings, self.settings.summary());
             self.apply_gpui_settings(snapshot.settings, cx);
             self.ai.restore_settings_draft(
@@ -151,6 +158,7 @@ impl NyaTermApp {
                 snapshot.ai_base_url_draft,
                 snapshot.ai_secret_draft,
             );
+            self.reconcile_mcp_after_shared_settings(&previous_mcp, cx);
             self.cloud_sync.replace_settings(
                 snapshot.cloud_sync_settings,
                 snapshot.cloud_sync_secret_draft,

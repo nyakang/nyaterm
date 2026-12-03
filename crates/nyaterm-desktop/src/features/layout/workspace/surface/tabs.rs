@@ -532,12 +532,9 @@ impl NyaTermApp {
             .cloned()
             .collect::<Vec<_>>();
         let sync_state = self.sync_input.tab_sync_state(&terminal_ids);
-        let send_markers = terminal_ids
+        let send_preview = terminal_ids
             .iter()
-            .map(|id| self.send_command_target_marker(id))
-            .collect::<Vec<_>>();
-        let send_target = send_markers.iter().any(|(target, _)| *target);
-        let send_preview = send_markers.iter().any(|(_, preview)| *preview);
+            .any(|id| self.send_command_target_preview(id));
         let accent_color = if is_active {
             custom_color.unwrap_or(palette.primary)
         } else if let Some(custom_color) = custom_color {
@@ -630,14 +627,6 @@ impl NyaTermApp {
                         .inset_0()
                         .border_2()
                         .border_color(rgb(palette.primary)),
-                )
-            })
-            .when(send_target, |el| {
-                el.child(
-                    div()
-                        .text_size(px(10.))
-                        .text_color(rgb(palette.primary))
-                        .child(t!("serialSend.targets.marker")),
                 )
             })
             .when(!is_active, |this| this.border_b_1())

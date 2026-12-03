@@ -221,6 +221,10 @@ impl DesktopController {
                 &settings.http_allowed_origins,
             )
             .map_err(str::to_owned)?;
+            if let Some(token) = &settings.http_fixed_token {
+                nyaterm_core::ai::mcp_http::validate_http_token(token.expose_secret())
+                    .map_err(str::to_owned)?;
+            }
             let helper = NyaTermApp::http_mcp_helper()?;
             let runtime = McpHostRuntime::start(settings.permission_mode, scope, sender, None)
                 .map_err(|_| "MCP bridge could not start".to_owned())?;
@@ -229,6 +233,9 @@ impl DesktopController {
                 version: CONTROL_VERSION,
                 port: settings.http_port,
                 allowed_origins: settings.http_allowed_origins,
+                http_fixed_token: settings
+                    .http_fixed_token
+                    .map(|token| token.expose_secret().to_owned()),
                 bridge_port: endpoint.port,
                 bridge_token: endpoint.token.clone(),
                 bridge_generation: endpoint.generation.clone(),
