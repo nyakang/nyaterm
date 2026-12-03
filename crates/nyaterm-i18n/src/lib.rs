@@ -7,7 +7,9 @@ mod locale;
 
 // Preserve the public facade used by the desktop and presentation crates.
 pub use catalog::{SharedCatalogBackend, preload};
-pub use locale::{apply_locale, available_locales, locale_display_name, normalize_locale};
+pub use locale::{
+    apply_locale, available_locales, detect_system_locale, locale_display_name, normalize_locale,
+};
 
 #[cfg(test)]
 mod tests;

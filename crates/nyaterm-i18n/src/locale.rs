@@ -32,17 +32,31 @@ const BRAZILIAN_PORTUGUESE_LOCALE: &str = "pt-BR";
 /// * `en-*` -> `en`, `ja-*` -> `ja`, `ko-*` -> `ko`, `fr-*` -> `fr`
 /// * anything else -> `en`
 pub fn normalize_locale(language: &str) -> Cow<'static, str> {
-    let requested = language.trim().replace('_', "-");
+    canonical_locale(language).unwrap_or(Cow::Borrowed(FALLBACK_LOCALE))
+}
+
+/// Resolve a language tag to a shipped catalog, or `None` when the tag is
+/// unknown. Unlike [`normalize_locale`], this lets first-launch detection skip
+/// an unsupported first preference and inspect the next one.
+fn canonical_locale(language: &str) -> Option<Cow<'static, str>> {
+    let normalized_input = language.trim().replace('_', "-");
+    // sys-locale returns BCP 47 tags, but stored settings may contain POSIX
+    // forms such as `zh_CN.UTF-8` or `sr_RS@latin`. The encoding/modifier is not
+    // part of the catalog id.
+    let requested = normalized_input
+        .split(['.', '@'])
+        .next()
+        .unwrap_or(&normalized_input);
     let lower = requested.to_ascii_lowercase();
 
     if is_simplified_chinese(&lower) {
-        return Cow::Borrowed(SIMPLIFIED_CHINESE_LOCALE);
+        return Some(Cow::Borrowed(SIMPLIFIED_CHINESE_LOCALE));
     }
     if is_traditional_chinese(&lower) {
-        return Cow::Borrowed(TRADITIONAL_CHINESE_LOCALE);
+        return Some(Cow::Borrowed(TRADITIONAL_CHINESE_LOCALE));
     }
     if is_portuguese(&lower) {
-        return Cow::Borrowed(BRAZILIAN_PORTUGUESE_LOCALE);
+        return Some(Cow::Borrowed(BRAZILIAN_PORTUGUESE_LOCALE));
     }
 
     // Match the exact canonical id first, then the primary language subtag, so
@@ -52,10 +66,26 @@ pub fn normalize_locale(language: &str) -> Cow<'static, str> {
         .iter()
         .copied()
         .find(|canonical| {
-            canonical.eq_ignore_ascii_case(&requested) || canonical.eq_ignore_ascii_case(primary)
+            canonical.eq_ignore_ascii_case(requested) || canonical.eq_ignore_ascii_case(primary)
         })
         .map(Cow::Borrowed)
-        .unwrap_or(Cow::Borrowed(FALLBACK_LOCALE))
+}
+
+/// Detect the operating system's preferred locale and map it to a shipped catalog.
+///
+/// Returns `en` when the platform does not expose a locale or the locale is not
+/// one NyaTerm ships. Callers should only use this when the user has never
+/// chosen a language, so an explicit `en` setting is not overwritten.
+pub fn detect_system_locale() -> String {
+    let locales: Vec<String> = sys_locale::get_locales().collect();
+    detect_locale_from_list(locales.iter().map(String::as_str))
+}
+
+pub(crate) fn detect_locale_from_list<'a>(locales: impl IntoIterator<Item = &'a str>) -> String {
+    locales
+        .into_iter()
+        .find_map(|locale| canonical_locale(locale).map(Cow::into_owned))
+        .unwrap_or_else(|| FALLBACK_LOCALE.to_string())
 }
 
 /// Point rust-i18n's process-wide locale at the stored UI language.
