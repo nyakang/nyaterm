@@ -98,6 +98,10 @@ impl NyaTermApp {
                 AiInputField::ClaudeConfigDirectory,
                 config.claude_code.config_directory.unwrap_or_default(),
             ),
+            (
+                AiInputField::AgentCustomInstructions,
+                config.agent_custom_instructions.clone(),
+            ),
         ] {
             if let Some(input) = self.existing_text_input(format!("ai.input.{}", field.input_key()))
             {
@@ -588,6 +592,15 @@ impl NyaTermApp {
             TextInputSetup::default(),
             cx,
         );
+        self.ensure_text_input(
+            format!(
+                "ai.input.{}",
+                AiInputField::AgentCustomInstructions.input_key()
+            ),
+            &self.ai.settings_config().agent_custom_instructions.clone(),
+            TextInputSetup::multi_line(t!("ai.agentCustomInstructionsPlaceholder")),
+            cx,
+        );
         let config = self.ai.settings_config().clone();
         for (field, value) in [
             (AiInputField::ProxyHost, config.proxy.host.clone()),
@@ -1074,11 +1087,21 @@ mod tests {
             app.ensure_settings_tab_inputs(SettingsTab::AiAgents, cx);
             let baseline = app.ai.settings_config().clone();
             app.reset_text_input("ai.input.request-user-agent", "edited-agent", cx);
+            app.reset_text_input(
+                "ai.input.agent-custom-instructions",
+                "edited-instructions",
+                cx,
+            );
             app.reset_text_input("ai.agent.builtin-codex.executable", "edited-codex", cx);
             app.reset_number_input("ai.number.timeout-ms", "9000", cx);
             app.apply_ai_input(
                 crate::models::AiInputField::RequestUserAgent,
                 "edited-agent".into(),
+                cx,
+            );
+            app.apply_ai_input(
+                crate::models::AiInputField::AgentCustomInstructions,
+                "edited-instructions".into(),
                 cx,
             );
             app.apply_acp_profile_input("builtin-codex.executable", "edited-codex".into(), cx);
@@ -1096,6 +1119,10 @@ mod tests {
             assert_eq!(app.ai.settings_config(), &baseline);
             for (id, expected) in [
                 ("ai.input.request-user-agent", baseline.request_user_agent),
+                (
+                    "ai.input.agent-custom-instructions",
+                    baseline.agent_custom_instructions,
+                ),
                 (
                     "ai.agent.builtin-codex.executable",
                     baseline.external_agents.as_ref().unwrap()[0]
