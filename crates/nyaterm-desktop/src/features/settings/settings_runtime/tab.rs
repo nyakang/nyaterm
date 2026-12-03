@@ -225,15 +225,19 @@ mod tests {
             .add_window_view(move |window, cx| nyaterm_ui::nya_root(host_app.clone(), window, cx));
         let vcx: &mut gpui::VisualTestContext = vcx;
         let draw = |vcx: &mut gpui::VisualTestContext| {
-            vcx.run_until_parked();
-            vcx.update(|window, cx| {
-                _ = window.draw(cx);
-            });
+            // Tab activation queues panel snapshots and scroll updates. Flush
+            // their frames before reading bounds for the next pointer action.
+            for _ in 0..3 {
+                vcx.run_until_parked();
+                vcx.update(|window, cx| {
+                    window.simulate_next_frame(cx);
+                    window.refresh();
+                    _ = window.draw(cx);
+                });
+            }
             vcx.run_until_parked();
         };
-        for _ in 0..3 {
-            draw(vcx);
-        }
+        draw(vcx);
 
         assert!(
             vcx.debug_bounds("settings-tab").is_some(),

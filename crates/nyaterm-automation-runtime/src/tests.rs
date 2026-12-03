@@ -465,16 +465,23 @@ fn published_chinese_and_english_examples_compile_with_the_current_language() {
             "../../../docs-site/i18n/en/docusaurus-plugin-content-docs/current/guide/nyascript.md"
         ),
     ] {
-        let examples: Vec<_> = document
-            .split("```")
-            .filter_map(|section| section.strip_prefix("text\n"))
-            .collect();
-        assert!(examples.len() >= 4);
-        for example in examples {
-            assert!(
-                compile(example).is_ok(),
-                "documentation example must compile"
-            );
+        // Exercise both checkout conventions on every platform.
+        let document = document.replace("\r\n", "\n");
+        for document in [document.clone(), document.replace('\n', "\r\n")] {
+            let examples: Vec<_> = document
+                .split("```")
+                .filter_map(|section| {
+                    let (language, source) = section.split_once('\n')?;
+                    (language.trim_end_matches('\r') == "text").then_some(source)
+                })
+                .collect();
+            assert!(examples.len() >= 4);
+            for example in examples {
+                assert!(
+                    compile(example).is_ok(),
+                    "documentation example must compile"
+                );
+            }
         }
     }
 }

@@ -58,5 +58,8 @@ fi
 
 # Build dependencies do not need recommended documentation/runtime packages.
 # Avoid those extra downloads becoming additional mirror failure points.
-sudo apt-get "${apt_options[@]}" install -y --no-install-recommends "${packages[@]}"
+# Hosted runners are ephemeral. Report outdated services without restarting
+# them: needrestart can otherwise interrupt the runner and terminate Cargo.
+# Pass the mode after sudo so its environment filtering cannot discard it.
+sudo env NEEDRESTART_MODE=l apt-get "${apt_options[@]}" install -y --no-install-recommends "${packages[@]}"
 echo "::endgroup::"
