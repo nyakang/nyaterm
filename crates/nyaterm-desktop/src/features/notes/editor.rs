@@ -961,11 +961,17 @@ impl Render for NoteEditor {
             .child(
                 div()
                     .debug_selector(|| "note-editor-toolbar".into())
-                    .h(px(metrics.choose(42., 36.)))
+                    .h(px(metrics
+                        .choose(42., 36.)
+                        .max(metrics.form_control_height() + 8.)))
                     .px_2()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap(px(if self.toolbar_layout == ToolbarLayout::Narrow {
+                        4.
+                    } else {
+                        8.
+                    }))
                     .border_b_1()
                     .border_color(rgb(palette.border))
                     .child(

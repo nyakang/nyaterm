@@ -5,7 +5,7 @@ use nyaterm_ui::sizing::UiMetrics;
 use nyaterm_ui::text::{NyaTextState, NyaTextStyle};
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDocumentEditor, NyaDocumentEditorState, NyaDropdownMenu,
-    NyaIconButton, NyaMenuItem, NyaScrollable as _, NyaTooltip, ThemePalette,
+    NyaIconButton, NyaMenuItem, NyaScrollable as _, NyaTabItem, NyaTabs, NyaTooltip, ThemePalette,
 };
 use rust_i18n::t;
 use std::rc::Rc;
@@ -419,44 +419,29 @@ pub fn toolbar_with_metrics(
         ("notes.split", "icons/notes/split.svg", NoteViewMode::Split),
         ("notes.preview", "icons/eye.svg", NoteViewMode::Preview),
     ];
-    if view.layout == ToolbarLayout::Wide {
-        for (label, icon, mode) in modes {
-            bar = bar.child(
-                NyaButton::new(format!("note-view-{mode:?}"), "")
-                    .icon(icon)
-                    .variant(NyaButtonVariant::Ghost)
-                    .compact()
-                    .metrics(metrics)
-                    .width(px(metrics.panel_action_size()))
-                    .height(px(metrics.panel_action_size()))
-                    .selected(view.mode == mode)
-                    .tooltip(t!(label))
-                    .on_click(on_action(&handler, EditorAction::Mode(mode))),
-            );
-        }
-    } else {
-        let current_icon = modes
-            .iter()
-            .find(|(_, _, mode)| *mode == view.mode)
-            .unwrap()
-            .1;
-        let items = modes.into_iter().map(|(label, icon, mode)| {
-            let handler = handler.clone();
-            NyaMenuItem::action(t!(label))
-                .icon(icon)
-                .checked(view.mode == mode)
-                .on_click(move |_, w, cx| handler(EditorAction::Mode(mode), w, cx))
-        });
-        bar = bar.child(
-            div().w(px(28.)).flex_shrink_0().child(
-                NyaDropdownMenu::new("note-view-mode")
-                    .icon(current_icon)
-                    .icon_size(px(16.))
-                    .tooltip(t!("notes.viewMode"))
-                    .items(items),
-            ),
-        );
-    }
+    let mode_handler = handler.clone();
+    bar = bar.child(
+        div().w(px(96.)).flex_shrink_0().child(
+            NyaTabs::new("note-view-modes")
+                .metrics(metrics)
+                .fit_width(px(96.))
+                .items(
+                    modes
+                        .into_iter()
+                        .map(|(label, icon, _)| NyaTabItem::new(t!(label)).icon(icon)),
+                )
+                .selected_index(match view.mode {
+                    NoteViewMode::Source => 0,
+                    NoteViewMode::Split => 1,
+                    NoteViewMode::Preview => 2,
+                })
+                .on_select(move |index, window, cx| {
+                    if let Some((_, _, mode)) = modes.get(*index) {
+                        mode_handler(EditorAction::Mode(*mode), window, cx);
+                    }
+                }),
+        ),
+    );
     if view.layout != ToolbarLayout::Narrow {
         for (id, label, icon, selected, disabled, action) in [
             (
@@ -470,7 +455,7 @@ pub fn toolbar_with_metrics(
             (
                 "note-sync-scroll",
                 "notes.syncScroll",
-                "icons/sync.svg",
+                "icons/notes/scroll-sync.svg",
                 view.sync_scroll,
                 view.mode != NoteViewMode::Split,
                 EditorAction::ToggleSyncScroll,
