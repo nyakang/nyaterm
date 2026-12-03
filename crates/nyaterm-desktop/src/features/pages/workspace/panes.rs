@@ -74,6 +74,37 @@ impl NyaTermApp {
         session_id: String,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        // An orphaned session pane renders an empty terminal canvas: its view
+        // state and/or catalog entry are gone while a stale tab/active id still
+        // points at it. This happens when a failed RDP tab is closed and the
+        // stale legacy split wins the next-tab selection, and when a backend
+        // release error drops the view state before the UI cleanup.
+        let reconnect_pending = self.session.start_reconnect_is_pending(&session_id);
+        let terminal_tab = crate::models::WorkspaceTabId::from_layout_key(&session_id)
+            .is_terminal_session();
+        let remote_desktop_kind = self
+            .session
+            .metadata(&session_id)
+            .is_some_and(|metadata| {
+                matches!(
+                    metadata.launch_config,
+                    crate::models::SessionLaunchConfig::Rdp(_)
+                        | crate::models::SessionLaunchConfig::Vnc(_)
+                        | crate::models::SessionLaunchConfig::Spice(_)
+                )
+            });
+        let orphan_session = terminal_tab
+            && !self.session.has_session(&session_id)
+            && !self.remote_desktop.is_session(&session_id)
+            && !reconnect_pending
+            && !self.session_is_sftp_only(&session_id);
+        if orphan_session
+            || (remote_desktop_kind
+                && !self.remote_desktop.is_session(&session_id)
+                && !reconnect_pending)
+        {
+            return self.empty_workspace_state(cx).into_any_element();
+        }
         if self.is_remote_desktop_detached_fullscreen(&session_id)
             && let Some(host) = self.remote_desktop_fullscreen_window()
         {
@@ -115,7 +146,6 @@ impl NyaTermApp {
         let terminal_view = !android_view
             && !self.remote_desktop.is_session(&session_id)
             && !self.session_is_sftp_only(&session_id);
-        let reconnect_pending = self.session.start_reconnect_is_pending(&session_id);
         if !terminal_view && reconnect_pending {
             return self
                 .workspace_reconnect_pending_state(&session_id)

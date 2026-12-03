@@ -509,3 +509,143 @@ fn nla_recovery_never_borrows_credentials_from_a_retargeted_saved_connection() {
         assert!(!config.use_nla);
     });
 }
+
+#[test]
+fn close_button_on_a_failed_session_returns_to_the_workspace() {
+    crate::preload_i18n().unwrap();
+    let root = TestConfigDir::new("nyaterm-rdp-recovery-close");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
+    app.update(&mut cx, |app, _| {
+        install(app, saved("builtin", "password"), "Negotiation failure");
+    });
+    let cx = window(&mut cx, &app);
+    let button = cx.debug_bounds("rdp-close-rdp").expect("close button visible");
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let app = app.read(cx);
+        assert!(
+            !app.remote_desktop.is_session("rdp"),
+            "failed view state must be removed"
+        );
+        assert!(
+            !app.session.has_session("rdp"),
+            "session catalog must drop the closed session"
+        );
+        assert_ne!(
+            app.session.active_id(),
+            Some("rdp"),
+            "active id must not stay on the closed session"
+        );
+        let stale_tab = app
+            .shell
+            .terminal_window_tree()
+            .map(|tree| tree.collect_tab_ids().iter().any(|id| id == "rdp"))
+            .unwrap_or(false);
+        assert!(!stale_tab, "window tree must not keep the closed tab");
+        let _ = window.draw(cx);
+    });
+}
+
+struct WorkspaceViewHost(Entity<NyaTermApp>);
+
+impl Render for WorkspaceViewHost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.0.update(cx, |app, cx| app.workspace_view(cx).into_any_element())
+    }
+}
+
+fn workspace_window<'a>(
+    cx: &'a mut TestAppContext,
+    app: &Entity<NyaTermApp>,
+) -> &'a mut VisualTestContext {
+    let fixture_app = app.clone();
+    app.update(cx, |app, cx| app.sync_component_theme(cx));
+    let (_, cx) = cx.add_window_view(move |window, cx| {
+        cx.observe(&fixture_app, |_, _, cx| cx.notify()).detach();
+        let host = cx.new(|_| WorkspaceViewHost(fixture_app.clone()));
+        nya_root(host, window, cx)
+    });
+    let handle = cx.update(|window, _| window.window_handle().downcast().unwrap());
+    app.update(cx, |app, _| {
+        app.shell.remember_main_window(handle);
+    });
+    cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    cx
+}
+
+#[test]
+fn orphaned_remote_desktop_tab_renders_the_workspace_empty_state() {
+    crate::preload_i18n().unwrap();
+    let root = TestConfigDir::new("nyaterm-rdp-orphan-fallback");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
+    app.update(&mut cx, |app, _| {
+        let config = app
+            .saved_remote_desktop_launch_config(&saved("builtin", "password"), None)
+            .unwrap();
+        let metadata = app.session.metadata_mut("rdp").unwrap();
+        metadata.launch_config = config;
+        // Orphan state: remote-desktop launch kind whose view state is gone,
+        // exactly what a close leaves behind when the backend release errors
+        // after `remove_session` already dropped the view state.
+        app.start_workspace
+            .set_mode(nyaterm_core::StartWorkspaceMode::Workbench);
+    });
+    let cx = workspace_window(&mut cx, &app);
+    assert!(
+        cx.debug_bounds("empty-workspace-quick-commands").is_some(),
+        "orphaned remote-desktop tab must fall back to the workspace empty state"
+    );
+    assert!(
+        cx.debug_bounds("terminal-canvas-rdp").is_none(),
+        "orphaned remote-desktop tab must not render a blank terminal canvas"
+    );
+    cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+}
+
+#[test]
+fn single_failed_rdp_tab_close_returns_to_the_workbench() {
+    crate::preload_i18n().unwrap();
+    let root = TestConfigDir::new("nyaterm-rdp-single-tab-close");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
+    app.update(&mut cx, |app, _| {
+        install(app, saved("builtin", "password"), "Negotiation failure");
+        app.start_workspace
+            .set_mode(nyaterm_core::StartWorkspaceMode::Workbench);
+        // A failed RDP start leaves the generic last-connect-failure behind.
+        app.shell
+            .set_last_connect_failure("RDP fixture".into(), "Negotiation failure".into());
+        app.shell.restore_terminal_window_tree(Some(
+            crate::models::TerminalWindowNode::leaf(vec!["rdp".into()], Some("rdp".into())),
+        ));
+    });
+    let cx = workspace_window(&mut cx, &app);
+    assert!(
+        cx.debug_bounds("rdp-close-rdp").is_some(),
+        "close button must be rendered in the workspace"
+    );
+    let button = cx.debug_bounds("rdp-close-rdp").unwrap();
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _ = window.draw(cx);
+        assert!(
+            app.read(cx).shell.last_connect_failure_name().is_none(),
+            "closing a failed RDP session must dismiss its failure banner"
+        );
+    });
+    assert!(
+        cx.debug_bounds("empty-workspace-quick-commands").is_some(),
+        "single failed RDP tab must fall back to the workbench after close"
+    );
+}
