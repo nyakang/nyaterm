@@ -375,6 +375,7 @@
     "showLabel": "Afficher les libellés"
   },
   "ai": {
+    "addAgent": "Ajouter un agent",
     "attachFile": "Ajouter un fichier",
     "attachImage": "Ajouter une image",
     "attachmentPreparing": "Préparation de la pièce jointe…",

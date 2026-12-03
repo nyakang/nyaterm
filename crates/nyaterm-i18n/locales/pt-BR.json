@@ -375,6 +375,7 @@
     "showLabel": "Mostrar rótulos"
   },
   "ai": {
+    "addAgent": "Adicionar agente",
     "attachFile": "Adicionar arquivo",
     "attachImage": "Adicionar imagem",
     "attachmentPreparing": "Preparando anexo…",

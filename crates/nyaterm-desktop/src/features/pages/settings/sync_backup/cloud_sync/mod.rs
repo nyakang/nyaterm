@@ -70,6 +70,7 @@ impl SettingsPanel {
         let enabled = self.cloud_sync_form_enabled();
         let _ = (value, cx);
         let input_id = format!("cloud-sync.input.{}", field.input_key());
+        let selector = format!("cloud-provider-field-{}", field.input_key());
         // These fields already receive their labels from the shared settings row.
         let input = if matches!(
             field,
@@ -81,7 +82,16 @@ impl SettingsPanel {
             self.existing_text_input_field(input_id, label, false)
                 .into_any_element()
         };
-        settings_input_control(input)
+        let field = if matches!(
+            field,
+            CloudSyncInputField::DeviceName | CloudSyncInputField::RemoteRoot
+        ) {
+            settings_input_control(input)
+        } else {
+            div().w_full().min_w_0().child(input)
+        };
+        field
+            .debug_selector(move || selector.clone())
             .opacity(if enabled { 1.0 } else { 0.45 })
             .into_any_element()
     }
@@ -478,7 +488,12 @@ impl SettingsPanel {
                                     .bg(rgba((palette.warning << 8) | 0x14))
                                     .p_3()
                                     .flex()
-                                    .items_center()
+                                    .when(self.content_width < 620., |notice| {
+                                        notice.flex_col().items_start()
+                                    })
+                                    .when(self.content_width >= 620., |notice| {
+                                        notice.items_center()
+                                    })
                                     .justify_between()
                                     .gap_3()
                                     .child(

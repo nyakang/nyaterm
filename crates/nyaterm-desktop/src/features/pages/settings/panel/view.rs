@@ -336,15 +336,11 @@ impl SettingsPanel {
                         ),
                     ),
             );
-        NyaSettingsLayout::aligned_footer(
-            self.pane_width,
-            settings_content_max_width(snapshot.active_tab),
-            content,
-        )
-        .debug_selector(|| "settings-footer".into())
-        .flex_none()
-        .border_t_1()
-        .border_color(gpui::rgba((palette.border << 8) | 0x66))
+        NyaSettingsLayout::aligned_footer(self.pane_width, 1024., content)
+            .debug_selector(|| "settings-footer".into())
+            .flex_none()
+            .border_t_1()
+            .border_color(gpui::rgba((palette.border << 8) | 0x66))
     }
 }
 
