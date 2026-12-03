@@ -1,4 +1,4 @@
-mod appearance;
+pub(in crate::features::pages::settings) mod appearance;
 pub(in crate::features::pages::settings) mod connection_types;
 mod data_directory;
 mod general;

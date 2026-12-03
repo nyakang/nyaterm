@@ -1,3 +1,5 @@
+mod font_row_motion;
+
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_rows;
 use crate::features::pages::settings::settings_preference_toggle_row;
@@ -7,10 +9,11 @@ use std::sync::Arc;
 use rust_i18n::t;
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, FontWeight, IntoElement, SharedString, Window, div,
-    prelude::*, px, rgb,
+    AnimationExt, AnyElement, App, ClickEvent, Context, CursorStyle, DragMoveEvent, Empty,
+    EntityId, FontWeight, IntoElement, Pixels, SharedString, SpringAnimation, SpringConfig,
+    SpringPlayback, WeakEntity, Window, deferred, div, prelude::*, px, rgb,
 };
-use nyaterm_ui::NyaSelectOption;
+use nyaterm_ui::{NyaSelectOption, NyaTooltip, icons::mono_icon};
 
 use crate::features::{
     FontAvailability, FontCatalogLoadState, FontResolutionSource, FontResolutionStatus,
@@ -26,15 +29,46 @@ use crate::theme::ThemePalette;
 
 use super::super::{settings_preference_row, settings_preference_section, settings_switch};
 use super::window_background::AppearanceOpacity;
+use font_row_motion::{FontRowMotion, font_row_pitch};
 
 struct AppearanceFontStackPresentation {
     terminal: bool,
     kind: &'static str,
+    fonts: Arc<[String]>,
     normalized_options: Arc<HashMap<String, String>>,
     select_options: Arc<[NyaSelectOption]>,
     primary_label: String,
     fallback_label: String,
     remove_label: String,
+}
+
+#[derive(Clone)]
+struct AppearanceFontDrag {
+    panel: EntityId,
+    terminal: bool,
+    fonts: Arc<[String]>,
+    index: usize,
+}
+
+impl AppearanceFontDrag {
+    fn matches_stack(&self, panel: EntityId, terminal: bool, fonts: &[String]) -> bool {
+        self.panel == panel && self.terminal == terminal && self.fonts.as_ref() == fonts
+    }
+
+    fn same_gesture(&self, other: &Self) -> bool {
+        self.panel == other.panel
+            && self.terminal == other.terminal
+            && self.index == other.index
+            && Arc::ptr_eq(&self.fonts, &other.fonts)
+    }
+}
+
+pub(in crate::features::pages::settings) struct AppearanceFontReorderPreview {
+    drag: AppearanceFontDrag,
+    slot: usize,
+    started_y: Pixels,
+    grab_offset: Option<Pixels>,
+    pointer_slot: Option<f32>,
 }
 
 impl SettingsPanel {
@@ -307,10 +341,10 @@ impl SettingsPanel {
         let remove_label = t!("common.remove");
         let effective_summary = self.appearance_font_resolution_summary(terminal);
         let font_rows = self.appearance_font_stack_rows(
-            &fonts,
             AppearanceFontStackPresentation {
                 terminal,
                 kind,
+                fonts: fonts.into(),
                 normalized_options,
                 select_options,
                 primary_label: primary_label.to_string(),
@@ -406,18 +440,80 @@ impl SettingsPanel {
 
     fn appearance_font_stack_rows(
         &mut self,
-        fonts: &[String],
         presentation: AppearanceFontStackPresentation,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let rows = fonts
-            .iter()
-            .cloned()
+        let terminal = presentation.terminal;
+        let panel = cx.entity_id();
+        let fonts = &presentation.fonts;
+        let sortable = fonts.len() > 1;
+        let preview = self
+            .appearance_font_drag
+            .as_ref()
+            .filter(|preview| preview.drag.matches_stack(panel, terminal, fonts));
+        let mut order: Vec<_> = (0..fonts.len()).collect();
+        let dragging = preview.map(|preview| {
+            let index = order.remove(preview.drag.index);
+            order.insert(preview.slot, index);
+            (index, preview.pointer_slot)
+        });
+        let rows = order
+            .into_iter()
             .enumerate()
-            .map(|(index, family)| self.appearance_font_stack_row(&presentation, index, family, cx))
+            .map(|(slot, index)| {
+                let dragged = dragging.filter(|(dragged, _)| index == *dragged);
+                self.appearance_font_stack_row(&presentation, index, slot, dragged, cx)
+            })
             .collect::<Vec<_>>();
-        settings_preference_rows(self.theme_palette())
-            .children(rows)
+        div()
+            .id(SharedString::from(format!(
+                "appearance-{}-font-list",
+                presentation.kind
+            )))
+            .min_w_0()
+            .when(sortable, |list| {
+                let drop_fonts = Arc::clone(fonts);
+                list.can_drop(move |drag, _, _| {
+                    drag.downcast_ref::<AppearanceFontDrag>()
+                        .is_some_and(|drag| drag.matches_stack(panel, terminal, &drop_fonts))
+                })
+                .on_drag_move(cx.listener(
+                    move |this, event: &DragMoveEvent<AppearanceFontDrag>, _, cx| {
+                        if !event.bounds.contains(&event.event.position)
+                            && let Some(preview) = this.appearance_font_drag.as_mut()
+                            && preview.drag.terminal == terminal
+                            && preview.drag.same_gesture(event.drag(cx))
+                            && (preview.pointer_slot.is_some()
+                                || preview.slot != preview.drag.index)
+                        {
+                            preview.slot = preview.drag.index;
+                            preview.pointer_slot = None;
+                            cx.notify();
+                        }
+                    },
+                ))
+                .on_drop(cx.listener(
+                    move |this, drag: &AppearanceFontDrag, _, cx| {
+                        if let Some(preview) = this.appearance_font_drag.take()
+                            && preview.drag.same_gesture(drag)
+                        {
+                            if preview.slot != drag.index {
+                                this.with_app(cx, |app, cx| {
+                                    app.reorder_appearance_font_stack(
+                                        terminal,
+                                        &drag.fonts,
+                                        drag.index,
+                                        preview.slot,
+                                        cx,
+                                    );
+                                });
+                            }
+                            cx.notify();
+                        }
+                    },
+                ))
+            })
+            .child(settings_preference_rows(self.theme_palette()).children(rows))
             .into_any_element()
     }
 
@@ -425,20 +521,24 @@ impl SettingsPanel {
         &mut self,
         presentation: &AppearanceFontStackPresentation,
         index: usize,
-        family: String,
+        slot: usize,
+        dragged: Option<(usize, Option<f32>)>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let palette = self.theme_palette();
+        let family = &presentation.fonts[index];
+        let dragging = dragged.is_some();
+        let pointer_slot = dragged.and_then(|(_, pointer_slot)| pointer_slot);
         let menu_id = format!("appearance-{}-font-{index}", presentation.kind);
         let select_options = Arc::clone(&presentation.select_options);
         let selected_option = presentation
             .normalized_options
-            .get(&normalize_font_family(&family))
+            .get(&normalize_font_family(family))
             .cloned();
-        let selected_value = selected_option.unwrap_or_else(|| family.clone());
+        let selected_value = selected_option.unwrap_or_else(|| family.to_owned());
         let availability = self
             .settings
-            .font_availability(&family, presentation.terminal);
+            .font_availability(family, presentation.terminal);
         let placeholder_content = matches!(availability, FontAvailability::Unavailable { .. })
             .then(|| {
                 div()
@@ -453,7 +553,7 @@ impl SettingsPanel {
                             .whitespace_nowrap()
                             .truncate()
                             .text_color(rgb(palette.text_muted))
-                            .child(family.clone()),
+                            .child(family.to_owned()),
                     )
                     .child(
                         div()
@@ -468,10 +568,10 @@ impl SettingsPanel {
         let delete: AppearanceClickHandler = Box::new(cx.listener(move |this, _, _, cx| {
             this.remove_appearance_font_stack_entry(terminal, index, cx);
         }));
-        let row_label = if index == 0 {
+        let row_label = if slot == 0 {
             presentation.primary_label.clone()
         } else {
-            format!("{} {index}", presentation.fallback_label)
+            format!("{} {slot}", presentation.fallback_label)
         };
         let select = self.font_select_control(
             menu_id,
@@ -482,11 +582,20 @@ impl SettingsPanel {
             cx,
         );
 
-        div()
+        let sortable = presentation.fonts.len() > 1;
+        let kind = presentation.kind;
+        let row_id = SharedString::from(format!("appearance-{kind}-font-row-{index}"));
+        let row = div()
+            .id(row_id)
             .py_2()
             .flex()
             .flex_col()
             .gap_2()
+            .when(dragging, |row| {
+                row.rounded_md()
+                    .bg(rgb(palette.surface_elevated))
+                    .shadow_sm()
+            })
             .child(
                 div()
                     .flex()
@@ -495,14 +604,24 @@ impl SettingsPanel {
                     .gap_3()
                     .child(
                         div()
-                            .w(px(96.))
+                            .w(px(if sortable { 120. } else { 96. }))
                             .h(px(self.ui_metrics().form_control_height()))
                             .flex_none()
                             .flex()
                             .items_center()
+                            .gap_1()
                             .text_size(px(11.))
                             .font_weight(FontWeight(500.))
                             .text_color(rgb(palette.text_muted))
+                            .when(sortable, |label| {
+                                label.child(appearance_font_drag_handle(
+                                    presentation,
+                                    index,
+                                    dragging,
+                                    palette,
+                                    cx.weak_entity(),
+                                ))
+                            })
                             .child(row_label),
                     )
                     .child(div().flex_1().min_w(px(220.)).child(select))
@@ -513,7 +632,83 @@ impl SettingsPanel {
                         presentation.remove_label.clone(),
                         delete,
                     )),
+            );
+        let row = if !sortable {
+            row.into_any_element()
+        } else {
+            let child = if dragging {
+                deferred(row).into_any_element()
+            } else {
+                row.into_any_element()
+            };
+            let spring = SpringAnimation::new(SpringConfig::new(730., 54., 1.))
+                .to(pointer_slot.unwrap_or(slot as f32))
+                .with_epsilon(0.005)
+                .playback(if pointer_slot.is_some() {
+                    SpringPlayback::Completed
+                } else {
+                    SpringPlayback::Running
+                });
+            FontRowMotion {
+                child,
+                offset_in_rows: 0.,
+            }
+            .with_spring(
+                SharedString::from(format!("font-order-{family}")),
+                spring,
+                move |mut row, position| {
+                    row.offset_in_rows = position - slot as f32;
+                    row
+                },
             )
+            .into_any_element()
+        };
+        div()
+            .debug_selector(move || format!("appearance-{kind}-font-row-{slot}"))
+            .when(sortable, |row| {
+                let fonts = Arc::clone(&presentation.fonts);
+                let panel = cx.entity_id();
+                row.on_drag_move(cx.listener(
+                    move |this, event: &DragMoveEvent<AppearanceFontDrag>, _, cx| {
+                        let y = event.event.position.y;
+                        if !event.bounds.contains(&event.event.position) {
+                            return;
+                        }
+                        let drag = event.drag(cx);
+                        let Some(preview) = this.appearance_font_drag.as_mut() else {
+                            return;
+                        };
+                        if !drag.matches_stack(panel, terminal, &fonts)
+                            || !preview.drag.same_gesture(drag)
+                        {
+                            return;
+                        }
+                        let midpoint = event.bounds.center().y;
+                        let pitch = font_row_pitch(event.bounds.size.height);
+                        let anchor = *preview.grab_offset.get_or_insert_with(|| {
+                            let source_center =
+                                midpoint + pitch * (drag.index as f32 - slot as f32);
+                            preview.started_y - source_center
+                        });
+                        let pointer_slot = (slot as f32
+                            + f32::from(y - midpoint - anchor) / f32::from(pitch))
+                        .clamp(0., (fonts.len() - 1) as f32);
+                        let next = if slot > preview.slot && y < midpoint {
+                            slot - 1
+                        } else if slot < preview.slot && y > midpoint {
+                            slot + 1
+                        } else {
+                            slot
+                        };
+                        if next != preview.slot || preview.pointer_slot != Some(pointer_slot) {
+                            preview.slot = next;
+                            preview.pointer_slot = Some(pointer_slot);
+                            cx.notify();
+                        }
+                    },
+                ))
+            })
+            .child(row)
             .into_any_element()
     }
 
@@ -800,6 +995,89 @@ fn appearance_icon_text_button(
             palette.text
         }))
         .on_click(on_click)
+}
+
+fn appearance_font_drag_handle(
+    presentation: &AppearanceFontStackPresentation,
+    index: usize,
+    dragging: bool,
+    palette: ThemePalette,
+    panel: WeakEntity<SettingsPanel>,
+) -> impl IntoElement {
+    let id = SharedString::from(format!(
+        "appearance-{}-font-drag-{index}",
+        presentation.kind
+    ));
+    let tooltip = SharedString::from(t!("credentialManager.dragToSort"));
+    div()
+        .id(id.clone())
+        .debug_selector(move || id.to_string())
+        .size(px(20.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_sm()
+        .hover(move |style| style.bg(rgb(palette.hover)))
+        .cursor(if dragging {
+            CursorStyle::ClosedHand
+        } else {
+            CursorStyle::OpenHand
+        })
+        .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
+        .on_drag(
+            AppearanceFontDrag {
+                panel: panel.entity_id(),
+                terminal: presentation.terminal,
+                fonts: Arc::clone(&presentation.fonts),
+                index,
+            },
+            move |drag, _, window, cx| {
+                let started_y = window.mouse_position().y;
+                let _ = panel.update(cx, |panel, cx| {
+                    panel.appearance_font_drag = Some(AppearanceFontReorderPreview {
+                        drag: drag.clone(),
+                        slot: drag.index,
+                        started_y,
+                        grab_offset: None,
+                        pointer_slot: None,
+                    });
+                    cx.notify();
+                });
+                window.defer(cx, |window, cx| {
+                    cx.set_active_drag_cursor_style(CursorStyle::ClosedHand, window);
+                });
+                let panel = panel.clone();
+                let drag = drag.clone();
+                cx.new(|cx| {
+                    // The list renders the lifted row. GPUI releases this view on every drag end.
+                    cx.on_release(move |_, cx| {
+                        let _ = panel.update(cx, |panel, cx| {
+                            if panel
+                                .appearance_font_drag
+                                .as_ref()
+                                .is_some_and(|preview| preview.drag.same_gesture(&drag))
+                            {
+                                panel.appearance_font_drag = None;
+                                cx.notify();
+                            }
+                        });
+                    })
+                    .detach();
+                    Empty
+                })
+            },
+        )
+        .child(mono_icon(
+            "icons/drag.svg",
+            rgb(if dragging {
+                palette.primary
+            } else {
+                palette.text_muted
+            })
+            .into(),
+            14.,
+        ))
 }
 
 fn appearance_icon_button(

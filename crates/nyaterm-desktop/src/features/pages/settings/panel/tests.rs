@@ -725,6 +725,164 @@ fn settings_footer_wraps_validation_and_keeps_actions_inside_narrow_panes() {
 }
 
 #[test]
+fn dragging_font_handles_reorders_only_the_target_stack_and_saves_on_apply() {
+    use gpui::{MouseButton, point};
+    use nyaterm_store::StoreDomain;
+    use std::time::Duration;
+
+    let dir = TestConfigDir::new("nyaterm-font-reorder");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, dir.path());
+    cx.update(nyaterm_ui::init_components);
+    app.update(&mut cx, |app, cx| {
+        app.sync_component_theme(cx);
+        app.open_page(NavItem::Settings, cx);
+        app.focus_settings_tab(SettingsTab::Appearance, cx);
+        app.update_ui_font_family("Inter, Arial, Verdana", cx);
+        app.update_terminal_font_family("JetBrains Mono, Consolas, Cascadia Mono", cx);
+        app.flush_settings_panel_snapshots(cx);
+    });
+    let panel = app.read_with(&cx, |app, _| app.settings_panel.clone());
+    let (_, vcx) = cx.add_window_view(|_, _| SettingsBodyHost { panel, width: 760. });
+    vcx.simulate_resize(gpui::size(px(900.), px(3000.)));
+    for _ in 0..4 {
+        draw(&app, vcx);
+    }
+
+    let mut drag = |source: &'static str,
+                    target: &'static str,
+                    sliding_neighbor: Option<(&'static str, &'static str)>,
+                    cancel: bool| {
+        let stacks = |app: &NyaTermApp| {
+            let summary = app.settings.summary();
+            (
+                summary.ui_font_family.clone(),
+                summary.terminal_font_family.clone(),
+            )
+        };
+        let initial = app.read_with(vcx, |app, _| stacks(app));
+        let start = vcx.debug_bounds(source).unwrap().center();
+        let row = vcx.debug_bounds(target).unwrap();
+        let neighbor = sliding_neighbor.map(|(handle, destination)| {
+            let from_y = vcx.debug_bounds(handle).unwrap().center().y;
+            let to_y = vcx.debug_bounds(destination).unwrap().center().y;
+            (handle, from_y, to_y)
+        });
+        let end = point(row.left() + px(52.), row.center().y);
+        let modifiers = Modifiers::default();
+        vcx.update(|window, _| {
+            let viewport = gpui::Bounds::new(gpui::Point::default(), window.viewport_size());
+            assert!(
+                viewport.contains(&start),
+                "{source} must be in {viewport:?}"
+            );
+            assert!(viewport.contains(&end), "{target} must be in {viewport:?}");
+        });
+        vcx.simulate_mouse_move(start, None, modifiers);
+        vcx.simulate_mouse_down(start, MouseButton::Left, modifiers);
+        vcx.simulate_mouse_move(start + point(px(8.), px(0.)), MouseButton::Left, modifiers);
+        vcx.update(|_, cx| assert!(cx.has_active_drag(), "{source} must start a drag"));
+        if neighbor.is_some() {
+            let dy = if end.y < start.y { px(-8.) } else { px(8.) };
+            vcx.simulate_mouse_move(start + point(px(0.), dy), MouseButton::Left, modifiers);
+            draw(&app, vcx);
+            let lifted_y = vcx.debug_bounds(source).unwrap().center().y;
+            assert!((lifted_y - start.y - dy).abs() < px(1.));
+        }
+        vcx.simulate_mouse_move(end, MouseButton::Left, modifiers);
+        draw(&app, vcx);
+        let shown_at = vcx.debug_bounds(source).unwrap().center();
+        if let Some((handle, from_y, to_y)) = neighbor {
+            assert!(
+                row.contains(&shown_at),
+                "{source} must move to {target} before release"
+            );
+            assert!((vcx.debug_bounds(handle).unwrap().center().y - from_y).abs() < px(1.));
+            vcx.executor().advance_clock(Duration::from_millis(55));
+            draw(&app, vcx);
+            let sliding_y = vcx.debug_bounds(handle).unwrap().center().y;
+            assert!(
+                sliding_y > from_y.min(to_y) + px(1.) && sliding_y < from_y.max(to_y) - px(1.),
+                "{handle} must render between its old and new positions: {from_y:?}, {sliding_y:?}, {to_y:?}"
+            );
+        } else {
+            assert_eq!(shown_at, start);
+        }
+        app.read_with(vcx, |app, _| assert_eq!(stacks(app), initial));
+        let release_at = if cancel {
+            point(px(880.), px(16.))
+        } else {
+            end
+        };
+        if cancel {
+            vcx.simulate_mouse_move(release_at, MouseButton::Left, modifiers);
+        }
+        vcx.simulate_mouse_up(release_at, MouseButton::Left, modifiers);
+        draw(&app, vcx);
+        if cancel {
+            vcx.executor().advance_clock(Duration::from_millis(600));
+            draw(&app, vcx);
+            assert_eq!(vcx.debug_bounds(source).unwrap().center(), start);
+            app.read_with(vcx, |app, _| assert_eq!(stacks(app), initial));
+        }
+    };
+    drag(
+        "appearance-ui-font-drag-2",
+        "appearance-terminal-font-row-0",
+        None,
+        false,
+    );
+    drag(
+        "appearance-ui-font-drag-2",
+        "appearance-ui-font-row-0",
+        Some(("appearance-ui-font-drag-0", "appearance-ui-font-row-1")),
+        true,
+    );
+    drag(
+        "appearance-ui-font-drag-2",
+        "appearance-ui-font-row-0",
+        Some(("appearance-ui-font-drag-0", "appearance-ui-font-row-1")),
+        false,
+    );
+    drag(
+        "appearance-terminal-font-drag-0",
+        "appearance-terminal-font-row-2",
+        Some((
+            "appearance-terminal-font-drag-2",
+            "appearance-terminal-font-row-1",
+        )),
+        false,
+    );
+
+    app.update(vcx, |app, cx| {
+        assert_eq!(
+            app.settings.summary().ui_font_family,
+            "Verdana, Inter, Arial"
+        );
+        assert_eq!(
+            app.settings.summary().terminal_font_family,
+            "Consolas, Cascadia Mono, JetBrains Mono"
+        );
+        app.apply_settings_draft(false, cx);
+    });
+    vcx.run_until_parked();
+    app.read_with(vcx, |app, _| {
+        let stored = app
+            .store_blocking_client()
+            .request_fn(StoreDomain::Settings, |store| {
+                store.load_app_settings_summary()
+            })
+            .unwrap();
+        assert_eq!(stored.ui_font_family, "Verdana, Inter, Arial");
+        assert_eq!(
+            stored.terminal_font_family,
+            "Consolas, Cascadia Mono, JetBrains Mono"
+        );
+    });
+}
+
+#[test]
 fn system_theme_mode_controls_update_cached_settings_and_can_return_to_manual() {
     use nyaterm_core::themes::appearance::{SystemAppearance, ThemeMode};
     fn choose_mode(app: &Entity<NyaTermApp>, vcx: &mut VisualTestContext, system: bool) {

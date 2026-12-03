@@ -85,6 +85,8 @@ pub(in crate::features) struct SettingsPanel {
     pub(in crate::features::pages::settings) connection_type_drop_target:
         Option<super::workspace::connection_types::ConnectionTypeDropTarget>,
     pub(in crate::features::pages::settings) connection_type_drop_clock_armed: bool,
+    pub(in crate::features::pages::settings) appearance_font_drag:
+        Option<super::workspace::appearance::AppearanceFontReorderPreview>,
     selects: SelectRegistry,
     select_subscriptions: Vec<Subscription>,
     ui_font_select_options: FontSelectOptionCache,
@@ -174,6 +176,7 @@ impl SettingsPanel {
             connection_types_collapsed: false,
             connection_type_drop_target: None,
             connection_type_drop_clock_armed: false,
+            appearance_font_drag: None,
             selects: SelectRegistry::default(),
             select_subscriptions: Vec::new(),
             ui_font_select_options: FontSelectOptionCache::empty(),
