@@ -579,9 +579,7 @@ impl NyaTermApp {
                 )),
             TitleMenuDefinition::action(t!("workspaceLayout.focus"))
                 .checked(focused)
-                .shortcut(
-                    self.display_shortcut_for("view.toggleWorkspaceFocus", "Ctrl+Alt+Shift+F"),
-                )
+                .shortcut(self.display_shortcut_for("view.toggleWorkspaceFocus", "Alt+Enter"))
                 .command(TitleMenuCommand::EnterWorkspaceFocus),
             TitleMenuDefinition::separator(),
             TitleMenuDefinition::action(t!("workspaceLayout.settings"))

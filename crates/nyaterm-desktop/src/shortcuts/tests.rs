@@ -876,10 +876,14 @@ fn workspace_focus_binding_is_configurable_and_does_not_run_in_modal_or_locked_c
     ] {
         let binding = definition.default_binding_for(platform);
         let key = binding.chords()[0].keystroke();
-        assert_eq!(key.key, "f");
-        assert!(key.modifiers.alt && key.modifiers.shift);
-        assert_eq!(key.modifiers.platform, platform == ShortcutPlatform::MacOs);
-        assert_eq!(key.modifiers.control, platform != ShortcutPlatform::MacOs);
+        assert_eq!(key.key, "enter");
+        assert_eq!(
+            key.modifiers,
+            gpui::Modifiers {
+                alt: true,
+                ..Default::default()
+            }
+        );
     }
     let overrides = HashMap::from([
         (
@@ -947,5 +951,72 @@ fn workspace_layout_bindings_report_conflicts_with_existing_workspace_actions() 
             Some(ShortcutDiagnosticKind::Conflict(ShortcutId::NewSession))
         ));
         assert!(!resolved.shortcuts.iter().any(|shortcut| shortcut.id == id));
+    }
+}
+
+#[gpui::test]
+fn focus_alt_enter_yields_to_remote_input_and_preserves_custom_bindings(
+    cx: &mut gpui::TestAppContext,
+) {
+    let workspace = KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap();
+    for custom in [false, true] {
+        let overrides = if custom {
+            HashMap::from([(
+                ShortcutId::ToggleWorkspaceFocus.as_str().into(),
+                "ctrl+alt+shift+f".into(),
+            )])
+        } else {
+            HashMap::new()
+        };
+        let resolved = ResolvedKeymap::resolve(&overrides);
+        assert!(
+            resolved
+                .diagnostic(ShortcutId::ToggleWorkspaceFocus)
+                .is_none()
+        );
+        let keymap = Keymap::new(cx.update(|cx| gpui_bindings(&resolved, cx)));
+        let key = gpui::Keystroke::parse(if custom {
+            "ctrl-alt-shift-f"
+        } else {
+            "alt-enter"
+        })
+        .unwrap();
+        for context in [
+            "Terminal",
+            "Input",
+            "RemoteDesktop",
+            "Dialog",
+            MODAL_KEY_CONTEXT,
+            SCREEN_LOCKED_KEY_CONTEXT,
+        ] {
+            let contexts = [workspace.clone(), KeyContext::parse(context).unwrap()];
+            let allowed =
+                matches!(context, "Terminal" | "Input") || (custom && context == "RemoteDesktop");
+            assert_eq!(
+                resolve_invocation(&resolved, &key, &contexts),
+                allowed.then_some(ShortcutInvocation {
+                    id: ShortcutId::ToggleWorkspaceFocus,
+                    tab_index: None,
+                }),
+                "{custom}/{context}"
+            );
+            let (bindings, pending) =
+                keymap.bindings_for_input(std::slice::from_ref(&key), &contexts);
+            assert!(!pending);
+            assert_eq!(bindings.len(), usize::from(allowed), "{custom}/{context}");
+        }
+        if custom {
+            let alt_enter = gpui::Keystroke::parse("alt-enter").unwrap();
+            assert_eq!(
+                resolve_invocation(&resolved, &alt_enter, std::slice::from_ref(&workspace)),
+                None
+            );
+            assert!(
+                keymap
+                    .bindings_for_input(&[alt_enter], std::slice::from_ref(&workspace))
+                    .0
+                    .is_empty()
+            );
+        }
     }
 }
