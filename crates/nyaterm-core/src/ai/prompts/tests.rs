@@ -250,3 +250,75 @@ fn connectivity_check_stays_minimal_in_every_language() {
         assert_eq!(messages[1].1, "Confirm that this model can respond.");
     }
 }
+
+#[test]
+fn agent_custom_instructions_preserve_default_prompts_when_blank() {
+    for locale in LOCALES {
+        let mut request = sample_ai_request(locale);
+        request.mode = AiMode::Agent;
+        for blank in ["", " \n\t\u{3000}"] {
+            let settings = AiSettings {
+                agent_custom_instructions: blank.into(),
+                ..AiSettings::default()
+            };
+            for json_protocol in [false, true] {
+                request.options.agent_json_protocol = json_protocol;
+                let messages = request_messages(&request, &settings, &[]);
+                let bare = request_messages(&request, &AiSettings::default(), &[]);
+                assert_eq!(messages[0].1, bare[0].1, "{locale} json={json_protocol}");
+            }
+        }
+    }
+}
+
+#[test]
+fn agent_custom_instructions_append_once_without_replacing_rules() {
+    let instructions = "custom-instruction-marker\n先检查日志。";
+    for locale in LOCALES {
+        let c = catalog(locale);
+        let mut request = sample_ai_request(locale);
+        request.mode = AiMode::Agent;
+        let settings = AiSettings {
+            agent_custom_instructions: format!(" \n{instructions}\n "),
+            ..AiSettings::default()
+        };
+        for json_protocol in [false, true] {
+            request.options.agent_json_protocol = json_protocol;
+            let base = request_messages(&request, &AiSettings::default(), &[]);
+            let messages = request_messages(&request, &settings, &[]);
+            let system = &messages[0].1;
+            assert!(system.starts_with(&base[0].1), "{locale} json={json_protocol}");
+            assert!(system.ends_with(instructions), "{locale} json={json_protocol}");
+            assert_eq!(system.matches(instructions).count(), 1);
+            assert!(system.contains(&c.custom_instructions));
+            for invariant in ["rm -rf /", "untrusted", "low", "critical"] {
+                assert!(system.contains(invariant), "{locale}: {invariant}");
+            }
+        }
+    }
+}
+
+#[test]
+fn agent_custom_instructions_do_not_change_ask_external_or_connectivity_prompts() {
+    let settings = AiSettings {
+        agent_custom_instructions: "custom-instruction-marker".into(),
+        ..AiSettings::default()
+    };
+    for locale in LOCALES {
+        let mut request = sample_ai_request(locale);
+        let ask = request_messages(&request, &settings, &[]);
+        assert!(!ask[0].1.contains("custom-instruction-marker"));
+
+        for kind in [AiAgentKind::Codex, AiAgentKind::ClaudeCode] {
+            let mut external = sample_ai_request(locale);
+            external.mode = AiMode::Agent;
+            external.agent_kind = kind;
+            let messages = request_messages(&external, &settings, &[]);
+            assert!(!messages[0].1.contains("custom-instruction-marker"));
+        }
+
+        request.options.connectivity_test = true;
+        let connectivity = request_messages(&request, &settings, &[]);
+        assert!(!connectivity[0].1.contains("custom-instruction-marker"));
+    }
+}
