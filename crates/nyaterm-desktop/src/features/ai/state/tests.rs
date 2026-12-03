@@ -3129,3 +3129,50 @@ fn attachment_only_message_uses_its_file_name_as_the_conversation_title() {
     assert!(state.chat_messages()[0].content.is_empty());
     assert_eq!(state.chat_messages()[0].attachments.len(), 1);
 }
+
+#[test]
+fn rule_disclosure_is_independent_per_list_and_keeps_drafts_until_settings_close() {
+    use crate::models::{AiActionEditorField, AiActionListKind};
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    let terminal = AiActionListKind::Terminal;
+    let file = AiActionListKind::File;
+    assert_eq!(state.action_editor().expanded(terminal), None);
+    assert_eq!(state.action_editor().expanded(file), None);
+    state.add_settings_action(terminal, "first".into());
+    state.add_settings_action(file, "first".into());
+    state.add_settings_action(terminal, "second".into());
+    assert_eq!(state.action_editor().expanded(terminal), Some("second"));
+    assert_eq!(state.action_editor().expanded(file), Some("first"));
+    state.apply_settings_action_input(
+        terminal,
+        "second",
+        AiActionEditorField::Prompt,
+        "draft prompt".into(),
+    );
+    let expected = state.pending_settings();
+    state.toggle_settings_action_editor(terminal, "second");
+    assert_eq!(state.action_editor().expanded(terminal), None);
+    state.toggle_settings_action_editor(terminal, "missing");
+    assert_eq!(state.action_editor().expanded(terminal), None);
+    state.toggle_settings_action_editor(terminal, "second");
+    assert_eq!(state.pending_settings(), expected);
+    assert_eq!(
+        state.settings_action_value(terminal, "second", AiActionEditorField::Prompt),
+        "draft prompt"
+    );
+    state.toggle_settings_action_enabled(terminal, "second");
+    assert_eq!(state.action_editor().expanded(terminal), Some("second"));
+    state.remove_settings_action(terminal, "first");
+    assert_eq!(state.action_editor().expanded(terminal), Some("second"));
+    state.remove_settings_action(terminal, "second");
+    assert_eq!(state.action_editor().expanded(terminal), None);
+    assert_eq!(state.action_editor().expanded(file), Some("first"));
+    state.close_settings_editors();
+    assert_eq!(state.action_editor().expanded(file), None);
+    assert_eq!(
+        state.settings_action_value(file, "first", AiActionEditorField::Name),
+        "Custom AI action"
+    );
+}

@@ -375,6 +375,14 @@
     "showLabel": "ラベルを表示"
   },
   "ai": {
+    "ruleEditor": {
+      "empty": "ルールはありません。AI アクションを追加してください。",
+      "noPrompt": "プロンプト未入力",
+      "unnamed": "名前のないルール",
+      "expand": "ルールを編集",
+      "collapse": "ルールを折りたたむ",
+      "name": "名前"
+    },
     "addAgent": "Agent を追加",
     "attachFile": "ファイルを追加",
     "attachImage": "画像を追加",

@@ -375,6 +375,14 @@
     "showLabel": "Afficher les libellés"
   },
   "ai": {
+    "ruleEditor": {
+      "empty": "Aucune règle. Ajoutez une action IA pour commencer.",
+      "noPrompt": "Aucune instruction",
+      "unnamed": "Règle sans nom",
+      "expand": "Modifier la règle",
+      "collapse": "Replier la règle",
+      "name": "Nom"
+    },
     "addAgent": "Ajouter un agent",
     "attachFile": "Ajouter un fichier",
     "attachImage": "Ajouter une image",

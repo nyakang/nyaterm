@@ -306,10 +306,9 @@ impl SettingsPanel {
                 let checkbox_members = member_indices.clone();
                 let all_members = member_indices.iter().all(|index| selection.contains(index));
                 let mut card = div()
-                    .rounded_md()
-                    .border_1()
+                    .border_t_1()
                     .border_color(rgb(palette.border))
-                    .bg(rgb(palette.surface_elevated))
+                    .bg(rgb(palette.surface))
                     .p_2()
                     .flex()
                     .flex_col()
@@ -421,7 +420,7 @@ impl SettingsPanel {
                         .rounded_md()
                         .border_1()
                         .border_color(rgb(palette.border))
-                        .bg(rgb(palette.input))
+                        .bg(rgb(palette.surface))
                         .p_2()
                         .flex()
                         .flex_col()

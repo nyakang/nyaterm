@@ -1,5 +1,7 @@
 //! AI chat, agent loop, background jobs and AI settings runtime.
 
+pub(in crate::features) mod action_editor;
+
 mod acp_runtime;
 pub(in crate::features) mod agent_management;
 pub(in crate::features) mod agent_settings;

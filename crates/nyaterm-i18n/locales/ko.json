@@ -375,6 +375,14 @@
     "showLabel": "레이블 표시"
   },
   "ai": {
+    "ruleEditor": {
+      "empty": "규칙이 없습니다. AI 동작을 추가하세요.",
+      "noPrompt": "프롬프트 없음",
+      "unnamed": "이름 없는 규칙",
+      "expand": "규칙 편집",
+      "collapse": "규칙 접기",
+      "name": "이름"
+    },
     "addAgent": "Agent 추가",
     "attachFile": "파일 추가",
     "attachImage": "이미지 추가",

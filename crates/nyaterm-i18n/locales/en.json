@@ -375,6 +375,14 @@
     "showLabel": "Show Labels"
   },
   "ai": {
+    "ruleEditor": {
+      "empty": "No rules yet. Add an AI action to get started.",
+      "noPrompt": "No prompt yet",
+      "unnamed": "Unnamed rule",
+      "expand": "Edit rule",
+      "collapse": "Collapse rule",
+      "name": "Name"
+    },
     "addAgent": "Add Agent",
     "attachFile": "Add file",
     "attachImage": "Add image",

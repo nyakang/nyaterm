@@ -375,6 +375,14 @@
     "showLabel": "Mostrar rótulos"
   },
   "ai": {
+    "ruleEditor": {
+      "empty": "Nenhuma regra. Adicione uma ação de IA para começar.",
+      "noPrompt": "Nenhum prompt",
+      "unnamed": "Regra sem nome",
+      "expand": "Editar regra",
+      "collapse": "Recolher regra",
+      "name": "Nome"
+    },
     "addAgent": "Adicionar agente",
     "attachFile": "Adicionar arquivo",
     "attachImage": "Adicionar imagem",

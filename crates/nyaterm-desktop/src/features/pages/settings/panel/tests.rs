@@ -2068,3 +2068,212 @@ fn workspace_layout_cards_switch_immediately_and_paint_one_selection_in_both_the
         }
     }
 }
+
+#[test]
+fn ai_rules_disclosure_keeps_input_drafts_and_keyboard_focus_and_fits_narrow_panes() {
+    let dir = TestConfigDir::new("nyaterm-ai-rules-disclosure");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, dir.path());
+    app.update(&mut cx, |app, cx| {
+        app.sync_component_theme(cx);
+        app.open_page(NavItem::Settings, cx);
+        app.focus_settings_tab(SettingsTab::AiRules, cx);
+        app.flush_settings_panel_snapshots(cx);
+    });
+    let baseline = app.read_with(&cx, |app, _| app.ai.pending_settings());
+    let first_id = baseline.terminal_ai_actions[0].id.clone();
+    let second_id = baseline.terminal_ai_actions[1].id.clone();
+    let file_id = baseline.file_ai_actions[0].id.clone();
+    let panel = app.read_with(&cx, |app, _| app.settings_panel.clone());
+    let (host, vcx) = cx.add_window_view(|_, _| SettingsBodyHost {
+        panel: panel.clone(),
+        width: 760.,
+    });
+    vcx.simulate_resize(gpui::size(px(1200.), px(3000.)));
+    let redraw = |vcx: &mut VisualTestContext| {
+        for _ in 0..3 {
+            vcx.run_until_parked();
+            vcx.update(|window, cx| {
+                window.refresh();
+                _ = window.draw(cx);
+            });
+        }
+    };
+    let selector = |kind: &str, id: &str, control: &str| -> &'static str {
+        Box::leak(format!("ai-rule-{kind}-{id}-{control}").into_boxed_str())
+    };
+    let editor = |kind: &str, id: &str| -> &'static str {
+        Box::leak(format!("ai-action-editor-{kind}-{id}").into_boxed_str())
+    };
+    redraw(vcx);
+    assert!(vcx.debug_bounds(editor("terminal", &first_id)).is_none());
+    for (kind, id) in [("terminal", &first_id), ("file", &file_id)] {
+        let bounds = vcx.debug_bounds(selector(kind, id, "expand")).unwrap();
+        vcx.simulate_click(bounds.center(), Modifiers::default());
+        redraw(vcx);
+        assert!(vcx.debug_bounds(editor(kind, id)).is_some());
+    }
+    assert!(!app.read_with(vcx, |app, _| app.settings_draft_dirty()));
+    let input_id = SettingsPanel::ai_action_text_input_id(
+        AiActionListKind::Terminal,
+        &first_id,
+        AiActionEditorField::Prompt,
+    );
+    let input = panel.read_with(vcx, |panel, _| {
+        panel.existing_text_input(&input_id).unwrap()
+    });
+    vcx.update(|window, cx| {
+        input.update(cx, |input, cx| input.focus_with_cursor_at_end(window, cx))
+    });
+    vcx.simulate_input(" edited draft");
+    redraw(vcx);
+    let edited = input.read_with(vcx, |input, cx| input.value(cx));
+    assert!(edited.ends_with(" edited draft"));
+    let bounds = vcx
+        .debug_bounds(selector("terminal", &first_id, "expand"))
+        .unwrap();
+    vcx.simulate_click(bounds.center(), Modifiers::default());
+    redraw(vcx);
+    assert!(vcx.debug_bounds(editor("terminal", &first_id)).is_none());
+    let keystroke = gpui::Keystroke::parse("space").unwrap();
+    vcx.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    vcx.simulate_event(gpui::KeyUpEvent { keystroke });
+    redraw(vcx);
+    assert!(vcx.debug_bounds(editor("terminal", &first_id)).is_some());
+    assert_eq!(input.read_with(vcx, |input, cx| input.value(cx)), edited);
+    let toggle = vcx
+        .debug_bounds(selector("terminal", &first_id, "enabled"))
+        .unwrap();
+    vcx.simulate_click(toggle.center(), Modifiers::default());
+    redraw(vcx);
+    assert!(vcx.debug_bounds(editor("terminal", &first_id)).is_some());
+    for width in [280., 395., 640., 760.] {
+        host.update(vcx, |host, cx| {
+            host.width = width;
+            cx.notify();
+        });
+        redraw(vcx);
+        for id in [
+            editor("terminal", &first_id),
+            selector("terminal", &first_id, "expand"),
+            selector("terminal", &first_id, "enabled"),
+            selector("terminal", &first_id, "delete"),
+        ] {
+            let bounds = vcx.debug_bounds(id).unwrap();
+            assert!(
+                bounds.left() >= px(0.) && bounds.right() <= px(width),
+                "{id} at {width}: {bounds:?}"
+            );
+        }
+    }
+    let delete = vcx
+        .debug_bounds(selector("terminal", &first_id, "delete"))
+        .unwrap();
+    vcx.simulate_click(delete.center(), Modifiers::default());
+    redraw(vcx);
+    assert!(vcx.debug_bounds(editor("terminal", &first_id)).is_none());
+    let keystroke = gpui::Keystroke::parse("enter").unwrap();
+    vcx.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    vcx.simulate_event(gpui::KeyUpEvent { keystroke });
+    redraw(vcx);
+    assert!(vcx.debug_bounds(editor("terminal", &second_id)).is_some());
+    let add = vcx
+        .debug_bounds(selector("terminal", "add", "button"))
+        .unwrap();
+    vcx.simulate_click(add.center(), Modifiers::default());
+    redraw(vcx);
+    vcx.simulate_input(" typed on add");
+    redraw(vcx);
+    app.read_with(vcx, |app, _| {
+        let config = app.ai.pending_settings();
+        let added = config.terminal_ai_actions.last().unwrap();
+        assert!(added.name.ends_with(" typed on add"));
+        assert_eq!(
+            app.ai.action_editor().expanded(AiActionListKind::Terminal),
+            Some(added.id.as_str())
+        );
+        assert_eq!(
+            app.ai.action_editor().expanded(AiActionListKind::File),
+            Some(file_id.as_str())
+        );
+    });
+    app.update(vcx, |app, cx| app.cancel_settings(cx));
+    app.read_with(vcx, |app, _| {
+        assert_eq!(app.ai.pending_settings(), baseline);
+        assert_eq!(
+            app.ai.action_editor().expanded(AiActionListKind::Terminal),
+            None
+        );
+        assert_eq!(
+            app.ai.action_editor().expanded(AiActionListKind::File),
+            None
+        );
+    });
+}
+
+#[test]
+fn ai_rule_drafts_apply_while_collapsed_and_cancel_restores_the_applied_values() {
+    use std::time::{Duration, Instant};
+
+    let dir = TestConfigDir::new("nyaterm-ai-rules-apply");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, dir.path());
+    let id = app.update(&mut cx, |app, cx| {
+        app.open_page(NavItem::Settings, cx);
+        let id = app.ai.pending_settings().terminal_ai_actions[0].id.clone();
+        app.ai
+            .toggle_settings_action_editor(AiActionListKind::Terminal, &id);
+        app.apply_ai_action_input(
+            &format!("terminal.{id}.prompt"),
+            "saved rule prompt".into(),
+            cx,
+        );
+        app.ai
+            .toggle_settings_action_editor(AiActionListKind::Terminal, &id);
+        assert!(app.settings_draft_dirty());
+        assert!(app.pending_settings_validation_error().is_none());
+        app.apply_settings_draft(false, cx);
+        id
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        cx.run_until_parked();
+        if app.read_with(&cx, |app, _| !app.settings_draft_dirty()) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "settings apply did not complete");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    app.update(&mut cx, |app, cx| {
+        assert_eq!(
+            app.ai.pending_settings().terminal_ai_actions[0].prompt,
+            "saved rule prompt"
+        );
+        app.ai
+            .toggle_settings_action_editor(AiActionListKind::Terminal, &id);
+        app.apply_ai_action_input(
+            &format!("terminal.{id}.prompt"),
+            "discard this edit".into(),
+            cx,
+        );
+        app.cancel_settings(cx);
+        assert_eq!(
+            app.ai.pending_settings().terminal_ai_actions[0].prompt,
+            "saved rule prompt"
+        );
+        assert_eq!(
+            app.ai.action_editor().expanded(AiActionListKind::Terminal),
+            None
+        );
+    });
+}

@@ -4,7 +4,9 @@ use crate::features::ai::agent_settings::{default_selectable, execution_unavaila
 use crate::features::pages::settings::ai::ai_field;
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::panel::SettingsPanel;
-use crate::features::pages::settings::{settings_form_row, settings_preference_row};
+use crate::features::pages::settings::{
+    settings_form_row, settings_preference_row, settings_preference_section,
+};
 use gpui::{Context, FontWeight, div, prelude::*, px, rgb};
 use nyaterm_core::AiSettings;
 use nyaterm_core::ai::external_agents::{
@@ -47,18 +49,27 @@ impl SettingsPanel {
             false,
             cx,
         );
-        let mut content = div().flex().flex_col().gap_4().child(settings_search_item(
-            "ai.defaultAgent",
-            settings_preference_row(
+        let mut content = div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(settings_preference_section(
                 palette,
-                self.content_width,
-                t!("ai.defaultAgent"),
-                Some(t!("ai.acp.draftHint").into()),
-                default_agent,
-            )
-            .into_any_element(),
-            cx,
-        ));
+                None,
+                None,
+                settings_search_item(
+                    "ai.defaultAgent",
+                    settings_preference_row(
+                        palette,
+                        self.content_width,
+                        t!("ai.defaultAgent"),
+                        Some(t!("ai.acp.draftHint").into()),
+                        default_agent,
+                    )
+                    .into_any_element(),
+                    cx,
+                ),
+            ));
         if profiles(settings).is_empty() {
             content = content.child(div().py_4().child(t!("ai.acp.empty")));
         }
@@ -228,6 +239,7 @@ impl SettingsPanel {
             .border_1()
             .border_color(rgb(palette.border))
             .rounded_md()
+            .bg(rgb(palette.surface))
             .child(
                 div()
                     .flex()
@@ -433,9 +445,9 @@ impl SettingsPanel {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .p_3()
-                .rounded_md()
-                .bg(rgb(palette.bg))
+                .pt_3()
+                .border_t_1()
+                .border_color(rgb(palette.border))
                 .text_size(px(12.));
             if profile.strategy.manages_local_tools() {
                 installation = installation.child(t!("ai.acp.genericInstall"));
