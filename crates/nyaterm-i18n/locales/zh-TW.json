@@ -1374,7 +1374,7 @@
     "rdpReconnectAttempts": "重試次數",
     "rdpSecurity": "安全",
     "rdpUseNla": "網路層級驗證",
-    "rdpUseNlaDesc": "遠端主機支援時使用 NLA/CredSSP。",
+    "rdpUseNlaDesc": "連線時強制使用網路層級驗證（NLA/CredSSP）。僅支援標準 RDP 安全層的主機（如 xrdp）需關閉此項。",
     "rdpAdministrativeSession": "請求管理工作階段",
     "rdpAdministrativeSessionDesc": "請求管理工作階段，實際分配由伺服器決定。",
     "rdpWidth": "寬度",
@@ -5110,6 +5110,8 @@
     "trustAndRemember": "信任並記住",
     "trustOnce": "僅本次信任",
     "waitingFrame": "正在準備桌面畫面…",
+    "rdpNlaUnsupported": "RDP 協商失敗：目標主機僅支援標準 RDP 安全層，不支援網路層級驗證（NLA）。請關閉此連線的 NLA 後重試。",
+    "rdpRetryWithoutNla": "目標主機僅支援標準 RDP 安全層，正在關閉 NLA 後重試…",
     "rdpNlaRequired": "RDP 協商失敗：目標主機要求網路層級驗證（NLA）。請為此連線啟用 NLA 並提供密碼。",
     "rdpNlaRequiredNoAuth": "目標主機要求 NLA，但此連線使用「無驗證」。請改用密碼驗證，或切換為 Windows 原生（ActiveX）後端。",
     "rdpLogonFailed": "RDP 驗證失敗：目標主機拒絕了使用者名稱或密碼。",
@@ -5117,7 +5119,8 @@
     "rdpSwitchToNativeBackend": "用 Windows 原生後端連線",
     "rdpSwitchToBuiltinBackend": "使用內建後端連線",
     "rdpReenterPassword": "重新輸入密碼",
-    "rdpTechnicalDetails": "技術詳情"
+    "rdpTechnicalDetails": "技術詳情",
+    "rdpCopyError": "複製錯誤訊息"
   },
   "updater": {
     "packageAuthorizing": "正在等待系統授權或安裝更新…",

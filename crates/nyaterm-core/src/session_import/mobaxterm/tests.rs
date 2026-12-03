@@ -290,3 +290,26 @@ fn serial_never_claims_encrypted_credentials_and_duplicate_names_are_ambiguous()
             .any(|item| item.kind == MobaXtermCredentialDiagnosticKind::AmbiguousMatch)
     );
 }
+
+#[test]
+fn imported_rdp_sessions_do_not_force_nla() {
+    // MobaXterm has no NLA setting; its client negotiates the security layer.
+    // Importing must not advertise HYBRID-only, otherwise servers that offer
+    // just STANDARD_RDP_SECURITY reject the negotiation.
+    let outcome = prepare_content(
+        "[Bookmarks]\nRemote=#91#0%rdp.example%3389%deploy%",
+        &[],
+        &options(),
+    )
+    .unwrap();
+    assert_eq!(outcome.prepared.connections.len(), 1);
+    match &outcome.prepared.connections[0].config {
+        ConnectionType::Rdp { security, .. } => {
+            assert!(!security.use_nla, "imported RDP must not force NLA");
+            // Other defaults stay intact: only the NLA decision changes.
+            assert_eq!(security.certificate_policy, "prompt");
+            assert!(security.windows_authentication.is_none());
+        }
+        other => panic!("expected RDP connection, got {other:?}"),
+    }
+}

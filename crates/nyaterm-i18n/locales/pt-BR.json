@@ -1374,7 +1374,7 @@
     "rdpReconnectAttempts": "Tentativas",
     "rdpSecurity": "Segurança",
     "rdpUseNla": "Autenticação em nível de rede",
-    "rdpUseNlaDesc": "Use NLA/CredSSP quando o host remoto oferecer suporte.",
+    "rdpUseNlaDesc": "Impõe autenticação no nível da rede (NLA/CredSSP) ao conectar. Desative para hosts que só oferecem suporte à segurança RDP padrão (por exemplo, xrdp).",
     "rdpAdministrativeSession": "Solicite uma sessão administrativa",
     "rdpAdministrativeSessionDesc": "Solicite uma sessão administrativa; o servidor determina a atribuição da sessão.",
     "rdpWidth": "Largura",
@@ -5110,6 +5110,8 @@
     "trustAndRemember": "Confie e lembre-se",
     "trustOnce": "Confie uma vez",
     "waitingFrame": "Preparando a imagem da área de trabalho...",
+    "rdpNlaUnsupported": "A negociação RDP falhou: o host de destino oferece suporte apenas à segurança RDP padrão e não à autenticação no nível da rede (NLA). Desative a NLA nesta conexão e tente novamente.",
+    "rdpRetryWithoutNla": "O host de destino só oferece suporte à segurança RDP padrão — tentando novamente sem NLA…",
     "rdpNlaRequired": "A negociação RDP falhou: o host de destino exige autenticação no nível da rede (NLA). Ative a NLA e forneça uma senha para esta conexão.",
     "rdpNlaRequiredNoAuth": "O host de destino exige NLA, mas esta conexão usa Sem autenticação. Use autenticação por senha ou o backend nativo do Windows (ActiveX).",
     "rdpLogonFailed": "A autenticação RDP falhou: o host de destino rejeitou o nome de usuário ou a senha.",
@@ -5117,7 +5119,8 @@
     "rdpSwitchToNativeBackend": "Usar o backend nativo do Windows",
     "rdpSwitchToBuiltinBackend": "Usar o backend integrado",
     "rdpReenterPassword": "Inserir a senha novamente",
-    "rdpTechnicalDetails": "Detalhes técnicos"
+    "rdpTechnicalDetails": "Detalhes técnicos",
+    "rdpCopyError": "Copiar erro"
   },
   "updater": {
     "packageAuthorizing": "Aguardando autorização do sistema ou instalando a atualização…",

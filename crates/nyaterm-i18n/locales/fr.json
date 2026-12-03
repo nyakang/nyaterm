@@ -1374,7 +1374,7 @@
     "rdpReconnectAttempts": "Tentatives",
     "rdpSecurity": "Sécurité",
     "rdpUseNla": "Authentification au niveau du réseau",
-    "rdpUseNlaDesc": "Utiliser NLA/CredSSP lorsque l'hôte distant le prend en charge.",
+    "rdpUseNlaDesc": "Impose l’authentification au niveau du réseau (NLA/CredSSP) lors de la connexion. Désactivez-la pour les hôtes qui ne prennent en charge que la sécurité RDP standard (par ex. xrdp).",
     "rdpAdministrativeSession": "Demander une session d’administration",
     "rdpAdministrativeSessionDesc": "Le serveur détermine l’attribution de la session d’administration.",
     "rdpWidth": "Largeur",
@@ -5110,6 +5110,8 @@
     "trustAndRemember": "Approuver et se souvenir",
     "trustOnce": "Approuver une fois",
     "waitingFrame": "Préparation de l’image du bureau…",
+    "rdpNlaUnsupported": "La négociation RDP a échoué : l’hôte cible ne prend en charge que la sécurité RDP standard et non l’authentification au niveau du réseau (NLA). Désactivez NLA pour cette connexion et réessayez.",
+    "rdpRetryWithoutNla": "L’hôte cible ne prend en charge que la sécurité RDP standard — nouvelle tentative sans NLA…",
     "rdpNlaRequired": "La négociation RDP a échoué : l’hôte cible exige l’authentification au niveau du réseau (NLA). Activez NLA et fournissez un mot de passe pour cette connexion.",
     "rdpNlaRequiredNoAuth": "L’hôte cible exige NLA, mais cette connexion utilise le mode Sans authentification. Utilisez un mot de passe ou le moteur natif Windows (ActiveX).",
     "rdpLogonFailed": "L’authentification RDP a échoué : l’hôte cible a refusé le nom d’utilisateur ou le mot de passe.",
@@ -5117,7 +5119,8 @@
     "rdpSwitchToNativeBackend": "Utiliser le moteur natif Windows",
     "rdpSwitchToBuiltinBackend": "Utiliser le moteur intégré",
     "rdpReenterPassword": "Saisir à nouveau le mot de passe",
-    "rdpTechnicalDetails": "Détails techniques"
+    "rdpTechnicalDetails": "Détails techniques",
+    "rdpCopyError": "Copier l'erreur"
   },
   "updater": {
     "packageAuthorizing": "En attente de l’authentification système ou installation de la mise à jour…",
