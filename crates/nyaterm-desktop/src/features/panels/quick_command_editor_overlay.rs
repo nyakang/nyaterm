@@ -116,16 +116,20 @@ impl NyaTermApp {
             false,
             cx,
         );
-        let segmented_interval_input = self.number_input_box(
-            "quick-command.editor.segmented-interval",
-            &editor.segmented_send_interval_input,
-            nyaterm_ui::NyaNumberInputOptions::default()
-                .range(0.0, 60.0)
-                .step(0.001)
-                .decimal_places(3)
-                .suffix(t!("serialSend.seconds")),
-            cx,
-        );
+        let segmented_interval_input = self
+            .text_input_box(
+                "quick-command.editor.segmented-interval",
+                &editor.segmented_send_interval_input,
+                TextInputSetup::default(),
+                cx,
+            )
+            .trailing(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(rgb(palette.text_muted))
+                    .child(t!("serialSend.seconds")),
+            );
         // Built before the card, which reads `self` all the way down: creating
         // an input needs it mutably.
         let label_input = quick_command_editor_field(

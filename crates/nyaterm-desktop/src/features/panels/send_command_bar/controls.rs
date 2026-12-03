@@ -3,12 +3,13 @@ use rust_i18n::t;
 use super::state::SendCommandBarViewState;
 use gpui::{Context, IntoElement, div, prelude::*, px, rgb};
 use nyaterm_ui::{
-    NyaButton, NyaNumberInput, NyaNumberInputOptions, NyaPopover, NyaPopoverAlign,
+    NyaButton, NyaInputShell, NyaNumberInput, NyaNumberInputOptions, NyaPopover, NyaPopoverAlign,
     NyaPopoverPlacement, NyaScrollable, NyaSelectOption, NyaTabItem, NyaTabs,
 };
 
 use super::super::{send_command_compact_tip, send_command_control_group};
 use crate::features::NyaTermApp;
+use crate::features::text_inputs::TextInputSetup;
 use crate::send_command::{SendCommandDataType, SendCommandLineEnding, SendCommandMode};
 
 impl NyaTermApp {
@@ -67,17 +68,23 @@ impl NyaTermApp {
                 .disabled(is_sending),
             cx,
         );
-        let interval = self.number_input(
+        // Preserve decimal text exactly; number inputs normalize through f64.
+        let interval = self.text_input(
             self.send_command.input_id("interval"),
             &state.send.interval_input,
-            NyaNumberInputOptions::default()
-                .range(0.0, 60.0)
-                .step(0.001)
-                .decimal_places(3)
-                .suffix(t!("serialSend.seconds"))
-                .disabled(is_sending),
+            TextInputSetup::default(),
             cx,
         );
+        interval.update(cx, |input, cx| input.set_disabled(is_sending, cx));
+        let interval_input = NyaInputShell::new(self.send_command.input_id("interval"), &interval)
+            .height(px(32.))
+            .trailing(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(rgb(palette.text_muted))
+                    .child(t!("serialSend.seconds")),
+            );
         let count_label = t!("serialSend.countShort");
         let interval_label = t!("serialSend.intervalShort");
         let repeat = match layout {
@@ -114,7 +121,7 @@ impl NyaTermApp {
                             palette,
                             Some(t!("serialSend.interval").into()),
                             144.,
-                            NyaNumberInput::new(&interval),
+                            interval_input,
                         )),
                 )
                 .placement(NyaPopoverPlacement::Top)
@@ -134,7 +141,7 @@ impl NyaTermApp {
                     palette,
                     labels.then(|| interval_label.into()),
                     144.,
-                    NyaNumberInput::new(&interval),
+                    interval_input,
                 );
                 div()
                     .flex()
@@ -279,7 +286,7 @@ fn labeled_number(
     palette: crate::theme::ThemePalette,
     label: Option<gpui::SharedString>,
     width: f32,
-    input: NyaNumberInput,
+    input: impl IntoElement,
 ) -> impl IntoElement {
     div()
         .flex()

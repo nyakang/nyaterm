@@ -2845,7 +2845,7 @@
     "emptyCommand": "Empty command",
     "errorCommandRequired": "Command required",
     "errorLabelRequired": "Label required",
-    "errorSegmentedIntervalInvalid": "Interval must be a number between 0 and 60 seconds.",
+    "errorSegmentedIntervalInvalid": "Enter a valid nonnegative interval in seconds, with up to 3 decimal places.",
     "executeHint": "Send the command and execute it immediately.",
     "executeImmediately": "Run now",
     "executionMode": "Mode",

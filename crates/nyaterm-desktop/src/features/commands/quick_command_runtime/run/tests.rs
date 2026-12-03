@@ -956,13 +956,13 @@ fn zero_interval_long_script_yields_before_completion_and_stops_on_competing_inp
 }
 
 #[test]
-fn explicit_stop_wakes_a_sixty_second_delay_without_advancing_the_clock() {
+fn explicit_stop_wakes_the_maximum_interval_without_advancing_the_clock() {
     let mut fixture = WireFixture::new(1);
     fixture.cx.update_entity(&fixture.app, |app, cx| {
         let mut command = command_with_execution_mode(Some("append"));
         command.command = "one\ntwo".into();
         command.segmented_send = Some(nyaterm_core::QuickCommandSegmentedSend {
-            interval_ms: 60_000,
+            interval_ms: u64::MAX,
             ..Default::default()
         });
         app.commands
@@ -1009,6 +1009,41 @@ fn unsupported_segmented_record_is_not_sent_and_keeps_its_payload() {
         assert!(app.commands.staged_send_progress().is_none());
     });
     fixture.cx.run_until_parked();
+    fixture.assert_wire(0, b"");
+}
+
+#[test]
+fn command_send_maximum_repeat_interval_stays_pending_and_stops_immediately() {
+    use crate::send_command::SendCommandControlFocus;
+    let mut fixture = WireFixture::new(1);
+    fixture.cx.update_entity(&fixture.app, |app, cx| {
+        app.send_command.apply_draft("tick".into());
+        app.send_command
+            .apply_control_input(SendCommandControlFocus::Count, "2".into());
+        app.send_command.apply_control_input(
+            SendCommandControlFocus::Interval,
+            nyaterm_core::send_command::format_interval_ms(u64::MAX),
+        );
+        app.send_bottom_command(false, cx);
+    });
+    fixture.cx.run_until_parked();
+    fixture.assert_wire(0, b"tick\r");
+    fixture
+        .cx
+        .executor()
+        .advance_clock(Duration::from_secs(120));
+    fixture.cx.run_until_parked();
+    fixture.assert_wire(0, b"");
+    fixture.cx.update_entity(&fixture.app, |app, cx| {
+        assert!(app.send_command.is_sending());
+        assert_eq!(app.send_command.presentation(cx).completed, 1);
+        app.stop_send_command(cx);
+    });
+    fixture.cx.run_until_parked();
+    fixture.cx.update_entity(&fixture.app, |app, _| {
+        assert!(!app.send_command.is_sending());
+    });
+    fixture.advance();
     fixture.assert_wire(0, b"");
 }
 

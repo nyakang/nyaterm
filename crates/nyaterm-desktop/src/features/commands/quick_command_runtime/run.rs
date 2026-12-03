@@ -7,7 +7,9 @@ use nyaterm_store::StoreDomain;
 use std::time::{Duration, Instant};
 
 use crate::features::NyaTermApp;
-use crate::features::commands::staged::{StagedCommandHistory, StagedQuickCommandTarget};
+use crate::features::commands::staged::{
+    StagedCommandDelay, StagedCommandHistory, StagedQuickCommandTarget,
+};
 use crate::models::QuickCommandVariablePromptState;
 use crate::send_command::{SendCommandLineEnding, SendCommandMode, target_line_ending};
 
@@ -582,7 +584,7 @@ impl NyaTermApp {
                                 history: StagedCommandHistory::default(),
                                 plan,
                                 pending,
-                                ready_at: Instant::now(),
+                                delay: StagedCommandDelay::new(Instant::now(), Duration::ZERO),
                                 finished: false,
                             }
                         })
@@ -591,11 +593,13 @@ impl NyaTermApp {
                 .await;
             let now = cx.background_executor().now();
             for target in &mut targets {
-                target.ready_at = now
-                    + target
+                target.delay = StagedCommandDelay::new(
+                    now,
+                    target
                         .pending
                         .as_ref()
-                        .map_or(Duration::ZERO, |batch| batch.delay);
+                        .map_or(Duration::ZERO, |batch| batch.delay),
+                );
             }
             let total = targets.len();
             let mut cancelled = false;
@@ -700,9 +704,10 @@ impl NyaTermApp {
                 continue;
             };
             let now = cx.background_executor().now();
-            if now < target.ready_at {
+            let remaining = target.delay.remaining(now);
+            if !remaining.is_zero() {
                 active = true;
-                wait = wait.min(target.ready_at - now);
+                wait = wait.min(remaining);
                 continue;
             }
             if batch.bytes.len() > bytes_left
@@ -716,7 +721,7 @@ impl NyaTermApp {
             match self.try_write_staged_quick_command_input(session_id, &batch.bytes, run_id, input) {
                 Ok(()) => {},
                 Err(crate::features::terminal::terminal_runtime::StagedQuickCommandWriteError::Backpressure) => {
-                    target.ready_at = now + Duration::from_millis(5); active = true; wait = wait.min(Duration::from_millis(5)); continue;
+                    target.delay = StagedCommandDelay::new(now, Duration::from_millis(5)); active = true; wait = wait.min(Duration::from_millis(5)); continue;
                 }
                 Err(_) => { self.commands.staged.finish(session_id, run_id); target.finished = true; continue; }
             }
@@ -732,7 +737,7 @@ impl NyaTermApp {
             }
             target.pending = target.plan.next_batch(16 * 1024);
             if let Some(next) = &target.pending {
-                target.ready_at = cx.background_executor().now() + next.delay;
+                target.delay = StagedCommandDelay::new(cx.background_executor().now(), next.delay);
                 active = true;
                 wait = wait.min(next.delay);
             } else {

@@ -2845,7 +2845,7 @@
     "emptyCommand": "命令為空",
     "errorCommandRequired": "命令指令碼不能為空",
     "errorLabelRequired": "標籤名稱不能為空",
-    "errorSegmentedIntervalInvalid": "傳送間隔必須是 0 到 60 之間的數字。",
+    "errorSegmentedIntervalInvalid": "請輸入有效的非負秒數，最多保留 3 位小數。",
     "executeHint": "傳送命令並立即執行。",
     "executeImmediately": "立即執行",
     "executionMode": "執行模式",

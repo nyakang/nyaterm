@@ -2845,7 +2845,7 @@
     "emptyCommand": "Commande vide",
     "errorCommandRequired": "Commande requise",
     "errorLabelRequired": "Libellé requis",
-    "errorSegmentedIntervalInvalid": "L’intervalle doit être un nombre compris entre 0 et 60 secondes.",
+    "errorSegmentedIntervalInvalid": "Saisissez un intervalle valide, positif ou nul, en secondes, avec au plus 3 décimales.",
     "executeHint": "Envoyer la commande et l’exécuter immédiatement.",
     "executeImmediately": "Exécuter maintenant",
     "executionMode": "Mode",

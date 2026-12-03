@@ -259,7 +259,7 @@ fn send_command_owner_normalizes_control_edits_and_infinity_count() {
         "25"
     );
 
-    assert!(state.apply_control_input(SendCommandControlFocus::Interval, "999".to_string()));
+    assert!(state.apply_control_input(SendCommandControlFocus::Interval, "-1".to_string()));
     cx.update(|cx| assert!(state.payload_statistics(None, cx).is_err()));
     assert_eq!(
         state.synced_control_input(SendCommandControlFocus::Interval),
@@ -270,6 +270,30 @@ fn send_command_owner_normalizes_control_edits_and_infinity_count() {
         state.synced_control_input(SendCommandControlFocus::Interval),
         "0.001"
     );
+}
+
+#[test]
+fn long_intervals_keep_exact_milliseconds_when_duplicated_and_sent() {
+    let cx = TestAppContext::single();
+    let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    cx.update(|cx| {
+        for interval_ms in [60_001, 300_001, 3_600_000, 86_400_000, u64::MAX] {
+            let mut state = SendCommandFeatureState::new(cx);
+            state.apply_draft("one\ntwo".into());
+            let input = nyaterm_core::send_command::format_interval_ms(interval_ms);
+            assert!(state.apply_control_input(SendCommandControlFocus::Interval, input.clone()));
+            let duplicated = state.duplicate_tab(state.active_id(), cx).unwrap();
+            assert_eq!(state.active_id(), duplicated);
+            assert_eq!(state.presentation(cx).interval_input, input);
+            let mut plan = state.build_plan("one\ntwo", None, cx).unwrap();
+            assert!(plan.next_batch(1024).unwrap().delay.is_zero());
+            assert_eq!(
+                plan.next_batch(1024).unwrap().delay,
+                std::time::Duration::from_millis(interval_ms)
+            );
+            assert_eq!(state.begin_send(2).interval_ms, interval_ms);
+        }
+    });
 }
 
 #[test]
