@@ -333,12 +333,23 @@ mod tests {
             profile.environment,
             original.external_agents.as_ref().unwrap()[0].environment
         );
-        editor
-            .edit(&original, "agent", "strategy", "opencode".into())
-            .unwrap();
-        editor.project(&mut draft);
-        assert_eq!(draft.external_agents.as_ref().unwrap()[0].args, ["acp"]);
-        assert!(!draft.external_agents.as_ref().unwrap()[0].enabled);
+        for (strategy, executable) in [("antigravity", "agy"), ("opencode", "opencode")] {
+            editor
+                .edit(&original, "agent", "strategy", strategy.into())
+                .unwrap();
+            editor.project(&mut draft);
+            let profile = &draft.external_agents.as_ref().unwrap()[0];
+            assert_eq!(profile.executable, executable);
+            assert_eq!(profile.args, ["acp"]);
+            assert!(!profile.enabled);
+            editor
+                .edit(&original, "agent", "enabled", String::new())
+                .unwrap();
+            editor.project(&mut draft);
+            assert!(default_selectable(
+                &draft.external_agents.as_ref().unwrap()[0]
+            ));
+        }
         assert_eq!(
             original.external_agents.as_ref().unwrap()[0].executable,
             "claude-agent-acp"
