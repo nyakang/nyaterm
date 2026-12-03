@@ -30,6 +30,7 @@ fn shortcut_interceptor_dispatches(id: ShortcutId) -> bool {
             | ShortcutId::TerminalCommandPrevious
             | ShortcutId::TerminalCommandNext
             | ShortcutId::TerminalCommandSelect
+            | ShortcutId::ToggleWorkspaceFocus
     )
 }
 

@@ -61,18 +61,6 @@ impl NyaTermApp {
                     )
                 },
             )
-            .when(focus, |this| {
-                this.child(
-                    NyaButton::new("exit-workspace-focus", "")
-                        .icon("icons/window/restore.svg")
-                        .tooltip(t!("workspaceLayout.exitFocus"))
-                        .metrics(metrics)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.toggle_workspace_focus(cx);
-                            this.focus_active_workspace_surface(window, cx);
-                        })),
-                )
-            })
     }
 
     fn workspace_tools_menu_items(&self, cx: &mut Context<Self>) -> Vec<NyaMenuItem> {
