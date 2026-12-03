@@ -105,6 +105,13 @@ impl FileManagerWorkspace {
             } else if key == "escape" {
                 self.clear_or_close_search(self.active, window, cx);
                 cx.stop_propagation();
+            } else if !modifiers.modified() && key == "f2" {
+                // Function keys are not text input: renaming must still
+                // work while the search or path field holds focus, e.g.
+                // right after Ctrl+F. Without this the key is swallowed
+                // here and F2 silently does nothing.
+                self.open_name_dialog(self.active, FileManagerNameKind::Rename, window, cx);
+                cx.stop_propagation();
             }
             return;
         }
