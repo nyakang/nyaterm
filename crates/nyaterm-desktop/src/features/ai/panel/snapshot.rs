@@ -1,6 +1,6 @@
 use super::{
     AI_COMPOSER_RESIZE_HANDLE_ID, AiAgentStepPresentation, AiHeaderPresentation,
-    AiMentionCandidate, AiModelChoice, AiPanelChrome, AiPanelSnapshot, AiTargetSession, harness,
+    AiMentionCandidate, AiModelChoice, AiPanelChrome, AiPanelSnapshot, AiTargetSession,
 };
 use crate::features::NyaTermApp;
 use crate::features::formatting::short_id;
@@ -267,28 +267,7 @@ impl NyaTermApp {
             })
             .unwrap_or_default()
             .into();
-        let mut native_answer_inputs = Vec::new();
-        if let Some(view) = &native_run
-            && view.status == nyaterm_core::ai::harness::AgentRunStatus::WaitingForUser
-            && let Some(call_id) = &view.call_id
-        {
-            for (index, question) in view.questions.iter().enumerate() {
-                let id = harness::answer_input_id(&view.run_id, call_id, index);
-                self.ensure_text_input(
-                    id.clone(),
-                    view.answers
-                        .get(&question.id)
-                        .map(String::as_str)
-                        .unwrap_or_default(),
-                    TextInputSetup::placeholder(t!("ai.harness.answerPlaceholder"))
-                        .submit_on_enter(),
-                    cx,
-                );
-                if let Some(input) = self.existing_text_input(&id) {
-                    native_answer_inputs.push(input);
-                }
-            }
-        }
+        let native_questionnaire = self.prepare_native_questionnaire(native_run.as_ref(), cx);
         let (viewport_width, viewport_height) = self.shell.viewport_size();
 
         AiPanelSnapshot {
@@ -296,7 +275,7 @@ impl NyaTermApp {
             native_run,
             native_approvals,
             acp_approvals: self.ai.acp_approval_views().into(),
-            native_answer_inputs,
+            native_questionnaire,
             ui_font_family: if self.settings.summary().ui_font_family.trim().is_empty() {
                 crate::features::shell::gpui_ui_font_fallback().into()
             } else {

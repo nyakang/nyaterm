@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use gpui::{Entity, Subscription};
+use nyaterm_ui::questionnaire::NyaQuestionnaireState;
+
 use nyaterm_core::ai::harness::{
     AgentPlan, AgentQuestion, AgentRequestContext, AgentRun, AgentRunStatus, AgentToolCall,
     AgentToolResult, AgentVerification,
@@ -20,8 +23,13 @@ pub(super) struct NativeRunState {
     pub request: AiChatRequest,
     initial_history: Vec<AiMessage>,
     pub cancellation: CancellationToken,
-    answers: HashMap<String, String>,
+    pub(super) questionnaire: Option<NativeQuestionnaire>,
     call_started_at: Option<std::time::Instant>,
+}
+
+pub(in crate::features) struct NativeQuestionnaire {
+    pub state: Entity<NyaQuestionnaireState>,
+    pub _subscription: Subscription,
 }
 
 #[derive(Clone)]
@@ -31,7 +39,6 @@ pub(in crate::features) struct NativeRunView {
     pub status: AgentRunStatus,
     pub plan: AgentPlan,
     pub questions: Vec<AgentQuestion>,
-    pub answers: HashMap<String, String>,
     pub verification: Option<AgentVerification>,
 }
 
@@ -89,7 +96,7 @@ impl AiFeatureState {
             request,
             initial_history,
             cancellation: CancellationToken::new(),
-            answers: HashMap::new(),
+            questionnaire: None,
             call_started_at: None,
         });
     }
@@ -122,7 +129,6 @@ impl AiFeatureState {
             status: native.run.status,
             plan: native.run.plan.clone(),
             questions: native.run.questions.clone(),
-            answers: native.answers.clone(),
             verification: native.run.final_verification.clone(),
         })
     }
@@ -320,7 +326,7 @@ impl AiFeatureState {
         };
         let accepted = native.run.complete_call(result);
         if accepted {
-            native.answers.clear();
+            native.questionnaire = None;
         }
         accepted
     }
@@ -343,57 +349,54 @@ impl AiFeatureState {
     ) -> Result<(), String> {
         let native = self.agent.native.as_mut().ok_or("no native run")?;
         native.run.wait_for_user(questions)?;
-        native.answers.clear();
+        native.questionnaire = None;
         Ok(())
     }
 
-    pub(in crate::features) fn set_native_answer(
-        &mut self,
-        run_id: &str,
-        call_id: &str,
-        question_id: &str,
-        answer: String,
-    ) -> bool {
-        let Some(native) = self.agent.native.as_mut().filter(|native| {
-            native.run.id == run_id
-                && native.run.status == AgentRunStatus::WaitingForUser
-                && native
-                    .run
-                    .pending_call()
-                    .is_some_and(|call| call.id == call_id)
-        }) else {
-            return false;
-        };
-        if !native
-            .run
-            .questions
-            .iter()
-            .any(|question| question.id == question_id)
-        {
-            return false;
-        }
-        native.answers.insert(question_id.to_string(), answer);
-        true
+    pub(in crate::features) fn native_questionnaire(
+        &self,
+    ) -> Option<Entity<NyaQuestionnaireState>> {
+        let native = self
+            .agent
+            .native
+            .as_ref()
+            .filter(|native| native.run.status == AgentRunStatus::WaitingForUser)?;
+        Some(native.questionnaire.as_ref()?.state.clone())
     }
 
-    pub(in crate::features) fn native_answers(&self, run_id: &str, call_id: &str) -> Option<Value> {
-        let native = self.agent.native.as_ref().filter(|native| {
-            native.run.id == run_id
-                && native.run.status == AgentRunStatus::WaitingForUser
-                && native
-                    .run
-                    .pending_call()
-                    .is_some_and(|call| call.id == call_id)
-        })?;
-        if native.run.questions.iter().any(|question| {
-            native
-                .answers
-                .get(&question.id)
-                .is_none_or(|answer| answer.trim().is_empty())
-        }) {
+    pub(in crate::features) fn set_native_questionnaire(
+        &mut self,
+        questionnaire: NativeQuestionnaire,
+    ) {
+        if let Some(native) = self.agent.native.as_mut() {
+            native.questionnaire = Some(questionnaire);
+        }
+    }
+
+    pub(in crate::features) fn native_answers(
+        &self,
+        run_id: &str,
+        call_id: &str,
+        answers: &[(String, String)],
+    ) -> Option<Value> {
+        if !self.native_question_matches(run_id, call_id) {
             return None;
         }
-        Some(json!({"answers":native.answers}))
+        let native = self.agent.native.as_ref()?;
+        // The questionnaire owns drafts; only a complete submission crosses the
+        // execution boundary. Recheck its identity and schema before continuing.
+        let by_id: HashMap<_, _> = answers.iter().map(|(id, answer)| (id, answer)).collect();
+        if answers.len() != native.run.questions.len()
+            || by_id.len() != answers.len()
+            || native.run.questions.iter().any(|question| {
+                by_id
+                    .get(&question.id)
+                    .is_none_or(|answer| answer.trim().is_empty())
+            })
+        {
+            return None;
+        }
+        Some(json!({"answers":by_id}))
     }
 
     pub(in crate::features) fn finish_native_run(

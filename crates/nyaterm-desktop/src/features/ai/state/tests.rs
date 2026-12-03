@@ -314,17 +314,40 @@ fn native_questions_keep_the_owner_run_across_scope_switches_and_reject_stale_an
     let questions = serde_json::from_value(call.arguments["questions"].clone()).unwrap();
     let (run_id, _, _) = state.begin_native_call(call).unwrap();
     state.wait_native_user(questions).unwrap();
-    assert!(state.native_answers(&run_id, &call_id).is_none());
+    assert!(state.native_answers(&run_id, &call_id, &[]).is_none());
     state.switch_scope("terminal:b");
-    assert!(!state.set_native_answer(&run_id, &call_id, "choice", "web".into()));
+    assert!(
+        state
+            .native_answers(&run_id, &call_id, &[("choice".into(), "web".into())])
+            .is_none()
+    );
     state.switch_scope("terminal:a");
     assert_eq!(
         state.native_run_view().unwrap().status,
         AgentRunStatus::WaitingForUser
     );
-    assert!(!state.set_native_answer(&run_id, "stale-call", "choice", "web".into()));
-    assert!(state.set_native_answer(&run_id, &call_id, "choice", "web".into()));
-    let value = state.native_answers(&run_id, &call_id).unwrap();
+    let answers = vec![("choice".into(), "web".into())];
+    assert!(
+        state
+            .native_answers(&run_id, "stale-call", &answers)
+            .is_none()
+    );
+    for invalid in [
+        vec![("choice".into(), "  ".into())],
+        vec![("unknown".into(), "web".into())],
+        vec![
+            ("choice".into(), "web".into()),
+            ("choice".into(), "db".into()),
+        ],
+        vec![
+            ("choice".into(), "web".into()),
+            ("unknown".into(), "db".into()),
+        ],
+    ] {
+        assert!(state.native_answers(&run_id, &call_id, &invalid).is_none());
+    }
+    let value = state.native_answers(&run_id, &call_id, &answers).unwrap();
+    assert_eq!(value, json!({"answers": {"choice": "web"}}));
     let result = AgentToolResult {
         call_id: call_id.clone(),
         value,

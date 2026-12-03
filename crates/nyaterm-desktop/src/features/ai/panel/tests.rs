@@ -5,6 +5,8 @@ mod native_decisions;
 mod native_probe;
 mod pickers;
 mod process_layout;
+mod questionnaire;
+mod questionnaire_probe;
 mod text_selection;
 mod transcript_invalidation;
 use std::path::Path;
@@ -1289,7 +1291,13 @@ fn native_plan_stays_in_request_history_but_questions_remain_visible_and_focused
         let snapshot = panel.snapshot().unwrap();
         assert!(snapshot.expanded_execution_groups.is_empty());
         assert!(
-            snapshot.native_answer_inputs[0]
+            snapshot
+                .native_questionnaire
+                .as_ref()
+                .unwrap()
+                .read(cx)
+                .input(0)
+                .unwrap()
                 .read(cx)
                 .component_focus_handle(cx)
                 .is_focused(window)
