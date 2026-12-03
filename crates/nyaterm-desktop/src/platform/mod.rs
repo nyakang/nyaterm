@@ -92,6 +92,15 @@ pub(crate) fn window_material_capabilities() -> WindowMaterialCapabilities {
     })
 }
 
+/// Applies the font smoothing rendering preference. Only macOS rasterizes
+/// glyphs through the dilation path this controls; elsewhere it is a no-op.
+pub(crate) fn apply_font_smoothing(enabled: bool) {
+    #[cfg(all(target_os = "macos", not(test)))]
+    macos::apply_font_smoothing(enabled);
+    #[cfg(not(all(target_os = "macos", not(test))))]
+    let _ = enabled;
+}
+
 /// Allow native menus to follow the system theme before creating UI windows.
 pub fn init_native_menu_theme() {
     #[cfg(windows)]
