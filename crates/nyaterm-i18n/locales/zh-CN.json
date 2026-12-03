@@ -375,6 +375,14 @@
     "showLabel": "显示工具名称"
   },
   "ai": {
+    "ruleEditor": {
+      "empty": "暂无规则，点击“添加”创建 AI 功能。",
+      "noPrompt": "尚未填写提示词",
+      "unnamed": "未命名规则",
+      "expand": "编辑规则",
+      "collapse": "收起规则",
+      "name": "名称"
+    },
     "addAgent": "添加 Agent",
     "attachFile": "添加文件",
     "attachImage": "添加图片",

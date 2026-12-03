@@ -321,6 +321,7 @@ impl SettingsPresentation {
 
 #[derive(Clone, PartialEq)]
 pub(in crate::features) struct AiSettingsPresentation {
+    pub(in crate::features) action_editor: crate::features::ai::action_editor::AiActionEditorState,
     pub(in crate::features) providers: crate::features::ai::ProviderSettingsView,
     pub(in crate::features) config: Arc<AiSettings>,
     pub(in crate::features) manual_model_drafts: Arc<HashMap<String, String>>,
@@ -336,6 +337,7 @@ pub(in crate::features) struct AiSettingsPresentation {
 impl AiSettingsPresentation {
     pub(super) fn empty(_cx: &mut Context<SettingsPanel>) -> Self {
         Self {
+            action_editor: Default::default(),
             providers: Default::default(),
             config: Arc::new(AiSettings::default()),
             manual_model_drafts: Arc::new(HashMap::new()),

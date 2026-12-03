@@ -1,7 +1,7 @@
 use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
 use crate::features::NyaTermApp;
 use crate::features::pages::settings::panel::SettingsPanel;
-use crate::models::{NavItem, SettingsTab};
+use crate::models::{AiActionListKind, NavItem, SettingsTab};
 use crate::test_support::TestConfigDir;
 use gpui::{
     App, AppContext as _, Bounds, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -118,6 +118,9 @@ fn settings_layout_native_probe() {
                         (SettingsTab::General, 395., "github-dark", "en"),
                         (SettingsTab::Keybindings, 395., "github-dark", "fr"),
                         (SettingsTab::AiAgents, 395., "github-dark", "fr"),
+                        (SettingsTab::AiRules, 395., "github-dark", "zh-CN"),
+                        (SettingsTab::AiRules, 760., "github-light", "en"),
+                        (SettingsTab::AiRules, 1024., "nya-high-contrast", "en"),
                         (SettingsTab::SyncBackup, 395., "github-dark", "fr"),
                         (SettingsTab::AiModels, 640., "github-light", "en"),
                         (SettingsTab::Appearance, 640., "github-dark", "fr"),
@@ -147,6 +150,18 @@ fn settings_layout_native_probe() {
                                 }
                             }
                             app.focus_settings_tab(tab, cx);
+                            if tab == SettingsTab::AiRules && width != 1280. {
+                                let id =
+                                    app.ai.pending_settings().terminal_ai_actions[0].id.clone();
+                                if app.ai.action_editor().expanded(AiActionListKind::Terminal)
+                                    != Some(id.as_str())
+                                {
+                                    app.ai.toggle_settings_action_editor(
+                                        AiActionListKind::Terminal,
+                                        &id,
+                                    );
+                                }
+                            }
                             app.flush_settings_panel_snapshots(cx);
                         })
                     });
