@@ -24,6 +24,9 @@ accessible through `sudo -n docker`; Docker group membership is not required.
 Preflight checks these tools before
 checkout, uses the workflow token for GitHub requests, installs its script-test
 dependencies and saves its Cargo cache separately from hosted preflight builds.
+Ubuntu 22.04 has no `minisign` apt package; Preflight installs the upstream
+static Linux release through `scripts/ci/install-minisign.sh`, with a pinned
+version and SHA-256, before running the signature tests.
 Package jobs start after Preflight succeeds, so Preflight and x64 packaging do
 not compete for the runner within a release run.
 The standard x64 and glibc 2.31 jobs queue on the single x64 runner. Focal keeps
