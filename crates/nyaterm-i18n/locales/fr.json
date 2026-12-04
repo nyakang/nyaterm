@@ -3084,6 +3084,7 @@
     "usersMeaning": "Sessions enregistrées par le système, pas toutes les connexions SSH."
   },
   "savedConnections": {
+    "tags": "Étiquettes",
     "address": "Adresse",
     "openFileManager": "Ouvrir le gestionnaire de fichiers",
     "openFileManagerSftpDisabled": "Ouvrir le gestionnaire de fichiers (SFTP désactivé)",

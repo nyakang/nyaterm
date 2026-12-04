@@ -3084,6 +3084,7 @@
     "usersMeaning": "시스템에 기록된 로그인 세션이며 모든 SSH 연결을 뜻하지 않습니다."
   },
   "savedConnections": {
+    "tags": "태그",
     "address": "주소",
     "openFileManager": "파일 관리자 열기",
     "openFileManagerSftpDisabled": "파일 관리자 열기(SFTP 비활성화)",
