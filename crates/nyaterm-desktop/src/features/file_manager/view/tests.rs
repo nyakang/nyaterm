@@ -1,4 +1,5 @@
 mod focus;
+mod peer_send;
 
 use crate::features::NyaTermApp;
 use crate::features::file_manager::pane::{PaneEndpoint, PaneId};
