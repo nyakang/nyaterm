@@ -85,7 +85,7 @@ pub fn transfer_tree_row<H: BrowserViewHost>(
         } else {
             rgb(palette.text)
         })
-        .cursor_pointer()
+        .cursor_default()
         .hover(|this| {
             this.bg(if is_selected {
                 gpui::rgba((palette.primary << 8) | 0x38)
