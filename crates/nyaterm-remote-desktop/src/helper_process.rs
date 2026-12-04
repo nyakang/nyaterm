@@ -325,6 +325,10 @@ struct SessionOptions {
     graphics_effective: bool,
     performance_flags: u32,
     credssp_enabled: bool,
+    /// `None` when the helper predates the `autologon=` diagnostic field. A
+    /// present value is what tells us the Info Packet asked the server to log
+    /// the user in — without it servers such as xrdp ignore the password.
+    autologon: Option<bool>,
     administrative_session_requested: bool,
 }
 
@@ -347,6 +351,7 @@ fn session_options(line: &[u8]) -> Option<SessionOptions> {
     let mut graphics_effective = None;
     let mut performance_flags = None;
     let mut credssp_enabled = None;
+    let mut autologon = None;
     let mut administrative_session_requested = None;
     for field in fields {
         let (name, value) = field.split_once('=')?;
@@ -359,6 +364,7 @@ fn session_options(line: &[u8]) -> Option<SessionOptions> {
             "gfx_effective" => graphics_effective = decimal(value),
             "perf" => performance_flags = u32::from_str_radix(value.strip_prefix("0x")?, 16).ok(),
             "nla" => credssp_enabled = decimal(value),
+            "autologon" => autologon = decimal(value),
             "console" => administrative_session_requested = decimal(value),
             _ => return None,
         }
@@ -376,6 +382,7 @@ fn session_options(line: &[u8]) -> Option<SessionOptions> {
         || desktop_scale_factor.is_some_and(|scale| scale > 500)
         || ![16, 24, 32].contains(&color_depth)
         || performance_flags & !0x1ff != 0
+        || autologon.is_some_and(|value| value > 1)
         || [
             graphics_requested,
             graphics_effective,
@@ -396,6 +403,7 @@ fn session_options(line: &[u8]) -> Option<SessionOptions> {
         graphics_effective: graphics_effective != 0,
         performance_flags,
         credssp_enabled: credssp_enabled != 0,
+        autologon: autologon.map(|value| value != 0),
         administrative_session_requested: administrative_session_requested != 0,
     })
 }
@@ -615,7 +623,7 @@ mod tests {
 
     #[test]
     fn stderr_keeps_only_validated_options_and_discards_private_text() {
-        let options = b"RDP session options width=1920 height=1080 scale=100 depth=32 gfx_requested=1 gfx_effective=0 perf=0x86 nla=1 console=0";
+        let options = b"RDP session options width=1920 height=1080 scale=100 depth=32 gfx_requested=1 gfx_effective=0 perf=0x86 nla=1 autologon=1 console=0";
         let mut input = b"password=secret username=private token=hidden\n\xff\n\r\n".to_vec();
         input.extend_from_slice(options);
         input.extend_from_slice(b"\r\n");
@@ -624,6 +632,7 @@ mod tests {
         let summary = collect_stderr(input.as_slice());
         let options = session_options(options).unwrap();
         assert_eq!(options.desktop_scale_factor, Some(100));
+        assert_eq!(options.autologon, Some(true));
         assert_eq!(summary.options, Some(options));
         assert_eq!(summary.discarded_lines, 4);
         assert!(!format!("{summary:?}").contains("secret"));
@@ -631,15 +640,24 @@ mod tests {
         assert!(session_options(b"RDP session options console=1").is_none());
 
         let legacy = b"RDP session options width=1920 height=1080 depth=32 gfx_requested=0 gfx_effective=0 perf=0x86 nla=1 console=0";
-        assert_eq!(session_options(legacy).unwrap().desktop_scale_factor, None);
+        let legacy = session_options(legacy).unwrap();
+        assert_eq!(legacy.desktop_scale_factor, None);
+        assert_eq!(legacy.autologon, None, "older helpers did not report it");
 
-        let malformed: [&[u8]; 7] = [
+        let autologon_off = b"RDP session options width=1920 height=1080 depth=32 gfx_requested=0 gfx_effective=0 perf=0x86 nla=0 autologon=0 console=0";
+        assert_eq!(
+            session_options(autologon_off).unwrap().autologon,
+            Some(false)
+        );
+
+        let malformed: [&[u8]; 8] = [
             b"RDP session options width=70000 height=1080 depth=32 gfx_requested=0 gfx_effective=0 perf=0x86 nla=1 console=0",
             b"RDP session options width=1920 height=1080 scale=501 depth=32 gfx_requested=0 gfx_effective=0 perf=0x86 nla=1 console=0",
             b"RDP session options width=1920 height=1080 depth=8 gfx_requested=0 gfx_effective=0 perf=0x86 nla=1 console=0",
             b"RDP session options width=1920 height=1080 depth=32 gfx_requested=2 gfx_effective=0 perf=0x86 nla=1 console=0",
             b"RDP session options width=1920 height=1080 depth=32 gfx_requested=0 gfx_effective=0 perf=0x200 nla=1 console=0",
             b"RDP session options width=1920 height=1080 depth=32 gfx_requested=0 gfx_effective=0 perf=0x86 nla=1 console=0 extra=1",
+            b"RDP session options width=1920 height=1080 depth=32 gfx_requested=0 gfx_effective=0 perf=0x86 nla=1 autologon=2 console=0",
             b"RDP session options width=abc height=1080 depth=32 gfx_requested=0 gfx_effective=0 perf=0x86 nla=1 console=0",
         ];
         for line in malformed {
