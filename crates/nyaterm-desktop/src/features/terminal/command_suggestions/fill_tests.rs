@@ -484,10 +484,18 @@ fn suggestions_in_decorated_windows_stay_at_cursor_and_inside_visible_frame() {
             // WindowBorder publishes its client inset while rendering the root.
             draw_popup(&app, cx);
             let visible = cx.update(|window, _| nyaterm_ui::overlay::window_overlay_bounds(window));
-            for row in [2, 20] {
+            for (row, at_bottom) in [(2, false), (20, false), (20, true)] {
                 let (cursor_x, cursor_top, cell_h) = app.update(cx, |app, _| {
+                    let (cell_w, cell_h) = app.terminal_cell_size();
+                    // Keep the cursor inside the fixture's terminal rows while
+                    // placing its surface near the bottom of the visible window.
+                    let top = if at_bottom {
+                        visible.bottom() - px(1. + (row + 1) as f32 * cell_h)
+                    } else {
+                        visible.top() + px(41.)
+                    };
                     let bounds = Bounds::from_corners(
-                        visible.origin + point(px(1.), px(41.)),
+                        point(visible.left() + px(1.), top),
                         visible.bottom_right() - point(px(1.), px(1.)),
                     );
                     app.terminal
@@ -501,7 +509,6 @@ fn suggestions_in_decorated_windows_stay_at_cursor_and_inside_visible_frame() {
                     let popup = app.terminal.assist.commands.popup.as_mut().unwrap();
                     popup.items = vec![popup.items[0].clone(); 12];
                     popup.selected_index = None;
-                    let (cell_w, cell_h) = app.terminal_cell_size();
                     (
                         bounds.left()
                             + px(app.terminal_gutter_width_px_for_session(Some(&id)) + 4. * cell_w),
@@ -515,7 +522,7 @@ fn suggestions_in_decorated_windows_stay_at_cursor_and_inside_visible_frame() {
                     (menu.left() - cursor_x).abs() <= px(1.),
                     "{decorations:?}, scale={scale}, {menu:?}"
                 );
-                if row == 2 {
+                if !at_bottom {
                     assert!((menu.top() - cursor_top - cell_h - px(4.)).abs() <= px(1.));
                 } else {
                     assert!((menu.bottom() - cursor_top + px(4.)).abs() <= px(1.));
