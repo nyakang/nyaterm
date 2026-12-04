@@ -5,6 +5,8 @@ use super::credentials::{ftp_login_from_draft, telnet_config_from_draft, vnc_pas
 use super::errors::{self, ConnectionTestError};
 use crate::models::{ConnectionEditorPasswordSource, ConnectionKindTab, ConnectionPasswordEdit};
 
+mod ftp_credentials;
+
 #[test]
 fn only_kinds_with_a_network_or_device_target_offer_a_test() {
     for kind in [
@@ -281,6 +283,113 @@ fn ftp_test_uses_the_draft_password_instead_of_skipping_authentication() {
             panic!("a password draft must not become an anonymous login");
         };
         assert_eq!(password.expose_secret(), "ftp-secret");
+    });
+}
+
+#[test]
+fn ftp_test_attempts_an_empty_password_instead_of_requiring_one() {
+    use nyaterm_files::ftp::FtpLogin;
+
+    use crate::features::connections::connection_runtime::helpers::build_saved_connection_from_editor;
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::test_support::{TestAppCleanup, TestConfigDir};
+
+    let config_dir = TestConfigDir::new("nyaterm-connection-test-ftp-empty-password");
+    let mut cx = gpui::TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, config_dir.path(), "local");
+    app.update(&mut cx, |app, cx| {
+        let mut editor = app.new_preferred_connection_editor_state(None, false, cx);
+        editor.kind = ConnectionKindTab::Ftp;
+        editor.host = "ftp.example.test".into();
+        editor.port = "21".into();
+        editor.username = "ftp-user".into();
+        editor.auth_mode = "password".into();
+        editor.password_source = ConnectionEditorPasswordSource::Direct;
+        editor.password_edit = ConnectionPasswordEdit::Replace;
+        editor.password = Default::default();
+
+        let built = build_saved_connection_from_editor(&editor).expect("draft builds");
+        let context = app.ssh_session_config_build_context();
+        let login = ftp_login_from_draft(&built, "ftp-user", &context)
+            .expect("an empty password is allowed");
+        let FtpLogin::Password { username, password } = login else {
+            panic!("an empty password draft must stay in password mode");
+        };
+        assert_eq!(username, "ftp-user");
+        assert!(password.expose_secret().is_empty());
+    });
+}
+
+#[test]
+fn ftp_test_preserves_whitespace_only_passwords() {
+    use nyaterm_files::ftp::FtpLogin;
+
+    use crate::features::connections::connection_runtime::helpers::build_saved_connection_from_editor;
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::test_support::{TestAppCleanup, TestConfigDir};
+
+    let config_dir = TestConfigDir::new("nyaterm-connection-test-ftp-whitespace-password");
+    let mut cx = gpui::TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, config_dir.path(), "local");
+    app.update(&mut cx, |app, cx| {
+        let mut editor = app.new_preferred_connection_editor_state(None, false, cx);
+        editor.kind = ConnectionKindTab::Ftp;
+        editor.host = "ftp.example.test".into();
+        editor.port = "21".into();
+        editor.username = "ftp-user".into();
+        editor.auth_mode = "password".into();
+        editor.password_source = ConnectionEditorPasswordSource::Direct;
+        editor.password_edit = ConnectionPasswordEdit::Replace;
+        editor.password = "   ".into();
+
+        let built = build_saved_connection_from_editor(&editor).expect("draft builds");
+        let context = app.ssh_session_config_build_context();
+        let login = ftp_login_from_draft(&built, "ftp-user", &context)
+            .expect("whitespace is part of the secret");
+        let FtpLogin::Password { password, .. } = login else {
+            panic!("a whitespace-only password must stay in password mode");
+        };
+        assert_eq!(password.expose_secret(), "   ");
+    });
+}
+
+#[test]
+fn ftp_test_keeps_locked_password_errors() {
+    use crate::features::connections::connection_runtime::helpers::build_saved_connection_from_editor;
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::test_support::{TestAppCleanup, TestConfigDir};
+
+    let config_dir = TestConfigDir::new("nyaterm-connection-test-ftp-locked-password");
+    let mut cx = gpui::TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, config_dir.path(), "local");
+    app.update(&mut cx, |app, cx| {
+        let mut editor = app.new_preferred_connection_editor_state(None, false, cx);
+        editor.kind = ConnectionKindTab::Ftp;
+        editor.host = "ftp.example.test".into();
+        editor.port = "21".into();
+        editor.username = "ftp-user".into();
+        editor.auth_mode = "password".into();
+        editor.password_source = ConnectionEditorPasswordSource::Direct;
+        editor.password_edit = ConnectionPasswordEdit::Replace;
+        editor.password = "ftp-secret".into();
+
+        let mut built = build_saved_connection_from_editor(&editor).expect("draft builds");
+        let auth = built.auth.as_mut().expect("FTP draft has auth");
+        auth.password = None;
+        auth.password_id = None;
+        auth.account_id = None;
+        auth.has_password = true;
+
+        let context = app.ssh_session_config_build_context();
+        let error = ftp_login_from_draft(&built, "ftp-user", &context)
+            .expect_err("a locked saved password must not fall back to an empty password");
+        assert_eq!(
+            error,
+            rust_i18n::t!("passwordManager.lockedConnectionPassword").to_string()
+        );
     });
 }
 

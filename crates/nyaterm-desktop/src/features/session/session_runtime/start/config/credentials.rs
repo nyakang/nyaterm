@@ -1,5 +1,6 @@
 use crate::features::session::session_runtime::start::config::SshSessionConfigBuildContext;
-use nyaterm_core::{ConnectionAuth, ConnectionType, SavedConnection};
+use nyaterm_core::{ConnectionAuth, ConnectionType, SavedConnection, SecretString};
+use nyaterm_files::ftp::FtpLogin;
 use nyaterm_store::{StoreBlockingClient, StoreDomain};
 use nyaterm_transport::{
     SshAgentStoredKey, SshAgentStoredKeyProvider, SshAgentStoredKeySnapshot, SshKeyAuthConfig,
@@ -58,6 +59,29 @@ pub(in crate::features::session::session_runtime::start) fn inline_connection_pa
     }
     None
 }
+
+/// Build an FTP login from an already-resolved password.
+///
+/// FTP permits an empty password; whether the server accepts it is the
+/// server's decision. A locked password is still an error, and whitespace is
+/// preserved because it can be part of the secret.
+pub(in crate::features::session::session_runtime::start) fn ftp_login_from_auth(
+    auth: Option<&ConnectionAuth>,
+    username: &str,
+    password: Option<SecretString>,
+) -> Result<FtpLogin, String> {
+    let auth = auth.cloned().unwrap_or_default();
+    if auth.mode == "none" {
+        return Ok(FtpLogin::anonymous(username.to_string()));
+    }
+    if auth.has_password {
+        return Err(rust_i18n::t!("passwordManager.lockedConnectionPassword").to_string());
+    }
+    Ok(FtpLogin::password(
+        username.to_string(),
+        password.unwrap_or_default(),
+    ))
+}
 pub(in crate::features::session::session_runtime::start) fn saved_connection_password_id(
     connection: &SavedConnection,
 ) -> Option<String> {
@@ -69,7 +93,32 @@ pub(in crate::features::session::session_runtime::start) fn saved_connection_pas
             .map(str::to_string);
     }
     if matches!(connection.config, ConnectionType::Ftp { .. }) {
-        return stored_connection_password_id(connection.auth.as_ref());
+        let auth = connection.auth.as_ref()?;
+        if auth.mode == "none" {
+            return None;
+        }
+        // Match the draft resolver: resolve the selected account and its
+        // username policy before considering an old inline password.
+        if auth.uses_account_password()
+            && let Some(id) = auth.saved_account_id()
+        {
+            return Some(id.to_string());
+        }
+        // Otherwise a usable inline password wins over the connection's
+        // stored password reference. Empty input must not hide that reference.
+        if auth
+            .password
+            .as_deref()
+            .is_some_and(|password| !password.is_empty() && !auth.has_password)
+        {
+            return None;
+        }
+        return auth
+            .password_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string);
     }
     if !matches!(
         &connection.config,

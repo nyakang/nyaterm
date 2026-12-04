@@ -1,6 +1,6 @@
 use crate::features::formatting::parse_telnet_enter_mode;
 use crate::features::session::SshSessionConfigBuildContext;
-use nyaterm_core::models::credentials::AccountAuthError;
+use nyaterm_core::models::credentials::{AccountAuthError, ConnectionPasswordSource};
 use nyaterm_core::{ConnectionType, SavedConnection, SecretString};
 use nyaterm_files::ftp::FtpLogin;
 use nyaterm_store::StoreDomain;
@@ -142,6 +142,11 @@ pub(super) fn ftp_login_from_draft(
     if auth.mode == "none" {
         return Ok(FtpLogin::anonymous(username.to_string()));
     }
+    if auth.password_source == Some(ConnectionPasswordSource::Account)
+        && auth.saved_account_id().is_none()
+    {
+        return Err(ftp_account_error(AccountAuthError::MissingAccount));
+    }
     if auth.uses_account_password() && auth.saved_account_id().is_some() {
         let auth_for_store = auth.clone();
         let account = context
@@ -154,15 +159,11 @@ pub(super) fn ftp_login_from_draft(
             .resolve_account_auth(username, account.as_ref())
             .map_err(ftp_account_error)?;
         let password = password
-            .filter(|value| !value.trim().is_empty())
+            .filter(|value| !value.is_empty())
             .ok_or_else(|| t!("dialog.ftpPasswordRequired").to_string())?;
         return Ok(FtpLogin::password(resolved_username, password));
     }
-    if let Some(password) = auth
-        .password
-        .clone()
-        .filter(|value| !value.trim().is_empty())
-    {
+    if let Some(password) = auth.password.clone().filter(|value| !value.is_empty()) {
         if auth.has_password {
             return Err(t!("passwordManager.lockedConnectionPassword").to_string());
         }
@@ -170,8 +171,10 @@ pub(super) fn ftp_login_from_draft(
     }
     if let Some(password_id) = auth
         .password_id
-        .clone()
-        .filter(|value| !value.trim().is_empty())
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
     {
         let entry = context
             .store
@@ -181,11 +184,17 @@ pub(super) fn ftp_login_from_draft(
             .map_err(|error| error.to_string())?;
         let password = entry
             .and_then(|entry| entry.password)
-            .filter(|value| !value.trim().is_empty())
+            .filter(|value| !value.is_empty())
             .ok_or_else(|| t!("passwordManager.lockedConnectionPassword").to_string())?;
         return Ok(FtpLogin::password(username.to_string(), password));
     }
-    Err(t!("dialog.ftpPasswordRequired").to_string())
+    if auth.has_password {
+        return Err(t!("passwordManager.lockedConnectionPassword").to_string());
+    }
+    // FTP permits an empty password; whether it is accepted is the server's
+    // decision. The editor labels the field as optional, so do not turn an
+    // empty draft into a local validation failure.
+    Ok(FtpLogin::password(username.to_string(), ""))
 }
 
 fn ftp_account_error(error: AccountAuthError) -> String {

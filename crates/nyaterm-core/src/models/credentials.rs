@@ -129,7 +129,7 @@ impl ConnectionAuth {
                 let password = account
                     .password
                     .clone()
-                    .filter(|value| !value.trim().is_empty())
+                    .filter(|value| !value.is_empty())
                     .ok_or(AccountAuthError::EmptyOrLockedAccountPassword)?;
                 return Ok((username, Some(password)));
             }
@@ -636,6 +636,25 @@ impl_redacted_debug!(
 #[cfg(test)]
 mod connection_password_tests {
     use super::{ConnectionAuth, ConnectionPasswordSource, DecryptedSavedPassword};
+
+    #[test]
+    fn account_password_resolution_preserves_spaces() {
+        let account = DecryptedSavedPassword {
+            id: "account".into(),
+            name: "Fixture account".into(),
+            username: "account-user".into(),
+            password: Some("   ".into()),
+        };
+        let auth = ConnectionAuth {
+            mode: "password".into(),
+            account_id: Some("account".into()),
+            password_source: Some(ConnectionPasswordSource::Account),
+            ..ConnectionAuth::default()
+        };
+        let (username, resolved) = auth.resolve_account_auth("user", Some(&account)).unwrap();
+        assert_eq!(username, "account-user");
+        assert_eq!(resolved.as_deref(), Some("   "));
+    }
 
     #[test]
     fn independent_password_resolution_preserves_spaces() {
