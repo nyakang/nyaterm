@@ -1,7 +1,7 @@
 use crate::adb::client::AdbClient;
 use crate::devices::{DeviceService, SharedDeviceService};
 use crate::error::AdbError;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -18,6 +18,16 @@ fn read_request(stream: &mut std::net::TcpStream) -> Vec<u8> {
     request
 }
 
+fn assert_peer_closed(stream: &mut std::net::TcpStream) {
+    // Cancelling a handshake can close the socket with unread response bytes.
+    // TCP may report either an orderly EOF or a reset in that case.
+    match stream.read(&mut [0]) {
+        Ok(0) => {}
+        Err(error) if error.kind() == ErrorKind::ConnectionReset => {}
+        result => panic!("expected the tracker to close its socket, got {result:?}"),
+    }
+}
+
 #[test]
 fn shutdown_cancels_a_tracker_handshake_and_never_restarts_the_server() {
     let shared = SharedDeviceService::default();
@@ -28,12 +38,12 @@ fn shutdown_cancels_a_tracker_handshake_and_never_restarts_the_server() {
         let (mut stream, _) = listener.accept().unwrap();
         assert_eq!(read_request(&mut stream), b"host:version");
         stream.write_all(b"OKAY00040029").unwrap();
-        assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+        assert_peer_closed(&mut stream);
         let (mut stream, _) = listener.accept().unwrap();
         assert_eq!(read_request(&mut stream), b"host:track-devices-l");
         stream.write_all(b"OK").unwrap();
         entered_tx.send(()).unwrap();
-        assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+        assert_peer_closed(&mut stream);
         listener.set_nonblocking(true).unwrap();
         assert!(listener.accept().is_err());
     });
@@ -62,7 +72,7 @@ fn shutdown_does_not_wait_on_the_tracker_lock_held_by_startup() {
         assert_eq!(read_request(&mut stream), b"host:version");
         stream.write_all(b"OK").unwrap();
         entered_tx.send(()).unwrap();
-        assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+        assert_peer_closed(&mut stream);
     });
     let _lease = shared.lease();
     let startup_service = shared.clone();
@@ -130,7 +140,7 @@ fn dropping_the_last_lease_stops_discovery_without_cancelling_the_owner() {
         stream.write_all(b"OK").unwrap();
         entered_tx.send(()).unwrap();
         // The last lease releases the track stream instead of restarting it.
-        assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+        assert_peer_closed(&mut stream);
         closed_tx.send(()).unwrap();
     });
     let lease = shared.lease();
@@ -161,7 +171,7 @@ fn a_later_lease_admits_a_fresh_tracker() {
         assert_eq!(read_request(&mut stream), b"host:track-devices-l");
         stream.write_all(b"OK").unwrap();
         entered_tx.send(()).unwrap();
-        assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+        assert_peer_closed(&mut stream);
     });
     let lease = shared.lease();
     shared.ensure(&client).unwrap();
@@ -209,7 +219,7 @@ fn last_release_cancels_blocked_startup_without_waiting_and_rejects_its_late_res
         assert_eq!(read_request(&mut stream), b"host:version");
         stream.write_all(b"OK").unwrap();
         entered_tx.send(()).unwrap();
-        assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+        assert_peer_closed(&mut stream);
     });
     let lease = shared.lease();
     let owner = shared.clone();
@@ -368,10 +378,10 @@ fn tracker_identity_rejects_old_bindings_even_when_all_other_generations_match()
 #[test]
 fn reopening_while_the_owned_server_is_alive_cannot_attach_to_the_retiring_process() {
     let shared = SharedDeviceService::default();
-    let address = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    let reserved = tokio::net::TcpSocket::new_v4().unwrap();
+    reserved.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let address = reserved.local_addr().unwrap();
+    drop(reserved);
     let client = AdbClient::new("missing-fixture-adb".into(), address);
     crate::adb::server::tests::start_owned_fixture(&shared.server_manager(), &client);
     let (release_tx, release_rx) = mpsc::channel();
@@ -424,7 +434,7 @@ fn a_published_tracker_does_not_inherit_one_requesters_cancellation() {
         assert_eq!(read_request(&mut stream), b"host:track-devices-l");
         stream.write_all(b"OK").unwrap();
         entered_tx.send(()).unwrap();
-        assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+        assert_peer_closed(&mut stream);
     });
     let lease = shared.lease();
     let request = shared.discovery_control();

@@ -238,6 +238,29 @@ impl WireFixture {
         self.cx.run_until_parked();
     }
 
+    fn wait_for_staged_progress(&mut self, expected: Option<u64>) {
+        // A two-millisecond UI budget can yield between broadcast targets.
+        // Service continuation timers before observing wire bytes or changing
+        // prompt sensitivity, without skipping the next one-second pause.
+        for _ in 0..100 {
+            self.cx.run_until_parked();
+            let actual = self
+                .cx
+                .read(|cx| self.app.read(cx).commands.staged_send_progress());
+            if actual == expected {
+                return;
+            }
+            if let Some(expected) = expected {
+                assert!(
+                    actual.is_some_and(|actual| actual < expected),
+                    "staged send passed expected progress {expected}: {actual:?}"
+                );
+            }
+            self.cx.executor().advance_clock(Duration::from_millis(1));
+        }
+        panic!("staged send did not reach {expected:?}");
+    }
+
     fn wait_for_send_command_progress(&mut self, expected: u32) {
         // A UI time slice may end between targets. Drive the continuation timer
         // without advancing far enough to start the next one-second round.
@@ -451,11 +474,12 @@ fn segmented_lines_preserve_variable_paths_and_reach_all_targets_with_intervals(
         app.commands.set_quick_variable_value(0, "C:\\temp".into());
         app.submit_quick_command_variable_prompt(cx);
     });
-    fixture.cx.run_until_parked();
+    fixture.wait_for_staged_progress(Some(2));
     for index in 0..2 {
         fixture.assert_wire(index, b"cd C:\\temp\r");
     }
     fixture.advance();
+    fixture.wait_for_staged_progress(None);
     for index in 0..2 {
         fixture.assert_wire(index, b"next\r");
     }
@@ -677,14 +701,17 @@ fn staged_quick_command_history_suppresses_sensitive_line_per_target() {
         }
     });
     fixture.send(r"echo foo\pbar\r\pnext");
+    fixture.wait_for_staged_progress(Some(2));
     fixture.cx.update_entity(&fixture.app, |app, _| {
         app.observe_recording_prompt_output(&fixture.ids[1], "Password: ");
     });
     fixture.advance();
+    fixture.wait_for_staged_progress(Some(4));
     fixture.cx.update_entity(&fixture.app, |app, _| {
         app.observe_recording_prompt_output(&fixture.ids[1], "\r\nuser@host:~$ ");
     });
     fixture.advance();
+    fixture.wait_for_staged_progress(None);
     for index in 0..2 {
         fixture.assert_wire(index, b"echo foobar\rnext\r");
     }
@@ -1299,7 +1326,7 @@ fn mixed_protocol_broadcast_plans_each_target_independently() {
             .replace_quick_command_catalog(vec![command], Vec::new());
         app.apply_quick_command_by_id("command-1", true, cx);
     });
-    fixture.cx.run_until_parked();
+    fixture.wait_for_staged_progress(None);
     fixture.assert_wire(0, b"AT\rATI\r");
     fixture.assert_wire(1, b"AT\r\nATI\r\n");
 }

@@ -1257,7 +1257,9 @@ mod bridge_security_tests {
             let (mut lines, _writer) = authenticate(stream).await;
             let request = next_request(&mut lines).await;
             assert_eq!(request.method, "capability.execute");
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            // Keep the peer alive until the client times out. A fixed sleep
+            // can expire first when the test runtime is descheduled under load.
+            std::future::pending::<()>().await;
         });
 
         let endpoint = BridgeEndpoint::for_test_with_timeout(port, Duration::from_millis(25));
@@ -1267,6 +1269,7 @@ mod bridge_security_tests {
             .await
             .unwrap_err();
         assert_eq!(error.code, "bridge_timeout");
+        assert!(client.state.lock().await.connection.is_none());
         server.abort();
     }
 
