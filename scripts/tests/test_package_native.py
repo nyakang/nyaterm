@@ -374,6 +374,7 @@ class PackageNativeTests(unittest.TestCase):
         with mock.patch.dict("os.environ", {}, clear=True):
             linux = package_native.helper_binary_paths("x86_64-unknown-linux-gnu")
             windows = package_native.helper_binary_paths("aarch64-pc-windows-msvc")
+            application = package_native.release_binary_path("x86_64-unknown-linux-gnu")
         self.assertEqual(
             [path.name for path in linux], list(package_native.helper_bins("x86_64-unknown-linux-gnu"))
         )
@@ -381,7 +382,6 @@ class PackageNativeTests(unittest.TestCase):
             [path.name for path in windows],
             [f"{name}.exe" for name in package_native.helper_bins("aarch64-pc-windows-msvc")],
         )
-        application = package_native.release_binary_path("x86_64-unknown-linux-gnu")
         for path in linux:
             self.assertEqual(path.parent, application.parent)
 
