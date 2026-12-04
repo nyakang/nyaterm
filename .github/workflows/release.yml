@@ -242,7 +242,10 @@ jobs:
         if: inputs.source_run_id == ''
         uses: ./.github/actions/install-linux-deps
         with:
-          extra_packages: libclang-dev cmake ninja-build libgtest-dev libprotobuf-dev protobuf-compiler libusb-1.0-0-dev libssl-dev zlib1g-dev libbrotli-dev liblz4-dev libpcre2-dev libzstd-dev minisign dpkg-dev binutils patchelf zsh fish
+          extra_packages: libclang-dev cmake ninja-build libgtest-dev libprotobuf-dev protobuf-compiler libusb-1.0-0-dev libssl-dev zlib1g-dev libbrotli-dev liblz4-dev libpcre2-dev libzstd-dev dpkg-dev binutils patchelf zsh fish
+      - name: Install minisign for signature tests
+        if: inputs.source_run_id == ''
+        run: bash scripts/ci/install-minisign.sh
       - name: Test workspace
         if: inputs.source_run_id == ''
         # Match CI's stack allowance for debug tests and catalog initialization.
