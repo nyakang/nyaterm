@@ -17,6 +17,11 @@ on:
       source_run_id:
         required: false
         type: string
+      self_hosted_linux:
+        description: Use the Ubuntu 22.04 release runners for a manual rehearsal
+        required: false
+        default: false
+        type: boolean
       source_ref:
         required: false
         type: string
@@ -40,6 +45,11 @@ on:
         description: Optional completed Release run ID with matching package provenance
         required: false
         type: string
+      self_hosted_linux:
+        description: Use the Ubuntu 22.04 release runners for a manual rehearsal
+        required: false
+        default: false
+        type: boolean
       source_ref:
         description: Optional source ref to build; defaults to the triggering ref
         required: false
@@ -60,7 +70,7 @@ env:
 jobs:
   preflight:
     name: Preflight
-    runs-on: ${{ startsWith(github.ref, 'refs/tags/v') && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.self_hosted_linux)) && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') || 'ubuntu-22.04' }}
     timeout-minutes: 90
     outputs:
       version: ${{ steps.release.outputs.version }}
@@ -235,7 +245,7 @@ jobs:
         if: inputs.source_run_id == ''
         uses: ./.github/actions/setup-rust
         with:
-          # Hosted preflight uses Ubuntu 24.04; self-hosted uses Ubuntu 22.04.
+          # Match the Ubuntu 22.04 test and packaging baseline.
           cache-key: release-preflight-${{ runner.environment }}
           save-cache: always
       - name: Install Linux system dependencies
@@ -246,21 +256,6 @@ jobs:
       - name: Install minisign for signature tests
         if: inputs.source_run_id == ''
         run: bash scripts/ci/install-minisign.sh
-      - name: Test workspace
-        if: inputs.source_run_id == ''
-        # Match CI's stack allowance for debug tests and catalog initialization.
-        env:
-          RUST_MIN_STACK: '16777216'
-        shell: bash
-        run: |
-          # Desktop fixtures change process-wide UI language. Run them serially
-          # so another test cannot change the layout between rendering and clicks.
-          test_status=0
-          cargo test -p nyaterm-desktop --locked --no-fail-fast -- --test-threads=1 || test_status=1
-          # Other crates retain parallel tests, custom harnesses and doctests,
-          # including ACP fixtures normally enabled by desktop's dev-dependency.
-          cargo test --workspace --exclude nyaterm-desktop --features nyaterm-agent-client/test-support --locked --no-fail-fast || test_status=1
-          exit "$test_status"
       - name: Test packaging and release helpers
         if: inputs.source_run_id == ''
         run: python scripts/ci/test_scripts.py
@@ -273,8 +268,16 @@ jobs:
           git show "${GITHUB_SHA}:.github/workflows/release.yml" > .github/workflows/release.yml
           sudo -n docker run --rm -v "${PWD}:/repo:ro" -w /repo rhysd/actionlint:1.7.7
 
-  package:
+  test:
     needs: preflight
+    if: inputs.source_run_id == ''
+    uses: ./.github/workflows/rust-tests.yml
+    with:
+      source_sha: ${{ needs.preflight.outputs.source_sha }}
+      self_hosted_linux: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.self_hosted_linux) }}
+
+  package:
+    needs: [preflight, test]
     if: inputs.source_run_id == ''
     uses: ./.github/workflows/native-package.yml
     with:
@@ -283,26 +286,26 @@ jobs:
       artifact_version: ${{ needs.preflight.outputs.version }}
       release_type: release
       artifact_prefix: NyaTerm
-      self_hosted_linux: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      self_hosted_linux: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.self_hosted_linux)) }}
 
   focal:
-    needs: preflight
+    needs: [preflight, test]
     if: inputs.source_run_id == ''
     uses: ./.github/workflows/linux-focal.yml
     with:
       source_ref: ${{ needs.preflight.outputs.source_sha }}
-      self_hosted_linux: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      self_hosted_linux: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.self_hosted_linux)) }}
 
   prepare_release:
     name: Sign and verify release candidate
-    needs: [preflight, package, focal]
+    needs: [preflight, test, package, focal]
     if: >-
       always() &&
       needs.preflight.result == 'success' &&
       (needs.preflight.outputs.publish == 'true' || inputs.verify_release == true) &&
-      ((needs.package.result == 'success' && needs.focal.result == 'success') ||
+      ((needs.test.result == 'success' && needs.package.result == 'success' && needs.focal.result == 'success') ||
       (inputs.source_run_id != '' &&
-      needs.package.result == 'skipped' && needs.focal.result == 'skipped'))
+      needs.test.result == 'skipped' && needs.package.result == 'skipped' && needs.focal.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
