@@ -13,7 +13,10 @@ use gpui::{
 };
 use nyaterm_files::file_browser::listing::{FileBrowserSortColumn, FileBrowserSortDirection};
 use nyaterm_files::sftp::SftpFileEntry;
-use nyaterm_ui::{NyaContextMenu, NyaHorizontalScrollbar, NyaMenuItem, NyaUniformListScrollbar};
+use nyaterm_ui::{
+    NyaButton, NyaButtonVariant, NyaContextMenu, NyaHorizontalScrollbar, NyaMenuItem,
+    NyaUniformListScrollbar,
+};
 use rust_i18n::t;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -72,7 +75,7 @@ impl FileManagerWorkspace {
                                 .items_center()
                                 .px_2()
                                 .text_xs()
-                                .cursor_pointer()
+                                .cursor_default()
                                 .child("..")
                                 .on_click(cx.listener(
                                     move |this, event: &gpui::ClickEvent, window, cx| {
@@ -400,6 +403,7 @@ impl FileManagerWorkspace {
         let visible = visible.clone();
         let width: f32 = columns.iter().map(|(_, width)| f32::from(*width)).sum();
         let row_selector = format!("file-manager-row-{}-{}", pane.as_str(), entry.name);
+        let row_group = SharedString::from(format!("fm-row-{}-{identity}", pane.as_str()));
         let cut = self.read_app(cx, |app| {
             app.transfer.file_clipboard().is_some_and(|clipboard| {
                 clipboard.cut
@@ -416,6 +420,7 @@ impl FileManagerWorkspace {
         let mut row = div()
             .opacity(if cut { 0.5 } else { 1.0 })
             .debug_selector(move || row_selector.clone())
+            .group(row_group.clone())
             .id(SharedString::from(format!(
                 "fm-row-{}-{identity}",
                 pane.as_str()
@@ -428,7 +433,7 @@ impl FileManagerWorkspace {
             .flex()
             .items_center()
             .overflow_hidden()
-            .cursor_pointer()
+            .cursor_default()
             .bg(rgb(if selected { palette.hover } else { palette.bg }))
             .border_b_1()
             .border_color(rgb(if focused { palette.border } else { palette.bg }))
@@ -478,6 +483,7 @@ impl FileManagerWorkspace {
             pane.as_str(),
             &entry,
             columns,
+            Some(self.peer_send_button(palette, pane, &entry, row_group, selected, cx)),
         ));
         let drop_directory = entry.remote_path();
         let external_directory = drop_directory.clone();
@@ -554,5 +560,72 @@ impl FileManagerWorkspace {
                 .unwrap_or_default()
         })
         .into_any_element()
+    }
+
+    fn peer_send_button(
+        &self,
+        palette: ThemePalette,
+        pane: PaneId,
+        entry: &SftpFileEntry,
+        row_group: SharedString,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key = entry.identity_key();
+        let enabled = self.can_send_to_peer(pane);
+        let target = self.pane(pane.other());
+        let side = t!(if pane == PaneId::Left {
+            "fileManager.rightSide"
+        } else {
+            "fileManager.leftSide"
+        });
+        let target_label = self.read_app(cx, |app| app.endpoint_label(&target.endpoint));
+        let label = t!(
+            "fileManager.copyToPane",
+            side = side.as_ref(),
+            target = target_label
+        );
+        let selector = format!("file-manager-send-{}-{}", pane.as_str(), entry.name);
+        div()
+            .id(SharedString::from(format!(
+                "fm-send-slot-{}-{key}",
+                pane.as_str()
+            )))
+            .debug_selector(move || selector.clone())
+            .flex_none()
+            .opacity(if selected { 1.0 } else { 0.5 })
+            .group_hover(row_group, |this| this.opacity(1.0))
+            // Keep button presses out of row selection and native drag handling.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(
+                NyaButton::new(format!("fm-send-{}-{key}", pane.as_str()), "")
+                    .variant(NyaButtonVariant::Ghost)
+                    .compact()
+                    .width(px(22.))
+                    .height(px(22.))
+                    .icon(if pane == PaneId::Left {
+                        "icons/send.svg"
+                    } else {
+                        "icons/send-left.svg"
+                    })
+                    .text_color(rgb(palette.text_muted))
+                    .tooltip(label.to_string())
+                    .accessibility_label(label.to_string())
+                    .disabled(!enabled)
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        let Some(intent) = this.peer_transfer_intent(pane, &key) else {
+                            return;
+                        };
+                        this.focus_pane(pane, window, cx);
+                        let id = this.id.clone();
+                        this.dispatch_app(window, cx, move |app, _, cx| {
+                            app.submit_file_transfer(id, intent, cx);
+                        });
+                    })),
+            )
+            .into_any_element()
     }
 }

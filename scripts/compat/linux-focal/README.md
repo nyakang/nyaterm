@@ -10,7 +10,8 @@ symbol versions or replacing the destination's patched system libc.
 From the checkout root, using Docker with BuildKit and host Python 3.11+:
 
 ```sh
-docker build --build-arg BUILDER_UID="$(id -u)" --build-arg BUILDER_GID="$(id -g)" \
+docker buildx build --builder default --load \
+  --build-arg BUILDER_UID="$(id -u)" --build-arg BUILDER_GID="$(id -g)" \
   --build-arg RUST_VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')" \
   -t nyaterm-focal scripts/compat/linux-focal
 docker run --rm --user "$(id -u):$(id -g)" \
@@ -34,7 +35,7 @@ Previously shipped builds that disabled update checks require one manual upgrade
 to enable this flow.
 
 On managed cloud builders, preserve their Docker proxy configuration. Supply a
-combined trusted CA bundle with `docker build --secret id=proxy_ca,src=<bundle>`.
+combined trusted CA bundle with `docker buildx build --secret id=proxy_ca,src=<bundle>`.
 For Cargo downloads at runtime, mount that bundle read-only and set
 `CARGO_HTTP_CAINFO`, `SSL_CERT_FILE` and `GIT_SSL_CAINFO` to its container path.
 Never disable TLS or package-signature verification. Do not pass secret values

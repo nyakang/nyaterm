@@ -36,7 +36,7 @@ pub fn transfer_browser_parent_entry_row<H: BrowserViewHost>(
         .items_center()
         .rounded_sm()
         .bg(gpui::rgba(0x00000000))
-        .cursor_pointer()
+        .cursor_default()
         .hover(|this| this.bg(rgb(palette.hover)))
         .on_click(cx.listener(|panel, event: &ClickEvent, window, cx| {
             if event.click_count() >= 2 && !event.modifiers().modified() {
@@ -230,7 +230,7 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
         } else {
             gpui::rgba(0x00000000)
         })
-        .cursor_pointer()
+        .cursor_default()
         .when(!is_marked_or_selected, |this| {
             this.hover(|this| this.bg(rgb(palette.hover)))
         })

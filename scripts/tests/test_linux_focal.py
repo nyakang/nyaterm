@@ -118,9 +118,14 @@ print(count.value)
             for apis, expected in (("OpenGL", "8"), ("OpenGL OpenGL_ES", "4"),
                                    ("OpenGL_ES", "4"), ("", "4")):
                 with self.subTest(apis=apis):
+                    # setup-python can require LD_LIBRARY_PATH for libpython.
+                    # Prefer the fake EGL library without hiding that runtime.
+                    library_path = os.pathsep.join(filter(None, (
+                        str(root), os.environ.get("LD_LIBRARY_PATH"),
+                    )))
                     actual = subprocess.check_output(
                         [sys.executable, "-c", probe, str(wrapper)], text=True,
-                        env=dict(os.environ, LD_LIBRARY_PATH=str(root), TEST_EGL_APIS=apis))
+                        env=dict(os.environ, LD_LIBRARY_PATH=library_path, TEST_EGL_APIS=apis))
                     self.assertEqual(actual.strip(), expected)
 
     def test_version_limits_include_patch_level_and_private_abi(self):

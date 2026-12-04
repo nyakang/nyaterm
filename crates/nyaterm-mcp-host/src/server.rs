@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -84,7 +83,7 @@ impl std::fmt::Debug for McpHostEndpoint {
 
 pub struct McpHostRuntime {
     endpoint: McpHostEndpoint,
-    shutdown: Arc<AtomicBool>,
+    shutdown: CancellationToken,
     thread: Option<JoinHandle<()>>,
     discovery: Option<DiscoveryStore>,
 }
@@ -119,7 +118,7 @@ impl McpHostRuntime {
             permission_mode,
             scope,
         }));
-        let shutdown = Arc::new(AtomicBool::new(false));
+        let shutdown = CancellationToken::new();
         let thread_shutdown = shutdown.clone();
         let thread = std::thread::Builder::new()
             .name("nyaterm-mcp-host".into())
@@ -160,8 +159,9 @@ impl McpHostRuntime {
 
 impl Drop for McpHostRuntime {
     fn drop(&mut self) {
-        self.shutdown.store(true, Ordering::Release);
-        let _ = std::net::TcpStream::connect((Ipv4Addr::LOCALHOST, self.endpoint.port));
+        // Wake accept without creating a TCP connection that can leave this
+        // port in TIME_WAIT after the listener thread has exited.
+        self.shutdown.cancel();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -177,7 +177,7 @@ async fn run_listener(
     listener: std::net::TcpListener,
     credential: Arc<Mutex<HostCredential>>,
     requests: UnboundedSender<McpHostEvent>,
-    shutdown: Arc<AtomicBool>,
+    shutdown: CancellationToken,
 ) {
     let listener = match TcpListener::from_std(listener) {
         Ok(listener) => listener,
@@ -190,11 +190,16 @@ async fn run_listener(
     let owners = Arc::new(tokio::sync::Mutex::new(
         client_owners::ClientOwners::default(),
     ));
-    while !shutdown.load(Ordering::Acquire) {
+    while !shutdown.is_cancelled() {
         for connection_id in owners.lock().await.expired() {
             let _ = requests.unbounded_send(McpHostEvent::Disconnected { connection_id });
         }
-        match tokio::time::timeout(ACCEPT_POLL_INTERVAL, listener.accept()).await {
+        let accepted = tokio::select! {
+            biased;
+            _ = shutdown.cancelled() => break,
+            accepted = tokio::time::timeout(ACCEPT_POLL_INTERVAL, listener.accept()) => accepted,
+        };
+        match accepted {
             Ok(Ok((stream, address))) if address.ip().is_loopback() => {
                 tokio::spawn(handle_connection(
                     stream,
@@ -630,7 +635,7 @@ mod tests {
     use std::collections::HashMap;
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use futures::StreamExt;
     use nyaterm_core::{AiPermissionMode, CapabilityScope};
@@ -869,7 +874,22 @@ mod tests {
         .unwrap();
         let port = runtime.endpoint().port;
         drop(runtime);
-        assert!(std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok());
+        // Concurrent child-process tests can briefly inherit the listener
+        // across fork before close-on-exec runs. Drop has joined our thread,
+        // but that unrelated descriptor need not have closed at this instant.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
+                Ok(_) => break,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::AddrInUse
+                        && Instant::now() < deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("MCP listener port was not released: {error}"),
+            }
+        }
     }
 
     #[test]

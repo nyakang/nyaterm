@@ -87,7 +87,9 @@ def select_paths(paths: Iterable[str]) -> Selection:
         if (
             name in GLOBAL_CONFIG_NAMES
             or "/.cargo/" in f"/{path}"
-            or path in {".github/workflows/rust.yml", ".github/workflows/native-package.yml"}
+            or path in {".github/workflows/rust.yml", ".github/workflows/rust-tests.yml",
+                        ".github/workflows/release.yml", ".github/workflows/main-snapshot.yml",
+                        ".github/workflows/native-package.yml", ".config/nextest.toml"}
             or path.startswith((".github/actions/", "scripts/ci/"))
         ):
             selection.enable(OUTPUTS, f"Shared build/CI configuration: {description}")
