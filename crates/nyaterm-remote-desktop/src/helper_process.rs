@@ -259,14 +259,28 @@ impl StderrCapture {
             // negotiated (notably `credssp_enabled`). Keep it at info so a default
             // diagnostics export can answer "was NLA sent?" without asking users
             // to relaunch with RUST_LOG=debug.
-            Ok(summary) => tracing::info!(
-                helper = self.helper,
-                discarded_lines = summary.discarded_lines,
-                oversized_lines = summary.oversized_lines,
-                read_failed = summary.read_failed,
-                options = ?summary.options,
-                "helper stderr summary (raw text discarded)"
-            ),
+            Ok(summary) => {
+                if summary.error_lines.is_empty() {
+                    tracing::info!(
+                        helper = self.helper,
+                        discarded_lines = summary.discarded_lines,
+                        oversized_lines = summary.oversized_lines,
+                        read_failed = summary.read_failed,
+                        options = ?summary.options,
+                        "helper stderr summary (raw text discarded)"
+                    );
+                } else {
+                    tracing::warn!(
+                        helper = self.helper,
+                        discarded_lines = summary.discarded_lines,
+                        oversized_lines = summary.oversized_lines,
+                        read_failed = summary.read_failed,
+                        options = ?summary.options,
+                        error_lines = ?summary.error_lines,
+                        "helper stderr reported errors"
+                    );
+                }
+            }
             Err(_) => tracing::warn!(helper = self.helper, "helper stderr reader panicked"),
         }
     }
@@ -280,7 +294,26 @@ struct StderrSummary {
     discarded_lines: u64,
     oversized_lines: u64,
     read_failed: bool,
+    /// Bounded capture of discarded lines that look like error reports from
+    /// the helper itself. Credential-looking lines never match the keyword
+    /// filter, so secrets stay out of the diagnostics log.
+    error_lines: Vec<String>,
 }
+
+/// Keeps the first [`STDERR_ERROR_LINE_LIMIT`] bytes of a discarded line when
+/// it plausibly reports an error. Only our own helper and its embedded IronRDP
+/// stack phrase failures this way; the credential echo lines the privacy test
+/// cares about never contain these keywords.
+fn looks_like_error_line(line: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(line).to_lowercase();
+    text.contains("error")
+        || text.contains("panic")
+        || text.contains("failed")
+        || text.starts_with("session:")
+}
+
+const STDERR_ERROR_LINES_LIMIT: usize = 8;
+const STDERR_ERROR_LINE_BYTES: usize = 300;
 
 #[derive(Debug, PartialEq, Eq)]
 struct SessionOptions {
@@ -380,6 +413,15 @@ fn collect_stderr(mut reader: impl io::Read) -> StderrSummary {
                 summary.options = Some(options);
             } else {
                 summary.discarded_lines = summary.discarded_lines.saturating_add(1);
+                if summary.error_lines.len() < STDERR_ERROR_LINES_LIMIT
+                    && looks_like_error_line(line)
+                {
+                    let mut text =
+                        String::from_utf8_lossy(&line[..line.len().min(STDERR_ERROR_LINE_BYTES)])
+                            .into_owned();
+                    text.truncate(STDERR_ERROR_LINE_BYTES);
+                    summary.error_lines.push(text);
+                }
             }
         }
         line.clear();
@@ -547,8 +589,8 @@ mod tests {
     use crate::{PROTOCOL_VERSION, RdpControlMessage, encode_control};
 
     use super::{
-        IpcWriter, RELIABLE_INPUT_LIMIT, WriterInner, WriterState, collect_stderr, resolve_helper,
-        session_options,
+        IpcWriter, RELIABLE_INPUT_LIMIT, STDERR_ERROR_LINES_LIMIT, WriterInner, WriterState,
+        collect_stderr, resolve_helper, session_options,
     };
 
     fn packet(version: u32) -> crate::Packet {
@@ -585,6 +627,7 @@ mod tests {
         assert_eq!(summary.options, Some(options));
         assert_eq!(summary.discarded_lines, 4);
         assert!(!format!("{summary:?}").contains("secret"));
+        assert!(summary.error_lines.is_empty());
         assert!(session_options(b"RDP session options console=1").is_none());
 
         let legacy = b"RDP session options width=1920 height=1080 depth=32 gfx_requested=0 gfx_effective=0 perf=0x86 nla=1 console=0";
@@ -620,6 +663,35 @@ mod tests {
         let summary = collect_stderr(input.as_slice());
         assert_eq!(summary.oversized_lines, 1);
         assert_eq!(summary.discarded_lines, 1);
+    }
+
+    #[test]
+    fn stderr_captures_bounded_error_lines_and_skips_private_ones() {
+        let input = b"password=secret token=hidden\nSession: resize failed: unexpected\nerror two\npanic in worker\n";
+        let summary = collect_stderr(input.as_slice());
+        assert_eq!(summary.discarded_lines, 4);
+        assert_eq!(
+            summary.error_lines,
+            vec![
+                "Session: resize failed: unexpected".to_string(),
+                "error two".to_string(),
+                "panic in worker".to_string(),
+            ]
+        );
+        assert!(!format!("{summary:?}").contains("secret"));
+
+        // The capture is bounded: only the first STDERR_ERROR_LINES_LIMIT
+        // matching lines are kept.
+        let mut many = Vec::new();
+        for _ in 0..STDERR_ERROR_LINES_LIMIT + 3 {
+            many.extend_from_slice(b"error\n");
+        }
+        let summary = collect_stderr(many.as_slice());
+        assert_eq!(
+            summary.discarded_lines,
+            (STDERR_ERROR_LINES_LIMIT + 3) as u64
+        );
+        assert_eq!(summary.error_lines.len(), STDERR_ERROR_LINES_LIMIT);
     }
 
     #[test]

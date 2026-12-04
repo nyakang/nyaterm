@@ -28,6 +28,21 @@ impl RemoteDesktopSessionState {
         }
         self.pending_resize = Some((metrics, now));
     }
+
+    /// A user-initiated refit bypasses the dedup and failure-latch guards:
+    /// the request is explicit, so even a previously rejected size is tried
+    /// again. The queued time is backdated by the debounce so the next drive
+    /// sends immediately.
+    pub(in crate::features::remote_desktop) fn queue_manual_refit(
+        &mut self,
+        metrics: RdpDisplayMetrics,
+        now: Instant,
+    ) {
+        self.dynamic_resize_disabled = false;
+        self.last_resize = None;
+        let queued_at = now.checked_sub(RESIZE_DEBOUNCE).unwrap_or(now);
+        self.pending_resize = Some((metrics.clamped(), queued_at));
+    }
 }
 
 impl RemoteDesktopFeatureState {
@@ -95,7 +110,9 @@ pub(in crate::features::remote_desktop) fn should_disable_dynamic_resize_after_s
 #[cfg(test)]
 mod tests {
     use super::RemoteDesktopSessionState;
-    use super::{rdp_resize_is_material, should_disable_dynamic_resize_after_state};
+    use super::{
+        RESIZE_DEBOUNCE, rdp_resize_is_material, should_disable_dynamic_resize_after_state,
+    };
     use nyaterm_remote_desktop::{RdpDisplayMetrics, RdpError, RdpErrorKind};
     use std::time::{Duration, Instant};
 
@@ -144,6 +161,11 @@ mod tests {
             session.pending_resize.is_none(),
             "disabled resize is ignored"
         );
+        // A manual refit overrides both guards and sends immediately.
+        session.queue_manual_refit(latest, later);
+        let (metrics, queued_at) = session.pending_resize.expect("manual refit is queued");
+        assert_eq!((metrics.width, metrics.height), (1280, 720));
+        assert!(later.duration_since(queued_at) >= RESIZE_DEBOUNCE);
     }
 
     #[test]

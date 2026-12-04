@@ -463,7 +463,9 @@ fn fit_native_desktop_dimensions(rect: NativeRdpRect) -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{native_disconnect_message, native_login_completion_due, native_rdp_surface_visible};
+    use super::{
+        native_disconnect_message, native_login_completion_due, native_rdp_surface_visible,
+    };
     use nyaterm_remote_desktop::RemoteDesktopViewState;
     use nyaterm_remote_desktop::activex::NativeRdpDisconnectInfo;
 
@@ -500,7 +502,7 @@ mod tests {
 
     #[test]
     fn an_overdue_surface_ready_session_is_promoted_to_connected() {
-        use super::{RemoteDesktopSessionState, NATIVE_LOGIN_COMPLETE_TIMEOUT};
+        use super::{NATIVE_LOGIN_COMPLETE_TIMEOUT, RemoteDesktopSessionState};
         use std::time::{Duration, Instant};
         let mut session = RemoteDesktopSessionState::default();
         let now = Instant::now();

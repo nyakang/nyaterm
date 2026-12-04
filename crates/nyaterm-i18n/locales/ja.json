@@ -5101,6 +5101,8 @@
     "exitFullscreen": "全画面表示を終了",
     "showingFullscreen": "このセッションは全画面で表示されています。",
     "fullscreen": "全画面表示",
+    "refitRequested": "ウィンドウサイズに合わせてリモート解像度を再要求しました",
+    "refitWindow": "ウィンドウに再フィット",
     "presentedFingerprint": "提示されたフィンガープリント",
     "previousFingerprint": "以前に信頼したフィンガープリント",
     "reject": "拒否",

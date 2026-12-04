@@ -521,7 +521,9 @@ fn close_button_on_a_failed_session_returns_to_the_workspace() {
         install(app, saved("builtin", "password"), "Negotiation failure");
     });
     let cx = window(&mut cx, &app);
-    let button = cx.debug_bounds("rdp-close-rdp").expect("close button visible");
+    let button = cx
+        .debug_bounds("rdp-close-rdp")
+        .expect("close button visible");
     cx.simulate_click(button.center(), Modifiers::default());
     cx.run_until_parked();
     cx.update(|window, cx| {
@@ -553,7 +555,8 @@ struct WorkspaceViewHost(Entity<NyaTermApp>);
 
 impl Render for WorkspaceViewHost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.0.update(cx, |app, cx| app.workspace_view(cx).into_any_element())
+        self.0
+            .update(cx, |app, cx| app.workspace_view(cx).into_any_element())
     }
 }
 
@@ -625,9 +628,11 @@ fn single_failed_rdp_tab_close_returns_to_the_workbench() {
         // A failed RDP start leaves the generic last-connect-failure behind.
         app.shell
             .set_last_connect_failure("RDP fixture".into(), "Negotiation failure".into());
-        app.shell.restore_terminal_window_tree(Some(
-            crate::models::TerminalWindowNode::leaf(vec!["rdp".into()], Some("rdp".into())),
-        ));
+        app.shell
+            .restore_terminal_window_tree(Some(crate::models::TerminalWindowNode::leaf(
+                vec!["rdp".into()],
+                Some("rdp".into()),
+            )));
     });
     let cx = workspace_window(&mut cx, &app);
     assert!(
@@ -667,7 +672,8 @@ fn copy_error_button_copies_guidance_and_protocol_reason() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
-    const RAW: &str = "client advertised HYBRID | HYBRID_EX, but server selected STANDARD_RDP_SECURITY";
+    const RAW: &str =
+        "client advertised HYBRID | HYBRID_EX, but server selected STANDARD_RDP_SECURITY";
     app.update(&mut cx, |app, _| {
         install(app, saved("builtin", "password"), RAW)
     });
@@ -676,7 +682,10 @@ fn copy_error_button_copies_guidance_and_protocol_reason() {
     cx.simulate_click(button.center(), Modifiers::default());
     cx.run_until_parked();
     cx.update(|_, cx| {
-        let copied = cx.read_from_clipboard().and_then(|item| item.text()).unwrap();
+        let copied = cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .unwrap();
         assert!(
             copied.contains(RAW),
             "copied text must include the raw protocol reason: {copied}"
@@ -698,7 +707,11 @@ fn standard_security_error_downgrades_nla_once_per_session() {
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
     app.update(&mut cx, |app, _| {
-        install(app, saved("builtin", "password"), STANDARD_SECURITY_MISMATCH);
+        install(
+            app,
+            saved("builtin", "password"),
+            STANDARD_SECURITY_MISMATCH,
+        );
     });
     let cx = window(&mut cx, &app);
     cx.update(|window, cx| {
@@ -729,7 +742,8 @@ fn standard_security_error_downgrades_nla_once_per_session() {
             let session = &app.remote_desktop.sessions["rdp"];
             assert_eq!(session.state, RemoteDesktopViewState::Failed);
             assert!(session.deferred_start.is_none());
-            let SessionLaunchConfig::Rdp(config) = &app.session.metadata("rdp").unwrap().launch_config
+            let SessionLaunchConfig::Rdp(config) =
+                &app.session.metadata("rdp").unwrap().launch_config
             else {
                 panic!("RDP");
             };
@@ -745,7 +759,11 @@ fn standard_security_downgrade_skips_retargeted_saved_connection() {
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
     app.update(&mut cx, |app, cx| {
-        install(app, saved("builtin", "password"), STANDARD_SECURITY_MISMATCH);
+        install(
+            app,
+            saved("builtin", "password"),
+            STANDARD_SECURITY_MISMATCH,
+        );
         let mut edited = saved("builtin", "password");
         if let nyaterm_core::ConnectionType::Rdp { host, .. } = &mut edited.config {
             *host = "127.0.0.3".into();
@@ -757,7 +775,10 @@ fn standard_security_downgrade_skips_retargeted_saved_connection() {
         else {
             panic!("RDP");
         };
-        assert!(config.use_nla, "the downgrade must stay gated on matching targets");
+        assert!(
+            config.use_nla,
+            "the downgrade must stay gated on matching targets"
+        );
     });
 }
 
@@ -772,7 +793,11 @@ fn standard_security_error_never_flips_nla_directly() {
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
     app.update(&mut cx, |app, cx| {
-        install(app, saved("builtin", "password"), STANDARD_SECURITY_MISMATCH);
+        install(
+            app,
+            saved("builtin", "password"),
+            STANDARD_SECURITY_MISMATCH,
+        );
         let SessionLaunchConfig::Rdp(config) =
             &mut app.session.metadata_mut("rdp").unwrap().launch_config
         else {
@@ -785,7 +810,10 @@ fn standard_security_error_never_flips_nla_directly() {
         else {
             panic!("RDP");
         };
-        assert!(!config.use_nla, "NLA must stay off for a standard-only server");
+        assert!(
+            !config.use_nla,
+            "NLA must stay off for a standard-only server"
+        );
     });
 }
 
@@ -824,7 +852,10 @@ fn standard_security_error_event_fails_without_nla_restart() {
             else {
                 panic!("RDP");
             };
-            assert!(!config.use_nla, "NLA must stay off for a standard-only server");
+            assert!(
+                !config.use_nla,
+                "NLA must stay off for a standard-only server"
+            );
         });
     });
 }

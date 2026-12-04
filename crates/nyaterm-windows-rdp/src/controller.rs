@@ -28,6 +28,9 @@ struct Presentation {
     local_input: bool,
     restore_focus: bool,
     closing: bool,
+    /// A manual refit requested while no runtime was committed; consumed by
+    /// the next drive to retry dynamic resize after a previous failure.
+    refit: bool,
 }
 
 pub struct NativeRdpControl {
@@ -37,6 +40,7 @@ pub struct NativeRdpControl {
     runtime: Option<Runtime>,
     desired: Presentation,
     focus_requested: Cell<bool>,
+    refit_requested: Cell<bool>,
     events: VecDeque<NativeRdpConnectionEvent>,
     details: NativeRdpSessionDetails,
     details_changed: bool,
@@ -51,6 +55,15 @@ struct Runtime {
     display: DisplayUpdates,
     fit: bool,
     dynamic_unsupported: bool,
+    /// The size a reconnect-based resize was last issued for. The control
+    /// raises OnAutoReconnecting/OnAutoReconnected for it; the guard keeps a
+    /// still-failing fast path from reconnecting in a loop for the same size.
+    reconnect_resize: Option<(u32, u32)>,
+    /// Set once the fast path (UpdateSessionDisplaySettings) has exhausted
+    /// its retries in this session. The rejection is deterministic for
+    /// servers without a display-control channel, so later sizes skip the
+    /// retry ladder and reconnect directly instead of burning ~4s first.
+    fast_resize_dead: bool,
     local_input: bool,
     unattended: bool,
     events: VecDeque<NativeRdpConnectionEvent>,
@@ -120,6 +133,8 @@ impl NativeRdpControl {
                 display: DisplayUpdates::new(generation),
                 fit,
                 dynamic_unsupported: false,
+                reconnect_resize: None,
+                fast_resize_dead: false,
                 local_input: false,
                 unattended,
                 events: VecDeque::new(),
@@ -133,8 +148,10 @@ impl NativeRdpControl {
                 local_input: false,
                 restore_focus: false,
                 closing: false,
+                refit: false,
             },
             focus_requested: Cell::new(false),
+            refit_requested: Cell::new(false),
             events: VecDeque::new(),
             details: NativeRdpSessionDetails::default(),
             details_changed: false,
@@ -163,6 +180,20 @@ impl NativeRdpControl {
     pub fn focus(&self) {
         self.focus_requested.set(true);
     }
+
+    /// Requests that dynamic resize be attempted again even if it previously
+    /// failed and was latched off. Pure state: no Win32 or COM work, safe to
+    /// call on the UI thread at any time. If an operation is currently running
+    /// (no committed runtime), the retry is stored and applied by the next
+    /// drive.
+    pub fn retry_dynamic_resize(&mut self) {
+        if let Some(runtime) = self.runtime.as_mut() {
+            runtime.dynamic_unsupported = false;
+            runtime.display.retry(Instant::now());
+        } else {
+            self.refit_requested.set(true);
+        }
+    }
     pub fn session_details(&self) -> NativeRdpSessionDetails {
         self.details.clone()
     }
@@ -178,9 +209,11 @@ impl NativeRdpControl {
         // Creation must use the latest requested host too, not the one from
         // when this control was first constructed.
         runtime.parent = self.desired.parent;
+        let mut presentation = self.desired;
+        presentation.refit = self.refit_requested.replace(false);
         Some(NativeRdpOperation {
             runtime,
-            presentation: self.desired,
+            presentation,
             focus: self.focus_requested.replace(false),
             cancelled: self.cancelled.clone(),
             lease: NativeOperationLease::new(self.operating.clone()),
@@ -356,6 +389,12 @@ impl Runtime {
             return Ok(());
         }
         let rect = presentation.rect;
+        if presentation.refit {
+            // A manual retry while the runtime was in flight: re-arm dynamic
+            // resize so the current panel size is requested again.
+            self.dynamic_unsupported = false;
+            self.display.retry(now);
+        }
         if self.fit && !self.dynamic_unsupported {
             self.display.observe(
                 rect.width as u32,
@@ -363,17 +402,104 @@ impl Runtime {
                 rect.scale_percent,
                 now,
             );
-            if let Some(request) = self.display.take_due(now) {
-                let result = host.resize(request.width, request.height, request.scale);
-                if self.display.complete(request, result.is_ok(), now) {
-                    self.dynamic_unsupported = result.as_ref().is_err_and(|error| {
-                        matches!(error.hresult as u32, 0x80004001 | 0x80004002 | 0x80020003)
-                    });
-                    if self.dynamic_unsupported {
-                        host.smart_sizing(true)?;
+            if self.fast_resize_dead && self.display.is_ready() {
+                // The fast path never succeeded in this session and the
+                // rejection is deterministic, so skip the retry ladder and
+                // reconnect straight away for any size not yet applied. The
+                // debounce still applies, so a window drag settles first.
+                if self.display.is_due(now)
+                    && let Some((width, height)) = self.display.unapplied_size()
+                {
+                    if self.reconnect_resize == Some((width, height)) {
+                        // Already handed to the fallback.
+                        self.display.mark_applied();
+                    } else {
+                        match host.reconnect(width, height) {
+                            Ok(()) => {
+                                tracing::info!(
+                                    width,
+                                    height,
+                                    "Windows RDP reconnecting to apply the requested desktop size"
+                                );
+                                self.reconnect_resize = Some((width, height));
+                                self.display.mark_applied();
+                                return Ok(());
+                            }
+                            Err(reconnect_error) => {
+                                tracing::warn!(
+                                    hresult = format!("0x{:08X}", reconnect_error.hresult as u32),
+                                    operation = reconnect_error.operation,
+                                    "Windows RDP reconnect resize failed"
+                                );
+                                self.display.mark_applied();
+                            }
+                        }
                     }
+                }
+            } else if let Some(request) = self.display.take_due(now) {
+                let result = host.resize(request.width, request.height, request.scale);
+                if let Err(error) = result.as_ref() {
+                    tracing::warn!(
+                        width = request.width,
+                        height = request.height,
+                        scale = request.scale,
+                        hresult = format!("0x{:08X}", error.hresult as u32),
+                        operation = error.operation,
+                        "Windows RDP dynamic resize call failed"
+                    );
+                }
+                if self.display.complete(request, result.is_ok(), now) {
+                    let error = match result.as_ref() {
+                        Err(error) => error,
+                        Ok(()) => unreachable!("exhaustion is only reported for failed calls"),
+                    };
+                    // The rejection is deterministic for this session: later
+                    // sizes skip the retry ladder and go straight to the
+                    // fallback.
+                    self.fast_resize_dead = true;
                     self.details.dynamic_resize_available = Some(false);
-                    self.details.status_text = Some("Dynamic resize failed after four attempts; retrying this size has stopped.".into());
+                    // Servers without a display-control channel still accept a
+                    // session reconnect at the requested size, but not all of
+                    // them do. One reconnect per size.
+                    let mut reconnect_issued = false;
+                    if self.reconnect_resize != Some((request.width, request.height)) {
+                        match host.reconnect(request.width, request.height) {
+                            Ok(()) => {
+                                tracing::info!(
+                                    width = request.width,
+                                    height = request.height,
+                                    "Windows RDP reconnecting to apply the requested desktop size"
+                                );
+                                self.reconnect_resize = Some((request.width, request.height));
+                                reconnect_issued = true;
+                            }
+                            Err(reconnect_error) => {
+                                tracing::warn!(
+                                    hresult = format!("0x{:08X}", reconnect_error.hresult as u32),
+                                    operation = reconnect_error.operation,
+                                    "Windows RDP reconnect resize failed"
+                                );
+                                self.dynamic_unsupported = true;
+                            }
+                        }
+                    }
+                    if reconnect_issued {
+                        return Ok(());
+                    }
+                    // No fallback: keep the session usable by scaling the
+                    // remote desktop into the panel, as before the
+                    // display-control path existed.
+                    self.display.mark_applied();
+                    host.smart_sizing(true)?;
+                    self.details.status_text = Some(
+                        "This host did not accept the requested resolution, so the desktop is scaled to the window instead of being resized.".into(),
+                    );
+                    tracing::warn!(
+                        width = request.width,
+                        height = request.height,
+                        hresult = format!("0x{:08X}", error.hresult as u32),
+                        "Windows RDP cannot resize this session; scaling the desktop to the window"
+                    );
                 } else if result.is_ok() {
                     host.smart_sizing(false)?;
                     self.details.dynamic_resize_available = Some(true);
@@ -601,6 +727,25 @@ mod tests {
         assert!(!control.commit(result));
         assert!(control.is_closed());
         assert_eq!(crate::retired_count(), baseline);
+    }
+
+    #[test]
+    fn retry_dynamic_resize_clears_the_failure_latch_on_a_committed_runtime() {
+        let mut control = control();
+        control.runtime.as_mut().unwrap().dynamic_unsupported = true;
+        control.retry_dynamic_resize();
+        assert!(!control.runtime.as_ref().unwrap().dynamic_unsupported);
+        assert!(!control.refit_requested.get());
+    }
+
+    #[test]
+    fn a_retry_requested_while_an_operation_is_in_flight_is_stored_for_the_next_drive() {
+        let mut control = control();
+        let operation = control.take_operation().unwrap();
+        // The runtime is extracted; the request must be stored, not dropped.
+        control.retry_dynamic_resize();
+        assert!(control.refit_requested.get());
+        drop(operation);
     }
 
     #[test]

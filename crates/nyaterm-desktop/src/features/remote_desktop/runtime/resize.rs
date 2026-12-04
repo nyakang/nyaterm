@@ -72,6 +72,61 @@ impl NyaTermApp {
         }
     }
 
+    /// Re-request the remote desktop at the current panel size, overriding the
+    /// dedup filter and any failure latch from earlier resize attempts. This is
+    /// the manual "refit to window" toolbar action; the capability gate hides
+    /// it for fixed-size and non-RDP sessions.
+    pub(in crate::features) fn refit_remote_desktop_window(
+        &mut self,
+        session_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let measured = self
+            .remote_desktop
+            .sessions
+            .get(session_id)
+            .and_then(|session| {
+                session
+                    .viewport
+                    .map(|bounds| (bounds, session.viewport_scale_factor))
+            });
+        let Some((bounds, scale_factor)) = measured else {
+            return;
+        };
+        let metrics = fit_window_display_metrics(bounds, scale_factor);
+
+        // The Windows backend drives dynamic resize inside its own controller,
+        // so the retry clears the controller's failure latch instead of
+        // queueing a desktop-side resize.
+        #[cfg(windows)]
+        if self
+            .remote_desktop
+            .sessions
+            .get(session_id)
+            .is_some_and(|session| session.native_rdp.is_some())
+        {
+            if let Some(session) = self.remote_desktop.sessions.get_mut(session_id)
+                && let Some(native) = session.native_rdp.as_mut()
+            {
+                native.retry_dynamic_resize();
+                self.shell
+                    .set_status(rust_i18n::t!("remoteDesktop.refitRequested").to_string());
+                cx.notify();
+            }
+            return;
+        }
+
+        let now = Instant::now();
+        if let Some(session) = self.remote_desktop.sessions.get_mut(session_id) {
+            session.queue_manual_refit(metrics, now);
+        }
+        // The refit is backdated past the debounce, so this sends immediately.
+        self.remote_desktop.drive_resize_debounce(now);
+        self.shell
+            .set_status(rust_i18n::t!("remoteDesktop.refitRequested").to_string());
+        cx.notify();
+    }
+
     pub(super) fn drive_rdp_resize_debounce(&mut self) -> bool {
         self.remote_desktop.drive_resize_debounce(Instant::now())
     }

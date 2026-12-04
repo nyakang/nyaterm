@@ -448,7 +448,24 @@ extern "C" int32_t nya_rdp_resize(NyaRdpHost* host, uint32_t width, uint32_t hei
     const HRESULT hr = admit(host); if (FAILED(hr)) return hr;
     if (host->closing) return E_UNEXPECTED;
     if (width < 200 || width > 8192 || height < 200 || height > 8192 || scale < 100 || scale > 500) return E_INVALIDARG;
+    // Physical dimensions in millimetres at the panel's effective DPI, as
+    // mstsc reports them; some display-control channels reject zero physical
+    // dimensions, so try the real values first and keep the zero fallback.
+    const uint32_t dpi = scale * 96 / 100;
+    const uint32_t physical_width = width * 254 / dpi / 10;
+    const uint32_t physical_height = height * 254 / dpi / 10;
+    const HRESULT updated = host->client->UpdateSessionDisplaySettings(
+        width, height, physical_width, physical_height, 0, scale, 100);
+    if (SUCCEEDED(updated)) return updated;
     return host->client->UpdateSessionDisplaySettings(width, height, 0, 0, 0, scale, 100);
+} catch (...) { return E_FAIL; }
+
+extern "C" int32_t nya_rdp_reconnect(NyaRdpHost* host, uint32_t width, uint32_t height) noexcept try {
+    const HRESULT hr = admit(host); if (FAILED(hr)) return hr;
+    if (host->closing) return E_UNEXPECTED;
+    if (width < 200 || width > 8192 || height < 200 || height > 8192) return E_INVALIDARG;
+    ControlReconnectStatus status = controlReconnectStarted;
+    return host->client->Reconnect(width, height, &status);
 } catch (...) { return E_FAIL; }
 
 extern "C" int32_t nya_rdp_smart_sizing(NyaRdpHost* host, uint32_t enabled) noexcept try {
