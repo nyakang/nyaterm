@@ -695,13 +695,35 @@ impl NyaTermApp {
         } else {
             self.settings.ui_font_options()
         };
-        let next = options
-            .iter()
-            .find(|candidate| normalize_font_family(candidate) == normalize_font_family(fallback))
-            .or_else(|| options.first())
-            .cloned()
-            .unwrap_or_else(|| fallback.to_string());
-        fonts.push(next);
+        let Some(next) = unused_appearance_fallback_font(&fonts, options, fallback) else {
+            return;
+        };
+        fonts.push(next.to_owned());
+        self.save_appearance_font_stack(terminal, fonts, cx);
+    }
+
+    pub(in crate::features) fn reorder_appearance_font_stack(
+        &mut self,
+        terminal: bool,
+        expected: &[String],
+        from: usize,
+        to: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let (raw, fallback) = if terminal {
+            (
+                &self.settings.summary().terminal_font_family,
+                "JetBrains Mono",
+            )
+        } else {
+            (&self.settings.summary().ui_font_family, "Inter")
+        };
+        let mut fonts = appearance_font_stack(raw, fallback);
+        if fonts != expected || from == to || from >= fonts.len() || to >= fonts.len() {
+            return;
+        }
+        let family = fonts.remove(from);
+        fonts.insert(to, family);
         self.save_appearance_font_stack(terminal, fonts, cx);
     }
 
@@ -939,6 +961,28 @@ pub(in crate::features) fn appearance_font_stack(raw: &str, fallback: &str) -> V
     fonts
 }
 
+fn unused_appearance_fallback_font<'a>(
+    fonts: &[String],
+    options: &'a [String],
+    fallback: &'a str,
+) -> Option<&'a str> {
+    let is_unused = |candidate: &str| {
+        let candidate = normalize_font_family(candidate);
+        fonts
+            .iter()
+            .all(|family| normalize_font_family(family) != candidate)
+    };
+    if options.is_empty() {
+        return is_unused(fallback).then_some(fallback);
+    }
+    let preferred = normalize_font_family(fallback);
+    options
+        .iter()
+        .map(String::as_str)
+        .filter(|candidate| is_unused(candidate))
+        .min_by_key(|candidate| normalize_font_family(candidate) != preferred)
+}
+
 pub(in crate::features) fn configured_appearance_font_stack(
     raw: &str,
     fallback: &str,
@@ -1082,6 +1126,7 @@ mod tests {
     use super::{
         appearance_font_stack, configured_appearance_font_stack, gpui_code_font_family,
         gpui_platform_font_family_for_target, gpui_platform_font_for_target,
+        unused_appearance_fallback_font,
     };
 
     #[test]
@@ -1165,6 +1210,23 @@ mod tests {
         assert_eq!(
             appearance_font_stack("JetBrains Mono, Noto Sans SC Variable, Inter", "Inter"),
             vec!["JetBrains Mono", "Noto Sans SC Variable", "Inter"]
+        );
+    }
+
+    #[test]
+    fn add_fallback_font_skips_families_already_in_the_stack() {
+        let options = ["Arial".to_owned(), "Inter".to_owned(), "Verdana".to_owned()];
+        assert_eq!(
+            unused_appearance_fallback_font(&["Verdana".into()], &options, "Inter"),
+            Some("Inter")
+        );
+        assert_eq!(
+            unused_appearance_fallback_font(&["INTER".into()], &options, "Inter"),
+            Some("Arial")
+        );
+        assert_eq!(
+            unused_appearance_fallback_font(&options, &options, "Inter"),
+            None
         );
     }
 
