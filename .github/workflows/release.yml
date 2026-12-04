@@ -250,6 +250,7 @@ jobs:
       artifact_version: ${{ needs.preflight.outputs.version }}
       release_type: release
       artifact_prefix: NyaTerm
+      self_hosted_linux: ${{ startsWith(github.ref, 'refs/tags/v') }}
 
   focal:
     needs: preflight

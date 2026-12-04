@@ -1,5 +1,28 @@
 # Release tooling
 
+## Linux tag-release runners
+
+For `v*` tag runs, `Release` sends the standard Linux packages to the
+repository's self-hosted Ubuntu 22.04 runners:
+
+| Package | Required runner labels |
+| --- | --- |
+| Linux x64 | `self-hosted`, `Linux`, `X64`, `nyaterm-x64` |
+| Linux ARM64 | `self-hosted`, `Linux`, `ARM64`, `nyaterm-arm64` |
+
+Both runners must be available to this repository and have Git, curl, tar,
+gzip, unzip and passwordless sudo for the existing apt dependency installer.
+The workflow installs Python 3.12, the pinned Rust toolchain, native build
+dependencies and AppImage tooling. It checks Ubuntu 22.04 before building to
+preserve the glibc 2.35 baseline. Keep enough free disk space for Cargo builds,
+caches and package staging on these persistent machines.
+
+Branch-based manual releases, main snapshots and ordinary CI continue using
+GitHub-hosted runners. Windows/macOS packages, the Docker-based glibc 2.31
+compatibility build, release preflight and publication also retain their
+existing runners. A tag build queues until its matching self-hosted runner is
+available; there is no automatic hosted-runner fallback.
+
 ## Release size and diagnostics
 
 Ordinary release builds use Thin LTO, optimization level 3, and symbol stripping
