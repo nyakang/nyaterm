@@ -12,6 +12,11 @@ on:
       source_ref:
         required: true
         type: string
+      self_hosted_linux:
+        description: Use the NyaTerm x64 runner for tag releases
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -22,9 +27,12 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.self_hosted_linux && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
+      - name: Verify Docker access
+        shell: bash
+        run: sudo -n docker info >/dev/null
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -49,23 +57,25 @@ jobs:
         env:
           RUST_VERSION: ${{ steps.identity.outputs.rust }}
         run: >-
-          docker build --build-arg BUILDER_UID="$(id -u)" --build-arg BUILDER_GID="$(id -g)"
+          sudo -n docker build --build-arg BUILDER_UID="$(id -u)" --build-arg BUILDER_GID="$(id -g)"
           --build-arg RUST_VERSION="$RUST_VERSION"
           -t nyaterm-focal scripts/compat/linux-focal
       - name: Build, audit and test all runtime executables
         env:
           NYATERM_FOCAL_DEB: '1'
           NYATERM_GITHUB_GIST_CLIENT_ID: ${{ vars.NYATERM_GITHUB_GIST_CLIENT_ID }}
+        # Pass values explicitly: sudo filters the Docker client's environment.
+        # Expand UID/GID before sudo so build outputs remain owned by the runner.
         run: >-
-          docker run --rm --user "$(id -u):$(id -g)"
-          -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT
-          -e NYATERM_FOCAL_DEB
-          -e NYATERM_GITHUB_GIST_CLIENT_ID
-          -e NYATERM_EXTENSION_PUBLIC_KEY
+          sudo -n docker run --rm --user "$(id -u):$(id -g)"
+          -e "GITHUB_RUN_ID=$GITHUB_RUN_ID" -e "GITHUB_RUN_ATTEMPT=$GITHUB_RUN_ATTEMPT"
+          -e "NYATERM_FOCAL_DEB=$NYATERM_FOCAL_DEB"
+          -e "NYATERM_GITHUB_GIST_CLIENT_ID=$NYATERM_GITHUB_GIST_CLIENT_ID"
+          -e "NYATERM_EXTENSION_PUBLIC_KEY=$NYATERM_EXTENSION_PUBLIC_KEY"
           -v "$PWD:/src" -w /src nyaterm-focal
       - name: Verify CPU fallback without Vulkan or NVIDIA
         run: >-
-          docker run --rm --user "$(id -u):$(id -g)"
+          sudo -n docker run --rm --user "$(id -u):$(id -g)"
           -v "$PWD:/src" -w /src nyaterm-focal
           bash scripts/compat/linux-focal/smoke.sh
       - name: Record compatibility package provenance

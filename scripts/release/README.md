@@ -2,12 +2,14 @@
 
 ## Linux tag-release runners
 
-For `v*` tag runs, `Release` sends the standard Linux packages to the
+For `v*` tag runs, `Release` sends Preflight and all Linux packages to the
 repository's self-hosted Ubuntu 22.04 runners:
 
-| Package | Required runner labels |
+| Job | Required runner labels |
 | --- | --- |
+| Preflight | `self-hosted`, `Linux`, `X64`, `nyaterm-x64` |
 | Linux x64 | `self-hosted`, `Linux`, `X64`, `nyaterm-x64` |
+| Linux x64 glibc 2.31 | `self-hosted`, `Linux`, `X64`, `nyaterm-x64` |
 | Linux ARM64 | `self-hosted`, `Linux`, `ARM64`, `nyaterm-arm64` |
 
 Both runners must be available to this repository and have Git, curl, tar,
@@ -17,10 +19,21 @@ dependencies and AppImage tooling. It checks Ubuntu 22.04 before building to
 preserve the glibc 2.35 baseline. Keep enough free disk space for Cargo builds,
 caches and package staging on these persistent machines.
 
+The x64 runner also needs GitHub CLI (`gh`) and a running Docker daemon
+accessible through `sudo -n docker`; Docker group membership is not required.
+Preflight checks these tools before
+checkout, uses the workflow token for GitHub requests, installs its script-test
+dependencies and saves its Cargo cache separately from hosted preflight builds.
+Package jobs start after Preflight succeeds, so Preflight and x64 packaging do
+not compete for the runner within a release run.
+The standard x64 and glibc 2.31 jobs queue on the single x64 runner. Focal keeps
+its pinned Ubuntu 20.04 container and explicitly forwards build metadata through
+sudo, with the runner's UID/GID for output ownership.
+
 Branch-based manual releases, main snapshots and ordinary CI continue using
-GitHub-hosted runners. Windows/macOS packages, the Docker-based glibc 2.31
-compatibility build, release preflight and publication also retain their
-existing runners. A tag build queues until its matching self-hosted runner is
+GitHub-hosted runners, as do standalone manual Focal builds. Windows/macOS
+packages and publication also retain their existing runners.
+A tag build queues until its matching self-hosted runner is
 available; there is no automatic hosted-runner fallback.
 
 ## Release size and diagnostics
