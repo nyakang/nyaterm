@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 const DEBOUNCE: Duration = Duration::from_millis(400);
 const MAX_FAILURES: u32 = 4;
+const SURFACE_SETTLE: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DisplayRequest {
@@ -26,7 +27,10 @@ pub struct DisplayUpdates {
     degraded: bool,
     /// When the session last completed a logon. A reconnect completes a new
     /// logon, so the caller can tell a fresh session from the previous one.
-    ready_since: Option<Instant>,
+    logon_completed_at: Option<Instant>,
+    surface_ready_since: Option<Instant>,
+    /// A manual refit remains explicit through debounce and the retry ladder.
+    manual_retry: bool,
 }
 
 impl DisplayUpdates {
@@ -40,7 +44,9 @@ impl DisplayUpdates {
             ready: false,
             in_flight: None,
             degraded: false,
-            ready_since: None,
+            logon_completed_at: None,
+            surface_ready_since: None,
+            manual_retry: false,
         }
     }
 
@@ -60,11 +66,12 @@ impl DisplayUpdates {
     }
 
     /// Clears a previous resize failure so the currently observed panel size is
-    /// requested again. Keeps `ready`: the session is already logged on. Keeps
+    /// requested again. Keeps the current surface readiness. Keeps
     /// `degraded` too: re-burning the retry ladder at the rejected DPI scale
     /// would just repeat the failures before reaching the same working scale.
     /// A caller that wants the next drive to send immediately passes `now`.
     pub fn retry(&mut self, now: Instant) {
+        self.manual_retry = true;
         self.failures = 0;
         self.applied = None;
         self.in_flight = None;
@@ -100,7 +107,7 @@ impl DisplayUpdates {
         Some((desired.width, desired.height))
     }
 
-    /// Whether updates are active (the session is logged on).
+    /// Whether the surface can accept display updates, independently of login.
     pub fn is_ready(&self) -> bool {
         self.ready
     }
@@ -109,24 +116,57 @@ impl DisplayUpdates {
     /// fast-path attempts for it. Used when the size was reached through the
     /// reconnect fallback instead of UpdateSessionDisplaySettings.
     pub fn mark_applied(&mut self) {
+        self.manual_retry = false;
         self.applied = self.desired;
         self.due = None;
         self.in_flight = None;
         self.failures = 0;
     }
 
-    pub fn login_complete(&mut self, now: Instant) {
+    /// OnConnected exposes a surface but is not proof of authentication.
+    pub fn surface_ready(&mut self, now: Instant) {
+        if !self.ready {
+            self.surface_ready_since.get_or_insert(now);
+        }
+    }
+
+    /// Interactive sessions may become usable without OnLoginComplete. This
+    /// deliberately leaves the authentication timestamp unset.
+    pub fn promote_surface(&mut self, now: Instant) -> bool {
+        if self.ready
+            || self
+                .surface_ready_since
+                .is_none_or(|since| now.saturating_duration_since(since) < SURFACE_SETTLE)
+        {
+            return false;
+        }
+        self.activate_surface(now);
+        true
+    }
+
+    fn activate_surface(&mut self, now: Instant) {
         self.ready = true;
-        self.ready_since = Some(now);
+        self.surface_ready_since = None;
         self.applied = None;
         self.failures = 0;
-        self.degraded = false;
         self.due = self.desired.map(|_| now);
+    }
+
+    pub fn manual_retry_pending(&self) -> bool {
+        self.manual_retry
+    }
+
+    pub fn login_complete(&mut self, now: Instant) {
+        self.activate_surface(now);
+        self.logon_completed_at = Some(now);
+        self.degraded = false;
     }
 
     pub fn reconnecting(&mut self) {
         self.ready = false;
-        self.ready_since = None;
+        self.logon_completed_at = None;
+        self.surface_ready_since = None;
+        self.manual_retry = false;
         self.applied = None;
         self.due = None;
         self.in_flight = None;
@@ -136,8 +176,8 @@ impl DisplayUpdates {
     /// When the current logon completed. A reconnect starts a new logon, so
     /// this instant moves forward and can be used to tell whether a desktop
     /// size was observed before or after a reconnect.
-    pub fn ready_since(&self) -> Option<Instant> {
-        self.ready_since
+    pub fn logon_completed_at(&self) -> Option<Instant> {
+        self.logon_completed_at
     }
 
     pub fn take_due(&mut self, now: Instant) -> Option<DisplayRequest> {
@@ -163,6 +203,7 @@ impl DisplayUpdates {
             return false;
         }
         if success {
+            self.manual_retry = false;
             self.applied = Some(request);
             self.failures = 0;
             return false;
@@ -217,6 +258,63 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::DisplayRequest;
+
+    #[test]
+    fn usable_surface_enables_resize_without_claiming_authentication() {
+        let now = Instant::now();
+        let mut updates = DisplayUpdates::new(1);
+        updates.observe(1200, 800, 100, now);
+        assert!(!updates.promote_surface(now + Duration::from_secs(60)));
+        updates.surface_ready(now);
+        updates.surface_ready(now + Duration::from_secs(10));
+        assert!(!updates.promote_surface(now + Duration::from_secs(14)));
+        assert!(updates.promote_surface(now + Duration::from_secs(15)));
+        assert!(updates.is_ready());
+        assert_eq!(updates.logon_completed_at(), None);
+        assert!(updates.take_due(now + Duration::from_secs(15)).is_some());
+        assert!(!updates.promote_surface(now + Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn real_login_wins_and_reconnecting_cancels_surface_fallback() {
+        let now = Instant::now();
+        let mut updates = DisplayUpdates::new(1);
+        updates.surface_ready(now);
+        updates.login_complete(now + Duration::from_secs(1));
+        assert_eq!(
+            updates.logon_completed_at(),
+            Some(now + Duration::from_secs(1))
+        );
+        assert!(!updates.promote_surface(now + Duration::from_secs(60)));
+        updates.reconnecting();
+        assert!(!updates.is_ready());
+        assert_eq!(updates.logon_completed_at(), None);
+        updates.surface_ready(now + Duration::from_secs(70));
+        updates.reconnecting();
+        assert!(!updates.promote_surface(now + Duration::from_secs(90)));
+    }
+
+    #[test]
+    fn manual_refit_intent_survives_the_retry_ladder_until_retired() {
+        let now = Instant::now();
+        let mut updates = DisplayUpdates::new(1);
+        updates.observe(1200, 800, 150, now);
+        updates.login_complete(now);
+        updates.retry(now);
+        for attempt in 0..8 {
+            let at = now + Duration::from_secs(attempt * 5);
+            assert!(updates.manual_retry_pending());
+            let request = updates.take_due(at).unwrap();
+            assert_eq!(updates.complete(request, false, at), attempt == 7);
+        }
+        assert!(updates.manual_retry_pending());
+        updates.mark_applied();
+        assert!(!updates.manual_retry_pending());
+        updates.retry(now + Duration::from_secs(60));
+        let request = updates.take_due(now + Duration::from_secs(60)).unwrap();
+        updates.complete(request, true, now + Duration::from_secs(60));
+        assert!(!updates.manual_retry_pending());
+    }
 
     #[test]
     fn an_applied_size_is_no_longer_unapplied_even_when_the_scale_was_degraded() {

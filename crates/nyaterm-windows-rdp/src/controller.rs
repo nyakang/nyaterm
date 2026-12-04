@@ -208,12 +208,7 @@ impl NativeRdpControl {
     /// (no committed runtime), the retry is stored and applied by the next
     /// drive.
     pub fn retry_dynamic_resize(&mut self) {
-        if let Some(runtime) = self.runtime.as_mut() {
-            runtime.dynamic_unsupported = false;
-            runtime.display.retry(Instant::now());
-        } else {
-            self.refit_requested.set(true);
-        }
+        self.refit_requested.set(true);
     }
     pub fn session_details(&self) -> NativeRdpSessionDetails {
         self.details.clone()
@@ -288,6 +283,7 @@ impl NativeRdpOperation {
         if self.cancelled.get() {
             self.runtime.config = None;
             self.runtime.host = None;
+            self.runtime.display.reconnecting();
             self.runtime.lifecycle.closed();
         } else if let Err(error) =
             self.runtime
@@ -301,6 +297,7 @@ impl NativeRdpOperation {
                 )));
             self.runtime.host = None;
             self.runtime.config = None;
+            self.runtime.display.reconnecting();
             self.runtime.lifecycle.closed();
         }
         NativeRdpCompleted {
@@ -311,14 +308,6 @@ impl NativeRdpOperation {
 }
 
 impl Runtime {
-    /// Whether the session has been logged on long enough for a reconnect-based
-    /// resize to be worth its black-surface interruption.
-    fn logon_settled(&self, now: Instant) -> bool {
-        self.display
-            .ready_since()
-            .is_some_and(|since| now.saturating_duration_since(since) >= LOGON_SETTLE)
-    }
-
     fn drive(
         &mut self,
         presentation: Presentation,
@@ -383,14 +372,6 @@ impl Runtime {
             self.lifecycle.closed();
             return Ok(());
         }
-        // Sampled before the host is borrowed mutably: a reconnect tears the
-        // session down and brings it back with a black surface, so it is only
-        // acceptable when the user asked for it explicitly or the session has
-        // settled after logon. Resizing the panel while the desktop is still
-        // being established is what made servers without a display-control
-        // channel flash right after the logon screen.
-        let reconnect_allowed =
-            !self.reconnect_forbidden && (presentation.refit || self.logon_settled(now));
         let Some(host) = self.host.as_mut() else {
             if presentation.closing {
                 self.lifecycle.closed();
@@ -415,6 +396,7 @@ impl Runtime {
                 apply_connection_event(event.kind, now, &mut self.display, &mut self.events);
         }
         if presentation.closing {
+            self.display.reconnecting();
             let wait = host.request_close()?;
             if !wait || self.lifecycle.may_destroy(now) {
                 let host = self.host.take().expect("live close host");
@@ -425,20 +407,23 @@ impl Runtime {
             }
             return Ok(());
         }
+        publish_surface_usability(&mut self.display, self.unattended, &mut self.events, now);
         let rect = presentation.rect;
-        if presentation.refit {
-            // A manual retry while the runtime was in flight: re-arm dynamic
-            // resize so the current panel size is requested again.
-            self.dynamic_unsupported = false;
-            self.display.retry(now);
-        }
+        prepare_display(
+            &mut self.display,
+            rect,
+            self.fit,
+            presentation.refit,
+            &mut self.dynamic_unsupported,
+            &mut self.fast_resize_dead,
+            now,
+        );
         if self.fit && !self.dynamic_unsupported {
-            self.display.observe(
-                rect.width as u32,
-                rect.height as u32,
-                rect.scale_percent,
-                now,
-            );
+            // Read after applying events: a reconnect/login in this drive must
+            // restart the grace period. A manual request survives every retry.
+            let reconnect_allowed = !self.reconnect_forbidden
+                && self.reconnect_verify.is_none()
+                && (self.display.manual_retry_pending() || logon_settled(&self.display, now));
             if self.fast_resize_dead && self.display.is_ready() {
                 // The fast path never succeeded in this session and the
                 // rejection is deterministic, so skip the retry ladder and
@@ -540,6 +525,7 @@ impl Runtime {
                         self.dynamic_unsupported = true;
                     }
                     if reconnect_issued {
+                        self.display.mark_applied();
                         return Ok(());
                     }
                     // No fallback: keep the session usable by scaling the
@@ -604,7 +590,7 @@ impl Runtime {
             && self.display.is_ready()
             && self
                 .display
-                .ready_since()
+                .logon_completed_at()
                 .is_some_and(|since| since > issued_at)
         {
             self.reconnect_verify = None;
@@ -655,6 +641,52 @@ impl Runtime {
     }
 }
 
+fn publish_surface_usability(
+    display: &mut DisplayUpdates,
+    unattended: bool,
+    events: &mut VecDeque<NativeRdpConnectionEvent>,
+    now: Instant,
+) {
+    if !unattended && display.promote_surface(now) {
+        events.push_back(NativeRdpConnectionEvent::SurfaceUsable);
+    }
+}
+
+fn prepare_display(
+    display: &mut DisplayUpdates,
+    rect: NativeRdpRect,
+    fit: bool,
+    refit: bool,
+    dynamic_unsupported: &mut bool,
+    fast_resize_dead: &mut bool,
+    now: Instant,
+) {
+    if !fit {
+        return;
+    }
+    if refit {
+        *dynamic_unsupported = false;
+        *fast_resize_dead = false;
+    }
+    if !*dynamic_unsupported {
+        display.observe(
+            rect.width as u32,
+            rect.height as u32,
+            rect.scale_percent,
+            now,
+        );
+        if refit {
+            display.retry(now);
+        }
+    }
+}
+
+fn logon_settled(display: &DisplayUpdates, now: Instant) -> bool {
+    display
+        .logon_completed_at()
+        .is_some_and(|since| now.saturating_duration_since(since) >= LOGON_SETTLE)
+}
+
 /// Whether a desktop size reported by the server matches the one a resize
 /// requested, allowing for odd/even rounding on the wire.
 fn size_matches(actual: u32, requested: u32) -> bool {
@@ -678,6 +710,7 @@ fn apply_connection_event(
             // raise OnLoginComplete. SurfaceReady lets the UI dismiss the
             // connecting overlay while only OnLoginComplete below reports a
             // successful session to observers such as probes.
+            display.surface_ready(now);
             events.push_back(NativeRdpConnectionEvent::SurfaceReady);
         }
         NativeRdpEventKind::LoginComplete | NativeRdpEventKind::Reconnected => {
@@ -690,6 +723,7 @@ fn apply_connection_event(
             events.push_back(NativeRdpConnectionEvent::Reconnecting);
         }
         NativeRdpEventKind::Disconnected { basic, extended } => {
+            display.reconnecting();
             events.push_back(NativeRdpConnectionEvent::Disconnected(
                 NativeRdpDisconnectInfo {
                     basic_reason: Some(basic),
@@ -699,6 +733,7 @@ fn apply_connection_event(
             ));
         }
         NativeRdpEventKind::Fatal { code } => {
+            display.reconnecting();
             events.push_back(NativeRdpConnectionEvent::Failed(RdpError::new(
                 RdpErrorKind::Session,
                 format!("Windows RDP control failed (0x{:08X})", code as u32),
@@ -831,11 +866,134 @@ mod tests {
     }
 
     #[test]
-    fn retry_dynamic_resize_clears_the_failure_latch_on_a_committed_runtime() {
+    fn staged_manual_refit_rearms_fast_resize_without_clearing_reconnect_protection() {
+        use std::time::Instant;
+        for in_flight in [false, true] {
+            let mut control = control();
+            let mut operation = if in_flight {
+                Some(control.take_operation().unwrap())
+            } else {
+                None
+            };
+            control.retry_dynamic_resize();
+            if let Some(operation) = operation.take() {
+                control.commit(super::NativeRdpCompleted {
+                    runtime: operation.runtime,
+                    lease: operation.lease,
+                });
+            }
+            let mut operation = control.take_operation().unwrap();
+            let runtime = &mut operation.runtime;
+            let now = Instant::now();
+            runtime.display.login_complete(now);
+            runtime.dynamic_unsupported = true;
+            runtime.fast_resize_dead = true;
+            runtime.reconnect_forbidden = true;
+            super::prepare_display(
+                &mut runtime.display,
+                operation.presentation.rect,
+                true,
+                operation.presentation.refit,
+                &mut runtime.dynamic_unsupported,
+                &mut runtime.fast_resize_dead,
+                now,
+            );
+            assert!(!runtime.dynamic_unsupported);
+            assert!(!runtime.fast_resize_dead);
+            assert!(runtime.reconnect_forbidden);
+            assert!(runtime.display.manual_retry_pending());
+            assert!(runtime.display.take_due(now).is_some());
+        }
+    }
+
+    #[test]
+    fn surface_fallback_and_terminal_events_keep_display_and_ui_events_in_step() {
+        use crate::NativeRdpEventKind;
+        use nyaterm_remote_desktop::activex::NativeRdpConnectionEvent;
+        use std::time::{Duration, Instant};
+        let mut control = control();
+        let runtime = control.runtime.as_mut().unwrap();
+        let now = Instant::now();
+        runtime.display.observe(1200, 800, 100, now);
+        super::apply_connection_event(
+            NativeRdpEventKind::Connected,
+            now,
+            &mut runtime.display,
+            &mut runtime.events,
+        );
+        assert_eq!(
+            runtime.events.pop_front(),
+            Some(NativeRdpConnectionEvent::SurfaceReady)
+        );
+        super::publish_surface_usability(
+            &mut runtime.display,
+            true,
+            &mut runtime.events,
+            now + Duration::from_secs(15),
+        );
+        assert!(runtime.events.is_empty());
+        assert!(!runtime.display.is_ready());
+        super::publish_surface_usability(
+            &mut runtime.display,
+            false,
+            &mut runtime.events,
+            now + Duration::from_secs(15),
+        );
+        assert_eq!(
+            runtime.events.pop_front(),
+            Some(NativeRdpConnectionEvent::SurfaceUsable)
+        );
+        super::publish_surface_usability(
+            &mut runtime.display,
+            false,
+            &mut runtime.events,
+            now + Duration::from_secs(60),
+        );
+        assert!(runtime.events.is_empty());
+        assert!(
+            runtime
+                .display
+                .take_due(now + Duration::from_secs(15))
+                .is_some()
+        );
+        assert!(!super::logon_settled(
+            &runtime.display,
+            now + Duration::from_secs(60)
+        ));
+        super::apply_connection_event(
+            NativeRdpEventKind::Reconnecting,
+            now,
+            &mut runtime.display,
+            &mut runtime.events,
+        );
+        super::apply_connection_event(
+            NativeRdpEventKind::Connected,
+            now,
+            &mut runtime.display,
+            &mut runtime.events,
+        );
+        super::apply_connection_event(
+            NativeRdpEventKind::Fatal { code: 1 },
+            now,
+            &mut runtime.display,
+            &mut runtime.events,
+        );
+        assert!(
+            !runtime
+                .display
+                .promote_surface(now + Duration::from_secs(60))
+        );
+        assert!(!runtime.display.is_ready());
+    }
+
+    #[test]
+    fn manual_refit_is_staged_even_with_a_committed_runtime() {
         let mut control = control();
         control.runtime.as_mut().unwrap().dynamic_unsupported = true;
         control.retry_dynamic_resize();
-        assert!(!control.runtime.as_ref().unwrap().dynamic_unsupported);
+        assert!(control.refit_requested.get());
+        let operation = control.take_operation().unwrap();
+        assert!(operation.presentation.refit);
         assert!(!control.refit_requested.get());
     }
 
@@ -855,20 +1013,35 @@ mod tests {
         let mut control = control();
         let now = Instant::now();
         let runtime = control.runtime.as_mut().unwrap();
-        assert!(!runtime.logon_settled(now), "no logon yet");
+        assert!(!super::logon_settled(&runtime.display, now), "no logon yet");
         runtime.display.login_complete(now);
         // A size request that fails while the logon is still settling must not
         // be turned into a reconnect.
-        assert!(!runtime.logon_settled(now + Duration::from_secs(1)));
-        assert!(!runtime.logon_settled(now + super::LOGON_SETTLE - Duration::from_millis(1)));
-        assert!(runtime.logon_settled(now + super::LOGON_SETTLE));
+        assert!(!super::logon_settled(
+            &runtime.display,
+            now + Duration::from_secs(1)
+        ));
+        assert!(!super::logon_settled(
+            &runtime.display,
+            now + super::LOGON_SETTLE - Duration::from_millis(1)
+        ));
+        assert!(super::logon_settled(
+            &runtime.display,
+            now + super::LOGON_SETTLE
+        ));
         // A reconnect starts a new logon, so its own grace period restarts.
         runtime.display.reconnecting();
-        assert!(!runtime.logon_settled(now + Duration::from_secs(60)));
+        assert!(!super::logon_settled(
+            &runtime.display,
+            now + Duration::from_secs(60)
+        ));
         runtime
             .display
             .login_complete(now + Duration::from_secs(30));
-        assert!(!runtime.logon_settled(now + Duration::from_secs(31)));
+        assert!(!super::logon_settled(
+            &runtime.display,
+            now + Duration::from_secs(31)
+        ));
     }
 
     #[test]

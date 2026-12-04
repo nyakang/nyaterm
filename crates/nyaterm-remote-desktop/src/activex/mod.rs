@@ -35,6 +35,9 @@ pub enum NativeRdpConnectionEvent {
     /// remote session and never raise OnLoginComplete. Observers that must only
     /// treat a session as logged in wait for [`NativeRdpConnectionEvent::Connected`].
     SurfaceReady,
+    /// The interactive surface settled without a login event. Display updates
+    /// are ready, but authentication probes must not treat this as success.
+    SurfaceUsable,
     /// A login was reported complete (OnLoginComplete / successful reconnect).
     Connected,
     Reconnecting,
