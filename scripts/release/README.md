@@ -2,13 +2,18 @@
 
 ## Release size and diagnostics
 
-Ordinary release builds use Thin LTO, one codegen unit, optimization level 3,
-and symbol stripping for the application and MCP on all desktop platforms.
+Ordinary release builds use Thin LTO, optimization level 3, and symbol stripping
+for the application and MCP on all desktop platforms. Codegen units default to
+one, with a package override of 16 for `nyaterm-app` to allow parallel code
+generation. Its dependencies and MCP retain the default of one.
 The `nyaterm-i18n` optimization-level override remains in place for the known
 macOS x64 compiler issue. Linux Focal builds inherit the same release profile.
 Development builds and separately released native components are unaffected.
 See [the size comparison](size-optimization.md) for the measured Linux results,
 benchmark method and platform validation limits.
+Those measurements predate the `nyaterm-app` codegen-unit override; its effect on
+build time, peak memory and binary size still requires measurement, including
+in the Focal builder.
 
 Panic unwinding remains enabled: executor and plugin workers rely on catching
 panics. A stripped release still records the panic message and source location,
