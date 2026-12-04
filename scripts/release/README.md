@@ -8,6 +8,7 @@ repository's self-hosted Ubuntu 22.04 runners:
 | Job | Required runner labels |
 | --- | --- |
 | Preflight | `self-hosted`, `Linux`, `X64`, `nyaterm-x64` |
+| Linux tests | `self-hosted`, `Linux`, `X64`, `nyaterm-x64` |
 | Linux x64 | `self-hosted`, `Linux`, `X64`, `nyaterm-x64` |
 | Linux x64 glibc 2.31 | `self-hosted`, `Linux`, `X64`, `nyaterm-x64` |
 | Linux ARM64 | `self-hosted`, `Linux`, `ARM64`, `nyaterm-arm64` |
@@ -23,18 +24,22 @@ The x64 runner also needs GitHub CLI (`gh`) and a running Docker daemon
 accessible through `sudo -n docker`; Docker group membership is not required.
 Preflight checks these tools before
 checkout, uses the workflow token for GitHub requests, installs its script-test
-dependencies and saves its Cargo cache separately from hosted preflight builds.
+dependencies. Self-hosted Cargo output persists outside the checkout in the
+runner's local cache; hosted jobs use the GitHub Actions cache.
 Ubuntu 22.04 has no `minisign` apt package; Preflight installs the upstream
 static Linux release through `scripts/ci/install-minisign.sh`, with a pinned
 version and SHA-256, before running the signature tests.
-Package jobs start after Preflight succeeds, so Preflight and x64 packaging do
-not compete for the runner within a release run.
+Package jobs start after Preflight and the three-platform tests succeed.
 The standard x64 and glibc 2.31 jobs queue on the single x64 runner. Focal keeps
 its pinned Ubuntu 20.04 container and explicitly forwards build metadata through
-sudo, with the runner's UID/GID for output ownership.
+sudo, with the runner's UID/GID for output ownership. Its workflow installs
+SHA-256-verified Buildx 0.20.1 through `scripts/ci/install-docker-buildx.sh` and
+uses `sudo docker buildx build --builder default --load`, including on Docker
+installations that otherwise select the legacy builder.
 
-Branch-based manual releases, main snapshots and ordinary CI continue using
-GitHub-hosted runners, as do standalone manual Focal builds. Windows/macOS
+Branch-based manual releases default to hosted runners and can select
+`self_hosted_linux=true` for a rehearsal matching tag builds. Main snapshots,
+ordinary CI and standalone manual Focal builds use hosted runners. Windows/macOS
 packages and publication also retain their existing runners.
 A tag build queues until its matching self-hosted runner is
 available; there is no automatic hosted-runner fallback.
