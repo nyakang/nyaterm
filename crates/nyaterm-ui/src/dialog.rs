@@ -10,8 +10,13 @@ use gpui::{
 use gpui_kit::component::{
     DialogHandle, Disableable as _, WindowExt as _,
     button::{Button, ButtonVariant, ButtonVariants as _},
-    dialog::{Dialog, DialogAction, DialogButtonProps, DialogClose, DialogFooter},
+    dialog::{Cancel, Confirm, Dialog, DialogAction, DialogButtonProps, DialogClose, DialogFooter},
 };
+
+pub mod confirmation;
+
+#[cfg(test)]
+mod tests;
 
 pub struct NyaDialog {
     inner: Dialog,
@@ -74,6 +79,11 @@ impl NyaDialog {
 
     pub fn width(mut self, width: f32) -> Self {
         self.inner = self.inner.width(px(width));
+        self
+    }
+
+    pub fn padding(mut self, padding: f32) -> Self {
+        self.inner = self.inner.p(px(padding));
         self
     }
 
@@ -210,6 +220,7 @@ pub struct NyaDialogFooter {
     disabled: bool,
     action_disabled: bool,
     loading: bool,
+    cancel_on_enter: bool,
 }
 
 impl NyaDialogFooter {
@@ -224,11 +235,19 @@ impl NyaDialogFooter {
             disabled: false,
             action_disabled: false,
             loading: false,
+            cancel_on_enter: false,
         }
     }
 
     pub fn danger(mut self) -> Self {
         self.danger = true;
+        self
+    }
+
+    /// Confirmation prompts activate the focused Cancel button with Enter.
+    /// Forms retain their existing Enter-to-submit behavior by default.
+    pub fn cancel_on_enter(mut self) -> Self {
+        self.cancel_on_enter = true;
         self
     }
 
@@ -271,12 +290,20 @@ impl NyaDialogFooter {
             ButtonVariant::Primary
         };
 
-        let cancel = Button::new("nya-dialog-cancel")
-            .outline()
-            .label(self.cancel_label)
-            .disabled(self.disabled)
-            .debug_selector(|| "nya-dialog-cancel-button".to_string());
+        // Let the close primitive own activation on the button itself so
+        // native keyboard clicks cancel as well as pointer clicks do.
+        let cancel = DialogClose::new().trigger(|button| {
+            button
+                .outline()
+                .min_w(px(80.))
+                .h(px(34.))
+                .label(self.cancel_label)
+                .disabled(self.disabled)
+                .debug_selector(|| "nya-dialog-cancel-button".to_string())
+        });
         let action = Button::new("nya-dialog-action")
+            .min_w(px(80.))
+            .h(px(34.))
             .label(self.action_label)
             .with_variant(action_variant)
             .loading(self.loading)
@@ -285,9 +312,22 @@ impl NyaDialogFooter {
 
         // Keep the buttons' keyed focus state mounted while a save disables them.
         // Disabled buttons block pointer activation before it reaches the wrappers.
+        // The upstream action wrappers request the full available width. Give
+        // each its own intrinsic-width container instead of splitting the footer.
+        let disabled = self.disabled;
+        let mut cancel_container = div().flex_none();
+        if self.cancel_on_enter {
+            cancel_container = cancel_container.on_action(move |_: &Confirm, window, cx| {
+                // The dialog's Enter binding otherwise confirms even while
+                // Cancel owns focus. Resolve it inside this button's subtree.
+                if !disabled {
+                    window.dispatch_action(Box::new(Cancel), cx);
+                }
+            });
+        }
         DialogFooter::new()
-            .child(DialogClose::new().child(cancel))
-            .child(DialogAction::new().child(action))
+            .child(cancel_container.child(cancel))
+            .child(div().flex_none().child(DialogAction::new().child(action)))
     }
 }
 
@@ -339,6 +379,7 @@ impl NyaDialogWindowExt for Window {
             let _lifetime = &marker;
             build(NyaDialog::from_component(dialog), window, cx)
                 .into_component()
+                .font(crate::theme_bridge::component_typography(cx).font)
                 .shadow(gpui_base::Theme::global(cx).tokens.shadow.lg)
         });
         let handle = NyaDialogHandle {

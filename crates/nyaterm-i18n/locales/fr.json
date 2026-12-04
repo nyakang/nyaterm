@@ -1831,6 +1831,11 @@
     "zoomOut": "Zoom arrière"
   },
   "fileExplorer": {
+    "deleteFileTitle": "Supprimer le fichier ?",
+    "deleteFolderTitle": "Supprimer le dossier ?",
+    "deleteFileAction": "Supprimer le fichier",
+    "deleteFolderAction": "Supprimer le dossier",
+    "deletePermanentDesc": "Les fichiers ou dossiers sélectionnés seront définitivement supprimés. Cette action est irréversible.",
     "pathCompletionLoading": "Chargement des dossiers…",
     "pathCompletionEmpty": "Aucun dossier correspondant",
     "pathCompletionUnavailable": "Dossier inaccessible",
@@ -2095,6 +2100,12 @@
     "goForward": "Suivant"
   },
   "fileTransfer": {
+    "removeRecord": "Retirer",
+    "direction": "Direction",
+    "directionUpload": "Envoi",
+    "directionDownload": "Téléchargement",
+    "sourcePath": "Source",
+    "targetPath": "Destination",
     "externalConflict": "Le fichier distant a changé. L’envoi remplacera son contenu actuel. Vos modifications locales ont été conservées.",
     "ftpWaiting": "En attente d’une connexion FTP…",
     "ftpReconnecting": "Reconnexion au serveur FTP…",
@@ -2112,11 +2123,11 @@
     "completed": "Terminé",
     "cancelling": "Annulation",
     "delete": "Supprimer",
-    "deleteConfirmDesc": "Retirer « %{name} » de la liste des transferts ?",
+    "deleteConfirmDesc": "Seul cet historique sera retiré de la liste des transferts. Les fichiers locaux et distants ne seront pas supprimés.",
     "restartUploadTitle": "Recommencer l’envoi ?",
     "restartUploadDesc": "L’état du fichier distant n’a pas pu être vérifié. Recommencer cet envoi depuis le début ? Les fichiers existants seront vérifiés à nouveau et vous pourrez choisir comment gérer les conflits.",
     "restartUpload": "Recommencer l’envoi",
-    "deleteConfirmTitle": "Supprimer l'enregistrement de transfert ?",
+    "deleteConfirmTitle": "Retirer cet historique de transfert ?",
     "directoryProgress": "%{completed} / %{total} fichiers",
     "downloadCompleted": "Téléchargement terminé",
     "downloadFolderCompleted": "Dossier terminé",

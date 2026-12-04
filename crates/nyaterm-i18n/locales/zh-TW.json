@@ -1831,6 +1831,11 @@
     "zoomOut": "縮小"
   },
   "fileExplorer": {
+    "deleteFileTitle": "刪除檔案？",
+    "deleteFolderTitle": "刪除資料夾？",
+    "deleteFileAction": "刪除檔案",
+    "deleteFolderAction": "刪除資料夾",
+    "deletePermanentDesc": "所選檔案或資料夾將被永久刪除，無法復原。",
     "pathCompletionLoading": "正在載入目錄…",
     "pathCompletionEmpty": "沒有符合的目錄",
     "pathCompletionUnavailable": "無法存取目錄",
@@ -2095,6 +2100,12 @@
     "goForward": "下一頁"
   },
   "fileTransfer": {
+    "removeRecord": "移除記錄",
+    "direction": "方向",
+    "directionUpload": "上傳",
+    "directionDownload": "下載",
+    "sourcePath": "來源",
+    "targetPath": "目標",
     "externalConflict": "遠端檔案已被修改。上傳將覆寫其目前內容，本機修改已保留。",
     "ftpWaiting": "正在等待 FTP 連線…",
     "ftpReconnecting": "正在重新連線 FTP…",
@@ -2112,11 +2123,11 @@
     "completed": "已完成",
     "cancelling": "正在取消",
     "delete": "刪除",
-    "deleteConfirmDesc": "確定從傳輸清單中刪除「%{name}」嗎？",
+    "deleteConfirmDesc": "僅從傳輸清單中移除此記錄，不會刪除本機或遠端檔案。",
     "restartUploadTitle": "重新上傳？",
     "restartUploadDesc": "無法確認遠端檔案狀態。是否從頭重新上傳？將重新檢查現有檔案，並詢問如何處理同名檔案。",
     "restartUpload": "重新上傳",
-    "deleteConfirmTitle": "刪除傳輸記錄",
+    "deleteConfirmTitle": "移除傳輸記錄？",
     "directoryProgress": "%{completed} / %{total} 個檔案",
     "downloadCompleted": "下載完成",
     "downloadFolderCompleted": "資料夾下載完成",

@@ -1831,6 +1831,11 @@
     "zoomOut": "Diminuir zoom"
   },
   "fileExplorer": {
+    "deleteFileTitle": "Excluir arquivo?",
+    "deleteFolderTitle": "Excluir pasta?",
+    "deleteFileAction": "Excluir arquivo",
+    "deleteFolderAction": "Excluir pasta",
+    "deletePermanentDesc": "Os arquivos ou pastas selecionados serão excluídos permanentemente. Esta ação não pode ser desfeita.",
     "pathCompletionLoading": "Carregando diretórios…",
     "pathCompletionEmpty": "Nenhum diretório correspondente",
     "pathCompletionUnavailable": "Diretório indisponível",
@@ -2095,6 +2100,12 @@
     "goForward": "Avançar"
   },
   "fileTransfer": {
+    "removeRecord": "Remover registro",
+    "direction": "Direção",
+    "directionUpload": "Envio",
+    "directionDownload": "Download",
+    "sourcePath": "Origem",
+    "targetPath": "Destino",
     "externalConflict": "O arquivo remoto foi alterado. O envio substituirá seu conteúdo atual. Suas alterações locais foram preservadas.",
     "ftpWaiting": "Aguardando conexão FTP…",
     "ftpReconnecting": "Reconectando ao FTP…",
@@ -2112,11 +2123,11 @@
     "completed": "Concluído",
     "cancelling": "Cancelando",
     "delete": "Excluir",
-    "deleteConfirmDesc": "Remover \"%{name}\" da lista de transferências?",
+    "deleteConfirmDesc": "Somente este registro será removido da lista de transferências. Os arquivos locais e remotos não serão excluídos.",
     "restartUploadTitle": "Reiniciar envio?",
     "restartUploadDesc": "Não foi possível verificar o estado do arquivo remoto. Reiniciar este envio do início? Os arquivos existentes serão verificados novamente e você poderá escolher como tratar os conflitos.",
     "restartUpload": "Reiniciar envio",
-    "deleteConfirmTitle": "Excluir registro de transferência?",
+    "deleteConfirmTitle": "Remover registro de transferência?",
     "directoryProgress": "%{completed} /%{total} arquivos",
     "downloadCompleted": "Download concluído",
     "downloadFolderCompleted": "Pasta concluída",

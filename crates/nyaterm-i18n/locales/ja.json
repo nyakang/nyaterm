@@ -1831,6 +1831,11 @@
     "zoomOut": "縮小"
   },
   "fileExplorer": {
+    "deleteFileTitle": "ファイルを削除しますか？",
+    "deleteFolderTitle": "フォルダーを削除しますか？",
+    "deleteFileAction": "ファイルを削除",
+    "deleteFolderAction": "フォルダーを削除",
+    "deletePermanentDesc": "選択したファイルまたはフォルダーは完全に削除されます。この操作は取り消せません。",
     "pathCompletionLoading": "ディレクトリを読み込み中…",
     "pathCompletionEmpty": "一致するディレクトリがありません",
     "pathCompletionUnavailable": "ディレクトリにアクセスできません",
@@ -2095,6 +2100,12 @@
     "goForward": "進む"
   },
   "fileTransfer": {
+    "removeRecord": "履歴を削除",
+    "direction": "方向",
+    "directionUpload": "アップロード",
+    "directionDownload": "ダウンロード",
+    "sourcePath": "転送元",
+    "targetPath": "転送先",
     "externalConflict": "リモートファイルが変更されています。アップロードすると現在の内容を上書きします。ローカルの変更は保持されています。",
     "ftpWaiting": "FTP 接続を待機中…",
     "ftpReconnecting": "FTP に再接続中…",
@@ -2112,11 +2123,11 @@
     "completed": "完了",
     "cancelling": "キャンセル中",
     "delete": "削除",
-    "deleteConfirmDesc": "「%{name}」を転送一覧から削除しますか？",
+    "deleteConfirmDesc": "転送一覧からこの履歴のみを削除します。ローカルやリモートのファイルは削除されません。",
     "restartUploadTitle": "アップロードをやり直しますか？",
     "restartUploadDesc": "リモートファイルの状態を確認できませんでした。最初からアップロードし直しますか？既存のファイルを再確認し、同名ファイルの処理方法を確認します。",
     "restartUpload": "アップロードをやり直す",
-    "deleteConfirmTitle": "転送記録を削除しますか？",
+    "deleteConfirmTitle": "転送履歴を削除しますか？",
     "directoryProgress": "%{completed} / %{total} ファイル",
     "downloadCompleted": "ダウンロード完了",
     "downloadFolderCompleted": "フォルダー完了",
