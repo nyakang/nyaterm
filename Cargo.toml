@@ -56,7 +56,7 @@ resolver = "3"
 exclude = ["temp", "examples/plugins/guests"]
 
 [workspace.package]
-version = "2.0.9"
+version = "2.1.0"
 edition = "2024"
 authors = ["Kang"]
 license = "Apache-2.0"
@@ -243,6 +243,11 @@ codegen-units = 1
 # override stripping and debuginfo explicitly when named stack frames are needed.
 panic = "unwind"
 strip = "symbols"
+
+# Allow parallel code generation in the application package while keeping
+# dependency codegen units and Thin LTO unchanged.
+[profile.release.package.nyaterm-app]
+codegen-units = 16
 
 # Work around the Rust 1.99.1 / LLVM SIGBUS in clearKillsForDef on macOS x64
 # while optimizing rust-i18n's large generated catalog initializer at level 3.

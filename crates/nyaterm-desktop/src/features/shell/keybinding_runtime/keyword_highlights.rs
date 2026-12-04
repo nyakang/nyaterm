@@ -152,15 +152,12 @@ impl NyaTermApp {
                 updated_rules,
                 total_rules,
             } => {
-                // The import already persisted the merged rules, so adopt them
-                // synchronously and rebase the open draft in the same update.
-                // Rebuilding the draft baseline before the new config lands in
-                // `settings` would snapshot the pre-import rules and make every
-                // later apply fail the keyword concurrency check (#1449).
+                // Adopt the persisted rules and their draft baseline together (#1449).
+                self.settings.adopt_imported_keyword_config(config);
                 self.invalidate_paint_theme_caches();
-                self.settings.replace_keyword_config(config);
+                self.refresh_visible_terminal_surfaces(cx);
                 self.forget_text_inputs("keyword.highlight.");
-                self.rebase_open_settings_draft(cx);
+                self.request_settings_panel_refresh(cx);
                 self.shell.set_status(format!(
                     "imported {imported_rules} keyword highlight rule(s), updated {updated_rules}, total {total_rules}"
                 ));

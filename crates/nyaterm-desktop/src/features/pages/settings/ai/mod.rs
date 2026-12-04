@@ -4,7 +4,7 @@ mod mcp_activity;
 mod mcp_setup;
 mod mcp_tasks;
 mod models;
-mod rules;
+pub(super) mod rules;
 mod section;
 
 use crate::theme::ThemePalette;

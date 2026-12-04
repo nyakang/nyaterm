@@ -375,6 +375,14 @@
     "showLabel": "显示工具名称"
   },
   "ai": {
+    "ruleEditor": {
+      "empty": "暂无规则，点击“添加”创建 AI 功能。",
+      "noPrompt": "尚未填写提示词",
+      "unnamed": "未命名规则",
+      "expand": "编辑规则",
+      "collapse": "收起规则",
+      "name": "名称"
+    },
     "addAgent": "添加 Agent",
     "attachFile": "添加文件",
     "attachImage": "添加图片",
@@ -695,7 +703,7 @@
     "agentAwaitingApproval": "等待确认执行…",
     "agentCommandExecutionMode": "命令执行策略",
     "agentCustomInstructions": "内置 Agent 附加指令",
-    "agentCustomInstructionsDesc": "追加到内置 NyaTerm Agent 的默认指令，从下一次请求起生效。留空使用默认行为，不影响 Ask、Codex、Claude Code 或命令审批。指令会发送给模型供应商，请勿填写敏感信息。",
+    "agentCustomInstructionsDesc": "追加到内置 NyaTerm Agent 的默认指令。保存设置后用于新启动的 Agent 任务，正在运行的任务继续使用原有指令。留空使用默认行为，不影响 Ask、外部 Agent 或命令审批。指令会发送给模型供应商，请勿填写敏感信息。",
     "agentCustomInstructionsPlaceholder": "例如：优先使用只读诊断命令，回答保持简洁。",
     "agentExecuting": "正在执行命令…",
     "agentMaxSteps": "Agent 最大步数",
@@ -3076,6 +3084,7 @@
     "usersMeaning": "系统记录的登录会话，不代表所有 SSH 连接。"
   },
   "savedConnections": {
+    "tags": "标签",
     "address": "地址",
     "openFileManager": "打开文件管理器",
     "openFileManagerSftpDisabled": "打开文件管理器（SFTP 已禁用）",

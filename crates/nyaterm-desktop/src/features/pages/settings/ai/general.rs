@@ -360,14 +360,9 @@ impl SettingsPanel {
                             .text_color(rgb(palette.text))
                             .child(t!("ai.agentCustomInstructions")),
                     )
-                    .child(
-                        div().w_full().min_w_0().child(
-                            self.existing_text_input_box(
-                                "ai.input.agent-custom-instructions",
-                                true,
-                            ),
-                        ),
-                    )
+                    .child(div().w_full().min_w_0().child(
+                        self.existing_text_input_box("ai.input.agent-custom-instructions", true),
+                    ))
                     .child(
                         div()
                             .text_size(px(12.))

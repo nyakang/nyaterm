@@ -2766,15 +2766,17 @@ fn provider_edits_keep_running_snapshot_and_deletion_cancels_inactive_run() {
         .base_url = Some("http://localhost:12345/v1".into());
     state.add_settings_manual_model(&id, "test-model");
     let mut request: nyaterm_core::ai::AiChatRequest = serde_json::from_value(
-        serde_json::json!({"mode":"ask","action":"explain_output","userInput":"test"}),
+        serde_json::json!({"mode":"agent","action":"explain_output","userInput":"test"}),
     )
     .unwrap();
     request.model_id = state.settings.config.default_model_id.clone();
-    state.begin_chat_request("test".into(), AiMode::Ask, None);
+    state.settings.config.agent_custom_instructions = "original-instructions".into();
+    state.begin_chat_request("test".into(), AiMode::Agent, None);
     let initial = state.provider_session(&request).unwrap();
     let mut config = state.settings_config_cloned();
     config.agent_command_execution_mode = nyaterm_core::AgentCommandExecutionMode::Auto;
     config.agent_step_timeout_ms = Some(4321);
+    config.agent_custom_instructions = "edited-instructions".into();
     config
         .provider_credentials
         .iter_mut()
@@ -2792,8 +2794,12 @@ fn provider_edits_keep_running_snapshot_and_deletion_cancels_inactive_run() {
         state.run_settings().agent_step_timeout_ms,
         initial.settings.agent_step_timeout_ms
     );
+    assert_eq!(
+        state.run_settings().agent_custom_instructions,
+        "original-instructions"
+    );
     assert!(state.chat.pending);
-    state.begin_chat_request("new".into(), AiMode::Ask, None);
+    state.begin_chat_request("new".into(), AiMode::Agent, None);
     let next = state.provider_session(&request).unwrap();
     assert!(!Arc::ptr_eq(&initial, &next));
     assert_eq!(
@@ -2801,6 +2807,10 @@ fn provider_edits_keep_running_snapshot_and_deletion_cancels_inactive_run() {
         nyaterm_core::AgentCommandExecutionMode::Auto
     );
     assert_eq!(state.run_settings().agent_step_timeout_ms, Some(4321));
+    assert_eq!(
+        state.run_settings().agent_custom_instructions,
+        "edited-instructions"
+    );
     assert!(
         next.settings
             .provider_credentials
@@ -3118,4 +3128,51 @@ fn attachment_only_message_uses_its_file_name_as_the_conversation_title() {
     assert_eq!(state.conversation_title().as_deref(), Some("诊断日志.txt"));
     assert!(state.chat_messages()[0].content.is_empty());
     assert_eq!(state.chat_messages()[0].attachments.len(), 1);
+}
+
+#[test]
+fn rule_disclosure_is_independent_per_list_and_keeps_drafts_until_settings_close() {
+    use crate::models::{AiActionEditorField, AiActionListKind};
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    let terminal = AiActionListKind::Terminal;
+    let file = AiActionListKind::File;
+    assert_eq!(state.action_editor().expanded(terminal), None);
+    assert_eq!(state.action_editor().expanded(file), None);
+    state.add_settings_action(terminal, "first".into());
+    state.add_settings_action(file, "first".into());
+    state.add_settings_action(terminal, "second".into());
+    assert_eq!(state.action_editor().expanded(terminal), Some("second"));
+    assert_eq!(state.action_editor().expanded(file), Some("first"));
+    state.apply_settings_action_input(
+        terminal,
+        "second",
+        AiActionEditorField::Prompt,
+        "draft prompt".into(),
+    );
+    let expected = state.pending_settings();
+    state.toggle_settings_action_editor(terminal, "second");
+    assert_eq!(state.action_editor().expanded(terminal), None);
+    state.toggle_settings_action_editor(terminal, "missing");
+    assert_eq!(state.action_editor().expanded(terminal), None);
+    state.toggle_settings_action_editor(terminal, "second");
+    assert_eq!(state.pending_settings(), expected);
+    assert_eq!(
+        state.settings_action_value(terminal, "second", AiActionEditorField::Prompt),
+        "draft prompt"
+    );
+    state.toggle_settings_action_enabled(terminal, "second");
+    assert_eq!(state.action_editor().expanded(terminal), Some("second"));
+    state.remove_settings_action(terminal, "first");
+    assert_eq!(state.action_editor().expanded(terminal), Some("second"));
+    state.remove_settings_action(terminal, "second");
+    assert_eq!(state.action_editor().expanded(terminal), None);
+    assert_eq!(state.action_editor().expanded(file), Some("first"));
+    state.close_settings_editors();
+    assert_eq!(state.action_editor().expanded(file), None);
+    assert_eq!(
+        state.settings_action_value(file, "first", AiActionEditorField::Name),
+        "Custom AI action"
+    );
 }

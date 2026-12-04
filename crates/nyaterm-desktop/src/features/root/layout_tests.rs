@@ -56,8 +56,9 @@ fn compact_tabs_fit_the_title_bar_and_focus_bottom_tools_preserve_terminal_geome
     let tab = cx
         .debug_bounds("session-tab-local")
         .expect("integrated tab");
-    assert_eq!(tab.size.height, px(28.));
-    assert!(tab.origin.y >= px(0.) && tab.bottom() <= px(40.));
+    let title_height = app.read_with(cx, |app, _| px(app.workspace_title_bar_height()));
+    assert_eq!(tab.size.height, title_height - px(1.));
+    assert!(tab.origin.y >= px(0.) && tab.bottom() <= title_height);
     assert!(tab.size.width >= px(96.));
 
     app.update(cx, |app, cx| app.toggle_workspace_focus(cx));

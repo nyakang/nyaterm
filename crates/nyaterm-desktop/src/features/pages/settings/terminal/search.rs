@@ -74,7 +74,7 @@ impl SettingsPanel {
                             .rounded_md()
                             .border_1()
                             .border_color(rgb(palette.border))
-                            .bg(rgb(palette.input))
+                            .bg(rgb(palette.surface))
                             .px_4()
                             .py_6()
                             .flex()
@@ -91,7 +91,7 @@ impl SettingsPanel {
                             .rounded_md()
                             .border_1()
                             .border_color(rgb(palette.border))
-                            .bg(rgb(palette.input))
+                            .bg(rgb(palette.surface))
                             .overflow_hidden()
                             .children(engines.into_iter().enumerate().map(|(index, engine)| {
                                 let is_open = expanded_index == Some(index);
@@ -344,7 +344,6 @@ impl SettingsPanel {
                                             div()
                                                 .border_t_1()
                                                 .border_color(rgb(palette.border))
-                                                .bg(rgb(palette.bg))
                                                 .px_3()
                                                 .py_3()
                                                 .flex()
@@ -418,7 +417,6 @@ fn search_engine_icon_picker(
     div()
         .border_t_1()
         .border_color(rgb(palette.border))
-        .bg(rgb(palette.bg))
         .px_3()
         .py_2()
         .grid()

@@ -164,6 +164,55 @@ mod tests {
     use std::net::TcpListener;
 
     #[test]
+    fn worker_bindings_restore_counters_after_errors_and_unwinding() {
+        use nyaterm_core::cloud_sync::io::CloudSyncIoStats;
+        use std::sync::{Arc, Mutex};
+
+        let original = Arc::new(Mutex::new(CloudSyncIoStats::default()));
+        let task = Arc::new(Mutex::new(CloudSyncIoStats::default()));
+        super::with_stats(original.clone(), || {
+            let result: Result<(), ()> = super::with_stats(task.clone(), || {
+                super::record(|stats| stats.requests += 1);
+                Err(())
+            });
+            assert!(result.is_err());
+            super::record(|stats| stats.requests += 2);
+            let unwound = std::panic::catch_unwind(|| {
+                super::with_stats(task.clone(), || {
+                    super::record(|stats| stats.requests += 3);
+                    panic!("fixture worker panic");
+                });
+            });
+            assert!(unwound.is_err());
+            super::record(|stats| stats.requests += 4);
+        });
+        assert_eq!(original.lock().unwrap().requests, 6);
+        assert_eq!(task.lock().unwrap().requests, 4);
+        assert!(super::CURRENT.with_borrow(Option::is_none));
+    }
+
+    #[test]
+    fn concurrent_threads_are_isolated_unless_explicitly_bound_to_the_task() {
+        use nyaterm_core::cloud_sync::io::CloudSyncIoStats;
+        use std::sync::{Arc, Mutex};
+
+        let task = Arc::new(Mutex::new(CloudSyncIoStats::default()));
+        super::with_stats(task.clone(), || {
+            std::thread::scope(|scope| {
+                let task = task.clone();
+                scope.spawn(move || {
+                    assert!(super::CURRENT.with_borrow(Option::is_none));
+                    super::record(|stats| stats.requests += 100);
+                    super::with_stats(task, || super::record(|stats| stats.requests += 2));
+                    assert!(super::CURRENT.with_borrow(Option::is_none));
+                });
+                super::record(|stats| stats.requests += 1);
+            });
+        });
+        assert_eq!(task.lock().unwrap().requests, 3);
+    }
+
+    #[test]
     fn cloud_sync_http_metrics_include_digest_retries_and_partial_failed_bodies() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());

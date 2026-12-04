@@ -4,6 +4,71 @@ use gpui::AppContext as _;
 use gpui::TestAppContext;
 
 #[test]
+fn agent_custom_instructions_are_staged_until_apply_and_cancel_restores_saved_text() {
+    use crate::models::{AiInputField, SettingsTab};
+    use nyaterm_store::StoreDomain;
+
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx);
+    let instructions = "Prefer read-only diagnostics.\n先检查日志。";
+    app.update(&mut cx, |app, cx| {
+        app.begin_settings_draft(cx);
+        app.ensure_settings_tab_inputs(SettingsTab::AiGeneral, cx);
+        app.apply_ai_input(
+            AiInputField::AgentCustomInstructions,
+            instructions.into(),
+            cx,
+        );
+        assert!(app.settings_draft_dirty());
+        let stored = app
+            .store_blocking_client()
+            .request_fn(StoreDomain::Ai, |store| store.load_ai_settings())
+            .unwrap();
+        assert!(stored.agent_custom_instructions.is_empty());
+        app.apply_settings_draft(false, cx);
+    });
+    finish_settings_apply(&app, &mut cx);
+    app.update(&mut cx, |app, cx| {
+        let stored = app
+            .store_blocking_client()
+            .request_fn(StoreDomain::Ai, |store| store.load_ai_settings())
+            .unwrap();
+        assert_eq!(stored.agent_custom_instructions, instructions);
+        app.reset_text_input("ai.input.agent-custom-instructions", "discarded", cx);
+        app.apply_ai_input(
+            AiInputField::AgentCustomInstructions,
+            "discarded".into(),
+            cx,
+        );
+        app.cancel_settings(cx);
+        assert_eq!(
+            app.ai.settings_config().agent_custom_instructions,
+            instructions
+        );
+        assert_eq!(
+            app.existing_text_input("ai.input.agent-custom-instructions")
+                .unwrap()
+                .read(cx)
+                .value(cx),
+            instructions
+        );
+        app.begin_settings_draft(cx);
+        app.apply_ai_input(AiInputField::AgentCustomInstructions, String::new(), cx);
+        app.apply_settings_draft(false, cx);
+    });
+    finish_settings_apply(&app, &mut cx);
+    app.update(&mut cx, |app, _| {
+        let stored = app
+            .store_blocking_client()
+            .request_fn(StoreDomain::Ai, |store| store.load_ai_settings())
+            .unwrap();
+        assert!(stored.agent_custom_instructions.is_empty());
+        assert!(!app.settings_draft_dirty());
+    });
+}
+
+#[test]
 fn fixed_http_mcp_token_is_masked_and_follows_settings_apply_and_cancel() {
     use nyaterm_core::ai::mcp_http::validate_http_token;
     use nyaterm_core::cloud_sync::MASKED_SECRET_VALUE;

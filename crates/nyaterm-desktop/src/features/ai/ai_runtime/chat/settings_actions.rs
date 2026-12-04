@@ -112,7 +112,10 @@ impl NyaTermApp {
         // The new row draws a name and a prompt, so the add is what builds both.
         self.ensure_ai_action_inputs(kind, &id, cx);
         let name_id = Self::ai_action_text_input_id(kind, &id, AiActionEditorField::Name);
-        self.focus_text_input_if_present(&name_id, window, cx);
+        // Focus the input component even before the newly expanded row is drawn.
+        if let Some(input) = self.existing_text_input(&name_id) {
+            input.update(cx, |input, cx| input.focus_with_cursor_at_end(window, cx));
+        }
         self.persist_ai_settings_now(cx);
     }
 

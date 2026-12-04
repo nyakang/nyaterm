@@ -331,6 +331,9 @@ fn saved_telnet_connect_observes_the_first_prompt_without_sending_saved_login_in
             Err(error) => panic!("Telnet fixture accept failed: {error}"),
         }
     };
+    // Accepted sockets inherit O_NONBLOCK on macOS. The peer uses blocking
+    // reads with timeouts below, independently of the listener's polling mode.
+    peer.set_nonblocking(false).unwrap();
     peer.write_all(b"Press RETURN to get started\r\nUsername:")
         .unwrap();
     peer.set_read_timeout(Some(Duration::from_millis(150)))
