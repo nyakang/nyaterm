@@ -3084,6 +3084,7 @@
     "usersMeaning": "系統記錄的登入工作階段，不代表所有 SSH 連線。"
   },
   "savedConnections": {
+    "tags": "標籤",
     "address": "位址",
     "openFileManager": "開啟檔案管理員",
     "openFileManagerSftpDisabled": "開啟檔案管理員（SFTP 已停用）",

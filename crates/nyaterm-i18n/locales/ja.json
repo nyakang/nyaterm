@@ -3084,6 +3084,7 @@
     "usersMeaning": "システムに記録されたログインセッションです。すべての SSH 接続ではありません。"
   },
   "savedConnections": {
+    "tags": "タグ",
     "address": "アドレス",
     "openFileManager": "ファイルマネージャーを開く",
     "openFileManagerSftpDisabled": "ファイルマネージャーを開く（SFTP 無効）",

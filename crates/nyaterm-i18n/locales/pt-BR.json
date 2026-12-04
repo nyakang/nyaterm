@@ -3084,6 +3084,7 @@
     "usersMeaning": "Sessões de login gravadas pelo sistema; nem todas as conexões SSH."
   },
   "savedConnections": {
+    "tags": "Etiquetas",
     "address": "Endereço",
     "openFileManager": "Abra o gerenciador de arquivos",
     "openFileManagerSftpDisabled": "Abra o Gerenciador de Arquivos (SFTP desativado)",

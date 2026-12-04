@@ -3084,6 +3084,7 @@
     "usersMeaning": "System-recorded login sessions; not every SSH connection."
   },
   "savedConnections": {
+    "tags": "Tags",
     "address": "Address",
     "openFileManager": "Open File Manager",
     "openFileManagerSftpDisabled": "Open File Manager (SFTP disabled)",

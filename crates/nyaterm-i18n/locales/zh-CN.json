@@ -3084,6 +3084,7 @@
     "usersMeaning": "系统记录的登录会话，不代表所有 SSH 连接。"
   },
   "savedConnections": {
+    "tags": "标签",
     "address": "地址",
     "openFileManager": "打开文件管理器",
     "openFileManagerSftpDisabled": "打开文件管理器（SFTP 已禁用）",
