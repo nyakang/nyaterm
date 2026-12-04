@@ -633,12 +633,9 @@ fn connection_config(session: &MobaSession, username: String) -> ConnectionType 
             username,
             domain: String::new(),
             backend: "builtin".to_string(),
-            // MobaXterm has no NLA toggle: its client negotiates the security
-            // layer with the server. Starting from the product default
-            // (`use_nla = true`) would advertise only HYBRID/CredSSP and break
-            // servers that offer just STANDARD_RDP_SECURITY (xrdp, older
-            // Windows, embedded devices). Keep the rest of the defaults and
-            // explicitly leave NLA off for imported sessions.
+            // The source has no NLA preference. Start with TLS, and let the
+            // existing recovery enable NLA if the server explicitly requires
+            // it. Neither setting enables Standard RDP Security.
             security: RdpSecuritySettings {
                 use_nla: false,
                 ..RdpSecuritySettings::default()

@@ -1,6 +1,4 @@
-use super::errors::{
-    format_rdp_error, rdp_error_should_retry_with_nla, rdp_error_standard_security_selected,
-};
+use super::errors::{format_rdp_error, rdp_error_should_retry_with_nla};
 use super::input::POINTER_MOVE_INTERVAL;
 use super::lifecycle::cancel_rdp_reconnect_schedule;
 use crate::features::NyaTermApp;
@@ -796,25 +794,15 @@ impl NyaTermApp {
                     && !should_reconnect
                     && rdp_error_should_retry_with_nla(&error.message)
                     && self.retry_rdp_with_nla(session_id, cx);
-                // Mirror recovery for that opposite mismatch: a server that only
-                // offers standard RDP security rejects the HYBRID-only
-                // advertisement. One automatic downgrade keeps the user moving;
-                // a second rejection still fails with the disable-NLA guidance.
-                let retried_without_nla = fatal
-                    && !should_reconnect
-                    && !retried_with_nla
-                    && rdp_error_standard_security_selected(&error.message)
-                    && self.retry_rdp_without_nla(session_id, cx);
                 if fatal
                     && !should_reconnect
                     && !retried_with_nla
-                    && !retried_without_nla
                     && let Some(session) = self.remote_desktop.sessions.get_mut(session_id)
                 {
                     session.state = RemoteDesktopViewState::Failed;
                     cancel_rdp_reconnect_schedule(session);
                 }
-                if !should_reconnect && !retried_with_nla && !retried_without_nla {
+                if !should_reconnect && !retried_with_nla {
                     let auth_disabled = self.rdp_session_auth_disabled(session_id);
                     self.shell
                         .set_status(format_rdp_error(&error, auth_disabled));

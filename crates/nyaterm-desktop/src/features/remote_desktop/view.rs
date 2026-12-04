@@ -18,6 +18,7 @@ use nyaterm_ui::NyaSelectableText;
 use crate::features::NyaTermApp;
 use crate::widgets::small_button;
 
+use super::runtime::errors::rdp_error_standard_security_selected;
 use super::runtime::lifecycle::RemoteDesktopRecovery;
 use super::runtime::{
     format_remote_desktop_error, rdp_error_is_logon_failure, rdp_error_requires_nla,
@@ -169,6 +170,9 @@ impl NyaTermApp {
             let nla_required = rdp && rdp_error_requires_nla(&error.message);
             let logon_failed = rdp && rdp_error_is_logon_failure(&error.message);
             let no_auth_nla = nla_required && auth_disabled && !native_backend;
+            let offer_native_backend = !native_backend
+                && rdp
+                && (no_auth_nla || rdp_error_standard_security_selected(&error.message));
             let edit_auth = auth_disabled && (nla_required || logon_failed) && !native_backend;
             let reenter_password = logon_failed && !auth_disabled && !native_backend;
             let details_open = session.error_details_open;
@@ -324,7 +328,7 @@ impl NyaTermApp {
                                 }),
                             ))
                         })
-                        .when(no_auth_nla && cfg!(windows), |row| {
+                        .when(offer_native_backend && cfg!(windows), |row| {
                             let native_id = session_id.clone();
                             row.child(
                                 div()
