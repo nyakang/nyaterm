@@ -1,3 +1,5 @@
+mod font_drag;
+
 use super::SettingsPanel;
 use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
 use crate::features::NyaTermApp;
@@ -781,10 +783,19 @@ fn dragging_font_handles_reorders_only_the_target_stack_and_saves_on_apply() {
         });
         vcx.simulate_mouse_move(start, None, modifiers);
         vcx.simulate_mouse_down(start, MouseButton::Left, modifiers);
-        vcx.simulate_mouse_move(start + point(px(8.), px(0.)), MouseButton::Left, modifiers);
+        draw(&app, vcx);
+        let direction = if end.y < start.y { -1. } else { 1. };
+        vcx.simulate_mouse_move(
+            start + point(px(0.), px(8. * direction)),
+            MouseButton::Left,
+            modifiers,
+        );
         vcx.update(|_, cx| assert!(cx.has_active_drag(), "{source} must start a drag"));
         if neighbor.is_some() {
-            let dy = if end.y < start.y { px(-8.) } else { px(8.) };
+            draw(&app, vcx);
+            let lifted_y = vcx.debug_bounds(source).unwrap().center().y;
+            assert!((lifted_y - start.y - px(8. * direction)).abs() < px(1.));
+            let dy = px(16. * direction);
             vcx.simulate_mouse_move(start + point(px(0.), dy), MouseButton::Left, modifiers);
             draw(&app, vcx);
             let lifted_y = vcx.debug_bounds(source).unwrap().center().y;
