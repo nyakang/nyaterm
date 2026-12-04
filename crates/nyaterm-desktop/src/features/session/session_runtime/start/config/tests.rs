@@ -1,6 +1,6 @@
 use crate::features::session::session_runtime::start::config::SshSessionConfigBuildContext;
 use crate::features::session::session_runtime::start::config::credentials::{
-    inline_connection_password, load_ssh_connection_password_with_context,
+    ftp_login_from_auth, inline_connection_password, load_ssh_connection_password_with_context,
     saved_connection_password_id, stored_connection_password_id,
 };
 use crate::features::session::session_runtime::start::config::ssh::build_ssh_session_config_with_context;
@@ -9,9 +9,11 @@ use crate::features::session::{
 };
 use crate::test_support::{TestConfigDir, blocking_test_store};
 use nyaterm_core::{
-    AiExecutionProfile, ConnectionAuth, ConnectionType, SavedConnection, SftpCwdFollowMode,
-    SftpSettings, SshAlgorithmMode, SshAlgorithmPreferences, SshProfile, SshTerminalType,
+    AiExecutionProfile, ConnectionAuth, ConnectionType, SavedConnection, SecretString,
+    SftpCwdFollowMode, SftpSettings, SshAlgorithmMode, SshAlgorithmPreferences, SshProfile,
+    SshTerminalType,
 };
+use nyaterm_files::ftp::FtpLogin;
 use nyaterm_store::StoreDomain;
 use nyaterm_transport::SshSessionProfile;
 use std::path::Path;
@@ -465,6 +467,84 @@ fn ftp_saved_password_ids_load_connection_and_account_credentials() {
         saved_connection_password_id(&account).as_deref(),
         Some("account-password")
     );
+
+    let account_id_only = connection(ConnectionAuth {
+        mode: "password".to_string(),
+        account_id: Some("account-only".to_string()),
+        password_source: Some(ConnectionPasswordSource::Account),
+        ..ConnectionAuth::default()
+    });
+    assert_eq!(
+        saved_connection_password_id(&account_id_only).as_deref(),
+        Some("account-only"),
+        "FTP saved accounts must be loaded by account_id even without password_id"
+    );
+
+    let connection_source_with_stale_account = connection(ConnectionAuth {
+        mode: "password".to_string(),
+        account_id: Some("stale-account".to_string()),
+        password_source: Some(ConnectionPasswordSource::Connection),
+        ..ConnectionAuth::default()
+    });
+    assert_eq!(
+        saved_connection_password_id(&connection_source_with_stale_account),
+        None,
+        "a connection-scoped password must not fall back to a stale account_id"
+    );
+
+    let connection_source_with_both_ids = connection(ConnectionAuth {
+        mode: "password".to_string(),
+        account_id: Some("stale-account".to_string()),
+        password_id: Some("direct-password".to_string()),
+        password_source: Some(ConnectionPasswordSource::Connection),
+        ..ConnectionAuth::default()
+    });
+    assert_eq!(
+        saved_connection_password_id(&connection_source_with_both_ids).as_deref(),
+        Some("direct-password"),
+        "connection-scoped auth must prefer password_id over a stale account_id"
+    );
+}
+
+#[test]
+fn ftp_login_from_auth_preserves_empty_and_whitespace_passwords() {
+    let auth = ConnectionAuth {
+        mode: "password".to_string(),
+        ..ConnectionAuth::default()
+    };
+
+    let login =
+        ftp_login_from_auth(Some(&auth), "ftp-user", None).expect("empty password is valid");
+    let FtpLogin::Password { password, .. } = login else {
+        panic!("password mode must stay a password login");
+    };
+    assert!(password.expose_secret().is_empty());
+
+    let login = ftp_login_from_auth(Some(&auth), "ftp-user", Some(SecretString::from("   ")))
+        .expect("whitespace is part of the secret");
+    let FtpLogin::Password { password, .. } = login else {
+        panic!("password mode must stay a password login");
+    };
+    assert_eq!(password.expose_secret(), "   ");
+
+    let locked = ConnectionAuth {
+        mode: "password".to_string(),
+        has_password: true,
+        ..ConnectionAuth::default()
+    };
+    assert_eq!(
+        ftp_login_from_auth(Some(&locked), "ftp-user", None).unwrap_err(),
+        rust_i18n::t!("passwordManager.lockedConnectionPassword").to_string()
+    );
+
+    let anonymous = ConnectionAuth {
+        mode: "none".to_string(),
+        ..ConnectionAuth::default()
+    };
+    assert!(matches!(
+        ftp_login_from_auth(Some(&anonymous), "", None).expect("anonymous login"),
+        FtpLogin::Anonymous { .. }
+    ));
 }
 
 #[test]

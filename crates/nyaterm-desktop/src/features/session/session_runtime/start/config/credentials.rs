@@ -1,5 +1,6 @@
 use crate::features::session::session_runtime::start::config::SshSessionConfigBuildContext;
-use nyaterm_core::{ConnectionAuth, ConnectionType, SavedConnection};
+use nyaterm_core::{ConnectionAuth, ConnectionType, SavedConnection, SecretString};
+use nyaterm_files::ftp::FtpLogin;
 use nyaterm_store::{StoreBlockingClient, StoreDomain};
 use nyaterm_transport::{
     SshAgentStoredKey, SshAgentStoredKeyProvider, SshAgentStoredKeySnapshot, SshKeyAuthConfig,
@@ -58,6 +59,29 @@ pub(in crate::features::session::session_runtime::start) fn inline_connection_pa
     }
     None
 }
+
+/// Build an FTP login from an already-resolved password.
+///
+/// FTP permits an empty password; whether the server accepts it is the
+/// server's decision. A locked password is still an error, and whitespace is
+/// preserved because it can be part of the secret.
+pub(in crate::features::session::session_runtime::start) fn ftp_login_from_auth(
+    auth: Option<&ConnectionAuth>,
+    username: &str,
+    password: Option<SecretString>,
+) -> Result<FtpLogin, String> {
+    let auth = auth.cloned().unwrap_or_default();
+    if auth.mode == "none" {
+        return Ok(FtpLogin::anonymous(username.to_string()));
+    }
+    if auth.has_password {
+        return Err(rust_i18n::t!("passwordManager.lockedConnectionPassword").to_string());
+    }
+    Ok(FtpLogin::password(
+        username.to_string(),
+        password.unwrap_or_default(),
+    ))
+}
 pub(in crate::features::session::session_runtime::start) fn saved_connection_password_id(
     connection: &SavedConnection,
 ) -> Option<String> {
@@ -69,7 +93,31 @@ pub(in crate::features::session::session_runtime::start) fn saved_connection_pas
             .map(str::to_string);
     }
     if matches!(connection.config, ConnectionType::Ftp { .. }) {
-        return stored_connection_password_id(connection.auth.as_ref());
+        let auth = connection.auth.as_ref()?;
+        if auth.mode == "none" {
+            return None;
+        }
+        // An inline password wins over stored references, but an empty inline
+        // value must not hide a saved account/password entry.
+        if auth
+            .password
+            .as_deref()
+            .is_some_and(|password| !password.is_empty() && !auth.has_password)
+        {
+            return None;
+        }
+        // Match the draft resolver: account ids are only consulted when the
+        // authentication mode is account-backed. A stale account_id on a
+        // connection-scoped password must not override its password_id.
+        let id = if auth.uses_account_password() {
+            auth.saved_account_id()
+        } else {
+            auth.password_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+        };
+        return id.map(str::to_string);
     }
     if !matches!(
         &connection.config,
