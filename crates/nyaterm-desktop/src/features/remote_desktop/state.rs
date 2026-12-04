@@ -162,10 +162,6 @@ pub(super) struct RemoteDesktopSessionState {
     /// transition and the connecting overlay must stop covering the desktop.
     #[cfg(windows)]
     pub(super) native_surface_ready: bool,
-    /// When `native_surface_ready` was observed; drives the login-completion
-    /// timeout that finally promotes the session to `Connected`.
-    #[cfg(windows)]
-    pub(super) native_surface_ready_at: Option<Instant>,
 }
 
 impl Default for RemoteDesktopSessionState {
@@ -218,8 +214,6 @@ impl Default for RemoteDesktopSessionState {
             native_rdp: None,
             #[cfg(windows)]
             native_surface_ready: false,
-            #[cfg(windows)]
-            native_surface_ready_at: None,
         }
     }
 }

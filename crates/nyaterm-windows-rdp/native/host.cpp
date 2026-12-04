@@ -465,7 +465,11 @@ extern "C" int32_t nya_rdp_reconnect(NyaRdpHost* host, uint32_t width, uint32_t 
     if (host->closing) return E_UNEXPECTED;
     if (width < 200 || width > 8192 || height < 200 || height > 8192) return E_INVALIDARG;
     ControlReconnectStatus status = controlReconnectStarted;
-    return host->client->Reconnect(width, height, &status);
+    const HRESULT result = host->client->Reconnect(width, height, &status);
+    if (FAILED(result)) return result;
+    // S_OK can still mean the control blocked the reconnect. Do not tell the
+    // controller to await a new logon that will never arrive.
+    return status == controlReconnectStarted ? S_OK : E_PENDING;
 } catch (...) { return E_FAIL; }
 
 extern "C" int32_t nya_rdp_smart_sizing(NyaRdpHost* host, uint32_t enabled) noexcept try {
