@@ -1385,7 +1385,7 @@
     "rdpReconnectAttempts": "Tentatives",
     "rdpSecurity": "Sécurité",
     "rdpUseNla": "Authentification au niveau du réseau",
-    "rdpUseNlaDesc": "Utiliser NLA/CredSSP lorsque l'hôte distant le prend en charge.",
+    "rdpUseNlaDesc": "Exiger NLA/CredSSP. Désactivez cette option uniquement pour utiliser TLS sans NLA.",
     "rdpAdministrativeSession": "Demander une session d’administration",
     "rdpAdministrativeSessionDesc": "Le serveur détermine l’attribution de la session d’administration.",
     "rdpWidth": "Largeur",
@@ -5124,6 +5124,8 @@
     "exitFullscreen": "Quitter le plein écran",
     "showingFullscreen": "Cette session est affichée en plein écran.",
     "fullscreen": "Plein écran",
+    "refitRequested": "Résolution distante redemandée pour correspondre à la fenêtre",
+    "refitWindow": "Réajuster à la fenêtre",
     "presentedFingerprint": "Empreinte présentée",
     "previousFingerprint": "Empreinte précédemment approuvée",
     "reject": "Rejeter",
@@ -5133,6 +5135,8 @@
     "trustAndRemember": "Approuver et se souvenir",
     "trustOnce": "Approuver une fois",
     "waitingFrame": "Préparation de l’image du bureau…",
+    "rdpStandardSecurityUnsupported": "Le serveur a sélectionné la sécurité RDP standard, que le moteur intégré ne peut pas utiliser pour cette connexion. Activez TLS sur le serveur ou utilisez le moteur natif Windows sous Windows.",
+    "rdpTlsSelected": "Le serveur a sélectionné TLS sans NLA. Vos paramètres de sécurité sont inchangés. Vérifiez la configuration du serveur ou désactivez manuellement NLA si vous souhaitez utiliser TLS sans NLA.",
     "rdpNlaRequired": "La négociation RDP a échoué : l’hôte cible exige l’authentification au niveau du réseau (NLA). Activez NLA et fournissez un mot de passe pour cette connexion.",
     "rdpNlaRequiredNoAuth": "L’hôte cible exige NLA, mais cette connexion utilise le mode Sans authentification. Utilisez un mot de passe ou le moteur natif Windows (ActiveX).",
     "rdpLogonFailed": "L’authentification RDP a échoué : l’hôte cible a refusé le nom d’utilisateur ou le mot de passe.",
@@ -5140,7 +5144,8 @@
     "rdpSwitchToNativeBackend": "Utiliser le moteur natif Windows",
     "rdpSwitchToBuiltinBackend": "Utiliser le moteur intégré",
     "rdpReenterPassword": "Saisir à nouveau le mot de passe",
-    "rdpTechnicalDetails": "Détails techniques"
+    "rdpTechnicalDetails": "Détails techniques",
+    "rdpCopyError": "Copier l'erreur"
   },
   "updater": {
     "packageAuthorizing": "En attente de l’authentification système ou installation de la mise à jour…",

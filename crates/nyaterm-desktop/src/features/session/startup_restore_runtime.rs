@@ -3,10 +3,8 @@ use nyaterm_core::{
     AiExecutionProfile, RestorableOpenTab, RestorablePaneNode, RestorableWorkspacePaneNode,
 };
 use nyaterm_remote_desktop::{
-    RdpClipboardConfig, RdpDisplayConfig, RdpReconnectConfig, RdpSessionConfig, VncClipboardConfig,
-    VncDisplayConfig, VncReconnectConfig, VncSecurityConfig, VncSessionConfig, parse_rdp_backend,
-    parse_rdp_certificate_policy, parse_rdp_clipboard_mode, parse_vnc_scale_mode,
-    parse_vnc_security_mode,
+    VncClipboardConfig, VncDisplayConfig, VncReconnectConfig, VncSecurityConfig, VncSessionConfig,
+    parse_vnc_scale_mode, parse_vnc_security_mode,
 };
 use nyaterm_store::{StoreDomain, store_request};
 use nyaterm_transport::{LocalSessionConfig, SessionInfo};
@@ -685,48 +683,17 @@ impl NyaTermApp {
             {
                 return false;
             }
-            if let nyaterm_core::ConnectionType::Rdp {
-                host,
-                port,
-                username,
-                domain,
-                backend,
-                security,
-                display,
-                clipboard,
-                redirection,
-                reconnect,
-            } = &connection.config
-            {
+            if matches!(&connection.config, nyaterm_core::ConnectionType::Rdp { .. }) {
+                // Build the restored RDP launch config through the same helper the
+                // new-connection path uses. The old inline copy skipped the
+                // "no authentication" NLA suppression and never inlined the saved
+                // password, so a restored session could negotiate NLA against a
+                // standard-security-only host and then demand a password (#1451).
                 let session_id = nyaterm_core::uuid();
-                let mut config = RdpSessionConfig {
-                    relay: None,
-                    backend: match parse_rdp_backend(backend) {
-                        Ok(backend) => backend,
-                        Err(error) => {
-                            self.shell.set_status(error.to_string());
-                            return false;
-                        }
-                    },
-                    windows_authentication: security.windows_authentication.clone(),
-                    name: connection.name.clone(),
-                    host: host.clone(),
-                    port: *port,
-                    username: username.clone(),
-                    domain: domain.clone(),
-                    password: None,
-                    use_nla: security.use_nla,
-                    certificate_policy: parse_rdp_certificate_policy(&security.certificate_policy),
-                    administrative_session: security.administrative_session,
-                    display: RdpDisplayConfig::from(display),
-                    clipboard: RdpClipboardConfig {
-                        mode: parse_rdp_clipboard_mode(&clipboard.mode),
-                    },
-                    reconnect: RdpReconnectConfig {
-                        enabled: reconnect.enabled,
-                        max_attempts: reconnect.max_attempts,
-                    },
-                    redirection: redirection.into(),
+                let Ok(SessionLaunchConfig::Rdp(mut config)) =
+                    self.saved_remote_desktop_launch_config(&connection, None)
+                else {
+                    return false;
                 };
                 config.normalize_backend_settings();
                 self.remote_desktop.insert_disconnected(session_id.clone());

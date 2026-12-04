@@ -32,7 +32,10 @@ impl NyaTermApp {
             .collect::<Vec<_>>();
         if let Some(id) = context.session_id.as_deref() {
             let mut actions = Vec::new();
-            for action in [SessionToolbarAction::Fullscreen] {
+            for action in [
+                SessionToolbarAction::Fullscreen,
+                SessionToolbarAction::RefitWindow,
+            ] {
                 let Some(enabled) = context.action_enabled(action) else {
                     continue;
                 };
@@ -41,6 +44,7 @@ impl NyaTermApp {
                         t!("remoteDesktop.exitFullscreen")
                     }
                     SessionToolbarAction::Fullscreen => t!("remoteDesktop.fullscreen"),
+                    SessionToolbarAction::RefitWindow => t!("remoteDesktop.refitWindow"),
                 };
                 let mut item = TitleMenuDefinition::action(label)
                     .icon(action.icon(context.fullscreen_active))
@@ -49,9 +53,11 @@ impl NyaTermApp {
                         session_id: id.to_string(),
                         action,
                     });
-                item = item.shortcut(
-                    self.display_shortcut_for("view.toggleRdpFullscreen", "Ctrl+Shift+Alt+F11"),
-                );
+                if let SessionToolbarAction::Fullscreen = action {
+                    item = item.shortcut(
+                        self.display_shortcut_for("view.toggleRdpFullscreen", "Ctrl+Shift+Alt+F11"),
+                    );
+                }
                 if !enabled {
                     item = item.status(
                         t!("headerStatus.temporarilyUnavailable"),
@@ -90,6 +96,9 @@ impl NyaTermApp {
                         },
                         self.display_shortcut_for("view.toggleRdpFullscreen", "Ctrl+Shift+Alt+F11")
                     ),
+                    SessionToolbarAction::RefitWindow => {
+                        t!("remoteDesktop.refitWindow").to_string()
+                    }
                 };
                 let enabled = context.action_enabled(action) == Some(true);
                 let tooltip = if enabled {
@@ -123,6 +132,7 @@ impl SessionToolbarAction {
         match self {
             Self::Fullscreen if fullscreen_active => "icons/session/exit-fullscreen.svg",
             Self::Fullscreen => "icons/session/fullscreen.svg",
+            Self::RefitWindow => "icons/session/refit-window.svg",
         }
     }
 }

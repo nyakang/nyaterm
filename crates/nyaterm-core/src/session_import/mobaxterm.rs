@@ -633,7 +633,13 @@ fn connection_config(session: &MobaSession, username: String) -> ConnectionType 
             username,
             domain: String::new(),
             backend: "builtin".to_string(),
-            security: RdpSecuritySettings::default(),
+            // The source has no NLA preference. Start with TLS, and let the
+            // existing recovery enable NLA if the server explicitly requires
+            // it. Neither setting enables Standard RDP Security.
+            security: RdpSecuritySettings {
+                use_nla: false,
+                ..RdpSecuritySettings::default()
+            },
             display: RdpDisplaySettings::default(),
             clipboard: RdpClipboardSettings::default(),
             redirection: RdpRedirectionSettings::default(),

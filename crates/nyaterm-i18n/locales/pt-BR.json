@@ -1385,7 +1385,7 @@
     "rdpReconnectAttempts": "Tentativas",
     "rdpSecurity": "Segurança",
     "rdpUseNla": "Autenticação em nível de rede",
-    "rdpUseNlaDesc": "Use NLA/CredSSP quando o host remoto oferecer suporte.",
+    "rdpUseNlaDesc": "Exigir NLA/CredSSP. Desative apenas se quiser conectar usando TLS sem NLA.",
     "rdpAdministrativeSession": "Solicite uma sessão administrativa",
     "rdpAdministrativeSessionDesc": "Solicite uma sessão administrativa; o servidor determina a atribuição da sessão.",
     "rdpWidth": "Largura",
@@ -5124,6 +5124,8 @@
     "exitFullscreen": "Sair da tela inteira",
     "showingFullscreen": "Esta sessão está sendo exibida em tela cheia.",
     "fullscreen": "Tela cheia",
+    "refitRequested": "Resolução remota solicitada novamente para corresponder à janela",
+    "refitWindow": "Reajustar à janela",
     "presentedFingerprint": "Impressão digital apresentada",
     "previousFingerprint": "Impressão digital anteriormente confiável",
     "reject": "Rejeitar",
@@ -5133,6 +5135,8 @@
     "trustAndRemember": "Confie e lembre-se",
     "trustOnce": "Confie uma vez",
     "waitingFrame": "Preparando a imagem da área de trabalho...",
+    "rdpStandardSecurityUnsupported": "O servidor selecionou a segurança RDP padrão, que o mecanismo integrado não pode usar nesta conexão. Ative TLS no servidor ou use o mecanismo nativo do Windows no Windows.",
+    "rdpTlsSelected": "O servidor selecionou TLS sem NLA. Suas configurações de segurança não foram alteradas. Verifique a configuração do servidor ou desative NLA manualmente se quiser usar TLS sem NLA.",
     "rdpNlaRequired": "A negociação RDP falhou: o host de destino exige autenticação no nível da rede (NLA). Ative a NLA e forneça uma senha para esta conexão.",
     "rdpNlaRequiredNoAuth": "O host de destino exige NLA, mas esta conexão usa Sem autenticação. Use autenticação por senha ou o backend nativo do Windows (ActiveX).",
     "rdpLogonFailed": "A autenticação RDP falhou: o host de destino rejeitou o nome de usuário ou a senha.",
@@ -5140,7 +5144,8 @@
     "rdpSwitchToNativeBackend": "Usar o backend nativo do Windows",
     "rdpSwitchToBuiltinBackend": "Usar o backend integrado",
     "rdpReenterPassword": "Inserir a senha novamente",
-    "rdpTechnicalDetails": "Detalhes técnicos"
+    "rdpTechnicalDetails": "Detalhes técnicos",
+    "rdpCopyError": "Copiar erro"
   },
   "updater": {
     "packageAuthorizing": "Aguardando autorização do sistema ou instalando a atualização…",

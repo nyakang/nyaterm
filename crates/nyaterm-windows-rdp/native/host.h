@@ -39,6 +39,7 @@ int32_t nya_rdp_start(NyaRdpHost*) noexcept;
 int32_t nya_rdp_viewport(NyaRdpHost*, const NyaRdpRect*, uint32_t) noexcept;
 int32_t nya_rdp_reparent(NyaRdpHost*, uintptr_t) noexcept;
 int32_t nya_rdp_resize(NyaRdpHost*, uint32_t, uint32_t, uint32_t) noexcept;
+int32_t nya_rdp_reconnect(NyaRdpHost*, uint32_t, uint32_t) noexcept;
 int32_t nya_rdp_smart_sizing(NyaRdpHost*, uint32_t) noexcept;
 int32_t nya_rdp_focus(NyaRdpHost*, uint32_t) noexcept;
 int32_t nya_rdp_poll(NyaRdpHost*, NyaRdpEvent*) noexcept;

@@ -46,6 +46,38 @@ pub(in crate::features::remote_desktop) fn rdp_error_requires_nla(message: &str)
         || lower.contains("enhanced rdp security with credssp")
 }
 
+/// Only the server's selected protocol determines this mismatch. The client's
+/// HYBRID advertisement alone says nothing about the server's capabilities.
+fn server_selected_protocol(message: &str, protocol: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    lower
+        .split_once("server selected ")
+        .is_some_and(|(_, selected)| {
+            selected
+                .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+                .next()
+                == Some(protocol)
+        })
+}
+
+pub(in crate::features::remote_desktop) fn rdp_error_standard_security_selected(
+    message: &str,
+) -> bool {
+    server_selected_protocol(message, "standard_rdp_security")
+}
+
+fn rdp_error_tls_selected(message: &str) -> bool {
+    server_selected_protocol(message, "ssl")
+}
+
+/// Upgrade only a server's explicit NLA requirement; never change a configured
+/// security policy in response to a different selected protocol.
+pub(in crate::features::remote_desktop) fn rdp_error_should_retry_with_nla(message: &str) -> bool {
+    rdp_error_requires_nla(message)
+        && !rdp_error_standard_security_selected(message)
+        && !rdp_error_tls_selected(message)
+}
+
 pub(in crate::features::remote_desktop) fn rdp_error_is_logon_failure(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     lower.contains("status_logon_failure") || lower.contains("0xc000006d")
@@ -57,6 +89,12 @@ pub(in crate::features::remote_desktop) fn rdp_error_guidance(
     message: &str,
     auth_disabled: bool,
 ) -> Option<String> {
+    if rdp_error_standard_security_selected(message) {
+        return Some(t!("remoteDesktop.rdpStandardSecurityUnsupported").to_string());
+    }
+    if rdp_error_tls_selected(message) {
+        return Some(t!("remoteDesktop.rdpTlsSelected").to_string());
+    }
     if rdp_error_requires_nla(message) {
         return Some(if auth_disabled {
             t!("remoteDesktop.rdpNlaRequiredNoAuth").to_string()
@@ -112,8 +150,12 @@ pub(in crate::features::remote_desktop) fn format_remote_desktop_error(
 
 #[cfg(test)]
 mod tests {
-    use super::{format_rdp_error, rdp_error_requires_nla, sanitize_error_message};
-    use nyaterm_remote_desktop::{RdpError, RdpErrorKind};
+    use super::{
+        format_rdp_error, format_remote_desktop_error, rdp_error_requires_nla,
+        rdp_error_should_retry_with_nla, rdp_error_standard_security_selected,
+        sanitize_error_message,
+    };
+    use nyaterm_remote_desktop::{RdpError, RdpErrorKind, RemoteDesktopError};
 
     #[test]
     fn negotiation_rejection_is_recognized_despite_credssp_wording() {
@@ -122,6 +164,78 @@ mod tests {
         assert!(rdp_error_requires_nla(message));
         let error = RdpError::new(RdpErrorKind::Authentication, message.to_string());
         assert!(format_rdp_error(&error, false).contains("NLA"));
+    }
+
+    #[test]
+    fn standard_security_negotiation_explains_backend_limit() {
+        nyaterm_i18n::preload().expect("catalog");
+        let message = "Negotiation: [Initiation] reason: client advertised HYBRID | HYBRID_EX, but server selected STANDARD_RDP_SECURITY";
+        assert!(rdp_error_standard_security_selected(message));
+        assert!(!rdp_error_requires_nla(message));
+        let rendered = format_remote_desktop_error(
+            &RemoteDesktopError::from(RdpError::new(
+                RdpErrorKind::Negotiation,
+                message.to_string(),
+            )),
+            false,
+        );
+        assert!(
+            rendered.contains("TLS"),
+            "guidance should explain the TLS requirement: {rendered}"
+        );
+        // Neither NLA setting enables standard RDP security in the helper.
+        assert!(!rendered.contains("启用 NLA") && !rendered.contains("Enable NLA"));
+    }
+
+    #[test]
+    fn standard_security_error_does_not_trigger_nla_flip() {
+        // The exact #1451 message: NLA is advertised but the server only offers
+        // standard security. Enabling NLA here would replay the failed handshake.
+        let mismatch = "Negotiation: [Initiation] reason: client advertised HYBRID | HYBRID_EX, but server selected STANDARD_RDP_SECURITY";
+        assert!(!rdp_error_requires_nla(mismatch));
+        assert!(rdp_error_standard_security_selected(mismatch));
+        assert!(!rdp_error_should_retry_with_nla(mismatch));
+
+        // The reverse signal (server demands CredSSP) must still auto-retry.
+        let demands_nla = "server requires Enhanced RDP Security with CredSSP";
+        assert!(rdp_error_should_retry_with_nla(demands_nla));
+    }
+
+    #[test]
+    fn tls_and_other_selections_do_not_claim_standard_security_or_change_nla() {
+        let tls = "client advertised HYBRID | HYBRID_EX, but server selected SSL";
+        assert!(super::rdp_error_tls_selected(tls));
+        assert!(!rdp_error_standard_security_selected(tls));
+        assert!(!rdp_error_should_retry_with_nla(tls));
+        for selected in [
+            "HYBRID",
+            "SSL_WITH_UNKNOWN_SUFFIX",
+            "STANDARD_RDP_SECURITY_OTHER",
+            "RDSAAD",
+        ] {
+            let message = format!("client advertised HYBRID, but server selected {selected}");
+            assert!(!rdp_error_standard_security_selected(&message));
+            assert!(!super::rdp_error_tls_selected(&message));
+        }
+        assert!(!rdp_error_standard_security_selected(
+            "client advertised HYBRID"
+        ));
+    }
+
+    #[test]
+    fn mutual_nla_signals_do_not_cross_classify() {
+        // A server-demanding-NLA message must not be read as standard-only.
+        assert!(!rdp_error_standard_security_selected(
+            "server requires Enhanced RDP Security with CredSSP"
+        ));
+        // Plain TLS requirements must not trigger the disable-NLA guidance.
+        assert!(!rdp_error_standard_security_selected(
+            "SSL_REQUIRED_BY_SERVER"
+        ));
+        // An unrelated HYBRID mention without an advertisement is not enough.
+        assert!(!rdp_error_standard_security_selected(
+            "HYBRID_REQUIRED_BY_SERVER"
+        ));
     }
 
     #[test]

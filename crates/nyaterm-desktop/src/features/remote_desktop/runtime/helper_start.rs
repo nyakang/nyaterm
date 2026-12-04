@@ -89,15 +89,28 @@ impl NyaTermApp {
         };
         let token = session.start_token.clone();
         let id = session_id.to_string();
-        self.remote_desktop
-            .helper_launches
-            .insert(id.clone(), token.clone());
         let component = match &config {
             SessionLaunchConfig::Rdp(_) => NativeComponentId::Rdp,
             SessionLaunchConfig::Vnc(_) => NativeComponentId::Vnc,
             SessionLaunchConfig::Spice(_) => NativeComponentId::Spice,
             _ => return,
         };
+        if let Some(launch) = development_helper_override(component) {
+            // Development override: launch the locally built helper straight
+            // away instead of the installed (signed, immutable) component.
+            // Iterating on a helper fix would otherwise require packaging and
+            // signing a new component build for every change.
+            tracing::warn!(
+                executable = %launch.executable.display(),
+                ?component,
+                "native helper override is active; skipping the installed component"
+            );
+            self.spawn_remote_desktop_helper_with_component(session_id, config, launch, cx);
+            return;
+        }
+        self.remote_desktop
+            .helper_launches
+            .insert(id.clone(), token.clone());
         let request_id = id.clone();
         let request_token = token.clone();
         self.ensure_native_component(
@@ -264,6 +277,39 @@ impl NyaTermApp {
         })
         .detach();
     }
+}
+
+/// A locally built helper selected by environment variable, bypassing the
+/// installed component package. Intended for development: the installed
+/// package is signed and immutable, so iterating on helper code otherwise
+/// requires packaging and signing a fresh component build.
+fn development_helper_override(
+    component: nyaterm_core::plugins::native::NativeComponentId,
+) -> Option<nyaterm_core::plugins::native::NativeLaunch> {
+    use nyaterm_core::plugins::native::NativeComponentId;
+
+    let variable = match component {
+        NativeComponentId::Rdp => "NYATERM_RDP_HELPER",
+        NativeComponentId::Vnc => "NYATERM_VNC_HELPER",
+        NativeComponentId::Spice => "NYATERM_SPICE_HELPER",
+        _ => return None,
+    };
+    let executable = std::env::var_os(variable).filter(|value| !value.is_empty())?;
+    let executable = std::path::PathBuf::from(executable);
+    if !executable.is_file() {
+        tracing::warn!(
+            variable,
+            path = %executable.display(),
+            "ignoring the native helper override: it is not a file"
+        );
+        return None;
+    }
+    let root = executable.parent()?.to_path_buf();
+    Some(nyaterm_core::plugins::native::NativeLaunch {
+        executable,
+        root,
+        lease: Arc::new(()),
+    })
 }
 
 #[cfg(test)]

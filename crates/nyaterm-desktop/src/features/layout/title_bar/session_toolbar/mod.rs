@@ -6,7 +6,7 @@ mod tests;
 
 use gpui::{Context, Window};
 use nyaterm_core::models::ssh_runtime::SshRuntimeMode;
-use nyaterm_remote_desktop::RemoteDesktopViewState;
+use nyaterm_remote_desktop::{RdpDisplayMode, RemoteDesktopViewState};
 
 use crate::features::NyaTermApp;
 use crate::models::{HeaderStatusMode, SessionLaunchConfig, WorkspaceTabId};
@@ -68,6 +68,15 @@ impl NyaTermApp {
                         && state == Some(RemoteDesktopViewState::Connected)
                         && !pending),
             );
+            // A manual refit only makes sense when the desktop is negotiated to
+            // follow the panel; fixed-size sessions hide the action entirely.
+            if matches!(
+                &metadata.launch_config,
+                SessionLaunchConfig::Rdp(config) if config.display.mode == RdpDisplayMode::FitWindow
+            ) {
+                context.capabilities.refit =
+                    Some(state == Some(RemoteDesktopViewState::Connected) && !pending);
+            }
         }
         context
     }
@@ -93,6 +102,9 @@ impl NyaTermApp {
         match action {
             SessionToolbarAction::Fullscreen => {
                 self.toggle_remote_desktop_fullscreen(session_id, window, cx);
+            }
+            SessionToolbarAction::RefitWindow => {
+                self.refit_remote_desktop_window(session_id, cx);
             }
         }
     }

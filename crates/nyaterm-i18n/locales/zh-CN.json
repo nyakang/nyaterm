@@ -1385,7 +1385,7 @@
     "rdpReconnectAttempts": "重试次数",
     "rdpSecurity": "安全",
     "rdpUseNla": "网络级身份验证",
-    "rdpUseNlaDesc": "远程主机支持时使用 NLA/CredSSP。",
+    "rdpUseNlaDesc": "连接时要求 NLA/CredSSP。仅在明确需要使用不带 NLA 的 TLS 连接时关闭。",
     "rdpAdministrativeSession": "请求管理会话",
     "rdpAdministrativeSessionDesc": "请求管理会话，实际会话分配由服务端决定。",
     "rdpWidth": "宽度",
@@ -5124,6 +5124,8 @@
     "exitFullscreen": "退出全屏",
     "showingFullscreen": "此会话正在全屏显示。",
     "fullscreen": "全屏",
+    "refitRequested": "已按当前窗口大小重新请求远程分辨率",
+    "refitWindow": "重新适应窗口",
     "presentedFingerprint": "当前证书指纹",
     "previousFingerprint": "此前信任的证书指纹",
     "reject": "拒绝",
@@ -5133,6 +5135,8 @@
     "trustAndRemember": "信任并记住",
     "trustOnce": "仅本次信任",
     "waitingFrame": "正在准备桌面画面…",
+    "rdpStandardSecurityUnsupported": "服务器选择了标准 RDP 安全层，内置后端无法以此方式连接。请在服务器上启用 TLS，或在 Windows 上使用 Windows 原生后端。",
+    "rdpTlsSelected": "服务器选择了不带 NLA 的 TLS。连接的安全设置未被更改。请检查服务器配置；如果确实要使用不带 NLA 的 TLS，请手动关闭此连接的 NLA。",
     "rdpNlaRequired": "RDP 协商失败：目标主机要求网络级身份验证（NLA）。请为此连接启用 NLA 并提供密码。",
     "rdpNlaRequiredNoAuth": "目标主机要求网络级身份验证（NLA），但当前连接设置为「无认证」，无法启用 NLA。请改用密码认证并提供凭据，或切换为 Windows 原生（ActiveX）后端。",
     "rdpLogonFailed": "RDP 认证失败：目标主机拒绝了用户名或密码。",
@@ -5140,7 +5144,8 @@
     "rdpSwitchToNativeBackend": "用 Windows 原生后端连接",
     "rdpSwitchToBuiltinBackend": "使用内置后端连接",
     "rdpReenterPassword": "重新输入密码",
-    "rdpTechnicalDetails": "技术详情"
+    "rdpTechnicalDetails": "技术详情",
+    "rdpCopyError": "复制错误信息"
   },
   "updater": {
     "packageAuthorizing": "正在等待系统授权或安装更新…",

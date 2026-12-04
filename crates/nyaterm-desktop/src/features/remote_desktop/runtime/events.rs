@@ -1,4 +1,4 @@
-use super::errors::{format_rdp_error, rdp_error_requires_nla};
+use super::errors::{format_rdp_error, rdp_error_should_retry_with_nla};
 use super::input::POINTER_MOVE_INTERVAL;
 use super::lifecycle::cancel_rdp_reconnect_schedule;
 use crate::features::NyaTermApp;
@@ -787,9 +787,12 @@ impl NyaTermApp {
                 // A server that demands CredSSP rejects the negotiation before any
                 // password is checked. Recover by turning NLA on for this session
                 // instead of showing an unreadable "enhanced RDP security" failure.
+                // The standard-security-only mismatch is the opposite condition and
+                // is deliberately excluded: flipping NLA on there would replay the
+                // exact negotiation the server just rejected (see #1451).
                 let retried_with_nla = fatal
                     && !should_reconnect
-                    && rdp_error_requires_nla(&error.message)
+                    && rdp_error_should_retry_with_nla(&error.message)
                     && self.retry_rdp_with_nla(session_id, cx);
                 if fatal
                     && !should_reconnect
