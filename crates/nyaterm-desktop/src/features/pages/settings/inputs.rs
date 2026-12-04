@@ -1500,9 +1500,13 @@ mod tests {
                 "https://dav.example.com",
                 "the emit must reach apply_input through the subscription"
             );
-            assert_eq!(
-                app.cloud_sync.status(),
-                "Cloud sync settings edited.",
+            // Other app fixtures can change the process-wide locale between
+            // the event and this assertion. Resolve each catalog explicitly.
+            assert!(
+                nyaterm_i18n::available_locales().iter().any(|locale| {
+                    app.cloud_sync.status()
+                        == rust_i18n::t!("settings.syncSettingsEdited", locale = locale.as_ref())
+                }),
                 "the event handler must set the edited status"
             );
             assert!(
@@ -1611,19 +1615,30 @@ mod tests {
     /// background completion flush publishes the outcome into the panel
     /// snapshot. The panel's `with_app` click wrapper refreshes unconditionally
     /// on its own, so this drives the job directly: the completion handler
-    /// alone has to reflush the snapshot. The endpoint is a just-released
-    /// listener, so the webdav client is refused immediately and the job fails
-    /// fast instead of hanging on a real departure.
+    /// alone has to reflush the snapshot. A bound, non-listening socket reserves
+    /// the endpoint throughout the test, so connections are refused without
+    /// another test claiming the port or a fork inheriting a live listener.
     #[test]
     fn finished_cloud_sync_connection_test_reflushes_the_panel_snapshot() {
+        assert_failed_cloud_sync_test_reflushes_snapshot("en");
+    }
+
+    #[test]
+    fn finished_cloud_sync_connection_test_reflushes_the_chinese_panel_snapshot() {
+        assert_failed_cloud_sync_test_reflushes_snapshot("zh-CN");
+    }
+
+    fn assert_failed_cloud_sync_test_reflushes_snapshot(language: &str) {
         let test_dir = TestConfigDir::new("nyaterm-settings-inputs");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = app(&mut cx, test_dir.path());
 
-        let probe = std::net::TcpListener::bind("127.0.0.1:0").expect("bind probe");
+        let probe = tokio::net::TcpSocket::new_v4().expect("create probe socket");
+        probe
+            .bind("127.0.0.1:0".parse().expect("loopback address"))
+            .expect("bind probe");
         let endpoint = format!("http://{}", probe.local_addr().expect("probe address"));
-        drop(probe);
 
         let persisted = cx.update_entity(&app, |app, _| {
             app.store_blocking_client()
@@ -1659,7 +1674,12 @@ mod tests {
             app.flush_settings_panel_snapshots(cx);
         });
 
-        cx.update_entity(&app, |app, cx| app.run_provider_cloud_sync_test(cx));
+        cx.update_entity(&app, |app, cx| {
+            // Match a parallel fixture changing the global locale without
+            // making this app's settings draft dirty and blocking the test.
+            nyaterm_i18n::apply_locale(language);
+            app.run_provider_cloud_sync_test(cx);
+        });
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         loop {
@@ -1678,10 +1698,14 @@ mod tests {
 
         cx.update_entity(&app, |app, cx| {
             let status = app.cloud_sync.status().to_string();
-            assert!(
-                status.contains("Cloud test failed"),
-                "expected a refusal, got: {status}"
+            // The result is typed; its display text follows the process-wide
+            // locale, which parallel app fixtures are free to change.
+            assert_eq!(
+                app.cloud_sync.live_state(),
+                CloudSyncLiveState::Failed,
+                "expected a failed connection test"
             );
+            assert!(!status.is_empty(), "the failure must have a display status");
             let presentation = &app
                 .settings_panel
                 .read(cx)
