@@ -97,8 +97,15 @@ pub(in crate::features::session::session_runtime::start) fn saved_connection_pas
         if auth.mode == "none" {
             return None;
         }
-        // An inline password wins over stored references, but an empty inline
-        // value must not hide a saved account/password entry.
+        // Match the draft resolver: resolve the selected account and its
+        // username policy before considering an old inline password.
+        if auth.uses_account_password()
+            && let Some(id) = auth.saved_account_id()
+        {
+            return Some(id.to_string());
+        }
+        // Otherwise a usable inline password wins over the connection's
+        // stored password reference. Empty input must not hide that reference.
         if auth
             .password
             .as_deref()
@@ -106,18 +113,12 @@ pub(in crate::features::session::session_runtime::start) fn saved_connection_pas
         {
             return None;
         }
-        // Match the draft resolver: account ids are only consulted when the
-        // authentication mode is account-backed. A stale account_id on a
-        // connection-scoped password must not override its password_id.
-        let id = if auth.uses_account_password() {
-            auth.saved_account_id()
-        } else {
-            auth.password_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|id| !id.is_empty())
-        };
-        return id.map(str::to_string);
+        return auth
+            .password_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string);
     }
     if !matches!(
         &connection.config,
