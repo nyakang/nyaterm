@@ -5101,6 +5101,8 @@
     "exitFullscreen": "전체 화면 종료",
     "showingFullscreen": "이 세션은 전체 화면으로 표시되고 있습니다.",
     "fullscreen": "전체 화면",
+    "refitRequested": "창 크기에 맞춰 원격 해상도를 다시 요청했습니다",
+    "refitWindow": "창에 다시 맞추기",
     "presentedFingerprint": "제시된 지문",
     "previousFingerprint": "이전에 신뢰한 지문",
     "reject": "거부",

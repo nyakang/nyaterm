@@ -65,9 +65,7 @@ pub(in crate::features::remote_desktop) fn rdp_error_standard_security_selected(
 /// negotiation the server just rejected — and contradict the disable-NLA
 /// guidance shown for that same error. Keeping the two decisions in one place
 /// makes the direction consistent between the status bar and recovery.
-pub(in crate::features::remote_desktop) fn rdp_error_should_retry_with_nla(
-    message: &str,
-) -> bool {
+pub(in crate::features::remote_desktop) fn rdp_error_should_retry_with_nla(message: &str) -> bool {
     rdp_error_requires_nla(message) && !rdp_error_standard_security_selected(message)
 }
 
@@ -169,7 +167,10 @@ mod tests {
             )),
             false,
         );
-        assert!(rendered.contains("NLA"), "guidance should mention NLA: {rendered}");
+        assert!(
+            rendered.contains("NLA"),
+            "guidance should mention NLA: {rendered}"
+        );
         // The guidance must not tell the user to enable NLA (the opposite fix).
         assert!(!rendered.contains("启用 NLA") && !rendered.contains("Enable NLA"));
     }
@@ -195,9 +196,13 @@ mod tests {
             "server requires Enhanced RDP Security with CredSSP"
         ));
         // Plain TLS requirements must not trigger the disable-NLA guidance.
-        assert!(!rdp_error_standard_security_selected("SSL_REQUIRED_BY_SERVER"));
+        assert!(!rdp_error_standard_security_selected(
+            "SSL_REQUIRED_BY_SERVER"
+        ));
         // An unrelated HYBRID mention without an advertisement is not enough.
-        assert!(!rdp_error_standard_security_selected("HYBRID_REQUIRED_BY_SERVER"));
+        assert!(!rdp_error_standard_security_selected(
+            "HYBRID_REQUIRED_BY_SERVER"
+        ));
     }
 
     #[test]

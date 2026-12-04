@@ -927,11 +927,7 @@ impl SessionFeatureState {
         if !remote {
             return;
         }
-        if let Some(request_id) = self
-            .start
-            .active_failed_request_id()
-            .map(str::to_string)
-        {
+        if let Some(request_id) = self.start.active_failed_request_id().map(str::to_string) {
             self.start.take_failed_for_retry(&request_id);
         }
     }

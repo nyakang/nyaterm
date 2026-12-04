@@ -306,10 +306,7 @@ impl NyaTermApp {
                         || this.session.is_disconnected(&tab_session)
                         || this.remote_desktop.is_session(&tab_session)
                         || this.session.start_reconnect_is_pending(&tab_session);
-                    if session_alive
-                        && !leaf_focused
-                        && !this.text_input_focused(window, cx)
-                    {
+                    if session_alive && !leaf_focused && !this.text_input_focused(window, cx) {
                         this.activate_workspace_pane(active.clone(), cx);
                         this.focus_terminal_session(active, window, cx);
                     }

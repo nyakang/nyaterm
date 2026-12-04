@@ -5101,6 +5101,8 @@
     "exitFullscreen": "退出全屏",
     "showingFullscreen": "此会话正在全屏显示。",
     "fullscreen": "全屏",
+    "refitRequested": "已按当前窗口大小重新请求远程分辨率",
+    "refitWindow": "重新适应窗口",
     "presentedFingerprint": "当前证书指纹",
     "previousFingerprint": "此前信任的证书指纹",
     "reject": "拒绝",

@@ -80,19 +80,16 @@ impl NyaTermApp {
         // stale legacy split wins the next-tab selection, and when a backend
         // release error drops the view state before the UI cleanup.
         let reconnect_pending = self.session.start_reconnect_is_pending(&session_id);
-        let terminal_tab = crate::models::WorkspaceTabId::from_layout_key(&session_id)
-            .is_terminal_session();
-        let remote_desktop_kind = self
-            .session
-            .metadata(&session_id)
-            .is_some_and(|metadata| {
-                matches!(
-                    metadata.launch_config,
-                    crate::models::SessionLaunchConfig::Rdp(_)
-                        | crate::models::SessionLaunchConfig::Vnc(_)
-                        | crate::models::SessionLaunchConfig::Spice(_)
-                )
-            });
+        let terminal_tab =
+            crate::models::WorkspaceTabId::from_layout_key(&session_id).is_terminal_session();
+        let remote_desktop_kind = self.session.metadata(&session_id).is_some_and(|metadata| {
+            matches!(
+                metadata.launch_config,
+                crate::models::SessionLaunchConfig::Rdp(_)
+                    | crate::models::SessionLaunchConfig::Vnc(_)
+                    | crate::models::SessionLaunchConfig::Spice(_)
+            )
+        });
         let orphan_session = terminal_tab
             && !self.session.has_session(&session_id)
             && !self.remote_desktop.is_session(&session_id)

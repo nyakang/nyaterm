@@ -1,5 +1,5 @@
 use gpui::TestAppContext;
-use nyaterm_remote_desktop::{RdpBackend, RdpSessionConfig};
+use nyaterm_remote_desktop::{RdpBackend, RdpDisplayMode, RdpSessionConfig};
 
 use super::policy::{SessionToolbarAction, SessionToolbarContext, ToolbarCapabilities};
 use crate::features::layout::title_bar::definition::{TitleMenuCommand, TitleMenuKind};
@@ -68,6 +68,73 @@ fn unsupported_modes_are_hidden_and_accelerators_can_be_restricted_separately() 
     assert!(context.mode_enabled(HeaderStatusMode::Host));
     assert!(!context.supports_mode(HeaderStatusMode::Gpu));
     assert!(!context.supports_mode(HeaderStatusMode::Npu));
+}
+
+#[test]
+fn refit_action_is_offered_only_for_fit_window_rdp_sessions() {
+    let root = TestConfigDir::new("nyaterm-session-toolbar-refit");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_ssh_session(&mut cx, root.path(), "ssh");
+    app.update(&mut cx, |app, _| {
+        // The default RDP display mode is fit_window: the action shows, but a
+        // disconnected session only offers it disabled.
+        let mut remote = app.session.metadata("ssh").unwrap().clone();
+        remote.ssh_config = None;
+        remote.launch_config = SessionLaunchConfig::Rdp(rdp_config());
+        app.session.register_session_metadata("rdp", remote);
+        app.remote_desktop.insert_disconnected("rdp".into());
+        app.session.select_active_session("rdp");
+        let context = app.session_toolbar_context();
+        assert_eq!(
+            context.action_enabled(SessionToolbarAction::RefitWindow),
+            Some(false)
+        );
+        assert!(!context.accepts_action("ssh", SessionToolbarAction::RefitWindow));
+        let menu = app.session_toolbar_menu_definitions();
+        assert!(menu.iter().any(|item| item.disabled
+            && matches!(
+                &item.kind,
+                TitleMenuKind::Action(Some(TitleMenuCommand::SessionToolbarAction {
+                    action: SessionToolbarAction::RefitWindow,
+                    ..
+                }))
+            )));
+
+        // A fixed-size session hides the action entirely.
+        let mut fixed = rdp_config();
+        fixed.display.mode = RdpDisplayMode::Fixed;
+        let mut remote = app.session.metadata("ssh").unwrap().clone();
+        remote.ssh_config = None;
+        remote.launch_config = SessionLaunchConfig::Rdp(fixed);
+        app.session.register_session_metadata("rdp-fixed", remote);
+        app.remote_desktop.insert_disconnected("rdp-fixed".into());
+        app.session.select_active_session("rdp-fixed");
+        let context = app.session_toolbar_context();
+        assert_eq!(
+            context.action_enabled(SessionToolbarAction::RefitWindow),
+            None
+        );
+        assert!(
+            app.session_toolbar_menu_definitions()
+                .iter()
+                .all(|item| !matches!(
+                    &item.kind,
+                    TitleMenuKind::Action(Some(TitleMenuCommand::SessionToolbarAction {
+                        action: SessionToolbarAction::RefitWindow,
+                        ..
+                    }))
+                ))
+        );
+
+        // Non-RDP sessions never carry the capability.
+        app.session.select_active_session("ssh");
+        assert_eq!(
+            app.session_toolbar_context()
+                .action_enabled(SessionToolbarAction::RefitWindow),
+            None
+        );
+    });
 }
 
 #[test]

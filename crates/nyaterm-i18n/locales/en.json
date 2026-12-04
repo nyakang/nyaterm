@@ -5101,6 +5101,8 @@
     "exitFullscreen": "Exit Full Screen",
     "showingFullscreen": "This session is displayed in full screen.",
     "fullscreen": "Full Screen",
+    "refitRequested": "Re-requested the remote resolution to match the window",
+    "refitWindow": "Refit to Window",
     "presentedFingerprint": "Presented fingerprint",
     "previousFingerprint": "Previously trusted fingerprint",
     "reject": "Reject",
