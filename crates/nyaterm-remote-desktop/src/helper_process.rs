@@ -4,7 +4,7 @@
 //! packet protocol in [`crate::ipc`] over stdin/stdout. Only the control-message
 //! vocabulary differs, so spawning, locating, and reaping the child lives here.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use crate::protocol::RdpAudioMode;
 use crate::{Packet, write_packet};
 
 /// How long a helper is given to exit on its own before it is killed.
@@ -259,28 +260,14 @@ impl StderrCapture {
             // negotiated (notably `credssp_enabled`). Keep it at info so a default
             // diagnostics export can answer "was NLA sent?" without asking users
             // to relaunch with RUST_LOG=debug.
-            Ok(summary) => {
-                if summary.error_lines.is_empty() {
-                    tracing::info!(
-                        helper = self.helper,
-                        discarded_lines = summary.discarded_lines,
-                        oversized_lines = summary.oversized_lines,
-                        read_failed = summary.read_failed,
-                        options = ?summary.options,
-                        "helper stderr summary (raw text discarded)"
-                    );
-                } else {
-                    tracing::warn!(
-                        helper = self.helper,
-                        discarded_lines = summary.discarded_lines,
-                        oversized_lines = summary.oversized_lines,
-                        read_failed = summary.read_failed,
-                        options = ?summary.options,
-                        error_lines = ?summary.error_lines,
-                        "helper stderr reported errors"
-                    );
-                }
-            }
+            Ok(summary) => tracing::info!(
+                helper = self.helper,
+                discarded_lines = summary.discarded_lines,
+                oversized_lines = summary.oversized_lines,
+                read_failed = summary.read_failed,
+                options = ?summary.options,
+                "helper stderr summary (raw text discarded)"
+            ),
             Err(_) => tracing::warn!(helper = self.helper, "helper stderr reader panicked"),
         }
     }
@@ -294,26 +281,7 @@ struct StderrSummary {
     discarded_lines: u64,
     oversized_lines: u64,
     read_failed: bool,
-    /// Bounded capture of discarded lines that look like error reports from
-    /// the helper itself. Credential-looking lines never match the keyword
-    /// filter, so secrets stay out of the diagnostics log.
-    error_lines: Vec<String>,
 }
-
-/// Keeps the first [`STDERR_ERROR_LINE_LIMIT`] bytes of a discarded line when
-/// it plausibly reports an error. Only our own helper and its embedded IronRDP
-/// stack phrase failures this way; the credential echo lines the privacy test
-/// cares about never contain these keywords.
-fn looks_like_error_line(line: &[u8]) -> bool {
-    let text = String::from_utf8_lossy(line).to_lowercase();
-    text.contains("error")
-        || text.contains("panic")
-        || text.contains("failed")
-        || text.starts_with("session:")
-}
-
-const STDERR_ERROR_LINES_LIMIT: usize = 8;
-const STDERR_ERROR_LINE_BYTES: usize = 300;
 
 #[derive(Debug, PartialEq, Eq)]
 struct SessionOptions {
@@ -330,6 +298,13 @@ struct SessionOptions {
     /// the user in — without it servers such as xrdp ignore the password.
     autologon: Option<bool>,
     administrative_session_requested: bool,
+    clipboard: Option<bool>,
+    drives: Option<bool>,
+    printers: Option<bool>,
+    ports: Option<bool>,
+    smartcard: Option<bool>,
+    microphone: Option<bool>,
+    audio: Option<RdpAudioMode>,
 }
 
 fn session_options(line: &[u8]) -> Option<SessionOptions> {
@@ -339,6 +314,14 @@ fn session_options(line: &[u8]) -> Option<SessionOptions> {
             .all(|byte| byte.is_ascii_digit())
             .then(|| value.parse().ok())
             .flatten()
+    }
+
+    fn boolean(value: &str) -> Option<bool> {
+        match value {
+            "0" => Some(false),
+            "1" => Some(true),
+            _ => None,
+        }
     }
 
     let text = std::str::from_utf8(line).ok()?.trim_end_matches('\r');
@@ -353,19 +336,44 @@ fn session_options(line: &[u8]) -> Option<SessionOptions> {
     let mut credssp_enabled = None;
     let mut autologon = None;
     let mut administrative_session_requested = None;
+    let mut clipboard = None;
+    let mut drives = None;
+    let mut printers = None;
+    let mut ports = None;
+    let mut smartcard = None;
+    let mut microphone = None;
+    let mut audio = None;
+    let mut seen = HashSet::new();
     for field in fields {
         let (name, value) = field.split_once('=')?;
+        if !seen.insert(name) {
+            return None;
+        }
         match name {
             "width" => width = decimal(value),
             "height" => height = decimal(value),
-            "scale" => desktop_scale_factor = decimal(value),
+            "scale" => desktop_scale_factor = Some(decimal(value)?),
             "depth" => color_depth = decimal(value),
             "gfx_requested" => graphics_requested = decimal(value),
             "gfx_effective" => graphics_effective = decimal(value),
             "perf" => performance_flags = u32::from_str_radix(value.strip_prefix("0x")?, 16).ok(),
             "nla" => credssp_enabled = decimal(value),
-            "autologon" => autologon = decimal(value),
+            "autologon" => autologon = Some(boolean(value)?),
             "console" => administrative_session_requested = decimal(value),
+            "clipboard" => clipboard = Some(boolean(value)?),
+            "drives" => drives = Some(boolean(value)?),
+            "printers" => printers = Some(boolean(value)?),
+            "ports" => ports = Some(boolean(value)?),
+            "smartcard" => smartcard = Some(boolean(value)?),
+            "microphone" => microphone = Some(boolean(value)?),
+            "audio" => {
+                audio = Some(match value {
+                    "NoAudio" => RdpAudioMode::NoAudio,
+                    "Local" => RdpAudioMode::Local,
+                    "Remote" => RdpAudioMode::Remote,
+                    _ => return None,
+                })
+            }
             _ => return None,
         }
     }
@@ -382,7 +390,6 @@ fn session_options(line: &[u8]) -> Option<SessionOptions> {
         || desktop_scale_factor.is_some_and(|scale| scale > 500)
         || ![16, 24, 32].contains(&color_depth)
         || performance_flags & !0x1ff != 0
-        || autologon.is_some_and(|value| value > 1)
         || [
             graphics_requested,
             graphics_effective,
@@ -403,8 +410,15 @@ fn session_options(line: &[u8]) -> Option<SessionOptions> {
         graphics_effective: graphics_effective != 0,
         performance_flags,
         credssp_enabled: credssp_enabled != 0,
-        autologon: autologon.map(|value| value != 0),
+        autologon,
         administrative_session_requested: administrative_session_requested != 0,
+        clipboard,
+        drives,
+        printers,
+        ports,
+        smartcard,
+        microphone,
+        audio,
     })
 }
 
@@ -421,15 +435,6 @@ fn collect_stderr(mut reader: impl io::Read) -> StderrSummary {
                 summary.options = Some(options);
             } else {
                 summary.discarded_lines = summary.discarded_lines.saturating_add(1);
-                if summary.error_lines.len() < STDERR_ERROR_LINES_LIMIT
-                    && looks_like_error_line(line)
-                {
-                    let mut text =
-                        String::from_utf8_lossy(&line[..line.len().min(STDERR_ERROR_LINE_BYTES)])
-                            .into_owned();
-                    text.truncate(STDERR_ERROR_LINE_BYTES);
-                    summary.error_lines.push(text);
-                }
             }
         }
         line.clear();
@@ -597,8 +602,8 @@ mod tests {
     use crate::{PROTOCOL_VERSION, RdpControlMessage, encode_control};
 
     use super::{
-        IpcWriter, RELIABLE_INPUT_LIMIT, STDERR_ERROR_LINES_LIMIT, WriterInner, WriterState,
-        collect_stderr, resolve_helper, session_options,
+        IpcWriter, RELIABLE_INPUT_LIMIT, WriterInner, WriterState, collect_stderr, resolve_helper,
+        session_options,
     };
 
     fn packet(version: u32) -> crate::Packet {
@@ -636,7 +641,6 @@ mod tests {
         assert_eq!(summary.options, Some(options));
         assert_eq!(summary.discarded_lines, 4);
         assert!(!format!("{summary:?}").contains("secret"));
-        assert!(summary.error_lines.is_empty());
         assert!(session_options(b"RDP session options console=1").is_none());
 
         let legacy = b"RDP session options width=1920 height=1080 depth=32 gfx_requested=0 gfx_effective=0 perf=0x86 nla=1 console=0";
@@ -684,32 +688,49 @@ mod tests {
     }
 
     #[test]
-    fn stderr_captures_bounded_error_lines_and_skips_private_ones() {
-        let input = b"password=secret token=hidden\nSession: resize failed: unexpected\nerror two\npanic in worker\n";
+    fn stderr_discards_secrets_even_in_errors_and_drains_arbitrary_utf8_boundaries() {
+        let mut input = b"ERROR authentication failed password=REVIEW_FAKE_SECRET\nSession: token=REVIEW_FAKE_SECRET\npanic username=REVIEW_FAKE_SECRET\n".to_vec();
+        input.extend_from_slice(format!("error {}中\n", "a".repeat(293)).as_bytes());
+        input.extend_from_slice(b"failed \xff\xfe\n");
+        input.extend_from_slice(&vec![b'x'; 8192]);
+        input.extend_from_slice(b"\nRDP session options width=800 height=600 depth=32 gfx_requested=0 gfx_effective=0 perf=0x0 nla=1 console=0\n");
         let summary = collect_stderr(input.as_slice());
-        assert_eq!(summary.discarded_lines, 4);
-        assert_eq!(
-            summary.error_lines,
-            vec![
-                "Session: resize failed: unexpected".to_string(),
-                "error two".to_string(),
-                "panic in worker".to_string(),
-            ]
-        );
-        assert!(!format!("{summary:?}").contains("secret"));
+        assert_eq!(summary.discarded_lines, 5);
+        assert_eq!(summary.oversized_lines, 1);
+        assert_eq!(summary.options.unwrap().width, 800);
+        assert!(!format!("{:?}", collect_stderr(input.as_slice())).contains("REVIEW_FAKE_SECRET"));
+    }
 
-        // The capture is bounded: only the first STDERR_ERROR_LINES_LIMIT
-        // matching lines are kept.
-        let mut many = Vec::new();
-        for _ in 0..STDERR_ERROR_LINES_LIMIT + 3 {
-            many.extend_from_slice(b"error\n");
-        }
-        let summary = collect_stderr(many.as_slice());
+    #[test]
+    fn session_options_accepts_released_and_autologon_helpers_without_retaining_unknown_text() {
+        let legacy = "RDP session options width=1920 height=1080 scale=150 depth=32 gfx_requested=1 gfx_effective=0 perf=0x86 nla=1 console=0 clipboard=1 drives=0 printers=0 ports=0 smartcard=0 microphone=0 audio=NoAudio";
+        let options = session_options(legacy.as_bytes()).unwrap();
+        assert_eq!(options.autologon, None);
+        assert_eq!(options.clipboard, Some(true));
+        assert_eq!(options.audio, Some(crate::protocol::RdpAudioMode::NoAudio));
         assert_eq!(
-            summary.discarded_lines,
-            (STDERR_ERROR_LINES_LIMIT + 3) as u64
+            session_options(format!("{legacy} autologon=1").as_bytes())
+                .unwrap()
+                .autologon,
+            Some(true)
         );
-        assert_eq!(summary.error_lines.len(), STDERR_ERROR_LINES_LIMIT);
+        for suffix in [
+            "autologon=bad",
+            "autologon=2",
+            "password=REVIEW_FAKE_SECRET",
+            "clipboard=0",
+            "scale=bad",
+            "audio=secret",
+        ] {
+            assert!(session_options(format!("{legacy} {suffix}").as_bytes()).is_none());
+        }
+        for (from, to) in [
+            ("clipboard=1", "clipboard=2"),
+            ("scale=150", "scale=bad"),
+            ("audio=NoAudio", "audio=secret"),
+        ] {
+            assert!(session_options(legacy.replace(from, to).as_bytes()).is_none());
+        }
     }
 
     #[test]
