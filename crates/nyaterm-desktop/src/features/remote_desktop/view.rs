@@ -3,10 +3,10 @@ use rust_i18n::t;
 use std::borrow::Cow;
 
 use gpui::{
-    Bounds, Context, CursorStyle, FontWeight, HoverListenerMode, IntoElement, KeyDownEvent,
-    KeyUpEvent, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    NavigationDirection, Pixels, Point, ScrollDelta, ScrollEvent, SharedString, Size, canvas, div,
-    prelude::*, px, rgb,
+    Bounds, ClipboardItem, Context, CursorStyle, FontWeight, HoverListenerMode, IntoElement,
+    KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, NavigationDirection, Pixels, Point, ScrollDelta, ScrollEvent, SharedString, Size,
+    canvas, div, prelude::*, px, rgb,
 };
 use nyaterm_remote_desktop::{
     CertificatePromptReason, CursorShape, DisplayScaleMode, DisplayTransform, LogicalPoint,
@@ -18,6 +18,7 @@ use nyaterm_ui::NyaSelectableText;
 use crate::features::NyaTermApp;
 use crate::widgets::small_button;
 
+use super::runtime::errors::rdp_error_standard_security_selected;
 use super::runtime::lifecycle::RemoteDesktopRecovery;
 use super::runtime::{
     format_remote_desktop_error, rdp_error_is_logon_failure, rdp_error_requires_nla,
@@ -169,11 +170,22 @@ impl NyaTermApp {
             let nla_required = rdp && rdp_error_requires_nla(&error.message);
             let logon_failed = rdp && rdp_error_is_logon_failure(&error.message);
             let no_auth_nla = nla_required && auth_disabled && !native_backend;
+            let offer_native_backend = !native_backend
+                && rdp
+                && (no_auth_nla || rdp_error_standard_security_selected(&error.message));
             let edit_auth = auth_disabled && (nla_required || logon_failed) && !native_backend;
             let reenter_password = logon_failed && !auth_disabled && !native_backend;
             let details_open = session.error_details_open;
             let details_id = session_id.clone();
             let technical_detail = sanitize_error_message(&error.message);
+            // Copy both the actionable guidance and the raw protocol reason in one
+            // click. Users repeatedly asked for a copyable error (#1451); the
+            // selectable technical detail alone was too hidden to discover.
+            let copy_text = format!(
+                "{}\n\n{}",
+                format_remote_desktop_error(&error, auth_disabled),
+                technical_detail
+            );
             let retry_id = session_id.clone();
             let close_id = session_id.clone();
             return div()
@@ -244,6 +256,24 @@ impl NyaTermApp {
                     div()
                         .flex()
                         .gap_2()
+                        // One-click copy of the guidance plus the raw protocol reason,
+                        // so users can paste a complete bug report without expanding
+                        // and selecting the technical detail manually (#1451).
+                        .child(
+                            div()
+                                .debug_selector(|| format!("rdp-copy-error-{session_id}"))
+                                .child(small_button(
+                                    palette,
+                                    format!("rdp-copy-error-{session_id}"),
+                                    t!("remoteDesktop.rdpCopyError"),
+                                    cx.listener(move |_, _, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            copy_text.clone(),
+                                        ));
+                                        cx.notify();
+                                    }),
+                                )),
+                        )
                         // A no-auth session cannot satisfy a server that demands NLA;
                         // retrying just replays the same rejected negotiation.
                         .when(!edit_auth, |row| {
@@ -298,7 +328,7 @@ impl NyaTermApp {
                                 }),
                             ))
                         })
-                        .when(no_auth_nla && cfg!(windows), |row| {
+                        .when(offer_native_backend && cfg!(windows), |row| {
                             let native_id = session_id.clone();
                             row.child(
                                 div()

@@ -2,7 +2,7 @@
 //! Protocol managers and feature state retain their existing single owners.
 
 pub(super) mod clipboard;
-mod errors;
+pub(super) mod errors;
 mod events;
 mod framebuffer;
 mod helper_start;

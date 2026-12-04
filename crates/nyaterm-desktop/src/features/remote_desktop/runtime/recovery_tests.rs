@@ -648,9 +648,219 @@ fn single_failed_rdp_tab_close_returns_to_the_workbench() {
             app.read(cx).shell.last_connect_failure_name().is_none(),
             "closing a failed RDP session must dismiss its failure banner"
         );
+        let app = app.read(cx);
+        assert!(
+            app.session.active_id().is_none(),
+            "the closed session must not stay active: it would pin the title bar on its id"
+        );
+        assert_eq!(
+            app.title_context_label(),
+            nyaterm_core::app_identity::AppFlavor::current().display_name(),
+            "title bar must fall back to the app name after the failed session closes"
+        );
     });
     assert!(
         cx.debug_bounds("empty-workspace-quick-commands").is_some(),
         "single failed RDP tab must fall back to the workbench after close"
     );
+}
+
+#[test]
+fn copy_error_button_copies_guidance_and_protocol_reason() {
+    crate::preload_i18n().unwrap();
+    let root = TestConfigDir::new("nyaterm-rdp-copy-error");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
+    const RAW: &str =
+        "client advertised HYBRID | HYBRID_EX, but server selected STANDARD_RDP_SECURITY";
+    app.update(&mut cx, |app, _| {
+        install(app, saved("builtin", "password"), RAW)
+    });
+    let cx = window(&mut cx, &app);
+    let button = cx.debug_bounds("rdp-copy-error-rdp").unwrap();
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let copied = cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .unwrap();
+        assert!(
+            copied.contains(RAW),
+            "copied text must include the raw protocol reason: {copied}"
+        );
+        assert!(
+            copied.contains("TLS"),
+            "copied text must include the actionable guidance: {copied}"
+        );
+    });
+}
+
+#[test]
+fn standard_security_failure_offers_native_backend_only_on_windows() {
+    let root = TestConfigDir::new("nyaterm-rdp-standard-security-native");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
+    app.update(&mut cx, |app, _| {
+        install(
+            app,
+            saved("builtin", "password"),
+            STANDARD_SECURITY_MISMATCH,
+        )
+    });
+    let cx = window(&mut cx, &app);
+    assert_eq!(cx.debug_bounds("rdp-native-rdp").is_some(), cfg!(windows));
+    #[cfg(windows)]
+    {
+        let button = cx.debug_bounds("rdp-native-rdp").unwrap();
+        cx.simulate_click(button.center(), Modifiers::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let app = app.read(cx);
+            let (config, _) = app.remote_desktop.sessions["rdp"].deferred_start.as_ref().expect("native retry planned");
+            assert_eq!(config.backend, RdpBackend::Windows);
+            assert_eq!(config.host, "127.0.0.2");
+            let saved = app.saved_remote_desktop_launch_config(app.connection_state.connection_by_id("saved").unwrap(), None).unwrap();
+            assert!(matches!(saved, SessionLaunchConfig::Rdp(config) if config.backend == RdpBackend::Builtin && config.use_nla));
+        });
+    }
+}
+
+#[test]
+fn negotiation_failures_preserve_nla_and_never_automatically_downgrade() {
+    for message in [
+        STANDARD_SECURITY_MISMATCH,
+        "client advertised HYBRID | HYBRID_EX, but server selected SSL",
+    ] {
+        let root = TestConfigDir::new("nyaterm-rdp-preserve-nla");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
+        app.update(&mut cx, |app, _| {
+            install(app, saved("builtin", "password"), message);
+        });
+        let cx = window(&mut cx, &app);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.apply_rdp_control_event(
+                    "rdp",
+                    RdpRuntimeEvent::Error {
+                        session_id: "rdp".into(),
+                        fatal: true,
+                        error: RdpError::new(RdpErrorKind::Negotiation, message),
+                    },
+                    window,
+                    cx,
+                );
+                let session = &app.remote_desktop.sessions["rdp"];
+                assert_eq!(session.state, RemoteDesktopViewState::Failed);
+                assert!(session.deferred_start.is_none());
+                assert!(app.remote_desktop.helper_launches.is_empty());
+                let SessionLaunchConfig::Rdp(config) =
+                    &app.session.metadata("rdp").unwrap().launch_config
+                else {
+                    panic!("RDP")
+                };
+                assert!(config.use_nla);
+                // Explicit ordinary retry still uses the saved security policy.
+                app.retry_rdp_runtime("rdp", cx);
+                let (launch, _) = app.remote_desktop.sessions["rdp"]
+                    .deferred_start
+                    .as_ref()
+                    .expect("ordinary retry planned");
+                assert!(launch.use_nla, "the actual retry must preserve NLA");
+                let saved = app
+                    .saved_remote_desktop_launch_config(
+                        app.connection_state.connection_by_id("saved").unwrap(),
+                        None,
+                    )
+                    .unwrap();
+                assert!(matches!(saved, SessionLaunchConfig::Rdp(config) if config.use_nla));
+                let SessionLaunchConfig::Rdp(config) =
+                    &app.session.metadata("rdp").unwrap().launch_config
+                else {
+                    panic!("RDP")
+                };
+                assert!(config.use_nla);
+            });
+        });
+    }
+}
+
+const STANDARD_SECURITY_MISMATCH: &str = "Negotiation: [Initiation] reason: client advertised HYBRID | HYBRID_EX, but server selected STANDARD_RDP_SECURITY";
+
+#[test]
+fn only_a_server_nla_requirement_can_trigger_direct_upgrade() {
+    for message in [
+        STANDARD_SECURITY_MISMATCH,
+        "client advertised HYBRID, but server selected SSL",
+        "STATUS_LOGON_FAILURE",
+    ] {
+        let root = TestConfigDir::new("nyaterm-rdp-security-direct");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
+        app.update(&mut cx, |app, cx| {
+            install(app, saved("builtin", "password"), message);
+            let SessionLaunchConfig::Rdp(config) =
+                &mut app.session.metadata_mut("rdp").unwrap().launch_config
+            else {
+                panic!("RDP")
+            };
+            config.use_nla = false;
+            assert!(!app.retry_rdp_with_nla("rdp", cx));
+            assert!(app.remote_desktop.sessions["rdp"].deferred_start.is_none());
+            let SessionLaunchConfig::Rdp(config) =
+                &app.session.metadata("rdp").unwrap().launch_config
+            else {
+                panic!("RDP")
+            };
+            assert!(!config.use_nla);
+        });
+    }
+}
+
+#[test]
+fn standard_security_error_event_fails_without_nla_restart() {
+    let root = TestConfigDir::new("nyaterm-rdp-standard-security-event");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
+    app.update(&mut cx, |app, _| {
+        install(app, saved("builtin", "password"), "initial failure");
+        let SessionLaunchConfig::Rdp(config) =
+            &mut app.session.metadata_mut("rdp").unwrap().launch_config
+        else {
+            panic!("RDP");
+        };
+        config.use_nla = false;
+    });
+    let cx = window(&mut cx, &app);
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            let event = || RdpRuntimeEvent::Error {
+                session_id: "rdp".into(),
+                fatal: true,
+                error: RdpError::new(RdpErrorKind::Negotiation, STANDARD_SECURITY_MISMATCH),
+            };
+            app.apply_rdp_control_event("rdp", event(), window, cx);
+            let session = &app.remote_desktop.sessions["rdp"];
+            assert_eq!(session.state, RemoteDesktopViewState::Failed);
+            assert!(
+                session.deferred_start.is_none(),
+                "must not restart with NLA turned on"
+            );
+            let SessionLaunchConfig::Rdp(config) =
+                &app.session.metadata("rdp").unwrap().launch_config
+            else {
+                panic!("RDP");
+            };
+            assert!(
+                !config.use_nla,
+                "NLA must stay off for a standard-only server"
+            );
+        });
+    });
 }

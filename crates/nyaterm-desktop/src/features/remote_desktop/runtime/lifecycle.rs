@@ -1,3 +1,4 @@
+use super::errors::rdp_error_should_retry_with_nla;
 use crate::features::NyaTermApp;
 use gpui::AppContext as _;
 use gpui::Context;
@@ -29,8 +30,8 @@ impl RemoteDesktopRecovery {
                 Self::RdpBackend(backend) => {
                     config.backend = backend;
                     if backend == RdpBackend::Windows {
-                        // This recovery is offered when the server requires NLA;
-                        // let the system component obtain the required credentials.
+                        // The explicitly selected system component negotiates
+                        // CredSSP support and obtains credentials itself.
                         config.use_nla = true;
                     }
                 }
@@ -924,6 +925,18 @@ impl NyaTermApp {
     /// second rejection ineligible, so a genuine credential failure still ends
     /// the session instead of looping.
     pub(super) fn retry_rdp_with_nla(&mut self, session_id: &str, cx: &mut Context<Self>) -> bool {
+        // Direct recovery must obey the same server requirement as event-driven
+        // recovery. TLS, standard security and credential failures are not an
+        // invitation to change the requested security protocol.
+        if !self
+            .remote_desktop
+            .sessions
+            .get(session_id)
+            .and_then(|session| session.error.as_ref())
+            .is_some_and(|error| rdp_error_should_retry_with_nla(&error.message))
+        {
+            return false;
+        }
         let Some(metadata) = self.session.metadata(session_id) else {
             return false;
         };

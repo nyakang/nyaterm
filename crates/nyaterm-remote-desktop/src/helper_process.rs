@@ -4,7 +4,7 @@
 //! packet protocol in [`crate::ipc`] over stdin/stdout. Only the control-message
 //! vocabulary differs, so spawning, locating, and reaping the child lives here.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use crate::protocol::RdpAudioMode;
 use crate::{Packet, write_packet};
 
 /// How long a helper is given to exit on its own before it is killed.
@@ -292,7 +293,18 @@ struct SessionOptions {
     graphics_effective: bool,
     performance_flags: u32,
     credssp_enabled: bool,
+    /// `None` when the helper predates the `autologon=` diagnostic field. A
+    /// present value is what tells us the Info Packet asked the server to log
+    /// the user in — without it servers such as xrdp ignore the password.
+    autologon: Option<bool>,
     administrative_session_requested: bool,
+    clipboard: Option<bool>,
+    drives: Option<bool>,
+    printers: Option<bool>,
+    ports: Option<bool>,
+    smartcard: Option<bool>,
+    microphone: Option<bool>,
+    audio: Option<RdpAudioMode>,
 }
 
 fn session_options(line: &[u8]) -> Option<SessionOptions> {
@@ -302,6 +314,14 @@ fn session_options(line: &[u8]) -> Option<SessionOptions> {
             .all(|byte| byte.is_ascii_digit())
             .then(|| value.parse().ok())
             .flatten()
+    }
+
+    fn boolean(value: &str) -> Option<bool> {
+        match value {
+            "0" => Some(false),
+            "1" => Some(true),
+            _ => None,
+        }
     }
 
     let text = std::str::from_utf8(line).ok()?.trim_end_matches('\r');
@@ -314,19 +334,46 @@ fn session_options(line: &[u8]) -> Option<SessionOptions> {
     let mut graphics_effective = None;
     let mut performance_flags = None;
     let mut credssp_enabled = None;
+    let mut autologon = None;
     let mut administrative_session_requested = None;
+    let mut clipboard = None;
+    let mut drives = None;
+    let mut printers = None;
+    let mut ports = None;
+    let mut smartcard = None;
+    let mut microphone = None;
+    let mut audio = None;
+    let mut seen = HashSet::new();
     for field in fields {
         let (name, value) = field.split_once('=')?;
+        if !seen.insert(name) {
+            return None;
+        }
         match name {
             "width" => width = decimal(value),
             "height" => height = decimal(value),
-            "scale" => desktop_scale_factor = decimal(value),
+            "scale" => desktop_scale_factor = Some(decimal(value)?),
             "depth" => color_depth = decimal(value),
             "gfx_requested" => graphics_requested = decimal(value),
             "gfx_effective" => graphics_effective = decimal(value),
             "perf" => performance_flags = u32::from_str_radix(value.strip_prefix("0x")?, 16).ok(),
             "nla" => credssp_enabled = decimal(value),
+            "autologon" => autologon = Some(boolean(value)?),
             "console" => administrative_session_requested = decimal(value),
+            "clipboard" => clipboard = Some(boolean(value)?),
+            "drives" => drives = Some(boolean(value)?),
+            "printers" => printers = Some(boolean(value)?),
+            "ports" => ports = Some(boolean(value)?),
+            "smartcard" => smartcard = Some(boolean(value)?),
+            "microphone" => microphone = Some(boolean(value)?),
+            "audio" => {
+                audio = Some(match value {
+                    "NoAudio" => RdpAudioMode::NoAudio,
+                    "Local" => RdpAudioMode::Local,
+                    "Remote" => RdpAudioMode::Remote,
+                    _ => return None,
+                })
+            }
             _ => return None,
         }
     }
@@ -363,7 +410,15 @@ fn session_options(line: &[u8]) -> Option<SessionOptions> {
         graphics_effective: graphics_effective != 0,
         performance_flags,
         credssp_enabled: credssp_enabled != 0,
+        autologon,
         administrative_session_requested: administrative_session_requested != 0,
+        clipboard,
+        drives,
+        printers,
+        ports,
+        smartcard,
+        microphone,
+        audio,
     })
 }
 
@@ -573,7 +628,7 @@ mod tests {
 
     #[test]
     fn stderr_keeps_only_validated_options_and_discards_private_text() {
-        let options = b"RDP session options width=1920 height=1080 scale=100 depth=32 gfx_requested=1 gfx_effective=0 perf=0x86 nla=1 console=0";
+        let options = b"RDP session options width=1920 height=1080 scale=100 depth=32 gfx_requested=1 gfx_effective=0 perf=0x86 nla=1 autologon=1 console=0";
         let mut input = b"password=secret username=private token=hidden\n\xff\n\r\n".to_vec();
         input.extend_from_slice(options);
         input.extend_from_slice(b"\r\n");
@@ -582,21 +637,31 @@ mod tests {
         let summary = collect_stderr(input.as_slice());
         let options = session_options(options).unwrap();
         assert_eq!(options.desktop_scale_factor, Some(100));
+        assert_eq!(options.autologon, Some(true));
         assert_eq!(summary.options, Some(options));
         assert_eq!(summary.discarded_lines, 4);
         assert!(!format!("{summary:?}").contains("secret"));
         assert!(session_options(b"RDP session options console=1").is_none());
 
         let legacy = b"RDP session options width=1920 height=1080 depth=32 gfx_requested=0 gfx_effective=0 perf=0x86 nla=1 console=0";
-        assert_eq!(session_options(legacy).unwrap().desktop_scale_factor, None);
+        let legacy = session_options(legacy).unwrap();
+        assert_eq!(legacy.desktop_scale_factor, None);
+        assert_eq!(legacy.autologon, None, "older helpers did not report it");
 
-        let malformed: [&[u8]; 7] = [
+        let autologon_off = b"RDP session options width=1920 height=1080 depth=32 gfx_requested=0 gfx_effective=0 perf=0x86 nla=0 autologon=0 console=0";
+        assert_eq!(
+            session_options(autologon_off).unwrap().autologon,
+            Some(false)
+        );
+
+        let malformed: [&[u8]; 8] = [
             b"RDP session options width=70000 height=1080 depth=32 gfx_requested=0 gfx_effective=0 perf=0x86 nla=1 console=0",
             b"RDP session options width=1920 height=1080 scale=501 depth=32 gfx_requested=0 gfx_effective=0 perf=0x86 nla=1 console=0",
             b"RDP session options width=1920 height=1080 depth=8 gfx_requested=0 gfx_effective=0 perf=0x86 nla=1 console=0",
             b"RDP session options width=1920 height=1080 depth=32 gfx_requested=2 gfx_effective=0 perf=0x86 nla=1 console=0",
             b"RDP session options width=1920 height=1080 depth=32 gfx_requested=0 gfx_effective=0 perf=0x200 nla=1 console=0",
             b"RDP session options width=1920 height=1080 depth=32 gfx_requested=0 gfx_effective=0 perf=0x86 nla=1 console=0 extra=1",
+            b"RDP session options width=1920 height=1080 depth=32 gfx_requested=0 gfx_effective=0 perf=0x86 nla=1 autologon=2 console=0",
             b"RDP session options width=abc height=1080 depth=32 gfx_requested=0 gfx_effective=0 perf=0x86 nla=1 console=0",
         ];
         for line in malformed {
@@ -620,6 +685,52 @@ mod tests {
         let summary = collect_stderr(input.as_slice());
         assert_eq!(summary.oversized_lines, 1);
         assert_eq!(summary.discarded_lines, 1);
+    }
+
+    #[test]
+    fn stderr_discards_secrets_even_in_errors_and_drains_arbitrary_utf8_boundaries() {
+        let mut input = b"ERROR authentication failed password=REVIEW_FAKE_SECRET\nSession: token=REVIEW_FAKE_SECRET\npanic username=REVIEW_FAKE_SECRET\n".to_vec();
+        input.extend_from_slice(format!("error {}中\n", "a".repeat(293)).as_bytes());
+        input.extend_from_slice(b"failed \xff\xfe\n");
+        input.extend_from_slice(&vec![b'x'; 8192]);
+        input.extend_from_slice(b"\nRDP session options width=800 height=600 depth=32 gfx_requested=0 gfx_effective=0 perf=0x0 nla=1 console=0\n");
+        let summary = collect_stderr(input.as_slice());
+        assert_eq!(summary.discarded_lines, 5);
+        assert_eq!(summary.oversized_lines, 1);
+        assert_eq!(summary.options.unwrap().width, 800);
+        assert!(!format!("{:?}", collect_stderr(input.as_slice())).contains("REVIEW_FAKE_SECRET"));
+    }
+
+    #[test]
+    fn session_options_accepts_released_and_autologon_helpers_without_retaining_unknown_text() {
+        let legacy = "RDP session options width=1920 height=1080 scale=150 depth=32 gfx_requested=1 gfx_effective=0 perf=0x86 nla=1 console=0 clipboard=1 drives=0 printers=0 ports=0 smartcard=0 microphone=0 audio=NoAudio";
+        let options = session_options(legacy.as_bytes()).unwrap();
+        assert_eq!(options.autologon, None);
+        assert_eq!(options.clipboard, Some(true));
+        assert_eq!(options.audio, Some(crate::protocol::RdpAudioMode::NoAudio));
+        assert_eq!(
+            session_options(format!("{legacy} autologon=1").as_bytes())
+                .unwrap()
+                .autologon,
+            Some(true)
+        );
+        for suffix in [
+            "autologon=bad",
+            "autologon=2",
+            "password=REVIEW_FAKE_SECRET",
+            "clipboard=0",
+            "scale=bad",
+            "audio=secret",
+        ] {
+            assert!(session_options(format!("{legacy} {suffix}").as_bytes()).is_none());
+        }
+        for (from, to) in [
+            ("clipboard=1", "clipboard=2"),
+            ("scale=150", "scale=bad"),
+            ("audio=NoAudio", "audio=secret"),
+        ] {
+            assert!(session_options(legacy.replace(from, to).as_bytes()).is_none());
+        }
     }
 
     #[test]

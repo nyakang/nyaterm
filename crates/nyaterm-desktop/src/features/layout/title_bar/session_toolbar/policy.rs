@@ -3,6 +3,8 @@ use crate::models::HeaderStatusMode;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SessionToolbarAction {
     Fullscreen,
+    /// Re-request the remote desktop at the current panel size.
+    RefitWindow,
 }
 
 /// Support is independent of connection readiness and of probe results.
@@ -12,6 +14,9 @@ pub(super) struct ToolbarCapabilities {
     pub accelerators: bool,
     pub host_available: bool,
     pub fullscreen: Option<bool>,
+    /// `None` hides the action entirely (non-fit-window sessions); `Some`
+    /// shows it, enabled or not.
+    pub refit: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +58,7 @@ impl SessionToolbarContext {
     pub(super) fn action_enabled(&self, action: SessionToolbarAction) -> Option<bool> {
         match action {
             SessionToolbarAction::Fullscreen => self.capabilities.fullscreen,
+            SessionToolbarAction::RefitWindow => self.capabilities.refit,
         }
     }
 
@@ -64,9 +70,12 @@ impl SessionToolbarContext {
         if width < 1024. {
             return Vec::new();
         }
-        [SessionToolbarAction::Fullscreen]
-            .into_iter()
-            .filter(|action| self.action_enabled(*action).is_some())
-            .collect()
+        [
+            SessionToolbarAction::Fullscreen,
+            SessionToolbarAction::RefitWindow,
+        ]
+        .into_iter()
+        .filter(|action| self.action_enabled(*action).is_some())
+        .collect()
     }
 }

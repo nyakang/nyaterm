@@ -214,20 +214,7 @@ fn drive_probe(
             control.commit(completed);
         }
         while let Some(event) = control.poll_connection() {
-            match event {
-                NativeRdpConnectionEvent::Connected => outcome = Some(Ok(())),
-                NativeRdpConnectionEvent::Disconnected(info) => {
-                    outcome = Some(Err(NativeRdpProbeError::new(disconnect_message(
-                        info.basic_reason,
-                        info.extended_reason,
-                    ))));
-                }
-                NativeRdpConnectionEvent::Failed(error) => {
-                    outcome = Some(Err(NativeRdpProbeError::new(error.message)));
-                }
-                NativeRdpConnectionEvent::Reconnecting
-                | NativeRdpConnectionEvent::ToggleFullscreen => {}
-            }
+            outcome = connection_outcome(event);
             // The first terminal outcome decides the test. A session that
             // authenticates and is disconnected right afterwards (for example
             // because the console session takes over) still proved the
@@ -264,6 +251,23 @@ fn drive_probe(
 }
 
 /// Close the throwaway control on its owning thread before the window dies.
+fn connection_outcome(event: NativeRdpConnectionEvent) -> Option<Result<(), NativeRdpProbeError>> {
+    match event {
+        NativeRdpConnectionEvent::Connected => Some(Ok(())),
+        NativeRdpConnectionEvent::Disconnected(info) => Some(Err(NativeRdpProbeError::new(
+            disconnect_message(info.basic_reason, info.extended_reason),
+        ))),
+        NativeRdpConnectionEvent::Failed(error) => {
+            Some(Err(NativeRdpProbeError::new(error.message)))
+        }
+        // A usable remote logon surface does not prove the credentials.
+        NativeRdpConnectionEvent::Reconnecting
+        | NativeRdpConnectionEvent::SurfaceReady
+        | NativeRdpConnectionEvent::SurfaceUsable
+        | NativeRdpConnectionEvent::ToggleFullscreen => None,
+    }
+}
+
 fn close_control(control: &mut NativeRdpControl) {
     control.request_shutdown();
     let deadline = Instant::now() + CLOSE_GRACE;
@@ -524,6 +528,23 @@ mod tests {
             "reconnect": { "enabled": true, "max_attempts": 5 }
         }))
         .expect("probe fixture")
+    }
+
+    #[test]
+    fn surface_events_never_complete_an_authentication_probe() {
+        use nyaterm_remote_desktop::activex::NativeRdpConnectionEvent;
+        assert!(super::connection_outcome(NativeRdpConnectionEvent::SurfaceReady).is_none());
+        assert!(super::connection_outcome(NativeRdpConnectionEvent::SurfaceUsable).is_none());
+        assert!(
+            super::connection_outcome(NativeRdpConnectionEvent::Connected)
+                .unwrap()
+                .is_ok()
+        );
+        assert!(
+            super::connection_outcome(NativeRdpConnectionEvent::Disconnected(Default::default()))
+                .unwrap()
+                .is_err()
+        );
     }
 
     #[test]

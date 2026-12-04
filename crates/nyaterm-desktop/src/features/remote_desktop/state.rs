@@ -156,6 +156,12 @@ pub(super) struct RemoteDesktopSessionState {
     pub(super) native_rdp_config: Option<RdpSessionConfig>,
     #[cfg(windows)]
     pub(super) native_rdp: Option<nyaterm_windows_rdp::NativeRdpControl>,
+    /// The ActiveX transport connected and the remote surface is operable.
+    /// Servers such as xrdp finish the login inside the remote session and
+    /// never report OnLoginComplete, so this arrives without a `Connected`
+    /// transition and the connecting overlay must stop covering the desktop.
+    #[cfg(windows)]
+    pub(super) native_surface_ready: bool,
 }
 
 impl Default for RemoteDesktopSessionState {
@@ -206,6 +212,8 @@ impl Default for RemoteDesktopSessionState {
             native_rdp_config: None,
             #[cfg(windows)]
             native_rdp: None,
+            #[cfg(windows)]
+            native_surface_ready: false,
         }
     }
 }
