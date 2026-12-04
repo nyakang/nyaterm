@@ -69,7 +69,7 @@ class PathSelectionTests(unittest.TestCase):
             ("scripts/plugins/build.py", {"run_python", "run_plugin_sdk"}),
             ("examples/plugins/guests/text-tools/src/lib.rs", {"run_plugin_sdk"}),
             ("examples/plugins/templates/templates/inspect.txt", {"run_plugin_sdk"}),
-            (".github/workflows/release.yml", {"run_python", "run_workflows"}),
+            (".github/workflows/release.yml", ALL),
             (".github/workflows/docs.yml", {"run_python", "run_workflows", "run_docs"}),
             (".github/actionlint.yaml", {"run_workflows"}),
         )
@@ -444,56 +444,22 @@ class WorkflowWiringTests(unittest.TestCase):
             if filename == "rust.yml":
                 self.assertIn("    types: [opened, synchronize, reopened, labeled]", events)
 
-    def test_existing_test_commands_and_tmux_matrix_are_preserved(self):
+    def test_all_test_suites_use_shared_workflow_and_keep_platform_regressions(self):
         jobs = workflow_jobs("rust.yml")
+        shared = workflow_jobs("rust-tests.yml")["test"]
+        self.assertIn("uses: ./.github/workflows/rust-tests.yml", jobs["test"])
+        self.assertIn("source_sha: ${{ github.sha }}", jobs["test"])
+        self.assertIn("ref: ${{ inputs.source_sha }}", shared)
+        self.assertIn("python scripts/ci/test_rust.py --suite ${{ matrix.suite }}", shared)
+        self.assertIn("nextest@0.9.152", shared)
         self.assertIn("cargo clippy --workspace --all-targets --locked -- -D warnings", jobs["lint"])
-        self.assertIn("cargo test --workspace --locked --no-fail-fast", jobs["test"])
-        # Selecting only --lib would silently omit desktop integration tests and doctests.
-        self.assertIn(
-            "      - name: Test desktop workspace\n"
-            "        if: matrix.suite == 'desktop'\n"
-            "        run: cargo test -p nyaterm-desktop --locked --no-fail-fast\n",
-            jobs["test"],
-        )
-        # ACP integration tests need the feature previously enabled by desktop's dev-dependency.
-        self.assertIn(
-            "cargo nextest run --workspace --locked --no-fail-fast\n"
-            "          --exclude nyaterm-desktop --exclude nyaterm-app\n"
-            "          --features nyaterm-agent-client/test-support\n",
-            jobs["test"],
-        )
-        self.assertIn(
-            "      - name: Test application crate\n"
-            "        if: matrix.suite == 'desktop'\n"
-            "        run: cargo test -p nyaterm-app --locked --no-fail-fast",
-            jobs["test"],
-        )
-        self.assertIn(
-            "cargo test --workspace --locked --exclude nyaterm-desktop\n"
-            "          --exclude nyaterm-app --doc",
-            jobs["test"],
-        )
-        self.assertIn(
-            "      - name: Install nextest\n"
-            "        if: matrix.suite == 'rest'\n"
-            "        uses: taiki-e/install-action@v2\n"
-            "        with:\n"
-            "          tool: nextest",
-            jobs["test"],
-        )
-        self.assertIn("          - label: windows-desktop", jobs["test"])
-        self.assertIn("          - label: macos-desktop", jobs["test"])
-        self.assertIn("            suite: full", jobs["test"])
-        self.assertIn("            suite: rest", jobs["test"])
-        self.assertIn("            suite: desktop", jobs["test"])
-        self.assertIn(
-            "      - name: Test SSH detached close lifecycle\n"
-            "        if: matrix.suite != 'desktop'\n"
-            "        run:",
-            jobs["test"],
-        )
-        self.assertIn("          repeated_detached_close_releases_shared_and_independent_ssh_owners\n"
-                      "          --locked -- --ignored --test-threads=1", jobs["test"])
+        for label in ("linux-x64", "macos-arm64", "macos-desktop", "windows-x64", "windows-desktop"):
+            self.assertIn(f"label: {label}", shared)
+        for case in ("local_shell_integration::lifecycle_tests", "local_shell_integration::windows_directory_tests",
+                     "windows_command_input_tests", "shared_entry_routes_native_codex_claude_and_external_calls_on_a_hidden_terminal",
+                     "repeated_detached_close_releases_shared_and_independent_ssh_owners"):
+            self.assertIn(case, shared)
+        self.assertIn("--suite windows-resources", shared)
         self.assertIn("cargo test -p nyaterm-transport --lib real_tmux --locked -- --ignored", jobs["tmux-compatibility"])
         self.assertEqual(re.findall(r"^            tmux: (.+)$", jobs["tmux-compatibility"], flags=re.M), ["3.2a", "'3.4'", "'3.8'", "system"])
 

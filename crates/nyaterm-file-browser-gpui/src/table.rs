@@ -8,6 +8,7 @@ pub fn entry_cells(
     pane_id: &str,
     entry: &SftpFileEntry,
     columns: &[(FileBrowserSortColumn, gpui::Pixels)],
+    mut name_action: Option<AnyElement>,
 ) -> Vec<AnyElement> {
     let mut cells = Vec::with_capacity(columns.len());
     for &(column, width) in columns {
@@ -57,12 +58,14 @@ pub fn entry_cells(
                             entry.identity_key()
                         )))
                         .min_w_0()
+                        .flex_1()
                         .truncate()
                         .child(text)
                         .tooltip(move |window, cx| {
                             NyaTooltip::new(tooltip.clone()).build(window, cx)
                         }),
-                );
+                )
+                .children(name_action.take());
         } else {
             if column == FileBrowserSortColumn::Size {
                 cell = cell.justify_end();

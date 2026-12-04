@@ -102,6 +102,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
             with self.subTest(publish=publish, verify=verify, package=package):
                 values = {
                     "needs.preflight.result": "success",
+                    "needs.test.result": "skipped" if reuse else "success",
                     "needs.preflight.outputs.publish": str(publish).lower(),
                     "inputs.verify_release": verify,
                     "needs.package.result": package,
@@ -113,6 +114,43 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 self.assertEqual(gate(blocks["prepare_release"], values), expected)
                 self.assertEqual(gate(blocks["release"], values), publish)
                 self.assertEqual(gate(blocks["r2"], values), publish)
+
+    def test_three_platform_gate_blocks_new_candidates_but_preserves_validated_reuse(self):
+        blocks = jobs()
+        self.assertIn("uses: ./.github/workflows/rust-tests.yml", blocks["test"])
+        self.assertIn("source_sha: ${{ needs.preflight.outputs.source_sha }}", blocks["test"])
+        for job in ("package", "focal"):
+            self.assertIn("needs: [preflight, test]", blocks[job])
+        for result in ("failure", "cancelled", "skipped"):
+            values = {
+                "needs.preflight.result": "success", "needs.test.result": result,
+                "needs.preflight.outputs.publish": "true", "inputs.verify_release": False,
+                "needs.package.result": "success", "needs.focal.result": "success", "inputs.source_run_id": "",
+            }
+            self.assertFalse(gate(blocks["prepare_release"], values))
+        snapshot = WORKFLOW.with_name("main-snapshot.yml").read_text()
+        self.assertIn("uses: ./.github/workflows/rust-tests.yml", snapshot)
+        self.assertIn("needs: [prepare, test]", snapshot)
+
+    def test_manual_rehearsal_routes_every_linux_stage_to_the_selected_runners(self):
+        blocks = jobs()
+        for name in ("preflight", "test", "package", "focal"):
+            self.assertIn("inputs.self_hosted_linux", blocks[name])
+        shared = WORKFLOW.with_name("rust-tests.yml").read_text()
+        self.assertIn("github.event_name == 'workflow_dispatch'", shared)
+        self.assertIn("ubuntu-22.04", shared)
+        self.assertIn("if: always()", shared)
+        self.assertIn("artifacts/rust-tests/", shared)
+
+    def test_focal_installs_buildkit_capable_client_for_sudo_docker(self):
+        focal = WORKFLOW.with_name("linux-focal.yml").read_text()
+        self.assertLess(focal.index("bash scripts/ci/install-docker-buildx.sh"),
+                        focal.index("sudo -n docker buildx build"))
+        self.assertIn("--builder default --load", focal)
+        self.assertNotIn("sudo -n docker build --", focal)
+        installer = (WORKFLOW.parents[2] / "scripts/ci/install-docker-buildx.sh").read_text()
+        self.assertIn("sha256sum --check --strict", installer)
+        self.assertIn("/usr/local/lib/docker/cli-plugins/docker-buildx", installer)
 
     def test_signing_job_has_no_publication_commands(self) -> None:
         preparation = jobs()["prepare_release"]

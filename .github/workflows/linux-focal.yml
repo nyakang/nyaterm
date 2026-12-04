@@ -37,6 +37,8 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.source_ref || github.sha }}
+      - name: Install verified Docker Buildx
+        run: bash scripts/ci/install-docker-buildx.sh
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -57,7 +59,8 @@ jobs:
         env:
           RUST_VERSION: ${{ steps.identity.outputs.rust }}
         run: >-
-          sudo -n docker build --build-arg BUILDER_UID="$(id -u)" --build-arg BUILDER_GID="$(id -g)"
+          sudo -n docker buildx build --builder default --load
+          --build-arg BUILDER_UID="$(id -u)" --build-arg BUILDER_GID="$(id -g)"
           --build-arg RUST_VERSION="$RUST_VERSION"
           -t nyaterm-focal scripts/compat/linux-focal
       - name: Build, audit and test all runtime executables
