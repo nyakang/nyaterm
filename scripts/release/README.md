@@ -263,14 +263,38 @@ full regular CI. `Rust gate` and `Docs gate` always report. Rust changes retain
 Linux x64, macOS arm64 and Windows x64 tests. Rust 1.99.1 is pinned in the root
 `rust-toolchain.toml`; frozen diagnostic builds keep their requested compiler.
 
-Release Preflight runs desktop tests with `cargo test -- --test-threads=1`.
-Desktop fixtures change the process-wide UI locale; parallel tests can otherwise
-change another fixture's layout between rendering and clicking. Serial execution
-does not retry or skip failures. Other crates retain parallel tests, and both
-commands retain doctests and custom harnesses. The ACP test-support feature stays
-enabled when desktop is excluded from the remaining workspace tests.
-Preflight allows 90 minutes for compilation and the serial desktop suite,
-including the slower encrypted-sync compatibility tests.
+Rust CI, snapshots and formal releases call the same `rust-tests.yml` workflow
+at a frozen full source SHA. Its five jobs cover Linux full, macOS desktop/rest,
+and Windows desktop/rest. New release packages wait for every job to pass;
+verified candidate recovery retains its existing provenance and signature gates.
+Linux tests use Ubuntu 22.04. Pull requests stay on hosted runners; version tags
+use the trusted x64 runner. Each test job allows 90 minutes.
+
+`python scripts/ci/test_rust.py --suite full` is the local and CI test entry point.
+`desktop` and `rest` select the same disjoint stages used by the matrix. Install
+cargo-nextest 0.9.152 first. The script sets the CI compilation flags (no dev/test
+debug info or incremental builds) and a 16 MiB test stack. Desktop tests run in
+separate processes with two concurrent tests; other crates allow four. Process
+lifecycle fixtures have an additional single-test group. There are no automatic
+failure retries. Ordinary tests have a five-minute deadline; encrypted sync and
+store tests allow fifteen minutes. Application custom harnesses and all doctests
+remain on Cargo, and ACP fixtures retain their explicit test-support feature.
+Run as an ordinary user so permission tests exercise the actual OS restrictions.
+Do not rebuild into the same target directory while tests are executing.
+
+Test logs, JUnit and stage summaries live under `artifacts/rust-tests/` and
+`artifacts/nextest/`; CI uploads them on success or failure for 14 days. Reports
+record the source SHA, tool versions, test counts, exit status and durations.
+Compilation/discovery failures and unexpectedly empty test suites fail the job.
+Existing Windows native shell/resource, SSH lifecycle and tmux jobs remain gates.
+
+For a rehearsal matching the release Linux machines, dispatch `Release` from the
+reviewed candidate revision with `source_ref` set to that same full SHA,
+`verify_release=true`, `upload_release=false`, and `self_hosted_linux=true`.
+The runner choice covers preflight, tests, native packages and focal packages.
+A tag still automatically builds, verifies and publishes; rehearsals do not move
+tags, alter the existing draft or publish downstream channels. After a rehearsal
+passes, the existing `source_run_id` flow can publish the identical signed bytes.
 
 `python scripts/ci/test_scripts.py` discovers script tests. Real Cargo/WiX
 integration classes are excluded from this common suite and run explicitly on

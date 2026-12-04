@@ -1,0 +1,200 @@
+"""Run the same complete Rust test suites locally, in CI and before releases."""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+
+ROOT = Path(__file__).resolve().parents[2]
+NEXTEST_VERSION = "0.9.152"
+TEST_ENV = {
+    "CARGO_TERM_COLOR": "never",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_PROFILE_DEV_DEBUG": "0",
+    "CARGO_PROFILE_TEST_DEBUG": "0",
+    "RUST_MIN_STACK": "16777216",
+    "RUST_TEST_THREADS": "2",
+    "RUST_BACKTRACE": "1",
+}
+ACP_FEATURE = "nyaterm-agent-client/test-support"
+
+
+@dataclass(frozen=True)
+class Stage:
+    name: str
+    arguments: tuple[str, ...]
+    junit: str | None = None
+    require_tests: bool = False
+
+
+def stages(suite: str) -> list[Stage]:
+    result = []
+    if suite in {"desktop", "full"}:
+        result.extend([
+            Stage("desktop", ("nextest", "run", "-p", "nyaterm-desktop", "--locked",
+                              "--profile", "ci-desktop", "--retries", "0", "--no-fail-fast",
+                              "--no-tests", "fail"), "ci-desktop", True),
+            # cargo test retains all application targets, including panic_report's
+            # custom harness, which cannot be enumerated by nextest.
+            Stage("application", ("test", "-p", "nyaterm-app", "--locked", "--no-fail-fast"),
+                  require_tests=True),
+            Stage("desktop-doc", ("test", "-p", "nyaterm-desktop", "--doc", "--locked", "--no-fail-fast")),
+        ])
+    if suite in {"rest", "full"}:
+        selection = ("--workspace", "--exclude", "nyaterm-desktop", "--exclude", "nyaterm-app",
+                     "--features", ACP_FEATURE, "--locked")
+        result.extend([
+            Stage("rest", ("nextest", "run", *selection, "--profile", "ci-rest",
+                           "--retries", "0", "--no-fail-fast", "--no-tests", "fail"), "ci-rest", True),
+            Stage("rest-doc", ("test", *selection, "--doc", "--no-fail-fast")),
+        ])
+    if not result:
+        raise ValueError(f"unknown test suite: {suite}")
+    return result
+
+
+def run_command(command: list[str], *, root: Path, environment: dict[str, str], log: Path) -> int:
+    """Stream output without a shell; every stage owns a separate diagnostic log."""
+    with log.open("w", encoding="utf-8") as output:
+        try:
+            process = subprocess.Popen(command, cwd=root, env=environment, stdout=subprocess.PIPE,
+                                       stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+        except OSError as error:
+            output.write(f"Cannot start {command[0]}: {error}\n")
+            return 127
+        try:
+            for line in process.stdout:
+                output.write(line)
+                output.flush()
+                print(line, end="", flush=True)
+            return process.wait()
+        except BaseException:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+            raise
+        finally:
+            process.stdout.close()
+
+
+def counts_from_log(log: str) -> dict[str, int]:
+    matches = re.findall(r"test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored", log)
+    return {name: sum(int(row[index]) for row in matches)
+            for index, name in enumerate(("passed", "failed", "skipped"))}
+
+
+def counts_from_junit(path: Path) -> dict[str, int]:
+    root = ET.parse(path).getroot()
+    cases = list(root.iter("testcase"))
+    failed = sum(case.find("failure") is not None or case.find("error") is not None for case in cases)
+    skipped = sum(case.find("skipped") is not None for case in cases)
+    return {"passed": len(cases) - failed - skipped, "failed": failed, "skipped": skipped}
+
+
+def write_report(directory: Path, report: dict, environment: dict[str, str]) -> None:
+    (directory / "summary.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    lines = [f"## Rust tests ({report['suite']})", "", f"Source: `{report['source_sha']}`", "",
+             "| Stage | Exit | Passed | Failed | Skipped | Seconds |",
+             "| --- | ---: | ---: | ---: | ---: | ---: |"]
+    for stage in report["stages"]:
+        counts = stage["counts"]
+        lines.append(f"| {stage['name']} | {stage['exit_code']} | {counts['passed']} | "
+                     f"{counts['failed']} | {counts['skipped']} | {stage['seconds']:.1f} |")
+    if report.get("error"):
+        lines.extend(["", report["error"]])
+    lines.extend(["", "Cargo custom harness scenarios are represented by their stage exit status.", ""])
+    summary = "\n".join(lines)
+    (directory / "summary.md").write_text(summary, encoding="utf-8")
+    if path := environment.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as output:
+            output.write(summary)
+
+
+def run_suite(suite: str, *, root: Path = ROOT, output: Path | None = None,
+              environment: dict[str, str] | None = None, runner=run_command) -> int:
+    env = dict(os.environ if environment is None else environment)
+    env.update(TEST_ENV)
+    # A runner's interactive preferences must not override the checked-in caps.
+    env.pop("NEXTEST_TEST_THREADS", None)
+    directory = output or root / "artifacts" / "rust-tests" / suite
+    directory.mkdir(parents=True, exist_ok=True)
+    report = {"suite": suite, "source_sha": "unknown", "versions": {}, "stages": []}
+    failed = False
+    try:
+        probes = {"source_sha": ["git", "rev-parse", "HEAD"], "rustc": ["rustc", "--version"],
+                  "cargo": ["cargo", "--version"], "nextest": ["cargo", "nextest", "--version"]}
+        for name, command in probes.items():
+            log = directory / f"{name}.log"
+            if runner(command, root=root, environment=env, log=log) != 0:
+                raise ValueError(f"Required tool/source probe failed: {name}; see {log.name}")
+            value = log.read_text(encoding="utf-8").strip()
+            if name == "source_sha":
+                if not re.fullmatch(r"[0-9a-f]{40}", value):
+                    raise ValueError("Cannot resolve a full source SHA")
+                report["source_sha"] = value
+            else:
+                report["versions"][name] = value
+        if not report["versions"]["nextest"].startswith(f"cargo-nextest {NEXTEST_VERSION} "):
+            raise ValueError(f"Install cargo-nextest {NEXTEST_VERSION} before running this suite")
+        for stage in stages(suite):
+            log = directory / f"{stage.name}.log"
+            junit = root / "artifacts" / "nextest" / stage.junit / "junit.xml" if stage.junit else None
+            if junit:
+                junit.unlink(missing_ok=True)
+            started = time.monotonic()
+            code = runner(["cargo", *stage.arguments], root=root, environment=env, log=log)
+            counts = counts_from_log(log.read_text(encoding="utf-8"))
+            error = None
+            junit_valid = False
+            if junit:
+                try:
+                    counts = counts_from_junit(junit)
+                    shutil.copyfile(junit, directory / f"{stage.name}.xml")
+                    junit_valid = True
+                except (OSError, ET.ParseError) as problem:
+                    error = f"Missing or invalid nextest JUnit report: {type(problem).__name__}"
+            if counts["failed"] or (stage.require_tests and counts["passed"] + counts["failed"] == 0):
+                error = error or "Failed tests or unexpectedly empty test suite"
+            if error:
+                code = code or 1
+            failure_names = re.findall(r"^test (.+) \.\.\. FAILED$", log.read_text(encoding="utf-8"), re.M)
+            if junit_valid:
+                failure_names = [case.get("name", "unknown") for case in ET.parse(junit).getroot().iter("testcase")
+                                 if case.find("failure") is not None or case.find("error") is not None]
+            report["stages"].append({"name": stage.name, "command": ["cargo", *stage.arguments],
+                                      "exit_code": code, "seconds": time.monotonic() - started,
+                                      "counts": counts, "error": error, "failed_tests": failure_names})
+            failed |= code != 0
+            # Persist partial results even if the job is cancelled during a later stage.
+            write_report(directory, report, {})
+    except (OSError, ValueError) as error:
+        report["error"] = str(error)
+        failed = True
+    finally:
+        write_report(directory, report, env)
+    return int(failed)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--suite", choices=("full", "desktop", "rest"), default="full")
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    return run_suite(args.suite, output=args.output)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

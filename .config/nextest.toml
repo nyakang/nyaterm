@@ -1,0 +1,30 @@
+[store]
+dir = "artifacts/nextest"
+
+[profile.default]
+retries = 0
+fail-fast = false
+slow-timeout = { period = "60s", terminate-after = 5 }
+
+[test-groups]
+process-lifecycle = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = 'package(nyaterm-android) | (package(nyaterm-desktop) & (test(features::android::) | test(features::commands::terminal_scripts::)))'
+test-group = 'process-lifecycle'
+
+[[profile.default.overrides]]
+filter = 'package(nyaterm-store) | package(nyaterm-sync) | (package(nyaterm-desktop) & test(features::sync::))'
+slow-timeout = { period = "60s", terminate-after = 15 }
+
+[profile.ci-desktop]
+test-threads = 2
+
+[profile.ci-desktop.junit]
+path = "junit.xml"
+
+[profile.ci-rest]
+test-threads = 4
+
+[profile.ci-rest.junit]
+path = "junit.xml"
