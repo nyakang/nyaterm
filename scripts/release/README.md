@@ -263,6 +263,15 @@ full regular CI. `Rust gate` and `Docs gate` always report. Rust changes retain
 Linux x64, macOS arm64 and Windows x64 tests. Rust 1.99.1 is pinned in the root
 `rust-toolchain.toml`; frozen diagnostic builds keep their requested compiler.
 
+Release Preflight runs desktop tests with `cargo test -- --test-threads=1`.
+Desktop fixtures change the process-wide UI locale; parallel tests can otherwise
+change another fixture's layout between rendering and clicking. Serial execution
+does not retry or skip failures. Other crates retain parallel tests, and both
+commands retain doctests and custom harnesses. The ACP test-support feature stays
+enabled when desktop is excluded from the remaining workspace tests.
+Preflight allows 90 minutes for compilation and the serial desktop suite,
+including the slower encrypted-sync compatibility tests.
+
 `python scripts/ci/test_scripts.py` discovers script tests. Real Cargo/WiX
 integration classes are excluded from this common suite and run explicitly on
 Windows using `--suite windows-resources`, `--suite windows-msi` and
