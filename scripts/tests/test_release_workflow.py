@@ -142,6 +142,16 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("if: always()", shared)
         self.assertIn("artifacts/rust-tests/", shared)
 
+    def test_focal_installs_buildkit_capable_client_for_sudo_docker(self):
+        focal = WORKFLOW.with_name("linux-focal.yml").read_text()
+        self.assertLess(focal.index("bash scripts/ci/install-docker-buildx.sh"),
+                        focal.index("sudo -n docker buildx build"))
+        self.assertIn("--builder default --load", focal)
+        self.assertNotIn("sudo -n docker build --", focal)
+        installer = (WORKFLOW.parents[2] / "scripts/ci/install-docker-buildx.sh").read_text()
+        self.assertIn("sha256sum --check --strict", installer)
+        self.assertIn("/usr/local/lib/docker/cli-plugins/docker-buildx", installer)
+
     def test_signing_job_has_no_publication_commands(self) -> None:
         preparation = jobs()["prepare_release"]
         for forbidden in ("gh release create", "gh release upload", "gh release edit", "aws s3", "git push", "gh workflow run"):
