@@ -1,14 +1,36 @@
 """Exercise test coverage and failure propagation without compiling Rust."""
 
 from pathlib import Path
+import io
 import json
+import os
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts.ci import test_rust
 
 
 class RustTestRunnerTests(unittest.TestCase):
+    def test_unicode_child_output_survives_a_windows_code_page_console(self):
+        captured = io.BytesIO()
+        console = io.TextIOWrapper(captured, encoding="cp1252")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            log = root / "unicode.log"
+            with patch.object(sys, "stdout", console), patch.object(sys, "stderr", console):
+                test_rust.configure_console_output()
+                code = test_rust.run_command(
+                    [sys.executable, "-c", "import sys; sys.stdout.buffer.write('─ 测试 ✓\\n'.encode('utf-8'))"],
+                    root=root, environment=dict(os.environ), log=log,
+                )
+            console.flush()
+            self.assertEqual(code, 0)
+            self.assertEqual(captured.getvalue().decode("utf-8"), "─ 测试 ✓\n")
+            self.assertEqual(log.read_text(encoding="utf-8"), "─ 测试 ✓\n")
+        console.close()
+
     def fake_runner(self, failures=(), empty=(), missing=()):
         calls = []
 

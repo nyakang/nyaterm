@@ -37,6 +37,14 @@ class Stage:
     require_tests: bool = False
 
 
+def configure_console_output() -> None:
+    # Windows redirects Python output using the system code page by default.
+    # nextest's Unicode separators and test diagnostics must survive log forwarding.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def stages(suite: str) -> list[Stage]:
     result = []
     if suite in {"desktop", "full"}:
@@ -125,6 +133,7 @@ def write_report(directory: Path, report: dict, environment: dict[str, str]) -> 
 
 def run_suite(suite: str, *, root: Path = ROOT, output: Path | None = None,
               environment: dict[str, str] | None = None, runner=run_command) -> int:
+    configure_console_output()
     env = dict(os.environ if environment is None else environment)
     env.update(TEST_ENV)
     # A runner's interactive preferences must not override the checked-in caps.
