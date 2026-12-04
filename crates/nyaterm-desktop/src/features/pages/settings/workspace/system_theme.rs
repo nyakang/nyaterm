@@ -130,7 +130,7 @@ impl SettingsPanel {
             } else {
                 palette.border
             }))
-            .bg(rgb(palette.bg))
+            .bg(rgb(palette.surface))
             .child(
                 div()
                     .flex()

@@ -7,10 +7,10 @@ use crate::ai::completion::request_messages;
 use crate::ai::harness::{AgentRequestContext, AgentToolRegistry, AgentToolResult};
 use crate::ai::tests::sample_ai_request;
 use crate::ai::{
-    AiAgentKind, AiMode, AiProviderKind, AiSettings, CodexMcpConfig, CommandObservation,
-    ResolvedAiModel, agent_system_prompt, build_agent_prompt, build_agent_rejection_message,
-    build_anthropic_chat_request_body, build_claude_code_invocation, build_codex_agent_prompt,
-    build_gemini_chat_request_body, build_observation_message,
+    AiAgentKind, AiChatRequest, AiMode, AiProviderKind, AiSettings, CodexMcpConfig,
+    CommandObservation, ResolvedAiModel, agent_system_prompt, build_agent_prompt,
+    build_agent_rejection_message, build_anthropic_chat_request_body, build_claude_code_invocation,
+    build_codex_agent_prompt, build_gemini_chat_request_body, build_observation_message,
     build_openai_compatible_chat_request_body, build_openai_responses_request_body, build_prompt,
     codex_developer_instructions_with_language, codex_thread_resume_request_with_language,
     codex_thread_start_request_with_language, system_prompt,
@@ -248,5 +248,177 @@ fn connectivity_check_stays_minimal_in_every_language() {
         assert_eq!(messages.len(), 2);
         assert!(messages[0].1.contains("Reply with OK only"));
         assert_eq!(messages[1].1, "Confirm that this model can respond.");
+    }
+}
+
+// Exercise both the native client message path (including Ollama) and the
+// provider envelopes so a caller cannot silently omit the shared instructions.
+fn provider_system_prompts(request: &AiChatRequest, settings: &AiSettings) -> [String; 5] {
+    let model = model();
+    let chat = build_openai_compatible_chat_request_body(&model, request, settings, &[]);
+    let anthropic = build_anthropic_chat_request_body(&model, request, settings, &[]);
+    let gemini = build_gemini_chat_request_body(request, settings, &[]);
+    let responses = build_openai_responses_request_body(&model, request, settings, &[], false);
+    [
+        request_messages(request, settings, &[])[0].1.clone(),
+        chat["messages"][0]["content"].as_str().unwrap().to_owned(),
+        anthropic["system"].as_str().unwrap().to_owned(),
+        gemini["systemInstruction"]["parts"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
+        responses["input"][0]["content"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
+    ]
+}
+
+#[test]
+fn agent_custom_instructions_preserve_default_prompts_when_blank() {
+    for locale in LOCALES {
+        let c = catalog(locale);
+        let mut request = sample_ai_request(locale);
+        request.mode = AiMode::Agent;
+        for with_context in [false, true] {
+            request.options.agent_context = with_context.then(|| AgentRequestContext {
+                run_id: "fixture-run".into(),
+                remaining_steps: 3,
+                turns: Vec::new(),
+            });
+            for json_protocol in [false, true] {
+                request.options.agent_json_protocol = json_protocol;
+                // Compare against the original catalog, not another invocation
+                // of the new custom-instruction builder with default settings.
+                let base = if json_protocol {
+                    if with_context {
+                        &c.json_system
+                    } else {
+                        &c.legacy_json_system
+                    }
+                } else {
+                    &c.agent_system
+                };
+                let mut expected = base.clone();
+                if with_context {
+                    expected.push_str(&format!("\n\n{}", c.remaining.replace("{count}", "3")));
+                }
+                for blank in ["", " \n\t\u{3000}"] {
+                    let settings = AiSettings {
+                        agent_custom_instructions: blank.into(),
+                        ..AiSettings::default()
+                    };
+                    for system in provider_system_prompts(&request, &settings) {
+                        assert_eq!(
+                            system, expected,
+                            "{locale} json={json_protocol} context={with_context}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn agent_custom_instructions_precede_run_guidance_and_repair_on_every_provider() {
+    let instructions = "custom-instruction-marker\n先检查日志。";
+    let settings = AiSettings {
+        agent_custom_instructions: format!(" \n{instructions}\n "),
+        ..AiSettings::default()
+    };
+    for locale in LOCALES {
+        let c = catalog(locale);
+        let mut request = sample_ai_request(locale);
+        request.mode = AiMode::Agent;
+        for with_context in [false, true] {
+            request.options.agent_context = with_context.then(|| AgentRequestContext {
+                run_id: "fixture-run".into(),
+                remaining_steps: 3,
+                turns: Vec::new(),
+            });
+            for json_protocol in [false, true] {
+                request.options.agent_json_protocol = json_protocol;
+                for repair in [false, true] {
+                    request.options.agent_protocol_repair = repair;
+                    for system in provider_system_prompts(&request, &settings) {
+                        let base = if json_protocol {
+                            if with_context {
+                                &c.json_system
+                            } else {
+                                &c.legacy_json_system
+                            }
+                        } else {
+                            &c.agent_system
+                        };
+                        assert!(system.starts_with(base));
+                        assert_eq!(system.matches(instructions).count(), 1);
+                        assert_eq!(system.matches(&c.custom_instructions).count(), 1);
+                        let instructions_end =
+                            system.find(instructions).unwrap() + instructions.len();
+                        assert!(
+                            system.find(&c.custom_instructions).unwrap()
+                                < instructions_end - instructions.len()
+                        );
+                        if with_context {
+                            let remaining = c.remaining.replace("{count}", "3");
+                            assert!(system.find(&remaining).unwrap() > instructions_end);
+                            if repair {
+                                assert!(
+                                    system.find(&c.repair).unwrap()
+                                        > system.find(&remaining).unwrap()
+                                );
+                                assert!(system.ends_with(if json_protocol {
+                                    &c.json
+                                } else {
+                                    &c.repair_tool
+                                }));
+                            } else {
+                                assert!(system.ends_with(&remaining));
+                            }
+                        } else {
+                            assert!(system.ends_with(instructions));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn agent_custom_instructions_do_not_change_ask_external_or_connectivity_prompts() {
+    let settings = AiSettings {
+        agent_custom_instructions: "custom-instruction-marker".into(),
+        ..AiSettings::default()
+    };
+    let defaults = AiSettings::default();
+    for locale in LOCALES {
+        let mut request = sample_ai_request(locale);
+        assert_eq!(
+            provider_system_prompts(&request, &settings),
+            provider_system_prompts(&request, &defaults)
+        );
+        request.mode = AiMode::Agent;
+        for kind in [
+            AiAgentKind::Codex,
+            AiAgentKind::ClaudeCode,
+            AiAgentKind::Acp("custom-fixture".into()),
+        ] {
+            request.agent_kind = kind;
+            for json_protocol in [false, true] {
+                request.options.agent_json_protocol = json_protocol;
+                assert_eq!(
+                    provider_system_prompts(&request, &settings),
+                    provider_system_prompts(&request, &defaults)
+                );
+            }
+        }
+        request.agent_kind = AiAgentKind::Nyaterm;
+        request.options.connectivity_test = true;
+        assert_eq!(
+            provider_system_prompts(&request, &settings),
+            provider_system_prompts(&request, &defaults)
+        );
     }
 }

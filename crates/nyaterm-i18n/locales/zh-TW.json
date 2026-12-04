@@ -375,6 +375,14 @@
     "showLabel": "顯示工具名稱"
   },
   "ai": {
+    "ruleEditor": {
+      "empty": "尚無規則，點擊「新增」建立 AI 功能。",
+      "noPrompt": "尚未填寫提示詞",
+      "unnamed": "未命名規則",
+      "expand": "編輯規則",
+      "collapse": "收合規則",
+      "name": "名稱"
+    },
     "addAgent": "新增 Agent",
     "attachFile": "新增檔案",
     "attachImage": "新增圖片",
@@ -708,6 +716,9 @@
     "agentApproveExecute": "執行",
     "agentAwaitingApproval": "等待確認執行…",
     "agentCommandExecutionMode": "命令執行策略",
+    "agentCustomInstructions": "內建 Agent 附加指令",
+    "agentCustomInstructionsDesc": "附加至內建 NyaTerm Agent 的預設指令。儲存設定後用於新啟動的 Agent 任務，執行中的任務繼續使用原有指令。留空使用預設行為，不影響 Ask、外部 Agent 或命令審批。指令會傳送給模型供應商，請勿填寫敏感資訊。",
+    "agentCustomInstructionsPlaceholder": "例如：優先使用唯讀診斷命令，回答保持簡潔。",
     "agentExecuting": "正在執行命令…",
     "agentMaxSteps": "Agent 最大步數",
     "agentMaxStepsDesc": "Agent 完成任務時最多執行的步驟數。",
@@ -3073,6 +3084,7 @@
     "usersMeaning": "系統記錄的登入工作階段，不代表所有 SSH 連線。"
   },
   "savedConnections": {
+    "tags": "標籤",
     "address": "位址",
     "openFileManager": "開啟檔案管理員",
     "openFileManagerSftpDisabled": "開啟檔案管理員（SFTP 已停用）",

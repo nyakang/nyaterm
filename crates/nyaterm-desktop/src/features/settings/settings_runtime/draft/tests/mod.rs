@@ -11,6 +11,7 @@ use nyaterm_core::uuid;
 mod appearance;
 mod cloud;
 mod concurrency;
+mod keyword_import;
 mod lifecycle;
 mod terminal;
 mod workspace_layout;

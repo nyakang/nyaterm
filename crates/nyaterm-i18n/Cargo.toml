@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 rust-i18n.workspace = true
+sys-locale.workspace = true
 
 [dev-dependencies]
 regex.workspace = true

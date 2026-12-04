@@ -392,10 +392,6 @@ impl SettingsPanel {
                             .when(rules.is_empty(), |this| {
                                 this.child(
                                     div()
-                                        .rounded_md()
-                                        .border_1()
-                                        .border_color(rgb(palette.border))
-                                        .bg(rgb(palette.input))
                                         .px_4()
                                         .py_6()
                                         .flex()
@@ -558,10 +554,8 @@ impl SettingsPanel {
                                         "settings-keyword-rule-{}",
                                         rule.id
                                     )))
-                                    .rounded_md()
-                                    .border_1()
+                                    .border_t_1()
                                     .border_color(rgb(palette.border))
-                                    .bg(rgb(palette.input))
                                     .overflow_hidden()
                                     .flex()
                                     .flex_col()
@@ -672,7 +666,6 @@ impl SettingsPanel {
                                             div()
                                                 .border_t_1()
                                                 .border_color(rgb(palette.border))
-                                                .bg(rgb(palette.bg))
                                                 .px_3()
                                                 .py_3()
                                                 .flex()

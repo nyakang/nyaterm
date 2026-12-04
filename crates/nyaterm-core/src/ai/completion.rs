@@ -304,7 +304,7 @@ pub fn request_messages(
     history: &[super::AiMessage],
 ) -> Vec<(super::AiMessageRole, String)> {
     use super::AiMessageRole;
-    let mut system = super::request_system_prompt(request).to_string();
+    let mut system = super::request_system_prompt(request, settings).into_owned();
     system.push_str(&super::prompts::run_guidance(request));
     let mut messages = vec![(AiMessageRole::System, system)];
     if !request.options.connectivity_test

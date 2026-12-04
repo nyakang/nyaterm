@@ -83,7 +83,11 @@ pub(super) fn gpui_bindings(resolved: &ResolvedKeymap, cx: &App) -> Vec<KeyBindi
                     bindings.push(binding_for_action(
                         definition.action,
                         chord,
-                        definition.scope.context(),
+                        if definition.preserves_remote_input(chord) {
+                            Some("NyaWorkspace && !RemoteDesktop && !Dialog && !NyaModal && !ScreenLocked")
+                        } else {
+                            definition.scope.context()
+                        },
                         cx,
                     ));
                 }

@@ -26,7 +26,9 @@ impl SettingsPanel {
     ) -> impl IntoElement {
         let palette = self.theme_palette();
         let view = self.translation.clone();
-        let compact = self.content_width < 480.;
+        let compact = self.content_width
+            - 2. * nyaterm_ui::presentation::forms::SETTINGS_PREFERENCE_GROUP_INSET_PX
+            < 480.;
         let select = self.form_select_control(
             "settings.translation.target-language",
             translation_target_languages()

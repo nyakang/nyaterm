@@ -61,52 +61,42 @@ impl NyaTermApp {
                     )
                 },
             )
-            .when(focus, |this| {
-                this.child(
-                    NyaButton::new("exit-workspace-focus", "")
-                        .icon("icons/window/restore.svg")
-                        .tooltip(t!("workspaceLayout.exitFocus"))
-                        .metrics(metrics)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.toggle_workspace_focus(cx);
-                            this.focus_active_workspace_surface(window, cx);
-                        })),
-                )
-            })
     }
 
     fn workspace_tools_menu_items(&self, cx: &mut Context<Self>) -> Vec<NyaMenuItem> {
         let mut tools = Vec::new();
-        let mut entries = std::collections::HashSet::new();
-        let layout = self.shell.activity_bar_layout();
-        let ids = layout
-            .left_top
-            .iter()
-            .chain(&layout.right_top)
-            .chain(&layout.left_bottom)
-            .chain(&layout.right_bottom)
-            .cloned()
-            .collect::<Vec<_>>();
-        for id in ids {
-            if !entries.insert(id.clone()) {
-                continue;
-            }
-            let Some(entry) = ActivityBarEntry::from_persistence_id(&id) else {
-                continue;
-            };
-            let label = entry
-                .i18n_key()
-                .map(|key| t!(key).to_string())
-                .unwrap_or_else(|| entry.label().into());
-            tools.push(
-                NyaMenuItem::action(label)
-                    .icon(entry.icon_path())
-                    .on_click(cx.listener(move |this, _, window, cx| {
+        if self.workspace_focus_active() {
+            let mut entries = std::collections::HashSet::new();
+            let layout = self.shell.activity_bar_layout();
+            let ids = layout
+                .left_top
+                .iter()
+                .chain(&layout.right_top)
+                .chain(&layout.left_bottom)
+                .chain(&layout.right_bottom)
+                .cloned()
+                .collect::<Vec<_>>();
+            for id in ids {
+                if !entries.insert(id.clone()) {
+                    continue;
+                }
+                let Some(entry) = ActivityBarEntry::from_persistence_id(&id) else {
+                    continue;
+                };
+                let label = entry
+                    .i18n_key()
+                    .map(|key| t!(key).to_string())
+                    .unwrap_or_else(|| entry.label().into());
+                tools.push(NyaMenuItem::action(label).icon(entry.icon_path()).on_click(
+                    cx.listener(move |this, _, window, cx| {
                         this.activate_activity_entry(entry, window, cx);
-                    })),
-            );
+                    }),
+                ));
+            }
+            if !tools.is_empty() {
+                tools.push(NyaMenuItem::separator());
+            }
         }
-        tools.push(NyaMenuItem::separator());
         for menu in [
             TitleMenu::File,
             TitleMenu::View,
@@ -142,5 +132,70 @@ impl NyaTermApp {
                         cx.notify();
                     })),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+    use nyaterm_core::models::workspace_layout::BaseLayoutMode;
+    use nyaterm_ui::NyaMenuItem;
+    use rust_i18n::t;
+
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::test_support::{TestAppCleanup, TestConfigDir};
+
+    #[test]
+    fn focus_restores_tool_entries_and_exiting_restores_the_compact_menu() {
+        let root = TestConfigDir::new("nyaterm-workspace-tools-menu");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, root.path(), "local");
+        let expected_menus =
+            ["menu.file", "menu.view", "menu.terminal", "menu.help"].map(|key| t!(key).to_string());
+        let mut focus_entries = None;
+
+        for mode in [BaseLayoutMode::Standard, BaseLayoutMode::Compact] {
+            app.update(&mut cx, |app, cx| {
+                app.set_workspace_layout_mode(mode.clone(), cx);
+                app.enter_workspace_focus(cx);
+                let items = app.workspace_tools_menu_items(cx);
+                let submenu_start = items.len() - expected_menus.len();
+                assert!(submenu_start > 1);
+                let entries = &items[..submenu_start - 1];
+                assert!(entries.iter().all(|item| item.test_on_click().is_some()));
+                let labels = entries
+                    .iter()
+                    .map(|item| item.test_label().to_string())
+                    .collect::<Vec<_>>();
+                if let Some(previous) = &focus_entries {
+                    assert_eq!(&labels, previous);
+                }
+                focus_entries = Some(labels);
+                assert!(items[submenu_start - 1].test_on_click().is_none());
+                assert_eq!(
+                    items[submenu_start..]
+                        .iter()
+                        .map(NyaMenuItem::test_label)
+                        .collect::<Vec<_>>(),
+                    expected_menus
+                );
+
+                app.toggle_workspace_focus(cx);
+                assert!(!app.workspace_focus_active());
+                assert_eq!(app.workspace_layout_mode(), mode);
+                if mode == BaseLayoutMode::Compact {
+                    let items = app.workspace_tools_menu_items(cx);
+                    assert_eq!(
+                        items
+                            .iter()
+                            .map(NyaMenuItem::test_label)
+                            .collect::<Vec<_>>(),
+                        expected_menus
+                    );
+                    assert!(items.iter().all(|item| item.children().is_some()));
+                }
+            });
+        }
     }
 }

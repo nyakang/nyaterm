@@ -5,6 +5,9 @@ use std::time::{Duration, Instant};
 /// is enough for the debounced save that raced the job to settle.
 pub const LOCAL_CHANGED_RETRY_DELAY: Duration = Duration::from_secs(2);
 
+/// A deferred pull must not turn a no-progress completion into an idle-tick loop.
+pub const DEFERRED_PULL_RETRY_DELAY: Duration = Duration::from_secs(5);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutoSyncTrigger {
     Startup,
@@ -34,6 +37,7 @@ impl AutoSyncTrigger {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutoSyncCompletion {
     Disabled,
+    /// Preflight ended without checking the remote. A checked no-op is Success.
     Skipped,
     Debouncing(Duration),
     Busy,
@@ -86,6 +90,7 @@ pub struct AutoSyncSchedule {
     failures: usize,
     paused: bool,
     retry_not_before: Option<Instant>,
+    deferred_pull_not_before: Option<Instant>,
 }
 
 pub struct AutoSyncJob {
@@ -115,7 +120,11 @@ impl AutoSyncSchedule {
         if now >= self.next_periodic
             && matches!(
                 self.pending,
-                None | Some(AutoSyncTrigger::Change | AutoSyncTrigger::Focus)
+                None | Some(
+                    AutoSyncTrigger::Change
+                        | AutoSyncTrigger::Focus
+                        | AutoSyncTrigger::DeferredPull
+                )
             )
         {
             self.pending = Some(AutoSyncTrigger::Periodic);
@@ -124,12 +133,32 @@ impl AutoSyncSchedule {
         if self.paused || self.retry_not_before.is_some_and(|deadline| now < deadline) {
             return None;
         }
+        if self.remote_available
+            && self
+                .deferred_pull_not_before
+                .is_some_and(|deadline| now < deadline)
+            && matches!(
+                self.pending,
+                None | Some(
+                    AutoSyncTrigger::DeferredPull
+                        | AutoSyncTrigger::Focus
+                        | AutoSyncTrigger::Periodic
+                )
+            )
+        {
+            return None;
+        }
         let deferred_pull = self.remote_available && self.pending.is_none();
         if !deferred_pull && (now < self.next_due || self.pending.is_none()) {
             return None;
         }
         // Inspect windows only when a job can start, preserving the idle tick cost.
         let pull_safe = pull_safe();
+        // Busy completions retain their trigger. They still need a fresh safety
+        // check even though the deferred request is already pending.
+        if self.pending == Some(AutoSyncTrigger::DeferredPull) && !pull_safe {
+            return None;
+        }
         if deferred_pull && pull_safe {
             self.pending = Some(AutoSyncTrigger::DeferredPull);
             self.next_due = now;
@@ -211,16 +240,28 @@ impl AutoSyncSchedule {
                 }
             }
             AutoSyncCompletion::Busy => {
-                self.pending = Some(trigger);
-                self.next_due = now + Duration::from_secs(5);
+                // A retained deferred request must not displace a local write
+                // or settings change that arrived while it was running.
+                if trigger != AutoSyncTrigger::DeferredPull
+                    || !matches!(
+                        self.pending,
+                        Some(AutoSyncTrigger::Change | AutoSyncTrigger::Settings)
+                    )
+                {
+                    self.pending = Some(trigger);
+                    self.next_due = now + Duration::from_secs(5);
+                }
             }
             AutoSyncCompletion::RemoteAvailable { retry_when_safe } => {
                 self.remote_available = *retry_when_safe;
+                self.deferred_pull_not_before =
+                    retry_when_safe.then_some(now + DEFERRED_PULL_RETRY_DELAY);
                 self.failures = 0;
                 self.retry_not_before = None;
             }
             AutoSyncCompletion::Success => {
                 self.remote_available = false;
+                self.deferred_pull_not_before = None;
                 self.failures = 0;
                 self.retry_not_before = None;
                 if self.mutation_generation == self.in_flight_generation {
@@ -232,6 +273,7 @@ impl AutoSyncSchedule {
             }
             AutoSyncCompletion::Conflict { overwrite_blocked } => {
                 self.remote_available = false;
+                self.deferred_pull_not_before = None;
                 if *overwrite_blocked {
                     // The configured master password does not match this device,
                     // so neither side can be reconciled by retrying. Resume when
@@ -255,6 +297,16 @@ impl AutoSyncSchedule {
             AutoSyncCompletion::Disabled => self.paused = true,
             AutoSyncCompletion::Skipped => {}
         }
+        // Preflight skips have not inspected the remote. Keep the work, but
+        // bound another attempt independently of local-change scheduling.
+        if self.remote_available
+            && matches!(
+                result,
+                AutoSyncCompletion::Skipped | AutoSyncCompletion::Busy
+            )
+        {
+            self.deferred_pull_not_before = Some(now + DEFERRED_PULL_RETRY_DELAY);
+        }
     }
 
     pub fn running(&self) -> bool {
@@ -269,7 +321,9 @@ impl AutoSyncSchedule {
         self.change_since = Some(now);
         if matches!(
             self.pending,
-            None | Some(AutoSyncTrigger::Change | AutoSyncTrigger::Focus)
+            None | Some(
+                AutoSyncTrigger::Change | AutoSyncTrigger::Focus | AutoSyncTrigger::DeferredPull
+            )
         ) {
             self.pending = Some(AutoSyncTrigger::Change);
             self.next_due = now + Duration::from_secs(1);
@@ -291,6 +345,7 @@ impl AutoSyncSchedule {
             failures: 0,
             paused: false,
             retry_not_before: None,
+            deferred_pull_not_before: None,
         }
     }
 
@@ -298,6 +353,7 @@ impl AutoSyncSchedule {
         self.paused = false;
         self.failures = 0;
         self.retry_not_before = None;
+        self.deferred_pull_not_before = None;
         self.pending = Some(AutoSyncTrigger::Settings);
         self.next_due = now;
     }

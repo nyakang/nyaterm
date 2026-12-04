@@ -178,17 +178,17 @@ fn webdav_gist_webdav_round_trip_restores_manual_and_automatic_v4_without_old_v3
         dir.join("cache"),
         None,
     );
-    let automatic = || {
+    let automatic = |trigger, pull_safe, remote_available| {
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             let result = run_auto_sync(
                 &store,
                 &runtime,
                 AutoSyncRequest {
-                    trigger: AutoSyncTrigger::Settings,
+                    trigger,
                     change_elapsed: Duration::from_secs(61),
-                    pull_safe: true,
-                    remote_available: false,
+                    pull_safe,
+                    remote_available,
                 },
                 &|| Ok(()),
                 &AutoSyncOperationControls::default(),
@@ -227,7 +227,10 @@ fn webdav_gist_webdav_round_trip_restores_manual_and_automatic_v4_without_old_v3
         false,
         &control,
     );
-    for result in [manual.map(|_| ()), automatic().map(|_| ())] {
+    for result in [
+        manual.map(|_| ()),
+        automatic(AutoSyncTrigger::Settings, true, false).map(|_| ()),
+    ] {
         assert!(
             matches!(result, Err(CloudSyncError::Remote(message)) if message == "GitHub Gist access token is required")
         );
@@ -249,9 +252,24 @@ fn webdav_gist_webdav_round_trip_restores_manual_and_automatic_v4_without_old_v3
     let resumed = preview(&store, &settings, &options, &control).unwrap();
     assert!(!resumed.migration);
     apply_and_publish(&store, &settings, &options, resumed, &control).unwrap();
-    assert!(matches!(automatic().unwrap(), AutoSyncResult::Skipped));
+    assert!(matches!(
+        automatic(AutoSyncTrigger::Periodic, false, false).unwrap(),
+        AutoSyncResult::RemoteAvailable {
+            retry_when_safe: true,
+            ..
+        }
+    ));
+    let AutoSyncResult::UpToDate(state) =
+        automatic(AutoSyncTrigger::DeferredPull, true, true).unwrap()
+    else {
+        panic!("a checked V4 no-op must finish deferred work");
+    };
+    assert!(state.last_checked_at_ms.is_some());
     save(&store, "post-switch", "changed after returning to WebDAV");
-    assert!(matches!(automatic().unwrap(), AutoSyncResult::V4(_)));
+    assert!(matches!(
+        automatic(AutoSyncTrigger::Settings, true, false).unwrap(),
+        AutoSyncResult::V4(_)
+    ));
 }
 
 #[test]

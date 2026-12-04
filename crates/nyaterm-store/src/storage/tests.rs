@@ -1,3 +1,4 @@
+mod ai_instructions;
 mod mcp_http;
 mod startup;
 mod terminal_bell;

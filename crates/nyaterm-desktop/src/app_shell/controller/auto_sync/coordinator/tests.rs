@@ -1,7 +1,45 @@
 use super::AutoSyncCoordinator;
+use crate::features::sync::auto_sync::AutoSyncSkipReason;
 use crate::features::{AutoSyncResult, AutoSyncTrigger};
 use nyaterm_core::CloudSyncError;
 use std::time::Instant;
+
+#[test]
+fn checked_noop_completes_deferred_pull_without_repeated_history_or_jobs() {
+    use std::time::Duration;
+
+    let mut sync = AutoSyncCoordinator::new(0);
+    let start = Instant::now() + Duration::from_secs(3);
+    let job = sync.next_job(start, 0, || false).unwrap();
+    sync.complete(
+        job.trigger,
+        &Ok(AutoSyncResult::RemoteAvailable {
+            retry_when_safe: true,
+            revision: None,
+        }),
+        Some(0),
+    );
+    let job = sync
+        .next_job(Instant::now() + Duration::from_secs(6), 0, || true)
+        .unwrap();
+    assert_eq!(job.trigger, AutoSyncTrigger::DeferredPull);
+    let result = Ok(AutoSyncResult::UpToDate(Box::default()));
+    assert!(sync.history_entry(job.trigger, &result).is_none());
+    sync.complete(job.trigger, &result, Some(0));
+    let completed = Instant::now();
+    for second in 1..899 {
+        assert!(
+            sync.next_job(completed + Duration::from_secs(second), 0, || true)
+                .is_none()
+        );
+    }
+    assert_eq!(
+        sync.next_job(completed + Duration::from_secs(901), 0, || true)
+            .unwrap()
+            .trigger,
+        AutoSyncTrigger::Periodic
+    );
+}
 
 #[test]
 fn cloud_sync_automatic_history_deduplicates_failures_and_records_recovery_once() {
@@ -91,9 +129,13 @@ fn shared_settings_broadcast_does_not_bypass_change_debounce_or_local_preflight(
             .auto_sync
             .next_job(now + Duration::from_secs(3), 0, || true)
             .unwrap();
-        controller
-            .auto_sync
-            .complete(initial.trigger, &Ok(AutoSyncResult::Skipped), Some(0));
+        controller.auto_sync.complete(
+            initial.trigger,
+            &Ok(AutoSyncResult::Skipped(
+                AutoSyncSkipReason::StartupCheckDisabled,
+            )),
+            Some(0),
+        );
         controller.publish_settings(WorkspaceId::new(), Default::default(), cx);
         assert!(
             controller
@@ -118,8 +160,11 @@ fn skipped_preflight_does_not_clear_error_history() {
     let mut sync = AutoSyncCoordinator::new(0);
     sync.had_error = true;
     assert!(
-        sync.history_entry(AutoSyncTrigger::Change, &Ok(AutoSyncResult::Skipped))
-            .is_none()
+        sync.history_entry(
+            AutoSyncTrigger::Change,
+            &Ok(AutoSyncResult::Skipped(AutoSyncSkipReason::LocalUnchanged))
+        )
+        .is_none()
     );
     assert!(sync.had_error);
 }

@@ -1,6 +1,8 @@
 # Release size optimization
 
-The release profile strips symbols, enables Thin LTO and uses one codegen unit.
+The measured release profile strips symbols, enables Thin LTO and uses one
+codegen unit. The current profile subsequently added a `nyaterm-app` package
+override of 16 codegen units; the measurements below do not cover that override.
 Optimization level 3 and panic unwinding are retained, including the existing
 `nyaterm-i18n` level-1 exception. No highlighter languages, plugin capabilities,
 assets or application features were removed. Focal builds now inherit the
@@ -60,7 +62,9 @@ manifest, compiler identity, build logs and timings, `sizes.json`, ELF section
 inventories, `strip-equivalence.json`, benchmark samples and summaries, and
 GUI smoke screenshots. Generated packages are under each variant's `dist/`.
 
-The baseline uses the same source with these overrides:
+To reproduce these historical profiles from the current manifest, first remove
+the `nyaterm-app` codegen-unit override in an isolated checkout. The baseline
+uses the same source with these environment overrides:
 
 ```sh
 CARGO_PROFILE_RELEASE_STRIP=none \
