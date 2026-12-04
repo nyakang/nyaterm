@@ -1,7 +1,7 @@
 use crate::features::NyaTermApp;
 use crate::features::terminal::command_suggestions::{
-    SUGGESTION_OVERLAY_FOOTER_HEIGHT, SUGGESTION_OVERLAY_HEADER_HEIGHT, SuggestionOverlayTarget,
-    suggestion_overlay_desired_height,
+    SUGGESTION_OVERLAY_FOOTER_HEIGHT, SUGGESTION_OVERLAY_HEADER_HEIGHT, SuggestionOverlayPolicy,
+    SuggestionOverlayTarget, suggestion_overlay_desired_height,
 };
 use crate::models::{
     CredentialAutofillTarget, credential_autofill_target_display_name,
@@ -44,7 +44,9 @@ impl NyaTermApp {
                 menu_size: (menu_w, menu_h),
             },
             viewport_bounds,
-            suggestion_overlay_desired_height(1, 36.0),
+            SuggestionOverlayPolicy::Adaptive {
+                minimum_height: suggestion_overlay_desired_height(1, 36.0),
+            },
         ) else {
             return div().into_any_element();
         };

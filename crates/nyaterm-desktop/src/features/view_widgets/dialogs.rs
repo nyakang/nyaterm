@@ -403,6 +403,41 @@ impl NyaTermApp {
         F: Fn(&mut NyaTermApp, &mut Window, &mut Context<NyaTermApp>) -> bool + 'static,
         C: Fn(&mut NyaTermApp, &mut Context<NyaTermApp>) + 'static,
     {
+        self.open_confirm_content_dialog_with_cancel(spec, window, cx);
+    }
+
+    pub(in crate::features) fn open_structured_confirm_dialog<F>(
+        &mut self,
+        spec: (
+            String,
+            nyaterm_ui::dialog::confirmation::ConfirmationBody,
+            String,
+            bool,
+            F,
+        ),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) where
+        F: Fn(&mut NyaTermApp, &mut Window, &mut Context<NyaTermApp>) -> bool + 'static,
+    {
+        let (title, body, action, danger, confirm) = spec;
+        self.open_confirm_content_dialog_with_cancel(
+            (title, body, action, danger, confirm, |_, _| {}),
+            window,
+            cx,
+        );
+    }
+
+    fn open_confirm_content_dialog_with_cancel<F, C, M>(
+        &mut self,
+        spec: (String, M, String, bool, F, C),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) where
+        F: Fn(&mut NyaTermApp, &mut Window, &mut Context<NyaTermApp>) -> bool + 'static,
+        C: Fn(&mut NyaTermApp, &mut Context<NyaTermApp>) + 'static,
+        M: gpui::IntoElement + Clone + 'static,
+    {
         let (title, message, action_label, danger, on_confirm, on_cancel) = spec;
         let cancel_label = t!("common.cancel").to_string();
         let app = cx.weak_entity();
@@ -413,9 +448,10 @@ impl NyaTermApp {
             let cancel_app = app.clone();
             let on_confirm = on_confirm.clone();
             let on_cancel = on_cancel.clone();
-            let footer = NyaDialogFooter::new(cancel_label.clone(), action_label.clone());
+            let footer =
+                NyaDialogFooter::new(cancel_label.clone(), action_label.clone()).cancel_on_enter();
             let footer = if danger { footer.danger() } else { footer };
-            NyaConfirmDialog::new(dialog.title(title.clone()).width(384.), footer)
+            NyaConfirmDialog::new(dialog.title(title.clone()).width(480.).padding(24.), footer)
                 .content(div().child(message.clone()))
                 .on_confirm(move |_, window, cx| {
                     confirm_app
