@@ -1831,6 +1831,11 @@
     "zoomOut": "缩小"
   },
   "fileExplorer": {
+    "deleteFileTitle": "删除文件？",
+    "deleteFolderTitle": "删除文件夹？",
+    "deleteFileAction": "删除文件",
+    "deleteFolderAction": "删除文件夹",
+    "deletePermanentDesc": "所选文件或文件夹将被永久删除，无法撤销。",
     "pathCompletionLoading": "正在加载目录…",
     "pathCompletionEmpty": "没有匹配的目录",
     "pathCompletionUnavailable": "无法访问目录",
@@ -2095,6 +2100,12 @@
     "goForward": "前进"
   },
   "fileTransfer": {
+    "removeRecord": "移除记录",
+    "direction": "方向",
+    "directionUpload": "上传",
+    "directionDownload": "下载",
+    "sourcePath": "来源",
+    "targetPath": "目标",
     "externalConflict": "远端文件已被修改。上传将覆盖其当前内容，本地修改已保留。",
     "ftpWaiting": "正在等待 FTP 连接…",
     "ftpReconnecting": "正在重新连接 FTP…",
@@ -2112,11 +2123,11 @@
     "completed": "已完成",
     "cancelling": "正在取消",
     "delete": "删除",
-    "deleteConfirmDesc": "确定从传输列表中删除「%{name}」吗？",
+    "deleteConfirmDesc": "仅从传输列表中移除此记录，不会删除本地或远程文件。",
     "restartUploadTitle": "重新上传？",
     "restartUploadDesc": "无法确认远程文件状态。是否从头重新上传？将重新检查已有文件，并询问如何处理同名文件。",
     "restartUpload": "重新上传",
-    "deleteConfirmTitle": "删除传输记录",
+    "deleteConfirmTitle": "移除传输记录？",
     "directoryProgress": "%{completed} / %{total} 个文件",
     "downloadCompleted": "下载完成",
     "downloadFolderCompleted": "文件夹下载完成",
