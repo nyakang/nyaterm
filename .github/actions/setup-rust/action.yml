@@ -1,5 +1,5 @@
 name: Set up Rust
-description: Install the Rust toolchain and restore the shared Cargo cache
+description: Install Rust and use persistent local or GitHub-hosted Cargo caches
 
 inputs:
   components:
@@ -19,14 +19,15 @@ inputs:
     required: false
     default: 'false'
   sccache:
-    description: Install sccache and route rustc through the GitHub Actions cache
+    description: Install sccache on GitHub-hosted runners and use the GitHub Actions cache
     required: false
     default: 'false'
   save-cache:
     description: >-
       "auto" saves only from the trunk branches, so pull requests read the cache
       without each writing a multi-gigabyte copy. "always" saves unconditionally
-      and is what tag builds want. "never" disables saving.
+      and is what tag builds want. "never" disables saving. Self-hosted runners
+      always use persistent local caches instead.
     required: false
     default: auto
 
@@ -56,12 +57,30 @@ runs:
         components: ${{ inputs.components }}
         targets: ${{ inputs.targets }}
 
+    # checkout cleans the repository's target directory between jobs. Keep local
+    # build output outside the checkout, separated by runner and build purpose.
+    # Cargo's registry and git caches already persist in CARGO_HOME.
+    - name: Configure persistent self-hosted Cargo cache
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        CACHE_KEY: ${{ inputs.cache-key || github.job }}
+        CACHE_TARGETS: ${{ inputs.targets }}
+      run: |
+        set -euo pipefail
+        runner_key="runner-${RUNNER_NAME//[^a-zA-Z0-9._-]/_}"
+        cache_scope="${CACHE_KEY}-${CACHE_TARGETS:-host}"
+        cache_scope="build-${cache_scope//[^a-zA-Z0-9._-]/_}"
+        target_dir="$HOME/.cache/nyaterm-ci/$GITHUB_REPOSITORY/$runner_key/$RUNNER_OS-$RUNNER_ARCH/$cache_scope/target"
+        mkdir -p "$target_dir"
+        echo "CARGO_TARGET_DIR=$target_dir" >> "$GITHUB_ENV"
+
     - name: Install sccache
-      if: inputs.sccache == 'true'
+      if: inputs.sccache == 'true' && runner.environment != 'self-hosted'
       uses: mozilla-actions/sccache-action@v0.0.11
 
     - name: Route rustc through sccache
-      if: inputs.sccache == 'true'
+      if: inputs.sccache == 'true' && runner.environment != 'self-hosted'
       shell: bash
       run: |
         echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
@@ -70,6 +89,7 @@ runs:
     # The workspace pins a dozen git dependencies, so ~/.cargo/git matters as much
     # as the registry here.
     - name: Restore Cargo cache
+      if: runner.environment != 'self-hosted'
       uses: Swatinem/rust-cache@v2
       with:
         key: ${{ steps.toolchain.outputs.version }}-${{ inputs.targets }}-${{ inputs.cache-key }}
