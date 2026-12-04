@@ -1442,7 +1442,7 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         key: "ai.terminalActions",
         description: None,
         parent: "__page__",
-        anchor: Some("ai.rules"),
+        anchor: None,
         aliases: "AI rules prompt 提示词 终端 规则",
     },
     Definition {
@@ -1450,7 +1450,7 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         key: "ai.fileActions",
         description: None,
         parent: "__page__",
-        anchor: Some("ai.rules"),
+        anchor: None,
         aliases: "AI file actions 文件 操作",
     },
     Definition {

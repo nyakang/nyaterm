@@ -1452,7 +1452,9 @@ pub fn agent_system_prompt(language: &str) -> &'static str {
 
 fn request_system_prompt(request: &AiChatRequest, settings: &AiSettings) -> Cow<'static, str> {
     if request.options.connectivity_test {
-        return Cow::Borrowed("You are NyaTerm's terminal AI connectivity check. Reply with OK only; do not suggest or run commands.");
+        return Cow::Borrowed(
+            "You are NyaTerm's terminal AI connectivity check. Reply with OK only; do not suggest or run commands.",
+        );
     }
     let base = if request.mode == AiMode::Agent && request.options.agent_json_protocol {
         prompts::json_system(request)

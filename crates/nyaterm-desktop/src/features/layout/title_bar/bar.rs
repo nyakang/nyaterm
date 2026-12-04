@@ -131,7 +131,6 @@ impl NyaTermApp {
             || self.workspace_layout_mode()
                 == nyaterm_core::models::workspace_layout::BaseLayoutMode::Compact;
         let focus = self.workspace_focus_active();
-        // Match Tauri Header: h-10.
         div()
             .h(px(self.workspace_title_bar_height()))
             .flex()

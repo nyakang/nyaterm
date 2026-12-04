@@ -101,6 +101,7 @@ impl NyaTermApp {
                     .map(Into::into),
             },
             ai: AiSettingsPresentation {
+                action_editor: self.ai.action_editor().clone(),
                 providers: self.ai.provider_view().clone(),
                 config: Arc::new(nyaterm_core::mask_ai_settings(self.ai.pending_settings())),
                 header_errors: Arc::new(self.ai.settings_header_errors()),

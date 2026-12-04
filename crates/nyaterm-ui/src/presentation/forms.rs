@@ -195,7 +195,7 @@ pub fn settings_form_section_with_action_body(
         desc.map(SharedString::from),
         header_action,
         content,
-        SettingsSectionStyle::Plain,
+        SettingsSectionStyle::Grouped,
     )
 }
 
@@ -298,7 +298,7 @@ pub fn ai_card_body(
         None,
         Some(action),
         content,
-        SettingsSectionStyle::Contained,
+        SettingsSectionStyle::Grouped,
     )
 }
 
@@ -374,10 +374,8 @@ pub fn terminal_action_matcher_row_body(
     control: gpui::AnyElement,
 ) -> gpui::Div {
     div()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .bg(rgb(palette.input))
+        .border_t_1()
+        .border_color(rgba((palette.border << 8) | 0x66))
         .px_3()
         .py_2()
         .flex()

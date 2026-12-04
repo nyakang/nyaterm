@@ -67,7 +67,7 @@ impl NyaTermApp {
             .id(SharedString::from(format!("editor-tab-{}", document.id)))
             .debug_selector(|| format!("editor-tab-{}", document.id))
             .group(tab_group.clone())
-            .h(px(self.effective_ui_metrics().tab_height()))
+            .h(px(self.workspace_tab_height()))
             .min_w(px(118.))
             .max_w(px(236.))
             .flex_none()
@@ -79,7 +79,10 @@ impl NyaTermApp {
             .relative()
             .border_r_1()
             .border_color(rgb(palette.border))
-            .when(!selected, |this| this.border_b_1())
+            .when(
+                !selected && !self.workspace_title_tabs_integrated(),
+                |this| this.border_b_1(),
+            )
             .bg(if selected {
                 self.shell_surface_color(palette.bg)
             } else {
@@ -307,7 +310,7 @@ impl NyaTermApp {
             .id(SharedString::from(format!("note-tab-{}", note_id)))
             .debug_selector(|| format!("note-tab-{}", note_id))
             .group(tab_group.clone())
-            .h(px(self.effective_ui_metrics().tab_height()))
+            .h(px(self.workspace_tab_height()))
             .min_w(px(118.))
             .max_w(px(236.))
             .flex_none()
@@ -319,7 +322,10 @@ impl NyaTermApp {
             .relative()
             .border_r_1()
             .border_color(rgb(palette.border))
-            .when(!selected, |this| this.border_b_1())
+            .when(
+                !selected && !self.workspace_title_tabs_integrated(),
+                |this| this.border_b_1(),
+            )
             .bg(if selected {
                 self.shell_surface_color(palette.bg)
             } else {
@@ -539,7 +545,7 @@ impl NyaTermApp {
         let tab = div()
             .id(SharedString::from(format!("file-manager-tab-{id}")))
             .group(tab_group.clone())
-            .h(px(self.effective_ui_metrics().tab_height()))
+            .h(px(self.workspace_tab_height()))
             .min_w(px(118.))
             .max_w(px(236.))
             .flex_none()
@@ -551,7 +557,10 @@ impl NyaTermApp {
             .relative()
             .border_r_1()
             .border_color(rgb(palette.border))
-            .when(!selected, |this| this.border_b_1())
+            .when(
+                !selected && !self.workspace_title_tabs_integrated(),
+                |this| this.border_b_1(),
+            )
             .bg(if selected {
                 self.shell_surface_color(palette.bg)
             } else {
@@ -691,7 +700,7 @@ impl NyaTermApp {
             .id(SharedString::from(format!("browser-tab-{}", id)))
             .debug_selector(|| format!("browser-tab-{}", id))
             .group(tab_group.clone())
-            .h(px(self.effective_ui_metrics().tab_height()))
+            .h(px(self.workspace_tab_height()))
             .min_w(px(118.))
             .max_w(px(236.))
             .flex_none()
@@ -703,7 +712,10 @@ impl NyaTermApp {
             .relative()
             .border_r_1()
             .border_color(rgb(palette.border))
-            .when(!selected, |this| this.border_b_1())
+            .when(
+                !selected && !self.workspace_title_tabs_integrated(),
+                |this| this.border_b_1(),
+            )
             .bg(if selected {
                 self.shell_surface_color(palette.bg)
             } else {

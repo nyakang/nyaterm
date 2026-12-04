@@ -51,6 +51,7 @@ impl NyaTermApp {
         }
         self.networktools_suspend_for_lock(cx);
         self.stop_mcp_background_operations(cx);
+        self.dismiss_mcp_approval_notifications(cx);
         self.cancel_file_sudo_prompt(cx);
         self.hide_secret_inputs(cx);
         self.security.remember_screen_lock_focus(window.focused(cx));

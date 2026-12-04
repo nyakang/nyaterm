@@ -1,6 +1,6 @@
 //! Cloud sync provider adapters and cloud sync runtime.
 
-mod auto_sync;
+pub(crate) mod auto_sync;
 mod cloud_sync_provider;
 mod cloud_sync_runtime;
 mod cloud_sync_selected;

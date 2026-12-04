@@ -347,6 +347,7 @@ pub(crate) fn saved_connection_row(
         crate::rows::ConnectionRow {
             id: connection.id.clone(),
             name: connection.name.clone(),
+            tags: connection.tags.clone(),
             depth,
             palette,
             selected,

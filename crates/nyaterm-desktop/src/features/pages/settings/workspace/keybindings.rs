@@ -239,7 +239,9 @@ impl SettingsPanel {
         let shortcut_id = shortcut.id.as_str().to_string();
         let reset_shortcut_id = shortcut.id.as_str().to_string();
 
-        let stacked = self.content_width < 620.;
+        let stacked = self.content_width
+            - 2. * nyaterm_ui::presentation::forms::SETTINGS_PREFERENCE_GROUP_INSET_PX
+            < 620.;
         let row = div()
             .id(format!("settings-shortcut-row-{}", shortcut.id.as_str()))
             .min_w_0()
@@ -247,11 +249,7 @@ impl SettingsPanel {
             .px_2()
             .py_1p5()
             .hover(|row| row.bg(rgb(palette.hover)))
-            .bg(if is_recording {
-                rgb(palette.hover)
-            } else {
-                rgb(palette.bg)
-            })
+            .when(is_recording, |row| row.bg(rgb(palette.hover)))
             .flex()
             .flex_wrap()
             .items_center()

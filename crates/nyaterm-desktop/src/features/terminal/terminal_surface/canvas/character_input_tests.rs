@@ -398,6 +398,53 @@ fn altgr_text_wins_over_shortcuts_but_real_ctrl_alt_shortcuts_and_recording_stil
 }
 
 #[test]
+fn focus_alt_enter_restores_layout_without_sending_keys_to_terminal_or_sync_peers() {
+    use nyaterm_core::models::workspace_layout::BaseLayoutMode;
+
+    with_character_input_host(|cx, app, ids, peers| {
+        cx.update(|_, cx| {
+            app.update(cx, |app, _| {
+                for id in ids {
+                    let protocol = &mut app.terminal.view.views.get_mut(id).unwrap().protocol_state;
+                    protocol.kitty_keyboard_disambiguate = true;
+                    protocol.kitty_keyboard_report_event_types = true;
+                }
+            });
+        });
+        for mode in [BaseLayoutMode::Standard, BaseLayoutMode::Compact] {
+            let before = cx.update(|window, cx| {
+                let before = app.update(cx, |app, cx| {
+                    app.set_workspace_layout_mode(mode.clone(), cx);
+                    app.capture_workspace_ui_state()
+                });
+                let _ = window.draw(cx);
+                before
+            });
+            for focused in [true, false] {
+                let mut event = character_event("alt-enter", None);
+                event.prefer_character_input = false;
+                assert!(!press(cx, event.clone()));
+                cx.update(|window, cx| {
+                    window.dispatch_event(
+                        PlatformInput::KeyUp(KeyUpEvent {
+                            keystroke: event.keystroke,
+                        }),
+                        cx,
+                    );
+                    let _ = window.draw(cx);
+                    let app = app.read(cx);
+                    assert_eq!(app.workspace_focus_active(), focused);
+                    assert_eq!(app.session.active_id(), Some(ids[0].as_str()));
+                    assert!(app.terminal.input.focus.is_focused(window));
+                    assert_eq!(app.capture_workspace_ui_state(), before);
+                });
+                assert_wire(cx, app, ids, peers, b"");
+            }
+        }
+    });
+}
+
+#[test]
 fn altgr_cannot_write_in_reading_mode_or_after_disconnect() {
     with_character_input_host(|cx, app, ids, peers| {
         cx.update(|_, cx| app.update(cx, |app, cx| app.toggle_terminal_local_mode(cx)));

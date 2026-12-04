@@ -96,7 +96,7 @@ impl AiFeatureState {
                 manual_model_edit_group: None,
                 credential_secret_drafts: HashMap::new(),
                 credential_header_secret_drafts: HashMap::new(),
-                action_edit: None,
+                action_editor: Default::default(),
                 persistence_generation: 0,
                 persistence_in_flight: None,
                 persistence_pending: None,

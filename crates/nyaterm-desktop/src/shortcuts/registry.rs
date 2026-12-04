@@ -1,4 +1,4 @@
-use super::binding::ShortcutBinding;
+use super::binding::{ShortcutBinding, ShortcutChord};
 pub(crate) const WORKSPACE_KEY_CONTEXT: &str = "NyaWorkspace";
 pub(crate) const FILE_EXPLORER_KEY_CONTEXT: &str = "FileExplorer";
 pub(crate) use nyaterm_connections_gpui::panel::SAVED_CONNECTIONS_KEY_CONTEXT;
@@ -211,6 +211,18 @@ pub(crate) struct ShortcutDefinition {
 }
 
 impl ShortcutDefinition {
+    pub(super) fn preserves_remote_input(&self, chord: &ShortcutChord) -> bool {
+        // Alt+Enter belongs to the remote application while its surface has focus.
+        // Other user-selected bindings keep their existing workspace scope.
+        self.id == ShortcutId::ToggleWorkspaceFocus
+            && chord.keystroke().key == "enter"
+            && chord.keystroke().modifiers
+                == (gpui::Modifiers {
+                    alt: true,
+                    ..Default::default()
+                })
+    }
+
     pub(crate) fn default_binding(&self) -> ShortcutBinding {
         self.default_binding_for(if cfg!(target_os = "macos") {
             ShortcutPlatform::MacOs
@@ -631,8 +643,8 @@ pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 49] = [
         "settings.shortcutLabels.toggleWorkspaceFocus",
         Workspace,
         ShortcutKind::Direct,
-        "ctrl+alt+shift+f",
-        "meta+alt+shift+f",
+        "alt+enter",
+        "alt+enter",
         Supported,
         "Temporarily hides auxiliary workspace chrome while preserving the current layout."
     ),

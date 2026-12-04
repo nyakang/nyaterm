@@ -147,12 +147,13 @@ pub(super) fn resolve_invocation(
         }
         match definition.kind {
             ShortcutKind::Direct => {
-                if shortcut
-                    .binding
-                    .chords()
-                    .iter()
-                    .any(|chord| keystroke_matches(keystroke, chord.keystroke()))
-                {
+                if shortcut.binding.chords().iter().any(|chord| {
+                    keystroke_matches(keystroke, chord.keystroke())
+                        && !(definition.preserves_remote_input(chord)
+                            && context_stack
+                                .iter()
+                                .any(|context| context.contains("RemoteDesktop")))
+                }) {
                     return Some(ShortcutInvocation {
                         id: shortcut.id,
                         tab_index: None,

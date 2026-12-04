@@ -12,6 +12,7 @@ use nyaterm_core::{
     merge_model_discoveries, now_rfc3339,
 };
 
+use crate::features::ai::action_editor::AiActionEditorState;
 use crate::models::{AiActionEditorField, AiActionListKind, AiInputField};
 
 use super::AiFeatureState;
@@ -33,7 +34,7 @@ pub(super) struct AiSettingsState {
     /// Secret drafts scoped to the credential and header identities.
     pub(super) credential_header_secret_drafts:
         HashMap<(String, String), nyaterm_core::SecretString>,
-    pub(super) action_edit: Option<(AiActionListKind, String, AiActionEditorField)>,
+    pub(super) action_editor: AiActionEditorState,
     pub(super) persistence_generation: u64,
     pub(super) persistence_in_flight: Option<u64>,
     pub(super) persistence_pending: Option<AiSettings>,
@@ -545,6 +546,7 @@ impl AiFeatureState {
             self.cancel_external_profile_runs(&id);
         }
         self.settings.agent_editor.clear();
+        self.settings.action_editor = Default::default();
         self.settings.config = config;
         if clear_secret_draft {
             self.settings.credential_secret_drafts.clear();
@@ -566,6 +568,7 @@ impl AiFeatureState {
         self.settings.credential_header_secret_drafts.clear();
         self.cancel_removed_provider_runs(&config);
         self.settings.agent_editor.clear();
+        self.settings.action_editor = Default::default();
         self.settings.config = config;
         self.settings.model_draft = model;
         self.settings.base_url_draft = base_url;
@@ -578,7 +581,7 @@ impl AiFeatureState {
         self.agent_management.invalidate();
         self.provider_view_mut().revealed_id = None;
         self.provider_view_mut().revealed_header_id = None;
-        self.settings.action_edit = None;
+        self.settings.action_editor = Default::default();
         self.settings.manual_model_edit_group = None;
     }
 
@@ -1339,6 +1342,20 @@ impl AiFeatureState {
             .unwrap_or_default()
     }
 
+    pub(in crate::features) fn action_editor(&self) -> &AiActionEditorState {
+        &self.settings.action_editor
+    }
+
+    pub(in crate::features) fn toggle_settings_action_editor(
+        &mut self,
+        kind: AiActionListKind,
+        id: &str,
+    ) {
+        if self.settings.action(kind, id).is_some() {
+            self.settings.action_editor.toggle(kind, id);
+        }
+    }
+
     pub(in crate::features) fn toggle_settings_action_enabled(
         &mut self,
         kind: AiActionListKind,
@@ -1359,7 +1376,7 @@ impl AiFeatureState {
             prompt: String::new(),
             enabled: true,
         });
-        self.settings.action_edit = Some((kind, id, AiActionEditorField::Name));
+        self.settings.action_editor.expand(kind, id);
         self.panel.status = "AI action added".to_string();
     }
 
@@ -1371,14 +1388,7 @@ impl AiFeatureState {
         self.settings
             .actions_mut(kind)
             .retain(|action| action.id != action_id);
-        if self
-            .settings
-            .action_edit
-            .as_ref()
-            .is_some_and(|(edit_kind, id, _)| *edit_kind == kind && id == action_id)
-        {
-            self.settings.action_edit = None;
-        }
+        self.settings.action_editor.remove(kind, action_id);
         self.panel.status = "AI action removed".to_string();
     }
 
@@ -1396,7 +1406,6 @@ impl AiFeatureState {
             AiActionEditorField::Name => action.name = text,
             AiActionEditorField::Prompt => action.prompt = text,
         }
-        self.settings.action_edit = Some((kind, action_id.to_string(), field));
         true
     }
 
@@ -1438,7 +1447,6 @@ impl AiFeatureState {
 }
 
 impl AiSettingsState {
-    #[cfg(test)]
     fn actions(&self, kind: AiActionListKind) -> &[AiCustomActionConfig] {
         match kind {
             AiActionListKind::Terminal => &self.config.terminal_ai_actions,
@@ -1453,7 +1461,6 @@ impl AiSettingsState {
         }
     }
 
-    #[cfg(test)]
     fn action(&self, kind: AiActionListKind, action_id: &str) -> Option<&AiCustomActionConfig> {
         self.actions(kind)
             .iter()
