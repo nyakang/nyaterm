@@ -1,4 +1,4 @@
-use super::errors::rdp_error_standard_security_selected;
+use super::errors::rdp_error_should_retry_with_nla;
 use crate::features::NyaTermApp;
 use gpui::AppContext as _;
 use gpui::Context;
@@ -30,8 +30,8 @@ impl RemoteDesktopRecovery {
                 Self::RdpBackend(backend) => {
                     config.backend = backend;
                     if backend == RdpBackend::Windows {
-                        // This recovery is offered when the server requires NLA;
-                        // let the system component obtain the required credentials.
+                        // The explicitly selected system component negotiates
+                        // CredSSP support and obtains credentials itself.
                         config.use_nla = true;
                     }
                 }
@@ -925,16 +925,15 @@ impl NyaTermApp {
     /// second rejection ineligible, so a genuine credential failure still ends
     /// the session instead of looping.
     pub(super) fn retry_rdp_with_nla(&mut self, session_id: &str, cx: &mut Context<Self>) -> bool {
-        // Defence in depth for the #1451 mismatch: a server that only offers
-        // STANDARD_RDP_SECURITY must never be told to enable NLA. The event
-        // handler already filters this via `rdp_error_should_retry_with_nla`;
-        // keep the guard here too so a direct call cannot flip the flag.
-        if self
+        // Direct recovery must obey the same server requirement as event-driven
+        // recovery. TLS, standard security and credential failures are not an
+        // invitation to change the requested security protocol.
+        if !self
             .remote_desktop
             .sessions
             .get(session_id)
             .and_then(|session| session.error.as_ref())
-            .is_some_and(|error| rdp_error_standard_security_selected(&error.message))
+            .is_some_and(|error| rdp_error_should_retry_with_nla(&error.message))
         {
             return false;
         }
@@ -980,66 +979,6 @@ impl NyaTermApp {
         }
         // The restart path reuses the updated launch config and prompts for a
         // password when the connection does not already hold one.
-        self.restart_rdp_runtime(session_id, false, cx);
-        true
-    }
-
-    /// Mirror of `retry_rdp_with_nla` for the opposite #1451 mismatch: a server
-    /// that only offers STANDARD_RDP_SECURITY rejects the client's HYBRID-only
-    /// advertisement before any password is checked. Recover by turning NLA off
-    /// for this session (once) instead of only telling the user to flip the
-    /// switch manually. Flipping makes a second rejection ineligible, so the
-    /// session still ends if the standard-only negotiation fails again. The
-    /// saved connection is never modified — only this session's next launch —
-    /// and the downgrade is announced in the status bar so it stays visible.
-    pub(super) fn retry_rdp_without_nla(
-        &mut self,
-        session_id: &str,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(metadata) = self.session.metadata(session_id) else {
-            return false;
-        };
-        if let Some(id) = metadata.source_connection_id.as_deref() {
-            let saved = self
-                .connection_state
-                .connection_by_id(id)
-                .and_then(|connection| {
-                    self.saved_remote_desktop_launch_config(connection, None)
-                        .ok()
-                });
-            // Do not restart against a target that has since been edited; an
-            // automatic retry must not dial coordinates the user never asked for.
-            if !matches!((&metadata.launch_config, saved),
-                (crate::models::SessionLaunchConfig::Rdp(current), Some(crate::models::SessionLaunchConfig::Rdp(saved)))
-                if current.host == saved.host && current.port == saved.port
-                    && current.username == saved.username && current.domain == saved.domain)
-            {
-                return false;
-            }
-        }
-        {
-            let Some(metadata) = self.session.metadata_mut(session_id) else {
-                return false;
-            };
-            let crate::models::SessionLaunchConfig::Rdp(config) = &mut metadata.launch_config
-            else {
-                return false;
-            };
-            // Native backends negotiate CredSSP themselves; the downgrade only
-            // applies to the builtin helper's launch config.
-            if config.backend != RdpBackend::Builtin || !config.use_nla {
-                return false;
-            }
-            config.use_nla = false;
-        }
-        if let Some(session) = self.remote_desktop.sessions.get_mut(session_id) {
-            session.reconnect_at = None;
-        }
-        self.shell
-            .set_status(rust_i18n::t!("remoteDesktop.rdpRetryWithoutNla").to_string());
-        // The restart path reuses the updated launch config; NLA is now off, so
-        // this recovery cannot pop a password prompt.
         self.restart_rdp_runtime(session_id, false, cx);
         true
     }
