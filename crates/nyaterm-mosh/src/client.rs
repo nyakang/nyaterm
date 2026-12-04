@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use quinn_udp::EcnCodepoint;
 
 use crate::crypto::Ocb;
-use crate::ecn::EcnSocket;
+use crate::ecn::{EcnSocket, ReceivedDatagram};
 use crate::error::{Error, Result};
 use crate::pb::UserInstruction;
 use crate::terminal::TerminalView;
@@ -358,6 +358,13 @@ impl Client {
 
     /// Poll network + flush pending ticks. Returns newly painted local bytes.
     pub fn poll(&mut self) -> Result<Vec<u8>> {
+        self.poll_with_receiver(EcnSocket::recv)
+    }
+
+    fn poll_with_receiver(
+        &mut self,
+        mut receive: impl FnMut(&EcnSocket, &mut [u8]) -> std::io::Result<Vec<ReceivedDatagram>>,
+    ) -> Result<Vec<u8>> {
         if self.dead {
             return Ok(Vec::new());
         }
@@ -377,7 +384,7 @@ impl Client {
                 if received_batches >= MAX_RECEIVE_BATCHES_PER_POLL {
                     break 'receive;
                 }
-                match socket.recv(buf) {
+                match receive(socket, buf) {
                     Ok(datagrams) => {
                         received_datagram = true;
                         received_this_round = true;
@@ -642,10 +649,11 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::{
-        Client, ConnectionStatus, Duration, INITIAL_CONNECT_TIMEOUT, Instant, SocketAddr,
-        classify_connection_status,
+        Client, ConnectionStatus, Duration, INITIAL_CONNECT_TIMEOUT, Instant,
+        MAX_RECEIVE_BATCHES_PER_POLL, classify_connection_status,
     };
     use crate::crypto::Ocb;
+    use crate::ecn::ReceivedDatagram;
     use crate::pb::{HostInstruction, UserInstruction};
     use crate::transport::{ReceivedStateDiff, Transport};
     use std::collections::HashMap;
@@ -931,22 +939,28 @@ mod tests {
         let sink = UdpSocket::bind("127.0.0.1:0").unwrap();
         let port = sink.local_addr().unwrap().port();
         let mut client = Client::dial("127.0.0.1", port, "AAAAAAAAAAAAAAAAAAAAAA").expect("dial");
-        let client_addr = SocketAddr::from((
-            [127, 0, 0, 1],
-            client.sockets.front().unwrap().local_addr().unwrap().port(),
-        ));
-        let flood = UdpSocket::bind("127.0.0.1:0").unwrap();
-
-        for _ in 0..4096 {
-            flood.send_to(b"not-authenticated", client_addr).unwrap();
-        }
-
-        client.poll().expect("poll under flood");
-
-        let mut buffer = [0u8; 2048];
-        assert!(
-            client.sockets.front().unwrap().recv(&mut buffer).is_ok(),
-            "one poll must yield with queued datagrams left so keyboard input gets a turn"
+        // A real UDP queue may drop the flood before reaching the poll budget
+        // when the OS clamps SO_RCVBUF. Keep the receiver deterministically busy.
+        let mut remaining = MAX_RECEIVE_BATCHES_PER_POLL + 1;
+        let output = client
+            .poll_with_receiver(|_, buffer| {
+                if remaining == 0 {
+                    return Err(std::io::ErrorKind::WouldBlock.into());
+                }
+                remaining -= 1;
+                let packet = b"not-authenticated";
+                buffer[..packet.len()].copy_from_slice(packet);
+                Ok(vec![ReceivedDatagram {
+                    offset: 0,
+                    len: packet.len(),
+                    ecn: None,
+                }])
+            })
+            .expect("poll under flood");
+        assert!(output.is_empty());
+        assert_eq!(
+            remaining, 1,
+            "one poll must yield at its receive budget so keyboard input gets a turn"
         );
     }
 

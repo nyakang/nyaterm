@@ -103,7 +103,10 @@ class PackageNativeTests(unittest.TestCase):
                 subprocess.run(["sh", "-n", str(postinst)], check=True)
                 hicolor = root / "work/deb/usr/share/icons/hicolor"
                 script = root / "postinst-test"
-                script.write_text(postinst.read_text().replace("/usr/share/icons/hicolor", str(hicolor)))
+                # Exercise the real maintainer script against the staged tree.
+                # MIME/desktop cache tools must not update the runner's host data.
+                staged_share = root / "work/deb/usr/share"
+                script.write_text(postinst.read_text().replace("/usr/share/", f"{staged_share}/"))
                 icon = hicolor / "128x128/apps" / f"{identity.desktop_id}.png"
                 unrelated = icon.with_name("unrelated.png")
                 unrelated.write_bytes(b"unrelated")

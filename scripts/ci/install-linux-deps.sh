@@ -22,6 +22,16 @@ sudo apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update
 packages=(
   build-essential
   clang
+  cmake
+  ninja-build
+  libgtest-dev
+  libprotobuf-dev
+  protobuf-compiler
+  libusb-1.0-0-dev
+  zlib1g-dev
+  libbrotli-dev
+  liblz4-dev
+  libpcre2-dev
   libclang-dev
   libgtk-3-dev
   libasound2-dev

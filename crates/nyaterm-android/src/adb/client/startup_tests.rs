@@ -43,10 +43,13 @@ fn tcp_connect_failures_start_the_configured_adb_and_verify_its_server() {
     ] {
         let root = tempfile::tempdir().unwrap();
         let executable = custom_adb(root.path());
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        // Keep the port reserved without listening until the fake adb starts.
+        // A dropped listener can survive in a concurrently forked child and
+        // accept a probe that no fixture will answer, or lose its port entirely.
+        let reserved = tokio::net::TcpSocket::new_v4().unwrap();
+        reserved.bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let mut client = AdbClient::local(Some(&executable)).unwrap();
-        client.server = listener.local_addr().unwrap();
-        drop(listener);
+        client.server = reserved.local_addr().unwrap();
         std::fs::write(root.path().join("wait-ready"), b"").unwrap();
         let server = client.server;
         let server_root = root.path().to_path_buf();
@@ -57,7 +60,13 @@ fn tcp_connect_failures_start_the_configured_adb_and_verify_its_server() {
                 assert!(std::time::Instant::now() < deadline);
                 std::thread::sleep(Duration::from_millis(10));
             }
-            let listener = TcpListener::bind(server).unwrap();
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_io()
+                .build()
+                .unwrap();
+            let listener =
+                runtime.block_on(async { reserved.listen(8).unwrap().into_std().unwrap() });
+            listener.set_nonblocking(false).unwrap();
             std::fs::write(server_root.join("ready"), b"").unwrap();
             let (mut socket, _) = listener.accept().unwrap();
             version_request(&mut socket);

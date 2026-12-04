@@ -13,8 +13,12 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 fn client() -> AdbClient {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    AdbClient::new("missing-fixture-adb".into(), listener.local_addr().unwrap())
+    // Pick an address without listening. A concurrent subprocess launch can
+    // inherit this descriptor briefly before exec closes it; a listener would
+    // then accept the startup probe even though no fixture can answer it.
+    let reserved = tokio::net::TcpSocket::new_v4().unwrap();
+    reserved.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    AdbClient::new("missing-fixture-adb".into(), reserved.local_addr().unwrap())
 }
 
 fn spawn_fixture(client: &AdbClient, mode: &str) -> Child {
@@ -267,15 +271,16 @@ fn cancellation_during_an_incomplete_startup_handshake_reaps_the_child() {
 fn an_incompatible_owned_startup_is_rolled_back_without_fallback() {
     let registry = ServerRegistry::default();
     let client = client();
-    assert!(matches!(
-        ensure(
-            &registry,
-            &client,
-            &AdbOperationControl::default(),
-            |client| Ok(spawn_fixture(client, "incompatible"))
-        ),
-        Err(AdbError::IncompatibleServer)
-    ));
+    let result = ensure(
+        &registry,
+        &client,
+        &AdbOperationControl::default(),
+        |client| Ok(spawn_fixture(client, "incompatible")),
+    );
+    assert!(
+        matches!(result, Err(AdbError::IncompatibleServer)),
+        "expected an incompatible server, got {result:?}"
+    );
     wait_closed(client.server);
 }
 

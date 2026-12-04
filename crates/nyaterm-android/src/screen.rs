@@ -1071,7 +1071,7 @@ mod tests {
     fn cleanup_without_a_startup_pid_stops_only_the_exact_server_session() {
         use crate::adb::client::{AdbClient, DeviceBinding};
         use crate::screen::CleanupSpec;
-        use std::process::{Child, Command};
+        use std::process::{Child, Command, Stdio};
         use std::time::{Duration, Instant};
         struct OwnedChild(Child);
         impl Drop for OwnedChild {
@@ -1086,10 +1086,13 @@ mod tests {
                 Command::new("python3")
                     .args([
                         "-c",
-                        "import time; time.sleep(10)",
+                        "import sys; sys.stdin.buffer.read()",
                         "com.genymobile.scrcpy.Server",
                         identity,
                     ])
+                    // Keep both fixtures alive until this test kills them.
+                    // A fixed sleep can expire while /proc cleanup is scanning.
+                    .stdin(Stdio::piped())
                     .spawn()
                     .unwrap(),
             )

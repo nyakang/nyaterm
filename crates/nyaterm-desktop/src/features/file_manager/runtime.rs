@@ -569,6 +569,55 @@ impl NyaTermApp {
 }
 
 impl FileManagerWorkspace {
+    pub(super) fn can_send_to_peer(&self, pane: PaneId) -> bool {
+        let source = self.pane(pane);
+        let target = self.pane(pane.other());
+        if source.disconnected
+            || target.disconnected
+            || source.loading
+            || target.loading
+            || target.path.display_path.is_empty()
+            || matches!(source.endpoint, PaneEndpoint::OfflineConnection(_))
+            || matches!(target.endpoint, PaneEndpoint::OfflineConnection(_))
+        {
+            return false;
+        }
+        !matches!(
+            (&source.endpoint, &target.endpoint),
+            (PaneEndpoint::Mtp(_), _) | (_, PaneEndpoint::Mtp(_))
+        ) || matches!(
+            (&source.endpoint, &target.endpoint),
+            (PaneEndpoint::Mtp(_), PaneEndpoint::Local)
+                | (PaneEndpoint::Local, PaneEndpoint::Mtp(_))
+        )
+    }
+
+    pub(super) fn peer_transfer_intent(
+        &self,
+        pane: PaneId,
+        key: &str,
+    ) -> Option<crate::features::transfers::file_operations::FileTransferIntent> {
+        if !self.can_send_to_peer(pane) {
+            return None;
+        }
+        let source = self.pane(pane);
+        let target = self.pane(pane.other());
+        let entry = source
+            .entries
+            .iter()
+            .find(|entry| entry.matches_identity(key))?;
+        Some(
+            crate::features::transfers::file_operations::FileTransferIntent {
+                source: source.endpoint.clone(),
+                // Match context-menu and drag semantics without changing selection.
+                entries: source.drag_entries(entry),
+                target: target.endpoint.clone(),
+                target_directory: target.path.clone(),
+                operation: FileTransferOperation::Copy,
+            },
+        )
+    }
+
     pub(in crate::features) fn transfer_intent(
         &self,
         operation: FileTransferOperation,
