@@ -18,6 +18,11 @@ on:
       artifact_prefix:
         required: true
         type: string
+      self_hosted_linux:
+        description: Use the Ubuntu 22.04 NyaTerm Linux runners for tag releases
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -39,11 +44,24 @@ jobs:
           - { label: macos-arm64, os: macos-15, target: aarch64-apple-darwin }
           - { label: macos-x64, os: macos-15-intel, target: x86_64-apple-darwin }
           # Keep the x64 glibc floor at 2.35 while ubuntu-22.04 is supported.
-          - { label: linux-x64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
-          - { label: linux-arm64, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - label: linux-x64
+            os: ${{ inputs.self_hosted_linux && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') || 'ubuntu-22.04' }}
+            target: x86_64-unknown-linux-gnu
+          - label: linux-arm64
+            os: ${{ inputs.self_hosted_linux && fromJSON('["self-hosted", "Linux", "ARM64", "nyaterm-arm64"]') || 'ubuntu-22.04-arm' }}
+            target: aarch64-unknown-linux-gnu
           - { label: windows-x64, os: windows-2025, target: x86_64-pc-windows-msvc }
           - { label: windows-arm64, os: windows-2025, target: aarch64-pc-windows-msvc }
     steps:
+      - name: Verify self-hosted Linux build environment
+        if: inputs.self_hosted_linux && runner.os == 'Linux'
+        shell: bash
+        run: |
+          . /etc/os-release
+          if [[ "$ID" != 'ubuntu' || "$VERSION_ID" != '22.04' ]]; then
+            echo '::error::Linux release runners must use Ubuntu 22.04 to preserve the glibc 2.35 baseline.'
+            exit 1
+          fi
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
