@@ -56,8 +56,9 @@ fn compact_tabs_fit_the_title_bar_and_focus_bottom_tools_preserve_terminal_geome
     let tab = cx
         .debug_bounds("session-tab-local")
         .expect("integrated tab");
-    assert_eq!(tab.size.height, px(28.));
-    assert!(tab.origin.y >= px(0.) && tab.bottom() <= px(40.));
+    let title_height = app.read_with(cx, |app, _| px(app.workspace_title_bar_height()));
+    assert_eq!(tab.size.height, title_height - px(1.));
+    assert!(tab.origin.y >= px(0.) && tab.bottom() <= title_height);
     assert!(tab.size.width >= px(96.));
 
     app.update(cx, |app, cx| app.toggle_workspace_focus(cx));
@@ -114,6 +115,12 @@ fn layout_menu_stays_on_the_right_and_tools_only_appear_in_compact_or_focus() {
                 false,
                 0,
             ),
+            (TitleMenuCommand::EnterWorkspaceFocus, true, 2),
+            (
+                TitleMenuCommand::SetWorkspaceLayoutMode(BaseLayoutMode::Standard),
+                false,
+                0,
+            ),
             (
                 TitleMenuCommand::SetWorkspaceLayoutMode(BaseLayoutMode::Compact),
                 true,
@@ -121,6 +128,11 @@ fn layout_menu_stays_on_the_right_and_tools_only_appear_in_compact_or_focus() {
             ),
             (TitleMenuCommand::EnterWorkspaceFocus, true, 2),
             (TitleMenuCommand::EnterWorkspaceFocus, true, 2),
+            (
+                TitleMenuCommand::SetWorkspaceLayoutMode(BaseLayoutMode::Compact),
+                true,
+                1,
+            ),
             (
                 TitleMenuCommand::SetWorkspaceLayoutMode(BaseLayoutMode::Standard),
                 false,
@@ -136,6 +148,15 @@ fn layout_menu_stays_on_the_right_and_tools_only_appear_in_compact_or_focus() {
                 });
             });
             draw(cx);
+            let platform_shows_logo = cx.update(|window, _| {
+                !cfg!(target_os = "macos")
+                    && !(cfg!(target_os = "linux")
+                        && matches!(window.window_decorations(), gpui::Decorations::Server))
+            });
+            assert_eq!(
+                cx.debug_bounds("workspace-title-logo").is_some(),
+                platform_shows_logo && selected_index == 0
+            );
             let layout = cx
                 .debug_bounds("workspace-layout-control")
                 .expect("layout trigger");

@@ -7,9 +7,9 @@ use gpui::AppContext as _;
 use gpui::Context;
 use nyaterm_core::WorkspaceId;
 use nyaterm_store::BootstrapSnapshot;
-use nyaterm_store::LoadBootstrap;
 use nyaterm_store::StoreOperationError;
 use nyaterm_store::StoreTask;
+use nyaterm_store::{LoadBootstrap, LoadBootstrapWithLanguage};
 
 impl DesktopController {
     pub(super) fn launch_initial_bootstrap(&mut self, cx: &mut Context<Self>) {
@@ -261,7 +261,10 @@ impl DesktopController {
         let Some(store_runtime) = self.startup.shared_store_runtime() else {
             return;
         };
-        match store_runtime.ui_client().try_submit(0, LoadBootstrap) {
+        match store_runtime.ui_client().try_submit(
+            0,
+            LoadBootstrapWithLanguage(crate::i18n::detect_system_locale()),
+        ) {
             Ok(task) => {
                 self.bootstrap_in_flight = true;
                 self.await_process_bootstrap(task, cx);

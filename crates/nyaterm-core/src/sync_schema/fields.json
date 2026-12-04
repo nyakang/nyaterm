@@ -535,6 +535,7 @@
       "terminal_ai_actions": "split",
       "file_ai_actions": "split",
       "max_ai_file_size_bytes": "local",
+      "agent_custom_instructions": "local",
       "max_agent_steps": "local",
       "agent_step_timeout_ms": "local",
       "terminal_output_lines": "local",

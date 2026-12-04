@@ -375,6 +375,14 @@
     "showLabel": "Mostrar rótulos"
   },
   "ai": {
+    "ruleEditor": {
+      "empty": "Nenhuma regra. Adicione uma ação de IA para começar.",
+      "noPrompt": "Nenhum prompt",
+      "unnamed": "Regra sem nome",
+      "expand": "Editar regra",
+      "collapse": "Recolher regra",
+      "name": "Nome"
+    },
     "addAgent": "Adicionar agente",
     "attachFile": "Adicionar arquivo",
     "attachImage": "Adicionar imagem",
@@ -694,6 +702,9 @@
     "agentApproveExecute": "Executar",
     "agentAwaitingApproval": "Aguardando aprovação...",
     "agentCommandExecutionMode": "Política de execução de comando",
+    "agentCustomInstructions": "Instruções personalizadas do Agent integrado",
+    "agentCustomInstructionsDesc": "Adicionadas às instruções padrão do NyaTerm Agent integrado. Salve as configurações para aplicá-las às novas tarefas do Agent; as tarefas em andamento mantêm as instruções atuais. Deixe em branco para usar o comportamento padrão. Não afeta Ask, agentes externos ou aprovações de comandos. Essas instruções são enviadas ao seu provedor de modelo; não inclua segredos.",
+    "agentCustomInstructionsPlaceholder": "ex.: Prefira diagnósticos somente leitura e responda de forma concisa.",
     "agentExecuting": "Executando comando…",
     "agentMaxSteps": "Etapas máximas do agente",
     "agentMaxStepsDesc": "Número máximo de etapas que o Agente pode realizar para concluir uma tarefa.",
@@ -3073,6 +3084,7 @@
     "usersMeaning": "Sessões de login gravadas pelo sistema; nem todas as conexões SSH."
   },
   "savedConnections": {
+    "tags": "Etiquetas",
     "address": "Endereço",
     "openFileManager": "Abra o gerenciador de arquivos",
     "openFileManagerSftpDisabled": "Abra o Gerenciador de Arquivos (SFTP desativado)",

@@ -109,7 +109,7 @@ impl SettingsPanel {
                     } else {
                         palette.border
                     }))
-                    .bg(gpui::rgba((palette.surface_elevated << 8) | 0x66))
+                    .bg(rgb(palette.surface))
                     .overflow_hidden()
                     .child(
                         NyaButton::new(format!("ai-provider-{id}"), "")

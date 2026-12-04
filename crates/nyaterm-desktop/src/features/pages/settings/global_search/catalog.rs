@@ -342,6 +342,14 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         aliases: "",
     },
     Definition {
+        tab: SettingsTab::AiGeneral,
+        key: "ai.agentCustomInstructions",
+        description: Some("ai.agentCustomInstructionsDesc"),
+        parent: "__page__",
+        anchor: None,
+        aliases: "",
+    },
+    Definition {
         tab: SettingsTab::AiRules,
         key: "ai.maxAiFileSize",
         description: Some("ai.maxAiFileSizeDesc"),
@@ -1434,7 +1442,7 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         key: "ai.terminalActions",
         description: None,
         parent: "__page__",
-        anchor: Some("ai.rules"),
+        anchor: None,
         aliases: "AI rules prompt 提示词 终端 规则",
     },
     Definition {
@@ -1442,7 +1450,7 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         key: "ai.fileActions",
         description: None,
         parent: "__page__",
-        anchor: Some("ai.rules"),
+        anchor: None,
         aliases: "AI file actions 文件 操作",
     },
     Definition {

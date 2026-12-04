@@ -73,7 +73,7 @@ impl AutoSyncCoordinator {
                 AutoSyncCompletion::Success
             }
             Ok(AutoSyncResult::Disabled) => AutoSyncCompletion::Disabled,
-            Ok(AutoSyncResult::Skipped) => AutoSyncCompletion::Skipped,
+            Ok(AutoSyncResult::Skipped(_)) => AutoSyncCompletion::Skipped,
             Ok(AutoSyncResult::Debouncing(remaining)) => AutoSyncCompletion::Debouncing(*remaining),
             Ok(AutoSyncResult::Busy) => AutoSyncCompletion::Busy,
             Ok(AutoSyncResult::RemoteAvailable {

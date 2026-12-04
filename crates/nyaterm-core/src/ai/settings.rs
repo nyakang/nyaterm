@@ -306,6 +306,7 @@ impl Default for AiSettings {
             terminal_ai_actions: default_terminal_ai_actions(),
             file_ai_actions: default_file_ai_actions(),
             max_ai_file_size_bytes: default_max_ai_file_size_bytes(),
+            agent_custom_instructions: String::new(),
             max_agent_steps: Some(10),
             agent_step_timeout_ms: Some(30_000),
             terminal_output_lines: default_terminal_output_lines(),
@@ -628,6 +629,29 @@ mod tests {
         AgentCommandExecutionMode, AiHttpHeader, AiSettings, MASKED_SECRET_VALUE, RiskLevel,
         mask_ai_settings, merge_masked_ai_settings, normalize_ai_settings,
     };
+
+    #[test]
+    fn agent_custom_instructions_default_for_legacy_settings() {
+        let settings: AiSettings = serde_json::from_str("{}").unwrap();
+        assert!(settings.agent_custom_instructions.is_empty());
+        assert!(AiSettings::default().agent_custom_instructions.is_empty());
+    }
+
+    #[test]
+    fn agent_custom_instructions_survive_settings_round_trip_and_merge() {
+        let instructions = "Prefer read-only diagnostics.\n先备份配置。";
+        let settings = AiSettings {
+            agent_custom_instructions: instructions.to_string(),
+            ..AiSettings::default()
+        };
+        let encoded = serde_json::to_string(&settings).unwrap();
+        let decoded: AiSettings = serde_json::from_str(&encoded).unwrap();
+        let merged = merge_masked_ai_settings(&AiSettings::default(), decoded);
+        assert_eq!(merged.agent_custom_instructions, instructions);
+
+        let cleared = merge_masked_ai_settings(&merged, AiSettings::default());
+        assert!(cleared.agent_custom_instructions.is_empty());
+    }
 
     #[test]
     fn merge_preserves_masked_api_key() {

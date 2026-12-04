@@ -29,6 +29,7 @@ pub(super) struct Catalog {
     observation: String,
     next: String,
     rejected: String,
+    custom_instructions: String,
     pub(super) tool_result: String,
     exit: String,
     unknown: String,
@@ -161,6 +162,26 @@ pub(super) fn system(language: &str, agent: bool) -> &'static str {
     } else {
         &c.ask_system
     }
+}
+
+/// Append user custom instructions to a built-in Agent system prompt.
+///
+/// Blank instructions keep the base prompt borrowed; the localized heading
+/// asks the model to preserve the base rules. Command authorization is enforced
+/// separately by the execution layer, not by this prompt.
+pub(super) fn with_custom_instructions<'a>(
+    base: &'a str,
+    language: &str,
+    custom_instructions: &str,
+) -> std::borrow::Cow<'a, str> {
+    let instructions = custom_instructions.trim();
+    if instructions.is_empty() {
+        return std::borrow::Cow::Borrowed(base);
+    }
+    std::borrow::Cow::Owned(format!(
+        "{base}\n\n{}\n{instructions}",
+        catalog(language).custom_instructions
+    ))
 }
 
 pub(super) fn json_system(request: &AiChatRequest) -> &'static str {

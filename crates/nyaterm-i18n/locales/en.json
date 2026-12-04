@@ -375,6 +375,14 @@
     "showLabel": "Show Labels"
   },
   "ai": {
+    "ruleEditor": {
+      "empty": "No rules yet. Add an AI action to get started.",
+      "noPrompt": "No prompt yet",
+      "unnamed": "Unnamed rule",
+      "expand": "Edit rule",
+      "collapse": "Collapse rule",
+      "name": "Name"
+    },
     "addAgent": "Add Agent",
     "attachFile": "Add file",
     "attachImage": "Add image",
@@ -694,6 +702,9 @@
     "agentApproveExecute": "Execute",
     "agentAwaitingApproval": "Awaiting approval...",
     "agentCommandExecutionMode": "Command execution policy",
+    "agentCustomInstructions": "Built-in Agent custom instructions",
+    "agentCustomInstructionsDesc": "Appended to the built-in NyaTerm Agent's default instructions. Save settings to use them for new Agent tasks; running tasks keep their current instructions. Leave blank to use the defaults. Does not affect Ask, external agents, or command approvals. These instructions are sent to your model provider; do not include secrets.",
+    "agentCustomInstructionsPlaceholder": "e.g. Prefer read-only diagnostics and keep answers concise.",
     "agentExecuting": "Executing command…",
     "agentMaxSteps": "Agent max steps",
     "agentMaxStepsDesc": "Maximum number of steps the Agent can take to complete a task.",
@@ -3073,6 +3084,7 @@
     "usersMeaning": "System-recorded login sessions; not every SSH connection."
   },
   "savedConnections": {
+    "tags": "Tags",
     "address": "Address",
     "openFileManager": "Open File Manager",
     "openFileManagerSftpDisabled": "Open File Manager (SFTP disabled)",

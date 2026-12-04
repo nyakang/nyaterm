@@ -375,6 +375,14 @@
     "showLabel": "ラベルを表示"
   },
   "ai": {
+    "ruleEditor": {
+      "empty": "ルールはありません。AI アクションを追加してください。",
+      "noPrompt": "プロンプト未入力",
+      "unnamed": "名前のないルール",
+      "expand": "ルールを編集",
+      "collapse": "ルールを折りたたむ",
+      "name": "名前"
+    },
     "addAgent": "Agent を追加",
     "attachFile": "ファイルを追加",
     "attachImage": "画像を追加",
@@ -708,6 +716,9 @@
     "agentApproveExecute": "実行",
     "agentAwaitingApproval": "承認待ち...",
     "agentCommandExecutionMode": "コマンド実行ポリシー",
+    "agentCustomInstructions": "内蔵 Agent 追加指示",
+    "agentCustomInstructionsDesc": "内蔵 NyaTerm Agent のデフォルト指示に追加されます。設定を保存すると、新しく開始する Agent タスクに適用されます。実行中のタスクは従来の指示を使い続けます。空欄の場合はデフォルトの動作になります。Ask、外部 Agent、コマンド承認には影響しません。指示はモデルプロバイダーに送信されるため、機密情報は入力しないでください。",
+    "agentCustomInstructionsPlaceholder": "例：読み取り専用の診断コマンドを優先し、簡潔に回答する。",
     "agentExecuting": "コマンドを実行中…",
     "agentMaxSteps": "Agent の最大ステップ数",
     "agentMaxStepsDesc": "Agent がタスクを完了するまでに実行できる最大ステップ数。",
@@ -3073,6 +3084,7 @@
     "usersMeaning": "システムに記録されたログインセッションです。すべての SSH 接続ではありません。"
   },
   "savedConnections": {
+    "tags": "タグ",
     "address": "アドレス",
     "openFileManager": "ファイルマネージャーを開く",
     "openFileManagerSftpDisabled": "ファイルマネージャーを開く（SFTP 無効）",

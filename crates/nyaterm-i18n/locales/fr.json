@@ -375,6 +375,14 @@
     "showLabel": "Afficher les libellés"
   },
   "ai": {
+    "ruleEditor": {
+      "empty": "Aucune règle. Ajoutez une action IA pour commencer.",
+      "noPrompt": "Aucune instruction",
+      "unnamed": "Règle sans nom",
+      "expand": "Modifier la règle",
+      "collapse": "Replier la règle",
+      "name": "Nom"
+    },
     "addAgent": "Ajouter un agent",
     "attachFile": "Ajouter un fichier",
     "attachImage": "Ajouter une image",
@@ -708,6 +716,9 @@
     "agentApproveExecute": "Exécuter",
     "agentAwaitingApproval": "En attente d'approbation…",
     "agentCommandExecutionMode": "Politique d'exécution des commandes",
+    "agentCustomInstructions": "Instructions personnalisées de l'Agent intégré",
+    "agentCustomInstructionsDesc": "Ajoutées aux instructions par défaut de l'Agent NyaTerm intégré. Enregistrez les paramètres pour les appliquer aux nouvelles tâches de l'Agent ; les tâches en cours conservent leurs instructions actuelles. Laissez vide pour utiliser les valeurs par défaut. N'affecte pas Ask, les agents externes ni les approbations de commandes. Ces instructions sont envoyées à votre fournisseur de modèle ; n'incluez pas de secrets.",
+    "agentCustomInstructionsPlaceholder": "ex. Privilégiez les diagnostics en lecture seule et restez concis.",
     "agentExecuting": "Exécution de la commande…",
     "agentMaxSteps": "Nombre maximal d'étapes de l'Agent",
     "agentMaxStepsDesc": "Nombre maximal d’étapes que l’Agent peut exécuter pour accomplir une tâche.",
@@ -3073,6 +3084,7 @@
     "usersMeaning": "Sessions enregistrées par le système, pas toutes les connexions SSH."
   },
   "savedConnections": {
+    "tags": "Étiquettes",
     "address": "Adresse",
     "openFileManager": "Ouvrir le gestionnaire de fichiers",
     "openFileManagerSftpDisabled": "Ouvrir le gestionnaire de fichiers (SFTP désactivé)",

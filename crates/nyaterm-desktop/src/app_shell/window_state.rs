@@ -4,7 +4,7 @@ use nyaterm_core::{
     WorkspaceRestoreState,
 };
 use nyaterm_store::{
-    BootstrapSnapshot, LoadBootstrap, LoadDeviceWindowManifest, LoadMainWindowState,
+    BootstrapSnapshot, LoadBootstrapWithLanguage, LoadDeviceWindowManifest, LoadMainWindowState,
     LoadWorkspaceStartupRestore, StoreConfig, StoreRuntime, StoreTask,
 };
 
@@ -189,7 +189,10 @@ impl AppShellStartup {
             }
         };
 
-        match store_runtime.ui_client().try_submit(0, LoadBootstrap) {
+        match store_runtime.ui_client().try_submit(
+            0,
+            LoadBootstrapWithLanguage(crate::i18n::detect_system_locale()),
+        ) {
             Ok(task) => Self {
                 store_runtime: Some(store_runtime),
                 pending_bootstrap: Some(task),

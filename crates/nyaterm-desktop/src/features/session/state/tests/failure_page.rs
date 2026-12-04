@@ -2,10 +2,11 @@ use gpui::{
     Context, Entity, FocusHandle, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Render,
     TestAppContext, VisualTestContext, Window, div, prelude::*,
 };
-use nyaterm_transport::LocalSessionConfig;
+use nyaterm_remote_desktop::{RdpErrorKind, RemoteDesktopViewState};
+use nyaterm_transport::{LocalSessionConfig, SessionKind};
 use nyaterm_ui::{NyaDialogWindowExt as _, nya_root};
 
-use super::failed_start;
+use super::{failed_start, pending};
 use crate::features::NyaTermApp;
 use crate::features::test_support::app_with_visible_local_session;
 use crate::models::SessionLaunchConfig;
@@ -14,6 +15,62 @@ use crate::test_support::{TestAppCleanup, TestConfigDir};
 struct FailureKeyboardHost {
     app: Entity<NyaTermApp>,
     other_focus: FocusHandle,
+}
+
+#[test]
+fn closing_remote_desktop_preserves_another_connections_failure_and_retry() {
+    for state in [
+        RemoteDesktopViewState::Failed,
+        RemoteDesktopViewState::Disconnected,
+    ] {
+        for kind in [
+            SessionKind::Rdp,
+            SessionKind::Vnc,
+            SessionKind::Spice,
+            SessionKind::Ssh,
+        ] {
+            let root = TestConfigDir::new("nyaterm-close-unrelated-failure");
+            let mut cx = TestAppContext::single();
+            let _cleanup = TestAppCleanup::new(&cx);
+            let app = app_with_visible_local_session(&mut cx, root.path(), "remote");
+            app.update(&mut cx, |app, cx| {
+                if state == RemoteDesktopViewState::Failed {
+                    app.remote_desktop.insert_failed_session(
+                        "remote".into(),
+                        RdpErrorKind::Authentication,
+                        "remote failure".into(),
+                    );
+                } else {
+                    app.remote_desktop.insert_disconnected("remote".into());
+                }
+                let mut request = pending("other connection");
+                request.kind = kind;
+                app.session.start.register_pending("other".into(), request);
+                app.session.simulate_start_failure("other");
+                app.shell
+                    .set_last_connect_failure("other connection".into(), "other failure".into());
+                app.select_failed_session_start("other".into(), cx);
+
+                app.close_session("remote".into(), cx);
+
+                assert!(!app.remote_desktop.is_session("remote"));
+                assert!(!app.session.has_session("remote"));
+                assert!(app.session.start.failed("other").is_some());
+                assert_eq!(app.session.active_failed_request_id(), Some("other"));
+                assert_eq!(
+                    app.shell.last_connect_failure_name(),
+                    Some("other connection")
+                );
+                assert_eq!(
+                    app.shell.last_connect_failure_error(),
+                    Some("other failure")
+                );
+                // The retained request still carries the launch kind needed by retry.
+                let retry = app.session.start.take_failed_for_retry("other").unwrap();
+                assert_eq!(retry.pending.kind, kind);
+            });
+        }
+    }
 }
 
 impl Render for FailureKeyboardHost {

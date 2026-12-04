@@ -805,9 +805,6 @@ impl SettingsPanel {
                             .into_any_element()
                     } else {
                         div()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(rgb(palette.border))
                             .px_4()
                             .py_5()
                             .text_center()
@@ -834,7 +831,7 @@ fn cloud_sync_conflict_stat(
         .rounded_md()
         .border_1()
         .border_color(rgb(palette.border))
-        .bg(rgb(palette.input))
+        .bg(rgb(palette.surface))
         .p_3()
         .child(
             div()
@@ -997,10 +994,6 @@ fn cloud_sync_status_item(
 ) -> impl IntoElement {
     let label: SharedString = label.into();
     div()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .bg(rgb(palette.input))
         .px_3()
         .py_2()
         .min_w_0()

@@ -131,7 +131,6 @@ impl NyaTermApp {
             || self.workspace_layout_mode()
                 == nyaterm_core::models::workspace_layout::BaseLayoutMode::Compact;
         let focus = self.workspace_focus_active();
-        // Match Tauri Header: h-10.
         div()
             .h(px(self.workspace_title_bar_height()))
             .flex()
@@ -159,13 +158,14 @@ impl NyaTermApp {
                             on_event,
                         )
                     })
-                    .when(!macos && !linux_server, |this| {
+                    .when(!macos && !linux_server && !dense, |this| {
                         this.child(
                             div()
                                 .flex()
                                 .items_center()
                                 .gap_2()
                                 .mr_2()
+                                .debug_selector(|| "workspace-title-logo".into())
                                 .child(logo_mark(palette)),
                         )
                     })

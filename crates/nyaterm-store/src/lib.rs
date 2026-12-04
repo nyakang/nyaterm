@@ -13,12 +13,12 @@ pub use storage::maintenance;
 pub use storage::runtime_auth;
 
 pub use runtime::{
-    BootstrapSnapshot, FlushBarrier, LoadBootstrap, LoadDeviceWindowManifest, LoadMainWindowState,
-    LoadWorkspaceRestoreManifest, LoadWorkspaceStartupRestore, RequestId, SaveDeviceWindowManifest,
-    SaveMainWindowState, SaveWorkspaceRestoreManifest, StoreBlockingClient, StoreClientError,
-    StoreConfig, StoreDomain, StoreEvent, StoreFnRequest, StoreMutationEvent, StoreOperationError,
-    StoreRequest, StoreRuntime, StoreSubmitError, StoreTask, StoreUiClient, store_mutation,
-    store_request,
+    BootstrapSnapshot, FlushBarrier, LoadBootstrap, LoadBootstrapWithLanguage,
+    LoadDeviceWindowManifest, LoadMainWindowState, LoadWorkspaceRestoreManifest,
+    LoadWorkspaceStartupRestore, RequestId, SaveDeviceWindowManifest, SaveMainWindowState,
+    SaveWorkspaceRestoreManifest, StoreBlockingClient, StoreClientError, StoreConfig, StoreDomain,
+    StoreEvent, StoreFnRequest, StoreMutationEvent, StoreOperationError, StoreRequest,
+    StoreRuntime, StoreSubmitError, StoreTask, StoreUiClient, store_mutation, store_request,
 };
 
 pub use storage::{

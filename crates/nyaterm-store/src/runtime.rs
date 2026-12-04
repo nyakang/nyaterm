@@ -1357,6 +1357,34 @@ impl StoreRequest for LoadBootstrap {
     }
 }
 
+/// Bootstrap with a desktop-supplied system language for a fresh settings
+/// document. An explicit stored `ui.language` always wins.
+#[derive(Debug, Clone)]
+pub struct LoadBootstrapWithLanguage(pub String);
+
+impl LoadBootstrapWithLanguage {
+    pub(crate) fn load(self, store: &ConnectionStore) -> Result<BootstrapSnapshot, StorageError> {
+        // Language detection must never turn a read-only or full data directory
+        // into a bootstrap failure. If the one-time write cannot be persisted,
+        // keep the stored summary as-is and continue starting. The desktop can
+        // still show the fallback language and the user can choose explicitly.
+        let _ = store.ensure_ui_language(&self.0);
+        LoadBootstrap.load(store)
+    }
+}
+
+impl StoreRequest for LoadBootstrapWithLanguage {
+    type Response = BootstrapSnapshot;
+
+    fn domain(&self) -> StoreDomain {
+        StoreDomain::Bootstrap
+    }
+
+    fn execute(self, store: &mut ConnectionStore) -> Result<Self::Response, StorageError> {
+        self.load(&*store)
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct FlushBarrier;
 
