@@ -3,7 +3,8 @@ use crate::features::formatting::{non_empty_string, parse_telnet_enter_mode};
 use crate::features::session::SavedConnectionStartOptions;
 use crate::features::session::session_runtime::SessionStartFocusTarget;
 use crate::features::session::session_runtime::start::config::credentials::{
-    account_auth_error_message, inline_connection_password, saved_connection_password_id,
+    account_auth_error_message, ftp_login_from_auth, inline_connection_password,
+    saved_connection_password_id,
 };
 use crate::models::{FtpSessionConfig, SessionLaunchConfig};
 use gpui::{Context, Window};
@@ -316,7 +317,9 @@ impl NyaTermApp {
                                     auth.password = entry.password.clone();
                                     auth.has_password = false;
                                 }
-                                entry.password.filter(|password| !password.trim().is_empty())
+                                // Whitespace is part of an FTP secret; only a
+                                // truly empty vault entry is treated as missing.
+                                entry.password.filter(|password| !password.is_empty())
                             } else if let ConnectionType::Telnet { username, .. }
                             | ConnectionType::Ftp { username, .. } = &mut connection.config
                             {
@@ -479,16 +482,15 @@ impl NyaTermApp {
                 ftp_tls_version,
                 connect_timeout_ms,
             } => {
-                let auth = connection.auth.clone().unwrap_or_default();
-                let login = if auth.mode == "none" {
-                    nyaterm_files::ftp::FtpLogin::anonymous(username.clone())
-                } else {
-                    match inline_connection_password(connection.auth.as_ref()) {
-                        Some(password) => {
-                            nyaterm_files::ftp::FtpLogin::password(username.clone(), password)
-                        }
-                        None => {
-                            let message = rust_i18n::t!("dialog.ftpPasswordRequired").to_string();
+                let inline_password = connection
+                    .auth
+                    .as_ref()
+                    .and_then(|auth| auth.password.clone());
+                let login =
+                    match ftp_login_from_auth(connection.auth.as_ref(), &username, inline_password)
+                    {
+                        Ok(login) => login,
+                        Err(message) => {
                             self.fail_start_preparation(&options, message.clone(), cx);
                             self.complete_mcp_session_open_failure(
                                 options.mcp_open_operation_id.as_deref().unwrap_or(""),
@@ -498,8 +500,7 @@ impl NyaTermApp {
                             cx.notify();
                             return;
                         }
-                    }
-                };
+                    };
                 let (security_mode, tls_version) = match (
                     nyaterm_files::ftp::FtpSecurityMode::parse(&ftp_security_mode),
                     nyaterm_files::ftp::FtpTlsVersion::parse(&ftp_tls_version),

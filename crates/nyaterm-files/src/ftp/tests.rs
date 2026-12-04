@@ -402,6 +402,37 @@ fn list_falls_back_when_mlsd_is_rejected() {
 }
 
 #[test]
+fn password_login_sends_empty_and_whitespace_secrets_without_becoming_anonymous() {
+    for password in ["", "   ", " \t "] {
+        let server = FakeServer::start(true, true, false, CharacterEncoding::Utf8);
+        let _service = FtpFileService::connect_with_local_encoding(
+            server.config(FtpFilenameEncodingMode::Auto),
+            FtpLogin::password("ftp-user", password),
+            CharacterEncoding::Utf8,
+        )
+        .expect("the server accepts the fixture password");
+        let commands = server.commands();
+        assert_eq!(
+            &commands[..2],
+            &["USER ftp-user".to_string(), format!("PASS {password}")]
+        );
+    }
+}
+
+#[test]
+fn empty_password_rejection_is_a_password_authentication_failure() {
+    let server = FakeServer::start(true, true, true, CharacterEncoding::Utf8);
+    let error = FtpFileService::connect_with_local_encoding(
+        server.config(FtpFilenameEncodingMode::Auto),
+        FtpLogin::password("ftp-user", ""),
+        CharacterEncoding::Utf8,
+    )
+    .expect_err("the server rejects the empty password");
+    assert_eq!(error, FtpError::AuthenticationFailed);
+    assert_eq!(server.commands(), ["USER ftp-user", "PASS "]);
+}
+
+#[test]
 fn anonymous_login_rejection_is_distinct_from_password_failure() {
     let server = FakeServer::start(true, true, true, CharacterEncoding::Utf8);
     let error = FtpFileService::connect_with_local_encoding(
