@@ -118,7 +118,9 @@ impl NyaTermApp {
                 menu_size: (menu_w, menu_h),
             },
             viewport_bounds,
-            command_suggestion_desired_height(1),
+            SuggestionOverlayPolicy::BelowFirst {
+                minimum_height: command_suggestion_desired_height(1),
+            },
         ) else {
             return div().into_any_element();
         };
@@ -460,7 +462,9 @@ impl NyaTermApp {
                     px(self.shell.viewport_size().1),
                 ),
             ),
-            0.0,
+            SuggestionOverlayPolicy::Adaptive {
+                minimum_height: 0.0,
+            },
         )
     }
 
@@ -469,7 +473,7 @@ impl NyaTermApp {
         session_id: Option<&str>,
         target: SuggestionOverlayTarget,
         viewport_bounds: Bounds<Pixels>,
-        minimum_height: f32,
+        policy: SuggestionOverlayPolicy,
     ) -> Option<SuggestionOverlayPlacement> {
         let session_id = session_id.or_else(|| self.session.active_id())?;
         // Command and credential popups share cached terminal geometry, which
@@ -488,7 +492,7 @@ impl NyaTermApp {
                 viewport_bounds,
             },
             target,
-            minimum_height,
+            policy,
         )
     }
 }
@@ -540,7 +544,7 @@ fn command_suggestion_desired_height(item_count: usize) -> f32 {
 pub(in crate::features) fn suggestion_overlay_position(
     geometry: SuggestionOverlayGeometry,
     target: SuggestionOverlayTarget,
-    minimum_height: f32,
+    policy: SuggestionOverlayPolicy,
 ) -> Option<SuggestionOverlayPlacement> {
     let SuggestionOverlayGeometry {
         bounds,
@@ -574,7 +578,15 @@ pub(in crate::features) fn suggestion_overlay_position(
     let above_bottom = cursor_top - SUGGESTION_OVERLAY_CURSOR_GAP;
     let space_below = (overlay_bottom - below_y).max(0.0);
     let space_above = (above_bottom - surface_top).max(0.0);
-    let direction = if menu_h <= space_below {
+    let (minimum_height, preferred_height) = match policy {
+        SuggestionOverlayPolicy::BelowFirst { minimum_height } => {
+            // Keep preceding terminal output visible: shorten the list below the
+            // cursor before moving above it, even if the full menu fits above.
+            (minimum_height, minimum_height.min(menu_h))
+        }
+        SuggestionOverlayPolicy::Adaptive { minimum_height } => (minimum_height, menu_h),
+    };
+    let direction = if preferred_height <= space_below {
         SuggestionOverlayDirection::Below
     } else if menu_h <= space_above || space_above > space_below {
         SuggestionOverlayDirection::Above
@@ -604,6 +616,12 @@ pub(in crate::features) fn suggestion_overlay_position(
         height,
         direction,
     })
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::features) enum SuggestionOverlayPolicy {
+    BelowFirst { minimum_height: f32 },
+    Adaptive { minimum_height: f32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -715,7 +733,7 @@ mod overlay_position_tests {
 
     use super::{
         SuggestionOverlayDirection, SuggestionOverlayGeometry, SuggestionOverlayPlacement,
-        SuggestionOverlayTarget, command_suggestion_desired_height,
+        SuggestionOverlayPolicy, SuggestionOverlayTarget, command_suggestion_desired_height,
         suggestion_overlay_desired_height, suggestion_overlay_position,
         suggestion_preview_position,
     };
@@ -738,7 +756,9 @@ mod overlay_position_tests {
                 cursor: (2, 4),
                 menu_size: (300.0, 120.0),
             },
-            0.0,
+            SuggestionOverlayPolicy::Adaptive {
+                minimum_height: 0.0,
+            },
         )
         .expect("surface has room below the cursor");
 
@@ -761,7 +781,9 @@ mod overlay_position_tests {
                 cursor: (24, 30),
                 menu_size: (300.0, 140.0),
             },
-            0.0,
+            SuggestionOverlayPolicy::Adaptive {
+                minimum_height: 0.0,
+            },
         )
         .expect("surface has room above the cursor");
 
@@ -785,7 +807,9 @@ mod overlay_position_tests {
                 cursor: (6, 4),
                 menu_size: (300.0, 140.0),
             },
-            0.0,
+            SuggestionOverlayPolicy::Adaptive {
+                minimum_height: 0.0,
+            },
         )
         .expect("surface has constrained room above the cursor");
 
@@ -808,7 +832,9 @@ mod overlay_position_tests {
                 cursor: (11, 4),
                 menu_size: (380.0, 320.0),
             },
-            0.0,
+            SuggestionOverlayPolicy::Adaptive {
+                minimum_height: 0.0,
+            },
         )
         .expect("window has room below the terminal over the bottom panel");
 
@@ -830,7 +856,9 @@ mod overlay_position_tests {
                 cursor: (6, 4),
                 menu_size: (300.0, 140.0),
             },
-            0.0,
+            SuggestionOverlayPolicy::Adaptive {
+                minimum_height: 0.0,
+            },
         )
         .expect("window has more room below the cursor than above");
 
@@ -864,7 +892,9 @@ mod overlay_position_tests {
                 cursor,
                 menu_size: (380.0, command_suggestion_desired_height(item_count)),
             },
-            command_suggestion_desired_height(1),
+            SuggestionOverlayPolicy::BelowFirst {
+                minimum_height: command_suggestion_desired_height(1),
+            },
         )
     }
 
@@ -879,25 +909,22 @@ mod overlay_position_tests {
     }
 
     #[test]
-    fn command_overlay_flips_when_full_menu_fits_above() {
+    fn command_overlay_shrinks_below_even_when_full_menu_fits_above() {
         let placement = command_placement((1024.0, 650.0), (18, 4), 12).unwrap();
-        assert_eq!(placement.y, 112.0);
-        assert_eq!(placement.height, 272.0);
-        assert_eq!(placement.direction, SuggestionOverlayDirection::Above);
+        assert_eq!(placement.y, 408.0);
+        assert_eq!(placement.height, 234.0);
+        assert_eq!(placement.direction, SuggestionOverlayDirection::Below);
     }
 
     #[test]
-    fn command_overlay_flips_only_when_full_height_no_longer_fits_below() {
-        let at_full_height = command_placement((1024.0, 816.0), (26, 4), 12).unwrap();
-        assert_eq!(at_full_height.height, 272.0);
-        assert_eq!(at_full_height.direction, SuggestionOverlayDirection::Below);
+    fn command_overlay_flips_only_below_minimum_height() {
+        let at_minimum = command_placement((1024.0, 622.0), (26, 4), 12).unwrap();
+        assert_eq!(at_minimum.height, 78.0);
+        assert_eq!(at_minimum.direction, SuggestionOverlayDirection::Below);
 
-        let below_full_height = command_placement((1024.0, 815.0), (26, 4), 12).unwrap();
-        assert_eq!(
-            below_full_height.direction,
-            SuggestionOverlayDirection::Above
-        );
-        assert_eq!(below_full_height.y + below_full_height.height, 512.0);
+        let below_minimum = command_placement((1024.0, 621.0), (26, 4), 12).unwrap();
+        assert_eq!(below_minimum.direction, SuggestionOverlayDirection::Above);
+        assert_eq!(below_minimum.y + below_minimum.height, 512.0);
     }
 
     #[test]
@@ -930,13 +957,41 @@ mod overlay_position_tests {
     }
 
     #[test]
-    fn command_overlay_uses_larger_side_when_neither_fits_full_height() {
-        let above = command_placement((1024., 650.), (17, 4), 12).unwrap();
-        assert_eq!(above.direction, SuggestionOverlayDirection::Above);
-        assert_eq!(above.height, 268.);
+    fn command_overlay_prefers_below_when_neither_side_fits_full_height() {
+        let below = command_placement((1024., 650.), (17, 4), 12).unwrap();
+        assert_eq!(below.direction, SuggestionOverlayDirection::Below);
+        assert_eq!(below.height, 250.);
         let below = command_placement((1024., 670.), (17, 4), 12).unwrap();
         assert_eq!(below.direction, SuggestionOverlayDirection::Below);
         assert_eq!(below.height, 270.);
+    }
+
+    #[test]
+    fn command_overlay_shrinks_below_within_visible_decorated_window() {
+        let visible = Bounds::from_corners(point(px(20.), px(20.)), point(px(780.), px(580.)));
+        let placement = suggestion_overlay_position(
+            SuggestionOverlayGeometry {
+                bounds: Bounds::new(point(px(21.), px(61.)), size(px(758.), px(300.))),
+                cell_size: (8., 16.),
+                content_origin: (0., 0.),
+                gutter: 0.,
+                viewport_bounds: visible,
+            },
+            SuggestionOverlayTarget {
+                cursor: (20, 94),
+                menu_size: (380., command_suggestion_desired_height(12)),
+            },
+            SuggestionOverlayPolicy::BelowFirst {
+                minimum_height: command_suggestion_desired_height(1),
+            },
+        )
+        .unwrap();
+        assert_eq!(placement.direction, SuggestionOverlayDirection::Below);
+        assert_eq!(placement.y, 401.);
+        assert_eq!(placement.height, 171.);
+        assert_eq!(placement.y + placement.height, 572.);
+        assert_eq!(placement.x + placement.width, 772.);
+        assert!(suggestion_preview_position(placement, visible).is_none());
     }
 
     #[test]
@@ -955,7 +1010,9 @@ mod overlay_position_tests {
                 cursor: (27, 94),
                 menu_size: (380., command_suggestion_desired_height(12)),
             },
-            command_suggestion_desired_height(1),
+            SuggestionOverlayPolicy::BelowFirst {
+                minimum_height: command_suggestion_desired_height(1),
+            },
         )
         .unwrap();
         assert_eq!(placement.direction, SuggestionOverlayDirection::Above);
@@ -977,7 +1034,9 @@ mod overlay_position_tests {
                 cursor: (27, 0),
                 menu_size: (380., 272.),
             },
-            78.,
+            SuggestionOverlayPolicy::BelowFirst {
+                minimum_height: 78.,
+            },
         )
         .unwrap();
         assert_eq!(placement.x, 28.);

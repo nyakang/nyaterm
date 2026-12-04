@@ -12,6 +12,7 @@ mod browser_filter;
 mod browser_keys;
 mod browser_navigation;
 mod browser_selection;
+pub(in crate::features) mod confirmations;
 mod context_menu_policy;
 mod drag_preview;
 mod duplicate_banner;

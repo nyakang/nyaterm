@@ -1831,6 +1831,11 @@
     "zoomOut": "Zoom Out"
   },
   "fileExplorer": {
+    "deleteFileTitle": "Delete file?",
+    "deleteFolderTitle": "Delete folder?",
+    "deleteFileAction": "Delete file",
+    "deleteFolderAction": "Delete folder",
+    "deletePermanentDesc": "The selected files or folders will be permanently deleted. This cannot be undone.",
     "pathCompletionLoading": "Loading directories…",
     "pathCompletionEmpty": "No matching directories",
     "pathCompletionUnavailable": "Directory unavailable",
@@ -2095,6 +2100,12 @@
     "goForward": "Forward"
   },
   "fileTransfer": {
+    "removeRecord": "Remove record",
+    "direction": "Direction",
+    "directionUpload": "Upload",
+    "directionDownload": "Download",
+    "sourcePath": "Source",
+    "targetPath": "Destination",
     "externalConflict": "The remote file changed. Uploading will replace its current contents. Your local changes have been kept.",
     "ftpWaiting": "Waiting for an FTP connection…",
     "ftpReconnecting": "Reconnecting to FTP…",
@@ -2112,11 +2123,11 @@
     "completed": "Completed",
     "cancelling": "Cancelling",
     "delete": "Delete",
-    "deleteConfirmDesc": "Remove \"%{name}\" from the transfer list?",
+    "deleteConfirmDesc": "Only this record will be removed from the transfer list. Local and remote files will not be deleted.",
     "restartUploadTitle": "Restart upload?",
     "restartUploadDesc": "The remote file state could not be verified. Restart this upload from the beginning? Existing files will be checked again, and you will be asked how to handle conflicts.",
     "restartUpload": "Restart upload",
-    "deleteConfirmTitle": "Delete transfer record?",
+    "deleteConfirmTitle": "Remove transfer record?",
     "directoryProgress": "%{completed} / %{total} files",
     "downloadCompleted": "Download done",
     "downloadFolderCompleted": "Folder done",

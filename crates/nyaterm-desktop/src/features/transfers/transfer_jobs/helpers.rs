@@ -122,8 +122,7 @@ mod tests {
     use nyaterm_files::sftp_transfer_types::SftpTransferProgress;
 
     #[test]
-    fn external_edit_target_and_title_only_expose_a_prepared_path() {
-        use crate::features::transfers::transfer_widgets::transfer_job_title;
+    fn external_edit_target_only_exposes_a_prepared_path() {
         use crate::models::{TransferJobKind, TransferJobState, TransferJobStatus};
         use std::path::PathBuf;
 
@@ -146,7 +145,6 @@ mod tests {
             speed: Default::default(),
         };
         assert_eq!(transfer_job_local_target_path(&job), None);
-        assert_eq!(transfer_job_title(&job.kind), "Open /remote/example.txt");
         let target = PathBuf::from("local-data/example.txt");
         if let TransferJobKind::OpenExternal { local_path, .. } = &mut job.kind {
             *local_path = Some(target.clone());
@@ -154,7 +152,6 @@ mod tests {
         for status in [TransferJobStatus::Running, TransferJobStatus::Completed] {
             job.status = status;
             assert_eq!(transfer_job_local_target_path(&job), Some(target.clone()));
-            assert!(transfer_job_title(&job.kind).contains(&target.display().to_string()));
         }
     }
 

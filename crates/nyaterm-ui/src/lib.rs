@@ -6,7 +6,7 @@ pub mod chat;
 pub mod child_window;
 mod command;
 mod compact_menu;
-mod dialog;
+pub mod dialog;
 pub mod document_editor;
 pub mod document_snapshot;
 pub mod document_syntax;

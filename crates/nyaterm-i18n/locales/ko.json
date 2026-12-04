@@ -1831,6 +1831,11 @@
     "zoomOut": "축소"
   },
   "fileExplorer": {
+    "deleteFileTitle": "파일을 삭제할까요?",
+    "deleteFolderTitle": "폴더를 삭제할까요?",
+    "deleteFileAction": "파일 삭제",
+    "deleteFolderAction": "폴더 삭제",
+    "deletePermanentDesc": "선택한 파일 또는 폴더가 영구적으로 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
     "pathCompletionLoading": "디렉터리 불러오는 중…",
     "pathCompletionEmpty": "일치하는 디렉터리가 없습니다",
     "pathCompletionUnavailable": "디렉터리에 접근할 수 없습니다",
@@ -2095,6 +2100,12 @@
     "goForward": "앞으로"
   },
   "fileTransfer": {
+    "removeRecord": "기록 제거",
+    "direction": "방향",
+    "directionUpload": "업로드",
+    "directionDownload": "다운로드",
+    "sourcePath": "원본",
+    "targetPath": "대상",
     "externalConflict": "원격 파일이 변경되었습니다. 업로드하면 현재 내용을 덮어씁니다. 로컬 변경 사항은 보존되었습니다.",
     "ftpWaiting": "FTP 연결 대기 중…",
     "ftpReconnecting": "FTP에 다시 연결 중…",
@@ -2112,11 +2123,11 @@
     "completed": "완료됨",
     "cancelling": "취소 중",
     "delete": "삭제",
-    "deleteConfirmDesc": "전송 목록에서 \"%{name}\"을(를) 제거할까요?",
+    "deleteConfirmDesc": "전송 목록에서 이 기록만 제거합니다. 로컬 및 원격 파일은 삭제되지 않습니다.",
     "restartUploadTitle": "업로드를 다시 시작할까요?",
     "restartUploadDesc": "원격 파일 상태를 확인할 수 없습니다. 처음부터 다시 업로드할까요? 기존 파일을 다시 확인하고 이름이 같은 파일의 처리 방법을 묻습니다.",
     "restartUpload": "업로드 다시 시작",
-    "deleteConfirmTitle": "전송 기록을 삭제할까요?",
+    "deleteConfirmTitle": "전송 기록을 제거할까요?",
     "directoryProgress": "%{completed} / %{total}개 파일",
     "downloadCompleted": "다운로드 완료",
     "downloadFolderCompleted": "폴더 다운로드 완료",
