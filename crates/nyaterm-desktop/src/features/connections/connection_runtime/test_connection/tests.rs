@@ -5,6 +5,8 @@ use super::credentials::{ftp_login_from_draft, telnet_config_from_draft, vnc_pas
 use super::errors::{self, ConnectionTestError};
 use crate::models::{ConnectionEditorPasswordSource, ConnectionKindTab, ConnectionPasswordEdit};
 
+mod ftp_credentials;
+
 #[test]
 fn only_kinds_with_a_network_or_device_target_offer_a_test() {
     for kind in [

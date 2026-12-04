@@ -8,3 +8,6 @@ pub(in crate::features) use config::SshSessionConfigBuildContext;
 mod mstsc_tests;
 #[cfg(test)]
 mod request_tests;
+
+#[cfg(test)]
+mod ftp_tests;

@@ -1,6 +1,6 @@
 use crate::features::formatting::parse_telnet_enter_mode;
 use crate::features::session::SshSessionConfigBuildContext;
-use nyaterm_core::models::credentials::AccountAuthError;
+use nyaterm_core::models::credentials::{AccountAuthError, ConnectionPasswordSource};
 use nyaterm_core::{ConnectionType, SavedConnection, SecretString};
 use nyaterm_files::ftp::FtpLogin;
 use nyaterm_store::StoreDomain;
@@ -142,6 +142,11 @@ pub(super) fn ftp_login_from_draft(
     if auth.mode == "none" {
         return Ok(FtpLogin::anonymous(username.to_string()));
     }
+    if auth.password_source == Some(ConnectionPasswordSource::Account)
+        && auth.saved_account_id().is_none()
+    {
+        return Err(ftp_account_error(AccountAuthError::MissingAccount));
+    }
     if auth.uses_account_password() && auth.saved_account_id().is_some() {
         let auth_for_store = auth.clone();
         let account = context
@@ -166,8 +171,10 @@ pub(super) fn ftp_login_from_draft(
     }
     if let Some(password_id) = auth
         .password_id
-        .clone()
-        .filter(|value| !value.trim().is_empty())
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
     {
         let entry = context
             .store
