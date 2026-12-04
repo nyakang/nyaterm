@@ -775,6 +775,7 @@ fn command_send_tab_text_editors_retain_independent_undo_history() {
 fn command_send_tabs_confirm_discard_and_rename_with_enter_or_escape() {
     use nyaterm_ui::NyaDialogWindowExt as _;
     let mut cx = TestAppContext::single();
+    cx.update(|cx| cx.set_reduce_motion(true));
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let root = TestTempDir::new("nyaterm-send-tabs-dialogs");
     let app = crate::features::test_support::app_with_visible_local_session(
@@ -815,7 +816,18 @@ fn command_send_tabs_confirm_discard_and_rename_with_enter_or_escape() {
             app.request_close_send_tabs(vec![first], window, cx)
         })
     });
+    // Enter on the initially focused Cancel must not discard the draft.
     cx.simulate_keystrokes("enter");
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.send_command.tab_labels().len(), 2)
+    });
+    cx.update(|window, cx| {
+        assert!(!window.has_active_nya_dialog(cx));
+        app.update(cx, |app, cx| {
+            app.request_close_send_tabs(vec![first], window, cx)
+        })
+    });
+    cx.simulate_keystrokes("tab enter");
     app.read_with(cx, |app, _| {
         assert_eq!(app.send_command.tab_labels().len(), 1);
         assert_eq!(app.send_command.active_id(), second);
