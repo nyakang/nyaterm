@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 
@@ -26,11 +24,18 @@ class FocalLauncherTests(unittest.TestCase):
             shutil.copy2(LAUNCHER, app / LAUNCHER.name)
             (app / LAUNCHER.name).chmod(0o755)
             probe = app / "nyaterm"
-            probe.write_text("#!" + sys.executable + "\n" +
-                             "import json, os, sys\n" +
-                             "keys = " + repr((*GRAPHICS_ENV, "NYATERM_RENDERER")) + "\n" +
-                             "print(json.dumps({'args': sys.argv[1:], 'env': {k: os.environ.get(k) for k in keys}}))\n" +
-                             "sys.exit(int(os.environ.get('PROBE_EXIT', '0')))\n")
+            # The launcher deliberately clears/replaces LD_LIBRARY_PATH. A
+            # setup-python interpreter may need it to load libpython, so record
+            # the child's environment using only Bash builtins instead.
+            keys = (*GRAPHICS_ENV, "NYATERM_RENDERER")
+            probe.write_text("#!/usr/bin/env bash\n" +
+                             "printf '%s\\0' \"$#\"\n" +
+                             "if (( $# )); then printf '%s\\0' \"$@\"; fi\n" +
+                             "for key in " + " ".join(keys) + "; do\n" +
+                             "  if [[ ${!key+x} ]]; then\n" +
+                             "    printf 'set\\0%s\\0' \"${!key}\"\n" +
+                             "  else printf 'unset\\0\\0'; fi\n" +
+                             "done\nexit \"${PROBE_EXIT:-0}\"\n")
             probe.chmod(0o755)
             if runtime:
                 for relative in ("lib/libEGL.so.1", "lib/libEGL_nyaterm.so.1",
@@ -43,7 +48,15 @@ class FocalLauncherTests(unittest.TestCase):
             environment.update(settings or {})
             result = subprocess.run([str(app / LAUNCHER.name), *args], env=environment,
                                     text=True, capture_output=True)
-            output = json.loads(result.stdout) if result.stdout else None
+            output = None
+            if result.stdout:
+                fields = result.stdout.split("\0")
+                argc = int(fields[0])
+                values = fields[argc + 1:]
+                output = {"args": fields[1:argc + 1], "env": {
+                    key: values[index * 2 + 1] if values[index * 2] == "set" else None
+                    for index, key in enumerate(keys)
+                }}
             return result, output, app
 
     def test_default_and_empty_setting_use_system_gpu_without_private_runtime(self):
