@@ -24,6 +24,9 @@ pub struct DisplayUpdates {
     /// accept resolution changes but not DPI sync reject the whole
     /// UpdateSessionDisplaySettings call otherwise.
     degraded: bool,
+    /// When the session last completed a logon. A reconnect completes a new
+    /// logon, so the caller can tell a fresh session from the previous one.
+    ready_since: Option<Instant>,
 }
 
 impl DisplayUpdates {
@@ -37,6 +40,7 @@ impl DisplayUpdates {
             ready: false,
             in_flight: None,
             degraded: false,
+            ready_since: None,
         }
     }
 
@@ -113,6 +117,7 @@ impl DisplayUpdates {
 
     pub fn login_complete(&mut self, now: Instant) {
         self.ready = true;
+        self.ready_since = Some(now);
         self.applied = None;
         self.failures = 0;
         self.degraded = false;
@@ -121,10 +126,18 @@ impl DisplayUpdates {
 
     pub fn reconnecting(&mut self) {
         self.ready = false;
+        self.ready_since = None;
         self.applied = None;
         self.due = None;
         self.in_flight = None;
         self.degraded = false;
+    }
+
+    /// When the current logon completed. A reconnect starts a new logon, so
+    /// this instant moves forward and can be used to tell whether a desktop
+    /// size was observed before or after a reconnect.
+    pub fn ready_since(&self) -> Option<Instant> {
+        self.ready_since
     }
 
     pub fn take_due(&mut self, now: Instant) -> Option<DisplayRequest> {

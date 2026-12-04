@@ -5,7 +5,7 @@ use std::{
     collections::VecDeque,
     rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use nyaterm_remote_desktop::activex::{
@@ -19,6 +19,17 @@ use crate::native::NativeOperationLease;
 use crate::{HostStatus, NativeRdpError, NativeRdpEventKind, NativeRdpHost, Viewport};
 
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+/// A reconnect-based resize replaces the whole session, so it must never run
+/// while the user is still looking at a freshly established desktop. The panel
+/// layout also keeps settling for a moment after logon, which is exactly when a
+/// spurious reconnect would fire.
+const LOGON_SETTLE: Duration = Duration::from_secs(5);
+
+/// A reconnect is only considered to have applied a size when the server
+/// reports it back within this many pixels. Display control rounds nothing, so
+/// the window only covers odd/even pixel differences on the wire.
+const SIZE_TOLERANCE: u32 = 2;
 
 #[derive(Clone, Copy)]
 struct Presentation {
@@ -64,6 +75,14 @@ struct Runtime {
     /// servers without a display-control channel, so later sizes skip the
     /// retry ladder and reconnect directly instead of burning ~4s first.
     fast_resize_dead: bool,
+    /// A reconnect-based resize is in flight for this size and its outcome is
+    /// still unverified, with the instant it was issued. Verification compares
+    /// the desktop size the server reports after the reconnect.
+    reconnect_verify: Option<(u32, u32, Instant)>,
+    /// Set once a reconnect was issued and the server came back at its old
+    /// desktop size anyway (hosts such as Windows Server 2008 R2 keep the
+    /// session resolution); no further reconnect is attempted for the session.
+    reconnect_forbidden: bool,
     local_input: bool,
     unattended: bool,
     events: VecDeque<NativeRdpConnectionEvent>,
@@ -135,6 +154,8 @@ impl NativeRdpControl {
                 dynamic_unsupported: false,
                 reconnect_resize: None,
                 fast_resize_dead: false,
+                reconnect_verify: None,
+                reconnect_forbidden: false,
                 local_input: false,
                 unattended,
                 events: VecDeque::new(),
@@ -290,6 +311,14 @@ impl NativeRdpOperation {
 }
 
 impl Runtime {
+    /// Whether the session has been logged on long enough for a reconnect-based
+    /// resize to be worth its black-surface interruption.
+    fn logon_settled(&self, now: Instant) -> bool {
+        self.display
+            .ready_since()
+            .is_some_and(|since| now.saturating_duration_since(since) >= LOGON_SETTLE)
+    }
+
     fn drive(
         &mut self,
         presentation: Presentation,
@@ -354,6 +383,14 @@ impl Runtime {
             self.lifecycle.closed();
             return Ok(());
         }
+        // Sampled before the host is borrowed mutably: a reconnect tears the
+        // session down and brings it back with a black surface, so it is only
+        // acceptable when the user asked for it explicitly or the session has
+        // settled after logon. Resizing the panel while the desktop is still
+        // being established is what made servers without a display-control
+        // channel flash right after the logon screen.
+        let reconnect_allowed =
+            !self.reconnect_forbidden && (presentation.refit || self.logon_settled(now));
         let Some(host) = self.host.as_mut() else {
             if presentation.closing {
                 self.lifecycle.closed();
@@ -411,9 +448,10 @@ impl Runtime {
                     && let Some((width, height)) = self.display.unapplied_size()
                 {
                     if self.reconnect_resize == Some((width, height)) {
-                        // Already handed to the fallback.
+                        // Already handed to the fallback; the verification
+                        // below decides whether it worked.
                         self.display.mark_applied();
-                    } else {
+                    } else if reconnect_allowed {
                         match host.reconnect(width, height) {
                             Ok(()) => {
                                 tracing::info!(
@@ -422,6 +460,7 @@ impl Runtime {
                                     "Windows RDP reconnecting to apply the requested desktop size"
                                 );
                                 self.reconnect_resize = Some((width, height));
+                                self.reconnect_verify = Some((width, height, now));
                                 self.display.mark_applied();
                                 return Ok(());
                             }
@@ -434,6 +473,17 @@ impl Runtime {
                                 self.display.mark_applied();
                             }
                         }
+                    } else {
+                        // Nothing left to try for this size: keep the desktop
+                        // scaled to the window instead of looping.
+                        tracing::info!(
+                            width,
+                            height,
+                            forbidden = self.reconnect_forbidden,
+                            "Windows RDP resize fallback suppressed; the desktop stays scaled"
+                        );
+                        self.display.mark_applied();
+                        host.smart_sizing(true)?;
                     }
                 }
             } else if let Some(request) = self.display.take_due(now) {
@@ -460,9 +510,12 @@ impl Runtime {
                     self.details.dynamic_resize_available = Some(false);
                     // Servers without a display-control channel still accept a
                     // session reconnect at the requested size, but not all of
-                    // them do. One reconnect per size.
+                    // them do. One reconnect per size; the verification pass
+                    // latches the ones that ignore it.
                     let mut reconnect_issued = false;
-                    if self.reconnect_resize != Some((request.width, request.height)) {
+                    if reconnect_allowed
+                        && self.reconnect_resize != Some((request.width, request.height))
+                    {
                         match host.reconnect(request.width, request.height) {
                             Ok(()) => {
                                 tracing::info!(
@@ -471,6 +524,7 @@ impl Runtime {
                                     "Windows RDP reconnecting to apply the requested desktop size"
                                 );
                                 self.reconnect_resize = Some((request.width, request.height));
+                                self.reconnect_verify = Some((request.width, request.height, now));
                                 reconnect_issued = true;
                             }
                             Err(reconnect_error) => {
@@ -482,13 +536,16 @@ impl Runtime {
                                 self.dynamic_unsupported = true;
                             }
                         }
+                    } else if self.reconnect_forbidden {
+                        self.dynamic_unsupported = true;
                     }
                     if reconnect_issued {
                         return Ok(());
                     }
                     // No fallback: keep the session usable by scaling the
                     // remote desktop into the panel, as before the
-                    // display-control path existed.
+                    // display-control path existed. A grace-period deferral
+                    // leaves dynamic resize armed for the next real size.
                     self.display.mark_applied();
                     host.smart_sizing(true)?;
                     self.details.status_text = Some(
@@ -498,6 +555,7 @@ impl Runtime {
                         width = request.width,
                         height = request.height,
                         hresult = format!("0x{:08X}", error.hresult as u32),
+                        deferred = !reconnect_allowed,
                         "Windows RDP cannot resize this session; scaling the desktop to the window"
                     );
                 } else if result.is_ok() {
@@ -522,6 +580,8 @@ impl Runtime {
                 generation = self.generation,
                 connected = status.connected,
                 drawing_ready = status.drawing_ready,
+                desktop_width = status.width,
+                desktop_height = status.height,
                 surface_width = status.surface_width,
                 surface_height = status.surface_height,
                 surface_visible = status.surface_visible,
@@ -536,6 +596,41 @@ impl Runtime {
         self.details.desktop_height = Some(status.height);
         self.details.color_depth = Some(status.color_depth);
         self.details.cipher_strength = Some(status.cipher_strength);
+        // A reconnect only counts as a resize once the server reports the
+        // requested desktop back. Hosts that keep their session resolution
+        // (pre-8.1 servers such as Windows Server 2008 R2) return at the old
+        // size and must never be reconnected again for a size request.
+        if let Some((width, height, issued_at)) = self.reconnect_verify
+            && self.display.is_ready()
+            && self
+                .display
+                .ready_since()
+                .is_some_and(|since| since > issued_at)
+        {
+            self.reconnect_verify = None;
+            if size_matches(status.width, width) && size_matches(status.height, height) {
+                tracing::info!(
+                    width,
+                    height,
+                    "Windows RDP reconnect applied the requested desktop size"
+                );
+            } else {
+                tracing::warn!(
+                    requested_width = width,
+                    requested_height = height,
+                    desktop_width = status.width,
+                    desktop_height = status.height,
+                    "Windows RDP reconnect kept the previous desktop size; disabling the resize fallback for this session"
+                );
+                self.reconnect_forbidden = true;
+                self.dynamic_unsupported = true;
+                self.display.mark_applied();
+                host.smart_sizing(true)?;
+                self.details.status_text = Some(
+                    "This host keeps the same desktop resolution after reconnecting, so the desktop is scaled to the window instead of being resized.".into(),
+                );
+            }
+        }
         host.viewport(
             Viewport {
                 x: rect.x,
@@ -558,6 +653,12 @@ impl Runtime {
         self.local_input = presentation.local_input;
         Ok(())
     }
+}
+
+/// Whether a desktop size reported by the server matches the one a resize
+/// requested, allowing for odd/even rounding on the wire.
+fn size_matches(actual: u32, requested: u32) -> bool {
+    actual.abs_diff(requested) <= SIZE_TOLERANCE
 }
 
 // OnConnected only makes the remote logon surface available. Session observers,
@@ -746,6 +847,37 @@ mod tests {
         control.retry_dynamic_resize();
         assert!(control.refit_requested.get());
         drop(operation);
+    }
+
+    #[test]
+    fn a_reconnect_is_not_allowed_right_after_logon() {
+        use std::time::{Duration, Instant};
+        let mut control = control();
+        let now = Instant::now();
+        let runtime = control.runtime.as_mut().unwrap();
+        assert!(!runtime.logon_settled(now), "no logon yet");
+        runtime.display.login_complete(now);
+        // A size request that fails while the logon is still settling must not
+        // be turned into a reconnect.
+        assert!(!runtime.logon_settled(now + Duration::from_secs(1)));
+        assert!(!runtime.logon_settled(now + super::LOGON_SETTLE - Duration::from_millis(1)));
+        assert!(runtime.logon_settled(now + super::LOGON_SETTLE));
+        // A reconnect starts a new logon, so its own grace period restarts.
+        runtime.display.reconnecting();
+        assert!(!runtime.logon_settled(now + Duration::from_secs(60)));
+        runtime
+            .display
+            .login_complete(now + Duration::from_secs(30));
+        assert!(!runtime.logon_settled(now + Duration::from_secs(31)));
+    }
+
+    #[test]
+    fn only_a_desktop_size_within_rounding_counts_as_applied() {
+        assert!(super::size_matches(2022, 2022));
+        assert!(super::size_matches(2023, 2022));
+        assert!(!super::size_matches(1024, 2022));
+        // The old session size of a host that ignores the reconnect request.
+        assert!(!super::size_matches(1178, 1444));
     }
 
     #[test]
