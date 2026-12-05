@@ -173,8 +173,6 @@ fn loopback_serial_backend(
         })
         .unwrap();
     let (peer, _) = listener.accept().unwrap();
-    peer.set_read_timeout(Some(Duration::from_millis(100)))
-        .unwrap();
     app.update(cx, |app, _| {
         let mut metadata = app.session.metadata("existing").unwrap().clone();
         metadata.launch_config = SessionLaunchConfig::Serial(SerialSessionConfig {
@@ -189,6 +187,8 @@ fn loopback_serial_backend(
 }
 
 fn assert_no_bytes(peer: &mut TcpStream) {
+    peer.set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
     let mut byte = [0];
     match peer.read(&mut byte) {
         Ok(0) => {}
@@ -199,6 +199,16 @@ fn assert_no_bytes(peer: &mut TcpStream) {
             ) => {}
         result => panic!("unexpected serial input: {result:?}, byte={byte:?}"),
     }
+}
+
+fn assert_next_byte(peer: &mut TcpStream, expected: u8) {
+    // Transport writes run on real OS threads, outside GPUI's test clock.
+    // Allow scheduling headroom on loaded CI runners without extending the
+    // short observation window used to reject unexpected additional input.
+    peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut byte = [0];
+    peer.read_exact(&mut byte).unwrap();
+    assert_eq!(byte, [expected]);
 }
 
 #[test]
@@ -221,9 +231,7 @@ fn opted_in_serial_reconnect_wake_is_delayed_once_and_never_broadcast() {
     assert_no_bytes(&mut peer);
     cx.executor().advance_clock(Duration::from_millis(1));
     cx.run_until_parked();
-    let mut byte = [0];
-    peer.read_exact(&mut byte).unwrap();
-    assert_eq!(byte, [b'\r']);
+    assert_next_byte(&mut peer, b'\r');
     assert_no_bytes(&mut peer);
     assert_no_bytes(&mut other);
 }
@@ -257,9 +265,7 @@ fn serial_reconnect_wake_is_cancelled_by_all_user_and_script_input_paths() {
             }
             .unwrap();
         });
-        let mut byte = [0];
-        peer.read_exact(&mut byte).unwrap();
-        assert_eq!(byte, [b'x']);
+        assert_next_byte(&mut peer, b'x');
         cx.run_until_parked();
         cx.executor().advance_clock(Duration::from_millis(400));
         cx.run_until_parked();
@@ -452,9 +458,7 @@ fn serial_reconnect_wakes_only_after_an_accepted_history_handoff() {
         cx.executor().advance_clock(Duration::from_millis(400));
         cx.run_until_parked();
         if accepted && enabled {
-            let mut byte = [0];
-            peer.read_exact(&mut byte).unwrap();
-            assert_eq!(byte, [b'\r']);
+            assert_next_byte(&mut peer, b'\r');
         }
         assert_no_bytes(&mut peer);
     }
