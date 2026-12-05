@@ -263,7 +263,7 @@ pub fn assess_command_risk(command: &str) -> RiskAssessment {
             false,
         );
     }
-    let tokens = tokenize_shell(&normalized.to_ascii_lowercase());
+    let (tokens, compound_redirection) = tokenize_shell(&normalized.to_ascii_lowercase());
     if tokens.is_empty() {
         return risk(RiskLevel::Medium, "command could not be classified", false);
     }
@@ -290,6 +290,15 @@ pub fn assess_command_risk(command: &str) -> RiskAssessment {
         );
     }
 
+    // `&>`, `>|` and `>&file` split into separator tokens, so their target would otherwise be
+    // classified as the next command's executable.
+    if compound_redirection {
+        return risk(
+            RiskLevel::Medium,
+            "command is not explicitly classified as safe for automatic execution",
+            false,
+        );
+    }
     let has_redirection = tokens
         .iter()
         .any(|token| matches!(token.as_str(), ">" | ">>"));
@@ -687,13 +696,17 @@ fn command_stages(tokens: &[String]) -> Vec<Vec<String>> {
     stages
 }
 
-fn tokenize_shell(command: &str) -> Vec<String> {
+/// Splits a command into words and operators. The flag reports an unquoted `&>`, `>|` or
+/// `>&file`, whose target the stage splitter would otherwise read as a command.
+fn tokenize_shell(command: &str) -> (Vec<String>, bool) {
     let mut tokens = Vec::new();
+    let mut compound_redirection = false;
     let mut current = String::new();
     let mut quote = None;
     let mut escaped = false;
-    let mut chars = command.chars().peekable();
-    while let Some(character) = chars.next() {
+    let mut word_start = 0;
+    let mut chars = command.char_indices().peekable();
+    while let Some((index, character)) = chars.next() {
         if escaped {
             current.push(character);
             escaped = false;
@@ -716,25 +729,66 @@ fn tokenize_shell(command: &str) -> Vec<String> {
         if quote.is_none() && character == '\n' {
             push_token(&mut tokens, &mut current);
             tokens.push(";".into());
+            word_start = index + 1;
             continue;
         }
         if quote.is_none() && character.is_whitespace() {
             push_token(&mut tokens, &mut current);
+            word_start = index + character.len_utf8();
             continue;
         }
         if quote.is_none() && matches!(character, ';' | '|' | '&' | '>') {
             push_token(&mut tokens, &mut current);
+            if character == '>'
+                && let Some(end) = descriptor_copy_end(command, word_start, index)
+            {
+                while chars.next_if(|&(offset, _)| offset < end).is_some() {}
+                word_start = end;
+                continue;
+            }
+            let mut operator_end = index + 1;
             let mut operator = character.to_string();
-            if chars.peek() == Some(&character) && matches!(character, '|' | '&' | '>') {
-                operator.push(chars.next().unwrap());
+            if matches!(character, '|' | '&' | '>')
+                && let Some((_, repeated)) = chars.next_if(|&(_, next)| next == character)
+            {
+                operator.push(repeated);
+                operator_end += 1;
+            }
+            if chars.peek().is_some_and(|&(_, next)| match character {
+                '&' => next == '>',
+                '>' => matches!(next, '|' | '&'),
+                _ => false,
+            }) {
+                compound_redirection = true;
             }
             tokens.push(operator);
+            word_start = operator_end;
             continue;
         }
         current.push(character);
     }
     push_token(&mut tokens, &mut current);
-    tokens
+    (tokens, compound_redirection)
+}
+
+/// For the `>` at `index`, returns the byte offset just past a descriptor copy such as `2>&1`,
+/// which writes no file, so the tokenizer can skip it instead of emitting `>` and `&`.
+fn descriptor_copy_end(command: &str, word_start: usize, index: usize) -> Option<usize> {
+    let descriptor = &command[word_start..index];
+    if descriptor.is_empty() || !descriptor.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let target = command[index + 1..].strip_prefix('&')?;
+    let rest = target.trim_start_matches(|character: char| character.is_ascii_digit());
+    (rest.len() < target.len() && starts_shell_word_boundary(rest))
+        .then(|| command.len() - rest.len())
+}
+
+fn starts_shell_word_boundary(value: &str) -> bool {
+    matches!(
+        value.as_bytes().first(),
+        None | Some(b' ' | b'\t' | b'\n' | b';' | b'|' | b'&' | b'>')
+    )
 }
 
 fn push_token(tokens: &mut Vec<String>, current: &mut String) {
@@ -940,6 +994,53 @@ mod tests {
             assess_command_risk("echo replacement > /etc/hosts").level,
             RiskLevel::High
         );
+    }
+
+    #[test]
+    fn duplicating_output_descriptors_keeps_read_only_risk() {
+        for command in ["free -h 2>&1", "pwd 1>&2"] {
+            let assessment = assess_command_risk(command);
+            assert_eq!(assessment.level, RiskLevel::Low, "{command}");
+            assert!(assessment.auto_executable, "{command}");
+        }
+    }
+
+    #[test]
+    fn ordinary_file_redirections_remain_writes() {
+        for command in [
+            "pwd > output.log",
+            "pwd >> output.log",
+            "pwd 2> output.log",
+            "pwd 1>output.log",
+        ] {
+            let assessment = assess_command_risk(command);
+            assert_eq!(assessment.level, RiskLevel::Medium, "{command}");
+            assert!(assessment.auto_executable, "{command}");
+        }
+    }
+
+    #[test]
+    fn compound_file_redirections_require_approval() {
+        for command in [
+            "pwd &> output.log",
+            "pwd &>> output.log",
+            "pwd >| output.log",
+            "pwd &> ls",
+            "pwd 2>&1 &> ls",
+            "pwd >| ls",
+            "pwd >&ls",
+        ] {
+            let assessment = assess_command_risk(command);
+            assert_eq!(assessment.level, RiskLevel::Medium, "{command}");
+            assert!(!assessment.auto_executable, "{command}");
+        }
+    }
+
+    #[test]
+    fn quoted_redirection_characters_are_not_compound_redirections() {
+        for command in ["git diff | grep '>' | head", "grep \"&>\" notes.txt"] {
+            assert!(assess_command_risk(command).auto_executable, "{command}");
+        }
     }
 
     #[test]
