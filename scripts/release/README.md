@@ -2,13 +2,14 @@
 
 ## Linux tag-release runners
 
-For `v*` tag runs, `Release` sends Preflight and all Linux packages to the
+For `v*` tag runs, `Release` sends Preflight, Linux tests and all Linux packages to the
 repository's self-hosted Ubuntu 22.04 runners:
 
 | Job | Required runner labels |
 | --- | --- |
 | Preflight | `self-hosted`, `Linux`, `X64`, `nyaterm-x64` |
-| Linux tests | `self-hosted`, `Linux`, `X64`, `nyaterm-x64` |
+| Linux rest tests (`linux-x64`) | `self-hosted`, `Linux`, `X64`, `nyaterm-x64` |
+| Linux desktop tests (`linux-desktop`) | `self-hosted`, `Linux`, `ARM64`, `nyaterm-arm64` |
 | Linux x64 | `self-hosted`, `Linux`, `X64`, `nyaterm-x64` |
 | Linux x64 glibc 2.31 | `self-hosted`, `Linux`, `X64`, `nyaterm-x64` |
 | Linux ARM64 | `self-hosted`, `Linux`, `ARM64`, `nyaterm-arm64` |
@@ -271,9 +272,9 @@ Rust CI, snapshots and formal releases call the same `rust-tests.yml` workflow
 at a frozen full source SHA. Its six jobs cover desktop/rest separately on
 Linux, macOS and Windows. New release packages wait for every job to pass;
 verified candidate recovery retains its existing provenance and signature gates.
-Linux tests use Ubuntu 22.04. Pull requests stay on hosted runners; version tags
-use trusted x64 runners. Running both Linux suites concurrently requires two
-available runners with the `nyaterm-x64` label; a single runner queues the jobs.
+Linux tests use Ubuntu 22.04. Pull requests stay on hosted x64 runners; version
+tags and self-hosted rehearsals run rest tests on `nyaterm-x64` and desktop tests
+natively on `nyaterm-arm64`, allowing both suites to run on separate machines.
 Each test job allows 90 minutes, with separate caches and reports per matrix label.
 
 `python scripts/ci/test_rust.py --suite full` is the local and CI test entry point.
