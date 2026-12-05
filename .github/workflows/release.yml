@@ -42,7 +42,7 @@ on:
         default: false
         type: boolean
       source_run_id:
-        description: Optional completed Release run ID with matching package provenance
+        description: Completed Release run ID with a signed candidate or all raw packages and passing tests
         required: false
         type: string
       self_hosted_linux:
@@ -78,6 +78,7 @@ jobs:
       publish: ${{ steps.release.outputs.publish }}
       prerelease: ${{ steps.release.outputs.prerelease }}
       source_sha: ${{ steps.source.outputs.sha }}
+      recovery_mode: ${{ steps.source.outputs.recovery_mode }}
     permissions:
       actions: read
       contents: write
@@ -168,6 +169,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
         run: |
           set -euo pipefail
           source_sha="$(git rev-parse HEAD)"
@@ -175,30 +177,12 @@ jobs:
             echo "sha=${source_sha}" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
-          [[ "${SOURCE_RUN_ID}" =~ ^[0-9]+$ ]] || {
-            echo 'source_run_id must be a numeric GitHub Actions run ID' >&2
-            exit 1
-          }
-
-          source_workflow_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '.workflow_id')"
-          current_workflow_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/release.yml" --jq '.id')"
-          source_status="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '.status')"
-
-          [[ "${source_workflow_id}" == "${current_workflow_id}" ]] || {
-            echo "run ${SOURCE_RUN_ID} was not produced by release.yml" >&2
-            exit 1
-          }
-          # A failed publication may still contain a fully verified signed candidate.
-          # Its complete provenance, inventory and signatures are checked before reuse.
-          [[ "${source_status}" == 'completed' ]] || {
-            echo "run ${SOURCE_RUN_ID} has not completed" >&2
-            exit 1
-          }
-          [[ "${source_sha}" =~ ^[0-9a-f]{40}$ ]] || {
-            echo "run ${SOURCE_RUN_ID} returned an invalid head SHA" >&2
-            exit 1
-          }
           echo "sha=${source_sha}" >> "${GITHUB_OUTPUT}"
+          # Use the new recovery helper without changing the old source tree's
+          # build_config_sha256. All package verification uses that frozen tree.
+          git show "${WORKFLOW_SHA}:scripts/release/release_recovery.py" > "${RUNNER_TEMP}/release_recovery.py"
+          python "${RUNNER_TEMP}/release_recovery.py" resolve \
+            --repository "${GITHUB_REPOSITORY}" --run-id "${SOURCE_RUN_ID}"
 
       - name: Wait for populated draft release
         if: steps.release.outputs.publish == 'true'
@@ -346,15 +330,27 @@ jobs:
           pattern: provenance-*
           path: provenance
           merge-multiple: true
+      - name: Download and verify raw recovery archives
+        if: needs.preflight.outputs.recovery_mode == 'raw'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          git show "${WORKFLOW_SHA}:scripts/release/release_recovery.py" > "${RUNNER_TEMP}/release_recovery.py"
+          python "${RUNNER_TEMP}/release_recovery.py" download \
+            --repository "${GITHUB_REPOSITORY}" --run-id "${SOURCE_RUN_ID}"
       - name: Download reused signed candidate
-        if: inputs.source_run_id != ''
+        if: needs.preflight.outputs.recovery_mode == 'signed'
         uses: actions/download-artifact@v4
         with:
           name: release-candidate
           github-token: ${{ github.token }}
           run-id: ${{ inputs.source_run_id }}
       - name: Verify reused signed candidate
-        if: inputs.source_run_id != ''
+        if: needs.preflight.outputs.recovery_mode == 'signed'
         env:
           VERSION: ${{ needs.preflight.outputs.version }}
           SOURCE_SHA: ${{ needs.preflight.outputs.source_sha }}
@@ -373,14 +369,14 @@ jobs:
           --dist dist-release --records provenance --source-sha "${SOURCE_SHA}"
           --version "${VERSION}" --run-id "${SOURCE_RUN_ID}" --include-focal
       - name: Validate release assets
-        if: inputs.source_run_id == ''
+        if: needs.preflight.outputs.recovery_mode != 'signed'
         env:
           VERSION: ${{ needs.preflight.outputs.version }}
         run: >-
           python3 scripts/ci/check_release_assets.py --dist dist-release
           --version "${VERSION}" --artifact-version "${VERSION}" --include-focal
       - name: Prepare release notes
-        if: inputs.source_run_id == ''
+        if: needs.preflight.outputs.recovery_mode != 'signed'
         id: metadata
         shell: bash
         env:
@@ -406,7 +402,7 @@ jobs:
           fi
           echo "published_at=$(git show -s --format=%cI HEAD)" >> "${GITHUB_OUTPUT}"
       - name: Sign and verify legacy updater artifacts
-        if: inputs.source_run_id == ''
+        if: needs.preflight.outputs.recovery_mode != 'signed'
         shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY_B64: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_B64 }}
@@ -454,7 +450,7 @@ jobs:
       - name: Test signature rejection
         run: python3 -m unittest scripts.tests.test_verify_updater_signatures -v
       - name: Generate checksums and manifests
-        if: inputs.source_run_id == ''
+        if: needs.preflight.outputs.recovery_mode != 'signed'
         shell: bash
         env:
           BASE_URL: ${{ env.DOWNLOAD_BASE_URL }}
