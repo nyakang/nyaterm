@@ -2480,6 +2480,9 @@ fn connection_editor_categories_fit_wide_and_compact_viewports() {
 }
 #[gpui::test]
 fn connection_editor_test_button_probes_a_telnet_draft_without_saving(cx: &mut TestAppContext) {
+    // The real TCP probe completes on the blocking executor and wakes the UI
+    // from an OS thread, outside the deterministic GPUI test scheduler.
+    cx.executor().allow_parking();
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("listener");
     let port = listener.local_addr().expect("listener address").port();
     let test_dir = TestConfigDir::new("nyaterm-connection-editor-test-button");
