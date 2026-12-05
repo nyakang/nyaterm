@@ -57,6 +57,22 @@ runs:
         components: ${{ inputs.components }}
         targets: ${{ inputs.targets }}
 
+    # GNU BFD can spend minutes on one core linking the desktop test binaries.
+    # install-linux-deps supplies lld before any Linux build starts.
+    - name: Use lld on Linux
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        # Cargo gives encoded flags precedence, even when they are empty.
+        if [[ -v CARGO_ENCODED_RUSTFLAGS ]]; then
+          printf 'CARGO_ENCODED_RUSTFLAGS=%s%s-C\x1flink-arg=-fuse-ld=lld\n' \
+            "$CARGO_ENCODED_RUSTFLAGS" "${CARGO_ENCODED_RUSTFLAGS:+$'\x1f'}" >> "$GITHUB_ENV"
+        else
+          printf 'RUSTFLAGS=%s%s-C link-arg=-fuse-ld=lld\n' \
+            "${RUSTFLAGS:-}" "${RUSTFLAGS:+ }" >> "$GITHUB_ENV"
+        fi
+
     # checkout cleans the repository's target directory between jobs. Keep local
     # build output outside the checkout, separated by runner and build purpose.
     # Cargo's registry and git caches already persist in CARGO_HOME.

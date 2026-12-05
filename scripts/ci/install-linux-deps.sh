@@ -22,6 +22,7 @@ sudo apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update
 packages=(
   build-essential
   clang
+  lld
   cmake
   ninja-build
   libgtest-dev
