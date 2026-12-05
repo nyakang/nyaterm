@@ -215,16 +215,30 @@ packages, manifests, hashes, release notes and per-target source records for 30
 days. This is distinct from OS code signing/notarization.
 
 `source_ref` is resolved once to a full SHA. Reusing `source_run_id` requires a
-verified signed candidate from a completed run of this repository's Release workflow, complete v2
+completed run of this repository's Release workflow and complete v2
 source/version/target/variant/compiler/lockfile/build-configuration records and
-package hashes. The existing signed candidate is verified and reused byte for
-byte, without resigning or regenerating manifests. Incomplete historical runs
-must rebuild all packages, including glibc 2.31. Supported v1 records remain
+package hashes. Recovery automatically selects one of two paths:
+
+- An existing signed `release-candidate` is verified and reused byte for byte,
+  without resigning or regenerating manifests. An expired or ambiguous candidate
+  fails recovery rather than falling back to raw packages.
+- If no candidate exists, all seven `NyaTerm-*` and seven `provenance-*` artifacts
+  must be present, unexpired and carry GitHub SHA256 digests. The source Preflight
+  and all six Rust test jobs must have succeeded. Package jobs may have been
+  cancelled after uploading their artifacts. Recovery strictly verifies each
+  downloaded archive digest, then the original provenance and package inventory,
+  before signing updater payloads and generating a new candidate. It skips Rust
+  tests and compilation in the new run.
+
+Incomplete raw inventories must rebuild the missing packages in the original
+run before recovery. Supported v1 records remain
 readable with `release_provenance.py verify --legacy`, but cannot authorize a
 new publication. Reuse is
 allowed for signed rehearsals as well as publication; build-only mode does not
-accept it. Keep the dispatch ref and source checkout at the same reviewed
-candidate when recording evidence.
+accept it. A recovery dispatch can use an updated workflow on `main` while
+`source_ref` remains the full original source SHA. The standalone recovery helper
+is loaded from the workflow revision into `RUNNER_TEMP`; the frozen checkout and
+its build-configuration identity remain unchanged.
 
 Release notes use `scripts/release/notes/<version>.md` when present, otherwise a
 local Git history summary. The 2.0.0 notes include the required manual portable
@@ -353,10 +367,24 @@ Prefer **Re-run failed jobs** on the original Release run. A partial channel
 write can resume with the same verified candidate; a published GitHub release
 can finish a failed receipt upload without changing its bytes. For a new
 publication run, use `source_run_id` from a complete signed rehearsal or an
-interrupted publication with a saved verified candidate, and the same frozen
-`source_ref`. The source run must have completed; it need not have succeeded if
-publication failed after candidate verification. Keep repository build variables unchanged;
-build configuration identity is checked during reuse.
+interrupted publication, and the same frozen `source_ref`. If interruption
+occurred before candidate creation, the raw recovery requirements above apply.
+The source run must have completed; its overall conclusion may be failed or
+cancelled. Keep repository build variables unchanged; build configuration
+identity is checked during reuse. Keep the existing tag and draft release.
+
+For example, after the recovery workflow changes reach `main`:
+
+```sh
+gh workflow run release.yml --ref main \
+  -f version=2.1.0 -f upload_release=true \
+  -f source_run_id=47499437141 \
+  -f source_ref=13013b0b79ca88e1030e358f30e0b0e0994f6460
+```
+
+Use `upload_release=false` and `verify_release=true` to validate and sign without
+publishing. Do not omit `source_ref` after updating `main`: it must still match
+the original package provenance and, for publication, the existing version tag.
 
 The `channel-preimage-<attempt>` artifact is saved before writes, and
 `channel-recovery-<attempt>` records progress even on failure (90-day retention).

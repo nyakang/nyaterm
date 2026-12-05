@@ -199,11 +199,38 @@ class ReleaseWorkflowTests(unittest.TestCase):
 
     def test_recovery_can_verify_a_candidate_from_an_interrupted_publication(self) -> None:
         preflight = jobs()["preflight"]
-        self.assertIn('[[ "${source_status}" == \'completed\' ]]', preflight)
-        self.assertNotIn("source_conclusion", preflight)
+        self.assertIn('"${RUNNER_TEMP}/release_recovery.py" resolve', preflight)
         preparation = jobs()["prepare_release"]
         self.assertIn("name: release-candidate", preparation)
         self.assertIn("scripts/release/verify_candidate.py", preparation)
+
+    def test_raw_recovery_runs_validation_signing_and_metadata_without_rebuilding(self):
+        blocks = jobs()
+        preparation = blocks["prepare_release"]
+        for name in ("Download and verify raw recovery archives", "Download reused signed candidate",
+                     "Verify reused signed candidate", "Validate release assets", "Prepare release notes",
+                     "Sign and verify legacy updater artifacts", "Generate checksums and manifests"):
+            step = re.search(r"      - name: " + re.escape(name) + r"\n(.*?)(?=      - name:)",
+                             preparation, re.S).group(1)
+            for mode in ("", "raw", "signed"):
+                expected = ((mode == "raw") if name == "Download and verify raw recovery archives" else
+                            (mode == "signed") if "reused signed candidate" in name else mode != "signed")
+                condition = re.search(r"^        if: (.+)$", step, re.M).group(1)
+                self.assertEqual(gate(f"    if: {condition}",
+                                      {"needs.preflight.outputs.recovery_mode": mode}), expected)
+        for name in ("test", "package", "focal"):
+            self.assertIn("if: inputs.source_run_id == ''", blocks[name])
+        self.assertLess(preparation.index("Verify package provenance"),
+                        preparation.index("Sign and verify legacy updater artifacts"))
+        self.assertIn("SOURCE_RUN_ID: ${{ inputs.source_run_id || github.run_id }}", preparation)
+
+    def test_recovery_helper_uses_workflow_revision_outside_frozen_source_tree(self):
+        blocks = jobs()
+        for name in ("preflight", "prepare_release"):
+            self.assertIn("WORKFLOW_SHA: ${{ github.workflow_sha }}", blocks[name])
+            self.assertIn('git show "${WORKFLOW_SHA}:scripts/release/release_recovery.py" > "${RUNNER_TEMP}/release_recovery.py"',
+                          blocks[name])
+        self.assertIn("recovery_mode: ${{ steps.source.outputs.recovery_mode }}", blocks["preflight"])
 
     def test_draft_notes_are_preserved_until_publish_gate(self) -> None:
         blocks = jobs()
