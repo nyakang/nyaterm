@@ -453,7 +453,7 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("python scripts/ci/test_rust.py --suite ${{ matrix.suite }}", shared)
         self.assertIn("nextest@0.9.152", shared)
         self.assertIn("cargo clippy --workspace --all-targets --locked -- -D warnings", jobs["lint"])
-        for label in ("linux-x64", "macos-arm64", "macos-desktop", "windows-x64", "windows-desktop"):
+        for label in ("linux-x64", "linux-desktop", "macos-arm64", "macos-desktop", "windows-x64", "windows-desktop"):
             self.assertIn(f"label: {label}", shared)
         for case in ("local_shell_integration::lifecycle_tests", "local_shell_integration::windows_directory_tests",
                      "windows_command_input_tests", "shared_entry_routes_native_codex_claude_and_external_calls_on_a_hidden_terminal",

@@ -35,10 +35,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Run desktop tests separately on every platform so the remaining crates
+        # can proceed in parallel when runners are available.
         include:
           - label: linux-x64
             os: ${{ inputs.self_hosted_linux && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') || 'ubuntu-22.04' }}
-            suite: full
+            suite: rest
+          - label: linux-desktop
+            os: ${{ inputs.self_hosted_linux && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') || 'ubuntu-22.04' }}
+            suite: desktop
           - label: macos-arm64
             os: macos-15
             suite: rest
@@ -48,9 +53,6 @@ jobs:
           - label: windows-x64
             os: windows-2025
             suite: rest
-          # The desktop test binary is the long pole on both Windows and macOS.
-          # Run it in its own matrix entry so the remaining crates can proceed
-          # in parallel.
           - label: windows-desktop
             os: windows-2025
             suite: desktop

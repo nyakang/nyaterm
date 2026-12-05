@@ -268,11 +268,13 @@ Linux x64, macOS arm64 and Windows x64 tests. Rust 1.99.1 is pinned in the root
 `rust-toolchain.toml`; frozen diagnostic builds keep their requested compiler.
 
 Rust CI, snapshots and formal releases call the same `rust-tests.yml` workflow
-at a frozen full source SHA. Its five jobs cover Linux full, macOS desktop/rest,
-and Windows desktop/rest. New release packages wait for every job to pass;
+at a frozen full source SHA. Its six jobs cover desktop/rest separately on
+Linux, macOS and Windows. New release packages wait for every job to pass;
 verified candidate recovery retains its existing provenance and signature gates.
 Linux tests use Ubuntu 22.04. Pull requests stay on hosted runners; version tags
-use the trusted x64 runner. Each test job allows 90 minutes.
+use trusted x64 runners. Running both Linux suites concurrently requires two
+available runners with the `nyaterm-x64` label; a single runner queues the jobs.
+Each test job allows 90 minutes, with separate caches and reports per matrix label.
 
 `python scripts/ci/test_rust.py --suite full` is the local and CI test entry point.
 `desktop` and `rest` select the same disjoint stages used by the matrix. Install
