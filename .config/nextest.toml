@@ -17,14 +17,8 @@ test-group = 'process-lifecycle'
 filter = 'package(nyaterm-store) | package(nyaterm-sync) | (package(nyaterm-desktop) & test(features::sync::))'
 slow-timeout = { period = "60s", terminate-after = 15 }
 
-[profile.ci-desktop]
-test-threads = 2
-
 [profile.ci-desktop.junit]
 path = "junit.xml"
-
-[profile.ci-rest]
-test-threads = 4
 
 [profile.ci-rest.junit]
 path = "junit.xml"
