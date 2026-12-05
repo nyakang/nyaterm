@@ -237,7 +237,7 @@ debug = "full"
 
 [profile.release]
 opt-level = 3
-lto = "thin"
+lto = false
 codegen-units = 1
 # Keep unwind support for executor and plugin panic isolation. Diagnostic builds
 # override stripping and debuginfo explicitly when named stack frames are needed.
@@ -245,7 +245,7 @@ panic = "unwind"
 strip = "symbols"
 
 # Allow parallel code generation in the application package while keeping
-# dependency codegen units and Thin LTO unchanged.
+# dependency codegen units unchanged.
 [profile.release.package.nyaterm-app]
 codegen-units = 16
 
