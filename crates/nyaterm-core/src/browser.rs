@@ -240,13 +240,16 @@ pub enum BrowserHostPlatform {
 
 /// Whether this build can host a webview inside its own window.
 ///
-/// Only the Windows GPUI platform layer implements
-/// `set_native_child_surface_mode`; macOS needs that work in the gpui fork, and
-/// Linux needs a helper process as well because GTK insists on owning its own
-/// main loop. Both stay `false` until those land, which makes `auto` degrade to
-/// the system browser instead of failing when the connection is opened.
+/// Windows embeds WebView2 through a helper child window, macOS embeds
+/// WKWebView in process, and Linux X11 embeds a webkit2gtk helper window via
+/// `XReparentWindow`. Wayland has no way to embed a foreign surface, so it
+/// stays `false` and `auto` degrades to the system browser there instead of
+/// failing when the connection is opened.
 pub const fn platform_supports_embedded(platform: BrowserHostPlatform) -> bool {
-    matches!(platform, BrowserHostPlatform::Windows)
+    matches!(
+        platform,
+        BrowserHostPlatform::Windows | BrowserHostPlatform::MacOs | BrowserHostPlatform::LinuxX11
+    )
 }
 
 /// The platform this process is running on.
@@ -268,11 +271,12 @@ pub fn host_platform() -> BrowserHostPlatform {
 /// Whether this build ships a webview host at all.
 ///
 /// [`platform_supports_embedded`] says what the platform layer *could* do; this
-/// says what this build actually implements. Windows ships
-/// `nyaterm-browser-helper`; macOS and Linux have no host yet, so `auto` and an
-/// explicit `embedded` both end up in the system browser there — and the editor
-/// says so instead of promising a tab it cannot create.
-pub const EMBEDDED_HOST_IMPLEMENTED: bool = cfg!(windows);
+/// says what this build actually implements. Windows ships the WebView2
+/// helper, macOS hosts WKWebView in process, and Linux X11 ships the
+/// webkit2gtk helper. Wayland has no host, so `auto` and an explicit
+/// `embedded` both end up in the system browser there — and the editor says
+/// so instead of promising a tab it cannot create.
+pub const EMBEDDED_HOST_IMPLEMENTED: bool = cfg!(any(windows, target_os = "macos", target_os = "linux"));
 
 /// Whether a connection opened on this machine right now would get a webview.
 ///
@@ -464,10 +468,11 @@ mod tests {
     }
 
     #[test]
-    fn only_windows_can_host_a_webview_today() {
+    fn wayland_still_degrades_but_the_rest_can_host_a_webview() {
         assert!(platform_supports_embedded(BrowserHostPlatform::Windows));
-        assert!(!platform_supports_embedded(BrowserHostPlatform::MacOs));
-        assert!(!platform_supports_embedded(BrowserHostPlatform::LinuxX11));
+        assert!(platform_supports_embedded(BrowserHostPlatform::MacOs));
+        assert!(platform_supports_embedded(BrowserHostPlatform::LinuxX11));
+        // The protocol has no way to embed a foreign surface on Wayland.
         assert!(!platform_supports_embedded(
             BrowserHostPlatform::LinuxWayland
         ));
@@ -492,7 +497,7 @@ mod tests {
             BrowserOpenMode::External
         );
         assert_eq!(
-            resolve_open_mode(BrowserOpenMode::Auto, BrowserHostPlatform::LinuxX11, true),
+            resolve_open_mode(BrowserOpenMode::Auto, BrowserHostPlatform::LinuxWayland, true),
             BrowserOpenMode::External
         );
         // An explicit embedded request never silently becomes embedded on a

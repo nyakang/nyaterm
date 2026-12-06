@@ -3,6 +3,8 @@
 
 mod commands;
 pub mod error;
+#[cfg(target_os = "macos")]
+mod host_macos;
 pub mod process;
 pub mod profile;
 pub mod protocol;

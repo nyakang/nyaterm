@@ -65,7 +65,7 @@ pub struct SpawnOptions {
 
 /// Shared mailbox between the helper's reader thread and the application.
 #[derive(Default)]
-pub(super) struct EventQueue {
+pub(crate) struct EventQueue {
     inner: Mutex<QueueInner>,
 }
 
@@ -80,7 +80,7 @@ struct QueueInner {
 }
 
 impl EventQueue {
-    pub(super) fn push(&self, event: BrowserEvent) {
+    pub(crate) fn push(&self, event: BrowserEvent) {
         let waker = {
             let mut inner = match self.inner.lock() {
                 Ok(inner) => inner,
@@ -135,11 +135,11 @@ impl EventQueue {
         }
     }
 
-    pub(super) fn ready(&self) -> bool {
+    pub(crate) fn ready(&self) -> bool {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).ready
     }
 
-    pub(super) fn close(&self) {
+    pub(crate) fn close(&self) {
         let waker = {
             let mut inner = match self.inner.lock() {
                 Ok(inner) => inner,
@@ -153,7 +153,7 @@ impl EventQueue {
         }
     }
 
-    pub(super) fn drain(&self) -> Vec<BrowserEvent> {
+    pub(crate) fn drain(&self) -> Vec<BrowserEvent> {
         let mut inner = match self.inner.lock() {
             Ok(inner) => inner,
             Err(poisoned) => poisoned.into_inner(),
@@ -161,7 +161,7 @@ impl EventQueue {
         inner.events.drain(..).collect()
     }
 
-    pub(super) fn set_waker(&self, waker: Arc<dyn Fn() + Send + Sync>) {
+    pub(crate) fn set_waker(&self, waker: Arc<dyn Fn() + Send + Sync>) {
         let pending = {
             let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             inner.waker = Some(waker.clone());
@@ -172,21 +172,21 @@ impl EventQueue {
         }
     }
 
-    pub(super) fn is_closed(&self) -> bool {
+    pub(crate) fn is_closed(&self) -> bool {
         match self.inner.lock() {
             Ok(inner) => inner.closed,
             Err(poisoned) => poisoned.into_inner().closed,
         }
     }
 
-    pub(super) fn dropped(&self) -> u64 {
+    pub(crate) fn dropped(&self) -> u64 {
         match self.inner.lock() {
             Ok(inner) => inner.dropped,
             Err(poisoned) => poisoned.into_inner().dropped,
         }
     }
 
-    pub(super) fn last_event_age(&self) -> Option<Duration> {
+    pub(crate) fn last_event_age(&self) -> Option<Duration> {
         let inner = match self.inner.lock() {
             Ok(inner) => inner,
             Err(poisoned) => poisoned.into_inner(),

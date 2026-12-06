@@ -846,7 +846,10 @@ impl NyaTermApp {
             tab.evicted = false;
             tab.sync.forget();
         }
-        self.request_browser_component(id, cx);
+        // macOS embeds WKWebView in process; no helper component exists there.
+        if !cfg!(target_os = "macos") {
+            self.request_browser_component(id, cx);
+        }
         // The identity is part of the same policy: a page that failed on a
         // password prompt is fixed by filling the connection in and pressing
         // retry, not by reopening the tab.

@@ -89,7 +89,11 @@ impl NyaTermApp {
         {
             self.resolve_browser_credentials(&connection.id, connection, cx);
         }
-        self.request_browser_component(&connection.id, cx);
+        // macOS embeds WKWebView in process: there is no helper component to
+        // resolve, and asking the registry would report a missing artifact.
+        if !cfg!(target_os = "macos") {
+            self.request_browser_component(&connection.id, cx);
+        }
         // The helper is spawned from the frame clock, not from this click: only
         // a layout pass knows where the viewport is. Without arming the clock
         // here, a browser-only window had no tick and the tab stayed empty.
