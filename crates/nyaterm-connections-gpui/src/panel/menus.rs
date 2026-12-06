@@ -28,6 +28,7 @@ pub enum ConnectionMenuAction {
     DeleteGroup(String),
     ExpandAll(bool),
     Export,
+    ExportGroup(String),
     Import,
     ClearAll,
 }
@@ -163,6 +164,7 @@ impl ConnectionMenus {
         let group_id_new = group_id.clone();
         let group_id_folder = group_id.clone();
         let group_id_open = group_id.clone();
+        let group_id_export = group_id.clone();
         let group_id_edit = group_id.clone();
         let group_id_delete = group_id.clone();
 
@@ -191,6 +193,11 @@ impl ConnectionMenus {
         }
         items.extend([
             NyaMenuItem::separator(),
+            NyaMenuItem::action(t!("savedConnections.exportFolder"))
+                .icon("icons/menu/export.svg")
+                .on_click(
+                    self.listener(ConnectionMenuAction::ExportGroup(group_id_export.clone())),
+                ),
             NyaMenuItem::action(t!("savedConnections.renameFolder"))
                 .icon("icons/session/rename.svg")
                 .on_click(self.listener(ConnectionMenuAction::EditGroup {

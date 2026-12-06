@@ -472,8 +472,8 @@ fn settings_owner_admits_and_finishes_prompts_by_identity() {
     assert!(state.config_path_prompt_active());
     assert!(state.finish_config_path_prompt(ConfigPathPromptKind::EncryptedPortableExport));
 
-    assert!(state.begin_snapshot_password_prompt(SnapshotPasswordPromptKind::Import));
-    assert!(!state.begin_snapshot_password_prompt(SnapshotPasswordPromptKind::Export));
+    assert!(state.begin_snapshot_password_prompt(SnapshotPasswordPromptKind::Import, None));
+    assert!(!state.begin_snapshot_password_prompt(SnapshotPasswordPromptKind::Export, None));
     assert!(state.apply_snapshot_password_input("secret".to_string()));
     let prompt = state.take_snapshot_password_prompt().expect("prompt");
     assert_eq!(prompt.kind, SnapshotPasswordPromptKind::Import);
@@ -484,14 +484,14 @@ fn settings_owner_admits_and_finishes_prompts_by_identity() {
 #[test]
 fn settings_owner_restores_snapshot_prompt_after_empty_password() {
     let mut state = settings_state();
-    assert!(state.begin_snapshot_password_prompt(SnapshotPasswordPromptKind::Export));
+    assert!(state.begin_snapshot_password_prompt(SnapshotPasswordPromptKind::Export, None));
 
     let prompt = state.take_snapshot_password_prompt().expect("prompt");
     assert_eq!(prompt.kind, SnapshotPasswordPromptKind::Export);
     assert!(prompt.value.is_empty());
     assert!(!state.snapshot_password_prompt_active());
 
-    state.restore_snapshot_password_prompt(prompt.kind);
+    state.restore_snapshot_password_prompt(prompt);
     assert!(state.snapshot_password_prompt_active());
     let prompt = state.snapshot_password_prompt().expect("restored prompt");
     assert_eq!(prompt.kind, SnapshotPasswordPromptKind::Export);
