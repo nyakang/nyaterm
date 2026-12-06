@@ -891,15 +891,15 @@ impl NyaTermApp {
         let Some(tab) = self.browser.get(id) else {
             return;
         };
-        if tab.proxy.is_some()
+        // The system browser answers its own prompts, so a page reached through
+        // a proxy, with saved credentials or past a trusted certificate still
+        // opens — those settings just cannot follow it out there. Report the
+        // degradation instead of refusing the open, which left the toolbar
+        // button dead for exactly the connections that carry credentials.
+        let limited = tab.proxy.is_some()
             || tab.credentials.is_some()
             || tab.allow_invalid_certificates
-            || tab.certificate.is_some()
-        {
-            self.shell.set_status("External browser cannot apply this connection's authentication, proxy or certificate settings");
-            cx.notify();
-            return;
-        }
+            || tab.certificate.is_some();
         let url = tab.url.clone();
         // Same rule as the connection start path: never call `ShellExecuteW`
         // from the UI thread, because it pumps messages and can re-enter the
@@ -915,11 +915,18 @@ impl NyaTermApp {
                 Err(error) => Err(error),
             };
             let _ = this.update(cx, |this, cx| {
-                if let Err(error) = result {
-                    this.shell
-                        .set_status(t!("browser.addressInvalid", error = error).to_string());
-                    cx.notify();
+                match result {
+                    Err(error) => {
+                        this.shell
+                            .set_status(t!("browser.addressInvalid", error = error).to_string());
+                    }
+                    Ok(()) if limited => {
+                        this.shell
+                            .set_status(t!("connection.browserExternalLimited").to_string());
+                    }
+                    Ok(()) => {}
                 }
+                cx.notify();
             });
         })
         .detach();

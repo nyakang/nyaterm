@@ -1073,6 +1073,7 @@
     "encodingFollowGlobal": "グローバル設定に従う",
     "browserOpened": "%{host} をシステムのブラウザで開きました",
     "browserOpenFailed": "%{name} を開けませんでした: %{error}",
+    "browserExternalLimited": "システムブラウザーで開きました。接続の認証・プロキシ・証明書の設定は外部ブラウザーでは適用されません",
     "skippedUnsupported": "%{count} connection records could not be read. Their original data is retained. Upgrade the app or restore a valid backup; complete backup export is blocked."
   },
   "credentialAutofill": {

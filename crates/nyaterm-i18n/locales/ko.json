@@ -1073,6 +1073,7 @@
     "encodingFollowGlobal": "전역 설정 따르기",
     "browserOpened": "시스템 브라우저에서 %{host} 을(를) 열었습니다",
     "browserOpenFailed": "%{name} 을(를) 열 수 없습니다: %{error}",
+    "browserExternalLimited": "시스템 브라우저에서 열었습니다. 연결의 인증, 프록시 또는 인증서 설정은 외부 브라우저에 적용되지 않습니다",
     "skippedUnsupported": "%{count} connection records could not be read. Their original data is retained. Upgrade the app or restore a valid backup; complete backup export is blocked."
   },
   "credentialAutofill": {

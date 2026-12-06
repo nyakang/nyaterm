@@ -1073,6 +1073,7 @@
     "encodingFollowGlobal": "跟随全局设置",
     "browserOpened": "已在系统浏览器中打开 %{host}",
     "browserOpenFailed": "无法打开 %{name}：%{error}",
+    "browserExternalLimited": "已在系统浏览器中打开；连接的认证、代理或证书设置不会在外部浏览器中生效",
     "skippedUnsupported": "有 %{count} 条连接记录无法读取，原始数据仍保留。请升级应用或恢复有效备份；完整备份已被阻止。"
   },
   "credentialAutofill": {
