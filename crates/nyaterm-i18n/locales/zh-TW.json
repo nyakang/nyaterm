@@ -1073,6 +1073,7 @@
     "encodingFollowGlobal": "跟隨全域設定",
     "browserOpened": "已在系統瀏覽器中開啟 %{host}",
     "browserOpenFailed": "無法開啟 %{name}：%{error}",
+    "browserExternalLimited": "已在系統瀏覽器中開啟；連線的驗證、代理或憑證設定不會在外部瀏覽器中生效",
     "skippedUnsupported": "%{count} connection records could not be read. Their original data is retained. Upgrade the app or restore a valid backup; complete backup export is blocked."
   },
   "credentialAutofill": {

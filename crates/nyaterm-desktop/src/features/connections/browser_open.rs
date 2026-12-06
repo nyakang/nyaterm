@@ -43,24 +43,25 @@ impl NyaTermApp {
             }
             _ => BrowserOpenMode::Auto,
         };
-        if let Some(message) = self.browser_configuration_error(connection) {
-            self.report_browser_open_failure(connection, &message, options, cx);
-            return true;
-        }
-        if requested == BrowserOpenMode::Embedded && !cfg!(windows) {
-            self.report_browser_open_failure(
-                connection,
-                "Embedded browser requires Windows",
-                options,
-                cx,
-            );
-            return true;
-        }
         if BrowserFeature::resolve_mode(requested) == BrowserOpenMode::Embedded {
+            // The helper applies authentication, proxy and certificate trust on
+            // the connection's behalf, so their configuration has to be sound.
+            if let Some(message) = self.browser_configuration_error(connection) {
+                self.report_browser_open_failure(connection, &message, options, cx);
+                return true;
+            }
             self.open_browser_embedded(connection, &normalized, options, cx);
             return true;
         }
-        if connection
+        // The system browser answers its own authentication prompts, shows its
+        // own certificate warning and reaches the address directly, so a
+        // connection with auth, proxy or trust settings still opens — those
+        // settings just cannot follow the page out there. That is a
+        // degradation worth reporting, not a reason to refuse the open: the
+        // address bar of the app is not the only way to reach a device, and a
+        // hard block turned "open in browser" into a dead end for exactly the
+        // connections that carry saved credentials.
+        let limited = connection
             .network
             .as_ref()
             .is_some_and(|n| n.proxy_id.is_some() || n.proxy_jump_id.is_some())
@@ -72,11 +73,7 @@ impl NyaTermApp {
             || connection
                 .config
                 .browser_username()
-                .is_some_and(|name| !name.is_empty())
-        {
-            self.report_browser_open_failure(connection, "External browser cannot apply connection authentication, proxy or certificate settings", options, cx);
-            return true;
-        }
+                .is_some_and(|name| !name.is_empty());
         // Shell launching must not run on the UI thread. `ShellExecuteW` waits
         // for the shell to resolve the association — and it pumps messages while
         // it does, so a queued GPUI event can run *inside* the application borrow
@@ -97,7 +94,7 @@ impl NyaTermApp {
                 Err(error) => Err(error),
             };
             let _ = this.update(cx, |this, cx| {
-                this.finish_browser_open(request_id, name, host, result, cx);
+                this.finish_browser_open(request_id, name, host, limited, result, cx);
             });
         })
         .detach();
@@ -150,11 +147,16 @@ impl NyaTermApp {
     }
 
     /// Applies the outcome of handing an address to the system browser.
+    ///
+    /// `limited` marks a connection whose authentication, proxy or certificate
+    /// settings cannot follow it into the system browser; the open still
+    /// succeeded, so the degradation is a warning rather than a failure.
     fn finish_browser_open(
         &mut self,
         request_id: Option<String>,
         name: String,
         host: String,
+        limited: bool,
         result: Result<(), String>,
         cx: &mut Context<Self>,
     ) {
@@ -167,8 +169,19 @@ impl NyaTermApp {
                     self.session.complete_start_preparation(request_id);
                 }
                 self.settle_session_start_tab_placements_if_idle();
-                self.shell
-                    .set_status(t!("connection.browserOpened", host = host).to_string());
+                if limited {
+                    let message = t!("connection.browserExternalLimited").to_string();
+                    self.shell.set_status(message.clone());
+                    self.notify_operation(
+                        "browser-connection",
+                        nyaterm_ui::notification::NyaNotificationKind::Warning,
+                        message,
+                        cx,
+                    );
+                } else {
+                    self.shell
+                        .set_status(t!("connection.browserOpened", host = host).to_string());
+                }
             }
             Err(error) => {
                 let message = t!(

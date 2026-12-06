@@ -1073,6 +1073,7 @@
     "encodingFollowGlobal": "Follow Global Settings",
     "browserOpened": "Opened %{host} in the system browser",
     "browserOpenFailed": "Could not open %{name}: %{error}",
+    "browserExternalLimited": "Opened in the system browser; the connection's authentication, proxy or certificate settings do not apply there",
     "skippedUnsupported": "%{count} connection records could not be read. Their original data is retained. Upgrade the app or restore a valid backup; complete backup export is blocked."
   },
   "credentialAutofill": {
