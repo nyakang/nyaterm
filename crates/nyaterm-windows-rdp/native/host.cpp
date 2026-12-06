@@ -11,7 +11,7 @@
 #include "mstscax.tlh"
 
 namespace {
-constexpr uint32_t kAbiVersion = 4;
+constexpr uint32_t kAbiVersion = 5;
 constexpr size_t kEventLimit = 256;
 constexpr HRESULT kBusy = HRESULT_FROM_WIN32(ERROR_BUSY);
 class RdpModule : public CAtlModuleT<RdpModule> {};
@@ -245,6 +245,8 @@ HRESULT configure(NyaRdpHost& host, const NyaRdpConfig& config, uint32_t* stage)
     if (FAILED(hr = host.advanced->put_EnableAutoReconnect(config.reconnect ? VARIANT_TRUE : VARIANT_FALSE))) return hr;
     *stage = 123; // MaxReconnectAttempts
     if (FAILED(hr = host.advanced->put_MaxReconnectAttempts(static_cast<LONG>(config.max_attempts)))) return hr;
+    *stage = 126; // keepAliveInterval
+    if (FAILED(hr = host.advanced->put_keepAliveInterval(static_cast<LONG>(config.keepalive_ms)))) return hr;
     *stage = 124; // PerformanceFlags
     if (FAILED(hr = host.advanced->put_PerformanceFlags(static_cast<LONG>(config.performance)))) return hr;
     *stage = 125; // SmartSizing
@@ -320,7 +322,8 @@ extern "C" int32_t nya_rdp_create(const NyaRdpConfig* config, NyaRdpHost** out, 
         config->clipboard > 1 || config->audio_mode > 2 ||
         config->redirect_drives > 1 || config->redirect_printers > 1 || config->redirect_ports > 1 ||
         config->redirect_smartcards > 1 || config->redirect_microphone > 1 ||
-        config->redirect_webauthn > 1 || config->certificate_policy > 2 || config->unattended > 1) return E_INVALIDARG;
+        config->redirect_webauthn > 1 || config->certificate_policy > 2 || config->unattended > 1 ||
+        config->keepalive_ms > 600000) return E_INVALIDARG;
     const HWND parent = reinterpret_cast<HWND>(config->parent);
     if (!IsWindow(parent) || GetWindowThreadProcessId(parent, nullptr) != GetCurrentThreadId()) return RPC_E_WRONG_THREAD;
     NyaRdpHost* host = new (std::nothrow) NyaRdpHost();

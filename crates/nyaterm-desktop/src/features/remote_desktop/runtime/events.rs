@@ -141,6 +141,10 @@ impl NyaTermApp {
                 }
                 continue;
             }
+            let had_protocol_output = !drain.control.is_empty()
+                || !vnc_drain.control.is_empty()
+                || rdp_presentation.is_some()
+                || presentation.is_some();
             if self.remote_desktop.metrics_enabled {
                 self.remote_desktop.metrics_control_events += drain.control.len();
                 self.remote_desktop.metrics_frame_updates +=
@@ -170,6 +174,12 @@ impl NyaTermApp {
             self.apply_remote_cursor_batch(&session_id, vnc_drain.cursors, window);
             if let Some(presentation) = presentation {
                 self.apply_vnc_presentation(&session_id, presentation, window);
+            }
+            if had_protocol_output
+                && let Some(session) = self.remote_desktop.sessions.get_mut(&session_id)
+            {
+                // The post-wake probe only exists to detect silence.
+                session.resume_probe_at = None;
             }
             root_dirty |= previous_state
                 != self
@@ -348,6 +358,9 @@ impl NyaTermApp {
         {
             return self.drive_remote_desktop_window_input(window, cx);
         }
+        // A suspend notification the platform never delivered still leaves a
+        // wall-clock gap. Recover from it before driving the sessions.
+        self.check_missing_power_event(cx);
         for (id, session) in &self.remote_desktop.sessions {
             if session.uploads_stopped
                 || matches!(
@@ -387,6 +400,7 @@ impl NyaTermApp {
         dirty |= self.drive_rdp_resize_debounce();
         self.drive_spice_resize();
         dirty |= self.drive_rdp_reconnects(cx);
+        dirty |= self.drive_resume_probes(cx);
         self.settle_remote_desktop_restore(cx);
         dirty |= self.drive_remote_desktop_window_input(window, cx);
         self.report_rdp_metrics();

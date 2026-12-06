@@ -64,7 +64,15 @@ struct Config {
     certificate_policy: u32,
     /// Non-zero suppresses every optional system dialog.
     unattended: u32,
+    /// `KeepAliveInterval` in milliseconds. A sleeping network path can leave
+    /// the ActiveX transport half-open without a disconnect event, so the
+    /// control must probe it periodically.
+    keepalive_ms: u32,
 }
+
+/// The system control pings the server every minute; two missed intervals are
+/// enough to declare a dead transport without generating needless traffic.
+const NATIVE_RDP_KEEPALIVE_MS: u32 = 60_000;
 
 /// Map the editor's certificate policy to Agent's `AuthenticationLevel`.
 ///
@@ -273,7 +281,7 @@ impl NativeRdpHost {
         let audio_mode = mstsc_audio_mode(redirection.audio);
         let ffi = Config {
             size: size_of::<Config>() as u32,
-            version: 4,
+            version: 5,
             parent,
             generation,
             server: Text::new(&server),
@@ -300,6 +308,7 @@ impl NativeRdpHost {
             performance: performance_flags(&config.display),
             certificate_policy: mstsc_authentication_level(config.certificate_policy),
             unattended: unattended.into(),
+            keepalive_ms: NATIVE_RDP_KEEPALIVE_MS,
         };
         let mut owner = std::ptr::null_mut();
         let mut stage = 0;
@@ -341,6 +350,7 @@ impl NativeRdpHost {
             123 => "MaxReconnectAttempts",
             124 => "PerformanceFlags",
             125 => "SmartSizing",
+            126 => "KeepAliveInterval",
             130 => "SecuredSettings3",
             131 => "KeyboardHookMode",
             132 => "AudioRedirectionMode",

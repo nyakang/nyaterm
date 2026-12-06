@@ -13,6 +13,58 @@ pub(crate) mod windows;
 #[cfg(windows)]
 pub(crate) mod windows_acl;
 
+/// A process-wide system sleep transition. Session recovery only needs to
+/// distinguish a machine that stopped and started again from one that kept
+/// running.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SystemPowerEvent {
+    Suspended,
+    Resumed,
+}
+
+#[cfg(windows)]
+pub(crate) type SystemPowerObserver = windows::SystemPowerObserver;
+#[cfg(all(target_os = "macos", not(test)))]
+pub(crate) type SystemPowerObserver = macos::SystemPowerObserver;
+#[cfg(target_os = "linux")]
+pub(crate) type SystemPowerObserver = linux::SystemPowerObserver;
+#[cfg(not(any(windows, all(target_os = "macos", not(test)), target_os = "linux")))]
+pub(crate) struct SystemPowerObserver;
+
+/// Subscribe to suspend/resume notifications. The observer must be retained for
+/// as long as events are wanted; dropping it unregisters.
+#[cfg(windows)]
+pub(crate) fn observe_system_power() -> Option<(
+    SystemPowerObserver,
+    futures::channel::mpsc::UnboundedReceiver<SystemPowerEvent>,
+)> {
+    windows::observe_system_power()
+}
+
+#[cfg(all(target_os = "macos", not(test)))]
+pub(crate) fn observe_system_power() -> Option<(
+    SystemPowerObserver,
+    futures::channel::mpsc::UnboundedReceiver<SystemPowerEvent>,
+)> {
+    macos::observe_system_power()
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn observe_system_power() -> Option<(
+    SystemPowerObserver,
+    futures::channel::mpsc::UnboundedReceiver<SystemPowerEvent>,
+)> {
+    linux::observe_system_power()
+}
+
+#[cfg(not(any(windows, all(target_os = "macos", not(test)), target_os = "linux")))]
+pub(crate) fn observe_system_power() -> Option<(
+    SystemPowerObserver,
+    futures::channel::mpsc::UnboundedReceiver<SystemPowerEvent>,
+)> {
+    None
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct WindowMaterialCapabilities {
     pub transparent: bool,

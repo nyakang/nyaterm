@@ -20,6 +20,8 @@ struct NyaRdpConfig {
     uint32_t certificate_policy;
     /// 1 = never show a system dialog (connection tests own no user).
     uint32_t unattended;
+    /// `KeepAliveInterval` in milliseconds.
+    uint32_t keepalive_ms;
 };
 struct NyaRdpEvent { uint64_t generation; uint32_t kind; int32_t code; uint32_t extended; };
 struct NyaRdpRect { int32_t x, y, width, height; uint32_t scale; };
