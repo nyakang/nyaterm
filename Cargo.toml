@@ -163,6 +163,8 @@ redb = "4.1.0"
 regex = "1.11.1"
 rmcp = "=3.1.4"
 rustls = { version = "0.23.43", default-features = false, features = ["aws_lc_rs", "std"] }
+rustls-native-certs = "0.8.4"
+tokio-rustls = "0.26.5"
 russh = { git = "https://github.com/nyakang/russh", rev = "c61abddc0a1127aa7b71e30eee0bf77262353e9f", features = ["des", "dsa"] }
 russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "2dc1ddef2365d4b77b2025586ce0cc2c72265b53" }
 rusty-leveldb = "4.0"

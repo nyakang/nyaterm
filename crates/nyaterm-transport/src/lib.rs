@@ -61,6 +61,7 @@ mod ssh_worker;
 #[cfg(test)]
 use ssh_worker::drain_deferred_ssh_open_commands;
 pub mod adb_shell;
+pub mod browser_relay;
 pub mod connection_attempt;
 pub mod et;
 #[cfg(windows)]

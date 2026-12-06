@@ -21,5 +21,9 @@ impl NyaTermApp {
         self.update_custom_icons(sessions.custom_icons, cx);
         self.connection_state
             .replace_loaded(sessions.connections, sessions.groups);
+        // A browser tab's proxy is fixed when its helper starts. If the user just
+        // saved a different proxy/jump for an open connection (or imported or
+        // synced one), retire and re-resolve only the tabs whose route changed.
+        self.refresh_browser_proxy_tabs(cx);
     }
 }

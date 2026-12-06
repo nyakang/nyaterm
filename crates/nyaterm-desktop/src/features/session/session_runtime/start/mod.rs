@@ -3,6 +3,7 @@ mod config;
 mod dispatch;
 mod ssh_start;
 pub(in crate::features) use config::SshSessionConfigBuildContext;
+pub(in crate::features) use config::routes::load_proxy_jump_config_with_context;
 
 #[cfg(test)]
 mod mstsc_tests;

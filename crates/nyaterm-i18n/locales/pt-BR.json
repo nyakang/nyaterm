@@ -1074,6 +1074,7 @@
     "browserOpened": "%{host} aberto no navegador do sistema",
     "browserOpenFailed": "Não foi possível abrir %{name}: %{error}",
     "browserExternalLimited": "Aberto no navegador do sistema; as configurações de autenticação, proxy ou certificado da conexão não se aplicam lá",
+    "browserProxyExternalFallback": "A navegacao incorporada nesta plataforma nao pode aplicar o proxy da conexao; aberto no navegador do sistema. As configuracoes de proxy nao se aplicam la",
     "skippedUnsupported": "%{count} connection records could not be read. Their original data is retained. Upgrade the app or restore a valid backup; complete backup export is blocked."
   },
   "credentialAutofill": {
@@ -1476,8 +1477,10 @@
     "browserOpenModeAuto": "Automático",
     "browserOpenModeEmbedded": "Aba integrada",
     "browserOpenModeExternal": "Navegador do sistema",
-    "browserOpenModeHint": "Embedded mode on Windows uses an independently installed browser component. The system browser opens only the URL and cannot apply connection settings.",
-    "browserEmbeddedUnavailable": "Embedded browsing is unavailable on this system. The system browser can open plain URLs but cannot apply connection proxy, authentication or certificate settings.",
+    "browserOpenModeHint": "O modo incorporado usa o webview nativo da plataforma (WebView2 no Windows, WKWebView no macOS, WebKitGTK no Linux X11). O navegador do sistema abre apenas a URL e nao pode aplicar as configuracoes da conexao. No Wayland, ocorre degradacao para o navegador do sistema.",
+    "browserEmbeddedUnavailable": "A navegacao incorporada nao esta disponivel neste sistema (por exemplo, uma sessao Wayland). O navegador do sistema pode abrir URLs simples, mas nao pode aplicar as configuracoes de proxy, autenticacao ou certificado da conexao.",
+    "browserNetworkDescription": "As paginas incorporadas acessam o endereco pelo proxy ou host de salto SSH selecionado. Proxies autenticados, ProxyCommand e hosts de salto usam um relay local privado, portanto as credenciais nunca chegam ao navegador. O host de salto tem precedencia sobre o proxy. A rota nao se aplica no navegador do sistema.",
+    "browserProxyEmbeddedUnavailable": "A navegação integrada não pode usar o proxy da conexão nesta plataforma (o macOS exige a versão 14 ou mais recente; o Wayland não permite incorporação). Esta conexão será aberta no navegador do sistema, onde o proxy não se aplica.",
     "ftpNetworkRouteDescription": "Quando um host de salto é selecionado, ele tem precedência e o proxy nesta página não é usado. Configure o proxy necessário para acessar o host de salto nessa conexão SSH.",
     "ftpNetworkPlaintextDescription": "As configurações de proxy e salto são salvas com a conexão.",
     "ftpSecurityModeInvalid": "O modo de segurança FTP é inválido.",
@@ -1658,7 +1661,7 @@
     "browserAllowInvalidCertificates": "Confiar em certificados não confiáveis",
     "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
     "browserAddressSchemeHint": "Um host sozinho abre em https (por exemplo esxi.lan:8443). Escreva http:// para um equipamento que só atende na porta 80.",
-    "browserAuthenticationLimits": "Saved accounts answer HTTP authentication only for the initial site origin. Form auto-login, SSH jump hosts and authenticated proxies are not supported; existing auto-type settings are retained."
+    "browserAuthenticationLimits": "As contas salvas respondem apenas a autenticacao HTTP da origem inicial. O preenchimento automatico de formularios nao e suportado; as configuracoes de digitacao automatica existentes sao mantidas. Proxies autenticados e hosts de salto SSH sao suportados pelo relay de proxy local da pagina."
   },
   "dockerManager": {
     "actionRunning": "Executando ação do Docker...",
@@ -5755,7 +5758,7 @@
     "errorCredentialsRejectedAnonymous": "O servidor recusou este login, mas a conexão tem apenas uma senha, sem usuário. Informe o usuário, salve e tente novamente. Se o servidor exigir autenticação de domínio Windows (NTLM), a senha também não funcionará — use \\u201cAbrir no navegador do sistema\\u201d.",
     "embeddedUnavailableFellBack": "A abertura embutida não está disponível (runtime WebView2 ausente ou plataforma sem suporte). A página foi aberta no navegador do sistema.",
     "stop": "Parar de carregar",
-    "jumpHostNotUsedForPages": "Esta conexão está vinculada a um túnel de host de salto, que uma página embutida ainda não usa. Escolha um proxy nas configurações de rede da conexão ou abra a página no navegador do sistema.",
+    "proxyRelayFailed": "Nao foi possivel iniciar o relay de proxy local: %{error}. Verifique as configuracoes de rede da conexao e tente novamente.",
     "errorProcessExited": "O processo da página foi encerrado e a página foi fechada. Recarregue para abri-la novamente.",
     "actionBlocked": "This browser action is not supported: %{action}",
     "credentialsUnavailable": "Cannot read the selected browser credentials. Check the connection account and retry.",
