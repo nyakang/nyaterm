@@ -205,7 +205,7 @@ pub(in crate::features::session::session_runtime::start) fn load_proxy_config_wi
         password: proxy.password.filter(|value| !value.is_empty()),
     }))
 }
-pub(in crate::features::session::session_runtime::start) fn load_proxy_jump_config_with_context(
+pub(in crate::features) fn load_proxy_jump_config_with_context(
     context: &SshSessionConfigBuildContext,
     connection: &SavedConnection,
     visited_proxy_jumps: &mut Vec<String>,

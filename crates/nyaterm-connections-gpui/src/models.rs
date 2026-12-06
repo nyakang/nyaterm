@@ -221,6 +221,25 @@ mod connection_type_layout_tests {
         assert!(!defaults.contains(&ConnectionKindTab::Browser));
         assert_eq!(defaults[0], ConnectionKindTab::Ftp);
     }
+
+    #[test]
+    fn browser_connections_get_a_network_page_for_the_shared_proxy() {
+        use super::ConnectionEditorSection;
+
+        assert_eq!(
+            ConnectionEditorSection::for_kind(ConnectionKindTab::Browser, false),
+            &[
+                ConnectionEditorSection::Basic,
+                ConnectionEditorSection::Network,
+            ]
+        );
+        // Default session settings still have nothing a browser connection can
+        // share between records.
+        assert_eq!(
+            ConnectionEditorSection::for_kind(ConnectionKindTab::Browser, true),
+            &[ConnectionEditorSection::Basic]
+        );
+    }
 }
 
 /// Navigation state belongs only to the editor draft, never to saved connections.
@@ -303,9 +322,10 @@ impl ConnectionEditorSection {
             ConnectionKindTab::Local => &[Self::Basic, Self::Terminal],
             ConnectionKindTab::Ftp => &[Self::Basic, Self::Charset, Self::Advanced],
             // A browser connection is an address, an optional account and the
-            // choice of where it opens: nothing else is configurable yet, so a
-            // second tab would be empty.
-            ConnectionKindTab::Browser => &[Self::Basic],
+            // choice of where it opens. The network page holds the one routing
+            // decision it shares with the other connection types: which proxy
+            // from the shared catalog the page should go through.
+            ConnectionKindTab::Browser => &[Self::Basic, Self::Network],
         }
     }
 

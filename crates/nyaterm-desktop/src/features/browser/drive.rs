@@ -331,6 +331,10 @@ impl NyaTermApp {
                 // Not starting it is the whole fix: the vault read finishes in
                 // the time the helper would have spent creating its webview.
                 && !tab.waits_for_credentials()
+                // A configured proxy or jump host is resolved into a loopback
+                // relay off the UI thread. Starting the helper before that
+                // answer arrives would load the page without its route.
+                && tab.proxy_ready()
                 // macOS embeds in process and needs no helper component;
                 // everywhere else the launch waits for the registry.
                 && (tab.native.is_some() || cfg!(target_os = "macos"))

@@ -43,7 +43,16 @@ impl NyaTermApp {
             }
             _ => BrowserOpenMode::Auto,
         };
-        if BrowserFeature::resolve_mode(requested) == BrowserOpenMode::Embedded {
+        // Any saved proxy or jump reference counts: a platform without a
+        // per-webview proxy API cannot apply either, so the answer is still
+        // "the system browser", and the connection must not be refused by a
+        // validation that only makes sense for an embedded page.
+        let proxy_configured = connection.network.as_ref().is_some_and(|network| {
+            network.proxy_id.is_some() || network.proxy_jump_id.is_some()
+        });
+        let (resolved, proxy_fallback) =
+            BrowserFeature::resolve_mode_with_proxy(requested, proxy_configured);
+        if resolved == BrowserOpenMode::Embedded {
             // The helper applies authentication, proxy and certificate trust on
             // the connection's behalf, so their configuration has to be sound.
             if let Some(message) = self.browser_configuration_error(connection) {
@@ -94,7 +103,15 @@ impl NyaTermApp {
                 Err(error) => Err(error),
             };
             let _ = this.update(cx, |this, cx| {
-                this.finish_browser_open(request_id, name, host, limited, result, cx);
+                this.finish_browser_open(
+                    request_id,
+                    name,
+                    host,
+                    limited,
+                    proxy_fallback,
+                    result,
+                    cx,
+                );
             });
         })
         .detach();
@@ -112,13 +129,10 @@ impl NyaTermApp {
         {
             return Some("Browser supports HTTP password authentication only".into());
         }
-        if connection
-            .network
-            .as_ref()
-            .is_some_and(|n| n.proxy_jump_id.is_some())
-        {
-            return Some("Browser SSH jump routing is not supported".into());
-        }
+        // Authenticated proxies, ProxyCommand and SSH jump hosts are all routed
+        // through the tab's loopback relay, so none of them is a configuration
+        // error anymore. Only an entry that cannot be resolved or dialed at all
+        // is rejected here; the relay's own startup errors are shown on the tab.
         if let Some(id) = connection
             .network
             .as_ref()
@@ -127,20 +141,8 @@ impl NyaTermApp {
             let Some(proxy) = self.tunnel_state.proxies().iter().find(|p| p.id == id) else {
                 return Some("Configured browser proxy no longer exists".into());
             };
-            if proxy.password.is_some()
-                || proxy.password_id.is_some()
-                || proxy.username.as_ref().is_some_and(|v| !v.is_empty())
-                || proxy.command.is_some()
-            {
-                return Some(
-                    "Authenticated or command-based browser proxies are not supported".into(),
-                );
-            }
-            if !matches!(
-                proxy.protocol.as_str(),
-                "socks5" | "socks5h" | "socks4" | "http" | "https"
-            ) {
-                return Some("Unsupported browser proxy protocol".into());
+            if let Err(error) = nyaterm_core::browser::browser_proxy_routable(proxy) {
+                return Some(error.to_string());
             }
         }
         None
@@ -151,12 +153,16 @@ impl NyaTermApp {
     /// `limited` marks a connection whose authentication, proxy or certificate
     /// settings cannot follow it into the system browser; the open still
     /// succeeded, so the degradation is a warning rather than a failure.
+    /// `proxy_fallback` is stronger: the connection would have been embedded but
+    /// this platform cannot apply its proxy, so the reason for the external open
+    /// has to be spelled out.
     fn finish_browser_open(
         &mut self,
         request_id: Option<String>,
         name: String,
         host: String,
         limited: bool,
+        proxy_fallback: bool,
         result: Result<(), String>,
         cx: &mut Context<Self>,
     ) {
@@ -169,8 +175,12 @@ impl NyaTermApp {
                     self.session.complete_start_preparation(request_id);
                 }
                 self.settle_session_start_tab_placements_if_idle();
-                if limited {
-                    let message = t!("connection.browserExternalLimited").to_string();
+                if proxy_fallback || limited {
+                    let message = if proxy_fallback {
+                        t!("connection.browserProxyExternalFallback").to_string()
+                    } else {
+                        t!("connection.browserExternalLimited").to_string()
+                    };
                     self.shell.set_status(message.clone());
                     self.notify_operation(
                         "browser-connection",

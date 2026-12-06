@@ -53,32 +53,19 @@ impl NyaTermApp {
         }
         let key = WorkspaceTabId::Browser(connection.id.clone()).layout_key();
         if self.browser.get(&connection.id).is_none() {
-            let proxy = self.browser_proxy_for(connection);
             // The certificate policy is part of the connection, so a page that
             // was saved for an appliance console loads on the first try instead
             // of showing an error page the user has to retry past.
             let allow_invalid_certificates = connection.config.browser_allow_invalid_certificates();
             self.browser.open(&connection.id, &connection.name, url);
             if let Some(tab) = self.browser.get_mut(&connection.id) {
-                tab.proxy = proxy;
                 tab.allow_invalid_certificates = allow_invalid_certificates;
             }
             self.install_browser_inputs(&connection.id, cx);
-            // A jump host is an SSH connection, and an embedded page cannot use
-            // one until a tunnel has been started and its port handed over.
-            // Saying so is the difference between "not wired yet" and "my proxy
-            // setting is broken".
-            let network = connection.network.as_ref();
-            if network
-                .and_then(|network| network.proxy_id.as_deref())
-                .is_none()
-                && network
-                    .and_then(|network| network.proxy_jump_id.as_ref())
-                    .is_some()
-            {
-                self.shell
-                    .set_status(t!("browser.jumpHostNotUsedForPages").to_string());
-            }
+            // A configured proxy or jump host becomes a private loopback relay.
+            // The helper waits for it: starting the page before the route is
+            // known would load it directly, silently ignoring the setting.
+            self.prepare_browser_proxy(&connection.id, connection, false, cx);
         }
         // Web consoles sit behind an HTTP password prompt often enough that the
         // credentials belong to opening the tab, not to a separate step.
@@ -411,36 +398,6 @@ impl NyaTermApp {
             },
             cx,
         );
-    }
-
-    /// The proxy a browser connection is bound to, if any.
-    ///
-    /// The same entry that routes an SSH or SPICE session routes the page, so a
-    /// management UI on a private network needs no second configuration. The URL
-    /// stays untouched: Chromium sends the origin-form request through the proxy,
-    /// which is what keeps a proxied page's own links inside the tunnel.
-    pub(in crate::features) fn browser_proxy_for(
-        &self,
-        connection: &SavedConnection,
-    ) -> Option<String> {
-        let proxy_id = connection.network.as_ref()?.proxy_id.as_deref()?;
-        let proxy = self
-            .tunnel_state
-            .proxies()
-            .iter()
-            .find(|proxy| proxy.id == proxy_id)?;
-        let scheme = match proxy.protocol.as_str() {
-            "socks5" | "socks5h" => "socks5",
-            "socks4" => "socks4",
-            "https" => "https",
-            _ => "http",
-        };
-        let host = if proxy.host.contains(':') && !proxy.host.starts_with('[') {
-            format!("[{}]", proxy.host)
-        } else {
-            proxy.host.clone()
-        };
-        Some(format!("{scheme}://{host}:{}", proxy.port))
     }
 
     /// Works out what the page answers an HTTP authentication challenge with.

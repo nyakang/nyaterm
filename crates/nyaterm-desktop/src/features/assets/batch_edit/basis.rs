@@ -289,7 +289,12 @@ pub(in crate::features) fn batch_field_in_kind(
         | BatchFieldKey::SshAuthAgentEndpoint
         | BatchFieldKey::SshAuthAgentEnvironment
         | BatchFieldKey::SshAuthAgentSocket => kind == Ssh,
-        BatchFieldKey::Proxy | BatchFieldKey::ProxyJump => is_network_kind(kind),
+        // A browser page can be routed through a shared proxy or an SSH jump
+        // host: each tab's loopback relay carries credentials, commands and
+        // jump channels on the engine's behalf.
+        BatchFieldKey::Proxy | BatchFieldKey::ProxyJump => {
+            is_network_kind(kind) || kind == ConnectionBatchKind::Browser
+        }
         BatchFieldKey::ShellPath | BatchFieldKey::ShellArgs | BatchFieldKey::WorkingDir => {
             kind == LocalTerminal
         }

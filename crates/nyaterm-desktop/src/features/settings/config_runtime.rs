@@ -662,6 +662,11 @@ impl NyaTermApp {
         // are loaded on demand. A backup import or cloud pull may have replaced
         // the entire catalog, so refresh its lightweight tree explicitly.
         self.refresh_notes(cx);
+        // The snapshot also replaced the shared proxy catalog and every
+        // connection's network settings. An embedded page's relay is bound to
+        // the route it was started with, so re-resolve open tabs against the
+        // new catalog instead of leaving them on a stale (or now-deleted) one.
+        self.refresh_browser_proxy_tabs(cx);
         self.request_settings_panel_refresh(cx);
     }
 
@@ -810,6 +815,20 @@ impl NyaTermApp {
             )
         {
             self.rebase_open_settings_draft(cx);
+        }
+        // Connections, the shared proxy catalog and the vault are replaced
+        // above without going through `apply_loaded_sessions`. Another window,
+        // a backup import or a cloud pull can therefore change an open page's
+        // route here, so re-resolve browser tabs against the new catalogs.
+        // An unchanged fingerprint makes this a no-op.
+        if matches!(
+            event.domain,
+            SharedStateDomain::Connections
+                | SharedStateDomain::Security
+                | SharedStateDomain::Tunnels
+                | SharedStateDomain::All
+        ) {
+            self.refresh_browser_proxy_tabs(cx);
         }
         self.flush_connection_panel_snapshot(cx);
         self.request_settings_panel_refresh(cx);

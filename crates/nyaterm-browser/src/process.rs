@@ -63,6 +63,52 @@ pub struct SpawnOptions {
     pub label: String,
 }
 
+/// Extracts the host and port of the tab's loopback relay from the proxy
+/// address the engine is handed.
+///
+/// The engine only ever sees the relay's own `http://127.0.0.1:<port>` — the
+/// upstream proxy, its credentials and the jump host all stay inside the relay
+/// — so anything else here is a wiring bug that must fail loudly instead of
+/// sending the page straight to the network or leaking a secret.
+pub(crate) fn parse_relay_endpoint(proxy: &str) -> Result<(String, u16), String> {
+    let (scheme, rest) = proxy
+        .split_once("://")
+        .ok_or_else(|| format!("proxy address '{proxy}' has no scheme"))?;
+    if !matches!(scheme, "http" | "https") {
+        return Err(format!("proxy address '{proxy}' is not an HTTP relay"));
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    if authority.contains('@') {
+        // The relay address carries no credentials; upstream authentication is
+        // answered by the relay itself, never through the engine.
+        return Err("proxy address must not carry credentials".into());
+    }
+    let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
+        let (ipv6, tail) = rest
+            .split_once(']')
+            .ok_or_else(|| "unterminated IPv6 literal".to_string())?;
+        let port = tail
+            .strip_prefix(':')
+            .ok_or_else(|| "proxy address has no port".to_string())?;
+        (ipv6.to_string(), port)
+    } else {
+        let (host, port) = authority
+            .rsplit_once(':')
+            .ok_or_else(|| "proxy address has no port".to_string())?;
+        (host.to_string(), port)
+    };
+    let port: u16 = port
+        .parse()
+        .map_err(|_| format!("proxy port '{port}' is not a port number"))?;
+    if port == 0 {
+        return Err("proxy port is zero".into());
+    }
+    if !matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1") {
+        return Err(format!("proxy host '{host}' is not the loopback relay"));
+    }
+    Ok((host, port))
+}
+
 /// Shared mailbox between the helper's reader thread and the application.
 #[derive(Default)]
 pub(crate) struct EventQueue {
@@ -563,5 +609,38 @@ mod tests {
         queue.close();
         assert!(queue.is_closed());
         assert_eq!(woken.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn the_relay_address_is_the_only_accepted_proxy_form() {
+        use super::parse_relay_endpoint;
+
+        assert_eq!(
+            parse_relay_endpoint("http://127.0.0.1:4567").unwrap(),
+            ("127.0.0.1".to_string(), 4567)
+        );
+        assert_eq!(
+            parse_relay_endpoint("http://localhost:80").unwrap(),
+            ("localhost".to_string(), 80)
+        );
+        assert_eq!(
+            parse_relay_endpoint("http://[::1]:8080").unwrap(),
+            ("::1".to_string(), 8080)
+        );
+        // A page load target may carry a path; the relay address does not.
+        assert_eq!(
+            parse_relay_endpoint("http://127.0.0.1:4567/console/login").unwrap(),
+            ("127.0.0.1".to_string(), 4567)
+        );
+
+        assert!(parse_relay_endpoint("socks5://127.0.0.1:1080").is_err());
+        assert!(parse_relay_endpoint("127.0.0.1:4567").is_err());
+        // An upstream endpoint with credentials must never reach the engine.
+        assert!(parse_relay_endpoint("http://user:pw@127.0.0.1:4567").is_err());
+        assert!(parse_relay_endpoint("http://proxy.internal:8080").is_err());
+        assert!(parse_relay_endpoint("http://127.0.0.1").is_err());
+        assert!(parse_relay_endpoint("http://127.0.0.1:0").is_err());
+        assert!(parse_relay_endpoint("http://127.0.0.1:notaport").is_err());
+        assert!(parse_relay_endpoint("").is_err());
     }
 }

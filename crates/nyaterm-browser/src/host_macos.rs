@@ -27,12 +27,12 @@ use std::sync::{Arc, Mutex};
 use block2::Block;
 use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
-use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{NSView, NSWindow};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{
-    NSError, NSProcessInfo, NSString, NSURL, NSURLAuthenticationChallenge, NSURLCredential,
+    NSArray, NSError, NSProcessInfo, NSString, NSURL, NSURLAuthenticationChallenge, NSURLCredential,
     NSURLCredentialPersistence, NSURLRequest, NSURLSessionAuthChallengeDisposition, NSUUID,
 };
 use objc2_security::{SecCertificate, SecTrust};
@@ -391,7 +391,7 @@ fn leaf_fingerprint(trust: &SecTrust) -> Option<String> {
     }
 }
 
-fn os_major_version() -> i64 {
+pub(crate) fn os_major_version() -> i64 {
     NSProcessInfo::processInfo().operatingSystemVersion().majorVersion as i64
 }
 
@@ -410,6 +410,67 @@ fn data_store_for(profile: &std::path::Path, mtm: MainThreadMarker) -> Retained<
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let identifier = NSUUID::from_bytes(bytes);
     unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&identifier, mtm) }
+}
+
+// The Network.framework C API behind `WKWebsiteDataStore.proxyConfigurations`
+// (macOS 14+). WebKit's property takes an array of these configuration
+// objects, and each is a Core Foundation object following the create rule, so
+// every pointer returned here is released through a `Retained`.
+#[link(name = "Network", kind = "framework")]
+unsafe extern "C" {
+    fn nw_endpoint_create_host(
+        hostname: *const std::ffi::c_char,
+        port: *const std::ffi::c_char,
+    ) -> *mut AnyObject;
+    /// A `NULL` TLS option list means the proxy itself is reached over
+    /// cleartext HTTP — which is exactly what the loopback relay is.
+    fn nw_proxy_config_create_http_connect(
+        proxy_endpoint: *mut AnyObject,
+        proxy_tls_options: *mut AnyObject,
+    ) -> *mut AnyObject;
+}
+
+/// Routes the page through the tab's loopback relay via the per-data-store
+/// proxy configuration macOS 14 added to `WKWebsiteDataStore`.
+///
+/// The relay address is the only proxy the engine is ever told about: no
+/// credentials, no upstream endpoint, no command. Older systems have no such
+/// API, and the desktop refuses to open a proxied connection embedded there —
+/// so reaching this function with a proxy on one is a wiring bug that fails
+/// the tab rather than loading the page directly.
+fn apply_webview_proxy(store: &WKWebsiteDataStore, proxy: &str) -> Result<(), String> {
+    if os_major_version() < 14 {
+        return Err(format!(
+            "this macOS ({}) cannot route an embedded page through a proxy",
+            os_major_version()
+        ));
+    }
+    let (host, port) = crate::process::parse_relay_endpoint(proxy)?;
+    let host = std::ffi::CString::new(host).map_err(|_| "proxy host contained a NUL")?;
+    let port = std::ffi::CString::new(port.to_string())
+        .map_err(|_| "proxy port contained a NUL")?;
+    unsafe {
+        let endpoint = nw_endpoint_create_host(host.as_ptr(), port.as_ptr());
+        if endpoint.is_null() {
+            return Err(format!("the relay endpoint {host:?}:{port:?} was rejected"));
+        }
+        let endpoint = Retained::from_raw(endpoint.cast::<AnyObject>())
+            .ok_or("the relay endpoint was a null object")?;
+        let config = nw_proxy_config_create_http_connect(
+            Retained::as_ptr(&endpoint) as *mut AnyObject,
+            std::ptr::null_mut(),
+        );
+        if config.is_null() {
+            return Err("the relay proxy configuration could not be built".into());
+        }
+        let config = Retained::from_raw(config.cast::<AnyObject>())
+            .ok_or("the relay proxy configuration was a null object")?;
+        let array = NSArray::arrayWithObject(&*config);
+        let _: () = msg_send![store, setProxyConfigurations: &*array];
+        // `endpoint` and `config` release their create-rule references here;
+        // the array and the data store hold their own retains.
+    }
+    Ok(())
 }
 
 /// All WebKit state, wrapped in a `MainThreadOnly` box so the worker thread
@@ -519,7 +580,14 @@ unsafe fn create_on_main(
     });
 
     let config = WKWebViewConfiguration::new(mtm);
-    config.setWebsiteDataStore(&data_store_for(&options.user_data_dir, mtm));
+    let store = data_store_for(&options.user_data_dir, mtm);
+    if let Some(proxy) = options.proxy.as_deref().filter(|p| !p.trim().is_empty()) {
+        // Failing here reports a fatal tab error instead of loading the page
+        // without its route — a direct connection is never an acceptable
+        // answer to "this page was configured to use a proxy".
+        apply_webview_proxy(&store, proxy)?;
+    }
+    config.setWebsiteDataStore(&store);
     let frame = CGRect {
         origin: CGPoint::new(0.0, 0.0),
         size: CGSize::new(0.0, 0.0),
