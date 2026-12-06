@@ -375,6 +375,14 @@ impl NyaTermApp {
         };
         #[cfg(not(windows))]
         let mut dirty = false;
+        // Browser tabs drive on every platform that can host a webview; the
+        // RDP overlay above is Windows-only, so other platforms never obscure.
+        #[cfg(not(windows))]
+        if nyaterm_core::browser::platform_supports_embedded(
+            nyaterm_core::browser::host_platform(),
+        ) {
+            dirty |= self.drive_browser_tabs(window, false, cx);
+        }
         dirty |= self.drive_deferred_rdp_starts(cx);
         dirty |= self.drive_rdp_resize_debounce();
         self.drive_spice_resize();

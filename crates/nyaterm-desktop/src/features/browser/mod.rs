@@ -71,7 +71,11 @@ pub(crate) const MAX_ZOOM_MILLI: u32 = 5000;
 /// the process runs. Asking the registry each frame would be a syscall per
 /// repaint for a value that is a property of the machine, not of the frame.
 pub(crate) fn embedded_host_ready() -> bool {
-    EMBEDDED_TAB_SURFACE && cfg!(windows)
+    // macOS hosts WKWebView in process (the runtime ships with the OS);
+    // Windows and Linux go through the helper executable, and the native
+    // component registry resolves that at open time — a missing artifact
+    // surfaces as a tab error there, not as a silently external open.
+    EMBEDDED_TAB_SURFACE && cfg!(any(windows, target_os = "macos", target_os = "linux"))
 }
 
 /// One embedded browser tab.
