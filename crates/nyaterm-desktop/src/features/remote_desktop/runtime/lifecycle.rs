@@ -156,7 +156,12 @@ impl NyaTermApp {
                                 }
                                 // The target was resolved before opening this prompt.
                                 // Rebuilding it here would discard the entered password.
-                                app.restart_remote_desktop_runtime(&session_id, reset_attempts, cx);
+                                app.restart_remote_desktop_runtime(
+                                    &session_id,
+                                    reset_attempts,
+                                    false,
+                                    cx,
+                                );
                                 app.settle_remote_desktop_restore(cx);
                                 true
                             },
@@ -241,7 +246,7 @@ impl NyaTermApp {
         if self.remote_start_blocked_by_configuration_replacement(cx) {
             return;
         }
-        if self.retry_saved_remote_desktop(session_id, true, recovery, cx) {
+        if self.retry_saved_remote_desktop(session_id, true, recovery, false, cx) {
             return;
         }
 
@@ -263,16 +268,21 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
-        self.finish_remote_desktop_recovery(session_id, true, recovery, cx);
+        self.finish_remote_desktop_recovery(session_id, true, recovery, false, cx);
     }
 
     /// Rebuild saved targets and routes before retrying; runtime metadata is only
     /// a fallback for genuinely temporary connections.
+    ///
+    /// `preserve_fullscreen` keeps the detached fullscreen window and the tab in
+    /// place while the backend is replaced. Sleep recovery uses it so waking a
+    /// fullscreen session does not drop the user back into the workspace.
     fn retry_saved_remote_desktop(
         &mut self,
         session_id: &str,
         reset_attempts: bool,
         recovery: RemoteDesktopRecovery,
+        preserve_fullscreen: bool,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(metadata) = self.session.metadata(session_id).cloned() else {
@@ -395,6 +405,7 @@ impl NyaTermApp {
                                 &session_id,
                                 reset_attempts,
                                 recovery,
+                                preserve_fullscreen,
                                 cx,
                             );
                         }
@@ -413,7 +424,13 @@ impl NyaTermApp {
                 cx,
             );
         } else {
-            self.finish_remote_desktop_recovery(session_id, reset_attempts, recovery, cx);
+            self.finish_remote_desktop_recovery(
+                session_id,
+                reset_attempts,
+                recovery,
+                preserve_fullscreen,
+                cx,
+            );
         }
         true
     }
@@ -423,6 +440,7 @@ impl NyaTermApp {
         session_id: &str,
         reset_attempts: bool,
         recovery: RemoteDesktopRecovery,
+        preserve_fullscreen: bool,
         cx: &mut Context<Self>,
     ) {
         if let Some(crate::models::SessionLaunchConfig::Rdp(config)) = self
@@ -444,7 +462,12 @@ impl NyaTermApp {
             // resumes this exact launch without reloading the rejected saved secret.
             self.prompt_remote_desktop_password(session_id, reset_attempts, cx);
         } else {
-            self.restart_remote_desktop_runtime(session_id, reset_attempts, cx);
+            self.restart_remote_desktop_runtime(
+                session_id,
+                reset_attempts,
+                preserve_fullscreen,
+                cx,
+            );
         }
     }
 
@@ -452,6 +475,7 @@ impl NyaTermApp {
         &mut self,
         session_id: &str,
         reset_attempts: bool,
+        preserve_fullscreen: bool,
         cx: &mut Context<Self>,
     ) {
         if self.session.metadata(session_id).is_some_and(|m| {
@@ -471,7 +495,7 @@ impl NyaTermApp {
         }) {
             self.restart_vnc_runtime(session_id, reset_attempts, cx);
         } else {
-            self.restart_rdp_runtime(session_id, reset_attempts, cx);
+            self.restart_rdp_runtime_with(session_id, reset_attempts, preserve_fullscreen, cx);
         }
     }
 
@@ -507,6 +531,16 @@ impl NyaTermApp {
         &mut self,
         session_id: &str,
         reset_attempts: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.restart_rdp_runtime_with(session_id, reset_attempts, false, cx);
+    }
+
+    fn restart_rdp_runtime_with(
+        &mut self,
+        session_id: &str,
+        reset_attempts: bool,
+        preserve_fullscreen: bool,
         cx: &mut Context<Self>,
     ) {
         if self.remote_desktop.helper_launches.contains_key(session_id) {
@@ -594,7 +628,7 @@ impl NyaTermApp {
             .map(|session| (session.viewport, session.viewport_scale_factor));
         let route = self.remote_desktop.routes.remove(session_id);
         let start_context = self.remote_desktop.take_start_context(session_id);
-        let _ = self.close_rdp_runtime(session_id, cx);
+        let _ = self.close_rdp_backend(session_id, preserve_fullscreen, cx);
         if let Some(route) = route {
             self.remote_desktop
                 .routes
@@ -834,7 +868,19 @@ impl NyaTermApp {
         session_id: &str,
         cx: &mut Context<Self>,
     ) -> Result<(), RdpError> {
-        if self.is_remote_desktop_fullscreen(session_id) {
+        self.close_rdp_backend(session_id, false, cx)
+    }
+
+    /// Release the backend while optionally retaining the tab, its viewport and
+    /// its fullscreen ownership. Sleep recovery uses this to replace a dead
+    /// connection without throwing away the presentation the user is watching.
+    fn close_rdp_backend(
+        &mut self,
+        session_id: &str,
+        preserve_session: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RdpError> {
+        if !preserve_session && self.is_remote_desktop_fullscreen(session_id) {
             self.exit_remote_desktop_fullscreen(cx);
         }
         if self.session.active_id() == Some(session_id) {
@@ -856,7 +902,24 @@ impl NyaTermApp {
             .is_some_and(|session| {
                 session.native_rdp.is_some() || session.native_rdp_config.is_some()
             });
-        self.remote_desktop.remove_session(session_id);
+        if preserve_session {
+            // Old pixels belong to an attempt whose start token has been
+            // invalidated; the replacement sends a reset before its first frame.
+            self.remote_desktop.invalidate_session_textures(session_id);
+            if let Some(session) = self.remote_desktop.sessions.get_mut(session_id) {
+                session.framebuffer = None;
+                session.cursor_shape = None;
+                session.texture_dirty = false;
+                session.resume_probe_at = None;
+                #[cfg(windows)]
+                {
+                    session.native_rdp = None;
+                    session.native_surface_ready = false;
+                }
+            }
+        } else {
+            self.remote_desktop.remove_session(session_id);
+        }
         #[cfg(windows)]
         if native {
             return Ok(());
@@ -881,7 +944,11 @@ impl NyaTermApp {
         self.remote_desktop.vnc_manager.close_detached(session_id)
     }
 
-    pub(super) fn schedule_rdp_reconnect(&mut self, session_id: &str, error: &RdpError) -> bool {
+    pub(in crate::features::remote_desktop) fn schedule_rdp_reconnect(
+        &mut self,
+        session_id: &str,
+        error: &RdpError,
+    ) -> bool {
         if !rdp_error_is_retryable(error.kind) {
             return false;
         }
@@ -983,6 +1050,46 @@ impl NyaTermApp {
         true
     }
 
+    /// Replace the backend of a session that did not survive a long sleep.
+    ///
+    /// The tab, its measured viewport and any fullscreen window are retained;
+    /// only the connection and its frame history are discarded.
+    pub(super) fn rebuild_remote_desktop_after_sleep(
+        &mut self,
+        session_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(metadata) = self.session.metadata(session_id).cloned() else {
+            return;
+        };
+        // A component acquisition that began before the sleep belongs to the
+        // invalidated token. Abandon it so the rebuild is not skipped by the
+        // launch-in-progress guard.
+        self.remote_desktop.helper_launches.remove(session_id);
+        match metadata.launch_config {
+            crate::models::SessionLaunchConfig::Spice(_) => {
+                self.restart_spice_runtime(session_id, true, cx);
+            }
+            crate::models::SessionLaunchConfig::Vnc(_) => {
+                self.restart_vnc_runtime(session_id, true, cx);
+            }
+            crate::models::SessionLaunchConfig::Rdp(_) => {
+                // A saved connection rebuilds proxy/SSH routes that died with the
+                // old network session. Temporary connections keep their metadata.
+                if !self.retry_saved_remote_desktop(
+                    session_id,
+                    true,
+                    RemoteDesktopRecovery::Retry,
+                    true,
+                    cx,
+                ) {
+                    self.restart_remote_desktop_runtime(session_id, true, true, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn schedule_vnc_helper_reconnect(&mut self, session_id: &str) -> bool {
         let Some((enabled, max_attempts)) =
             self.session
@@ -1024,6 +1131,12 @@ impl NyaTermApp {
             if self.remote_start_blocked_by_configuration_replacement(cx) {
                 break;
             }
+            // A deadline armed by resume owns an existing fullscreen window.
+            let preserve_fullscreen = self
+                .remote_desktop
+                .sessions
+                .get_mut(session_id)
+                .is_some_and(|session| std::mem::take(&mut session.resume_reconnect));
             if self.session.metadata(session_id).is_some_and(|m| {
                 matches!(
                     m.launch_config,
@@ -1033,8 +1146,13 @@ impl NyaTermApp {
                 self.restart_spice_runtime(session_id, false, cx);
                 continue;
             }
-            if self.retry_saved_remote_desktop(session_id, false, RemoteDesktopRecovery::Retry, cx)
-            {
+            if self.retry_saved_remote_desktop(
+                session_id,
+                false,
+                RemoteDesktopRecovery::Retry,
+                preserve_fullscreen,
+                cx,
+            ) {
                 continue;
             }
             if let Some(session) = self.remote_desktop.sessions.get_mut(session_id) {
@@ -1048,7 +1166,7 @@ impl NyaTermApp {
             }) {
                 self.restart_vnc_runtime(session_id, false, cx);
             } else {
-                self.restart_rdp_runtime(session_id, false, cx);
+                self.restart_rdp_runtime_with(session_id, false, preserve_fullscreen, cx);
             }
         }
         !due.is_empty()

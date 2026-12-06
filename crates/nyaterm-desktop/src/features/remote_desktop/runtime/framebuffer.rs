@@ -211,6 +211,7 @@ impl NyaTermApp {
             id: presentation.id,
         });
         session.texture_dirty = false;
+        session.resume_probe_at = None;
         clear_rdp_reconnect_after_frame(session);
         self.remote_desktop
             .manager
@@ -278,6 +279,7 @@ impl NyaTermApp {
             id: presentation.id,
         });
         session.texture_dirty = false;
+        session.resume_probe_at = None;
         clear_rdp_reconnect_after_frame(session);
         self.remote_desktop
             .vnc_manager
