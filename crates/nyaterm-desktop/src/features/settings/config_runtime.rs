@@ -72,6 +72,7 @@ impl NyaTermApp {
                             let _ = app.update(cx, |app, cx| {
                                 app.open_snapshot_password_dialog(
                                     SnapshotPasswordPromptKind::Import,
+                                    None,
                                     window,
                                     cx,
                                 );
