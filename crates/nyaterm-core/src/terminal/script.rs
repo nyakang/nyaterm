@@ -30,6 +30,10 @@ impl ScriptLanguage {
         })
     }
     pub fn interpreter(self, environment: ScriptEnvironment) -> &'static str {
+        if environment == ScriptEnvironment::RouterOs {
+            // The device CLI is the interpreter; no child process is wrapped.
+            return "routeros";
+        }
         match self {
             Self::Sh => "sh",
             Self::Bash => "bash",
@@ -48,6 +52,9 @@ pub enum ScriptEnvironment {
     Posix,
     Fish,
     PowerShell,
+    /// Network-device CLIs such as RouterOS: there is no parent-shell wrapper,
+    /// no `;`/`&&` chaining, and every source line is submitted on its own.
+    RouterOs,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScriptPlanError {
@@ -57,14 +64,25 @@ pub enum ScriptPlanError {
     IncompatibleEnvironment,
 }
 
+/// How the desktop must deliver an approved script to the terminal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScriptDispatch {
+    /// Paste one command that starts a child interpreter.
+    Interpreter,
+    /// Type each source line and submit it with Enter, with no wrapper.
+    LineByLine,
+}
+
 pub struct ScriptPlan {
     pub interpreter: &'static str,
     pub command: String,
+    pub dispatch: ScriptDispatch,
 }
 impl std::fmt::Debug for ScriptPlan {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ScriptPlan")
             .field("interpreter", &self.interpreter)
+            .field("dispatch", &self.dispatch)
             .finish_non_exhaustive()
     }
 }
@@ -92,6 +110,8 @@ fn quote(value: &str, environment: ScriptEnvironment) -> String {
         ScriptEnvironment::Posix => value.replace('\'', "'\"'\"'"),
         ScriptEnvironment::Fish => value.replace('\\', "\\\\").replace('\'', "\\'"),
         ScriptEnvironment::PowerShell => value.replace('\'', "''"),
+        // RouterOS never reaches quoting because it is not wrapped at all.
+        ScriptEnvironment::RouterOs => value.to_string(),
     };
     format!("'{body}'")
 }
@@ -102,6 +122,15 @@ pub fn plan_script(
     source: &str,
 ) -> Result<ScriptPlan, ScriptPlanError> {
     let source = normalize_script(source)?;
+    if environment == ScriptEnvironment::RouterOs {
+        // RouterOS rejects POSIX connectors and cannot run a bash wrapper, so
+        // the approved source is typed line by line without any prefix/suffix.
+        return Ok(ScriptPlan {
+            interpreter: "routeros",
+            command: source,
+            dispatch: ScriptDispatch::LineByLine,
+        });
+    }
     if matches!(language, ScriptLanguage::PowerShell | ScriptLanguage::Pwsh)
         != (environment == ScriptEnvironment::PowerShell)
         && language != ScriptLanguage::Python
@@ -133,15 +162,49 @@ pub fn plan_script(
     Ok(ScriptPlan {
         interpreter,
         command,
+        dispatch: ScriptDispatch::Interpreter,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        ScriptEnvironment, ScriptLanguage, ScriptPlanError, normalize_script, plan_script,
+        ScriptDispatch, ScriptEnvironment, ScriptLanguage, ScriptPlanError, normalize_script,
+        plan_script,
     };
     use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    #[test]
+    fn routeros_is_sent_line_by_line_without_any_wrapper() {
+        let source = "/ip address add address=10.0.0.1/24 interface=ether1\n/system identity set name=R1\r\n";
+        for language in [
+            ScriptLanguage::Sh,
+            ScriptLanguage::Bash,
+            ScriptLanguage::Zsh,
+            ScriptLanguage::Fish,
+            ScriptLanguage::Python,
+            ScriptLanguage::PowerShell,
+            ScriptLanguage::Pwsh,
+        ] {
+            let plan = plan_script(language, ScriptEnvironment::RouterOs, source).unwrap();
+            assert_eq!(
+                plan.command,
+                "/ip address add address=10.0.0.1/24 interface=ether1\n/system identity set name=R1\n",
+                "{language:?}"
+            );
+            assert_eq!(plan.dispatch, ScriptDispatch::LineByLine);
+            assert_eq!(plan.interpreter, "routeros");
+            assert!(!plan.command.contains("-EncodedCommand"));
+            assert!(!plan.command.contains("-c "));
+        }
+    }
+
+    #[test]
+    fn existing_environments_keep_interpreter_dispatch() {
+        let plan = plan_script(ScriptLanguage::Bash, ScriptEnvironment::Posix, "pwd").unwrap();
+        assert_eq!(plan.dispatch, ScriptDispatch::Interpreter);
+        assert_eq!(plan.command, "bash -c 'pwd'");
+    }
 
     #[test]
     fn languages_and_environment_are_explicit() {
