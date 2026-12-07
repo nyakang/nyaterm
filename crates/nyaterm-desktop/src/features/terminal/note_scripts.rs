@@ -177,6 +177,61 @@ impl NyaTermApp {
         cx.notify();
         Ok(())
     }
+
+    /// Device CLIs such as RouterOS reject `;`/`&&` chaining and cannot run a
+    /// child shell, so send each line as typed input followed by Enter. Never
+    /// use bracketed paste here: every line must be submitted on its own.
+    pub(in crate::features) fn send_note_terminal_lines(
+        &mut self,
+        target: &NoteTerminalTarget,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let id = &target.session_id;
+        if self.security.screen_locked() || !self.note_target_live(target) {
+            return Err(t!("notes.runTargetUnavailable").to_string());
+        }
+        if text
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\r' | '\n' | '\t'))
+        {
+            return Err(t!("notes.runInvalidScript").to_string());
+        }
+        let lines: Vec<&str> = text.lines().filter(|line| !line.is_empty()).collect();
+        if lines.is_empty() {
+            return Err(t!("notes.runInvalidScript").to_string());
+        }
+        for line in &lines {
+            let mut wire = self.encode_session_outgoing(id, line.as_bytes())?;
+            wire.extend(self.encode_session_outgoing(id, b"\r")?);
+            self.write_session_wire_input_recorded_as(id, &wire, line.as_bytes())?;
+        }
+        if let Some(state) = self.terminal.editing.sessions.get_mut(id) {
+            for line in &lines {
+                nyaterm_core::terminal::input_tracker::apply_terminal_input_data_in_place(
+                    &mut state.model.input,
+                    line,
+                );
+                nyaterm_core::terminal::input_tracker::apply_terminal_input_data_in_place(
+                    &mut state.model.input,
+                    "\r",
+                );
+            }
+            state.model.version = state.model.version.wrapping_add(1);
+            state.model.phase = EditPhase::Uncertain;
+            state.awaiting_snapshot = true;
+            state.mapping = None;
+            state.file_context.invalidate();
+            state.suggestion_fill = None;
+        }
+        self.terminal
+            .view
+            .frame_pipeline
+            .note_command_input(id.clone(), None);
+        self.terminal.view.frame_pipeline.arm_event_wakes();
+        cx.notify();
+        Ok(())
+    }
 }
 
 #[cfg(test)]
