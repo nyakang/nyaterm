@@ -1,9 +1,10 @@
-use super::fixtures::backlog;
+use super::fixtures::{backlog, test_saved_credential};
 use crate::features::terminal::credential_autofill::detection::{
     CREDENTIAL_AUTOFILL_INPUT_TAIL_LIMIT, credential_autofill_detection_should_run_this_tick,
-    credential_autofill_label_row_from_snapshot, credential_autofill_pending_detection_can_run,
-    credential_autofill_prompt_line_from_viewport, credential_autofill_prompt_text_from_visible,
-    credential_autofill_snapshot_detection_can_run, credential_autofill_visible_tail,
+    credential_autofill_dwell_elapsed, credential_autofill_label_row_from_snapshot,
+    credential_autofill_pending_detection_can_run, credential_autofill_prompt_line_from_viewport,
+    credential_autofill_prompt_text_from_visible, credential_autofill_snapshot_detection_can_run,
+    credential_autofill_visible_tail,
 };
 use crate::features::test_support::app_with_visible_local_session;
 use crate::test_support::TestConfigDir;
@@ -213,5 +214,47 @@ fn tui_label_search_is_bounded_and_never_skips_unrelated_text() {
             snapshot.cursor.row = usize::MAX;
             assert!(credential_autofill_label_row_from_snapshot(&snapshot, |_| true).is_none());
         }
+    });
+}
+#[test]
+fn credential_autofill_dwell_requires_a_stable_prompt() {
+    assert!(!credential_autofill_dwell_elapsed(1_000, 1_199));
+    assert!(credential_autofill_dwell_elapsed(1_000, 1_200));
+    assert!(credential_autofill_dwell_elapsed(0, 0));
+}
+#[test]
+fn login_banner_above_empty_input_is_not_a_username_prompt() {
+    let root = TestConfigDir::new("nyaterm-login-banner-label");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "s1");
+    cx.update_entity(&app, |app, cx| {
+        let mut credential = test_saved_credential("h3c");
+        credential.username = "admin".into();
+        credential.username_prompt_regex = Some("username:|login:".into());
+        credential.password_prompt_regex = Some("password:|password for \\S+:".into());
+        app.security
+            .replace_catalog(vec![], vec![], vec![], vec![credential]);
+
+        app.terminal.seed_session_view(
+            "s1".into(),
+            "Last login: Mon Dec 7 10:08:11 2026 from 172.19.1.140\r\n".into(),
+            "UTF-8",
+        );
+        let view = app.terminal.view.views.get_mut("s1").unwrap();
+        view.frame_snapshot = Some(std::sync::Arc::new(view.screen.viewport_snapshot(0)));
+        app.sync_credential_autofill_from_active_snapshot(cx);
+        assert!(app.terminal.assist.credential_autofill_buffer.is_empty());
+        assert!(!app.terminal.assist.credential_autofill_detection_pending);
+        assert!(app.terminal.assist.credential_suggestions.is_none());
+
+        // A real prompt on its own line still arms detection.
+        app.terminal
+            .seed_session_view("s1".into(), "Username: ".into(), "UTF-8");
+        let view = app.terminal.view.views.get_mut("s1").unwrap();
+        view.frame_snapshot = Some(std::sync::Arc::new(view.screen.viewport_snapshot(0)));
+        app.sync_credential_autofill_from_active_snapshot(cx);
+        assert_eq!(app.terminal.assist.credential_autofill_buffer, "Username:");
+        assert!(app.terminal.assist.credential_autofill_detection_pending);
     });
 }
