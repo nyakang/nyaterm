@@ -84,6 +84,15 @@ fn external_note_action(
     }
 }
 
+/// Why a note editor cannot close without a decision. Clean editors never
+/// reach this; only local edits that cannot be written normally do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NoteCloseBlock {
+    Deleted,
+    Conflict,
+    Failed,
+}
+
 fn event_revision_for_note(event: &NotesCatalogEvent, note_id: &str) -> Option<Option<u64>> {
     match event {
         NotesCatalogEvent::NoteUpserted { id, revision } if id == note_id => Some(Some(*revision)),
@@ -112,6 +121,7 @@ pub(super) struct NoteEditor {
     saving: bool,
     save_again: bool,
     close_requested: bool,
+    close_prompt_open: bool,
     batch_close: bool,
     close_approved: Option<u64>,
     edit_generation: u64,
@@ -132,6 +142,7 @@ impl NoteEditor {
         self.debounce = None;
         self.save_again = false;
         self.close_requested = false;
+        self.close_prompt_open = false;
         self.run.invalidate();
     }
 
@@ -287,10 +298,7 @@ impl NoteEditor {
                     this.status = SaveStatus::Conflict;
                     cx.notify();
                 }
-                ExternalNoteAction::Deleted => {
-                    this.status = SaveStatus::Deleted;
-                    cx.notify();
-                }
+                ExternalNoteAction::Deleted => this.mark_document_deleted(cx),
                 ExternalNoteAction::None => {}
             }
         });
@@ -323,6 +331,7 @@ impl NoteEditor {
             saving: false,
             save_again: false,
             close_requested: false,
+            close_prompt_open: false,
             batch_close: false,
             close_approved: None,
             edit_generation: 0,
@@ -346,6 +355,12 @@ impl NoteEditor {
     }
 
     fn mark_dirty_without_debounce(&mut self) {
+        // A missing document cannot be written. Keeping the editor read-only
+        // prevents edits; this guard also blocks any stray blur/IME event from
+        // starting an autosave loop against a deleted note id.
+        if self.status == SaveStatus::Deleted {
+            return;
+        }
         self.run.invalidate();
         self.close_approved = None;
         self.dirty = true;
@@ -357,6 +372,9 @@ impl NoteEditor {
     }
 
     fn mark_dirty(&mut self, cx: &mut Context<Self>) {
+        if self.status == SaveStatus::Deleted {
+            return;
+        }
         let app = self.app.clone();
         cx.defer(move |cx| {
             let _ = app.update(cx, |_, cx| cx.notify());
@@ -374,7 +392,7 @@ impl NoteEditor {
         cx.notify();
     }
 
-    fn save_now(&mut self, force: bool, cx: &mut Context<Self>) {
+    pub(super) fn save_now(&mut self, force: bool, cx: &mut Context<Self>) {
         if self.batch_close && self.close_approved == Some(self.edit_generation) {
             return;
         }
@@ -386,6 +404,15 @@ impl NoteEditor {
         if !self.dirty && !force {
             if self.close_requested {
                 self.finish_close(cx);
+            }
+            return;
+        }
+        if self.status == SaveStatus::Deleted && !force {
+            // The backing note is gone; retrying would only fail again. Route
+            // the pending close through the same convergence entry as other
+            // terminal save states.
+            if self.close_requested {
+                self.handle_close_blocked(cx);
             }
             return;
         }
@@ -402,6 +429,7 @@ impl NoteEditor {
                     let _ = editor.update(cx, |editor, cx| {
                         editor.saving = false;
                         let mut save_again = false;
+                        let mut close_blocked = false;
                         match result {
                             Ok(saved) => {
                                 let current_title = editor.note.title.clone();
@@ -425,17 +453,30 @@ impl NoteEditor {
                             Err(error) if error.contains("Revision conflict") => {
                                 editor.status = SaveStatus::Conflict;
                                 editor.dirty = true;
+                                close_blocked = true;
                             }
                             Err(error) if error.contains("does not exist") => {
                                 editor.status = SaveStatus::Deleted;
                                 editor.dirty = true;
+                                editor.debounce = None;
+                                editor.apply_deleted_read_only(cx);
+                                close_blocked = true;
                             }
                             Err(_) => {
                                 editor.status = SaveStatus::Failed;
                                 editor.dirty = true;
+                                close_blocked = true;
                             }
                         }
                         editor.sync_markdown_preview(cx);
+                        if close_blocked && editor.close_requested {
+                            editor.save_again = false;
+                            let view = cx.weak_entity();
+                            cx.defer(move |cx| {
+                                let _ =
+                                    view.update(cx, |editor, cx| editor.handle_close_blocked(cx));
+                            });
+                        }
                         if editor.save_again
                             && !matches!(editor.status, SaveStatus::Conflict | SaveStatus::Deleted)
                         {
@@ -466,31 +507,119 @@ impl NoteEditor {
         false
     }
 
+    /// Close protection only concerns data that would be lost. Export gating
+    /// also covers transient snapshot states and must not be reused here.
+    pub(super) fn has_unsaved_local_edits(&self) -> bool {
+        self.dirty || self.saving
+    }
+
     pub(super) fn needs_close_approval(&self) -> bool {
-        self.blocks_export() && self.close_approved != Some(self.edit_generation)
+        self.has_unsaved_local_edits() && self.close_approved != Some(self.edit_generation)
+    }
+
+    pub(super) fn is_close_pending(&self) -> bool {
+        self.saving || self.close_requested || self.close_prompt_open
+    }
+
+    pub(super) fn release_close_prompt(&mut self) {
+        self.close_prompt_open = false;
+    }
+
+    /// Terminal states that need the user's decision before local edits can be
+    /// discarded. `Deleted` is only blocking while there are unsaved edits.
+    pub(super) fn close_block(&self) -> Option<NoteCloseBlock> {
+        if !self.has_unsaved_local_edits() {
+            return None;
+        }
+        match self.status {
+            SaveStatus::Deleted => Some(NoteCloseBlock::Deleted),
+            SaveStatus::Conflict => Some(NoteCloseBlock::Conflict),
+            SaveStatus::Failed => Some(NoteCloseBlock::Failed),
+            _ => None,
+        }
     }
 
     pub(super) fn reset_close_approval(&mut self) {
         self.close_approved = None;
         self.batch_close = false;
         self.close_requested = false;
+        self.close_prompt_open = false;
     }
 
     pub(super) fn prepare_batch_close(&mut self, cx: &mut Context<Self>) {
         self.batch_close = true;
         self.close_requested = true;
-        if !self.blocks_export() {
+        if !self.has_unsaved_local_edits() {
             self.finish_close(cx);
-        } else if !matches!(
-            self.status,
-            SaveStatus::Conflict | SaveStatus::Deleted | SaveStatus::ExternalUpdate
-        ) {
+            return;
+        }
+        if self.close_block().is_some() {
+            self.request_close_prompt(cx);
+        } else if self.status == SaveStatus::ExternalUpdate {
+            // The reload callback re-enters this convergence path when it
+            // finishes, so a pending refresh never leaves the batch close
+            // suspended without a continuation.
+            if !self.external_refresh_pending {
+                self.reload(cx);
+            }
+        } else {
             self.save_now(false, cx);
         }
         cx.notify();
     }
 
+    pub(super) fn handle_close_blocked(&mut self, cx: &mut Context<Self>) {
+        if !self.close_requested {
+            return;
+        }
+        if !self.has_unsaved_local_edits() {
+            self.finish_close(cx);
+            return;
+        }
+        self.request_close_prompt(cx);
+    }
+
+    fn request_close_prompt(&mut self, cx: &mut Context<Self>) {
+        if self.close_prompt_open {
+            return;
+        }
+        self.close_prompt_open = true;
+        let id = self.note.id.clone();
+        let app = self.app.clone();
+        cx.defer(move |cx| {
+            let _ = app.update(cx, |app, cx| app.request_note_close_prompt(id, cx));
+        });
+    }
+
+    /// Deletion reconciliation: keep unsaved work readable, stop autosave and
+    /// let an in-flight close prompt the user instead of silently hanging.
+    pub(super) fn mark_document_deleted(&mut self, cx: &mut Context<Self>) {
+        self.debounce = None;
+        self.save_again = false;
+        self.status = SaveStatus::Deleted;
+        self.apply_deleted_read_only(cx);
+        if self.close_requested {
+            self.handle_close_blocked(cx);
+        }
+        cx.notify();
+    }
+
+    fn apply_deleted_read_only(&mut self, cx: &mut Context<Self>) {
+        self.editor
+            .update(cx, |editor, cx| editor.set_read_only(true, cx));
+        self.title
+            .update(cx, |title, cx| title.set_disabled(true, cx));
+    }
+
+    fn restore_document_editing(&mut self, cx: &mut Context<Self>) {
+        self.editor
+            .update(cx, |editor, cx| editor.set_read_only(false, cx));
+        self.title
+            .update(cx, |title, cx| title.set_disabled(false, cx));
+    }
+
     fn finish_close(&mut self, cx: &mut Context<Self>) {
+        self.close_prompt_open = false;
         if self.batch_close {
             self.close_approved = Some(self.edit_generation);
             self.close_requested = false;
@@ -507,9 +636,10 @@ impl NoteEditor {
         });
     }
 
-    fn discard_and_close(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn discard_and_close(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.debounce = None;
         self.save_again = false;
+        self.close_prompt_open = false;
         self.finish_close(cx);
     }
 
@@ -534,35 +664,49 @@ impl NoteEditor {
                 0,
                 store_request(StoreDomain::Notes, move |store| store.get_note(&id)),
                 move |_, event, cx| {
-                    let _ = editor_window.update(cx, |editor, cx| match event.outcome {
-                        Ok(Some(note)) => {
-                            editor.external_refresh_pending = false;
-                            editor.run.invalidate();
-                            editor.edit_generation = editor.edit_generation.wrapping_add(1);
-                            editor.note = note.clone();
-                            editor.sync_markdown_preview(cx);
-                            editor.dirty = false;
-                            editor.status = SaveStatus::Saved;
-                            editor
-                                .title
-                                .update(cx, |title, cx| title.set_content_silent(&note.title, cx));
-                            editor.editor.update(cx, |surface, cx| {
-                                surface.set_content(&note.markdown, cx);
-                            });
-                            if editor.close_requested {
-                                editor.finish_close(cx);
-                                return;
+                    let _ = editor_window.update(cx, |editor, cx| {
+                        let mut close_blocked = false;
+                        match event.outcome {
+                            Ok(Some(note)) => {
+                                editor.external_refresh_pending = false;
+                                editor.run.invalidate();
+                                editor.edit_generation = editor.edit_generation.wrapping_add(1);
+                                editor.note = note.clone();
+                                editor.sync_markdown_preview(cx);
+                                editor.dirty = false;
+                                editor.status = SaveStatus::Saved;
+                                editor.restore_document_editing(cx);
+                                editor.title.update(cx, |title, cx| {
+                                    title.set_content_silent(&note.title, cx)
+                                });
+                                editor.editor.update(cx, |surface, cx| {
+                                    surface.set_content(&note.markdown, cx);
+                                });
+                                if editor.close_requested {
+                                    editor.finish_close(cx);
+                                    return;
+                                }
                             }
-                            cx.notify();
+                            Ok(None) => {
+                                editor.external_refresh_pending = false;
+                                editor.status = SaveStatus::Deleted;
+                                editor.apply_deleted_read_only(cx);
+                                close_blocked = true;
+                            }
+                            Err(_) => {
+                                editor.external_refresh_pending = false;
+                                editor.status = SaveStatus::Failed;
+                                close_blocked = true;
+                            }
                         }
-                        Ok(None) => {
-                            editor.external_refresh_pending = false;
-                            editor.status = SaveStatus::Deleted;
+                        if close_blocked && editor.close_requested {
+                            let view = cx.weak_entity();
+                            cx.defer(move |cx| {
+                                let _ =
+                                    view.update(cx, |editor, cx| editor.handle_close_blocked(cx));
+                            });
                         }
-                        Err(_) => {
-                            editor.external_refresh_pending = false;
-                            editor.status = SaveStatus::Failed;
-                        }
+                        cx.notify();
                     });
                 },
                 cx,
@@ -570,7 +714,7 @@ impl NoteEditor {
         });
     }
 
-    fn save_copy(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn save_copy(&mut self, cx: &mut Context<Self>) {
         if self.saving {
             return;
         }
@@ -584,6 +728,9 @@ impl NoteEditor {
         let editor_window = cx.weak_entity();
         self.status = SaveStatus::Saving;
         let _ = self.app.update(cx, |app, cx| {
+            // A folder deletion can remove the old parent too. Saving the copy
+            // at the root keeps the recovery path available.
+            let parent_id = app.note_copy_parent(parent_id);
             app.submit_store_request(
                 0,
                 nyaterm_store::store_mutation(StoreDomain::Notes, move |store| {
@@ -601,6 +748,8 @@ impl NoteEditor {
                             editor.run.invalidate();
                             let latest = (editor.note.title.clone(), editor.note.markdown.clone());
                             editor.note = note.clone();
+                            editor.close_prompt_open = false;
+                            editor.restore_document_editing(cx);
                             if editor.edit_generation != generation {
                                 editor.note.title = latest.0;
                                 editor.note.markdown = latest.1;
@@ -633,7 +782,15 @@ impl NoteEditor {
                     Err(_) => {
                         let _ = editor_window.update(cx, |editor, cx| {
                             editor.saving = false;
+                            editor.dirty = true;
                             editor.status = SaveStatus::Failed;
+                            if editor.close_requested {
+                                let view = cx.weak_entity();
+                                cx.defer(move |cx| {
+                                    let _ = view
+                                        .update(cx, |editor, cx| editor.handle_close_blocked(cx));
+                                });
+                            }
                             cx.notify();
                         });
                     }
@@ -643,8 +800,9 @@ impl NoteEditor {
         });
     }
 
-    fn cancel_close(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn cancel_close(&mut self, cx: &mut Context<Self>) {
         self.close_requested = false;
+        self.close_prompt_open = false;
         if self.batch_close {
             let app = self.app.clone();
             cx.defer(move |cx| {

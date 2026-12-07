@@ -230,7 +230,8 @@ impl NyaTermApp {
                 Ok(result) => {
                     let ids = result.ids.clone();
                     app.notes.apply_delete(&result);
-                    cx.emit(NotesCatalogEvent::NodesDeleted { ids });
+                    cx.emit(NotesCatalogEvent::NodesDeleted { ids: ids.clone() });
+                    app.reconcile_note_editors_after_delete(&ids, cx);
                     app.persist_notes_ui_state(cx);
                     cx.notify();
                 }
