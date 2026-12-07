@@ -373,6 +373,10 @@ fn agent_cards_keep_switches_independent_and_restore_focus_when_collapsing_input
         vcx.debug_bounds("acp-profile-field-builtin-codex-name")
             .is_none()
     );
+    assert!(
+        vcx.debug_bounds("acp-status-builtin-codex").is_some(),
+        "agent switch status label is rendered next to the switch"
+    );
     let toggle = vcx.debug_bounds("acp-enabled-builtin-codex").unwrap();
     vcx.simulate_click(toggle.center(), Modifiers::default());
     vcx.run_until_parked();
