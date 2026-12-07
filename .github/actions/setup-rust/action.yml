@@ -60,7 +60,7 @@ runs:
     # GNU BFD can spend minutes on one core linking the desktop test binaries.
     # install-linux-deps supplies lld before any Linux build starts.
     - name: Use lld on Linux
-      if: runner.os == 'Linux'
+      if: runner.os == 'Linux' && !contains(inputs.targets, 'wasm32')
       shell: bash
       run: |
         set -euo pipefail
