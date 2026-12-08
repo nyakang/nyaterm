@@ -121,6 +121,7 @@ const SYSTEM_ICONS: &[(&str, IconDef)] = &[
     ("apple", IconDef::full_color("color/os/apple.svg")),
     ("android", IconDef::full_color("color/os/android.svg")),
     ("linux", IconDef::full_color("color/os/linux.svg")),
+    ("fnos", IconDef::full_color("color/os/fnos.svg")),
     ("ubuntu", IconDef::full_color("color/os/ubuntu.svg")),
     ("debian", IconDef::full_color("color/os/debian.svg")),
     ("centos", IconDef::full_color("color/os/centos.svg")),
@@ -389,6 +390,7 @@ mod tests {
             "nixos",
             "gentoo",
             "raspberrypi",
+            "fnos",
         ];
         let mut paths: Vec<_> = distros
             .iter()
