@@ -131,7 +131,12 @@ pub(super) fn build_index(locale: &str, settings: &AppSettingsSummary) -> Vec<Se
                 );
                 let keys = shortcut_keys_for(shortcut.id.as_str(), &settings.keybindings)
                     .unwrap_or_else(|| shortcut.default_keys());
-                result.description = format_hotkey_for_display(&keys);
+                result.description =
+                    if keys.is_empty() && settings.keybindings.contains_key(shortcut.id.as_str()) {
+                        t!("settings.keybindingsDisabled", locale = locale).into_owned()
+                    } else {
+                        format_hotkey_for_display(&keys)
+                    };
                 result.aliases = format!("{} {}", keys, result.description).to_lowercase();
                 entries.push(result);
             }
