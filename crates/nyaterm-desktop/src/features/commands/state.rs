@@ -101,6 +101,14 @@ struct QuickCommandFeatureState {
     ai: QuickCommandAiState,
 }
 
+/// Registry id of the text field for the variable at `index`.
+///
+/// The dialog's text inputs outlive one prompt, so this id is the contract
+/// between a retained field and the prompt state that adopts its text.
+pub(in crate::features) fn quick_command_variable_input_id(index: usize) -> String {
+    format!("quick-command.variable.{index}")
+}
+
 impl CommandFeatureState {
     pub(in crate::features) fn staged_send_progress(&self) -> Option<u64> {
         self.staged.progress()
