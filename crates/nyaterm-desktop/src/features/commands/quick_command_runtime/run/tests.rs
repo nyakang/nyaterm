@@ -457,6 +457,43 @@ fn disabling_literal_mode_restores_variable_prompts_and_escape_processing() {
 }
 
 #[test]
+fn reused_variable_inputs_reach_preview_and_the_sent_command() {
+    let mut fixture = WireFixture::new(1);
+    fixture.cx.update_entity(&fixture.app, |app, cx| {
+        let mut command = command_with_execution_mode(Some("execute"));
+        command.command = "echo {{word}}".into();
+        app.commands
+            .replace_quick_command_catalog(vec![command], Vec::new());
+
+        // A previous run leaves this field in the registry. Reopening the
+        // dialog shows it even though the freshly parsed prompt starts empty.
+        app.text_input(
+            "quick-command.variable.0",
+            "reused",
+            crate::features::text_inputs::TextInputSetup::default(),
+            cx,
+        );
+
+        app.apply_quick_command_by_id("command-1", false, cx);
+        let prompt = app
+            .commands
+            .quick_variable_prompt()
+            .expect("variables should open the prompt");
+        assert_eq!(prompt.variables[0].value, "reused");
+        let preview = prompt
+            .variables
+            .iter()
+            .fold(prompt.command.clone(), |text, variable| {
+                text.replace(&variable.raw, &variable.value)
+            });
+        assert_eq!(preview, "echo reused");
+        app.submit_quick_command_variable_prompt(cx);
+    });
+    fixture.cx.run_until_parked();
+    fixture.assert_wire(0, b"echo reused\r");
+}
+
+#[test]
 fn segmented_lines_preserve_variable_paths_and_reach_all_targets_with_intervals() {
     let mut fixture = WireFixture::new(2);
     fixture.cx.update_entity(&fixture.app, |app, cx| {
