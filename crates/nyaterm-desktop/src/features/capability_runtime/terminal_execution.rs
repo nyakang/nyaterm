@@ -9,7 +9,9 @@ use gpui::Context;
 use nyaterm_core::McpTerminalDisplayMode;
 use nyaterm_core::agent_capture::build_agent_capture_command;
 use nyaterm_core::models::connection::AiExecutionProfile;
+use nyaterm_core::network_cli_prompt::looks_like_network_cli_prompt;
 use nyaterm_core::raw_cli_capture::{RawCliCapture, RawCliEnd};
+use nyaterm_core::sql_cli_prompt::looks_like_sql_prompt;
 use nyaterm_mcp_protocol::{RpcError, TerminalBackend, TerminalExecuteArgs, TerminalExecuteResult};
 use nyaterm_remote_ops::remote_process::SshProcessService;
 use nyaterm_terminal::agent_capture::{
@@ -112,6 +114,8 @@ pub(in crate::features) struct TerminalExecutionState {
     draining: HashMap<String, (AgentOutputCaptureProcessor, Instant)>,
     retired: HashMap<String, Vec<RetiredCaptureFilter>>,
     recovery: HashMap<String, TerminalRecoveryGuard>,
+    // Runtime-only confirmation of the foreground shell in one tab selection.
+    confirmed_posix_shell: Option<(String, u64)>,
     jobs: HashMap<String, jobs::TerminalJob>,
     pending_inline_starts: HashMap<String, connection_inline::PendingInlineStart>,
     waiters: HashMap<String, Vec<TerminalExecutionWaiter>>,
@@ -122,6 +126,16 @@ pub(in crate::features) struct TerminalExecutionState {
 impl TerminalExecutionState {
     pub fn busy(&self, session_id: &str) -> bool {
         self.tasks.contains_key(session_id) || self.recovery.contains_key(session_id)
+    }
+
+    pub fn revoke_posix_shell_confirmation(&mut self, session_id: &str) {
+        if self
+            .confirmed_posix_shell
+            .as_ref()
+            .is_some_and(|(confirmed_id, _)| confirmed_id == session_id)
+        {
+            self.confirmed_posix_shell = None;
+        }
     }
 
     pub fn recovery_required(&self, session_id: &str) -> bool {
@@ -363,6 +377,9 @@ impl TerminalExecutionState {
         if result.is_err() && status == TerminalExecutionStatus::Completed {
             status = TerminalExecutionStatus::Failed;
         }
+        if !task.request.policy.background && status != TerminalExecutionStatus::Completed {
+            self.revoke_posix_shell_confirmation(session_id);
+        }
         if !task.request.policy.background
             && confirmed_exit_code.is_none()
             && !matches!(
@@ -576,6 +593,71 @@ impl NyaTermApp {
 }
 
 impl NyaTermApp {
+    pub(in crate::features) fn can_confirm_current_posix_shell(&self, session_id: &str) -> bool {
+        self.session.active_id() == Some(session_id)
+            && !self.security.screen_locked()
+            && !self.session.is_disconnected(session_id)
+            && !self.session.session_is_busy(session_id)
+            && !self.script_owns_terminal(session_id)
+            && !self.mcp.capabilities.terminal_executions.busy(session_id)
+            && self.session.session_info(session_id).is_some_and(|session| {
+                matches!(session.kind, SessionKind::Ssh | SessionKind::Et | SessionKind::Mosh)
+            })
+            && self.ai_execution_profile_for_session(session_id) == AiExecutionProfile::SendOnly
+            && self.posix_confirmation_can_apply(session_id)
+    }
+
+    pub(in crate::features) fn confirm_current_posix_shell(&mut self, session_id: &str) -> bool {
+        if !self.can_confirm_current_posix_shell(session_id) {
+            return false;
+        }
+        self.mcp.capabilities.terminal_executions.confirmed_posix_shell =
+            Some((session_id.to_owned(), self.session.selection_generation()));
+        true
+    }
+
+    pub(in crate::features) fn current_posix_shell_is_confirmed(&self, session_id: &str) -> bool {
+        self.session.active_id() == Some(session_id)
+            && self
+                .mcp
+                .capabilities
+                .terminal_executions
+                .confirmed_posix_shell
+                .as_ref()
+                .is_some_and(|(id, generation)| {
+                    id == session_id && *generation == self.session.selection_generation()
+                })
+    }
+
+    fn posix_confirmation_can_apply(&self, session_id: &str) -> bool {
+        // Only explicit confirmation enables this override. Known nested CLIs
+        // can veto it, using output from the target session only.
+        self.terminal_session_output_tail(session_id).is_some_and(|tail| {
+            !looks_like_sql_prompt(tail) && !looks_like_network_cli_prompt(tail)
+        })
+    }
+
+    fn terminal_execution_profile(
+        &mut self,
+        session_id: &str,
+        background: bool,
+    ) -> AiExecutionProfile {
+        let profile = self.ai_execution_profile_for_session(session_id);
+        if !background
+            && profile == AiExecutionProfile::SendOnly
+            && self.current_posix_shell_is_confirmed(session_id)
+        {
+            if self.posix_confirmation_can_apply(session_id) {
+                return AiExecutionProfile::Posix;
+            }
+            self.mcp
+                .capabilities
+                .terminal_executions
+                .revoke_posix_shell_confirmation(session_id);
+        }
+        profile
+    }
+
     pub(in crate::features) fn process_terminal_execution_output(
         &mut self,
         session_id: &str,
@@ -838,7 +920,7 @@ impl NyaTermApp {
             );
             return;
         }
-        let profile = self.ai_execution_profile_for_session(&request.session_id);
+        let profile = self.terminal_execution_profile(&request.session_id, request.policy.background);
         if profile == AiExecutionProfile::Disabled {
             reject(
                 self,
@@ -1178,6 +1260,7 @@ impl NyaTermApp {
         state.draining.remove(session_id);
         state.retired.remove(session_id);
         state.recovery.remove(session_id);
+        state.revoke_posix_shell_confirmation(session_id);
         self.sync_session_event_bridge_session_policy(session_id);
     }
 

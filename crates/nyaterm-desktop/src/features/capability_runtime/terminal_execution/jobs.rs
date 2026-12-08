@@ -277,6 +277,7 @@ impl TerminalExecutionState {
                 < 8
     }
     pub fn note_manual_takeover(&mut self, session_id: &str) {
+        self.revoke_posix_shell_confirmation(session_id);
         if let Some(guard) = self.recovery.get(session_id)
             && let Some(job) = self.jobs.get_mut(&guard.marker_id)
         {
