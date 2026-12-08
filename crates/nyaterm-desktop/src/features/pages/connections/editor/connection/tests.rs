@@ -1428,7 +1428,7 @@ fn connection_editor_icon_picker_scrolls_custom_icons_without_moving_actions(
     }
     let popup_with_seven_custom = vcx
         .debug_bounds("connection-editor-icon-popover-content")
-        .expect("icon picker should grow with seven custom icons");
+        .expect("icon picker should stay open with seven custom icons");
     let first_custom_icon = vcx
         .debug_bounds("connection-editor-custom-icon-first")
         .expect("first custom icon should render");
@@ -1438,7 +1438,7 @@ fn connection_editor_icon_picker_scrolls_custom_icons_without_moving_actions(
     assert_eq!(first_custom_image.left() - first_custom_icon.left(), px(6.));
     assert_eq!(
         popup_with_seven_custom.size.height - popup_without_custom.size.height,
-        px(28.)
+        px(32.)
     );
 
     vcx.update(|_, cx| {
@@ -1462,12 +1462,12 @@ fn connection_editor_icon_picker_scrolls_custom_icons_without_moving_actions(
     let auto_detect_before = vcx
         .debug_bounds("connection-editor-icon-auto-detect")
         .expect("auto-detect action should render below the icon grid");
-    assert_eq!(grid_without_custom.size.height, px(252.));
-    assert!(grid_before.size.height > px(280.));
+    assert_eq!(grid_without_custom.size.height, px(284.));
+    assert!(grid_before.size.height > px(316.));
     assert!(popup_before.right() - rightmost_icon.right() >= px(25.));
     assert_eq!(
         popup_before.size.height - popup_without_custom.size.height,
-        px(28.)
+        px(32.)
     );
     vcx.simulate_event(ScrollEvent {
         position: point(grid_before.left() + px(20.), grid_before.top() + px(20.)),

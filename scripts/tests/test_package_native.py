@@ -561,6 +561,15 @@ class PackageNativeTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             package_native.parse_dpkg_dependencies("shlibs:Depends=\n")
 
+    def test_release_documents_include_third_party_notices(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory)
+            package_native.copy_release_documents(destination, "2.1.0")
+            license_text = (destination / "LICENSE").read_text(encoding="utf-8")
+            self.assertIn("Third-Party Notices", license_text)
+            self.assertIn("fnOS icon", license_text)
+            self.assertIn("CC BY 4.0", license_text)
+
     def test_native_icon_resources_have_expected_formats_and_sizes(self) -> None:
         expected_png_sizes = {
             "32x32.png": (32, 32),
