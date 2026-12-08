@@ -20,7 +20,7 @@ pub(crate) use actions::{
 };
 pub(crate) use binding::{
     ShortcutBinding, compact_indexed_hotkey_keystrokes_for_display, format_hotkey_for_display,
-    hotkey_keystrokes_for_display, is_indexed_shortcut_template, keystroke_to_hotkey_string,
+    format_label_with_shortcut, hotkey_keystrokes_for_display, keystroke_to_hotkey_string,
 };
 pub(crate) use gpui_keymap::{init, rebuild_keymap, resolve_shortcut_invocation};
 pub(crate) use registry::{

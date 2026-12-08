@@ -86,14 +86,17 @@ This shortcut applies only while the file explorer has focus.
 
 ## Customizing shortcuts
 
-**Settings → Keybindings** lists all 32 shortcuts grouped by the six categories above, and all of them can be changed:
+You can change or disable each shortcut in **Settings → Keybindings**.
 
-- Click a shortcut to start recording, press the new combination, then press Enter or **Save**
+- Click **Edit**, press the new combination, then press Enter or click **OK**
+- To free a key combination, click **Edit**, leave it blank, and click **OK**. The shortcut will show **Disabled**
 - If the combination is already taken, the conflicting entry is named and nothing is overwritten
-- Changed entries are marked **Custom**; you can **Reset** one or **Reset all**
+- Use **Reset** to restore the default for a custom or disabled shortcut, or use **Reset All**
 - The search box filters by name
 
 **Switch to tab 1-9** is a template shortcut: record it by pressing your modifiers plus the digit `1`, and it expands to `1` through `9` at runtime.
+
+Click **Apply** at the bottom of Settings to save changes. Full `.nya` backups preserve disabled shortcuts. Cloud sync carries the disabled state when **Keybindings (separate for each platform)** is enabled.
 
 ## Practical advice
 
