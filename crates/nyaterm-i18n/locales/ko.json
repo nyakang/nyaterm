@@ -194,7 +194,10 @@
     "invalidScreenSettings": "크기 128~2560, FPS 1~120, 비트 전송률 0.1~100 Mbps를 입력하세요."
   },
   "mcp": {
-    "confirmShellReady": "Shell 복구를 확인하고 자동 명령 허용"
+    "confirmShellReady": "Shell 복구를 확인하고 자동 명령 허용",
+    "confirmPosixShell": "POSIX 셸 확인",
+    "confirmPosixShellBody": "이 터미널이 Bash와 같은 POSIX 셸 프롬프트에 있을 때만 확인하세요. 이 세션의 자동 명령은 셸 구문을 사용합니다. 터미널에 직접 입력하거나, 탭을 전환하거나, 다시 연결하면 확인이 취소됩니다.",
+    "revokePosixShell": "POSIX 셸 확인 취소"
   },
   "tray": {
     "show": "최근 사용한 창 표시",

@@ -194,7 +194,10 @@
     "invalidScreenSettings": "Insira um tamanho de 128 a 2560, FPS de 1 a 120 e taxa de bits de 0,1 a 100 Mbps."
   },
   "mcp": {
-    "confirmShellReady": "shell recuperado; permitir comandos automáticos"
+    "confirmShellReady": "shell recuperado; permitir comandos automáticos",
+    "confirmPosixShell": "Confirmar shell POSIX",
+    "confirmPosixShellBody": "Confirme apenas quando este terminal estiver no prompt de um shell POSIX, como o Bash. Os comandos automáticos usarão a sintaxe do shell nesta sessão. Digitar no terminal, trocar de aba ou reconectar cancela a confirmação.",
+    "revokePosixShell": "Revogar confirmação do shell POSIX"
   },
   "tray": {
     "show": "Mostrar janela mais recente",

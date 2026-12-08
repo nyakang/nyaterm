@@ -1349,6 +1349,70 @@ fn sql_execution_sends_bare_query_and_collects_output_without_exit_code(
 }
 
 #[gpui::test]
+fn posix_confirmation_is_scoped_to_the_selected_shell_and_preserves_recovery(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::features::test_support::app_with_visible_ssh_session;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_core::AiExecutionProfile::{Posix, SendOnly};
+
+    let directory = TestConfigDir::new("nyaterm-posix-confirmation");
+    let app = app_with_visible_ssh_session(cx, directory.path(), "bastion");
+    cx.update_entity(&app, |app, cx| {
+        let id = "bastion";
+        app.session.metadata_mut(id).unwrap().ai_execution_profile = SendOnly;
+        app.terminal
+            .seed_session_view(id.into(), "ops@backend:~$ ".into(), "UTF-8");
+        assert_eq!(app.terminal_execution_profile(id, false), SendOnly);
+        assert!(app.confirm_current_posix_shell(id));
+        assert_eq!(app.terminal_execution_profile(id, false), Posix);
+        assert_eq!(app.terminal_execution_profile(id, true), SendOnly);
+
+        app.mcp.capabilities.terminal_executions.note_manual_takeover(id);
+        assert_eq!(app.terminal_execution_profile(id, false), SendOnly);
+        assert!(app.confirm_current_posix_shell(id));
+        app.session.select_active_session("another-tab");
+        app.session.select_active_session(id);
+        assert_eq!(app.terminal_execution_profile(id, false), SendOnly);
+
+        assert!(app.confirm_current_posix_shell(id));
+        app.terminal
+            .seed_session_view(id.into(), "mysql> ".into(), "UTF-8");
+        assert_eq!(app.terminal_execution_profile(id, false), SendOnly);
+        assert!(!app.current_posix_shell_is_confirmed(id));
+        assert!(!app.confirm_current_posix_shell(id));
+
+        app.terminal
+            .seed_session_view(id.into(), "ops@backend:~$ ".into(), "UTF-8");
+        assert!(app.confirm_current_posix_shell(id));
+        let (request, _receiver) = execution_request("incomplete", "native", id, false);
+        let state = &mut app.mcp.capabilities.terminal_executions;
+        assert!(state.insert(request, None).is_ok());
+        app.finish_terminal_execution(
+            id,
+            "incomplete",
+            Err(super::rpc_failure("execution_incomplete", "No completion marker")),
+            TerminalExecutionStatus::TimedOut,
+            cx,
+        );
+        assert!(!app.current_posix_shell_is_confirmed(id));
+        assert!(app.mcp.capabilities.terminal_executions.recovery_required(id));
+        assert!(!app.confirm_current_posix_shell(id));
+        let (request, mut receiver) = execution_request("next", "native", id, false);
+        app.start_terminal_execution(request, cx);
+        assert_eq!(
+            receiver.try_recv().unwrap().unwrap_err().code,
+            "target_recovery_required"
+        );
+
+        assert!(app.mcp.capabilities.terminal_executions.confirm_recovered(id));
+        assert!(app.confirm_current_posix_shell(id));
+        app.close_terminal_executions_for_session(id, cx);
+        assert!(!app.current_posix_shell_is_confirmed(id));
+    });
+}
+
+#[gpui::test]
 fn network_session_profile_and_background_policy_are_shared(cx: &mut gpui::TestAppContext) {
     use crate::features::test_support::app_with_visible_local_session;
     use crate::models::SessionLaunchConfig;

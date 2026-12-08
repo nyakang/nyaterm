@@ -1183,6 +1183,12 @@ impl NyaTermApp {
         use nyaterm_automation_runtime::host::{AutomationError, ErrorKind};
         self.validate_script_lease(run, handle)
             .map_err(ScriptWriteError::Unavailable)?;
+        if !bytes.is_empty() {
+            self.mcp
+                .capabilities
+                .terminal_executions
+                .revoke_posix_shell_confirmation(&handle.id);
+        }
         let failed = || {
             ScriptWriteError::Unavailable(AutomationError::new(
                 ErrorKind::Host,
