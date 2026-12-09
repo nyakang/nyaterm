@@ -43,11 +43,32 @@ pub fn looks_like_posix_readline_prompt(output: &str) -> bool {
     let Some((_, mut prompt)) = tail.rsplit_once(ENABLE) else {
         return false;
     };
-    // Bash can color PS1. Reject other cursor movement, mode changes, or line
-    // breaks: otherwise a stale enable may be followed by a different program.
+    // Bash can emit a title update and color codes in PS1. Other terminal
+    // controls could move the cursor or change modes, so fail closed on those.
     let mut visible = String::with_capacity(prompt.len());
     while let Some((text, escape)) = prompt.split_once('\x1b') {
         visible.push_str(text);
+        if let Some(title) = escape
+            .strip_prefix("]0;")
+            .or_else(|| escape.strip_prefix("]1;"))
+            .or_else(|| escape.strip_prefix("]2;"))
+        {
+            // The first control byte must terminate OSC. Never skip over an
+            // incomplete title, newline, or nested escape to reach a prompt.
+            let Some(end) = title.find(char::is_control) else {
+                return false;
+            };
+            let terminator = &title[end..];
+            let Some(rest) = terminator
+                .strip_prefix('\x07')
+                .or_else(|| terminator.strip_prefix("\x1b\\"))
+                .or_else(|| terminator.strip_prefix('\u{009c}'))
+            else {
+                return false;
+            };
+            prompt = rest;
+            continue;
+        }
         let Some(sgr) = escape.strip_prefix('[') else {
             return false;
         };
@@ -329,6 +350,9 @@ mod tests {
             "previous output\r\n\x1b[?2004hops@backend:~$ ",
             "\x1b[?2004h\x1b[32mops@backend\x1b[0m:/opt/app# ",
             "\x1b[?2004h[ops@backend app]$ ",
+            "\r\n\x1b[?2004l\r\x1b[?2004h\x1b]0;fixture\x07ops@backend:~$ ",
+            "\x1b[?2004h\x1b]2;fixture\x1b\\\x1b[32mops@backend:~$\x1b[0m ",
+            "\x1b]0;fixture\x07\x1b[?2004hops@backend:~$ ",
         ] {
             assert!(looks_like_posix_readline_prompt(valid), "{valid:?}");
         }
@@ -337,6 +361,10 @@ mod tests {
             "\x1b[?2004hops@backend:~$ pwd",
             "\x1b[?2004hops@backend:~$ \r\nChoose a destination: ",
             "\x1b[?2004h\x1b[?2004lops@backend:~$ ",
+            "\x1b[?2004h\x1b]0;ops@backend:~$ ",
+            "\x1b[?2004h\x1b]0;bad\nfixture\x07ops@backend:~$ ",
+            "\x1b[?2004h\x1b]52;c;fixture\x07ops@backend:~$ ",
+            "\x1b[?2004h\x1b]0;fixture\x07ops@backend:~$ cd",
             "\x1b[?2004hChoose a destination: ",
             "\x1b[?2004hPS /home/ops> ",
         ] {
