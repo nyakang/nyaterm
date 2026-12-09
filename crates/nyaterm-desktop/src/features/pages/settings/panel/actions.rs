@@ -476,6 +476,7 @@ forward_app_action!(
     toggle_credential_autofill,
     toggle_cursor_blink,
     toggle_bold_default_foreground,
+    toggle_font_smoothing,
     toggle_interaction_alternate_scroll,
     toggle_disable_alternate_screen,
     toggle_interaction_copy_on_select,
