@@ -34,6 +34,76 @@ pub fn ssh_allows_background_execution(
         )
 }
 
+/// A fresh Readline bracketed-paste enable immediately followed by a complete
+/// traditional POSIX prompt. A mode left enabled on an earlier line is not
+/// evidence about the current program. Use this for selecting a wrapper only.
+pub fn looks_like_posix_readline_prompt(output: &str) -> bool {
+    const ENABLE: &str = "\x1b[?2004h";
+    let tail = tail_chars(output, 4096);
+    let Some((_, mut prompt)) = tail.rsplit_once(ENABLE) else {
+        return false;
+    };
+    // Bash can color PS1. Reject other cursor movement, mode changes, or line
+    // breaks: otherwise a stale enable may be followed by a different program.
+    let mut visible = String::with_capacity(prompt.len());
+    while let Some((text, escape)) = prompt.split_once('\x1b') {
+        visible.push_str(text);
+        let Some(sgr) = escape.strip_prefix('[') else {
+            return false;
+        };
+        let Some((parameters, rest)) = sgr.split_once('m') else {
+            return false;
+        };
+        if !parameters
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b';' | b':'))
+        {
+            return false;
+        }
+        prompt = rest;
+    }
+    visible.push_str(prompt);
+    if visible.chars().any(char::is_control) {
+        return false;
+    }
+    let prompt = visible.trim_end();
+    let Some(body) = prompt.strip_suffix(['$', '#']) else {
+        return false;
+    };
+    let Some((user, address)) = body.trim_end().trim_start_matches('[').split_once('@') else {
+        return false;
+    };
+    let host = if let Some(bracketed) = body.trim_end().strip_prefix('[') {
+        if !bracketed.ends_with(']') {
+            return false;
+        }
+        let Some((host, location)) = address
+            .strip_suffix(']')
+            .and_then(|value| value.split_once(' '))
+        else {
+            return false;
+        };
+        if location.trim().is_empty() {
+            return false;
+        }
+        host
+    } else {
+        let Some((host, path)) = address.split_once(':') else {
+            return false;
+        };
+        if !path.starts_with(['~', '/']) {
+            return false;
+        }
+        host
+    };
+    is_hostname_token(user)
+        && is_hostname_token(host)
+        && crate::terminal::shell_prompt::classify_shell_prompt(&visible).is_some_and(|evidence| {
+            evidence.dialect.is_none()
+                && evidence.platform == Some(crate::action_links::ActionLinkPlatform::Posix)
+        })
+}
+
 /// Returns true when the last non-empty line of `output` looks like an
 /// interactive network-device CLI prompt.
 pub fn looks_like_network_cli_prompt(output: &str) -> bool {
@@ -243,6 +313,29 @@ mod tests {
         ssh_allows_background_execution,
     };
     use crate::{AiExecutionProfile, build_agent_capture_command};
+
+    #[test]
+    fn readline_prompt_evidence_requires_a_fresh_control_boundary() {
+        use super::looks_like_posix_readline_prompt;
+
+        for valid in [
+            "previous output\r\n\x1b[?2004hops@backend:~$ ",
+            "\x1b[?2004h\x1b[32mops@backend\x1b[0m:/opt/app# ",
+            "\x1b[?2004h[ops@backend app]$ ",
+        ] {
+            assert!(looks_like_posix_readline_prompt(valid), "{valid:?}");
+        }
+        for invalid in [
+            "ops@backend:~$ ",
+            "\x1b[?2004hops@backend:~$ pwd",
+            "\x1b[?2004hops@backend:~$ \r\nChoose a destination: ",
+            "\x1b[?2004h\x1b[?2004lops@backend:~$ ",
+            "\x1b[?2004hChoose a destination: ",
+            "\x1b[?2004hPS /home/ops> ",
+        ] {
+            assert!(!looks_like_posix_readline_prompt(invalid), "{invalid:?}");
+        }
+    }
 
     #[test]
     fn ssh_profile_priority_preserves_explicit_choices_and_shell_markers() {

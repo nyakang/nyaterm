@@ -14,6 +14,11 @@ return immediately by default, including when the Host overrides a requested
 backend through its public MCP execution setting. Saved targets default to
 `ssh_exec` in automatic mode; inline mode can reuse or open a terminal instead.
 
+Omitting `timeoutMs` lets an `inline_pty` command run until it completes, is
+stopped, or its terminal disconnects. `ssh_exec` defaults to a 300-second
+execution timeout. Set `timeoutMs` to request an execution deadline. Saved
+connections still have a bounded connection setup phase.
+
 `waitMs: 0` opts out. A positive `waitMs` requests a bounded wait for either
 backend, capped at 30 seconds; an omitted or `null` value uses the defaults.
 The forwarder consumes this option locally and never sends it to the Host,
@@ -23,6 +28,12 @@ registration, and includes backoff, bridge contention, reconnects and poll I/O.
 On timeout, cancellation or a poll error, the last valid start or poll response
 is returned. Waiting does not replay or stop the command; canceling an in-flight
 poll retains the ordinary bridge request-cancellation behavior.
+
+`terminal_execute` also tracks inline commands with exit-marker capture without
+an execution deadline when a lifecycle-capable client omits `timeoutMs`. After
+30 seconds, it returns `execution_pending` with the `jobId` in the message so
+the same command can be polled or stopped. For a job ID at submission, use
+`terminal_start`.
 
 Use the returned `jobId` with `terminal_poll` and `terminal_stop`. Waited output
 is still one bounded page, not the concatenation of internal polls. Continue

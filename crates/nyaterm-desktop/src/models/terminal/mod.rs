@@ -121,6 +121,7 @@ pub(crate) struct TerminalViewState {
     /// AI context, MCP recent output, and CLI prompt detection read it, and
     /// none of them can wait on the frame worker's grid.
     pub(crate) output: String,
+    shell_evidence_start: usize,
     pub(crate) screen: TerminalScreen,
     /// Session high-water width in digits, retained across clears and screen switches.
     pub(crate) max_line_number_digits: usize,
@@ -200,6 +201,7 @@ impl TerminalViewState {
             keyword_highlights: Default::default(),
             command_blocks: Default::default(),
             output: String::new(),
+            shell_evidence_start: 0,
             screen: TerminalScreen::default(),
             max_line_number_digits: 1,
             frame_snapshot: None,
@@ -257,6 +259,7 @@ impl TerminalViewState {
             keyword_highlights: Default::default(),
             command_blocks: Default::default(),
             output,
+            shell_evidence_start: 0,
             screen,
             max_line_number_digits: 1,
             frame_snapshot: None,
@@ -407,7 +410,26 @@ impl TerminalViewState {
         }
     }
 
+    pub(crate) fn invalidate_shell_evidence(&mut self) {
+        self.shell_evidence_start = self.output.len();
+    }
+
+    pub(crate) fn shell_evidence(&self) -> &str {
+        self.output
+            .get(self.shell_evidence_start..)
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn append_output(&mut self, text: &str) {
+        let total = self.output.len().saturating_add(text.len());
+        append_terminal_ui_output_tail(&mut self.output, text);
+        self.shell_evidence_start = self
+            .shell_evidence_start
+            .saturating_sub(total.saturating_sub(self.output.len()));
+    }
+
     pub(crate) fn reset_reconnect_stream(&mut self, encoding: &str) {
+        self.invalidate_shell_evidence();
         self.screen.reset_stream_state();
         self.screen.reset_session_input_protocols();
         // The UI screen mirrors geometry; only the worker knows the active
@@ -443,7 +465,7 @@ impl TerminalViewState {
         self.frame_action_links = None;
         self.enter_render_degraded_mode();
         self.protocol_state = TerminalProtocolState::from_screen(&self.screen);
-        append_terminal_ui_output_tail(&mut self.output, text);
+        self.append_output(text);
         self.anchor_scrollback_after_history_change(previous_history);
     }
 
@@ -464,10 +486,8 @@ impl TerminalViewState {
         self.frame_action_links = None;
         self.enter_render_degraded_mode();
         self.protocol_state = TerminalProtocolState::from_screen(&self.screen);
-        append_terminal_ui_output_tail(
-            &mut self.output,
-            &self.output_decoder.decode_output_text(data),
-        );
+        let text = self.output_decoder.decode_output_text(data);
+        self.append_output(&text);
         self.anchor_scrollback_after_history_change(previous_history);
     }
 
@@ -574,6 +594,7 @@ impl TerminalViewState {
         snapshot: &TerminalSnapshot,
     ) {
         self.output.clear();
+        self.shell_evidence_start = 0;
         for row in snapshot
             .rows()
             .iter()
@@ -615,7 +636,7 @@ impl TerminalViewState {
             skipped_output_bytes,
             revision,
         } = parts;
-        append_terminal_ui_output_tail(&mut self.output, visible_text);
+        self.append_output(visible_text);
         let previous_history = self.history_state();
         self.observe_line_number_digits(&snapshot);
         if !snapshot.history.alternate_screen {
@@ -681,7 +702,7 @@ impl TerminalViewState {
     ) {
         // Paint work can wait for visibility; the output tail cannot, because
         // AI context and MCP read it for sessions that are not on screen.
-        append_terminal_ui_output_tail(&mut self.output, visible_text);
+        self.append_output(visible_text);
         let previous_history = self.history_state();
         let has_snapshot = snapshot.is_some();
         // Hidden sessions keep protocol/revision current without retaining a full
@@ -749,7 +770,7 @@ impl TerminalViewState {
         skipped: usize,
         revision: u64,
     ) {
-        append_terminal_ui_output_tail(&mut self.output, text);
+        self.append_output(text);
         if revision >= self.screen_revision {
             self.protocol_state = protocol;
             self.screen_revision = revision;
