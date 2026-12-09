@@ -103,6 +103,9 @@ pub(super) fn terminal_highlight_spans_compiled(
                 end_col: terminal_cell_col_for_byte_index(line, end),
                 color,
                 background,
+                // These compiled rules are the user's own, so they are the
+                // same explicit intent as a session or global rule.
+                user: true,
             })
             .collect::<Vec<_>>()
     });
@@ -343,19 +346,23 @@ pub(super) fn terminal_highlight_spans_with_keyword_ranges_and_options(
         }
 
         let mut style = base.style;
-        if style.allow_keyword
-            && !terminal_range_is_excluded(
-                start_col,
-                end_col,
-                keyword_excluded_ranges,
-                &mut exclusion_cursor,
-            )
-            && let Some((color, background)) = terminal_keyword_color_for_range(
+        let keyword = if terminal_range_is_excluded(
+            start_col,
+            end_col,
+            keyword_excluded_ranges,
+            &mut exclusion_cursor,
+        ) {
+            None
+        } else {
+            terminal_keyword_color_for_range(
                 start_col,
                 end_col,
                 keyword_ranges,
                 &mut keyword_cursor,
             )
+        };
+        if let Some((color, background, user)) = keyword
+            && style.keyword_block.repaints(user)
         {
             style.color = Some(color);
             style.bg = background.or(style.bg);
@@ -381,7 +388,35 @@ struct TerminalSpanStyle {
     bold: bool,
     italic: bool,
     hidden: bool,
-    allow_keyword: bool,
+    keyword_block: KeywordBlock,
+}
+
+/// Why a keyword range may not repaint a cell.
+///
+/// An explicit foreground is the program's own choice, so only a user rule may
+/// replace it. Reverse video owns both colours and concealed text must stay
+/// concealed, so neither yields to a rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KeywordBlock {
+    None,
+    ExplicitForeground,
+    Reverse,
+    Hidden,
+}
+
+impl KeywordBlock {
+    /// Whether a matched range may repaint the cell.
+    ///
+    /// `user` marks a session or global rule. Such a rule also overrides a
+    /// foreground the program picked itself, which is how a rule reaches a
+    /// directory `ls --color` painted blue.
+    fn repaints(self, user: bool) -> bool {
+        match self {
+            Self::None => true,
+            Self::ExplicitForeground => user,
+            Self::Reverse | Self::Hidden => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -406,7 +441,7 @@ fn terminal_base_style_runs(
         bold: false,
         italic: false,
         hidden: false,
-        allow_keyword: true,
+        keyword_block: KeywordBlock::None,
     };
     let total_cols = terminal_cell_count(line);
     let Some(ansi) = ansi_spans else {
@@ -451,10 +486,15 @@ fn terminal_base_style_runs(
             bold: span.style.bold,
             italic: span.style.italic,
             hidden: span.style.hidden,
-            allow_keyword: !span.style.hidden
-                && !span.style.reverse
-                && span.style.fg.is_none()
-                && span.style.fg_rgb.is_none(),
+            keyword_block: if span.style.hidden {
+                KeywordBlock::Hidden
+            } else if span.style.reverse {
+                KeywordBlock::Reverse
+            } else if span.style.fg.is_some() || span.style.fg_rgb.is_some() {
+                KeywordBlock::ExplicitForeground
+            } else {
+                KeywordBlock::None
+            },
         };
         runs.push(TerminalStyleRun {
             start_col: terminal_cell_col_for_byte_index(line, start),
@@ -579,19 +619,25 @@ fn terminal_keyword_color_for_range(
     end_col: usize,
     keyword_ranges: &[TerminalKeywordRange],
     cursor: &mut TerminalRangeCursor,
-) -> Option<(u32, Option<u32>)> {
+) -> Option<(u32, Option<u32>, bool)> {
     if !cursor.ordered_non_overlapping {
         return keyword_ranges.iter().rev().find_map(|range| {
-            (range.start_col <= start_col && range.end_col >= end_col)
-                .then_some((range.color, range.background))
+            (range.start_col <= start_col && range.end_col >= end_col).then_some((
+                range.color,
+                range.background,
+                range.user,
+            ))
         });
     }
     while cursor.idx < keyword_ranges.len() && keyword_ranges[cursor.idx].end_col <= start_col {
         cursor.idx += 1;
     }
     keyword_ranges.get(cursor.idx).and_then(|range| {
-        (range.start_col <= start_col && range.end_col >= end_col)
-            .then_some((range.color, range.background))
+        (range.start_col <= start_col && range.end_col >= end_col).then_some((
+            range.color,
+            range.background,
+            range.user,
+        ))
     })
 }
 
@@ -624,7 +670,8 @@ fn push_terminal_highlight_span(
     if text.is_empty() {
         return;
     }
-    style.allow_keyword = false;
+    // Paint decisions are made; only the span's own fields matter from here.
+    style.keyword_block = KeywordBlock::None;
     if let Some(previous) = out.last_mut()
         && terminal_span_style(previous) == style
     {
@@ -668,7 +715,7 @@ fn terminal_span_style(span: &TerminalHighlightSpan) -> TerminalSpanStyle {
         bold: span.bold,
         italic: span.italic,
         hidden: span.hidden,
-        allow_keyword: false,
+        keyword_block: KeywordBlock::None,
     }
 }
 
@@ -888,6 +935,7 @@ mod tests {
                 end_col: 4,
                 color: text_color,
                 background: Some(expected_bg),
+                user: true,
             }]),
             &[],
             palette,
@@ -910,6 +958,7 @@ mod tests {
                 end_col: 4,
                 color: 0xfff0ee,
                 background: None,
+                user: true,
             }]),
             &[],
             palette,
@@ -931,6 +980,7 @@ mod tests {
             end_col: 24,
             color: 0xff2244,
             background: None,
+            user: true,
         }];
         let spans = terminal_highlight_spans_with_keyword_ranges(
             &row.text,
@@ -960,6 +1010,7 @@ mod tests {
                 end_col: 7,
                 color: 0xff2244,
                 background: None,
+                user: true,
             }]),
             &[],
             palette,
@@ -999,6 +1050,7 @@ mod tests {
                 end_col: 5,
                 color: 0xff2244,
                 background: None,
+                user: true,
             }]),
             &[],
             palette,
@@ -1023,12 +1075,14 @@ mod tests {
                     end_col: 5,
                     color: 0xff2244,
                     background: None,
+                    user: true,
                 },
                 TerminalKeywordRange {
                     start_col: 6,
                     end_col: 11,
                     color: 0xff2244,
                     background: None,
+                    user: true,
                 },
             ]),
             &[(6, 11)],
@@ -1055,12 +1109,14 @@ mod tests {
                     end_col: 5,
                     color: 0x111111,
                     background: None,
+                    user: true,
                 },
                 TerminalKeywordRange {
                     start_col: 1,
                     end_col: 4,
                     color: 0x222222,
                     background: None,
+                    user: true,
                 },
             ]),
             &[],
@@ -1092,6 +1148,7 @@ mod tests {
                 end_col: start + 1,
                 color: 0xff2244,
                 background: None,
+                user: true,
             })
             .collect::<Vec<_>>();
 
@@ -1217,7 +1274,7 @@ mod tests {
     }
 
     #[test]
-    fn keyword_ranges_do_not_override_explicit_or_hidden_ansi_text() {
+    fn a_builtin_range_does_not_override_explicit_or_hidden_ansi_text() {
         let palette = nyaterm_ui::theme_palette("github-dark");
         let explicit = nyaterm_terminal::CellStyle {
             fg_rgb: Some(0x112233),
@@ -1231,6 +1288,7 @@ mod tests {
                 end_col: 5,
                 color: 0xff2244,
                 background: None,
+                user: false,
             }]),
             &[],
             palette,
@@ -1251,12 +1309,61 @@ mod tests {
                 end_col: 6,
                 color: 0xff2244,
                 background: None,
+                user: false,
             }]),
             &[],
             palette,
         );
         assert_eq!(hidden_spans[0].color, Some(0x445566));
         assert_eq!(hidden_spans[0].bg, Some(0x445566));
+        assert!(!hidden_spans[0].keyword);
+    }
+
+    #[test]
+    fn a_user_range_repaints_an_explicit_foreground_but_not_concealed_text() {
+        // `ls --color` colours a directory with an explicit foreground. A user
+        // rule is explicit about the text it wants, so it must still apply.
+        let palette = nyaterm_ui::theme_palette("github-dark");
+        let coloured = nyaterm_terminal::CellStyle {
+            fg: Some(4),
+            ..nyaterm_terminal::CellStyle::default()
+        };
+        let spans = terminal_highlight_spans_with_keyword_ranges(
+            "Documents",
+            Some(&styled_span("Documents", coloured)),
+            Some(&[TerminalKeywordRange {
+                start_col: 0,
+                end_col: 9,
+                color: 0xff2244,
+                background: None,
+                user: true,
+            }]),
+            &[],
+            palette,
+        );
+        assert_eq!(spans[0].color, Some(0xff2244));
+        assert!(spans[0].keyword);
+
+        // Concealed text stays concealed no matter who asks for the colour.
+        let hidden = nyaterm_terminal::CellStyle {
+            bg_rgb: Some(0x445566),
+            hidden: true,
+            ..nyaterm_terminal::CellStyle::default()
+        };
+        let hidden_spans = terminal_highlight_spans_with_keyword_ranges(
+            "secret",
+            Some(&styled_span("secret", hidden)),
+            Some(&[TerminalKeywordRange {
+                start_col: 0,
+                end_col: 6,
+                color: 0xff2244,
+                background: None,
+                user: true,
+            }]),
+            &[],
+            palette,
+        );
+        assert_eq!(hidden_spans[0].color, Some(0x445566));
         assert!(!hidden_spans[0].keyword);
     }
 
