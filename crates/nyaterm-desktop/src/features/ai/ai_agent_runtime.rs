@@ -209,7 +209,7 @@ impl NyaTermApp {
                 track_insertion: true,
                 session_id: terminal_session_id.into(),
                 command: card.command.clone(),
-                timeout,
+                timeout: Some(timeout),
                 cancellation: tokio_util::sync::CancellationToken::new(),
                 policy,
                 reply,
@@ -235,6 +235,9 @@ impl NyaTermApp {
                 .map(|metadata| metadata.ai_execution_profile)
                 .unwrap_or(AiExecutionProfile::SendOnly)
         };
+        let target_output = self
+            .terminal_session_output_tail(session_id)
+            .unwrap_or_default();
         let configured = if self
             .session
             .session_info(session_id)
@@ -251,10 +254,7 @@ impl NyaTermApp {
                         | SessionKind::Serial
                 )
             }) {
-            resolve_sql_execution_profile(
-                configured,
-                self.terminal_buffer_tail_for_session(session_id),
-            )
+            resolve_sql_execution_profile(configured, target_output)
         } else {
             configured
         };
@@ -269,7 +269,7 @@ impl NyaTermApp {
                     resolve_ssh_execution_profile(
                         configured,
                         self.ssh_session_is_configured_network_device(session_id),
-                        self.terminal_buffer_tail_for_session(session_id),
+                        target_output,
                     )
                 }
                 SessionKind::LocalPty | SessionKind::Telnet | SessionKind::RawTcp => {
