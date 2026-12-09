@@ -443,6 +443,9 @@ macro_rules! forward_app_action {
     };
 }
 
+#[cfg(target_os = "macos")]
+forward_app_action!(toggle_font_smoothing);
+
 forward_app_action!(
     add_search_engine,
     cancel_github_gist_auth,
@@ -476,7 +479,6 @@ forward_app_action!(
     toggle_credential_autofill,
     toggle_cursor_blink,
     toggle_bold_default_foreground,
-    toggle_font_smoothing,
     toggle_interaction_alternate_scroll,
     toggle_disable_alternate_screen,
     toggle_interaction_copy_on_select,

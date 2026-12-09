@@ -247,9 +247,9 @@ impl SettingsFeatureState {
         self.summary.bold_default_foreground = !self.summary.bold_default_foreground;
         self.summary.bold_default_foreground
     }
-    pub(in crate::features) fn toggle_font_smoothing(&mut self) -> bool {
+    #[cfg(any(target_os = "macos", test))]
+    pub(in crate::features) fn toggle_font_smoothing(&mut self) {
         self.summary.font_smoothing = !self.summary.font_smoothing;
-        self.summary.font_smoothing
     }
     pub(in crate::features) fn select_background_image(&mut self, path: String) {
         self.summary.background_image_path = Some(path);

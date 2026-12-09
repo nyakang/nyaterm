@@ -12,6 +12,8 @@ pub(crate) use controller::native_menu;
 mod process_state;
 mod recovery;
 pub(crate) mod session_hub;
+#[cfg(any(target_os = "macos", test))]
+mod startup_font_rendering;
 pub(crate) mod tab_drag;
 mod window_state;
 
