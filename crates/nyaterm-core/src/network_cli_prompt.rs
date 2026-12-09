@@ -66,7 +66,14 @@ pub fn looks_like_posix_readline_prompt(output: &str) -> bool {
     if visible.chars().any(char::is_control) {
         return false;
     }
-    let prompt = visible.trim_end();
+    // Readline can redraw the same PS1 without emitting another mode enable.
+    let mut prompt = visible.trim_end();
+    if let Some(first_end) = prompt.find(['$', '#']) {
+        let (first, rest) = prompt.split_at(first_end + 1);
+        if first == rest.trim_start() {
+            prompt = first;
+        }
+    }
     let Some(body) = prompt.strip_suffix(['$', '#']) else {
         return false;
     };
@@ -98,7 +105,7 @@ pub fn looks_like_posix_readline_prompt(output: &str) -> bool {
     };
     is_hostname_token(user)
         && is_hostname_token(host)
-        && crate::terminal::shell_prompt::classify_shell_prompt(&visible).is_some_and(|evidence| {
+        && crate::terminal::shell_prompt::classify_shell_prompt(prompt).is_some_and(|evidence| {
             evidence.dialect.is_none()
                 && evidence.platform == Some(crate::action_links::ActionLinkPlatform::Posix)
         })

@@ -1247,9 +1247,14 @@ impl NyaTermApp {
     }
 
     fn invalidate_terminal_shell_evidence_after_input(&mut self, session_id: &str, bytes: &[u8]) {
-        if !bytes.is_empty()
-            && let Some(view) = self.terminal.view.views.get_mut(session_id)
-        {
+        if bytes.is_empty() {
+            return;
+        }
+        self.mcp
+            .capabilities
+            .terminal_executions
+            .invalidate_posix_marker_prompt(session_id);
+        if let Some(view) = self.terminal.view.views.get_mut(session_id) {
             // The last prompt cannot authorize another write while input is in flight.
             view.invalidate_shell_evidence();
         }

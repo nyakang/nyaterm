@@ -84,6 +84,7 @@ struct TerminalExecutionTask {
     capture: Option<AgentOutputCaptureProcessor>,
     raw_capture: Option<RawCliCapture>,
     capture_started: bool,
+    observe_posix_prompt: bool,
     capture_marker_id: String,
     worker_cancellation: CancellationToken,
 }
@@ -114,11 +115,13 @@ pub(in crate::features) struct TerminalExecutionState {
     next_steps: HashMap<String, u16>,
     inserted_requests: HashSet<String>,
     // Consume the prompt following an END marker, even after its reply was sent.
-    draining: HashMap<String, (AgentOutputCaptureProcessor, Instant)>,
+    draining: HashMap<String, (AgentOutputCaptureProcessor, Instant, bool)>,
     retired: HashMap<String, Vec<RetiredCaptureFilter>>,
     recovery: HashMap<String, TerminalRecoveryGuard>,
-    // Runtime-only confirmation of the foreground shell in one tab selection.
+    // Runtime-only confirmation of the foreground shell in one session.
     confirmed_posix_shells: HashSet<String>,
+    // A private post-marker prompt was hidden by the capture filter.
+    posix_shells_after_marker: HashSet<String>,
     jobs: HashMap<String, jobs::TerminalJob>,
     pending_inline_starts: HashMap<String, connection_inline::PendingInlineStart>,
     waiters: HashMap<String, Vec<TerminalExecutionWaiter>>,
@@ -133,6 +136,17 @@ impl TerminalExecutionState {
 
     pub fn revoke_posix_shell_confirmation(&mut self, session_id: &str) {
         self.confirmed_posix_shells.remove(session_id);
+        self.invalidate_posix_marker_prompt(session_id);
+    }
+
+    pub fn invalidate_posix_marker_prompt(&mut self, session_id: &str) {
+        self.posix_shells_after_marker.remove(session_id);
+        if let Some((_, _, observe)) = self.draining.get_mut(session_id) {
+            *observe = false;
+        }
+        if let Some(task) = self.tasks.get_mut(session_id) {
+            task.observe_posix_prompt = false;
+        }
     }
 
     pub fn recovery_required(&self, session_id: &str) -> bool {
@@ -163,7 +177,7 @@ impl TerminalExecutionState {
             return None;
         }
         task.capture_started = true;
-        if let Some((previous, _)) = self.draining.remove(session_id)
+        if let Some((previous, _, _)) = self.draining.remove(session_id)
             && let Some(capture) = task.capture.as_mut()
         {
             capture.continue_control_sequences_from(previous);
@@ -262,11 +276,26 @@ impl TerminalExecutionState {
                     job.status = nyaterm_mcp_protocol::TerminalJobStatus::Running;
                 }
             }
+            let post_prompt = if !result.completed.is_empty() {
+                capture.take_post_capture_text()
+            } else {
+                String::new()
+            };
             self.append_job_output(&id, &result.recording_text);
+            if self.tasks[session_id].observe_posix_prompt
+                && looks_like_posix_readline_prompt(&post_prompt)
+            {
+                self.posix_shells_after_marker.insert(session_id.to_owned());
+            }
             return result;
         }
-        if let Some((capture, _)) = self.draining.get_mut(session_id) {
+        if let Some((capture, _, observe_posix_prompt)) = self.draining.get_mut(session_id) {
             let result = capture.process(&text);
+            if *observe_posix_prompt
+                && looks_like_posix_readline_prompt(&capture.take_post_capture_text())
+            {
+                self.posix_shells_after_marker.insert(session_id.to_owned());
+            }
             if !capture.has_active() {
                 self.draining.remove(session_id);
             }
@@ -313,6 +342,7 @@ impl TerminalExecutionState {
                 capture,
                 raw_capture: None,
                 capture_started: false,
+                observe_posix_prompt: false,
             },
         );
         Ok(event)
@@ -416,7 +446,11 @@ impl TerminalExecutionState {
                 if status == TerminalExecutionStatus::Completed && capture.has_active() {
                     self.draining.insert(
                         session_id.into(),
-                        (capture, Instant::now() + Duration::from_millis(150)),
+                        (
+                            capture,
+                            Instant::now() + Duration::from_millis(150),
+                            task.observe_posix_prompt,
+                        ),
                     );
                 } else if status != TerminalExecutionStatus::Completed {
                     let filter = capture.retire(&task.capture_marker_id);
@@ -580,7 +614,7 @@ impl TerminalExecutionState {
         let expired = self
             .draining
             .iter()
-            .filter_map(|(session, (capture, until))| {
+            .filter_map(|(session, (capture, until, _))| {
                 // A time limit cannot turn a split OSC title into printable text.
                 (now >= *until && !capture.has_pending_control()).then_some(session.clone())
             })
@@ -688,6 +722,16 @@ impl NyaTermApp {
             || !self.posix_confirmation_can_apply(session_id)
         {
             return false;
+        }
+        if raw_output.is_empty()
+            && self
+                .mcp
+                .capabilities
+                .terminal_executions
+                .posix_shells_after_marker
+                .contains(session_id)
+        {
+            return true;
         }
         let dialect = self
             .commands
@@ -1129,6 +1173,10 @@ impl NyaTermApp {
         let timeout = request.timeout.unwrap_or(Duration::from_secs(30));
         let background = request.policy.background;
         let track_insertion = request.track_insertion;
+        self.mcp
+            .capabilities
+            .terminal_executions
+            .invalidate_posix_marker_prompt(&session_id);
         let _event = self
             .mcp
             .capabilities
@@ -1255,6 +1303,14 @@ impl NyaTermApp {
                     cx,
                 );
             } else {
+                self.mcp
+                    .capabilities
+                    .terminal_executions
+                    .tasks
+                    .get_mut(&session_id)
+                    .expect("terminal write task")
+                    .observe_posix_prompt = profile == AiExecutionProfile::Posix
+                    && !nyaterm_core::command_starts_interactive_input(&command);
                 if track_insertion {
                     self.mcp
                         .capabilities
@@ -1383,6 +1439,10 @@ impl NyaTermApp {
         session_id: &str,
         cx: &mut Context<Self>,
     ) {
+        self.mcp
+            .capabilities
+            .terminal_executions
+            .invalidate_posix_marker_prompt(session_id);
         let Some(task) = self
             .mcp
             .capabilities
