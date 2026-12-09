@@ -699,25 +699,22 @@ impl NyaTermApp {
                                     ))
                                 },
                             )
-                            .when(
-                                self.current_posix_shell_is_confirmed(&session_id),
-                                |menu| {
-                                    let id = session_id.clone();
-                                    menu.child(tab_menu_item(
-                                        palette,
-                                        "tab-actions-revoke-posix-shell",
-                                        t!("mcp.revokePosixShell"),
-                                        cx.listener(move |this, _, _, cx| {
-                                            this.close_tab_actions(cx);
-                                            this.mcp
-                                                .capabilities
-                                                .terminal_executions
-                                                .revoke_posix_shell_confirmation(&id);
-                                            cx.notify();
-                                        }),
-                                    ))
-                                },
-                            )
+                            .when(self.current_posix_shell_is_confirmed(&session_id), |menu| {
+                                let id = session_id.clone();
+                                menu.child(tab_menu_item(
+                                    palette,
+                                    "tab-actions-revoke-posix-shell",
+                                    t!("mcp.revokePosixShell"),
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.close_tab_actions(cx);
+                                        this.mcp
+                                            .capabilities
+                                            .terminal_executions
+                                            .revoke_posix_shell_confirmation(&id);
+                                        cx.notify();
+                                    }),
+                                ))
+                            })
                             .when(
                                 self.can_confirm_current_posix_shell(&session_id)
                                     && !self.current_posix_shell_is_confirmed(&session_id),
@@ -733,7 +730,8 @@ impl NyaTermApp {
                                                 return;
                                             }
                                             let id = id.clone();
-                                            let selection_generation = this.session.selection_generation();
+                                            let selection_generation =
+                                                this.session.selection_generation();
                                             this.open_confirm_dialog(
                                                 (
                                                     t!("mcp.confirmPosixShell").to_string(),

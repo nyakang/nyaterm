@@ -600,9 +600,15 @@ impl NyaTermApp {
             && !self.session.session_is_busy(session_id)
             && !self.script_owns_terminal(session_id)
             && !self.mcp.capabilities.terminal_executions.busy(session_id)
-            && self.session.session_info(session_id).is_some_and(|session| {
-                matches!(session.kind, SessionKind::Ssh | SessionKind::Et | SessionKind::Mosh)
-            })
+            && self
+                .session
+                .session_info(session_id)
+                .is_some_and(|session| {
+                    matches!(
+                        session.kind,
+                        SessionKind::Ssh | SessionKind::Et | SessionKind::Mosh
+                    )
+                })
             && self.ai_execution_profile_for_session(session_id) == AiExecutionProfile::SendOnly
             && self.posix_confirmation_can_apply(session_id)
     }
@@ -611,7 +617,10 @@ impl NyaTermApp {
         if !self.can_confirm_current_posix_shell(session_id) {
             return false;
         }
-        self.mcp.capabilities.terminal_executions.confirmed_posix_shell =
+        self.mcp
+            .capabilities
+            .terminal_executions
+            .confirmed_posix_shell =
             Some((session_id.to_owned(), self.session.selection_generation()));
         true
     }
@@ -632,9 +641,10 @@ impl NyaTermApp {
     fn posix_confirmation_can_apply(&self, session_id: &str) -> bool {
         // Only explicit confirmation enables this override. Known nested CLIs
         // can veto it, using output from the target session only.
-        self.terminal_session_output_tail(session_id).is_some_and(|tail| {
-            !looks_like_sql_prompt(tail) && !looks_like_network_cli_prompt(tail)
-        })
+        self.terminal_session_output_tail(session_id)
+            .is_some_and(|tail| {
+                !looks_like_sql_prompt(tail) && !looks_like_network_cli_prompt(tail)
+            })
     }
 
     fn terminal_execution_profile(
@@ -920,7 +930,8 @@ impl NyaTermApp {
             );
             return;
         }
-        let profile = self.terminal_execution_profile(&request.session_id, request.policy.background);
+        let profile =
+            self.terminal_execution_profile(&request.session_id, request.policy.background);
         if profile == AiExecutionProfile::Disabled {
             reject(
                 self,
