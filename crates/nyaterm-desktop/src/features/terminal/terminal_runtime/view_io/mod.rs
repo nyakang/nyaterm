@@ -651,7 +651,10 @@ impl NyaTermApp {
             .unwrap_or(self.terminal.view.output.as_str())
     }
 
-    pub(in crate::features) fn terminal_session_output_tail(&self, session_id: &str) -> Option<&str> {
+    pub(in crate::features) fn terminal_session_output_tail(
+        &self,
+        session_id: &str,
+    ) -> Option<&str> {
         self.terminal
             .view
             .views

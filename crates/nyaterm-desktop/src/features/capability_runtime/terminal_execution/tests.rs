@@ -1368,7 +1368,10 @@ fn posix_confirmation_is_scoped_to_the_selected_shell_and_preserves_recovery(
         assert_eq!(app.terminal_execution_profile(id, false), Posix);
         assert_eq!(app.terminal_execution_profile(id, true), SendOnly);
 
-        app.mcp.capabilities.terminal_executions.note_manual_takeover(id);
+        app.mcp
+            .capabilities
+            .terminal_executions
+            .note_manual_takeover(id);
         assert_eq!(app.terminal_execution_profile(id, false), SendOnly);
         assert!(app.confirm_current_posix_shell(id));
         app.session.select_active_session("another-tab");
@@ -1391,12 +1394,20 @@ fn posix_confirmation_is_scoped_to_the_selected_shell_and_preserves_recovery(
         app.finish_terminal_execution(
             id,
             "incomplete",
-            Err(super::rpc_failure("execution_incomplete", "No completion marker")),
+            Err(super::rpc_failure(
+                "execution_incomplete",
+                "No completion marker",
+            )),
             TerminalExecutionStatus::TimedOut,
             cx,
         );
         assert!(!app.current_posix_shell_is_confirmed(id));
-        assert!(app.mcp.capabilities.terminal_executions.recovery_required(id));
+        assert!(
+            app.mcp
+                .capabilities
+                .terminal_executions
+                .recovery_required(id)
+        );
         assert!(!app.confirm_current_posix_shell(id));
         let (request, mut receiver) = execution_request("next", "native", id, false);
         app.start_terminal_execution(request, cx);
@@ -1405,7 +1416,12 @@ fn posix_confirmation_is_scoped_to_the_selected_shell_and_preserves_recovery(
             "target_recovery_required"
         );
 
-        assert!(app.mcp.capabilities.terminal_executions.confirm_recovered(id));
+        assert!(
+            app.mcp
+                .capabilities
+                .terminal_executions
+                .confirm_recovered(id)
+        );
         assert!(app.confirm_current_posix_shell(id));
         app.close_terminal_executions_for_session(id, cx);
         assert!(!app.current_posix_shell_is_confirmed(id));
