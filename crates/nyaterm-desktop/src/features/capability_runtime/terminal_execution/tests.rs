@@ -7,7 +7,7 @@ use gpui::AppContext as _;
 use nyaterm_mcp_protocol::{RpcError, TerminalExecuteResult};
 use nyaterm_terminal::agent_capture::AgentOutputCaptureProcessor;
 use serde_json::Value;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
@@ -1389,6 +1389,101 @@ fn sql_execution_sends_bare_query_and_collects_output_without_exit_code(
     manager.close(&id).unwrap();
 }
 
+#[cfg(unix)]
+#[gpui::test]
+fn mcp_local_bash_waits_through_ten_seconds_of_silence(cx: &mut gpui::TestAppContext) {
+    use crate::features::capability_runtime::{CapabilityCaller, CapabilityRequest};
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::models::SessionLaunchConfig;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_core::{AiExecutionProfile, AiPermissionMode, CapabilityScope};
+    use nyaterm_mcp_protocol::tool;
+    use nyaterm_transport::LocalSessionConfig;
+
+    cx.executor().allow_parking();
+    let directory = TestConfigDir::new("nyaterm-mcp-bash-pty");
+    let app = app_with_visible_local_session(cx, directory.path(), "visible");
+    let (manager, id, generation) = cx.update_entity(&app, |app, _| {
+        let manager = app.session.manager_handle();
+        let config = LocalSessionConfig {
+            shell_path: Some("/bin/bash".into()),
+            shell_args: vec!["--noprofile".into(), "--norc".into(), "-i".into()],
+            working_dir: Some(directory.path().to_path_buf()),
+            ..LocalSessionConfig::default()
+        };
+        let id = manager
+            .create_local_session(config.clone())
+            .expect("local Bash PTY")
+            .id;
+        let mut metadata = app.session.metadata("visible").unwrap().clone();
+        metadata.launch_config = SessionLaunchConfig::Local(config);
+        metadata.ai_execution_profile = AiExecutionProfile::Auto;
+        app.session.register_session_metadata(&id, metadata);
+        app.session.select_active_session(&id);
+        app.terminal
+            .seed_session_view(id.clone(), String::new(), "UTF-8");
+        (manager, id, app.mcp.enable_public_for_test())
+    });
+    for command in ["pwd", "sleep 10 && uname -s", "pwd"] {
+        let (reply, mut receiver) = tokio::sync::oneshot::channel();
+        let started = Instant::now();
+        cx.update_entity(&app, |app, cx| {
+            app.dispatch_capability_request(CapabilityRequest {
+                terminal_plan: None,
+                extended_results: true,
+                resolved_session_id: None,
+                connection_id: "bash-pty-owner".into(),
+                request_id: nyaterm_core::uuid(),
+                generation: generation.clone(),
+                client: "fixture".into(),
+                permission_mode: AiPermissionMode::FullAccess,
+                scope: CapabilityScope::AllSessions,
+                tool: tool::TERMINAL_EXECUTE.into(),
+                arguments: serde_json::json!({"sessionId": id, "command": command, "timeoutMs": 30000}),
+                cancellation: CancellationToken::new(),
+                approved: false,
+                approval_decision: None,
+                caller: CapabilityCaller::Mcp,
+                reply,
+            }, cx);
+        });
+        let result = loop {
+            cx.run_until_parked();
+            cx.update_entity(&app, |app, cx| {
+                app.drain_session_events(cx);
+                app.drain_terminal_frame_events(cx);
+                app.poll_terminal_executions(cx);
+            });
+            if let Ok(result) = receiver.try_recv() {
+                break result.unwrap();
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(32),
+                "{command} did not finish"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(result["exitCode"], 0, "{command}");
+        assert_eq!(result["timedOut"], false, "{command}");
+        if command == "pwd" {
+            let expected = directory.path().canonicalize().unwrap();
+            assert_eq!(
+                result["output"].as_str().unwrap(),
+                expected.to_str().unwrap()
+            );
+        } else {
+            assert!(started.elapsed() >= Duration::from_secs(10));
+            let expected = if cfg!(target_os = "macos") {
+                "Darwin"
+            } else {
+                "Linux"
+            };
+            assert_eq!(result["output"], expected);
+        }
+    }
+    manager.close(&id).unwrap();
+}
+
 #[gpui::test]
 fn mcp_consecutive_commands_keep_the_marked_shell_on_the_same_session(
     cx: &mut gpui::TestAppContext,
@@ -1484,6 +1579,7 @@ fn mcp_consecutive_commands_keep_the_marked_shell_on_the_same_session(
             std::thread::sleep(Duration::from_millis(10));
         }
     }
+    let mut repaint = None;
     for (command, expected, status, suffix) in [
         (
             "pwd",
@@ -1501,7 +1597,7 @@ fn mcp_consecutive_commands_keep_the_marked_shell_on_the_same_session(
         ("show", "menu response", None, "Choose a destination: "),
     ] {
         let (reply, mut receiver) = tokio::sync::oneshot::channel();
-        let marker = cx.update_entity(&app, |app, cx| {
+        cx.update_entity(&app, |app, cx| {
             app.dispatch_capability_request(CapabilityRequest {
                 terminal_plan: None,
                 extended_results: true,
@@ -1520,6 +1616,81 @@ fn mcp_consecutive_commands_keep_the_marked_shell_on_the_same_session(
                 caller: CapabilityCaller::Mcp,
                 reply,
             }, cx);
+        });
+        if let Some(prompt) = repaint.take() {
+            assert!(receiver.try_recv().is_err());
+            let assert_no_write = |stream: &mut std::net::TcpStream| {
+                stream.set_nonblocking(true).unwrap();
+                assert_eq!(
+                    stream.read(&mut [0]).unwrap_err().kind(),
+                    std::io::ErrorKind::WouldBlock
+                );
+                stream.set_nonblocking(false).unwrap();
+            };
+            cx.update_entity(&app, |app, _| {
+                assert!(
+                    !app.mcp
+                        .capabilities
+                        .terminal_executions
+                        .tasks
+                        .contains_key(&id)
+                );
+            });
+            let after_enable = "\x1b[?2004h".len();
+            let after_user = str::find(prompt, "ops@").unwrap() + "ops@".len();
+            for (index, chunk) in [
+                &prompt[..after_enable],
+                &prompt[after_enable..after_user],
+                &prompt[after_user..],
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                assert_no_write(&mut stream);
+                cx.update_entity(&app, |app, cx| {
+                    app.session.extend_pending_events([SessionEvent::Output {
+                        session_id: id.clone(),
+                        data: chunk.as_bytes().to_vec(),
+                    }]);
+                    app.drain_session_events(cx);
+                    app.poll_terminal_executions(cx);
+                    if index < 2 {
+                        assert!(
+                            !app.mcp
+                                .capabilities
+                                .terminal_executions
+                                .tasks
+                                .contains_key(&id)
+                        );
+                    }
+                });
+            }
+        }
+        if status.is_none() {
+            cx.update_entity(&app, |app, cx| {
+                app.mcp
+                    .capabilities
+                    .terminal_executions
+                    .pending_posix_executions
+                    .get_mut(&id)
+                    .unwrap()
+                    .deadline = Instant::now();
+                app.poll_terminal_executions(cx);
+                assert!(!app.mcp.capabilities.terminal_executions.busy(&id));
+            });
+            cx.run_until_parked();
+            assert_eq!(
+                receiver.try_recv().unwrap().unwrap_err().code,
+                "target_not_ready"
+            );
+            stream.set_nonblocking(true).unwrap();
+            assert_eq!(
+                stream.read(&mut [0]).unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+            break;
+        }
+        let marker = cx.update_entity(&app, |app, _| {
             let task = &app.mcp.capabilities.terminal_executions.tasks[&id];
             assert_eq!(task.capture.is_some(), status.is_some(), "{command}");
             task.capture_marker_id.clone()
@@ -1547,7 +1718,10 @@ fn mcp_consecutive_commands_keep_the_marked_shell_on_the_same_session(
         };
         cx.update_entity(&app, |app, cx| {
             // Exercise the draining path as well as a prompt coalesced with END.
-            let chunks = if command == "sleep 10 && uname -s" {
+            let chunks = if command == "pwd" {
+                repaint = Some(suffix);
+                vec![&output[..output.len() - suffix.len()]]
+            } else if command == "sleep 10 && uname -s" {
                 let prompt_start = output.len() - suffix.len();
                 vec![&output[..prompt_start], &output[prompt_start..]]
             } else {

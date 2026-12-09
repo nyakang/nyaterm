@@ -89,6 +89,13 @@ struct TerminalExecutionTask {
     worker_cancellation: CancellationToken,
 }
 
+const POST_POSIX_PROMPT_WAIT: Duration = Duration::from_secs(1);
+
+struct PendingPosixExecution {
+    request: TerminalExecutionRequest,
+    deadline: Instant,
+}
+
 struct TerminalExecutionWaiter {
     cancellation: CancellationToken,
     reply: oneshot::Sender<Result<Value, RpcError>>,
@@ -125,6 +132,7 @@ pub(in crate::features) struct TerminalExecutionState {
     jobs: HashMap<String, jobs::TerminalJob>,
     pending_inline_starts: HashMap<String, connection_inline::PendingInlineStart>,
     waiters: HashMap<String, Vec<TerminalExecutionWaiter>>,
+    pending_posix_executions: HashMap<String, PendingPosixExecution>,
     clock_armed: bool,
     background_closed: bool,
 }
@@ -276,15 +284,14 @@ impl TerminalExecutionState {
                     job.status = nyaterm_mcp_protocol::TerminalJobStatus::Running;
                 }
             }
-            let post_prompt = if !result.completed.is_empty() {
-                capture.take_post_capture_text()
-            } else {
-                String::new()
-            };
+            let prompt_ready = !result.completed.is_empty()
+                && !capture.has_pending_control()
+                && looks_like_posix_readline_prompt(capture.post_capture_text());
+            if prompt_ready {
+                capture.finish_post_capture_observation();
+            }
             self.append_job_output(&id, &result.recording_text);
-            if self.tasks[session_id].observe_posix_prompt
-                && looks_like_posix_readline_prompt(&post_prompt)
-            {
+            if self.tasks[session_id].observe_posix_prompt && prompt_ready {
                 self.posix_shells_after_marker.insert(session_id.to_owned());
             }
             return result;
@@ -292,8 +299,10 @@ impl TerminalExecutionState {
         if let Some((capture, _, observe_posix_prompt)) = self.draining.get_mut(session_id) {
             let result = capture.process(&text);
             if *observe_posix_prompt
-                && looks_like_posix_readline_prompt(&capture.take_post_capture_text())
+                && !capture.has_pending_control()
+                && looks_like_posix_readline_prompt(capture.post_capture_text())
             {
+                capture.finish_post_capture_observation();
                 self.posix_shells_after_marker.insert(session_id.to_owned());
             }
             if !capture.has_active() {
@@ -448,7 +457,12 @@ impl TerminalExecutionState {
                         session_id.into(),
                         (
                             capture,
-                            Instant::now() + Duration::from_millis(150),
+                            Instant::now()
+                                + if task.observe_posix_prompt {
+                                    POST_POSIX_PROMPT_WAIT
+                                } else {
+                                    Duration::from_millis(150)
+                                },
                             task.observe_posix_prompt,
                         ),
                     );
@@ -590,6 +604,11 @@ impl TerminalExecutionState {
     }
     pub fn forget_owner(&mut self, owner: &str) {
         self.next_steps.remove(owner);
+        for pending in self.pending_posix_executions.values() {
+            if pending.request.owner == owner {
+                pending.request.cancellation.cancel();
+            }
+        }
         for task in self.tasks.values() {
             if task.request.owner == owner
                 && task.request.operation_id.is_none()
@@ -613,10 +632,17 @@ impl TerminalExecutionState {
     fn expire_draining(&mut self, now: Instant) -> Vec<String> {
         let expired = self
             .draining
-            .iter()
-            .filter_map(|(session, (capture, until, _))| {
+            .iter_mut()
+            .filter_map(|(session, (capture, until, observing))| {
+                if now < *until {
+                    return None;
+                }
+                if *observing {
+                    *observing = false;
+                    capture.finish_post_capture_observation();
+                }
                 // A time limit cannot turn a split OSC title into printable text.
-                (now >= *until && !capture.has_pending_control()).then_some(session.clone())
+                (!capture.has_pending_control()).then_some(session.clone())
             })
             .collect::<Vec<_>>();
         for session in &expired {
@@ -773,20 +799,24 @@ impl NyaTermApp {
                 .revoke_posix_shell_confirmation(session_id);
         }
         if profile == AiExecutionProfile::SendOnly
-            && self.session.metadata(session_id).is_some_and(|metadata| {
-                metadata.ai_execution_profile == AiExecutionProfile::Auto
-                    && matches!(
-                        metadata.launch_config,
-                        SessionLaunchConfig::Ssh(_)
-                            | SessionLaunchConfig::Et(_)
-                            | SessionLaunchConfig::Mosh(_)
-                    )
-            })
+            && self.allows_auto_posix_promotion(session_id)
             && self.current_posix_shell_has_evidence(session_id)
         {
             return AiExecutionProfile::Posix;
         }
         profile
+    }
+
+    fn allows_auto_posix_promotion(&self, session_id: &str) -> bool {
+        self.session.metadata(session_id).is_some_and(|metadata| {
+            metadata.ai_execution_profile == AiExecutionProfile::Auto
+                && matches!(
+                    metadata.launch_config,
+                    SessionLaunchConfig::Ssh(_)
+                        | SessionLaunchConfig::Et(_)
+                        | SessionLaunchConfig::Mosh(_)
+                )
+        })
     }
 
     pub(in crate::features) fn process_terminal_execution_output(
@@ -972,25 +1002,30 @@ impl NyaTermApp {
         );
     }
 
+    fn reject_terminal_execution(
+        &mut self,
+        request: TerminalExecutionRequest,
+        code: &str,
+        message: &str,
+    ) {
+        let result = Err(rpc_failure(code, message));
+        if let Some(id) = &request.operation_id {
+            self.mcp.capabilities.ledger.finish(id, result.clone());
+            self.mcp
+                .capabilities
+                .terminal_executions
+                .complete_waiters(id, &result);
+        }
+        let _ = request.reply.send(result);
+    }
+
     pub(in crate::features) fn start_terminal_execution(
         &mut self,
         mut request: TerminalExecutionRequest,
         cx: &mut Context<Self>,
     ) {
-        let reject =
-            |this: &mut Self, request: TerminalExecutionRequest, code: &str, message: &str| {
-                let result = Err(rpc_failure(code, message));
-                if let Some(id) = &request.operation_id {
-                    this.mcp.capabilities.ledger.finish(id, result.clone());
-                    this.mcp
-                        .capabilities
-                        .terminal_executions
-                        .complete_waiters(id, &result);
-                }
-                let _ = request.reply.send(result);
-            };
         if request.cancellation.is_cancelled() {
-            reject(
+            Self::reject_terminal_execution(
                 self,
                 request,
                 "cancelled",
@@ -999,11 +1034,21 @@ impl NyaTermApp {
             return;
         }
         if self.security.screen_locked() {
-            reject(self, request, "permission_denied", "Screen is locked.");
+            Self::reject_terminal_execution(
+                self,
+                request,
+                "permission_denied",
+                "Screen is locked.",
+            );
             return;
         }
         if self.script_owns_terminal(&request.session_id) {
-            reject(self, request, "target_busy", "A script owns this terminal.");
+            Self::reject_terminal_execution(
+                self,
+                request,
+                "target_busy",
+                "A script owns this terminal.",
+            );
             return;
         }
         if self
@@ -1011,13 +1056,19 @@ impl NyaTermApp {
             .capabilities
             .terminal_executions
             .busy(&request.session_id)
+            || self
+                .mcp
+                .capabilities
+                .terminal_executions
+                .pending_posix_executions
+                .contains_key(&request.session_id)
         {
             let recovering = self
                 .mcp
                 .capabilities
                 .terminal_executions
                 .recovery_required(&request.session_id);
-            reject(
+            Self::reject_terminal_execution(
                 self,
                 request,
                 if recovering {
@@ -1038,7 +1089,7 @@ impl NyaTermApp {
             .session_info(&request.session_id)
             .filter(|_| !self.session.is_disconnected(&request.session_id))
         else {
-            reject(
+            Self::reject_terminal_execution(
                 self,
                 request,
                 "invalid_argument",
@@ -1052,7 +1103,7 @@ impl NyaTermApp {
             .terminal_executions
             .can_register_job(&request.owner)
         {
-            reject(
+            Self::reject_terminal_execution(
                 self,
                 request,
                 "resource_limit",
@@ -1062,8 +1113,43 @@ impl NyaTermApp {
         }
         let profile =
             self.terminal_execution_profile(&request.session_id, request.policy.background);
+        if !request.policy.background
+            && profile == AiExecutionProfile::SendOnly
+            && self.allows_auto_posix_promotion(&request.session_id)
+            && let Some((_, until, true)) = self
+                .mcp
+                .capabilities
+                .terminal_executions
+                .draining
+                .get(&request.session_id)
+            && Instant::now() < *until
+        {
+            if request.async_job {
+                self.reject_terminal_execution(
+                    request,
+                    "target_not_ready",
+                    "The previous command exited and the shell prompt is still being detected. No command was sent.",
+                );
+                return;
+            }
+            // END can satisfy the first RPC before its shell returns to input.
+            // Reserve this session without touching the PTY until a fresh boundary.
+            let deadline = request
+                .timeout
+                .map_or(*until, |timeout| (*until).min(Instant::now() + timeout));
+            self.mcp
+                .capabilities
+                .terminal_executions
+                .pending_posix_executions
+                .insert(
+                    request.session_id.clone(),
+                    PendingPosixExecution { request, deadline },
+                );
+            self.ensure_terminal_execution_clock(cx);
+            return;
+        }
         if profile == AiExecutionProfile::Disabled {
-            reject(
+            Self::reject_terminal_execution(
                 self,
                 request,
                 "permission_denied",
@@ -1074,7 +1160,7 @@ impl NyaTermApp {
         if request.policy.background
             && let Err(error) = self.validate_ai_background_execution(&request.session_id)
         {
-            reject(self, request, "permission_denied", &error);
+            Self::reject_terminal_execution(self, request, "permission_denied", &error);
             return;
         }
         let target = if request.policy.background {
@@ -1103,7 +1189,7 @@ impl NyaTermApp {
             None
         };
         if request.return_job && matches!(target, Some(BackgroundTerminalTarget::Local { .. })) {
-            reject(
+            Self::reject_terminal_execution(
                 self,
                 request,
                 "invalid_argument",
@@ -1112,7 +1198,7 @@ impl NyaTermApp {
             return;
         }
         if request.policy.background && target.is_none() {
-            reject(
+            Self::reject_terminal_execution(
                 self,
                 request,
                 "permission_denied",
@@ -1136,11 +1222,21 @@ impl NyaTermApp {
                     .terminal_executions
                     .can_register_job(&request.owner)
             {
-                reject(self, request, "resource_limit", "The job registry is full.");
+                Self::reject_terminal_execution(
+                    self,
+                    request,
+                    "resource_limit",
+                    "The job registry is full.",
+                );
                 return;
             }
         }
         let async_job = request.async_job;
+        let observe_posix_prompt = profile == AiExecutionProfile::Posix
+            && self.allows_auto_posix_promotion(&request.session_id)
+            && self.ai_execution_profile_for_session(&request.session_id)
+                == AiExecutionProfile::SendOnly
+            && !nyaterm_core::command_starts_interactive_input(&request.command);
         let capture = wrapped.as_ref().map(|_| {
             let mut capture = AgentOutputCaptureProcessor::new();
             if async_job {
@@ -1153,6 +1249,9 @@ impl NyaTermApp {
                     capture_marker_id.clone(),
                     profile != AiExecutionProfile::Cmd,
                 );
+            }
+            if observe_posix_prompt {
+                capture.observe_post_capture();
             }
             capture
         });
@@ -1309,8 +1408,7 @@ impl NyaTermApp {
                     .tasks
                     .get_mut(&session_id)
                     .expect("terminal write task")
-                    .observe_posix_prompt = profile == AiExecutionProfile::Posix
-                    && !nyaterm_core::command_starts_interactive_input(&command);
+                    .observe_posix_prompt = observe_posix_prompt;
                 if track_insertion {
                     self.mcp
                         .capabilities
@@ -1482,7 +1580,9 @@ impl NyaTermApp {
                 let Ok(running) = this.update(cx, |this, cx| {
                     this.poll_terminal_executions(cx);
                     let state = &mut this.mcp.capabilities.terminal_executions;
-                    let running = !state.tasks.is_empty() || !state.draining.is_empty();
+                    let running = !state.tasks.is_empty()
+                        || !state.draining.is_empty()
+                        || !state.pending_posix_executions.is_empty();
                     let running = running
                         || this.mcp.capabilities.session_opens.pending()
                         || this
@@ -1506,12 +1606,70 @@ impl NyaTermApp {
         .detach();
     }
 
+    fn poll_pending_posix_executions(&mut self, now: Instant, cx: &mut Context<Self>) {
+        let state = &self.mcp.capabilities.terminal_executions;
+        let releasable: Vec<_> = state
+            .pending_posix_executions
+            .iter()
+            .filter_map(|(session, pending)| {
+                let cancelled = pending.request.cancellation.is_cancelled()
+                    || (!pending.request.async_job
+                        && pending
+                            .request
+                            .operation_id
+                            .as_ref()
+                            .and_then(|id| state.waiters.get(id))
+                            .is_some_and(|waiters| {
+                                waiters.iter().all(|waiter| {
+                                    waiter.cancellation.is_cancelled() || waiter.reply.is_closed()
+                                })
+                            }));
+                let ready = !cancelled
+                    && now < pending.deadline
+                    && state.posix_shells_after_marker.contains(session)
+                    && self.current_posix_shell_has_evidence(session);
+                let waiting = !cancelled
+                    && now < pending.deadline
+                    && state
+                        .draining
+                        .get(session)
+                        .is_some_and(|(_, _, observing)| *observing)
+                    && !self.session.is_disconnected(session)
+                    && !self.security.screen_locked();
+                (ready || !waiting).then(|| (session.clone(), ready, cancelled))
+            })
+            .collect();
+        for (session, ready, cancelled) in releasable {
+            let pending = self
+                .mcp
+                .capabilities
+                .terminal_executions
+                .pending_posix_executions
+                .remove(&session)
+                .expect("pending POSIX execution");
+            if ready
+                && self.terminal_execution_profile(&session, false) == AiExecutionProfile::Posix
+            {
+                self.start_terminal_execution(pending.request, cx);
+            } else if cancelled {
+                self.reject_terminal_execution(
+                    pending.request,
+                    "cancelled",
+                    "Terminal execution was cancelled before submission.",
+                );
+            } else {
+                self.reject_terminal_execution(pending.request, "target_not_ready", "The previous command exited, but a fresh shell prompt could not be confirmed. No command was sent.");
+            }
+        }
+    }
+
     pub(in crate::features) fn poll_terminal_executions(&mut self, cx: &mut Context<Self>) {
         self.poll_mcp_transfers();
         self.poll_terminal_jobs(cx);
         self.poll_mcp_session_opens(cx);
         self.poll_connection_inline_starts(cx);
         let now = Instant::now();
+        self.poll_pending_posix_executions(now, cx);
         let raw_ended = self
             .mcp
             .capabilities

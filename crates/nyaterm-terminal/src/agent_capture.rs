@@ -239,6 +239,7 @@ pub struct AgentOutputCaptureProcessor {
     pending_marker_tail: String,
     completed: VecDeque<AgentCapturedOutput>,
     post_capture_text: String,
+    observe_post_capture: bool,
     control_filter: CaptureControlFilter,
 }
 
@@ -339,9 +340,20 @@ impl AgentOutputCaptureProcessor {
         })
     }
 
-    /// Text hidden after a confirmed END marker, for checking the next input boundary.
-    pub fn take_post_capture_text(&mut self) -> String {
-        std::mem::take(&mut self.post_capture_text)
+    /// Continue collecting a bounded post-END suffix until the caller stops.
+    pub fn observe_post_capture(&mut self) {
+        self.observe_post_capture = true;
+    }
+
+    pub fn post_capture_text(&self) -> &str {
+        &self.post_capture_text
+    }
+
+    pub fn finish_post_capture_observation(&mut self) {
+        self.observe_post_capture = false;
+        self.active
+            .retain(|_, capture| capture.phase != CapturePhase::PostCapture);
+        self.post_capture_text.clear();
     }
 
     fn remember_post_capture_text(&mut self, text: &str) {
@@ -426,7 +438,7 @@ impl AgentOutputCaptureProcessor {
                 }
             } else if let Some(capture_id) = self.any_in_phase(CapturePhase::PostCapture) {
                 self.remember_post_capture_text(remaining);
-                if !remaining.trim().is_empty() {
+                if !self.observe_post_capture && !remaining.trim().is_empty() {
                     self.active.remove(&capture_id);
                     if self.active.is_empty() {
                         self.pending_marker_tail.clear();
@@ -528,7 +540,7 @@ impl AgentOutputCaptureProcessor {
         // The shell prompt may share this chunk, or arrive in the next chunk.
         let after = &text[marker_end..];
         self.remember_post_capture_text(after);
-        if !after.trim().is_empty() {
+        if !self.observe_post_capture && !after.trim().is_empty() {
             self.active.remove(&marker_id);
         }
         Some(MatchResult {
