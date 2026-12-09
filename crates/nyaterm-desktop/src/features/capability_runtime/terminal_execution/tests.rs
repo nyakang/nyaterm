@@ -1390,6 +1390,165 @@ fn sql_execution_sends_bare_query_and_collects_output_without_exit_code(
 }
 
 #[gpui::test]
+fn mcp_consecutive_commands_keep_the_marked_shell_on_the_same_session(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::features::capability_runtime::{CapabilityCaller, CapabilityRequest};
+    use crate::features::test_support::app_with_visible_ssh_session;
+    use crate::models::SessionLaunchConfig;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_core::capabilities::CapabilityScope;
+    use nyaterm_core::{AiExecutionProfile, AiPermissionMode};
+    use nyaterm_mcp_protocol::tool;
+    use nyaterm_transport::{SessionEvent, SshSessionProfile, TelnetSessionConfig};
+    use std::io::Read;
+    use std::net::TcpListener;
+    use std::time::Duration;
+    use tokio_util::sync::CancellationToken;
+
+    cx.executor().allow_parking();
+    let directory = TestConfigDir::new("nyaterm-mcp-consecutive-shell");
+    let app = app_with_visible_ssh_session(cx, directory.path(), "fixture");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let config = TelnetSessionConfig {
+        host: "127.0.0.1".into(),
+        port: listener.local_addr().unwrap().port(),
+        raw_tcp: true,
+        ..Default::default()
+    };
+    let (manager, id, generation) = cx.update_entity(&app, |app, _| {
+        let manager = app.session.manager_handle();
+        let id = manager.create_telnet_session(config).unwrap().id;
+        let mut metadata = app.session.metadata("fixture").unwrap().clone();
+        metadata.ai_execution_profile = AiExecutionProfile::Auto;
+        let SessionLaunchConfig::Ssh(ssh) = &mut metadata.launch_config else {
+            panic!("SSH test session");
+        };
+        ssh.profile = SshSessionProfile::NetworkDevice;
+        app.session.register_session_metadata(&id, metadata);
+        app.session.select_active_session(&id);
+        app.terminal
+            .seed_session_view(id.clone(), "\x1b[?2004hops@backend:~$ ".into(), "UTF-8");
+        (manager, id, app.mcp.enable_public_for_test())
+    });
+    let (mut stream, _) = listener.accept().unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    for (command, expected, status, suffix) in [
+        (
+            "pwd",
+            "/work",
+            Some(0),
+            "\x1b[?2004hops@backend:~$ ops@backend:~$ ",
+        ),
+        (
+            "sleep 10 && uname -s",
+            "Linux",
+            Some(0),
+            "\x1b[?2004hops@backend:~$ ",
+        ),
+        ("false", "", Some(1), "\x1b[?2004hChoose a destination: "),
+        ("show", "menu response", None, "Choose a destination: "),
+    ] {
+        let (reply, mut receiver) = tokio::sync::oneshot::channel();
+        let marker = cx.update_entity(&app, |app, cx| {
+            app.dispatch_capability_request(CapabilityRequest {
+                terminal_plan: None,
+                extended_results: true,
+                resolved_session_id: None,
+                connection_id: "fixture-owner".into(),
+                request_id: nyaterm_core::uuid(),
+                generation: generation.clone(),
+                client: "fixture".into(),
+                permission_mode: AiPermissionMode::FullAccess,
+                scope: CapabilityScope::AllSessions,
+                tool: tool::TERMINAL_EXECUTE.into(),
+                arguments: serde_json::json!({"sessionId": id, "command": command, "timeoutMs": 30000}),
+                cancellation: CancellationToken::new(),
+                approved: false,
+                approval_decision: None,
+                caller: CapabilityCaller::Mcp,
+                reply,
+            }, cx);
+            let task = &app.mcp.capabilities.terminal_executions.tasks[&id];
+            assert_eq!(task.capture.is_some(), status.is_some(), "{command}");
+            task.capture_marker_id.clone()
+        });
+        let wire = if status.is_some() {
+            nyaterm_core::agent_capture::build_agent_capture_command(
+                AiExecutionProfile::Posix,
+                &marker,
+                command,
+            )
+            .unwrap()
+            .replace('\n', "\r")
+        } else {
+            format!("{command}\r")
+        };
+        let mut sent = vec![0; wire.len()];
+        stream.read_exact(&mut sent).unwrap();
+        assert_eq!(sent, wire.as_bytes());
+        let output = if let Some(status) = status {
+            format!(
+                "\x1b[?2004l\r\n__DF_CMD_START_{marker}__\r\n{expected}\r\n__DF_CMD_END_{marker}_{status}__\r\n{suffix}"
+            )
+        } else {
+            format!("{expected}\r\n{suffix}")
+        };
+        cx.update_entity(&app, |app, cx| {
+            // Exercise the draining path as well as a prompt coalesced with END.
+            let chunks = if command == "sleep 10 && uname -s" {
+                let prompt_start = output.len() - suffix.len();
+                vec![&output[..prompt_start], &output[prompt_start..]]
+            } else {
+                vec![output.as_str()]
+            };
+            app.session
+                .extend_pending_events([SessionEvent::OutputBoundary {
+                    session_id: id.clone(),
+                    token: marker,
+                }]);
+            for chunk in chunks {
+                app.session.extend_pending_events([SessionEvent::Output {
+                    session_id: id.clone(),
+                    data: chunk.as_bytes().to_vec(),
+                }]);
+                app.drain_session_events(cx);
+            }
+            if status.is_none() {
+                app.mcp
+                    .capabilities
+                    .terminal_executions
+                    .tasks
+                    .get_mut(&id)
+                    .unwrap()
+                    .started -= Duration::from_secs(31);
+                app.poll_terminal_executions(cx);
+            }
+            assert_eq!(
+                app.mcp
+                    .capabilities
+                    .terminal_executions
+                    .recovery_required(&id),
+                status.is_none()
+            );
+        });
+        cx.run_until_parked();
+        let reply = receiver.try_recv().unwrap();
+        if let Some(status) = status {
+            let reply = reply.unwrap();
+            assert_eq!(reply["exitCode"], status);
+            assert_eq!(reply["output"], expected);
+            assert_eq!(reply["timedOut"], false);
+        } else {
+            assert_eq!(reply.unwrap_err().code, "execution_incomplete");
+        }
+    }
+    manager.close(&id).unwrap();
+}
+
+#[gpui::test]
 fn mcp_execute_uses_background_ssh_shell_evidence_and_preserves_unknown_recovery(
     cx: &mut gpui::TestAppContext,
 ) {

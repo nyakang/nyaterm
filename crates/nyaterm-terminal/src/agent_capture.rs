@@ -238,6 +238,7 @@ pub struct AgentOutputCaptureProcessor {
     active: HashMap<String, ActiveCapture>,
     pending_marker_tail: String,
     completed: VecDeque<AgentCapturedOutput>,
+    post_capture_text: String,
     control_filter: CaptureControlFilter,
 }
 
@@ -338,6 +339,21 @@ impl AgentOutputCaptureProcessor {
         })
     }
 
+    /// Text hidden after a confirmed END marker, for checking the next input boundary.
+    pub fn take_post_capture_text(&mut self) -> String {
+        std::mem::take(&mut self.post_capture_text)
+    }
+
+    fn remember_post_capture_text(&mut self, text: &str) {
+        const MAX_POST_CAPTURE_BYTES: usize = 4096;
+        if self.post_capture_text.len().saturating_add(text.len()) <= MAX_POST_CAPTURE_BYTES {
+            self.post_capture_text.push_str(text);
+        } else {
+            // A truncated observation cannot establish the next input boundary.
+            self.post_capture_text.clear();
+        }
+    }
+
     pub fn process(&mut self, text: &str) -> AgentCaptureProcessResult {
         if !self.has_active() {
             return AgentCaptureProcessResult {
@@ -409,9 +425,12 @@ impl AgentOutputCaptureProcessor {
                     remaining = "";
                 }
             } else if let Some(capture_id) = self.any_in_phase(CapturePhase::PostCapture) {
-                self.active.remove(&capture_id);
-                if self.active.is_empty() {
-                    self.pending_marker_tail.clear();
+                self.remember_post_capture_text(remaining);
+                if !remaining.trim().is_empty() {
+                    self.active.remove(&capture_id);
+                    if self.active.is_empty() {
+                        self.pending_marker_tail.clear();
+                    }
                 }
                 remaining = "";
             } else if self.any_in_phase(CapturePhase::WaitingForStart).is_some() {
@@ -507,7 +526,9 @@ impl AgentOutputCaptureProcessor {
         });
         capture.phase = CapturePhase::PostCapture;
         // The shell prompt may share this chunk, or arrive in the next chunk.
-        if !text[marker_end..].trim().is_empty() {
+        let after = &text[marker_end..];
+        self.remember_post_capture_text(after);
+        if !after.trim().is_empty() {
             self.active.remove(&marker_id);
         }
         Some(MatchResult {
