@@ -3221,6 +3221,7 @@ fn save_appearance_theme_and_contrast_roundtrip() {
     summary.terminal_font_weight = 500;
     summary.terminal_font_weight_bold = 800;
     summary.bold_default_foreground = true;
+    summary.font_smoothing = true;
     let saved = store.save_appearance_settings(&summary).expect("save");
     assert_eq!(saved.theme, "dracula");
     assert_eq!(saved.terminal_theme.as_deref(), Some("nord"));
@@ -3233,6 +3234,7 @@ fn save_appearance_theme_and_contrast_roundtrip() {
     assert_eq!(saved.terminal_font_weight, 500);
     assert_eq!(saved.terminal_font_weight_bold, 800);
     assert!(saved.bold_default_foreground);
+    assert!(saved.font_smoothing);
     let raw = store.load_settings_value().expect("raw");
     assert_eq!(
         raw["appearance"]["terminal_theme"],
@@ -3268,10 +3270,15 @@ fn save_appearance_theme_and_contrast_roundtrip() {
         raw["appearance"]["bold_default_foreground"],
         serde_json::json!(true)
     );
+    assert_eq!(raw["appearance"]["font_smoothing"], serde_json::json!(true));
     summary.bold_default_foreground = false;
+    summary.font_smoothing = false;
     store.save_appearance_settings(&summary).expect("clear");
     let raw = store.load_settings_value().expect("raw cleared");
     assert!(raw["appearance"].get("bold_default_foreground").is_none());
+    assert!(raw["appearance"].get("font_smoothing").is_none());
+    let cleared = store.load_app_settings_summary().expect("load cleared");
+    assert!(!cleared.font_smoothing);
     std::fs::remove_dir_all(dir).ok();
 }
 
