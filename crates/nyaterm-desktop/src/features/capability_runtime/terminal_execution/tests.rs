@@ -1435,12 +1435,61 @@ fn mcp_consecutive_commands_keep_the_marked_shell_on_the_same_session(
     stream
         .set_read_timeout(Some(Duration::from_secs(3)))
         .unwrap();
+    for (input, output) in [
+        (b"cd".as_slice(), "cd"),
+        (
+            b"\x03".as_slice(),
+            "^C\x1b[?2004l\r\x1b[?2004h\x1b[?2004l\r\r\n\x1b[?2004h\x1b]0;fixture\x07ops@backend:~$ ",
+        ),
+        (
+            b"\r".as_slice(),
+            "\r\n\x1b[?2004l\r\x1b[?2004h\x1b]0;fixture\x07ops@backend:~$ ",
+        ),
+    ] {
+        cx.update_entity(&app, |app, _| app.write_session_input_recorded(&id, input))
+            .unwrap();
+        let mut sent = vec![0; input.len()];
+        stream.read_exact(&mut sent).unwrap();
+        assert_eq!(sent, input);
+        let previous = cx.update_entity(&app, |app, _| {
+            app.terminal_session_output_tail(&id).unwrap().len()
+        });
+        // Replay transport splits that can bisect ESC sequences and OSC titles.
+        for chunk in output.as_bytes().chunks(7) {
+            cx.update_entity(&app, |app, cx| {
+                app.session.extend_pending_events([SessionEvent::Output {
+                    session_id: id.clone(),
+                    data: chunk.to_vec(),
+                }]);
+                app.drain_session_events(cx);
+            });
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            cx.run_until_parked();
+            let received = cx.update_entity(&app, |app, cx| {
+                app.drain_terminal_frame_events(cx);
+                app.terminal_session_output_tail(&id)
+                    .unwrap()
+                    .get(previous..)
+                    == Some(output)
+            });
+            if received {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "missing Bash PTY output: {output:?}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
     for (command, expected, status, suffix) in [
         (
             "pwd",
             "/work",
             Some(0),
-            "\x1b[?2004hops@backend:~$ ops@backend:~$ ",
+            "\x1b[?2004h\x1b]0;fixture\x07ops@backend:~$ ops@backend:~$ ",
         ),
         (
             "sleep 10 && uname -s",
