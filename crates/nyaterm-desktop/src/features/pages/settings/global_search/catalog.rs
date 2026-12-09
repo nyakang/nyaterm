@@ -114,7 +114,9 @@ pub(super) fn build_index(locale: &str, settings: &AppSettingsSummary) -> Vec<Se
             if def.key == "settings.windowDecorations" && !cfg!(target_os = "linux") {
                 continue;
             }
-            if def.key == "settings.fontSmoothing" && !cfg!(target_os = "macos") {
+            if matches!(def.key, "settings.fontRendering" | "settings.fontSmoothing")
+                && !cfg!(target_os = "macos")
+            {
                 continue;
             }
             entries.push(entry(def, locale));
@@ -978,11 +980,19 @@ pub(super) const DEFINITIONS: &[Definition] = &[
     },
     Definition {
         tab: SettingsTab::Appearance,
+        key: "settings.fontRendering",
+        description: None,
+        parent: "__page__",
+        anchor: None,
+        aliases: "",
+    },
+    Definition {
+        tab: SettingsTab::Appearance,
         key: "settings.fontSmoothing",
         description: Some("settings.fontSmoothingDesc"),
         parent: "settings.fontRendering",
         anchor: None,
-        aliases: "font smoothing antialiasing 字体 平滑 抗锯齿",
+        aliases: "font smoothing antialiasing thin strokes 字体 平滑 抗锯齿 纤细",
     },
     Definition {
         tab: SettingsTab::General,

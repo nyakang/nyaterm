@@ -3210,6 +3210,10 @@ fn save_appearance_theme_and_contrast_roundtrip() {
     let dir = unique_temp_dir("settings-appearance-extra");
     let store = ConnectionStore::open(&dir).expect("store");
     let mut summary = store.load_app_settings_summary().expect("load");
+    assert!(
+        !summary.font_smoothing,
+        "missing legacy key follows the system default"
+    );
     summary.theme = "dracula".to_string();
     summary.terminal_theme = Some("nord".to_string());
     summary.minimum_contrast_ratio = "4.5".to_string();

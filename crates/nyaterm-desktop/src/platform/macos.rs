@@ -95,8 +95,9 @@ pub(crate) fn observe_application_activation()
 /// participates in rasterization; only an explicit `0` disables it. Writing
 /// `0` therefore selects the thinner grayscale-antialiased rendering, while
 /// removing the key restores the default behavior. The change is read on the
-/// first glyph paint of a process, so it only takes effect after a restart.
-pub(crate) fn apply_font_smoothing(enabled: bool) {
+/// first glyph paint of a process. Call only during startup, before GPUI exists,
+/// with the committed database value. Both modes retain grayscale antialiasing.
+pub(crate) fn apply_font_smoothing(enabled: bool) -> anyhow::Result<()> {
     let key = CFString::new("AppleFontSmoothing");
     unsafe {
         if enabled {
@@ -113,9 +114,10 @@ pub(crate) fn apply_font_smoothing(enabled: bool) {
                 kCFPreferencesCurrentApplication,
             );
         }
-        // Flush immediately: the value is only consumed by the next process
-        // launch, so losing it to a crash or forced quit would silently drop
-        // the user's choice.
-        CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication);
+        anyhow::ensure!(
+            CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication) != 0,
+            "could not synchronize the native font rendering preference"
+        );
     }
+    Ok(())
 }

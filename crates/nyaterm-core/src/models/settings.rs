@@ -468,8 +468,8 @@ pub struct AppSettingsSummary {
     /// Use the intense default foreground for bold cells without an explicit ANSI color.
     #[serde(default)]
     pub bold_default_foreground: bool,
-    /// macOS-style font smoothing: thinner grayscale-antialiased glyph strokes
-    /// instead of the default stroke dilation. Device-local rendering concern;
+    /// Thinner macOS glyph strokes without the system's stroke dilation;
+    /// antialiasing remains enabled. Device-local rendering concern;
     /// only applied on macOS and excluded from cloud-synced preferences.
     #[serde(default)]
     pub font_smoothing: bool,

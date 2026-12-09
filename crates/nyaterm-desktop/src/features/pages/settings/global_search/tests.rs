@@ -19,6 +19,19 @@ fn search_matches_names_in_chinese_and_english_and_requires_every_word() {
 }
 
 #[test]
+fn font_rendering_search_entries_are_only_available_on_macos() {
+    nyaterm_i18n::preload().expect("catalog");
+    let entries = build_index("en", &nyaterm_core::AppSettingsSummary::default());
+    for key in ["settings.fontRendering", "settings.fontSmoothing"] {
+        assert_eq!(
+            entries.iter().any(|entry| entry.id.key == key),
+            cfg!(target_os = "macos"),
+            "{key}"
+        );
+    }
+}
+
+#[test]
 fn catalog_ids_are_unique_and_fallbacks_exist_in_the_same_category() {
     let mut ids = std::collections::HashSet::new();
     for def in DEFINITIONS {

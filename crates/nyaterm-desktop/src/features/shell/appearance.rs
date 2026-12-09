@@ -824,25 +824,10 @@ impl NyaTermApp {
         );
     }
 
+    #[cfg(any(target_os = "macos", test))]
     pub(in crate::features) fn toggle_font_smoothing(&mut self, cx: &mut Context<Self>) {
-        let enabled = self.settings.toggle_font_smoothing();
-        // GPUI reads the application-scoped default once per process on the
-        // first glyph paint, so the write below cannot reshape text in this
-        // session; it is consumed by the next launch. The preference flush
-        // touches the plist on disk, so it stays off the UI thread.
-        cx.background_spawn(async move {
-            crate::platform::apply_font_smoothing(enabled);
-        })
-        .detach();
+        self.settings.toggle_font_smoothing();
         self.save_appearance_settings(cx);
-        self.shell.set_status(
-            if enabled {
-                t!("settings.fontSmoothingEnabled")
-            } else {
-                t!("settings.fontSmoothingDisabled")
-            }
-            .to_string(),
-        );
     }
 
     pub(in crate::features) fn zoom_terminal_in(&mut self, cx: &mut Context<Self>) {
