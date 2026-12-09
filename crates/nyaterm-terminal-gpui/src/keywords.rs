@@ -10,9 +10,10 @@ use nyaterm_terminal::{TerminalSnapshot, TerminalSnapshotRow, terminal_cell_col_
 
 use crate::element::{TerminalBufferMatch, TerminalSearchFlags};
 use crate::keywords::matching::keyword_pattern_source;
-use crate::semantic::{SemanticContext, SemanticHighlighter, extend_region, fallback_prompt};
+use crate::semantic::{
+    KeywordPaintRange, SemanticContext, SemanticHighlighter, extend_region, fallback_prompt,
+};
 use crate::types::{TerminalHighlightSpan, TerminalKeywordRange};
-use nyaterm_core::keyword_highlight_presets::builtin_keyword_matcher;
 
 pub(super) type CompiledKeywordRules = Vec<CompiledKeywordRule>;
 
@@ -1071,20 +1072,21 @@ fn terminal_keyword_ranges_for_wrapped_group(
     let matches = keyword_matches_with_context(&line, highlighter, &context);
     let match_duration = match_started.elapsed();
     let range_map_started = Instant::now();
-    for (start, end, color, background) in matches {
-        if start >= end || end > line.len() {
+    for found in matches {
+        if found.start >= found.end || found.end > line.len() {
             continue;
         }
-        let start_idx = byte_cells.partition_point(|cell| cell.end_byte <= start);
+        let start_idx = byte_cells.partition_point(|cell| cell.end_byte <= found.start);
         for cell in byte_cells[start_idx..]
             .iter()
-            .take_while(|cell| cell.start_byte < end)
+            .take_while(|cell| cell.start_byte < found.end)
         {
             let row_idx = cell.row.saturating_sub(rows.start);
             if let Some(ranges) = row_ranges.get_mut(row_idx) {
                 if let Some(previous) = ranges.last_mut()
-                    && previous.color == color
-                    && previous.background == background
+                    && previous.color == found.color
+                    && previous.background == found.background
+                    && previous.user == found.user
                     && previous.end_col >= cell.start_col
                 {
                     previous.end_col = previous.end_col.max(cell.end_col);
@@ -1093,8 +1095,9 @@ fn terminal_keyword_ranges_for_wrapped_group(
                 ranges.push(TerminalKeywordRange {
                     start_col: cell.start_col,
                     end_col: cell.end_col,
-                    color,
-                    background,
+                    color: found.color,
+                    background: found.background,
+                    user: found.user,
                 });
             }
         }
@@ -1123,7 +1126,7 @@ fn keyword_matches_highlighter(
 ) -> Vec<(usize, usize, u32)> {
     keyword_matches_with_context(line, highlighter, &SemanticContext::default())
         .into_iter()
-        .map(|(start, end, color, _)| (start, end, color))
+        .map(|found| (found.start, found.end, found.color))
         .collect()
 }
 
@@ -1131,7 +1134,7 @@ fn keyword_matches_with_context(
     line: &str,
     highlighter: &TerminalKeywordHighlighter,
     context: &SemanticContext,
-) -> Vec<(usize, usize, u32, Option<u32>)> {
+) -> Vec<KeywordPaintRange> {
     let session = keyword_layer_matches(line, &highlighter.session);
     let global = keyword_layer_matches(line, &highlighter.global);
     highlighter
@@ -1562,7 +1565,12 @@ fn compile_keyword_layer(rules: &[&ResolvedKeywordHighlightRule]) -> CompiledKey
     for (priority, rule) in rules
         .iter()
         .copied()
-        .filter(|rule| rule.enabled && builtin_keyword_matcher(&rule.id).is_none())
+        // Only session and global rules reach a layer, so a rule carrying the
+        // id of a built-in one is still the user's own rule: compile its
+        // patterns here. The semantic highlighter then lets it shadow the
+        // built-in entry with the same id instead of dropping the user's
+        // colour.
+        .filter(|rule| rule.enabled)
         .enumerate()
     {
         let color = parse_hex_rgb(&rule.color).unwrap_or(0x79c0ff);
@@ -1899,6 +1907,9 @@ mod tests {
         let highlighter =
             compile_terminal_keyword_highlighter(rules, TerminalKeywordHighlightConfig::default());
         keyword_matches_with_context(line, &highlighter, &SemanticContext::default())
+            .into_iter()
+            .map(|found| (found.start, found.end, found.color, found.background))
+            .collect()
     }
 
     /// The golden case of the layer order: a session rule, a global rule and a
@@ -3273,12 +3284,14 @@ mod tests {
                     end_col: 5,
                     color: 0xff2244,
                     background: None,
+                    user: true,
                 },
                 TerminalKeywordRange {
                     start_col: 6,
                     end_col: 11,
                     color: 0xff2244,
                     background: None,
+                    user: true,
                 }
             ]
         );
@@ -3321,12 +3334,15 @@ mod tests {
                     end_col: "Ubuntu 24.04.4".len(),
                     color: 0xff9e64,
                     background: None,
+                    // A built-in rule, so it must not repaint program colours.
+                    user: false,
                 },
                 TerminalKeywordRange {
                     start_col: "Ubuntu 24.04.4 ".len(),
                     end_col: line.len(),
                     color: 0x8be9fd,
                     background: None,
+                    user: false,
                 }
             ]
         );
@@ -3711,6 +3727,7 @@ mod tests {
                 end_col: 3,
                 color: 0xff2244,
                 background: None,
+                user: true,
             }]
         );
         assert_eq!(
@@ -3720,6 +3737,7 @@ mod tests {
                 end_col: 2,
                 color: 0xff2244,
                 background: None,
+                user: true,
             }]
         );
     }

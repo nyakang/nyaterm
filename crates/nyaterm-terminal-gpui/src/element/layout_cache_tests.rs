@@ -1191,6 +1191,7 @@ fn only_an_explicit_keyword_background_paints_a_block() {
             end_col: 4,
             color: quick_text,
             background: Some(custom),
+            user: true,
         },
         // No explicit background stays transparent, also for a quick swatch
         // colour: clearing the background of a rule has to clear it.
@@ -1199,6 +1200,7 @@ fn only_an_explicit_keyword_background_paints_a_block() {
             end_col: 9,
             color: quick_text,
             background: None,
+            user: true,
         },
         // Neither source: no background block at all.
         TerminalKeywordRange {
@@ -1206,6 +1208,7 @@ fn only_an_explicit_keyword_background_paints_a_block() {
             end_col: 12,
             color: 0xabcdef,
             background: None,
+            user: true,
         },
     ];
 
@@ -2000,12 +2003,14 @@ fn stale_keyword_cache_key_tracks_the_retained_ranges() {
             end_col: 8,
             color: 0xff2244,
             background: None,
+            user: true,
         },
         crate::types::TerminalKeywordRange {
             start_col: 9,
             end_col: 13,
             color: 0xff2244,
             background: None,
+            user: true,
         },
     ];
     let first = TerminalKeywordHighlightLookup::Stale(&ranges[..1]);
@@ -3095,22 +3100,37 @@ fn keyword_background_respects_concealed_inverse_and_explicit_ansi_foregrounds()
             text: "ERROR".into(),
             style,
         }];
-        let ranges = [TerminalKeywordRange {
+        let range = |user| TerminalKeywordRange {
             start_col: 0,
             end_col: 5,
             color: 0xffffff,
             background: Some(0xff0000),
-        }];
-        let spans = terminal_highlight_spans_with_keyword_ranges(
+            user,
+        };
+        // A built-in role never paints over a program colour.
+        let builtin = terminal_highlight_spans_with_keyword_ranges(
             "ERROR",
             Some(&ansi),
-            Some(&ranges),
+            Some(&[range(false)]),
             &[],
             palette,
         );
-        assert!(terminal_keyword_background_ranges(&spans).is_empty());
+        assert!(terminal_keyword_background_ranges(&builtin).is_empty());
+        // A user rule paints over an explicit foreground, but reverse video and
+        // concealed text keep their own appearance.
+        let user = terminal_highlight_spans_with_keyword_ranges(
+            "ERROR",
+            Some(&ansi),
+            Some(&[range(true)]),
+            &[],
+            palette,
+        );
+        assert_eq!(
+            terminal_keyword_background_ranges(&user).is_empty(),
+            style.hidden || style.reverse
+        );
         if style.hidden {
-            assert_eq!(spans[0].color, Some(palette.terminal_bg));
+            assert_eq!(user[0].color, Some(palette.terminal_bg));
         }
     }
 }
