@@ -175,3 +175,22 @@
    END OF TERMS AND CONDITIONS
 
    Copyright 2026 Kang and contributors
+
+
+Third-Party Notices
+===================
+
+fnOS icon
+---------
+
+The following asset is licensed separately from the application under
+Creative Commons Attribution 4.0 International (CC BY 4.0):
+
+- File: crates/nyaterm-app/assets/color/os/fnos.svg
+- Attribution: selfh.st icons (https://selfh.st/icons/)
+- Source: https://github.com/selfhst/icons/blob/main/svg/fnos.svg
+- License: https://creativecommons.org/licenses/by/4.0/
+- Changes: added width="32" and height="32" for embedding; artwork unchanged
+
+The fnOS name and logo are trademarks of their respective owner. The icon is
+used to identify the remote operating system.
