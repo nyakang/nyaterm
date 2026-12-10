@@ -164,6 +164,7 @@ pub(in crate::features::connections::connection_runtime) fn build_saved_connecti
         | ConnectionKindTab::Rdp
         | ConnectionKindTab::Vnc
         | ConnectionKindTab::Spice
+        | ConnectionKindTab::Browser
         | ConnectionKindTab::Ftp => {
             let proxy_id = editor
                 .proxy_id

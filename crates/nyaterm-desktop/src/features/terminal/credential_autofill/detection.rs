@@ -11,6 +11,16 @@ use nyaterm_core::credential_autofill::matching::detect_live_prompt_kind as cred
 use nyaterm_core::{CredentialPromptKind, TerminalInputState};
 use nyaterm_terminal::TerminalSnapshot;
 
+/// A prompt must stay unchanged this long before it may open the suggestion
+/// panel. Startup output such as an SSH login banner can otherwise look like a
+/// prompt for a frame or two while the shell is still printing its first one.
+const CREDENTIAL_AUTOFILL_PROMPT_DWELL_MS: u64 = 200;
+
+pub(super) fn credential_autofill_dwell_elapsed(stable_since_ms: u64, now_ms: u64) -> bool {
+    stable_since_ms == 0
+        || now_ms.saturating_sub(stable_since_ms) >= CREDENTIAL_AUTOFILL_PROMPT_DWELL_MS
+}
+
 impl NyaTermApp {
     pub(super) fn credential_prompt_targets(&self) -> Vec<CredentialAutofillTarget> {
         self.security
@@ -155,6 +165,18 @@ impl NyaTermApp {
         ) {
             return root_overlay_dirty;
         }
+        if !credential_autofill_dwell_elapsed(
+            self.terminal
+                .assist
+                .credential_autofill_prompt_stable_since_ms,
+            Self::now_unix_ms(),
+        ) {
+            // Keep the candidate pending: the paced data-plane loop wakes in
+            // ~16 ms while detection is pending, so it re-checks the dwell and
+            // drops the candidate as soon as the next frame changes it.
+            self.terminal.assist.credential_autofill_detection_pending = true;
+            return root_overlay_dirty;
+        }
         self.terminal.assist.credential_autofill_detection_pending = false;
         let _ = self.detect_credential_prompt(cx);
         root_overlay_dirty
@@ -188,10 +210,14 @@ impl NyaTermApp {
         };
         let label = credential_autofill_label_row_from_snapshot(&snapshot, |text| {
             let targets = self.credential_prompt_targets();
+            // The line above an empty input row is weaker evidence than the
+            // live input row, so only a prompt that finishes the line counts.
+            // `Last login: … from 10.0.0.1` must not classify as a username
+            // prompt through a loose `login:` pattern.
             self.terminal
                 .assist
                 .credential_prompt_classifier
-                .detect_custom_prompt_kind(text, &targets)
+                .detect_custom_prompt_kind_ending_line(text, &targets)
                 .is_some()
         })
         .unwrap_or(row);
@@ -200,11 +226,16 @@ impl NyaTermApp {
             label: (label.line_id, label.revision),
         });
         let prompt_text = credential_autofill_prompt_text_from_visible(&label.text);
-        let dirty = self
+        let instance_changed = self
             .terminal
             .assist
             .observe_credential_prompt_instance(instance);
-        self.sync_credential_autofill_prompt_text(&session_id, prompt_text, cx) || dirty
+        if instance_changed {
+            self.terminal
+                .assist
+                .credential_autofill_prompt_stable_since_ms = Self::now_unix_ms();
+        }
+        self.sync_credential_autofill_prompt_text(&session_id, prompt_text, cx) || instance_changed
     }
     pub(super) fn sync_credential_autofill_prompt_text(
         &mut self,

@@ -303,3 +303,23 @@ fn rejected_store_submission_does_not_leave_the_tab_waiting_for_credentials() {
     fixture.resolve(&connection("connection-user", None, false));
     fixture.assert_unavailable();
 }
+
+#[test]
+fn unavailable_runtime_never_bypasses_a_new_route_or_credential_failure() {
+    let mut fixture = Fixture::new();
+    fixture.app.update(&mut fixture.cx, |app, cx| {
+        let tab = app.browser.get_mut("console").unwrap();
+        tab.external_fallback_allowed = true;
+        tab.proxy_fingerprint = Some(42);
+        app.browser_runtime_unavailable("console", cx);
+        let tab = app.browser.get_mut("console").unwrap();
+        assert!(tab.error.is_some());
+        assert!(!tab.native_pending);
+        tab.proxy_fingerprint = None;
+        tab.error = Some("credential resolution failed".into());
+        app.browser_runtime_unavailable("console", cx);
+        let tab = app.browser.get("console").unwrap();
+        assert_eq!(tab.error.as_deref(), Some("credential resolution failed"));
+        assert!(!tab.native_pending);
+    });
+}

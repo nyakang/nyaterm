@@ -307,6 +307,36 @@ fn multiline_insertion_without_bracketed_paste_and_control_characters_are_reject
 }
 
 #[test]
+fn routeros_lines_are_sent_one_by_one_with_enter_and_no_bracketed_paste() {
+    let mut f = Fixture::new();
+    let id = f.target.session_id.clone();
+    f.app.update(&mut f.cx, |app, _| {
+        app.terminal
+            .view
+            .views
+            .get_mut(&id)
+            .unwrap()
+            .protocol_state
+            .bracketed_paste = true;
+    });
+    let source =
+        "/ip address add address=10.0.0.1/24 interface=ether1\n\n/system identity set name=R1\n";
+    f.app.update(&mut f.cx, |app, cx| {
+        app.send_note_terminal_lines(&f.target, source, cx).unwrap();
+    });
+    let expected =
+        b"/ip address add address=10.0.0.1/24 interface=ether1\r/system identity set name=R1\r";
+    let mut bytes = vec![0; expected.len()];
+    f.peer.read_exact(&mut bytes).unwrap();
+    assert_eq!(bytes, expected);
+    let empty = f.app.update(&mut f.cx, |app, cx| {
+        app.send_note_terminal_lines(&f.target, "\n\n", cx)
+    });
+    assert!(empty.is_err());
+    f.quiet();
+}
+
+#[test]
 fn note_input_sends_despite_running_commands_pending_input_or_alternate_screen() {
     let mut f = Fixture::new();
     for (running, input, phase, alternate) in [

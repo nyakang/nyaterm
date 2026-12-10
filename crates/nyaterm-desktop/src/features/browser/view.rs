@@ -807,12 +807,9 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
-        let policy = connection.as_ref().map(|connection| {
-            (
-                connection.config.browser_allow_invalid_certificates(),
-                self.browser_proxy_for(connection),
-            )
-        });
+        let allow_invalid_certificates = connection
+            .as_ref()
+            .map(|connection| connection.config.browser_allow_invalid_certificates());
         // Take the helper out of the tab first: retiring it needs `&self`, and
         // the tab borrow below would otherwise outlive the call.
         let retiring = self.browser.get_mut(id).and_then(|tab| tab.helper.take());
@@ -822,9 +819,8 @@ impl NyaTermApp {
             self.retire_browser_helper(id, helper, false);
         }
         if let Some(tab) = self.browser.get_mut(id) {
-            if let Some((allow_invalid_certificates, proxy)) = policy {
+            if let Some(allow_invalid_certificates) = allow_invalid_certificates {
                 tab.allow_invalid_certificates = allow_invalid_certificates;
-                tab.proxy = proxy;
             }
             tab.generation = tab.generation.wrapping_add(1);
             tab.navigation = 0;
@@ -846,7 +842,17 @@ impl NyaTermApp {
             tab.evicted = false;
             tab.sync.forget();
         }
-        self.request_browser_component(id, cx);
+        // macOS embeds WKWebView in process; no helper component exists there.
+        if !cfg!(target_os = "macos") {
+            self.request_browser_component(id, cx);
+        }
+        // A retry always rebuilds the route: the user may have just fixed an
+        // authenticated proxy, a ProxyCommand or a jump host in the editor.
+        // The frame driver waits for `relay_pending` to clear before starting
+        // the new helper.
+        if let Some(connection) = connection.as_ref() {
+            self.prepare_browser_proxy(id, connection, true, cx);
+        }
         // The identity is part of the same policy: a page that failed on a
         // password prompt is fixed by filling the connection in and pressing
         // retry, not by reopening the tab.
@@ -865,6 +871,15 @@ impl NyaTermApp {
         id: &str,
         cx: &mut Context<Self>,
     ) {
+        if cfg!(target_os = "linux") {
+            if let Some(tab) = self.browser.get_mut(id) {
+                tab.certificate = None;
+                tab.loading = false;
+                tab.error = Some("This browser requires a certificate trusted by the system. Install the server's private CA in the system trust store.".into());
+            }
+            cx.notify();
+            return;
+        }
         if let Some(tab) = self.browser.get_mut(id)
             && let Some((origin, fingerprint)) = tab.certificate.clone()
             && let Some(helper) = tab.helper.as_ref()
@@ -891,15 +906,25 @@ impl NyaTermApp {
         let Some(tab) = self.browser.get(id) else {
             return;
         };
-        if tab.proxy.is_some()
+        // The system browser answers its own prompts, so a page reached through
+        // a proxy, with saved credentials or past a trusted certificate still
+        // opens — those settings just cannot follow it out there. Report the
+        // degradation instead of refusing the open, which left the toolbar
+        // button dead for exactly the connections that carry credentials.
+        let limited = tab.proxy.is_some()
             || tab.credentials.is_some()
             || tab.allow_invalid_certificates
-            || tab.certificate.is_some()
-        {
-            self.shell.set_status("External browser cannot apply this connection's authentication, proxy or certificate settings");
-            cx.notify();
-            return;
-        }
+            || tab.certificate.is_some();
+        // On a platform without a webview proxy API (pre-14 macOS, Wayland) an
+        // embedded tab never exists for a proxied connection, but the toolbar
+        // can still be reached from a tab opened before the proxy was
+        // configured; explain that the proxy is the reason the page is leaving
+        // the app rather than showing the generic warning.
+        let proxy_fallback = tab.proxy.is_some()
+            && !nyaterm_core::browser::platform_supports_embedded_proxy(
+                nyaterm_core::browser::host_platform(),
+                nyaterm_browser::macos_major_version(),
+            );
         let url = tab.url.clone();
         // Same rule as the connection start path: never call `ShellExecuteW`
         // from the UI thread, because it pumps messages and can re-enter the
@@ -915,11 +940,22 @@ impl NyaTermApp {
                 Err(error) => Err(error),
             };
             let _ = this.update(cx, |this, cx| {
-                if let Err(error) = result {
-                    this.shell
-                        .set_status(t!("browser.addressInvalid", error = error).to_string());
-                    cx.notify();
+                match result {
+                    Err(error) => {
+                        this.shell
+                            .set_status(t!("browser.addressInvalid", error = error).to_string());
+                    }
+                    Ok(()) if proxy_fallback => {
+                        this.shell
+                            .set_status(t!("connection.browserProxyExternalFallback").to_string());
+                    }
+                    Ok(()) if limited => {
+                        this.shell
+                            .set_status(t!("connection.browserExternalLimited").to_string());
+                    }
+                    Ok(()) => {}
                 }
+                cx.notify();
             });
         })
         .detach();

@@ -254,8 +254,12 @@ impl NyaTermApp {
     }
 
     /// Ensures every tab has a live helper and a correct viewport.
+    ///
+    /// Driven from the shared frame event on every platform that hosts a
+    /// webview; Wayland builds never call it, so the driver is kept
+    /// type-checked there without being reachable.
     #[cfg_attr(
-        not(windows),
+        not(any(windows, target_os = "macos", target_os = "linux")),
         allow(
             dead_code,
             reason = "the native frame hook is Windows-only; keep the driver type-checked elsewhere"
@@ -327,7 +331,13 @@ impl NyaTermApp {
                 // Not starting it is the whole fix: the vault read finishes in
                 // the time the helper would have spent creating its webview.
                 && !tab.waits_for_credentials()
-                && tab.native.is_some()
+                // A configured proxy or jump host is resolved into a loopback
+                // relay off the UI thread. Starting the helper before that
+                // answer arrives would load the page without its route.
+                && tab.proxy_ready()
+                // macOS embeds in process and needs no helper component;
+                // everywhere else the launch waits for the registry.
+                && (tab.native.is_some() || cfg!(target_os = "macos"))
                 && restart_allowed
             {
                 match launch_helper(parent, &wake, &id, tab) {
@@ -463,8 +473,12 @@ impl NyaTermApp {
     }
 }
 
-/// The parent HWND a helper window can be created inside, if this window exposes
-/// one and the platform can host native children at all.
+/// The parent handle a webview can be parented to, if this window exposes one
+/// and the platform can host native children at all.
+///
+/// The meaning is per platform: a `HWND` for the WebView2 helper on Windows,
+/// the content `NSView` pointer for an in-process WKWebView on macOS, and the
+/// content X11 window id for the reparented webkit2gtk helper on Linux.
 fn parent_window_handle(window: &Window) -> Option<u64> {
     if !nyaterm_core::browser::platform_supports_embedded(nyaterm_core::browser::host_platform()) {
         return None;
@@ -472,6 +486,11 @@ fn parent_window_handle(window: &Window) -> Option<u64> {
     let handle = raw_window_handle::HasWindowHandle::window_handle(window).ok()?;
     match handle.as_raw() {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as u64),
+        RawWindowHandle::AppKit(handle) => Some(handle.ns_view.as_ptr() as u64),
+        // Xlib uses c_ulong, which is 32-bit on Windows and 64-bit on Linux.
+        #[allow(clippy::unnecessary_cast)]
+        RawWindowHandle::Xlib(handle) => Some(handle.window as u64),
+        RawWindowHandle::Xcb(handle) => Some(u64::from(handle.window.get())),
         _ => None,
     }
 }
@@ -483,33 +502,44 @@ fn launch_helper(
     tab: &BrowserTab,
 ) -> Result<BrowserHelper, nyaterm_browser::HelperError> {
     let _ = id;
-    let launch = tab
-        .native
-        .as_ref()
-        .ok_or(nyaterm_browser::HelperError::Closed)?;
+    // Per-tab spawn options, shared by every host: one profile per tab (a
+    // shared user data folder would tie all tabs to one browser process, and
+    // the environment-level proxy and certificate flags only hold for the
+    // process that created it), the connection's route, and its trust policy.
     let options = SpawnOptions {
         parent,
-        // One profile per tab: WebView2 keeps one browser process per user
-        // data folder, so a shared folder would tie every tab to one process
-        // and closing a tab would close all of them. It also keeps the
-        // environment-level flags below honest — they only apply to the
-        // process this helper creates.
         user_data_dir: tab.profile.path().to_path_buf(),
-        // A connection bound to a proxy keeps that route here too: the page is
-        // the only thing that knows nothing about it, and the environment-level
-        // argument is per helper, so two tabs on different routes do not collide.
         proxy: tab.proxy.clone(),
-        // Certificate trust is also per helper, so accepting a self-signed
-        // appliance certificate never relaxes any other page in the app.
         allow_invalid_certificates: tab.allow_invalid_certificates,
         label: tab.name.clone(),
     };
-    let helper = BrowserHelper::spawn_managed(
-        &launch.executable,
+    // macOS embeds WKWebView in process: an NSView cannot cross a process
+    // boundary, so there is no helper executable and no native component —
+    // only the profile and its lease carry over.
+    #[cfg(target_os = "macos")]
+    let helper = BrowserHelper::spawn_in_process(
         options,
         Some(tab.profile.clone()),
-        launch.lease.clone(),
+        tab.native
+            .as_ref()
+            .map(|launch| launch.lease.clone())
+            .unwrap_or_else(|| Arc::new(())),
     )?;
+    // Windows (WebView2 helper) and Linux (webkit2gtk helper) go through the
+    // executable the native component registry resolved.
+    #[cfg(not(target_os = "macos"))]
+    let helper = {
+        let launch = tab
+            .native
+            .as_ref()
+            .ok_or(nyaterm_browser::HelperError::Closed)?;
+        BrowserHelper::spawn_managed(
+            &launch.executable,
+            options,
+            Some(tab.profile.clone()),
+            launch.lease.clone(),
+        )?
+    };
     let wake = wake.clone();
     helper.set_waker(Arc::new(move || {
         wake.signal(nyaterm_core::runtime::wake::ANY_INTEREST);

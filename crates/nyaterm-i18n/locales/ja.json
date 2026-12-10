@@ -1074,6 +1074,8 @@
     "encodingFollowGlobal": "グローバル設定に従う",
     "browserOpened": "%{host} をシステムのブラウザで開きました",
     "browserOpenFailed": "%{name} を開けませんでした: %{error}",
+    "browserExternalLimited": "システムブラウザーで開きました。接続の認証・プロキシ・証明書の設定は外部ブラウザーでは適用されません",
+    "browserProxyExternalFallback": "このプラットフォームの埋め込みブラウザーは接続のプロキシを適用できないため、システムブラウザーで開きました。プロキシ設定は外部ブラウザーには適用されません",
     "skippedUnsupported": "%{count} connection records could not be read. Their original data is retained. Upgrade the app or restore a valid backup; complete backup export is blocked."
   },
   "credentialAutofill": {
@@ -1476,8 +1478,10 @@
     "browserOpenModeAuto": "自動",
     "browserOpenModeEmbedded": "埋め込みタブ",
     "browserOpenModeExternal": "システムのブラウザ",
-    "browserOpenModeHint": "Embedded mode on Windows uses an independently installed browser component. The system browser opens only the URL and cannot apply connection settings.",
-    "browserEmbeddedUnavailable": "Embedded browsing is unavailable on this system. The system browser can open plain URLs but cannot apply connection proxy, authentication or certificate settings.",
+    "browserOpenModeHint": "埋め込みモードはプラットフォーム標準の WebView を使用します（Windows: WebView2、macOS: WKWebView、Linux X11: WebKitGTK）。システムブラウザーは URL のみを開き、接続設定は適用できません。Wayland ではシステムブラウザーに降格します。",
+    "browserEmbeddedUnavailable": "このシステムでは埋め込みブラウザーを利用できません（例: Wayland セッション）。システムブラウザーは通常の URL を開けますが、接続のプロキシ・認証・証明書の設定は適用できません。",
+    "browserNetworkDescription": "埋め込みページは選択したプロキシまたは SSH ジャンプホスト経由でアドレスに接続します。認証付きプロキシ・ProxyCommand・ジャンプホストはプライベートなローカル中継を使うため、認証情報がブラウザーに渡りません。ジャンプホストはプロキシより優先されます。システムブラウザーではこの経路は適用されません。",
+    "browserProxyEmbeddedUnavailable": "このプラットフォームの埋め込みブラウザーでは接続のプロキシを利用できません（macOS はバージョン 14 以降が必要、Wayland は埋め込み不可）。この接続はシステムのブラウザーで開かれ、プロキシは適用されません。",
     "ftpNetworkRouteDescription": "ジャンプホストを選択するとジャンプが優先され、このページのプロキシは使用されません。ジャンプへの接続に必要なプロキシはその SSH 接続で設定してください。",
     "ftpNetworkPlaintextDescription": "プロキシとジャンプの設定は接続と一緒に保存されます。",
     "ftpSecurityModeInvalid": "FTP のセキュリティモードが無効です。",
@@ -1658,7 +1662,7 @@
     "browserAllowInvalidCertificates": "信頼されていない証明書を許可",
     "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
     "browserAddressSchemeHint": "ホスト名だけの場合は https で開きます（例: esxi.lan:8443）。80 番ポートだけの機器は http:// を明記してください。",
-    "browserAuthenticationLimits": "Saved accounts answer HTTP authentication only for the initial site origin. Form auto-login, SSH jump hosts and authenticated proxies are not supported; existing auto-type settings are retained."
+    "browserAuthenticationLimits": "保存したアカウントは初期 URL と同一オリジンの HTTP 認証にのみ応答します。フォーム自動入力は未対応ですが、既存の自動入力設定は保持されます。認証付きプロキシと SSH ジャンプホストはページのローカルプロキシ中継で利用できます。"
   },
   "dockerManager": {
     "actionRunning": "Docker アクションを実行中...",
@@ -5759,7 +5763,7 @@
     "errorCredentialsRejectedAnonymous": "サーバーがこのサインインを拒否しましたが、接続にはユーザー名がなくパスワードだけがあります。ユーザー名を追加して保存し、再試行してください。Windows ドメイン認証（NTLM）が必要な場合もパスワードは使えません。「システムのブラウザで開く」をご利用ください。",
     "embeddedUnavailableFellBack": "埋め込み表示は利用できません（WebView2 ランタイムが見つからないか、このプラットフォームが非対応です）。代わりにシステムのブラウザで開きました。",
     "stop": "読み込みを停止",
-    "jumpHostNotUsedForPages": "この接続は踏み台ホストのトンネルに紐づいていますが、埋め込みページはまだ自動では使いません。接続のネットワーク設定で「プロキシ」を選ぶか、システムのブラウザで開いてください。",
+    "proxyRelayFailed": "ローカルプロキシ中継を開始できませんでした: %{error}。接続のネットワーク設定を確認して再試行してください。",
     "errorProcessExited": "ページのプロセスが終了し、ページは閉じられました。再読み込みで開き直せます。",
     "actionBlocked": "This browser action is not supported: %{action}",
     "credentialsUnavailable": "Cannot read the selected browser credentials. Check the connection account and retry.",

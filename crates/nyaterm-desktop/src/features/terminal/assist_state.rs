@@ -38,6 +38,9 @@ pub(super) struct TerminalAssistState {
     pub(super) credential_autofill_match_pipeline: CredentialAutofillMatchPipeline,
     pub(super) credential_autofill_sending: bool,
     pub(super) credential_prompt_input_until_ms: u64,
+    /// When the current prompt instance first appeared. Detection waits for it
+    /// to stay unchanged, so transient startup output cannot open the panel.
+    pub(super) credential_autofill_prompt_stable_since_ms: u64,
 }
 
 impl TerminalAssistState {
@@ -59,6 +62,7 @@ impl TerminalAssistState {
             credential_autofill_match_pipeline: CredentialAutofillMatchPipeline::spawn(),
             credential_autofill_sending: false,
             credential_prompt_input_until_ms: 0,
+            credential_autofill_prompt_stable_since_ms: 0,
         }
     }
 
@@ -88,6 +92,7 @@ impl TerminalAssistState {
         self.credential_prompt_awaiting_output = false;
         self.credential_autofill_sending = false;
         self.credential_autofill_recent = None;
+        self.credential_autofill_prompt_stable_since_ms = 0;
         self.credential_autofill_generation = self.credential_autofill_generation.saturating_add(1);
         had_panel
     }

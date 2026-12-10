@@ -59,15 +59,7 @@ pub struct BrowserHelper {
     queue: Arc<EventQueue>,
 }
 impl BrowserHelper {
-    pub fn spawn(path: &Path, options: SpawnOptions) -> Result<Self, HelperError> {
-        Self::spawn_managed(path, options, None, Arc::new(()))
-    }
-    pub fn spawn_managed(
-        path: &Path,
-        options: SpawnOptions,
-        profile: Option<Profile>,
-        lease: Arc<dyn Send + Sync>,
-    ) -> Result<Self, HelperError> {
+    fn admitted() -> Result<(Arc<Control>, Arc<EventQueue>), HelperError> {
         let control = Arc::new(Control {
             stop: AtomicBool::new(false),
             evicted: AtomicBool::new(false),
@@ -81,6 +73,19 @@ impl BrowserHelper {
         });
         admit(&control)?;
         let queue = Arc::new(EventQueue::default());
+        Ok((control, queue))
+    }
+
+    pub fn spawn(path: &Path, options: SpawnOptions) -> Result<Self, HelperError> {
+        Self::spawn_managed(path, options, None, Arc::new(()))
+    }
+    pub fn spawn_managed(
+        path: &Path,
+        options: SpawnOptions,
+        profile: Option<Profile>,
+        lease: Arc<dyn Send + Sync>,
+    ) -> Result<Self, HelperError> {
+        let (control, queue) = Self::admitted()?;
         let worker_control = control.clone();
         let worker_queue = queue.clone();
         let path = path.to_path_buf();
@@ -142,6 +147,93 @@ impl BrowserHelper {
                         code: "supervisor".into(),
                         message: error.to_string(),
                     });
+                }
+                worker_queue.close();
+                worker_control.finished.store(true, Ordering::Release);
+            })
+            .map_err(HelperError::Spawn)?;
+        Ok(Self { control, queue })
+    }
+
+    /// Hosts the webview inside this process instead of a helper executable.
+    ///
+    /// macOS only: an NSView cannot be shared between processes, so WKWebView
+    /// lives here while everything else — admission, budget, event queue,
+    /// watchdog semantics — stays identical. The worker pumps commands onto
+    /// the main queue and keeps a heartbeat flowing; the webview is created
+    /// and torn down on the main thread, where WebKit requires it. Call this
+    /// entry point on AppKit's main thread while the parent view is still live;
+    /// it retains the parent before scheduling any background work.
+    #[cfg(target_os = "macos")]
+    pub fn spawn_in_process(
+        options: SpawnOptions,
+        profile: Option<Profile>,
+        lease: Arc<dyn Send + Sync>,
+    ) -> Result<Self, HelperError> {
+        // Even callers without a retained tab profile get a unique ephemeral
+        // store whose final reference is released after host disposal.
+        let profile = profile.unwrap_or_default();
+        let mut options = options;
+        options.user_data_dir = profile.path().to_owned();
+        // Retain before returning to GPUI: the containing window may close
+        // before the worker's first dispatch to the main queue is serviced.
+        let parent = crate::host_macos::ParentLease::retain(options.parent)?;
+        let (control, queue) = Self::admitted()?;
+        let worker_control = control.clone();
+        let worker_queue = queue.clone();
+        std::thread::Builder::new()
+            .name("nyaterm-browser-host".into())
+            .spawn(move || {
+                // Keep component and profile leases until the host is gone.
+                let _lease = lease;
+                let _parent = parent;
+                let _profile_runtime = profile.runtime_guard();
+                let host_pointer = crate::host_macos::create(&options, worker_queue.clone());
+                if host_pointer != 0 {
+                    let mut heartbeat = Instant::now();
+                    loop {
+                        if worker_control.stop.load(Ordering::Acquire) || worker_queue.is_closed() {
+                            break;
+                        }
+                        // Apply queued commands in arrival order; `exec_sync`
+                        // against the main queue keeps them ordered, and a
+                        // wedged main run loop shows up as heartbeat silence.
+                        let commands: Vec<BrowserCommand> = {
+                            let mut state = worker_control
+                                .state
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner());
+                            let mut commands = Vec::new();
+                            while let Some(batch) = state.commands.pop() {
+                                commands.extend(batch.into_commands());
+                            }
+                            commands
+                        };
+                        for command in commands {
+                            if matches!(command, BrowserCommand::Shutdown) {
+                                worker_control.stop.store(true, Ordering::Release);
+                                break;
+                            }
+                            crate::host_macos::apply(host_pointer, command);
+                        }
+                        if worker_control.stop.load(Ordering::Acquire) {
+                            break;
+                        }
+                        if heartbeat.elapsed() >= Duration::from_secs(5) {
+                            worker_queue.push(BrowserEvent::Heartbeat);
+                            heartbeat = Instant::now();
+                        }
+                        let state = worker_control
+                            .state
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner());
+                        let _ = worker_control
+                            .wake
+                            .wait_timeout(state, Duration::from_millis(100));
+                    }
+                }
+                if host_pointer != 0 {
+                    crate::host_macos::dispose(host_pointer);
                 }
                 worker_queue.close();
                 worker_control.finished.store(true, Ordering::Release);

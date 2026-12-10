@@ -26,6 +26,25 @@ static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 /// spurious reconnect would fire.
 const LOGON_SETTLE: Duration = Duration::from_secs(5);
 
+/// A connect or auto-reconnect that never reaches a usable transport is
+/// declared lost instead of waiting for an event that may never arrive.
+const NATIVE_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The watchdog only protects transport establishment. Authentication dialogs
+/// belong to the user, who may take arbitrarily long to answer them.
+fn native_connection_watchdog_expired(
+    phase: NativeRdpPhase,
+    authentication_prompt_open: bool,
+    elapsed: Duration,
+) -> bool {
+    !authentication_prompt_open
+        && matches!(
+            phase,
+            NativeRdpPhase::Connecting | NativeRdpPhase::Reconnecting
+        )
+        && elapsed >= NATIVE_CONNECT_TIMEOUT
+}
+
 /// A reconnect is only considered to have applied a size when the server
 /// reports it back within this many pixels. Display control rounds nothing, so
 /// the window only covers odd/even pixel differences on the wire.
@@ -85,6 +104,11 @@ struct Runtime {
     reconnect_forbidden: bool,
     local_input: bool,
     unattended: bool,
+    /// When the current connect/reconnect attempt began.
+    attempt_started: Instant,
+    /// A system authentication dialog is waiting for the user. A slow logon is
+    /// not evidence that the transport died.
+    authentication_prompt_open: bool,
     events: VecDeque<NativeRdpConnectionEvent>,
     details: NativeRdpSessionDetails,
     last_native_status: Option<(HostStatus, NativeRdpPhase, bool, bool)>,
@@ -158,6 +182,8 @@ impl NativeRdpControl {
                 reconnect_forbidden: false,
                 local_input: false,
                 unattended,
+                attempt_started: Instant::now(),
+                authentication_prompt_open: false,
                 events: VecDeque::new(),
                 details: NativeRdpSessionDetails::default(),
                 last_native_status: None,
@@ -392,8 +418,52 @@ impl Runtime {
             if !self.lifecycle.apply(event) {
                 continue;
             }
+            match event.kind {
+                NativeRdpEventKind::Connected
+                | NativeRdpEventKind::LoginComplete
+                | NativeRdpEventKind::Reconnected => {
+                    self.attempt_started = now;
+                    self.authentication_prompt_open = false;
+                }
+                NativeRdpEventKind::Connecting | NativeRdpEventKind::Reconnecting => {
+                    // Each new attempt gets its own budget.
+                    self.attempt_started = now;
+                }
+                NativeRdpEventKind::AuthenticationWarningDisplayed => {
+                    self.authentication_prompt_open = true;
+                }
+                NativeRdpEventKind::AuthenticationWarningDismissed => {
+                    self.authentication_prompt_open = false;
+                    // The user just answered; the transport budget restarts.
+                    self.attempt_started = now;
+                }
+                _ => {}
+            }
             focus_surface |=
                 apply_connection_event(event.kind, now, &mut self.display, &mut self.events);
+        }
+        // A dead transport often produces no event at all -- for example when
+        // the machine slept and the server dropped the socket silently.
+        if native_connection_watchdog_expired(
+            self.lifecycle.phase(),
+            self.authentication_prompt_open,
+            now.saturating_duration_since(self.attempt_started),
+        ) {
+            tracing::warn!(
+                generation = self.generation,
+                phase = ?self.lifecycle.phase(),
+                "Windows RDP connection watchdog expired"
+            );
+            self.events
+                .push_back(NativeRdpConnectionEvent::Failed(RdpError::new(
+                    RdpErrorKind::Timeout,
+                    "The remote desktop connection timed out.",
+                )));
+            self.host = None;
+            self.config = None;
+            self.display.reconnecting();
+            self.lifecycle.closed();
+            return Ok(());
         }
         if presentation.closing {
             self.display.reconnecting();
@@ -749,8 +819,40 @@ fn apply_connection_event(
 
 #[cfg(test)]
 mod tests {
+    use super::{NATIVE_CONNECT_TIMEOUT, native_connection_watchdog_expired};
     use crate::NativeRdpControl;
+    use crate::lifecycle::NativeRdpPhase;
     use nyaterm_remote_desktop::{RdpSessionConfig, activex::NativeRdpRect};
+    use std::time::Duration;
+
+    #[test]
+    fn watchdog_only_ends_an_unproductive_transport_attempt() {
+        assert!(native_connection_watchdog_expired(
+            NativeRdpPhase::Connecting,
+            false,
+            NATIVE_CONNECT_TIMEOUT
+        ));
+        assert!(native_connection_watchdog_expired(
+            NativeRdpPhase::Reconnecting,
+            false,
+            NATIVE_CONNECT_TIMEOUT + Duration::from_secs(1)
+        ));
+        assert!(!native_connection_watchdog_expired(
+            NativeRdpPhase::Connecting,
+            true,
+            NATIVE_CONNECT_TIMEOUT * 10
+        ));
+        assert!(!native_connection_watchdog_expired(
+            NativeRdpPhase::Connected,
+            false,
+            NATIVE_CONNECT_TIMEOUT * 10
+        ));
+        assert!(!native_connection_watchdog_expired(
+            NativeRdpPhase::Connecting,
+            false,
+            NATIVE_CONNECT_TIMEOUT - Duration::from_secs(1)
+        ));
+    }
 
     fn control() -> NativeRdpControl {
         let config: RdpSessionConfig = serde_json::from_value(serde_json::json!({

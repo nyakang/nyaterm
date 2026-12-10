@@ -8,6 +8,12 @@ use crate::features::browser::BrowserFeature;
 use crate::features::runtime_jobs::await_blocking_job;
 use crate::features::session::SavedConnectionStartOptions;
 
+enum ExternalBrowserNotice {
+    None,
+    LimitedSettings,
+    UnsupportedProxy,
+}
+
 impl NyaTermApp {
     /// Opens a browser connection, embedded or external, as the policy decides.
     ///
@@ -43,24 +49,35 @@ impl NyaTermApp {
             }
             _ => BrowserOpenMode::Auto,
         };
-        if let Some(message) = self.browser_configuration_error(connection) {
-            self.report_browser_open_failure(connection, &message, options, cx);
-            return true;
-        }
-        if requested == BrowserOpenMode::Embedded && !cfg!(windows) {
-            self.report_browser_open_failure(
-                connection,
-                "Embedded browser requires Windows",
-                options,
-                cx,
-            );
-            return true;
-        }
-        if BrowserFeature::resolve_mode(requested) == BrowserOpenMode::Embedded {
+        // Any saved proxy or jump reference counts: a platform without a
+        // per-webview proxy API cannot apply either, so the answer is still
+        // "the system browser", and the connection must not be refused by a
+        // validation that only makes sense for an embedded page.
+        let proxy_configured = connection
+            .network
+            .as_ref()
+            .is_some_and(|network| network.proxy_id.is_some() || network.proxy_jump_id.is_some());
+        let (resolved, proxy_fallback) =
+            BrowserFeature::resolve_mode_with_proxy(requested, proxy_configured);
+        if resolved == BrowserOpenMode::Embedded {
+            // The helper applies authentication, proxy and certificate trust on
+            // the connection's behalf, so their configuration has to be sound.
+            if let Some(message) = self.browser_configuration_error(connection) {
+                self.report_browser_open_failure(connection, &message, options, cx);
+                return true;
+            }
             self.open_browser_embedded(connection, &normalized, options, cx);
             return true;
         }
-        if connection
+        // The system browser answers its own authentication prompts, shows its
+        // own certificate warning and reaches the address directly, so a
+        // connection with auth, proxy or trust settings still opens — those
+        // settings just cannot follow the page out there. That is a
+        // degradation worth reporting, not a reason to refuse the open: the
+        // address bar of the app is not the only way to reach a device, and a
+        // hard block turned "open in browser" into a dead end for exactly the
+        // connections that carry saved credentials.
+        let limited = connection
             .network
             .as_ref()
             .is_some_and(|n| n.proxy_id.is_some() || n.proxy_jump_id.is_some())
@@ -72,11 +89,7 @@ impl NyaTermApp {
             || connection
                 .config
                 .browser_username()
-                .is_some_and(|name| !name.is_empty())
-        {
-            self.report_browser_open_failure(connection, "External browser cannot apply connection authentication, proxy or certificate settings", options, cx);
-            return true;
-        }
+                .is_some_and(|name| !name.is_empty());
         // Shell launching must not run on the UI thread. `ShellExecuteW` waits
         // for the shell to resolve the association — and it pumps messages while
         // it does, so a queued GPUI event can run *inside* the application borrow
@@ -85,6 +98,13 @@ impl NyaTermApp {
         let host = browser_url_host(&normalized)
             .unwrap_or(normalized.as_str())
             .to_string();
+        let notice = if proxy_fallback {
+            ExternalBrowserNotice::UnsupportedProxy
+        } else if limited {
+            ExternalBrowserNotice::LimitedSettings
+        } else {
+            ExternalBrowserNotice::None
+        };
         let name = connection.name.clone();
         let request_id = options.request_id.clone();
         let url = normalized.clone();
@@ -97,7 +117,7 @@ impl NyaTermApp {
                 Err(error) => Err(error),
             };
             let _ = this.update(cx, |this, cx| {
-                this.finish_browser_open(request_id, name, host, result, cx);
+                this.finish_browser_open(request_id, name, host, notice, result, cx);
             });
         })
         .detach();
@@ -115,13 +135,10 @@ impl NyaTermApp {
         {
             return Some("Browser supports HTTP password authentication only".into());
         }
-        if connection
-            .network
-            .as_ref()
-            .is_some_and(|n| n.proxy_jump_id.is_some())
-        {
-            return Some("Browser SSH jump routing is not supported".into());
-        }
+        // Authenticated proxies, ProxyCommand and SSH jump hosts are all routed
+        // through the tab's loopback relay, so none of them is a configuration
+        // error anymore. Only an entry that cannot be resolved or dialed at all
+        // is rejected here; the relay's own startup errors are shown on the tab.
         if let Some(id) = connection
             .network
             .as_ref()
@@ -130,31 +147,23 @@ impl NyaTermApp {
             let Some(proxy) = self.tunnel_state.proxies().iter().find(|p| p.id == id) else {
                 return Some("Configured browser proxy no longer exists".into());
             };
-            if proxy.password.is_some()
-                || proxy.password_id.is_some()
-                || proxy.username.as_ref().is_some_and(|v| !v.is_empty())
-                || proxy.command.is_some()
-            {
-                return Some(
-                    "Authenticated or command-based browser proxies are not supported".into(),
-                );
-            }
-            if !matches!(
-                proxy.protocol.as_str(),
-                "socks5" | "socks5h" | "socks4" | "http" | "https"
-            ) {
-                return Some("Unsupported browser proxy protocol".into());
+            if let Err(error) = nyaterm_core::browser::browser_proxy_routable(proxy) {
+                return Some(error.to_string());
             }
         }
         None
     }
 
     /// Applies the outcome of handing an address to the system browser.
+    ///
+    /// The notice distinguishes settings that cannot follow the page from an
+    /// unsupported proxy that forced the external open.
     fn finish_browser_open(
         &mut self,
         request_id: Option<String>,
         name: String,
         host: String,
+        notice: ExternalBrowserNotice,
         result: Result<(), String>,
         cx: &mut Context<Self>,
     ) {
@@ -167,8 +176,27 @@ impl NyaTermApp {
                     self.session.complete_start_preparation(request_id);
                 }
                 self.settle_session_start_tab_placements_if_idle();
-                self.shell
-                    .set_status(t!("connection.browserOpened", host = host).to_string());
+                let warning = match notice {
+                    ExternalBrowserNotice::None => None,
+                    ExternalBrowserNotice::LimitedSettings => {
+                        Some(t!("connection.browserExternalLimited").to_string())
+                    }
+                    ExternalBrowserNotice::UnsupportedProxy => {
+                        Some(t!("connection.browserProxyExternalFallback").to_string())
+                    }
+                };
+                if let Some(message) = warning {
+                    self.shell.set_status(message.clone());
+                    self.notify_operation(
+                        "browser-connection",
+                        nyaterm_ui::notification::NyaNotificationKind::Warning,
+                        message,
+                        cx,
+                    );
+                } else {
+                    self.shell
+                        .set_status(t!("connection.browserOpened", host = host).to_string());
+                }
             }
             Err(error) => {
                 let message = t!(

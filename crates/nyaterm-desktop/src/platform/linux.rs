@@ -1,5 +1,100 @@
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 use x11rb::connection::Connection;
+
+/// Subscribe to systemd-logind's sleep signal on the system bus.
+///
+/// The blocking D-Bus client runs on a dedicated thread so GPUI never waits on
+/// the bus. Unit tests use the empty stub below and never connect to D-Bus.
+#[cfg(not(test))]
+mod power {
+    use crate::platform::SystemPowerEvent;
+    use futures::StreamExt;
+    use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+    use futures::future::{AbortHandle, Abortable};
+    use std::thread::JoinHandle;
+    use std::time::Duration;
+
+    pub(crate) struct SystemPowerObserver {
+        abort: AbortHandle,
+        _thread: JoinHandle<()>,
+    }
+
+    impl Drop for SystemPowerObserver {
+        fn drop(&mut self) {
+            // Wakes setup, signal reception and retry waits alike; no blocking
+            // D-Bus read survives its owner or delays the UI's teardown.
+            self.abort.abort();
+        }
+    }
+
+    pub(crate) fn observe_system_power()
+    -> Option<(SystemPowerObserver, UnboundedReceiver<SystemPowerEvent>)> {
+        let (sender, receiver) = unbounded();
+        let (abort, registration) = AbortHandle::new_pair();
+        let thread = crate::thread_owner::spawn_joinable("nya-power-linux", move || {
+            let _ = futures::executor::block_on(Abortable::new(listen(sender), registration));
+        })
+        .ok()?;
+        Some((
+            SystemPowerObserver {
+                abort,
+                _thread: thread,
+            },
+            receiver,
+        ))
+    }
+
+    async fn listen(sender: UnboundedSender<SystemPowerEvent>) {
+        loop {
+            let _ = receive(&sender).await;
+            if sender.is_closed() {
+                return;
+            }
+            async_io::Timer::after(Duration::from_secs(30)).await;
+        }
+    }
+
+    async fn receive(sender: &UnboundedSender<SystemPowerEvent>) -> zbus::Result<()> {
+        let connection = zbus::Connection::system().await?;
+        let proxy = zbus::Proxy::new(
+            &connection,
+            "org.freedesktop.login1",
+            "/org/freedesktop/login1",
+            "org.freedesktop.login1.Manager",
+        )
+        .await?;
+        let mut signals = proxy.receive_signal("PrepareForSleep").await?;
+        while let Some(message) = signals.next().await {
+            let Ok(sleeping) = message.body().deserialize::<bool>() else {
+                continue;
+            };
+            let event = if sleeping {
+                SystemPowerEvent::Suspended
+            } else {
+                SystemPowerEvent::Resumed
+            };
+            if sender.unbounded_send(event).is_err() {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) use power::{SystemPowerObserver, observe_system_power};
+
+#[cfg(test)]
+pub(crate) struct SystemPowerObserver;
+
+#[cfg(test)]
+pub(crate) fn observe_system_power() -> Option<(
+    SystemPowerObserver,
+    futures::channel::mpsc::UnboundedReceiver<super::SystemPowerEvent>,
+)> {
+    None
+}
+
 use x11rb::errors::ConnectionError;
 use x11rb::protocol::xproto::{ConnectionExt, EventMask, UNMAP_NOTIFY_EVENT, UnmapNotifyEvent};
 use x11rb::wrapper::ConnectionExt as _;

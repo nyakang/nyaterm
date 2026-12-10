@@ -13,12 +13,14 @@
 mod credentials;
 mod drive;
 mod open;
+mod relay;
 mod view;
 
 pub(in crate::features) use credentials::BrowserCredentials;
 pub(in crate::features) use drive::focus_browser_chrome;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Instant;
 
 use futures::channel::mpsc::UnboundedReceiver;
@@ -71,7 +73,11 @@ pub(crate) const MAX_ZOOM_MILLI: u32 = 5000;
 /// the process runs. Asking the registry each frame would be a syscall per
 /// repaint for a value that is a property of the machine, not of the frame.
 pub(crate) fn embedded_host_ready() -> bool {
-    EMBEDDED_TAB_SURFACE && cfg!(windows)
+    // macOS hosts WKWebView in process (the runtime ships with the OS);
+    // Windows and Linux go through the helper executable, and the native
+    // component registry resolves that at open time — a missing artifact
+    // surfaces as a tab error there, not as a silently external open.
+    EMBEDDED_TAB_SURFACE && cfg!(any(windows, target_os = "macos", target_os = "linux"))
 }
 
 /// One embedded browser tab.
@@ -85,6 +91,7 @@ pub(crate) struct BrowserTab {
     pub profile: nyaterm_browser::profile::Profile,
     pub native: Option<nyaterm_core::plugins::native::NativeLaunch>,
     pub native_pending: bool,
+    pub external_fallback_allowed: bool,
     /// Connection name, shown until the page reports a title.
     pub name: String,
     /// Address the connection opens; reload and "reset" return here.
@@ -129,10 +136,28 @@ pub(crate) struct BrowserTab {
     pub find_query: String,
     /// Outcome of the last search step; `None` until a search has run.
     pub find_found: Option<bool>,
-    /// Proxy this page goes through, resolved from the connection when the tab
-    /// was opened. Passed to the helper at spawn time, so changing it means
-    /// reopening the tab.
+    /// Proxy endpoint passed to the helper at spawn time. With a configured
+    /// proxy or jump host this is the loopback relay's `http://127.0.0.1:port`,
+    /// never the upstream endpoint: credentials must not reach the engine.
     pub proxy: Option<String>,
+    /// The relay owned by this tab. Dropping it cancels its listener and every
+    /// live tunnel, so the route cannot outlive the page that asked for it.
+    pub relay: Option<Arc<nyaterm_transport::browser_relay::BrowserRelay>>,
+    /// Identity of the proxy configuration this tab was resolved against.
+    /// `None` means the page needs no relay. A change means the tab has to be
+    /// restarted, because the helper's proxy is an environment-level setting.
+    pub proxy_fingerprint: Option<u64>,
+    /// Whether the relay is still being resolved off the UI thread. The frame
+    /// driver must not start a helper until the endpoint is known.
+    pub relay_pending: bool,
+    /// Guards the asynchronous relay callback against a tab that was closed,
+    /// retried or reconfigured while the blocking job was running.
+    pub relay_generation: u64,
+    /// Whether resolving the relay for `proxy_fingerprint` failed. A failed tab
+    /// stays settled so unrelated store replies do not retry the same broken
+    /// route (and clear its error) until the fingerprint changes or the user
+    /// explicitly retries.
+    pub relay_failed: bool,
     /// Legacy certificate exception, scoped to the saved initial origin.
     /// Temporary acceptance instead binds a presented origin/fingerprint pair.
     pub allow_invalid_certificates: bool,
@@ -184,6 +209,7 @@ impl BrowserTab {
             profile: nyaterm_browser::profile::Profile::new(),
             native: None,
             native_pending: false,
+            external_fallback_allowed: false,
             name,
             url: start_url.clone(),
             start_url,
@@ -206,6 +232,11 @@ impl BrowserTab {
             find_query: String::new(),
             find_found: None,
             proxy: None,
+            relay: None,
+            proxy_fingerprint: None,
+            relay_pending: false,
+            relay_generation: 0,
+            relay_failed: false,
             allow_invalid_certificates: false,
             credentials: None,
             credentials_sent: false,
@@ -229,6 +260,15 @@ impl BrowserTab {
     /// The driver reports a timeout explicitly rather than starting unauthenticated.
     pub fn waits_for_credentials(&self) -> bool {
         self.credentials_pending && self.credentials_pending_since.is_some()
+    }
+
+    /// Whether a helper may start with the proxy endpoint currently in `proxy`.
+    ///
+    /// A tab that needs a relay must have one attached; one that needs no relay
+    /// can start immediately. Starting a helper while the relay is still being
+    /// resolved would silently load the page without the configured route.
+    pub fn proxy_ready(&self) -> bool {
+        !self.relay_pending && (self.proxy_fingerprint.is_none() || self.relay.is_some())
     }
 
     pub fn settle_credentials(&mut self, credentials: Option<BrowserCredentials>) {
@@ -537,12 +577,21 @@ impl BrowserFeature {
         }
     }
 
-    /// Resolves the open mode for a connection on this machine.
-    pub fn resolve_mode(requested: BrowserOpenMode) -> BrowserOpenMode {
-        nyaterm_core::browser::resolve_open_mode(
+    /// Resolves the open mode for a connection on this machine, plus whether
+    /// the proxy is the reason the page has to open in the system browser.
+    ///
+    /// A connection with no proxy takes the plain `resolve_open_mode` path
+    /// inside the policy layer, so this one entry point serves both cases.
+    pub fn resolve_mode_with_proxy(
+        requested: BrowserOpenMode,
+        proxy_configured: bool,
+    ) -> (BrowserOpenMode, bool) {
+        nyaterm_core::browser::resolve_proxied_open_mode(
             requested,
             nyaterm_core::browser::host_platform(),
             embedded_host_ready(),
+            proxy_configured,
+            nyaterm_browser::macos_major_version(),
         )
     }
 
@@ -930,5 +979,45 @@ mod preserved_tests {
         feature.shutdown_all();
         assert!(feature.shutting_down);
         assert!(feature.is_empty());
+    }
+
+    #[test]
+    fn a_helper_waits_for_its_relay_and_never_loads_past_a_failed_one() {
+        let mut tab = tab();
+        // No proxy configured: nothing to wait for.
+        assert!(tab.proxy_ready());
+
+        tab.proxy_fingerprint = Some(7);
+        tab.relay_pending = true;
+        assert!(!tab.proxy_ready(), "the route is still being resolved");
+
+        tab.relay_pending = false;
+        tab.relay_failed = true;
+        assert!(
+            !tab.proxy_ready(),
+            "a failed relay must not silently load the page directly"
+        );
+
+        // Only a real relay clears the gate. Using a dummy upstream keeps this
+        // a pure state-machine test: starting it binds a loopback port.
+        tab.relay_failed = false;
+        tab.relay = Some(
+            nyaterm_transport::browser_relay::BrowserRelay::start(
+                nyaterm_transport::browser_relay::BrowserRelayConfig {
+                    proxy: Some(nyaterm_transport::SshProxyConfig {
+                        protocol: "http".into(),
+                        host: "127.0.0.1".into(),
+                        port: 9,
+                        command: None,
+                        username: None,
+                        password: None,
+                    }),
+                    jump: None,
+                },
+            )
+            .expect("a relay with an upstream route starts"),
+        );
+        assert!(tab.proxy_ready());
+        tab.relay.as_ref().expect("relay").close();
     }
 }

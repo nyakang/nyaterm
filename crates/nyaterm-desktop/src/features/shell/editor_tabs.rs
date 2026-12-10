@@ -13,7 +13,7 @@ pub(in crate::features) struct PendingWorkspaceClose {
     approved: HashMap<String, EditorCloseApproval>,
     waiting: Option<String>,
     exit_session_count: Option<usize>,
-    prompt_open: bool,
+    pub(in crate::features) prompt_open: bool,
 }
 
 pub(in crate::features) struct EditorCloseApproval {
@@ -272,6 +272,32 @@ impl NyaTermApp {
         }
     }
 
+    fn workspace_close_prompt_pending(
+        &self,
+        close: &PendingWorkspaceClose,
+        cx: &gpui::App,
+    ) -> bool {
+        close
+            .targets
+            .iter()
+            .any(|key| match WorkspaceTabId::from_layout_key(key) {
+                WorkspaceTabId::Note(id) => self.notes.is_close_pending(&id, cx),
+                WorkspaceTabId::Editor(id) => {
+                    self.transfer
+                        .editor_tab_snapshot(&id)
+                        .is_some_and(|document| {
+                            document.saving
+                                || (document.dirty
+                                    && !close
+                                        .approved
+                                        .get(&id)
+                                        .is_some_and(|approval| approval.matches(&document)))
+                        })
+                }
+                _ => false,
+            })
+    }
+
     pub(in crate::features) fn resume_note_batch_close(&mut self, cx: &mut Context<Self>) {
         if let Some(close) = self.shell.workspace.editor_close.as_mut() {
             close.prompt_open = false;
@@ -284,8 +310,14 @@ impl NyaTermApp {
             return;
         };
         if close.prompt_open {
-            self.shell.workspace.editor_close = Some(close);
-            return;
+            // A prompt/save may have been abandoned if its target editor or
+            // document disappeared. Only hold the transaction while a target
+            // still reports pending work; otherwise fall through and converge.
+            if self.workspace_close_prompt_pending(&close, cx) {
+                self.shell.workspace.editor_close = Some(close);
+                return;
+            }
+            close.prompt_open = false;
         }
         if let Some(id) =
             close
@@ -946,6 +978,27 @@ mod tests {
             assert_eq!(app.transfer.editor_documents().len(), 2);
         });
     }
+
+    #[test]
+    fn stale_note_close_prompt_is_released_when_editor_is_gone() {
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let root = TestTempDir::new("nyaterm-note-stale-close-prompt");
+        let app = app_with_visible_local_session(&mut cx, root.path(), "local");
+        app.update(&mut cx, |app, cx| {
+            app.shell.workspace.editor_close = Some(super::PendingWorkspaceClose {
+                targets: vec![WorkspaceTabId::Note("missing-note".into()).layout_key()],
+                approved: Default::default(),
+                waiting: None,
+                exit_session_count: None,
+                prompt_open: true,
+            });
+            app.continue_workspace_tabs_close(cx);
+            assert!(app.shell.workspace.editor_close.is_none());
+            assert!(app.session.has_session("local"));
+        });
+    }
+
     #[test]
     fn exit_discard_approval_keeps_documents_and_is_invalidated_by_edits_or_cancel() {
         let mut cx = TestAppContext::single();

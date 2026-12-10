@@ -301,6 +301,9 @@ impl NyaTermApp {
                     segmented_send: options.segmented_send,
                     variables,
                 });
+            // The dialog reuses its retained input fields, so their text must
+            // become prompt state before preview and submission read it.
+            self.adopt_retained_quick_command_variable_values(cx);
             self.shell
                 .set_status("fill quick command variables".to_string());
             cx.notify();

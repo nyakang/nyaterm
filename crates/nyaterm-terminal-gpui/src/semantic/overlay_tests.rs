@@ -1,4 +1,6 @@
-use crate::semantic::{SemanticMatch, coalesce_painted_ranges, overlay_keyword_layers};
+use crate::semantic::{
+    KeywordPaintRange, SemanticMatch, coalesce_painted_ranges, overlay_keyword_layers,
+};
 
 fn span(start: usize, end: usize, color: u32, background: Option<u32>) -> SemanticMatch {
     SemanticMatch {
@@ -7,6 +9,7 @@ fn span(start: usize, end: usize, color: u32, background: Option<u32>) -> Semant
         color,
         priority: 0,
         background,
+        user: false,
         permissions: false,
     }
 }
@@ -99,12 +102,20 @@ fn transparent_higher_layer_replaces_lower_background_and_coalesces() {
         vec![span(1, 3, 2, Some(3)), span(5, 7, 2, Some(3))],
         vec![span(0, 10, 4, Some(5))],
     ]);
-    let painted = coalesce_painted_ranges(
-        result
+    let painted = coalesce_painted_ranges(result.into_iter().map(|s| KeywordPaintRange {
+        start: s.start,
+        end: s.end,
+        color: s.color,
+        background: s.background,
+        user: s.user,
+    }));
+    assert_eq!(
+        painted
             .into_iter()
-            .map(|s| (s.start, s.end, s.color, s.background)),
+            .map(|range| (range.start, range.end, range.color, range.background))
+            .collect::<Vec<_>>(),
+        vec![(0, 8, 1, None), (8, 10, 4, Some(5))]
     );
-    assert_eq!(painted, vec![(0, 8, 1, None), (8, 10, 4, Some(5))]);
 }
 
 #[test]

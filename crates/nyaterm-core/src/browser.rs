@@ -240,13 +240,16 @@ pub enum BrowserHostPlatform {
 
 /// Whether this build can host a webview inside its own window.
 ///
-/// Only the Windows GPUI platform layer implements
-/// `set_native_child_surface_mode`; macOS needs that work in the gpui fork, and
-/// Linux needs a helper process as well because GTK insists on owning its own
-/// main loop. Both stay `false` until those land, which makes `auto` degrade to
-/// the system browser instead of failing when the connection is opened.
+/// Windows embeds WebView2 through a helper child window, macOS embeds
+/// WKWebView in process, and Linux X11 embeds a webkit2gtk helper window via
+/// `XReparentWindow`. Wayland has no way to embed a foreign surface, so it
+/// stays `false` and `auto` degrades to the system browser there instead of
+/// failing when the connection is opened.
 pub const fn platform_supports_embedded(platform: BrowserHostPlatform) -> bool {
-    matches!(platform, BrowserHostPlatform::Windows)
+    matches!(
+        platform,
+        BrowserHostPlatform::Windows | BrowserHostPlatform::MacOs | BrowserHostPlatform::LinuxX11
+    )
 }
 
 /// The platform this process is running on.
@@ -268,11 +271,13 @@ pub fn host_platform() -> BrowserHostPlatform {
 /// Whether this build ships a webview host at all.
 ///
 /// [`platform_supports_embedded`] says what the platform layer *could* do; this
-/// says what this build actually implements. Windows ships
-/// `nyaterm-browser-helper`; macOS and Linux have no host yet, so `auto` and an
-/// explicit `embedded` both end up in the system browser there — and the editor
-/// says so instead of promising a tab it cannot create.
-pub const EMBEDDED_HOST_IMPLEMENTED: bool = cfg!(windows);
+/// says what this build actually implements. Windows ships the WebView2
+/// helper, macOS hosts WKWebView in process, and Linux X11 ships the
+/// webkit2gtk helper. Wayland has no host, so `auto` and an explicit
+/// `embedded` both end up in the system browser there — and the editor says
+/// so instead of promising a tab it cannot create.
+pub const EMBEDDED_HOST_IMPLEMENTED: bool =
+    cfg!(any(windows, target_os = "macos", target_os = "linux"));
 
 /// Whether a connection opened on this machine right now would get a webview.
 ///
@@ -300,13 +305,280 @@ pub fn resolve_open_mode(
     }
 }
 
+/// Whether an embedded webview on this platform can be told to use a proxy.
+///
+/// WebView2 takes `--proxy-server`, WebKitGTK takes `NetworkProxySettings`,
+/// and macOS 14 added `WKWebsiteDataStore.proxyConfigurations`, which routes
+/// the page through a Network.framework proxy configuration — exactly what the
+/// loopback relay needs. Older macOS releases expose no per-webview proxy at
+/// all, and Wayland has no embedded host, so a proxied connection on either of
+/// them has to leave the app. Callers pass the OS major version so the policy
+/// stays a pure function the desktop can drive from `ProcessInfo`.
+pub const MACOS_EMBEDDED_PROXY_MIN_MAJOR: i64 = 14;
+
+pub const fn platform_supports_embedded_proxy(
+    platform: BrowserHostPlatform,
+    macos_major: i64,
+) -> bool {
+    match platform {
+        BrowserHostPlatform::Windows | BrowserHostPlatform::LinuxX11 => true,
+        BrowserHostPlatform::MacOs => macos_major >= MACOS_EMBEDDED_PROXY_MIN_MAJOR,
+        _ => false,
+    }
+}
+
+/// Resolves a proxied connection's open mode, together with whether the proxy
+/// is the reason it left the app.
+///
+/// Keeping this in the policy layer makes the macOS behavior testable on every
+/// build: the desktop only has to say whether the connection saved a proxy,
+/// and which OS it runs on.
+pub fn resolve_proxied_open_mode(
+    requested: BrowserOpenMode,
+    platform: BrowserHostPlatform,
+    runtime_available: bool,
+    proxy_configured: bool,
+    macos_major: i64,
+) -> (BrowserOpenMode, bool) {
+    let mode = resolve_open_mode(requested, platform, runtime_available);
+    if proxy_configured
+        && mode == BrowserOpenMode::Embedded
+        && !platform_supports_embedded_proxy(platform, macos_major)
+    {
+        (BrowserOpenMode::External, true)
+    } else {
+        (mode, false)
+    }
+}
+
+/// Proxy protocols an embedded page can be routed through.
+///
+/// The shared proxy catalog also holds `proxycommand` entries. Those describe a
+/// process, not a socket, so they cannot be handed to a webview engine as a
+/// proxy endpoint; they are reported as unsupported instead of being coerced
+/// into an `http://` endpoint that silently goes nowhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrowserProxyScheme {
+    Http,
+    Https,
+    Socks5,
+    Socks4,
+}
+
+impl BrowserProxyScheme {
+    /// URI scheme understood by Chromium / WebView2's `--proxy-server`.
+    pub const fn as_chromium_scheme(self) -> &'static str {
+        match self {
+            Self::Http => "http",
+            Self::Https => "https",
+            Self::Socks5 => "socks5",
+            Self::Socks4 => "socks4",
+        }
+    }
+
+    /// URI scheme understood by WebKitGTK's `NetworkProxySettings`.
+    ///
+    /// WebKitGTK treats a `socks://` endpoint as covering socks5, socks4a and
+    /// socks4; the versioned schemes Chromium uses are not recognized there.
+    pub const fn as_webkit_scheme(self) -> &'static str {
+        match self {
+            Self::Http => "http",
+            Self::Https => "https",
+            Self::Socks5 | Self::Socks4 => "socks",
+        }
+    }
+}
+
+/// Why a shared proxy entry cannot be used by an embedded page.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum BrowserProxyError {
+    #[error("Unsupported browser proxy protocol")]
+    UnsupportedProtocol,
+    #[error("Command-based browser proxies are not supported for embedded pages yet")]
+    CommandProxy,
+    #[error("Command-based browser proxy has no command")]
+    EmptyCommand,
+    #[error("Browser proxy has no host")]
+    MissingHost,
+    #[error("Browser proxy has an invalid port")]
+    InvalidPort,
+}
+
+/// A proxy entry resolved into the parts a webview host can consume.
+///
+/// Credentials and commands stay as flags rather than being flattened into a
+/// URL: the wire format deliberately rejects userinfo (it would end up in a
+/// command line), and a later relay can consume these fields without changing
+/// the connection format.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserProxySpec {
+    pub scheme: BrowserProxyScheme,
+    /// Bracketed when the stored host is a bare IPv6 literal.
+    pub host: String,
+    pub port: u16,
+    pub has_credentials: bool,
+    pub is_command: bool,
+}
+
+impl BrowserProxySpec {
+    pub fn from_proxy(
+        proxy: &crate::models::network::ProxyConfig,
+    ) -> Result<Self, BrowserProxyError> {
+        let scheme = match proxy.protocol.trim().to_ascii_lowercase().as_str() {
+            "http" => BrowserProxyScheme::Http,
+            "https" => BrowserProxyScheme::Https,
+            // `socks5h` is socks5 with DNS resolved at the proxy; `socks4a`
+            // is socks4 with the same remote-DNS property.
+            "socks5" | "socks5h" => BrowserProxyScheme::Socks5,
+            "socks4" | "socks4a" => BrowserProxyScheme::Socks4,
+            "proxycommand" => return Err(BrowserProxyError::CommandProxy),
+            _ => return Err(BrowserProxyError::UnsupportedProtocol),
+        };
+        let raw_host = proxy.host.trim();
+        if raw_host.is_empty() {
+            return Err(BrowserProxyError::MissingHost);
+        }
+        if proxy.port == 0 {
+            return Err(BrowserProxyError::InvalidPort);
+        }
+        let host = if raw_host.contains(':') && !raw_host.starts_with('[') {
+            format!("[{raw_host}]")
+        } else {
+            raw_host.to_string()
+        };
+        Ok(Self {
+            scheme,
+            host,
+            port: proxy.port,
+            has_credentials: proxy
+                .username
+                .as_ref()
+                .is_some_and(|name| !name.trim().is_empty())
+                || proxy.password.is_some()
+                || proxy.password_id.is_some(),
+            is_command: proxy
+                .command
+                .as_ref()
+                .is_some_and(|command| !command.trim().is_empty()),
+        })
+    }
+
+    /// The endpoint passed over the wire to the helper processes.
+    pub fn chromium_uri(&self) -> String {
+        format!(
+            "{}://{}:{}",
+            self.scheme.as_chromium_scheme(),
+            self.host,
+            self.port
+        )
+    }
+
+    /// The endpoint for WebKitGTK's `NetworkProxySettings`.
+    pub fn webkit_uri(&self) -> String {
+        format!(
+            "{}://{}:{}",
+            self.scheme.as_webkit_scheme(),
+            self.host,
+            self.port
+        )
+    }
+
+    /// Whether this proxy can be handed to a webview engine *directly*.
+    ///
+    /// P1 routes embedded pages through a loopback relay instead, so a `false`
+    /// answer no longer means the connection is unusable: it means the relay has
+    /// to carry the credentials (or run the command) on the engine's behalf.
+    pub fn supported_by_embedded(&self) -> bool {
+        !self.has_credentials && !self.is_command
+    }
+}
+
+/// Whether a shared proxy entry can be used by an embedded page at all.
+///
+/// Command-based entries have no socket to point an engine at, but the loopback
+/// relay can still run their command per target, so they are valid here. This
+/// is deliberately separate from [`BrowserProxySpec::from_proxy`], which only
+/// describes a socket endpoint.
+pub fn browser_proxy_routable(
+    proxy: &crate::models::network::ProxyConfig,
+) -> Result<(), BrowserProxyError> {
+    match proxy.protocol.trim().to_ascii_lowercase().as_str() {
+        "http" | "https" | "socks5" | "socks5h" | "socks4" | "socks4a" => {
+            BrowserProxySpec::from_proxy(proxy).map(|_| ())
+        }
+        "proxycommand" => {
+            if proxy
+                .command
+                .as_deref()
+                .is_none_or(|command| command.trim().is_empty())
+            {
+                Err(BrowserProxyError::EmptyCommand)
+            } else {
+                Ok(())
+            }
+        }
+        _ => Err(BrowserProxyError::UnsupportedProtocol),
+    }
+}
+
+/// A stable identity for the proxy configuration of one browser connection.
+///
+/// An embedded page's proxy is fixed when its helper starts. When the user edits
+/// the connection — or edits the shared proxy entry it points at — an open tab
+/// has to be restarted for the new route to take effect. Hashing the fields that
+/// affect routing (secrets included, but only in memory) lets the desktop detect
+/// that change without keeping a second copy of the configuration.
+///
+/// `None` means the page needs no relay at all.
+pub fn browser_proxy_fingerprint(
+    network: Option<&crate::models::network::ConnectionNetwork>,
+    proxy: Option<&crate::models::network::ProxyConfig>,
+) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+
+    let network = network?;
+    let proxy_id = network
+        .proxy_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty());
+    let jump_id = network
+        .proxy_jump_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty());
+    if proxy_id.is_none() && jump_id.is_none() {
+        return None;
+    }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    proxy_id.hash(&mut hasher);
+    jump_id.hash(&mut hasher);
+    if let Some(proxy) = proxy {
+        proxy.protocol.trim().to_ascii_lowercase().hash(&mut hasher);
+        proxy.host.trim().hash(&mut hasher);
+        proxy.port.hash(&mut hasher);
+        proxy.username.as_deref().hash(&mut hasher);
+        proxy
+            .password
+            .as_ref()
+            .map(|secret| secret.expose_secret())
+            .hash(&mut hasher);
+        proxy.password_id.as_deref().hash(&mut hasher);
+        proxy.command.as_deref().hash(&mut hasher);
+    }
+    Some(hasher.finish())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        BrowserHostPlatform, BrowserOpenMode, BrowserUrlError, MAX_BROWSER_URL_LEN,
-        browser_url_host, browser_url_origin, normalize_browser_url, platform_supports_embedded,
-        resolve_open_mode,
+        BrowserHostPlatform, BrowserOpenMode, BrowserProxyError, BrowserProxyScheme,
+        BrowserProxySpec, BrowserUrlError, MACOS_EMBEDDED_PROXY_MIN_MAJOR, MAX_BROWSER_URL_LEN,
+        browser_proxy_fingerprint, browser_proxy_routable, browser_url_host, browser_url_origin,
+        normalize_browser_url, platform_supports_embedded, platform_supports_embedded_proxy,
+        resolve_open_mode, resolve_proxied_open_mode,
     };
+    use crate::models::network::ProxyConfig;
 
     fn normalized(input: &str) -> String {
         normalize_browser_url(input).expect("expected a valid url")
@@ -464,10 +736,11 @@ mod tests {
     }
 
     #[test]
-    fn only_windows_can_host_a_webview_today() {
+    fn wayland_still_degrades_but_the_rest_can_host_a_webview() {
         assert!(platform_supports_embedded(BrowserHostPlatform::Windows));
-        assert!(!platform_supports_embedded(BrowserHostPlatform::MacOs));
-        assert!(!platform_supports_embedded(BrowserHostPlatform::LinuxX11));
+        assert!(platform_supports_embedded(BrowserHostPlatform::MacOs));
+        assert!(platform_supports_embedded(BrowserHostPlatform::LinuxX11));
+        // The protocol has no way to embed a foreign surface on Wayland.
         assert!(!platform_supports_embedded(
             BrowserHostPlatform::LinuxWayland
         ));
@@ -492,7 +765,11 @@ mod tests {
             BrowserOpenMode::External
         );
         assert_eq!(
-            resolve_open_mode(BrowserOpenMode::Auto, BrowserHostPlatform::LinuxX11, true),
+            resolve_open_mode(
+                BrowserOpenMode::Auto,
+                BrowserHostPlatform::LinuxWayland,
+                true
+            ),
             BrowserOpenMode::External
         );
         // An explicit embedded request never silently becomes embedded on a
@@ -508,6 +785,292 @@ mod tests {
         assert_eq!(
             resolve_open_mode(BrowserOpenMode::External, win, true),
             BrowserOpenMode::External
+        );
+    }
+
+    #[test]
+    fn a_proxy_without_a_webview_proxy_api_opens_in_the_system_browser() {
+        let macos_14 = MACOS_EMBEDDED_PROXY_MIN_MAJOR;
+        let macos_13 = macos_14 - 1;
+        assert!(platform_supports_embedded_proxy(
+            BrowserHostPlatform::Windows,
+            0
+        ));
+        assert!(platform_supports_embedded_proxy(
+            BrowserHostPlatform::LinuxX11,
+            0
+        ));
+        assert!(platform_supports_embedded_proxy(
+            BrowserHostPlatform::MacOs,
+            macos_14
+        ));
+        assert!(!platform_supports_embedded_proxy(
+            BrowserHostPlatform::MacOs,
+            macos_13
+        ));
+        assert!(!platform_supports_embedded_proxy(
+            BrowserHostPlatform::LinuxWayland,
+            macos_14
+        ));
+
+        assert_eq!(
+            resolve_proxied_open_mode(
+                BrowserOpenMode::Auto,
+                BrowserHostPlatform::Windows,
+                true,
+                true,
+                0
+            ),
+            (BrowserOpenMode::Embedded, false)
+        );
+        assert_eq!(
+            resolve_proxied_open_mode(
+                BrowserOpenMode::Auto,
+                BrowserHostPlatform::LinuxX11,
+                true,
+                true,
+                0
+            ),
+            (BrowserOpenMode::Embedded, false)
+        );
+        for requested in [BrowserOpenMode::Auto, BrowserOpenMode::Embedded] {
+            assert_eq!(
+                resolve_proxied_open_mode(
+                    requested,
+                    BrowserHostPlatform::MacOs,
+                    true,
+                    true,
+                    macos_13
+                ),
+                (BrowserOpenMode::External, true),
+                "{requested:?}"
+            );
+        }
+        // macOS 14 routes an embedded page through its per-webview proxy
+        // configuration, so a proxied connection embeds with no fallback.
+        for requested in [BrowserOpenMode::Auto, BrowserOpenMode::Embedded] {
+            assert_eq!(
+                resolve_proxied_open_mode(
+                    requested,
+                    BrowserHostPlatform::MacOs,
+                    true,
+                    true,
+                    macos_14
+                ),
+                (BrowserOpenMode::Embedded, false),
+                "{requested:?}"
+            );
+        }
+        // No proxy: macOS still embeds, and an explicit external choice is not
+        // reported as a proxy fallback. Wayland was already external anyway.
+        assert_eq!(
+            resolve_proxied_open_mode(
+                BrowserOpenMode::Auto,
+                BrowserHostPlatform::MacOs,
+                true,
+                false,
+                macos_14
+            ),
+            (BrowserOpenMode::Embedded, false)
+        );
+        assert_eq!(
+            resolve_proxied_open_mode(
+                BrowserOpenMode::External,
+                BrowserHostPlatform::MacOs,
+                true,
+                true,
+                macos_14
+            ),
+            (BrowserOpenMode::External, false)
+        );
+        assert_eq!(
+            resolve_proxied_open_mode(
+                BrowserOpenMode::Auto,
+                BrowserHostPlatform::LinuxWayland,
+                true,
+                true,
+                macos_14
+            ),
+            (BrowserOpenMode::External, false)
+        );
+    }
+
+    fn proxy(protocol: &str) -> ProxyConfig {
+        ProxyConfig {
+            protocol: protocol.to_string(),
+            host: "proxy.internal".to_string(),
+            port: 1080,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_socket_proxy_becomes_one_endpoint_per_engine() {
+        for (stored, scheme, chromium, webkit) in [
+            (
+                "http",
+                BrowserProxyScheme::Http,
+                "http://proxy.internal:1080",
+                "http://proxy.internal:1080",
+            ),
+            (
+                "https",
+                BrowserProxyScheme::Https,
+                "https://proxy.internal:1080",
+                "https://proxy.internal:1080",
+            ),
+            (
+                "socks5",
+                BrowserProxyScheme::Socks5,
+                "socks5://proxy.internal:1080",
+                "socks://proxy.internal:1080",
+            ),
+            (
+                "socks5h",
+                BrowserProxyScheme::Socks5,
+                "socks5://proxy.internal:1080",
+                "socks://proxy.internal:1080",
+            ),
+            (
+                "socks4",
+                BrowserProxyScheme::Socks4,
+                "socks4://proxy.internal:1080",
+                "socks://proxy.internal:1080",
+            ),
+        ] {
+            let spec = BrowserProxySpec::from_proxy(&proxy(stored)).unwrap();
+            assert_eq!(spec.scheme, scheme, "{stored}");
+            assert_eq!(spec.chromium_uri(), chromium, "{stored}");
+            assert_eq!(spec.webkit_uri(), webkit, "{stored}");
+            assert!(spec.supported_by_embedded(), "{stored}");
+        }
+    }
+
+    #[test]
+    fn an_ipv6_proxy_host_stays_bracketed() {
+        let mut entry = proxy("socks5");
+        entry.host = "2001:db8::1".to_string();
+        let spec = BrowserProxySpec::from_proxy(&entry).unwrap();
+        assert_eq!(spec.chromium_uri(), "socks5://[2001:db8::1]:1080");
+        assert_eq!(spec.webkit_uri(), "socks://[2001:db8::1]:1080");
+    }
+
+    #[test]
+    fn unsupported_and_unusable_proxies_are_reported_not_coerced() {
+        assert_eq!(
+            BrowserProxySpec::from_proxy(&proxy("proxycommand")),
+            Err(BrowserProxyError::CommandProxy)
+        );
+        assert_eq!(
+            BrowserProxySpec::from_proxy(&proxy("telnet")),
+            Err(BrowserProxyError::UnsupportedProtocol)
+        );
+        let mut missing_host = proxy("http");
+        missing_host.host = "  ".to_string();
+        assert_eq!(
+            BrowserProxySpec::from_proxy(&missing_host),
+            Err(BrowserProxyError::MissingHost)
+        );
+        let mut zero_port = proxy("http");
+        zero_port.port = 0;
+        assert_eq!(
+            BrowserProxySpec::from_proxy(&zero_port),
+            Err(BrowserProxyError::InvalidPort)
+        );
+
+        let mut authenticated = proxy("http");
+        authenticated.username = Some("user".to_string());
+        assert!(
+            !BrowserProxySpec::from_proxy(&authenticated)
+                .unwrap()
+                .supported_by_embedded()
+        );
+        let mut command = proxy("http");
+        command.command = Some("ssh -D 1080 bastion".to_string());
+        assert!(
+            !BrowserProxySpec::from_proxy(&command)
+                .unwrap()
+                .supported_by_embedded()
+        );
+    }
+
+    #[test]
+    fn the_relay_accepts_every_shared_proxy_shape() {
+        for protocol in ["http", "https", "socks5", "socks5h", "socks4", "socks4a"] {
+            assert!(
+                browser_proxy_routable(&proxy(protocol)).is_ok(),
+                "{protocol}"
+            );
+        }
+        // Credentials are no longer a configuration error: the relay keeps them
+        // in memory instead of putting them in a URL or a command line.
+        let mut authenticated = proxy("http");
+        authenticated.username = Some("user".into());
+        authenticated.password = Some("secret".into());
+        assert!(browser_proxy_routable(&authenticated).is_ok());
+
+        let mut command = proxy("proxycommand");
+        assert_eq!(
+            browser_proxy_routable(&command),
+            Err(BrowserProxyError::EmptyCommand)
+        );
+        command.command = Some("ssh -W %h:%p bastion".into());
+        assert!(browser_proxy_routable(&command).is_ok());
+        assert_eq!(
+            browser_proxy_routable(&proxy("telnet")),
+            Err(BrowserProxyError::UnsupportedProtocol)
+        );
+    }
+
+    #[test]
+    fn a_proxy_fingerprint_tracks_every_routing_field() {
+        use crate::models::network::ConnectionNetwork;
+
+        let network = ConnectionNetwork {
+            proxy_id: Some("proxy-1".into()),
+            proxy_jump_id: None,
+            host_key_alias: None,
+        };
+        let baseline = browser_proxy_fingerprint(Some(&network), Some(&proxy("socks5")));
+        assert!(baseline.is_some());
+        assert_eq!(
+            baseline,
+            browser_proxy_fingerprint(Some(&network), Some(&proxy("socks5")))
+        );
+        // No proxy and no jump means no relay is needed.
+        assert_eq!(
+            browser_proxy_fingerprint(Some(&ConnectionNetwork::default()), None),
+            None
+        );
+        assert_eq!(browser_proxy_fingerprint(None, None), None);
+        // A jump host alone still needs a relay.
+        let jump_only = ConnectionNetwork {
+            proxy_id: None,
+            proxy_jump_id: Some("jump-1".into()),
+            host_key_alias: None,
+        };
+        assert!(browser_proxy_fingerprint(Some(&jump_only), None).is_some());
+
+        let mut entry = proxy("socks5");
+        entry.host = "other.internal".into();
+        assert_ne!(
+            baseline,
+            browser_proxy_fingerprint(Some(&network), Some(&entry))
+        );
+        let mut entry = proxy("socks5");
+        entry.password = Some("changed".into());
+        assert_ne!(
+            baseline,
+            browser_proxy_fingerprint(Some(&network), Some(&entry))
+        );
+        let different_jump = ConnectionNetwork {
+            proxy_id: Some("proxy-1".into()),
+            proxy_jump_id: Some("jump-2".into()),
+            host_key_alias: None,
+        };
+        assert_ne!(
+            baseline,
+            browser_proxy_fingerprint(Some(&different_jump), Some(&proxy("socks5")))
         );
     }
 }

@@ -1074,6 +1074,8 @@
     "encodingFollowGlobal": "跟隨全域設定",
     "browserOpened": "已在系統瀏覽器中開啟 %{host}",
     "browserOpenFailed": "無法開啟 %{name}：%{error}",
+    "browserExternalLimited": "已在系統瀏覽器中開啟；連線的驗證、代理或憑證設定不會在外部瀏覽器中生效",
+    "browserProxyExternalFallback": "此平台的內嵌瀏覽器無法套用連線代理，已改用系統瀏覽器開啟；代理設定不會在外部瀏覽器中生效",
     "skippedUnsupported": "%{count} connection records could not be read. Their original data is retained. Upgrade the app or restore a valid backup; complete backup export is blocked."
   },
   "credentialAutofill": {
@@ -1476,8 +1478,10 @@
     "browserOpenModeAuto": "自動",
     "browserOpenModeEmbedded": "內嵌分頁",
     "browserOpenModeExternal": "系統瀏覽器",
-    "browserOpenModeHint": "Embedded mode on Windows uses an independently installed browser component. The system browser opens only the URL and cannot apply connection settings.",
-    "browserEmbeddedUnavailable": "Embedded browsing is unavailable on this system. The system browser can open plain URLs but cannot apply connection proxy, authentication or certificate settings.",
+    "browserOpenModeHint": "內嵌模式使用平台原生瀏覽器元件（Windows 為 WebView2，macOS 為 WKWebView，Linux X11 為 WebKitGTK）。系統瀏覽器僅開啟網址，不能套用連線設定；Wayland 會自動降級為系統瀏覽器。",
+    "browserEmbeddedUnavailable": "此系統不支援內嵌瀏覽器（例如 Wayland 工作階段）。可選擇系統瀏覽器開啟一般網址，但無法套用連線的代理、驗證或憑證設定。",
+    "browserNetworkDescription": "內嵌頁面會透過所選代理或 SSH 跳板存取該位址。需驗證的代理、ProxyCommand 與跳板機都經由獨立的本機回環中繼，憑證不會進入瀏覽器；跳板機優先於代理。改用系統瀏覽器開啟時此路由不生效。",
+    "browserProxyEmbeddedUnavailable": "此平台的內嵌瀏覽器無法套用連線代理（macOS 需要 14 或以上版本；Wayland 無法內嵌）。該連線將改以系統瀏覽器開啟，代理設定不會生效。",
     "ftpNetworkRouteDescription": "選擇跳板機時優先使用跳板，本頁代理不參與連線。存取跳板所需的代理請在該 SSH 連線上設定。",
     "ftpNetworkPlaintextDescription": "代理與跳板設定會隨連線一起儲存。",
     "ftpSecurityModeInvalid": "FTP 安全模式無效。",
@@ -1658,7 +1662,7 @@
     "browserAllowInvalidCertificates": "信任不受信任的憑證",
     "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
     "browserAddressSchemeHint": "只輸入主機名稱時按 https 開啟（例如 esxi.lan:8443）。設備只開放 80 埠時請寫完整的 http://。",
-    "browserAuthenticationLimits": "Saved accounts answer HTTP authentication only for the initial site origin. Form auto-login, SSH jump hosts and authenticated proxies are not supported; existing auto-type settings are retained."
+    "browserAuthenticationLimits": "儲存的帳號僅用於初始網址同源的 HTTP 驗證。網頁表單自動填入暫不支援，現有自動輸入設定仍會保留；需驗證的代理與 SSH 跳板可透過頁面的本機代理中繼使用。"
   },
   "dockerManager": {
     "actionRunning": "正在執行 Docker 操作...",
@@ -5759,7 +5763,7 @@
     "errorCredentialsRejectedAnonymous": "伺服器拒絕了這次登入，但連線裡只有密碼、沒有使用者名稱。請補上使用者名稱後儲存，再按重試；若伺服器要求 Windows 網域驗證（NTLM），使用者名稱密碼同樣無效，請改用「用系統瀏覽器開啟」。",
     "embeddedUnavailableFellBack": "內嵌開啟不可用（未偵測到 WebView2 執行階段，或目前平台不支援），已改用系統瀏覽器開啟。",
     "stop": "停止載入",
-    "jumpHostNotUsedForPages": "這個連線綁定的是跳板機通道，內嵌頁面暫時不會自動走它。請在連線的網路設定改用「代理」，或先用系統瀏覽器開啟。",
+    "proxyRelayFailed": "無法啟動本機代理中繼：%{error}。請檢查連線的網路設定後重試。",
     "errorProcessExited": "頁面行程已結束，頁面被關閉了。按重新整理可重新開啟。",
     "actionBlocked": "This browser action is not supported: %{action}",
     "credentialsUnavailable": "Cannot read the selected browser credentials. Check the connection account and retry.",

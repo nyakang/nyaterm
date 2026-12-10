@@ -1210,6 +1210,29 @@ fn browser_connection_stores_a_normalized_address_and_its_open_mode() {
 }
 
 #[test]
+fn browser_network_settings_survive_edit_save_reload() {
+    let root = TestTempDir::new("nyaterm-browser-network");
+    let store = ConnectionStore::open(&root).unwrap();
+    // A browser connection shares the same network block as the other
+    // connection types, so an imported or synced proxy reference must not be
+    // dropped when the connection is edited.
+    let original: SavedConnection = serde_json::from_value(json!({
+        "id":"web", "name":"BMC", "type":"browser",
+        "url":"https://bmc.internal",
+        "network":{"proxy_id":"proxy", "proxy_jump_id":"jump", "host_key_alias":"retained-alias"}
+    }))
+    .unwrap();
+    store.save_connection(&original).unwrap();
+    let editor = connection_editor_from_saved(store.get_connection("web").unwrap().unwrap(), false);
+    assert_eq!(editor.proxy_id.as_deref(), Some("proxy"));
+    let built = build_saved_connection_from_editor(&editor).unwrap();
+    assert_eq!(built.network, original.network);
+    save_editor_connection(&store, built, None, Some(ConnectionPasswordEdit::Keep)).unwrap();
+    let reloaded = store.get_connection("web").unwrap().unwrap();
+    assert_eq!(reloaded.network, original.network);
+}
+
+#[test]
 fn browser_connection_rejects_an_address_it_could_not_open() {
     let editor_source: SavedConnection = serde_json::from_value(json!({
         "id":"web", "name":"Web", "type":"browser", "url":"https://example.com"
