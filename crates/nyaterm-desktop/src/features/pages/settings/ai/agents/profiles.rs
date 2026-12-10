@@ -152,6 +152,18 @@ impl SettingsPanel {
         let help = editor.installation_help.contains(&id);
         let presentation = project(profile, &editor, status);
         let unavailable = execution_unavailable_key(profile);
+        let switch_label = t!(if profile.enabled {
+            "ai.acp.enabledStatus"
+        } else {
+            "ai.acp.disabledStatus"
+        })
+        .to_string();
+        let switch_tooltip_key = if profile.enabled {
+            "ai.acp.disableAgent"
+        } else {
+            "ai.acp.enableAgent"
+        };
+        let switch_tooltip = t!(switch_tooltip_key, agent = profile.name.as_str()).to_string();
         let enable_id = id.clone();
         let expand_id = id.clone();
         let copy_id = id.clone();
@@ -253,7 +265,15 @@ impl SettingsPanel {
                             .items_center()
                             .gap_2()
                             .text_size(px(12.))
-                            .child(t!("ai.acp.enable"))
+                            .child(
+                                div()
+                                    .debug_selector({
+                                        let id = id.clone();
+                                        move || format!("acp-status-{id}")
+                                    })
+                                    .text_color(rgb(palette.text_muted))
+                                    .child(switch_label),
+                            )
                             .child(
                                 div()
                                     .debug_selector({
@@ -264,6 +284,7 @@ impl SettingsPanel {
                                         NyaSwitch::new(format!("acp-{id}-enabled"))
                                             .checked(profile.enabled)
                                             .disabled(!profile.enabled && unavailable.is_some())
+                                            .tooltip(switch_tooltip)
                                             .on_click(cx.listener(move |panel, _, _, cx| {
                                                 panel.with_app(cx, |app, cx| {
                                                     app.edit_acp_profile(
