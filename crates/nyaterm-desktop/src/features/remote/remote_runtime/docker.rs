@@ -11,6 +11,9 @@ use crate::models::{DockerConfirmAction, DockerConfirmState, DockerTab, NavItem}
 use futures::StreamExt as _;
 use gpui::{Context, Window};
 use nyaterm_remote_ops::docker::DockerService;
+use nyaterm_remote_ops::docker::runtime::{
+    ContainerAuthorizationRequired, ContainerEngine, ContainerSelection,
+};
 use rust_i18n::t;
 
 fn submit_docker_job(
@@ -18,21 +21,33 @@ fn submit_docker_job(
     name: &'static str,
     ticket: RemoteJobTicket<DockerJobResult>,
     session_id: String,
-    run: impl FnOnce() -> Result<DockerJobOutput, String> + Send + 'static,
+    identity: super::host_tools::HostInteractionIdentity,
+    generation: u64,
+    run: impl FnOnce() -> anyhow::Result<DockerJobOutput> + Send + 'static,
 ) {
     let job_id = ticket.job_id;
     let tx = ticket.tx;
     let rejected_tx = tx.clone();
     let rejected_session_id = session_id.clone();
+    let rejected_identity = identity.clone();
     if let Err(error) = scheduler.submit_detached(name, move |_| {
         let _ = tx.unbounded_send(DockerJobResult {
             job_id,
+            identity,
+            generation,
             session_id,
-            result: run(),
+            result: match run() {
+                Err(error) if error.is::<ContainerAuthorizationRequired>() => {
+                    Ok(DockerJobOutput::AuthorizationRequired)
+                }
+                result => result.map_err(|error| error.to_string()),
+            },
         });
     }) {
         let _ = rejected_tx.unbounded_send(DockerJobResult {
             job_id,
+            identity: rejected_identity,
+            generation,
             session_id: rejected_session_id,
             result: Err(error.to_string()),
         });
@@ -70,6 +85,66 @@ fn fetch_docker_resource(
 }
 
 impl NyaTermApp {
+    pub(in crate::features) fn select_container_environment(
+        &mut self,
+        selection: ContainerSelection,
+        cx: &mut Context<Self>,
+    ) {
+        self.remote_ops.select_container(selection);
+        self.refresh_docker(cx);
+        cx.notify();
+    }
+
+    pub(in crate::features) fn authorize_container_environment(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use gpui::{IntoElement, Styled, div, prelude::*, px};
+        use nyaterm_ui::{NyaInput, NyaInputState};
+        if !self.remote_ops.docker_presentation().authorization_required {
+            return;
+        }
+        let generation = self.remote_ops.container_generation();
+        let identity = self.host_interaction_identity(cx);
+        let input = cx.new(|cx| NyaInputState::new(cx, "").masked(true));
+        let render_input = input.clone();
+        let submit_input = input.clone();
+        let cancel_input = input.clone();
+        self.open_form_dialog(
+            (
+                t!("containerManager.authorize").to_string(),
+                420.,
+                t!("common.confirm").to_string(),
+                move |_, _, _| {
+                    div()
+                        .w_full()
+                        .h(px(36.))
+                        .child(NyaInput::new(&render_input))
+                        .into_any_element()
+                },
+                move |app, _, cx| {
+                    let password: nyaterm_core::SecretString =
+                        submit_input.read(cx).value(cx).into();
+                    submit_input.update(cx, |input, cx| input.set_content("", cx));
+                    if app.host_interaction_identity(cx) == identity
+                        && app.remote_ops.container_generation() == generation
+                    {
+                        app.remote_ops.require_container_authorization(false);
+                        app.refresh_container_with_password(Some(password), cx);
+                    }
+                    true
+                },
+                move |_, cx| {
+                    cancel_input.update(cx, |input, cx| input.set_content("", cx));
+                },
+            ),
+            window,
+            cx,
+        );
+        window.focus(&input.read(cx).focus_handle(), cx);
+    }
+
     fn active_docker_runtime_context(
         &mut self,
         action: &str,
@@ -94,15 +169,27 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn refresh_docker(&mut self, cx: &mut Context<Self>) {
+        if self.remote_ops.docker_presentation().authorization_required {
+            return;
+        }
+        self.refresh_container_with_password(None, cx);
+    }
+
+    fn refresh_container_with_password(
+        &mut self,
+        password: Option<nyaterm_core::SecretString>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(context) = self.active_docker_runtime_context("inspecting Docker", cx) else {
             return;
         };
+        let request = self.remote_ops.container_request();
         let target = context.target;
         let docker_state = context.docker_state;
         let job_session_id = context.session_id;
         if self.remote_ops.docker_is_pending_for(&job_session_id) {
             self.remote_ops
-                .set_docker_status("Docker operation already running");
+                .set_docker_status("Container operation already running");
             cx.notify();
             return;
         }
@@ -113,24 +200,35 @@ impl NyaTermApp {
         if tab != DockerTab::Containers {
             self.remote_ops.mark_docker_resource_started(tab);
         }
-        self.remote_ops.set_docker_status("loading Docker overview");
+        self.remote_ops
+            .set_docker_status("loading container overview");
         submit_docker_job(
             &self.blocking_jobs,
             "docker-overview",
             ticket,
             job_session_id,
+            self.host_interaction_identity(cx),
+            self.remote_ops.container_generation(),
             move || {
-                (|| {
-                    let service = DockerService::with_target(target, docker_state);
-                    let overview = service.overview()?;
-                    let resource = overview
-                        .available
-                        .then(|| fetch_docker_resource(&service, tab))
-                        .flatten()
-                        .map(|result| result.map_err(|error| error.to_string()));
-                    Ok(DockerJobOutput::Overview { overview, resource })
-                })()
-                .map_err(|error: anyhow::Error| error.to_string())
+                let service = DockerService::resolve(target, docker_state, request, password)?;
+                let overview = match service.overview() {
+                    Ok(overview) => overview,
+                    Err(error) if error.is::<ContainerAuthorizationRequired>() => {
+                        return Err(error);
+                    }
+                    Err(error) => {
+                        return Ok(DockerJobOutput::ResolvedFailure {
+                            runtime: service.resolved_target().expect("resolved service").clone(),
+                            error: error.to_string(),
+                        });
+                    }
+                };
+                let resource = overview
+                    .available
+                    .then(|| fetch_docker_resource(&service, tab))
+                    .flatten()
+                    .map(|result| result.map_err(|error| error.to_string()));
+                Ok(DockerJobOutput::Overview { overview, resource })
             },
         );
         cx.notify();
@@ -150,10 +248,11 @@ impl NyaTermApp {
         if tab == DockerTab::Containers || !self.remote_ops.docker_can_prune() {
             return;
         }
-        let Some(context) = self.active_docker_runtime_context("reading Docker resources", cx)
+        let Some(context) = self.active_docker_runtime_context("reading Container resources", cx)
         else {
             return;
         };
+        let request = self.remote_ops.container_request();
         let job_session_id = context.session_id;
         if self.remote_ops.docker_is_pending_for(&job_session_id) {
             return;
@@ -161,18 +260,20 @@ impl NyaTermApp {
         let ticket = self.remote_ops.begin_docker_job(job_session_id.clone());
         self.remote_ops.mark_docker_resource_started(tab);
         self.remote_ops
-            .set_docker_status(format!("loading Docker {}", tab.label()));
+            .set_docker_status(format!("loading container {}", tab.label()));
         submit_docker_job(
             &self.blocking_jobs,
             "docker-resource",
             ticket,
             job_session_id,
+            self.host_interaction_identity(cx),
+            self.remote_ops.container_generation(),
             move || {
-                let service = DockerService::with_target(context.target, context.docker_state);
+                let service =
+                    DockerService::resolve(context.target, context.docker_state, request, None)?;
                 fetch_docker_resource(&service, tab)
                     .expect("resource tab has a Docker command")
                     .map(DockerJobOutput::Resource)
-                    .map_err(|error: anyhow::Error| error.to_string())
             },
         );
         cx.notify();
@@ -188,19 +289,20 @@ impl NyaTermApp {
         let Some(context) = self.active_docker_runtime_context("changing containers", cx) else {
             return;
         };
+        let request = self.remote_ops.container_request();
         let target = context.target;
         let docker_state = context.docker_state;
         let job_session_id = context.session_id;
         if self.remote_ops.docker_is_pending_for(&job_session_id) {
             self.remote_ops
-                .set_docker_status("Docker operation already running");
+                .set_docker_status("Container operation already running");
             cx.notify();
             return;
         }
 
         let ticket = self.remote_ops.begin_docker_job(job_session_id.clone());
         self.remote_ops.start_docker_container_action(format!(
-            "Docker {action} {}",
+            "Container {action} {}",
             compact_id(&container_id)
         ));
         submit_docker_job(
@@ -208,17 +310,16 @@ impl NyaTermApp {
             "docker-container-action",
             ticket,
             job_session_id,
+            self.host_interaction_identity(cx),
+            self.remote_ops.container_generation(),
             move || {
-                (|| {
-                    let service = DockerService::with_target(target, docker_state);
-                    service.container_action(&container_id, action)?;
-                    let overview = service.overview()?;
-                    Ok(DockerJobOutput::RefreshedAfterAction {
-                        label: format!("Docker {action} {}", compact_id(&container_id)),
-                        overview,
-                    })
-                })()
-                .map_err(|error: anyhow::Error| error.to_string())
+                let service = DockerService::resolve(target, docker_state, request, None)?;
+                service.container_action(&container_id, action)?;
+                let overview = service.overview()?;
+                Ok(DockerJobOutput::RefreshedAfterAction {
+                    label: format!("Container {action} {}", compact_id(&container_id)),
+                    overview,
+                })
             },
         );
         cx.notify();
@@ -232,12 +333,13 @@ impl NyaTermApp {
         let Some(context) = self.active_docker_runtime_context("reading Docker details", cx) else {
             return;
         };
+        let request = self.remote_ops.container_request();
         let target = context.target;
         let docker_state = context.docker_state;
         let job_session_id = context.session_id;
         if self.remote_ops.docker_is_pending_for(&job_session_id) {
             self.remote_ops
-                .set_docker_status("Docker operation already running");
+                .set_docker_status("Container operation already running");
             cx.notify();
             return;
         }
@@ -252,14 +354,15 @@ impl NyaTermApp {
             "docker-details",
             ticket,
             job_session_id,
+            self.host_interaction_identity(cx),
+            self.remote_ops.container_generation(),
             move || {
-                DockerService::with_target(target, docker_state)
+                DockerService::resolve(target, docker_state, request, None)?
                     .container_details(&container_id)
                     .map(|details| DockerJobOutput::Details {
                         container_id,
                         details,
                     })
-                    .map_err(|error: anyhow::Error| error.to_string())
             },
         );
         cx.notify();
@@ -277,8 +380,14 @@ impl NyaTermApp {
         container_id: String,
         cx: &mut Context<Self>,
     ) {
+        let Some(runtime) = self.remote_ops.container_request().resolved else {
+            return;
+        };
         self.send_docker_terminal_command(
-            format!("docker logs -f --tail 100 {}", shell_quote(&container_id)),
+            runtime.terminal_command(&format!(
+                "logs -f --tail 100 {}",
+                shell_quote(&container_id)
+            )),
             format!("following logs for {}", compact_id(&container_id)),
             cx,
         );
@@ -289,12 +398,15 @@ impl NyaTermApp {
         container_id: String,
         cx: &mut Context<Self>,
     ) {
+        let Some(runtime) = self.remote_ops.container_request().resolved else {
+            return;
+        };
         self.send_docker_terminal_command(
-            format!(
-                "docker exec -it {} sh -lc {}",
+            runtime.terminal_command(&format!(
+                "exec -it {} sh -lc {}",
                 shell_quote(&container_id),
                 shell_quote(DOCKER_SHELL_SELECTOR)
-            ),
+            )),
             format!("entering container {}", compact_id(&container_id)),
             cx,
         );
@@ -307,12 +419,20 @@ impl NyaTermApp {
         service_name: String,
         cx: &mut Context<Self>,
     ) {
+        let Some(runtime) = self.remote_ops.container_request().resolved else {
+            return;
+        };
+        if runtime.engine != ContainerEngine::Docker {
+            return;
+        }
+        let base = docker_compose_terminal_base(&project_name, config_files.as_deref());
         self.send_docker_terminal_command(
-            format!(
+            runtime.terminal_command(&format!(
                 "{} logs -f --tail 100 {}",
-                docker_compose_terminal_base(&project_name, config_files.as_deref()),
+                base.strip_prefix("docker ")
+                    .expect("Docker compose command"),
                 shell_quote(&service_name)
-            ),
+            )),
             format!("following compose logs for {service_name}"),
             cx,
         );
@@ -335,8 +455,20 @@ impl NyaTermApp {
         if !command.ends_with('\n') {
             command.push('\n');
         }
+        let session_id = self
+            .session
+            .active_id_owned()
+            .expect("session checked above");
+        if self.active_terminal_input_blocked()
+            || self.ensure_terminal_input_allowed(&session_id).is_err()
+        {
+            self.remote_ops
+                .set_docker_status("Terminal input is currently unavailable");
+            cx.notify();
+            return;
+        }
         self.shell.select_nav(NavItem::Workspace);
-        if self.send_terminal_input(command.into_bytes(), cx) {
+        if self.send_terminal_input_to_session(session_id, command.into_bytes(), cx) {
             self.remote_ops.set_docker_status(status);
             self.shell
                 .set_status(self.remote_ops.docker_status().to_string());
@@ -373,12 +505,13 @@ impl NyaTermApp {
         else {
             return;
         };
+        let request = self.remote_ops.container_request();
         let target = context.target;
         let docker_state = context.docker_state;
         let job_session_id = context.session_id;
         if self.remote_ops.docker_is_pending_for(&job_session_id) {
             self.remote_ops
-                .set_docker_status("Docker operation already running");
+                .set_docker_status("Container operation already running");
             cx.notify();
             return;
         }
@@ -393,15 +526,16 @@ impl NyaTermApp {
             "docker-compose-services",
             ticket,
             job_session_id,
+            self.host_interaction_identity(cx),
+            self.remote_ops.container_generation(),
             move || {
-                DockerService::with_target(target, docker_state)
+                DockerService::resolve(target, docker_state, request, None)?
                     .compose_services(&project_name, config_files.as_deref())
                     .map(|services| DockerJobOutput::ComposeServices {
                         key,
                         project_name,
                         services,
                     })
-                    .map_err(|error: anyhow::Error| error.to_string())
             },
         );
         cx.notify();
@@ -420,12 +554,13 @@ impl NyaTermApp {
         else {
             return;
         };
+        let request = self.remote_ops.container_request();
         let target = context.target;
         let docker_state = context.docker_state;
         let job_session_id = context.session_id;
         if self.remote_ops.docker_is_pending_for(&job_session_id) {
             self.remote_ops
-                .set_docker_status("Docker operation already running");
+                .set_docker_status("Container operation already running");
             cx.notify();
             return;
         }
@@ -439,27 +574,25 @@ impl NyaTermApp {
             "docker-compose-service-action",
             ticket,
             job_session_id,
+            self.host_interaction_identity(cx),
+            self.remote_ops.container_generation(),
             move || {
-                (|| {
-                    let service = DockerService::with_target(target, docker_state);
-                    service.compose_service_action(
-                        &project_name,
-                        config_files.as_deref(),
-                        &service_name,
-                        action,
-                    )?;
-                    let overview = service.overview()?;
-                    let services =
-                        service.compose_services(&project_name, config_files.as_deref())?;
-                    Ok(DockerJobOutput::ComposeServiceAction {
-                        key,
-                        service_name,
-                        action: action.to_string(),
-                        overview,
-                        services,
-                    })
-                })()
-                .map_err(|error: anyhow::Error| error.to_string())
+                let service = DockerService::resolve(target, docker_state, request, None)?;
+                service.compose_service_action(
+                    &project_name,
+                    config_files.as_deref(),
+                    &service_name,
+                    action,
+                )?;
+                let overview = service.overview()?;
+                let services = service.compose_services(&project_name, config_files.as_deref())?;
+                Ok(DockerJobOutput::ComposeServiceAction {
+                    key,
+                    service_name,
+                    action: action.to_string(),
+                    overview,
+                    services,
+                })
             },
         );
         cx.notify();
@@ -477,12 +610,13 @@ impl NyaTermApp {
         else {
             return;
         };
+        let request = self.remote_ops.container_request();
         let target = context.target;
         let docker_state = context.docker_state;
         let job_session_id = context.session_id;
         if self.remote_ops.docker_is_pending_for(&job_session_id) {
             self.remote_ops
-                .set_docker_status("Docker operation already running");
+                .set_docker_status("Container operation already running");
             cx.notify();
             return;
         }
@@ -497,27 +631,26 @@ impl NyaTermApp {
             "docker-compose-action",
             ticket,
             job_session_id,
+            self.host_interaction_identity(cx),
+            self.remote_ops.container_generation(),
             move || {
-                (|| {
-                    let service = DockerService::with_target(target, docker_state);
-                    service.compose_action(&project_name, config_files.as_deref(), action)?;
-                    let overview = service.overview()?;
-                    let service_result =
-                        service.compose_services(&project_name, config_files.as_deref());
-                    let (services, service_error) = match service_result {
-                        Ok(services) => (Some(services), None),
-                        Err(error) => (None, Some(error.to_string())),
-                    };
-                    Ok(DockerJobOutput::ComposeProjectAction {
-                        key,
-                        project_name,
-                        action: action.to_string(),
-                        overview,
-                        services,
-                        service_error,
-                    })
-                })()
-                .map_err(|error: anyhow::Error| error.to_string())
+                let service = DockerService::resolve(target, docker_state, request, None)?;
+                service.compose_action(&project_name, config_files.as_deref(), action)?;
+                let overview = service.overview()?;
+                let service_result =
+                    service.compose_services(&project_name, config_files.as_deref());
+                let (services, service_error) = match service_result {
+                    Ok(services) => (Some(services), None),
+                    Err(error) => (None, Some(error.to_string())),
+                };
+                Ok(DockerJobOutput::ComposeProjectAction {
+                    key,
+                    project_name,
+                    action: action.to_string(),
+                    overview,
+                    services,
+                    service_error,
+                })
             },
         );
         cx.notify();
@@ -529,8 +662,15 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let identity = self.host_interaction_identity(cx);
+        let generation = self.remote_ops.container_generation();
         let title = confirm.title.clone();
-        let detail = confirm.detail.clone();
+        let detail = self
+            .remote_ops
+            .container_request()
+            .resolved
+            .map(|runtime| format!("{}\n{}", runtime.description(), confirm.detail))
+            .unwrap_or_else(|| confirm.detail.clone());
         self.open_confirm_dialog(
             (
                 title,
@@ -538,7 +678,11 @@ impl NyaTermApp {
                 t!("common.confirm").to_string(),
                 true,
                 move |app, window, cx| {
-                    app.run_confirmed_docker_action(confirm.clone(), window, cx);
+                    if app.host_interaction_identity(cx) == identity
+                        && app.remote_ops.container_generation() == generation
+                    {
+                        app.run_confirmed_docker_action(confirm.clone(), window, cx);
+                    }
                     true
                 },
             ),
@@ -553,16 +697,17 @@ impl NyaTermApp {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(context) = self.active_docker_runtime_context("changing Docker resources", cx)
+        let Some(context) = self.active_docker_runtime_context("changing Container resources", cx)
         else {
             return;
         };
+        let request = self.remote_ops.container_request();
         let target = context.target;
         let docker_state = context.docker_state;
         let job_session_id = context.session_id;
         if self.remote_ops.docker_is_pending_for(&job_session_id) {
             self.remote_ops
-                .set_docker_status("Docker operation already running");
+                .set_docker_status("Container operation already running");
             cx.notify();
             return;
         }
@@ -575,62 +720,57 @@ impl NyaTermApp {
             "docker-confirmed-action",
             ticket,
             job_session_id,
+            self.host_interaction_identity(cx),
+            self.remote_ops.container_generation(),
             move || {
-                (|| {
-                    let label = confirm.title.clone();
-                    let service = DockerService::with_target(target, docker_state);
-                    match confirm.action {
-                        DockerConfirmAction::ContainerAction {
-                            container_id,
-                            action,
-                        } => {
-                            service.container_action(&container_id, action)?;
-                        }
-                        DockerConfirmAction::ImageRemove { image_id, force } => {
-                            service.image_remove(&image_id, force)?;
-                        }
-                        DockerConfirmAction::VolumeRemove { volume_name, force } => {
-                            service.volume_remove(&volume_name, force)?;
-                        }
-                        DockerConfirmAction::NetworkRemove { network_id } => {
-                            service.network_remove(&network_id)?;
-                        }
-                        DockerConfirmAction::ComposeAction {
-                            project_name,
-                            config_files,
-                            action,
-                        } => {
-                            service.compose_action(
-                                &project_name,
-                                config_files.as_deref(),
-                                action,
-                            )?;
-                            let key =
-                                docker_compose_project_key(&project_name, config_files.as_deref());
-                            let overview = service.overview()?;
-                            let service_result =
-                                service.compose_services(&project_name, config_files.as_deref());
-                            let (services, service_error) = match service_result {
-                                Ok(services) => (Some(services), None),
-                                Err(error) => (None, Some(error.to_string())),
-                            };
-                            return Ok(DockerJobOutput::ComposeProjectAction {
-                                key,
-                                project_name,
-                                action: action.to_string(),
-                                overview,
-                                services,
-                                service_error,
-                            });
-                        }
-                        DockerConfirmAction::Prune { volumes } => {
-                            service.system_prune(volumes)?;
-                        }
+                let label = confirm.title.clone();
+                let service = DockerService::resolve(target, docker_state, request, None)?;
+                match confirm.action {
+                    DockerConfirmAction::ContainerAction {
+                        container_id,
+                        action,
+                    } => {
+                        service.container_action(&container_id, action)?;
                     }
-                    let overview = service.overview()?;
-                    Ok(DockerJobOutput::RefreshedAfterAction { label, overview })
-                })()
-                .map_err(|error: anyhow::Error| error.to_string())
+                    DockerConfirmAction::ImageRemove { image_id, force } => {
+                        service.image_remove(&image_id, force)?;
+                    }
+                    DockerConfirmAction::VolumeRemove { volume_name, force } => {
+                        service.volume_remove(&volume_name, force)?;
+                    }
+                    DockerConfirmAction::NetworkRemove { network_id } => {
+                        service.network_remove(&network_id)?;
+                    }
+                    DockerConfirmAction::ComposeAction {
+                        project_name,
+                        config_files,
+                        action,
+                    } => {
+                        service.compose_action(&project_name, config_files.as_deref(), action)?;
+                        let key =
+                            docker_compose_project_key(&project_name, config_files.as_deref());
+                        let overview = service.overview()?;
+                        let service_result =
+                            service.compose_services(&project_name, config_files.as_deref());
+                        let (services, service_error) = match service_result {
+                            Ok(services) => (Some(services), None),
+                            Err(error) => (None, Some(error.to_string())),
+                        };
+                        return Ok(DockerJobOutput::ComposeProjectAction {
+                            key,
+                            project_name,
+                            action: action.to_string(),
+                            overview,
+                            services,
+                            service_error,
+                        });
+                    }
+                    DockerConfirmAction::Prune { volumes } => {
+                        service.system_prune(volumes)?;
+                    }
+                }
+                let overview = service.overview()?;
+                Ok(DockerJobOutput::RefreshedAfterAction { label, overview })
             },
         );
         cx.notify();
@@ -641,10 +781,13 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Some(runtime) = self.remote_ops.container_request().resolved else {
+            return;
+        };
         self.request_docker_confirm(
             DockerConfirmState {
-                title: "Docker system prune".to_string(),
-                detail: "docker system prune -f --volumes".to_string(),
+                title: format!("{} system prune", runtime.engine.label()),
+                detail: t!("dockerManager.pruneDesc").to_string(),
                 action: DockerConfirmAction::Prune { volumes: true },
             },
             window,
@@ -674,7 +817,7 @@ impl NyaTermApp {
                                 | DockerJobOutput::ComposeServiceAction { .. }
                                 | DockerJobOutput::ComposeProjectAction { .. })
                         );
-                        if this.apply_docker_event(event) {
+                        if this.apply_docker_event(event, cx) {
                             if active_session {
                                 if refresh_resource {
                                     this.refresh_docker_resource(cx);
@@ -698,7 +841,20 @@ impl NyaTermApp {
     }
 
     /// Apply one reply, reporting whether the UI needs a repaint.
-    fn apply_docker_event(&mut self, event: DockerJobResult) -> bool {
+    fn apply_docker_event(&mut self, event: DockerJobResult, cx: &Context<Self>) -> bool {
+        if event.generation != self.remote_ops.container_generation() {
+            return false;
+        }
+        if event.identity != self.host_interaction_identity(cx) {
+            if self
+                .remote_ops
+                .complete_docker_event(event.job_id, &event.session_id)
+            {
+                self.remote_ops.select_container(Default::default());
+                return true;
+            }
+            return false;
+        }
         if !self
             .remote_ops
             .complete_docker_event(event.job_id, &event.session_id)
@@ -711,8 +867,21 @@ impl NyaTermApp {
             // itself a state change worth painting.
             return true;
         }
-        let was_overview_refresh = self.remote_ops.docker_status() == "loading Docker overview";
+        let was_overview_refresh = self.remote_ops.docker_status() == "loading container overview";
         match event.result {
+            Ok(DockerJobOutput::ResolvedFailure { runtime, error }) => {
+                self.remote_ops.set_container_resolved(runtime);
+                if self.remote_ops.record_docker_refresh_failure() >= 3 {
+                    self.remote_ops.clear_docker_overview();
+                }
+                self.remote_ops
+                    .set_docker_status(format!("Container operation failed: {error}"));
+            }
+            Ok(DockerJobOutput::AuthorizationRequired) => {
+                self.remote_ops.require_container_authorization(true);
+                self.remote_ops
+                    .set_docker_status(t!("containerManager.authorizationRequired").to_string());
+            }
             Ok(DockerJobOutput::Overview { overview, resource }) => {
                 self.remote_ops.reset_docker_refresh_failures();
                 self.remote_ops
@@ -721,9 +890,9 @@ impl NyaTermApp {
                 if let Some(resource) = resource {
                     match resource {
                         Ok(resource) => self.remote_ops.apply_docker_resource(resource),
-                        Err(error) => self
-                            .remote_ops
-                            .set_docker_status(format!("Docker resource refresh failed: {error}")),
+                        Err(error) => self.remote_ops.set_docker_status(format!(
+                            "Container resource refresh failed: {error}"
+                        )),
                     }
                 }
                 self.shell
@@ -731,7 +900,8 @@ impl NyaTermApp {
             }
             Ok(DockerJobOutput::Resource(resource)) => {
                 self.remote_ops.apply_docker_resource(resource);
-                self.remote_ops.set_docker_status("Docker resources loaded");
+                self.remote_ops
+                    .set_docker_status("Container resources loaded");
                 self.shell
                     .set_status(self.remote_ops.docker_status().to_string());
             }
@@ -813,7 +983,7 @@ impl NyaTermApp {
                     self.remote_ops.clear_docker_overview();
                 }
                 self.remote_ops
-                    .set_docker_status(format!("Docker operation failed: {error}"));
+                    .set_docker_status(format!("Container operation failed: {error}"));
                 self.shell
                     .set_status(self.remote_ops.docker_status().to_string());
             }

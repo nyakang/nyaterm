@@ -192,6 +192,7 @@ fn docker_tab_menu_layer(content: impl IntoElement) -> Deferred {
 
 #[derive(Clone)]
 pub(crate) struct DockerRenderContext {
+    pub guard: crate::actions::ContainerInteractionToken,
     pub metrics: nyaterm_ui::sizing::UiMetrics,
     pub palette: ThemePalette,
     pub menu_bg: Rgba,
@@ -201,6 +202,7 @@ pub(crate) struct DockerRenderContext {
 mod compose;
 mod containers;
 mod controls;
+pub(crate) mod environment;
 mod resources;
 mod rows;
 #[cfg(test)]

@@ -594,6 +594,7 @@ impl Render for RemoteMonitorPanel {
                         search,
                         self.docker_container_scroll.clone(),
                         self.docker_resource_scroll.clone(),
+                        snapshot.key.host_identity,
                         cx,
                     )
                 }

@@ -23,6 +23,7 @@ pub(super) fn docker_compose_project_action_menu(
     cx: &mut Context<RemoteMonitorPanel>,
 ) -> impl IntoElement {
     let DockerRenderContext {
+        guard,
         palette,
         menu_bg,
         labels,
@@ -50,7 +51,7 @@ pub(super) fn docker_compose_project_action_menu(
             format!("compose-up-{short}"),
             labels.up.clone(),
             false,
-            cx.listener({
+            guard.listener(cx, {
                 let project_name = project_name.clone();
                 let config_files = config_files.clone();
                 move |panel, _, window, cx| {
@@ -74,7 +75,7 @@ pub(super) fn docker_compose_project_action_menu(
             format!("compose-restart-{short}"),
             labels.restart.clone(),
             false,
-            cx.listener({
+            guard.listener(cx, {
                 let project_name = project_name.clone();
                 let config_files = config_files.clone();
                 move |panel, _, window, cx| {
@@ -99,7 +100,7 @@ pub(super) fn docker_compose_project_action_menu(
             format!("compose-down-{short}"),
             labels.down.clone(),
             false,
-            cx.listener(move |panel, _, window, cx| {
+            guard.listener(cx, move |panel, _, window, cx| {
                 {
                     panel.dispatch(RemoteMonitorAction::CloseComposeMenu, cx);
                     panel.dispatch_in(
@@ -126,6 +127,7 @@ pub(super) fn docker_compose_service_action_menu(
     cx: &mut Context<RemoteMonitorPanel>,
 ) -> impl IntoElement {
     let DockerRenderContext {
+        guard,
         palette,
         menu_bg,
         labels,
@@ -159,7 +161,7 @@ pub(super) fn docker_compose_service_action_menu(
             format!("compose-svc-logs-{short}"),
             labels.logs.clone(),
             false,
-            cx.listener({
+            guard.listener(cx, {
                 let project_name = project_name.clone();
                 let config_files = config_files.clone();
                 let service_name = service_name.clone();
@@ -183,7 +185,7 @@ pub(super) fn docker_compose_service_action_menu(
             format!("compose-svc-enter-{short}"),
             labels.enter.clone(),
             !can_enter,
-            cx.listener(move |panel, _, _, cx| {
+            guard.listener(cx, move |panel, _, _, cx| {
                 {
                     panel.dispatch(RemoteMonitorAction::CloseComposeMenu, cx);
                     if let Some(container_id) = running_container_id.clone() {
@@ -198,7 +200,7 @@ pub(super) fn docker_compose_service_action_menu(
             format!("compose-svc-up-{short}"),
             labels.up.clone(),
             false,
-            cx.listener({
+            guard.listener(cx, {
                 let project_name = project_name.clone();
                 let config_files = config_files.clone();
                 let service_name = service_name.clone();
@@ -224,7 +226,7 @@ pub(super) fn docker_compose_service_action_menu(
             format!("compose-svc-stop-{short}"),
             labels.stop.clone(),
             false,
-            cx.listener({
+            guard.listener(cx, {
                 let project_name = project_name.clone();
                 let config_files = config_files.clone();
                 let service_name = service_name.clone();
@@ -250,7 +252,7 @@ pub(super) fn docker_compose_service_action_menu(
             format!("compose-svc-restart-{short}"),
             labels.restart.clone(),
             false,
-            cx.listener({
+            guard.listener(cx, {
                 let project_name = project_name.clone();
                 let config_files = config_files.clone();
                 let service_name = service_name.clone();

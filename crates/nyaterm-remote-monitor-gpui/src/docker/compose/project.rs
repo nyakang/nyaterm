@@ -40,6 +40,7 @@ pub(crate) fn docker_compose_panel(
     cx: &mut Context<RemoteMonitorPanel>,
 ) -> impl IntoElement {
     let DockerRenderContext {
+        guard: _,
         palette,
         ref labels,
         ..
@@ -92,6 +93,7 @@ fn docker_compose_project_row(
     cx: &mut Context<RemoteMonitorPanel>,
 ) -> impl IntoElement {
     let DockerRenderContext {
+        guard,
         palette,
         ref labels,
         ..
@@ -144,7 +146,7 @@ fn docker_compose_project_row(
                 .items_center()
                 .gap(px(10.))
                 .cursor_pointer()
-                .on_click(cx.listener({
+                .on_click(guard.listener(cx, {
                     let project_name = project_name.clone();
                     let config_files = config_files.clone();
                     move |panel, _, window, cx| {
@@ -200,7 +202,7 @@ fn docker_compose_project_row(
                                 format!("docker-compose-menu-{project_key}"),
                                 "icons/session/more.svg",
                                 t!("dockerManager.moreActions").to_string(),
-                                cx.listener({
+                                guard.listener(cx, {
                                     let menu_id = menu_id.clone();
                                     move |panel, _, _, cx| {
                                         {

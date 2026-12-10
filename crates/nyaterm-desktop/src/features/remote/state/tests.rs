@@ -1237,3 +1237,37 @@ fn docker_details_refresh_preserves_content_but_a_new_target_clears_it() {
     state.start_docker_details("b".into(), "loading".into());
     assert!(state.docker_presentation().details.is_none());
 }
+
+#[test]
+fn container_environment_switch_discards_old_jobs_details_and_authorization_prompt() {
+    use nyaterm_remote_ops::docker::runtime::ContainerSelection;
+    let mut state = RemoteOpsFeatureState::new(RemoteOpsFeatureFocus {});
+    state.apply_docker_overview(RemoteDockerOverview {
+        available: true,
+        containers: vec![docker_container("same-id", "docker-container")],
+        ..Default::default()
+    });
+    state.start_docker_details("same-id".into(), "loading".into());
+    let old = state.begin_docker_job("session".into());
+    let generation = state.container_generation();
+    state.require_container_authorization(true);
+    state.select_container(ContainerSelection::PodmanRoot);
+    assert_ne!(generation, state.container_generation());
+    assert_eq!(
+        state.container_request().selection,
+        ContainerSelection::PodmanRoot
+    );
+    assert!(state.container_request().resolved.is_none());
+    let presentation = state.docker_presentation();
+    assert!(presentation.overview.is_none());
+    assert!(presentation.details_container_id.is_none());
+    assert!(!presentation.authorization_required);
+    let current = state.begin_docker_job("session".into());
+    assert!(!state.complete_docker_event(old.job_id, "session"));
+    assert!(state.complete_docker_event(current.job_id, "session"));
+    state.reset_for_session_switch();
+    assert_eq!(
+        state.container_request().selection,
+        ContainerSelection::Automatic
+    );
+}

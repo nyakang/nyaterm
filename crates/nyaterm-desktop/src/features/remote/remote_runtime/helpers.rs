@@ -107,7 +107,12 @@ pub(super) fn docker_compose_terminal_base(
 pub(super) fn docker_overview_status(overview: &RemoteDockerOverview) -> String {
     if overview.available {
         format!(
-            "Docker {} · {} container(s)",
+            "{} {} · {} container(s)",
+            overview
+                .runtime
+                .as_ref()
+                .map(|r| r.description())
+                .unwrap_or_else(|| "Docker".into()),
             if overview.version.trim().is_empty() {
                 "available".to_string()
             } else {
@@ -116,7 +121,7 @@ pub(super) fn docker_overview_status(overview: &RemoteDockerOverview) -> String 
             overview.containers.len()
         )
     } else {
-        "Docker is not available on this SSH host".to_string()
+        "Container engine is unavailable on this host".to_string()
     }
 }
 

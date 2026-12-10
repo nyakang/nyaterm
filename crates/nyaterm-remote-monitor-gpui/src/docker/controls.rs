@@ -44,6 +44,7 @@ pub(crate) fn docker_tab_bar(
         loaded_resources,
     } = state;
     let DockerRenderContext {
+        guard,
         palette,
         menu_bg,
         metrics,
@@ -138,7 +139,7 @@ pub(crate) fn docker_tab_bar(
                 .selected_index_if_visible(
                     visible_tabs.iter().position(|(tab, _)| *tab == active_tab),
                 )
-                .on_select(cx.listener(move |panel, index: &usize, _, cx| {
+                .on_select(guard.listener(cx, move |panel, index: &usize, _, cx| {
                     {
                         let Some(tab) = visible_tab_values.get(*index).copied() else {
                             return;
@@ -157,7 +158,7 @@ pub(crate) fn docker_tab_bar(
                 "docker-tab-more",
                 more_label,
                 menu_open || more_active,
-                cx.listener(|panel, _, _, cx| {
+                guard.listener(cx, |panel, _, _, cx| {
                     {
                         panel.dispatch(RemoteMonitorAction::ToggleDockerTabMenu, cx);
                     };
@@ -186,7 +187,7 @@ pub(crate) fn docker_tab_bar(
                     label.clone(),
                     active_tab == tab,
                     compose_disabled,
-                    cx.listener(move |panel, _, _, cx| {
+                    guard.listener(cx, move |panel, _, _, cx| {
                         {
                             panel.dispatch(RemoteMonitorAction::SetDockerTab(tab), cx);
                         };

@@ -1,3 +1,6 @@
+mod podman;
+pub mod runtime;
+
 use crate::host::HostTarget;
 use nyaterm_transport::ssh_execution::{RemoteCommandOutput, ensure_remote_command_success};
 use nyaterm_transport::{SshMultiplexHandle, SshSessionConfig};
@@ -11,8 +14,8 @@ const COMPOSE_PS_JSON_END: &str = "COMPOSE_PS_JSON_END";
 
 #[derive(Debug, Clone, Serialize, Default, PartialEq)]
 pub struct DockerContainerStats {
-    pub cpu_percent: f64,
-    pub memory_percent: f64,
+    pub cpu_percent: Option<f64>,
+    pub memory_percent: Option<f64>,
     pub memory_usage: String,
     pub net_io: String,
     pub block_io: String,
@@ -106,6 +109,7 @@ pub struct DockerContainerDetails {
 
 #[derive(Debug, Clone, Serialize, Default, PartialEq)]
 pub struct RemoteDockerOverview {
+    pub runtime: Option<runtime::ContainerTarget>,
     pub available: bool,
     pub version: String,
     pub compose_available: bool,
@@ -120,12 +124,19 @@ pub struct RemoteDockerOverview {
 pub struct DockerService {
     target: HostTarget,
     elevation: DockerConnectionState,
+    runtime: Option<runtime::ContainerTarget>,
+    runtime_elevation: Option<DockerElevation>,
+    #[cfg(test)]
+    test_commands: Option<
+        std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<runtime::tests::Command>>>,
+    >,
 }
 
 /// Shared only by services belonging to the same live SSH connection.
 #[derive(Clone, Debug, Default)]
 pub struct DockerConnectionState {
     inner: std::sync::Arc<std::sync::Mutex<Option<DockerElevation>>>,
+    podman_root: std::sync::Arc<std::sync::Mutex<Option<DockerElevation>>>,
 }
 
 #[cfg(test)]
@@ -140,7 +151,7 @@ pub(crate) enum DockerElevation {
 
 fn docker_environment(command: &str) -> String {
     format!(
-        "export PATH=/usr/local/bin:/usr/bin:/bin:/var/packages/ContainerManager/target/usr/bin:/var/packages/Docker/target/usr/bin:$PATH; {command}"
+        "export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/var/packages/ContainerManager/target/usr/bin:/var/packages/Docker/target/usr/bin:$PATH; {command}"
     )
 }
 
@@ -200,7 +211,7 @@ version=$(docker version --format "{{.Server.Version}}" 2>/dev/null || true)
 version=$(printf "%s" "$version" | tr "\t\r\n" "   ")
 printf "DOCKER_VERSION\t%s\n" "$version"
 
-docker ps -a --no-trunc --format "CONTAINER\t{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.State}}\t{{.Ports}}\t{{.CreatedAt}}\t{{.Size}}" 2>/dev/null
+docker ps -a --no-trunc --format "CONTAINER\t{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.State}}\t{{.Ports}}\t{{.CreatedAt}}\t{{.Size}}" || exit $?
 
 if docker compose version >/dev/null 2>&1; then
   printf "COMPOSE_AVAILABLE\t1\n"
@@ -247,7 +258,14 @@ impl DockerService {
     }
 
     pub fn with_target(target: HostTarget, elevation: DockerConnectionState) -> Self {
-        Self { target, elevation }
+        Self {
+            target,
+            elevation,
+            runtime: None,
+            runtime_elevation: None,
+            #[cfg(test)]
+            test_commands: None,
+        }
     }
 
     pub fn with_multiplex(
@@ -266,17 +284,32 @@ impl DockerService {
     }
 
     pub fn overview(&self) -> anyhow::Result<RemoteDockerOverview> {
-        let output = self.exec(DOCKER_OVERVIEW_SCRIPT, DOCKER_TIMEOUT)?;
-        Ok(parse_docker_overview_output(&output.stdout))
+        if self.is_podman() {
+            return self.podman_overview();
+        }
+        let output = self.exec_success(
+            DOCKER_OVERVIEW_SCRIPT,
+            DOCKER_TIMEOUT,
+            "Docker overview failed",
+        )?;
+        let mut overview = parse_docker_overview_output(&output.stdout);
+        overview.runtime = self.runtime.clone();
+        Ok(overview)
     }
 
     pub fn images(&self) -> anyhow::Result<Vec<DockerImage>> {
+        if self.is_podman() {
+            return self.podman_images();
+        }
         let output =
             self.exec_success(DOCKER_IMAGES_SCRIPT, DOCKER_TIMEOUT, "Docker images failed")?;
         Ok(parse_docker_images_output(&output.stdout))
     }
 
     pub fn volumes(&self) -> anyhow::Result<Vec<DockerVolume>> {
+        if self.is_podman() {
+            return self.podman_volumes();
+        }
         let output = self.exec_success(
             DOCKER_VOLUMES_SCRIPT,
             DOCKER_TIMEOUT,
@@ -286,6 +319,9 @@ impl DockerService {
     }
 
     pub fn networks(&self) -> anyhow::Result<Vec<DockerNetwork>> {
+        if self.is_podman() {
+            return self.podman_networks();
+        }
         let output = self.exec_success(
             DOCKER_NETWORKS_SCRIPT,
             DOCKER_TIMEOUT,
@@ -295,6 +331,7 @@ impl DockerService {
     }
 
     pub fn compose_projects(&self) -> anyhow::Result<Vec<DockerComposeProject>> {
+        self.require_compose()?;
         let output = self.exec_success(
             DOCKER_COMPOSE_PROJECTS_SCRIPT,
             DOCKER_TIMEOUT,
@@ -304,6 +341,9 @@ impl DockerService {
     }
 
     pub fn container_details(&self, container_id: &str) -> anyhow::Result<DockerContainerDetails> {
+        if self.is_podman() {
+            return self.podman_details(container_id);
+        }
         let output = self.exec_success(
             &docker_container_details_script(container_id),
             DOCKER_TIMEOUT,
@@ -316,6 +356,9 @@ impl DockerService {
         &self,
         container_id: &str,
     ) -> anyhow::Result<Option<DockerContainerStats>> {
+        if self.is_podman() {
+            return self.podman_stats(container_id);
+        }
         let command = format!(
             "docker stats --no-stream --no-trunc --format \"CONTAINER_STATS\\t{{{{.ID}}}}\\t{{{{.CPUPerc}}}}\\t{{{{.MemUsage}}}}\\t{{{{.MemPerc}}}}\\t{{{{.NetIO}}}}\\t{{{{.BlockIO}}}}\\t{{{{.PIDs}}}}\" {}",
             sh_quote(container_id)
@@ -331,14 +374,14 @@ impl DockerService {
         action: &str,
     ) -> anyhow::Result<RemoteCommandOutput> {
         let action = normalize_container_action(action)?;
-        let command = format!("docker {action} {}", sh_quote(container_id));
-        self.exec_success(&command, DOCKER_TIMEOUT, "Docker container action failed")
+        let command = format!("{action} {}", sh_quote(container_id));
+        self.engine_exec_success(&command, DOCKER_TIMEOUT, "Container action failed")
     }
 
     pub fn image_remove(&self, image_id: &str, force: bool) -> anyhow::Result<RemoteCommandOutput> {
         let force_arg = if force { " -f" } else { "" };
-        let command = format!("docker image rm{force_arg} {}", sh_quote(image_id));
-        self.exec_success(&command, DOCKER_TIMEOUT, "Docker image remove failed")
+        let command = format!("image rm{force_arg} {}", sh_quote(image_id));
+        self.engine_exec_success(&command, DOCKER_TIMEOUT, "Container image remove failed")
     }
 
     pub fn volume_remove(
@@ -347,19 +390,19 @@ impl DockerService {
         force: bool,
     ) -> anyhow::Result<RemoteCommandOutput> {
         let force_arg = if force { " -f" } else { "" };
-        let command = format!("docker volume rm{force_arg} {}", sh_quote(volume_name));
-        self.exec_success(&command, DOCKER_TIMEOUT, "Docker volume remove failed")
+        let command = format!("volume rm{force_arg} {}", sh_quote(volume_name));
+        self.engine_exec_success(&command, DOCKER_TIMEOUT, "Container volume remove failed")
     }
 
     pub fn network_remove(&self, network_id: &str) -> anyhow::Result<RemoteCommandOutput> {
-        let command = format!("docker network rm {}", sh_quote(network_id));
-        self.exec_success(&command, DOCKER_TIMEOUT, "Docker network remove failed")
+        let command = format!("network rm {}", sh_quote(network_id));
+        self.engine_exec_success(&command, DOCKER_TIMEOUT, "Container network remove failed")
     }
 
     pub fn system_prune(&self, volumes: bool) -> anyhow::Result<RemoteCommandOutput> {
         let volumes_arg = if volumes { " --volumes" } else { "" };
-        self.exec_success(
-            &format!("docker system prune -f{volumes_arg}"),
+        self.engine_exec_success(
+            &format!("system prune -f{volumes_arg}"),
             DOCKER_TIMEOUT,
             "Docker system prune failed",
         )
@@ -371,8 +414,8 @@ impl DockerService {
         tail: u32,
     ) -> anyhow::Result<RemoteCommandOutput> {
         let tail = tail.clamp(10, 2000);
-        let command = format!("docker logs --tail {tail} {}", sh_quote(container_id));
-        self.exec(&command, DOCKER_LOG_TIMEOUT)
+        let command = format!("logs --tail {tail} {}", sh_quote(container_id));
+        self.engine_exec(&command, DOCKER_LOG_TIMEOUT)
     }
 
     pub fn compose_action(
@@ -381,6 +424,7 @@ impl DockerService {
         config_files: Option<&str>,
         action: &str,
     ) -> anyhow::Result<RemoteCommandOutput> {
+        self.require_compose()?;
         let action = normalize_compose_action(action)?;
         let mut command = build_compose_base_command(project_name, config_files);
         command.push(' ');
@@ -400,6 +444,7 @@ impl DockerService {
         project_name: &str,
         config_files: Option<&str>,
     ) -> anyhow::Result<Vec<DockerComposeService>> {
+        self.require_compose()?;
         let base = build_compose_base_command(project_name, config_files);
         let command = format!(
             "{COMPOSE_COMMAND_SETUP}services_output=$({base} config --services) || exit $?; \
@@ -421,6 +466,7 @@ impl DockerService {
         service_name: &str,
         action: &str,
     ) -> anyhow::Result<RemoteCommandOutput> {
+        self.require_compose()?;
         let action = normalize_compose_service_action(action)?;
         let mut command = build_compose_base_command(project_name, config_files);
         command.push(' ');
@@ -444,6 +490,24 @@ impl DockerService {
         timeout: Duration,
     ) -> anyhow::Result<RemoteCommandOutput> {
         self.target.ensure_probes_allowed()?;
+        #[cfg(test)]
+        if let Some(commands) = &self.test_commands {
+            let expected = commands
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("unexpected command");
+            assert!(
+                command.contains(&expected.contains),
+                "unexpected command kind"
+            );
+            assert_eq!(input.is_some(), expected.password);
+            return Ok(RemoteCommandOutput {
+                stdout: expected.stdout,
+                stderr: expected.stderr,
+                exit_status: Some(expected.status),
+            });
+        }
         self.target.run_raw(command, input, timeout)
     }
 
@@ -559,7 +623,7 @@ impl DockerService {
             .lock()
             .map_err(|_| anyhow::anyhow!("Docker authorization state unavailable"))?
             .clone();
-        let elevation = match cached {
+        let elevation = match self.runtime_elevation.clone().or(cached) {
             Some(cached) => cached,
             None => {
                 let detected = self.detect_elevation()?;
@@ -586,6 +650,26 @@ impl DockerService {
                 timeout,
             ),
         }
+    }
+
+    fn engine_exec(
+        &self,
+        arguments: &str,
+        timeout: Duration,
+    ) -> anyhow::Result<RemoteCommandOutput> {
+        if self.is_podman() {
+            self.podman_exec(arguments, timeout)
+        } else {
+            self.exec(&format!("docker {arguments}"), timeout)
+        }
+    }
+    fn engine_exec_success(
+        &self,
+        arguments: &str,
+        timeout: Duration,
+        context: &str,
+    ) -> anyhow::Result<RemoteCommandOutput> {
+        ensure_remote_command_success(self.engine_exec(arguments, timeout)?, context)
     }
 
     fn exec_success(
@@ -834,8 +918,13 @@ pub fn normalize_compose_service_action(action: &str) -> anyhow::Result<&'static
     }
 }
 
-fn parse_percent(value: &str) -> f64 {
-    value.trim().trim_end_matches('%').parse().unwrap_or(0.0)
+fn parse_percent(value: &str) -> Option<f64> {
+    value
+        .trim()
+        .trim_end_matches('%')
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite() && *value >= 0.)
 }
 
 fn split_container_details_output(output: &str) -> (String, String) {
@@ -1263,7 +1352,7 @@ mod tests {
         assert_eq!(details.command, "run server");
         assert_eq!(details.mounts[0].destination, "/app");
         assert_eq!(details.networks[0].name, "bridge");
-        assert_eq!(details.stats.unwrap().cpu_percent, 1.25);
+        assert_eq!(details.stats.unwrap().cpu_percent, Some(1.25));
     }
 
     #[test]

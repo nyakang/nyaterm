@@ -115,7 +115,9 @@ impl NyaTermApp {
         if self.local_host_tools_unsupported() || !self.session.active_remote_probes_enabled() {
             return false;
         }
-        if self.remote_ops.docker_is_pending() {
+        if self.remote_ops.docker_is_pending()
+            || self.remote_ops.docker_presentation().authorization_required
+        {
             return false;
         }
         let interval = self.settings.summary().ui_docker_manager_interval.max(3);

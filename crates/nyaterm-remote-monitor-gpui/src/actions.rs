@@ -5,9 +5,17 @@ use gpui::{App, Window};
 use std::rc::Rc;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HostInteractionToken(pub u64);
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ContainerInteractionToken {
+    pub host: HostInteractionToken,
+    pub generation: u64,
+}
 pub type RemoteMonitorActionHandler =
     Rc<dyn Fn(RemoteMonitorAction, Option<&mut Window>, &mut App) -> bool>;
 pub enum RemoteMonitorAction {
+    CheckContainer(ContainerInteractionToken),
+    SelectContainer(nyaterm_remote_ops::docker::runtime::ContainerSelection),
+    AuthorizeContainer,
     Tick(RemoteMonitorKind),
     CheckHost(HostInteractionToken),
     CopyProcess(String, &'static str),

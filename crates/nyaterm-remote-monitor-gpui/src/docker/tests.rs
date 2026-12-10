@@ -90,6 +90,7 @@ impl Render for DockerListFixture {
                 self.search.clone(),
                 self.scroll.clone(),
                 self.scroll.clone(),
+                Default::default(),
                 cx,
             )
         })
@@ -157,6 +158,9 @@ fn fixture(
         RemoteMonitorPanel::new(
             RemoteMonitorKind::Docker,
             Rc::new(move |action, _, _| {
+                if matches!(action, RemoteMonitorAction::CheckContainer(_)) {
+                    return true;
+                }
                 events.borrow_mut().push(action);
                 true
             }),
@@ -171,6 +175,10 @@ fn fixture(
         palette: nyaterm_ui::theme_palette("github-dark"),
         metrics: UiMetrics::default(),
         state: DockerPresentationState {
+            selection: Default::default(),
+            resolved: None,
+            generation: 0,
+            authorization_required: false,
             overview: Some(Arc::new(overview(count))),
             loaded_resources: TABS.into_iter().collect(),
             status: String::new(),
@@ -251,8 +259,8 @@ fn docker_rows_keep_two_lines_and_actions_inside_narrow_panels() {
                 assert_eq!(next.top(), row.bottom(), "no card gaps");
                 assert_eq!(
                     row.top(),
-                    px(metrics.choose(88., 80.)),
-                    "search and tabs directly precede the list"
+                    px(metrics.choose(88., 80.) + 4. + metrics.form_control_height()),
+                    "engine selector, search and tabs directly precede the list"
                 );
                 assert!(
                     title.right() <= row.right() - px(36.),
