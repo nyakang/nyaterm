@@ -234,13 +234,20 @@ class PackageNativeTests(unittest.TestCase):
                     self.assertIn(f"{identity.macos_bundle_name}/Contents/MacOS/NyaTerm", handle.getnames())
 
     def test_base_macos_bundle_signs_mcp_without_optional_native_resources(self) -> None:
-        with staged_package("aarch64-apple-darwin") as (root, binary, info):
-            with mock.patch.object(package_native, "run") as run:
-                package_native.create_macos_packages(binary, info, "2.0.0", "2.0.0")
-            commands = [call.args[0] for call in run.call_args_list]
-            self.assertTrue(any(command[0] == "codesign" and command[-1].endswith("nyaterm-mcp") for command in commands))
-            with tarfile.open(next((root / "dist").glob("*.tar.gz"))) as archive:
-                self.assertFalse(any("/spice/" in name or "/adb/" in name or "-helper" in name for name in archive.getnames()))
+        for target in ("x86_64-apple-darwin", "aarch64-apple-darwin"):
+            with self.subTest(target=target), staged_package(target) as (root, binary, info):
+                with mock.patch.object(package_native, "run") as run:
+                    package_native.create_macos_packages(binary, info, "2.0.0", "2.0.0")
+                commands = [call.args[0] for call in run.call_args_list]
+                self.assertTrue(any(command[0] == "codesign" and command[-1].endswith("nyaterm-mcp") for command in commands))
+                with tarfile.open(next((root / "dist").glob("*.tar.gz"))) as archive:
+                    self.assertFalse(any("/spice/" in name or "/adb/" in name or "-helper" in name for name in archive.getnames()))
+                    binaries = {
+                        member.name.removeprefix("NyaTerm.app/Contents/MacOS/")
+                        for member in archive.getmembers()
+                        if member.isfile() and member.name.startswith("NyaTerm.app/Contents/MacOS/")
+                    }
+                    self.assertEqual(binaries, {"NyaTerm", "nyaterm-mcp"})
 
     def test_nsis_base_installer_does_not_own_optional_component_directories(self) -> None:
         with staged_package("x86_64-pc-windows-msvc") as (root, binary, info):

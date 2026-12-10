@@ -30,6 +30,20 @@ def gate(job: str, values: dict[str, object]) -> bool:
 
 
 class ReleaseWorkflowTests(unittest.TestCase):
+    def test_packaged_macos_archive_runs_the_updater_validation(self) -> None:
+        package = WORKFLOW.with_name("native-package.yml").read_text(encoding="utf-8")
+        validation = re.search(
+            r"      - name: Test macOS updater against packaged archive\n(.*?)(?=      - name:)",
+            package, re.S,
+        ).group(1)
+        self.assertIn("if: runner.os == 'macOS'", validation)
+        self.assertIn('export NYATERM_TEST_MACOS_ARCHIVE=', validation)
+        self.assertIn('NyaTerm_${ARTIFACT_VERSION}_macos_${arch}.app.tar.gz', validation)
+        self.assertIn(
+            "cargo test -p nyaterm-updater --lib --locked macos_release_archive_validation -- --ignored",
+            validation,
+        )
+
     def test_packaged_portable_zip_runs_the_updater_round_trip_test(self) -> None:
         package = WORKFLOW.with_name("native-package.yml").read_text(encoding="utf-8")
         validation = re.search(

@@ -171,6 +171,17 @@ jobs:
           python scripts/release/verify_native_package.py
           --target "${TARGET}" --version "${VERSION}"
           --artifact-version "${ARTIFACT_VERSION}" --dist dist
+      - name: Test macOS updater against packaged archive
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          ARTIFACT_VERSION: ${{ inputs.artifact_version }}
+        run: |
+          arch=x64
+          if [[ "${TARGET}" == 'aarch64-apple-darwin' ]]; then arch=arm64; fi
+          export NYATERM_TEST_MACOS_ARCHIVE="${PWD}/dist/NyaTerm_${ARTIFACT_VERSION}_macos_${arch}.app.tar.gz"
+          cargo test -p nyaterm-updater --lib --locked macos_release_archive_validation -- --ignored
       # Run host tests even when the package contains ARM64 executables.
       - name: Configure MSVC for host tests
         if: runner.os == 'Windows'

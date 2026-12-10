@@ -19,6 +19,7 @@ from pathlib import Path, PurePosixPath
 
 import package_native
 import linux_appimage
+import macos_bundle
 import windows_msi
 import windows_portable
 from native_headers import elf_machine, macho_cpu_type, pe_header_offset, pe_machine
@@ -681,7 +682,7 @@ def verify_windows_msi(path: Path, target: str, version: str) -> None:
 def verify_macos_archive(path: Path, target: str, version: str) -> None:
     identity = package_native.release_identity(version)
     bundle = identity.macos_bundle_name
-    executable = f"{bundle}/Contents/MacOS/NyaTerm"
+    executable = f'{bundle}/Contents/MacOS/{macos_bundle.LAYOUT["executable"]}'
     helpers = [f"{bundle}/Contents/MacOS/{name}" for name in helper_filenames(target)]
     info_plist = f"{bundle}/Contents/Info.plist"
     version_file = f"{bundle}/Contents/Resources/VERSION"
@@ -714,7 +715,7 @@ def verify_macos_archive(path: Path, target: str, version: str) -> None:
     for field in ("CFBundleDisplayName", "CFBundleName"):
         if plist.get(field) != identity.display_name:
             raise RuntimeError(f"{path.name} contains the wrong {field}")
-    if plist.get("CFBundleExecutable") != "NyaTerm" or plist.get("CFBundleVersion") != version:
+    if plist.get("CFBundleExecutable") != macos_bundle.LAYOUT["executable"] or plist.get("CFBundleVersion") != version:
         raise RuntimeError(f"{path.name} contains inconsistent bundle metadata")
     verify_macos_url_scheme(plist, path.name, identity)
     expected_cpu = {
@@ -750,7 +751,7 @@ def verify_dmg(path: Path, version: str) -> None:
     try:
         if not mount_point:
             raise RuntimeError(f"{path.name} did not expose a mounted volume")
-        executable = Path(mount_point) / identity.macos_bundle_name / "Contents" / "MacOS" / "NyaTerm"
+        executable = Path(mount_point) / identity.macos_bundle_name / "Contents" / "MacOS" / macos_bundle.LAYOUT["executable"]
         bundle = Path(mount_point) / identity.macos_bundle_name
         plist = plistlib.loads((bundle / "Contents" / "Info.plist").read_bytes())
         if plist.get("CFBundleIdentifier") != identity.macos_identifier or plist.get("CFBundleDisplayName") != identity.display_name:
