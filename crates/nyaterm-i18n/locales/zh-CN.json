@@ -3996,6 +3996,8 @@
     "interactionEncoding": "编码",
     "interactionEncodingDesc": "配置终端数据流的默认字符编码。",
     "keepAliveInterval": "Keep-Alive 间隔 (秒)",
+    "duplicateInheritCwd": "复制/复用 SSH 会话时继承工作目录",
+    "duplicateInheritCwdDesc": "新会话使用源终端最近上报的目录。需要可识别的 Shell；有显式启动命令或登录后命令时跳过。",
     "reconnectRestoreCwd": "重连后恢复工作目录",
     "reconnectRestoreCwdDesc": "将 SSH 会话恢复到最后可信的工作目录。",
     "serialReconnectEnter": "串口重连后自动发送回车",

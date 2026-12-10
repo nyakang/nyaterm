@@ -143,6 +143,7 @@ impl TerminalFeatureState {
         let entries = frames
             .into_iter()
             .map(|(session_id, frame)| {
+                self.cancel_pending_automatic_input(&session_id);
                 self.view.surfaces.remove(&session_id);
                 self.layout.session_surface_bounds.remove(&session_id);
                 self.layout
@@ -312,6 +313,7 @@ impl TerminalFeatureState {
     }
 
     pub(in crate::features) fn remove_frame_session(&mut self, session_id: &str) {
+        self.cancel_pending_automatic_input(session_id);
         self.editing.sessions.remove(session_id);
         self.view.views.remove(session_id);
         self.view

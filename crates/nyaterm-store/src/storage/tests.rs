@@ -10713,3 +10713,58 @@ fn et_connections_preserve_extensions_credentials_and_native_backup_compatibilit
     ConnectionStore::import_config_database(&restored_dir, None, &backup_path).unwrap();
     assert_et(&ConnectionStore::open(&restored_dir).unwrap());
 }
+
+#[test]
+fn duplicate_directory_settings_default_off_round_trip_and_preserve_future_values() {
+    let dir = unique_temp_dir("duplicate-directory-settings");
+    {
+        let store = ConnectionStore::open(&dir).unwrap();
+        store
+            .save_settings_value(&serde_json::json!({
+                "terminal": {"reconnect_restore_cwd": true, "future": {"keep": true}},
+                "future_root": [99]
+            }))
+            .unwrap();
+        let mut settings = store.load_app_settings_summary().unwrap();
+        assert!(!settings.terminal_duplicate_inherit_cwd);
+        for enabled in [true, false, true] {
+            settings.terminal_duplicate_inherit_cwd = enabled;
+            let saved = store.save_terminal_settings(&settings).unwrap();
+            assert_eq!(saved.terminal_duplicate_inherit_cwd, enabled);
+            let raw = store.load_settings_value().unwrap();
+            assert_eq!(raw["terminal"]["duplicate_inherit_cwd"], enabled);
+            assert_eq!(raw["terminal"]["reconnect_restore_cwd"], true);
+            assert_eq!(raw["terminal"]["future"]["keep"], true);
+            assert_eq!(raw["future_root"][0], 99);
+        }
+    }
+    let store = ConnectionStore::open(&dir).unwrap();
+    assert!(
+        store
+            .load_app_settings_summary()
+            .unwrap()
+            .terminal_duplicate_inherit_cwd
+    );
+    for future in [
+        serde_json::json!({"future": true}),
+        serde_json::json!("future"),
+    ] {
+        store
+            .save_settings_value(&serde_json::json!({
+                "terminal": {"duplicate_inherit_cwd": future, "other": 42}
+            }))
+            .unwrap();
+        let mut settings = store.load_app_settings_summary().unwrap();
+        assert!(!settings.terminal_duplicate_inherit_cwd);
+        store.save_terminal_settings(&settings).unwrap();
+        assert_eq!(
+            store.load_settings_value().unwrap()["terminal"]["duplicate_inherit_cwd"],
+            future
+        );
+        settings.terminal_duplicate_inherit_cwd = true;
+        store.save_terminal_settings(&settings).unwrap();
+        let raw = store.load_settings_value().unwrap();
+        assert_eq!(raw["terminal"]["duplicate_inherit_cwd"], true);
+        assert_eq!(raw["terminal"]["other"], 42);
+    }
+}

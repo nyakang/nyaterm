@@ -8,6 +8,7 @@ use crate::features::formatting::{normalize_startup_command, short_id};
 use crate::features::shell::tray::minimize_window_if_supported;
 use crate::features::{AppLifecycleEvent, NyaTermApp};
 use crate::models::StartupCommandRequest;
+use crate::models::session::StartupCommandOrigin;
 use crate::terminal::INITIAL_TERMINAL_BANNER;
 use crate::terminal::initial_terminal_screen;
 
@@ -15,21 +16,45 @@ impl NyaTermApp {
     pub(in crate::features) fn schedule_startup_command(
         &mut self,
         session_id: String,
-        startup_command: StartupCommandRequest,
+        mut startup_command: StartupCommandRequest,
         cx: &mut Context<Self>,
     ) {
+        if let StartupCommandOrigin::InheritedDirectory { input_token } =
+            &mut startup_command.origin
+        {
+            if !self.settings.summary().terminal_duplicate_inherit_cwd {
+                self.terminal.cancel_pending_automatic_input(&session_id);
+                return;
+            }
+            if input_token.is_none() {
+                *input_token = Some(
+                    self.terminal
+                        .begin_directory_inheritance(session_id.clone()),
+                );
+            }
+        }
+        let waiting_for_shell_context = startup_command.is_directory_inheritance()
+            && self.commands.command_context(&session_id).is_none();
         if let Some(metadata) = self.session.metadata_mut(&session_id) {
             if metadata.disconnected
                 || metadata.ssh_runtime_mode()
                     == Some(nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp)
             {
+                if startup_command.is_directory_inheritance() {
+                    self.terminal.cancel_pending_automatic_input(&session_id);
+                }
                 return;
             }
-            if metadata.ssh_config.is_some() && metadata.confirmed_ssh_runtime_mode.is_none() {
+            if metadata.ssh_config.is_some()
+                && (metadata.confirmed_ssh_runtime_mode.is_none() || waiting_for_shell_context)
+            {
                 metadata.pending_ssh_startup_command = Some(startup_command);
                 return;
             }
         } else {
+            if startup_command.is_directory_inheritance() {
+                self.terminal.cancel_pending_automatic_input(&session_id);
+            }
             return;
         }
         let command = normalize_startup_command(&startup_command.command);
@@ -48,6 +73,19 @@ impl NyaTermApp {
                     .await;
             }
             let _ = this.update(cx, |this, cx| {
+                if let StartupCommandOrigin::InheritedDirectory { input_token } =
+                    startup_command.origin
+                {
+                    // Consume ownership even if the new connection ended up in
+                    // a different runtime mode or the setting was disabled.
+                    if !input_token.is_some_and(|token| {
+                        this.terminal.take_directory_inheritance(&session_id, token)
+                    }) || !this.settings.summary().terminal_duplicate_inherit_cwd
+                        || !this.session_supports_directory_inheritance(&session_id)
+                    {
+                        return;
+                    }
+                }
                 if this
                     .session
                     .metadata(&session_id)
@@ -152,7 +190,7 @@ impl NyaTermApp {
         session_id: String,
         cx: &mut Context<Self>,
     ) {
-        self.terminal.cancel_serial_reconnect_enter(&session_id);
+        self.terminal.cancel_pending_automatic_input(&session_id);
         if self.hide_referenced_session_tab(&session_id, cx) {
             return;
         }

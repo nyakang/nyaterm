@@ -3996,6 +3996,8 @@
     "interactionEncoding": "エンコーディング",
     "interactionEncodingDesc": "ターミナルストリームの既定文字エンコーディングを設定します。",
     "keepAliveInterval": "キープアライブ間隔（秒）",
+    "duplicateInheritCwd": "SSH セッションの複製・多重化時に作業ディレクトリを引き継ぐ",
+    "duplicateInheritCwdDesc": "元の端末が最後に報告したディレクトリを使用します。認識可能なシェルが必要です。起動時またはログイン後のコマンドが指定されている場合はスキップします。",
     "reconnectRestoreCwd": "再接続後に作業ディレクトリを復元",
     "reconnectRestoreCwdDesc": "SSH セッションを最後に信頼された作業ディレクトリへ戻します。",
     "serialReconnectEnter": "シリアル再接続後にEnterを送信",

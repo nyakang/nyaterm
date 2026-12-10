@@ -17,6 +17,7 @@ use nyaterm_ui::NyaDocumentEditorState;
 use super::assist_state::TerminalAssistState;
 use super::bell::TerminalBellState;
 use super::command_suggestions::paste::SuggestionPasteContext;
+use super::directory_inheritance::PendingDirectoryInheritance;
 use super::editing_state::TerminalEditingState;
 use super::ime_state::TerminalImeState;
 use super::keyword_highlight_popup::KeywordHighlightPopupState;
@@ -114,6 +115,7 @@ pub(super) struct TerminalInputState {
     pub(super) ime: TerminalImeState,
     serial_reconnect_enters: HashMap<String, u64>,
     next_serial_reconnect_enter: u64,
+    directory_inheritance: PendingDirectoryInheritance,
 }
 
 impl TerminalFeatureState {
@@ -152,8 +154,25 @@ impl TerminalFeatureState {
         true
     }
 
-    pub(in crate::features) fn cancel_serial_reconnect_enter(&mut self, session_id: &str) {
+    pub(in crate::features) fn cancel_pending_automatic_input(&mut self, session_id: &str) {
         self.input.serial_reconnect_enters.remove(session_id);
+        self.input.directory_inheritance.cancel(session_id);
+    }
+
+    pub(in crate::features) fn begin_directory_inheritance(&mut self, session_id: String) -> u64 {
+        self.input.directory_inheritance.arm(session_id)
+    }
+
+    pub(in crate::features) fn take_directory_inheritance(
+        &mut self,
+        session_id: &str,
+        token: u64,
+    ) -> bool {
+        self.input.directory_inheritance.take(session_id, token)
+    }
+
+    pub(in crate::features) fn cancel_all_directory_inheritance(&mut self) {
+        self.input.directory_inheritance.clear();
     }
 
     pub(in crate::features) fn cancel_all_serial_reconnect_enters(&mut self) {
@@ -520,6 +539,7 @@ impl TerminalFeatureState {
                 ime: TerminalImeState::default(),
                 serial_reconnect_enters: HashMap::new(),
                 next_serial_reconnect_enter: 0,
+                directory_inheritance: PendingDirectoryInheritance::default(),
             },
             paste: TerminalPasteReviewState::new(),
             assist: TerminalAssistState::new(),

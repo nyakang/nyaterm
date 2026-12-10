@@ -827,6 +827,29 @@ pub(in crate::features::session) fn failed_session_start_display_name(
 pub(super) const DEFAULT_DUPLICATE_STARTUP_DELAY_MS: u64 = 500;
 
 impl SessionFeatureState {
+    pub(in crate::features) fn cancel_pending_directory_inheritance(&mut self) {
+        fn clear(request: &mut Option<StartupCommandRequest>) {
+            if request
+                .as_ref()
+                .is_some_and(StartupCommandRequest::is_directory_inheritance)
+            {
+                *request = None;
+            }
+        }
+        for pending in self.start.pending.values_mut() {
+            clear(&mut pending.startup_command);
+        }
+        for failed in self.start.failed.values_mut() {
+            clear(&mut failed.pending.startup_command);
+        }
+        for completion in self.start.reconnect_completions.values_mut() {
+            clear(&mut completion.startup_command);
+        }
+        for metadata in self.metadata.values_mut() {
+            clear(&mut metadata.pending_ssh_startup_command);
+        }
+    }
+
     pub(in crate::features) fn start_request_can_start(
         &self,
         options: &SavedConnectionStartOptions,

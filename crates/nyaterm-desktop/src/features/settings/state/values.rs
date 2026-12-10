@@ -282,6 +282,9 @@ impl SettingsFeatureState {
     pub(in crate::features) fn toggle_terminal_reconnect_restore_cwd(&mut self) {
         self.summary.terminal_reconnect_restore_cwd = !self.summary.terminal_reconnect_restore_cwd;
     }
+    pub(in crate::features) fn toggle_terminal_duplicate_inherit_cwd(&mut self) {
+        self.summary.terminal_duplicate_inherit_cwd = !self.summary.terminal_duplicate_inherit_cwd;
+    }
     pub(in crate::features) fn toggle_terminal_serial_reconnect_send_enter(&mut self) {
         self.summary.terminal_serial_reconnect_send_enter =
             !self.summary.terminal_serial_reconnect_send_enter;

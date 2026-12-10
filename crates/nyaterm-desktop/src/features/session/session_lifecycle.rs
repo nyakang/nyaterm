@@ -192,6 +192,8 @@ impl NyaTermApp {
                 );
             }
             SessionLaunchConfig::Ssh(config) => {
+                let startup_command = startup_command
+                    .or_else(|| self.inherited_directory_startup_command(&source_session_id));
                 self.begin_background_ssh_start(
                     format!("{} duplicate", config.name),
                     *config,
@@ -279,6 +281,8 @@ impl NyaTermApp {
             cx.notify();
             return;
         };
+        let startup_command = startup_command
+            .or_else(|| self.inherited_directory_startup_command(&source_session_id));
         let existing_multiplex_key = metadata.ssh_multiplex_key.clone();
         let existing_multiplex = self.session.ssh_connection_for_session(&source_session_id);
         let custom_name = self
@@ -393,7 +397,7 @@ impl NyaTermApp {
         session_id: &str,
         cx: &mut Context<Self>,
     ) {
-        self.terminal.cancel_serial_reconnect_enter(session_id);
+        self.terminal.cancel_pending_automatic_input(session_id);
         self.cancel_file_sudo_for_sessions(&[session_id.to_owned()], cx);
         self.cancel_native_runs_for_disconnected_session(session_id, cx);
         self.commands.cancel_staged_quick_command(session_id);
@@ -478,7 +482,7 @@ impl NyaTermApp {
         if self.terminal_local_mode_session() == Some(session_id.as_str()) {
             self.exit_terminal_local_mode(cx);
         }
-        self.terminal.cancel_serial_reconnect_enter(&session_id);
+        self.terminal.cancel_pending_automatic_input(&session_id);
         if self.session.session_is_busy(&session_id) {
             self.shell
                 .set_status("session action already in progress".to_string());
@@ -656,10 +660,8 @@ impl NyaTermApp {
                     locked,
                     insert_index: Some(source_index),
                     reconnect_session_id: Some(old_id.clone()),
-                    startup_command: reconnect_cwd_command.map(|command| StartupCommandRequest {
-                        command,
-                        delay_ms: 0,
-                    }),
+                    startup_command: reconnect_cwd_command
+                        .map(|command| StartupCommandRequest::explicit(command, 0)),
                     ..Default::default()
                 },
                 cx,
@@ -720,10 +722,7 @@ impl NyaTermApp {
                         locked,
                         insert_index: Some(source_index),
                         startup_command: reconnect_cwd_command.map(|command| {
-                            crate::models::StartupCommandRequest {
-                                command,
-                                delay_ms: 0,
-                            }
+                            crate::models::StartupCommandRequest::explicit(command, 0)
                         }),
                         reconnect_session_id: Some(old_id.clone()),
                         ..Default::default()
@@ -743,10 +742,7 @@ impl NyaTermApp {
                         locked,
                         insert_index: Some(source_index),
                         startup_command: reconnect_cwd_command.map(|command| {
-                            crate::models::StartupCommandRequest {
-                                command,
-                                delay_ms: 0,
-                            }
+                            crate::models::StartupCommandRequest::explicit(command, 0)
                         }),
                         reconnect_session_id: Some(old_id.clone()),
                         ..Default::default()
@@ -766,10 +762,7 @@ impl NyaTermApp {
                         locked,
                         insert_index: Some(source_index),
                         startup_command: reconnect_cwd_command.map(|command| {
-                            crate::models::StartupCommandRequest {
-                                command,
-                                delay_ms: 0,
-                            }
+                            crate::models::StartupCommandRequest::explicit(command, 0)
                         }),
                         reconnect_session_id: Some(old_id.clone()),
                         ..Default::default()
@@ -1075,10 +1068,7 @@ mod tests {
 
                     if with_startup_command {
                         app.multiplex_active_ssh_session_with_startup(
-                            Some(StartupCommandRequest {
-                                command: "pwd".into(),
-                                delay_ms: 0,
-                            }),
+                            Some(StartupCommandRequest::explicit("pwd".into(), 0)),
                             window,
                             cx,
                         );

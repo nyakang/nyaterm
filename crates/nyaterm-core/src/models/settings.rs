@@ -501,6 +501,8 @@ pub struct AppSettingsSummary {
     pub terminal_paste_image_as_path: bool,
     #[serde(default)]
     pub terminal_reconnect_restore_cwd: bool,
+    #[serde(default)]
+    pub terminal_duplicate_inherit_cwd: bool,
     /// After a serial reconnect succeeds, send one Enter so consoles that only
     /// print a prompt on input come straight back to the command line.
     #[serde(default = "default_serial_reconnect_send_enter")]
@@ -871,6 +873,7 @@ impl Default for AppSettingsSummary {
             terminal_show_multi_line_paste_dialog: true,
             terminal_paste_image_as_path: true,
             terminal_reconnect_restore_cwd: false,
+            terminal_duplicate_inherit_cwd: false,
             terminal_serial_reconnect_send_enter: default_serial_reconnect_send_enter(),
             terminal_low_latency_mode: false,
             terminal_zebra_stripes_enabled: default_terminal_zebra_stripes_enabled(),
@@ -1402,6 +1405,8 @@ mod tests {
         assert!(summary.ui_asset_sort_key.is_none());
         assert!(summary.ui_asset_sort_direction.is_none());
         assert!(!summary.terminal_reconnect_restore_cwd);
+        assert!(!summary.terminal_duplicate_inherit_cwd);
+        assert!(!AppSettingsSummary::default().terminal_duplicate_inherit_cwd);
         assert!(!summary.terminal_serial_reconnect_send_enter);
         assert!(!summary.ui_remote_stats_show_users);
         assert_eq!(summary.transfer_internal_editor_font_size, 13);

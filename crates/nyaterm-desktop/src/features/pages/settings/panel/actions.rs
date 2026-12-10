@@ -506,6 +506,7 @@ forward_app_action!(
     toggle_terminal_action_links,
     toggle_terminal_action_links_insert_commands,
     toggle_terminal_reconnect_restore_cwd,
+    toggle_terminal_duplicate_inherit_cwd,
     toggle_terminal_serial_reconnect_send_enter,
     toggle_terminal_bell,
     toggle_terminal_zebra_stripes,

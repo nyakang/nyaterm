@@ -63,6 +63,31 @@ impl SessionRuntimeMetadata {
 pub(crate) struct StartupCommandRequest {
     pub(crate) command: String,
     pub(crate) delay_ms: u64,
+    pub(crate) origin: StartupCommandOrigin,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StartupCommandOrigin {
+    Explicit,
+    /// The token is armed before waiting for SSH mode confirmation, so input
+    /// during that wait also cancels the automatic command.
+    InheritedDirectory {
+        input_token: Option<u64>,
+    },
+}
+
+impl StartupCommandRequest {
+    pub(crate) fn explicit(command: String, delay_ms: u64) -> Self {
+        Self {
+            command,
+            delay_ms,
+            origin: StartupCommandOrigin::Explicit,
+        }
+    }
+
+    pub(crate) fn is_directory_inheritance(&self) -> bool {
+        matches!(self.origin, StartupCommandOrigin::InheritedDirectory { .. })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -303,6 +303,11 @@ impl ConnectionStore {
                 &["terminal", "reconnect_restore_cwd"],
                 false,
             ),
+            terminal_duplicate_inherit_cwd: json_bool(
+                &value,
+                &["terminal", "duplicate_inherit_cwd"],
+                false,
+            ),
             terminal_serial_reconnect_send_enter: json_bool(
                 &value,
                 &["terminal", "serial_reconnect_send_enter"],
@@ -1653,6 +1658,15 @@ impl ConnectionStore {
             &["terminal", "reconnect_restore_cwd"],
             serde_json::Value::Bool(settings.terminal_reconnect_restore_cwd),
         );
+        let unsupported_inherit_cwd = json_path(&value, &["terminal", "duplicate_inherit_cwd"])
+            .is_some_and(|raw| !raw.is_boolean());
+        if !unsupported_inherit_cwd || settings.terminal_duplicate_inherit_cwd {
+            set_nested_json_value(
+                &mut value,
+                &["terminal", "duplicate_inherit_cwd"],
+                settings.terminal_duplicate_inherit_cwd.into(),
+            );
+        }
         set_nested_json_value(
             &mut value,
             &["terminal", "serial_reconnect_send_enter"],

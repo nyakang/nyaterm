@@ -7,6 +7,7 @@ use remote_files::RemoteFilesSession;
 use std::collections::HashMap;
 
 mod auth_runtime;
+mod directory_inheritance;
 mod duplicate_prompts;
 pub(in crate::features) mod notice_runtime;
 pub(in crate::features) mod notices;

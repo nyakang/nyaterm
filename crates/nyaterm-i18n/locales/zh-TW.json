@@ -3996,6 +3996,8 @@
     "interactionEncoding": "編碼",
     "interactionEncodingDesc": "設定終端資料流的預設字元編碼。",
     "keepAliveInterval": "Keep-Alive 間隔 (秒)",
+    "duplicateInheritCwd": "複製／複用 SSH 工作階段時繼承工作目錄",
+    "duplicateInheritCwdDesc": "新工作階段使用來源終端最近回報的目錄。需要可識別的 Shell；有明確啟動命令或登入後命令時略過。",
     "reconnectRestoreCwd": "重新連線後還原工作目錄",
     "reconnectRestoreCwdDesc": "將 SSH 工作階段還原到最後可信的工作目錄。",
     "serialReconnectEnter": "串列埠重連後自動發送 Enter",

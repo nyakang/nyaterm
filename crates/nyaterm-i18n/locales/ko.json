@@ -3996,6 +3996,8 @@
     "interactionEncoding": "인코딩",
     "interactionEncodingDesc": "터미널 스트림의 기본 문자 인코딩을 구성합니다.",
     "keepAliveInterval": "Keep-Alive 간격(초)",
+    "duplicateInheritCwd": "SSH 세션 복제 또는 다중화 시 작업 디렉터리 상속",
+    "duplicateInheritCwdDesc": "원본 터미널이 마지막으로 보고한 디렉터리를 사용합니다. 인식 가능한 셸이 필요하며 시작 또는 로그인 후 명령이 지정되면 건너뜁니다.",
     "reconnectRestoreCwd": "재연결 후 작업 디렉터리 복원",
     "reconnectRestoreCwdDesc": "SSH 세션을 마지막으로 신뢰된 작업 디렉터리로 되돌립니다.",
     "serialReconnectEnter": "시리얼 재연결 후 Enter 전송",

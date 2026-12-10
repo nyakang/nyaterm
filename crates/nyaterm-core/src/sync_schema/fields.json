@@ -389,6 +389,7 @@
       "terminal_show_multi_line_paste_dialog": "local",
       "terminal_paste_image_as_path": "local",
       "terminal_reconnect_restore_cwd": "local",
+      "terminal_duplicate_inherit_cwd": "local",
       "terminal_serial_reconnect_send_enter": "local",
       "terminal_low_latency_mode": "local",
       "terminal_bell_enabled": "local",
