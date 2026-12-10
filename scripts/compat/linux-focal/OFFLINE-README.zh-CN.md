@@ -7,7 +7,9 @@ GLIBC ≤ 2.31。不替换系统 glibc、动态加载器、GTK 或显卡驱动�
 
 ## 使用
 
-1. 在摆渡前和摆渡后，在压缩包所在目录执行 `sha256sum -c *.tar.gz.sha256`。
+1. 从同一版本的 Release 下载统一校验文件 `SHA256SUMS`，与压缩包一起携带。
+   在摆渡前和摆渡后，在压缩包所在目录执行 `sha256sum --ignore-missing -c SHA256SUMS`，
+   确认所用压缩包显示 `OK`。独立 Actions 构建需自行记录并比对包的 SHA-256。
 2. 解压到当前用户可写目录，例如 `~/apps/`。无需 root、apt、Rust、Python、FUSE
    即可启动主程序。使用 RDP Builtin、VNC、Android 或 SPICE 时，通过插件面板下载对应组件。
    离线使用需提前携带同一次构建的四个签名组件 ZIP，并在插件面板导入所需组件。

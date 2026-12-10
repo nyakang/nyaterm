@@ -56,7 +56,7 @@ class FocalAbiTests(unittest.TestCase):
                 icon = extracted / "usr/share/icons/hicolor" / size / "apps/nyaterm-compat.png"
                 self.assertEqual(icon.stat().st_mode & 0o777, 0o644)
                 self.assertEqual(struct.unpack(">II", icon.read_bytes()[16:24]), tuple(map(int, size.split("x"))))
-            self.assertTrue(deb.with_name(deb.name + ".sha256").is_file())
+            self.assertFalse(deb.with_name(deb.name + ".sha256").exists())
 
     def test_deb_dependency_scan_includes_helpers_and_fails_without_metadata(self):
         binaries = [Path(name) for name in focal.BINARIES]
@@ -227,7 +227,7 @@ print(count.value)
                 self.assertEqual(report["android_runtime"], [])
                 self.assertEqual(report["spice_runtime"], [])
             self.assertEqual(list((root / "dist").glob("*_component_*.zip")), [])
-            self.assertTrue(archive.with_name(archive.name + ".sha256").is_file())
+            self.assertFalse(archive.with_name(archive.name + ".sha256").exists())
 
     def test_packaging_refuses_validation_on_newer_host(self):
         with mock.patch.object(focal.os, "confstr", return_value="glibc 2.41", create=True):

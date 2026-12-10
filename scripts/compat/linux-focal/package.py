@@ -256,8 +256,6 @@ def create_deb(stage, output, version):
         artifact = output / ("NyaTerm_{}_linux_x64_glibc231.deb".format(version))
         subprocess.run(["dpkg-deb", "--build", "--root-owner-group", str(root), str(artifact)],
                        check=True)
-    artifact.with_name(artifact.name + ".sha256").write_text(
-        sha256(artifact) + "  " + artifact.name + "\n", encoding="utf-8")
     print(artifact)
     return artifact
 
@@ -348,9 +346,6 @@ def create_package(binary_dir, output, version, opengl, deb=False):
 
         with tarfile.open(archive, "w:gz", compresslevel=6) as handle:
             handle.add(stage, arcname=label, filter=archive_owner)
-    digest = sha256(archive)
-    archive.with_name(archive.name + ".sha256").write_text(
-        digest + "  " + archive.name + "\n", encoding="utf-8")
     print(archive)
     return archive
 

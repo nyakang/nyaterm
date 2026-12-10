@@ -232,7 +232,8 @@ manually through `workflow_dispatch` (Actions → Linux glibc 2.31 → Run workf
 It does not run automatically for PRs or main pushes. Every stable/preview Release
 and full signing rehearsal requires this variant. It builds,
 audits, tests, exercises the CPU fallback without Vulkan/NVIDIA, and uploads the
-archive and deb with checksums and v2 source records after all gates pass. The
+archive and deb with v2 source records after all gates pass. No per-package
+`.sha256` files are generated. The
 standalone workflow does not publish a release or change the updater channel;
 Release includes its outputs in the versioned GitHub/R2 assets and global
 `SHA256SUMS`. Release also signs the deb and adds the dedicated
