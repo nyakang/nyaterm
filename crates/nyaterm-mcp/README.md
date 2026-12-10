@@ -150,6 +150,55 @@ memory; completed jobs expire after ten minutes. Locking the app, revoking MCP
 access or closing the workspace requests bounded shutdown, retaining unknown
 remote state when exit cannot be confirmed.
 
+## Downloading remote files
+
+Hosts advertising `file_download` expose `sftp_download`. It downloads one
+remote file to the machine running the NyaTerm Host, even when the MCP client
+runs on a different machine. File bytes never pass through JSON or the model.
+
+```json
+{
+  "target": {"type": "connection", "connectionId": "saved-id"},
+  "remotePath": "/srv/reports/report.zip",
+  "localPath": "C:\\Downloads\\report.zip",
+  "overwrite": false,
+  "idempotencyKey": "report-download-1"
+}
+```
+
+Both paths must be absolute filenames. The local parent directory must already
+exist. Session targets and legacy `sessionId` are also supported. SFTP is required;
+there is no shell fallback, URL fetching, recursive directory download, or inline
+content result. Remote links to ordinary files download their referent contents;
+local destination links and special files are rejected.
+
+Use the returned `jobId` with `sftp_transfer_status` and `sftp_transfer_cancel`.
+Only `completed` confirms the file was published successfully. Until then the
+Host writes a temporary file beside the destination. Failure or cancellation
+cleans up the temporary file and preserves the previous destination. Automatic
+retries start from zero; this interface disables partial-file publication and
+resume even when enabled for the file browser. Downloads use configured buffers,
+retry counts and timestamp preservation. Completion is not a checksum or source
+snapshot guarantee; growing files retain the existing SFTP download behavior.
+
+Existing targets fail with `destination_exists` unless `overwrite: true` is
+explicit. Concurrent creation is also refused. An authorized overwrite retains
+the validated target identity across retries; replacement or modification causes
+`destination_changed`. Other failures use bounded codes such as
+`invalid_local_path`, `invalid_local_file`, `local_file_unavailable`,
+`connection_failed`, `transfer_failed`, and `cancelled`, without backend diagnostics.
+
+Downloads use the same external-credential, approval, ownership, idempotency and
+lifecycle rules as uploads. The approval shows the remote source, Host destination
+and overwrite choice. Download concurrency uses the configured download thread
+limit separately from uploads; the retained job limits are shared. Disconnecting
+the client does not cancel or replay a registered download.
+
+Upload and download features are negotiated independently. Older Hosts keep their
+existing upload tools and omit `sftp_download`; common status/cancel tools are
+available when either direction is supported. No saved settings or credentials
+need migration.
+
 ## Streamable HTTP
 
 In **Settings → AI → Agents → MCP**, select **Streamable HTTP**, set a port (default

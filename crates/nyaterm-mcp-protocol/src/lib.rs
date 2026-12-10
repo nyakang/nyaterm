@@ -27,6 +27,7 @@ pub mod capability {
     pub const SFTP_READ: &str = "sftp.read";
     pub const SFTP_WRITE: &str = "sftp.write";
     pub const SFTP_UPLOAD: &str = "sftp.upload";
+    pub const SFTP_DOWNLOAD: &str = "sftp.download";
     pub const SFTP_TRANSFER_STATUS: &str = "sftp.transfer.status";
     pub const SFTP_TRANSFER_CANCEL: &str = "sftp.transfer.cancel";
     pub const SFTP_MKDIR: &str = "sftp.mkdir";
@@ -52,6 +53,7 @@ pub mod tool {
     pub const SFTP_READ_TEXT: &str = "sftp_read_text";
     pub const SFTP_WRITE_TEXT: &str = "sftp_write_text";
     pub const SFTP_UPLOAD: &str = "sftp_upload";
+    pub const SFTP_DOWNLOAD: &str = "sftp_download";
     pub const SFTP_TRANSFER_STATUS: &str = "sftp_transfer_status";
     pub const SFTP_TRANSFER_CANCEL: &str = "sftp_transfer_cancel";
     pub const SFTP_MKDIR: &str = "sftp_mkdir";
@@ -233,9 +235,19 @@ pub const MCP_TOOL_REGISTRY: &[McpToolDefinition] = &[
         open_world_hint: true,
     },
     McpToolDefinition {
+        tool: tool::SFTP_DOWNLOAD,
+        capability: capability::SFTP_DOWNLOAD,
+        description: "Start a background SFTP download of one remote file to an absolute localPath filename on the NyaTerm Host, not the MCP client's machine. The local parent must exist. Existing files are refused unless overwrite=true. Only a complete successful download replaces the destination; failure or cancellation preserves it. No Base64 or inline contents. External MCP credentials only. Use idempotencyKey for retries and sftp_transfer_status/sftp_transfer_cancel with the returned jobId.",
+        access: CapabilityAccess::DestructiveWrite,
+        requires_session: true,
+        read_only_hint: false,
+        destructive_hint: true,
+        open_world_hint: true,
+    },
+    McpToolDefinition {
         tool: tool::SFTP_TRANSFER_STATUS,
         capability: capability::SFTP_TRANSFER_STATUS,
-        description: "Read progress and final status of a file upload owned by this MCP client. Completed means the transfer finished; bytesTransferred alone is not completion evidence.",
+        description: "Read progress and final status of a file transfer owned by this MCP client. Completed means the transfer finished; bytesTransferred alone is not completion evidence.",
         access: CapabilityAccess::Read,
         requires_session: false,
         read_only_hint: true,
@@ -245,7 +257,7 @@ pub const MCP_TOOL_REGISTRY: &[McpToolDefinition] = &[
     McpToolDefinition {
         tool: tool::SFTP_TRANSFER_CANCEL,
         capability: capability::SFTP_TRANSFER_CANCEL,
-        description: "Request cancellation of an owned file upload. Poll sftp_transfer_status until a final status is returned. A partial destination may remain; cancellation does not remove or restore files.",
+        description: "Request cancellation of an owned file transfer. Poll sftp_transfer_status until a final status is returned. Uploads may leave a partial destination; downloads preserve the destination until successful completion.",
         access: CapabilityAccess::Write,
         requires_session: false,
         read_only_hint: false,
@@ -952,6 +964,43 @@ pub fn validate_tool_arguments(name: &str, value: &Value) -> Result<(), ToolCont
             let args = parse_contract::<FileTargetArgs>(name, value)?;
             validate_target(name, args.target.as_ref(), Some(&args.session_id), true)?;
         }
+        tool::SFTP_DOWNLOAD => {
+            let args = parse_contract::<transfers::SftpDownloadArgs>(name, value)?;
+            validate_target(name, args.target.as_ref(), Some(&args.session_id), true)?;
+            validate_idempotency_key(name, args.idempotency_key.as_deref())?;
+            require_path(name, "localPath", &args.local_path)?;
+            require_path(name, "remotePath", &args.remote_path)?;
+            if !args.remote_path.starts_with('/')
+                || args.remote_path.ends_with('/')
+                || args
+                    .remote_path
+                    .split('/')
+                    .any(|part| matches!(part, "." | ".."))
+            {
+                return contract_error(
+                    name,
+                    "remotePath must be an absolute filename without dot segments",
+                );
+            }
+            // Host-native path validation runs in the worker, including Windows namespaces.
+            // The protocol also accepts Windows paths when the sidecar runs on another OS.
+            let local = args.local_path.as_bytes();
+            let absolute = args.local_path.starts_with('/')
+                || args.local_path.starts_with("\\\\")
+                || (local.len() >= 3
+                    && local[0].is_ascii_alphabetic()
+                    && local[1] == b':'
+                    && matches!(local[2], b'/' | b'\\'));
+            if !absolute
+                || args.local_path.ends_with(['/', '\\'])
+                || args
+                    .local_path
+                    .split(['/', '\\'])
+                    .any(|part| matches!(part, "." | ".."))
+            {
+                return contract_error(name, "localPath must be an absolute filename");
+            }
+        }
         tool::SFTP_UPLOAD => {
             let args = parse_contract::<transfers::SftpUploadArgs>(name, value)?;
             validate_target(name, args.target.as_ref(), Some(&args.session_id), true)?;
@@ -1137,6 +1186,7 @@ pub fn tool_input_schema(name: &str) -> Result<Value, ToolContractError> {
         tool::SFTP_READ_TEXT => input_schema::<SftpReadTextArgs>(),
         tool::SFTP_WRITE_TEXT => input_schema::<SftpWriteTextArgs>(),
         tool::SFTP_UPLOAD => input_schema::<transfers::SftpUploadArgs>(),
+        tool::SFTP_DOWNLOAD => input_schema::<transfers::SftpDownloadArgs>(),
         tool::SFTP_TRANSFER_STATUS | tool::SFTP_TRANSFER_CANCEL => {
             input_schema::<transfers::TransferJobArgs>()
         }
@@ -1289,7 +1339,10 @@ pub fn validate_tool_result(name: &str, value: &Value) -> Result<(), ToolContrac
         tool::SFTP_HOME => parse_contract::<SftpHomeResult>(name, value).map(drop),
         tool::SFTP_LIST => parse_contract::<Vec<SftpFileEntry>>(name, value).map(drop),
         tool::SFTP_STAT => parse_contract::<SftpStatResult>(name, value).map(drop),
-        tool::SFTP_UPLOAD | tool::SFTP_TRANSFER_STATUS | tool::SFTP_TRANSFER_CANCEL => {
+        tool::SFTP_UPLOAD
+        | tool::SFTP_DOWNLOAD
+        | tool::SFTP_TRANSFER_STATUS
+        | tool::SFTP_TRANSFER_CANCEL => {
             let result = parse_contract::<transfers::TransferJobResult>(name, value)?;
             require_identifier(name, "jobId", &result.job_id)?;
             validate_target(name, Some(&result.target), None, true)?;
@@ -1299,7 +1352,7 @@ pub fn validate_tool_result(name: &str, value: &Value) -> Result<(), ToolContrac
             {
                 return contract_error(
                     name,
-                    "completed upload requires matching byte counts and no error",
+                    "completed transfer requires matching byte counts and no error",
                 );
             }
             Ok(())
@@ -1398,6 +1451,7 @@ pub fn supports_connection_target(name: &str) -> bool {
                 | tool::SFTP_READ_TEXT
                 | tool::SFTP_WRITE_TEXT
                 | tool::SFTP_UPLOAD
+                | tool::SFTP_DOWNLOAD
                 | tool::SFTP_MKDIR
                 | tool::SFTP_RENAME
                 | tool::SFTP_DELETE
@@ -1658,7 +1712,7 @@ mod contract_tests {
 
     #[test]
     fn registry_contains_legacy_terminal_and_file_job_tools_with_limits() {
-        assert_eq!(MCP_TOOL_REGISTRY.len(), 22);
+        assert_eq!(MCP_TOOL_REGISTRY.len(), 23);
         assert_eq!(
             MCP_TOOL_REGISTRY.first().unwrap().tool,
             tool::GET_ENVIRONMENT

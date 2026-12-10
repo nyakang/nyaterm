@@ -60,6 +60,7 @@ mod tests {
         assert!(server.get_tool(tool::TERMINAL_POLL).is_none());
         assert!(server.get_tool(tool::TERMINAL_STOP).is_none());
         assert!(server.get_tool(tool::SFTP_UPLOAD).is_none());
+        assert!(server.get_tool(tool::SFTP_DOWNLOAD).is_none());
         assert!(server.get_tool(tool::SFTP_TRANSFER_STATUS).is_none());
         assert!(server.get_tool(tool::SFTP_TRANSFER_CANCEL).is_none());
         let open = server.get_tool(tool::SESSION_OPEN).unwrap();
@@ -399,51 +400,61 @@ mod tests {
         // advertise tools/list_changed) a permanently degraded tool set. A
         // feature-advertising host must therefore be reflected in the FIRST
         // tools/list response, before any tool call.
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let bridge_task = tokio::spawn(async move {
-            let (stream, _) = listener.accept().await.unwrap();
-            let (reader, mut writer) = stream.into_split();
-            let mut lines = BufReader::new(reader).lines();
-            while let Some(line) = lines.next_line().await.unwrap() {
-                let request: RpcRequest = serde_json::from_str(&line).unwrap();
-                let result = match request.method.as_str() {
-                    "auth" => json!({
-                        "authenticated": true,
-                        "features": ["client_resume", "mcp_lifecycle", "connection_targets", "file_upload"]
-                    }),
-                    "client.attach" => {
-                        assert!(request.params["resumeToken"].is_null());
-                        json!({ "ownerId": "test-owner", "resumeToken": "a".repeat(64) })
-                    }
-                    "client.identify" => json!({ "identified": true }),
-                    other => panic!("unexpected bridge method: {other}"),
-                };
-                let response = RpcResponse {
-                    id: request.id,
-                    result: Some(result),
-                    error: None,
-                };
-                let mut bytes = serde_json::to_vec(&response).unwrap();
-                bytes.push(b'\n');
-                writer.write_all(&bytes).await.unwrap();
-            }
-        });
+        for (upload, download) in [(false, false), (true, false), (false, true), (true, true)] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let bridge_task = tokio::spawn(async move {
+                let (stream, _) = listener.accept().await.unwrap();
+                let (reader, mut writer) = stream.into_split();
+                let mut lines = BufReader::new(reader).lines();
+                while let Some(line) = lines.next_line().await.unwrap() {
+                    let request: RpcRequest = serde_json::from_str(&line).unwrap();
+                    let result = match request.method.as_str() {
+                        "auth" => json!({
+                            "authenticated": true,
+                            "features": ([Some("client_resume"), Some("mcp_lifecycle"), Some("connection_targets"), upload.then_some("file_upload"), download.then_some("file_download")].into_iter().flatten().collect::<Vec<_>>())
+                        }),
+                        "client.attach" => {
+                            assert!(request.params["resumeToken"].is_null());
+                            json!({ "ownerId": "test-owner", "resumeToken": "a".repeat(64) })
+                        }
+                        "client.identify" => json!({ "identified": true }),
+                        "capability.execute" => {
+                            assert!(download);
+                            assert_eq!(request.params["tool"], tool::SFTP_DOWNLOAD);
+                            assert_eq!(
+                                request.params["arguments"]["remotePath"],
+                                "/srv/report.zip"
+                            );
+                            json!({"jobId":"download-1", "target":{"type":"connection","connectionId":"host"}, "status":"queued", "bytesTransferred":0, "totalBytes":null})
+                        }
+                        other => panic!("unexpected bridge method: {other}"),
+                    };
+                    let response = RpcResponse {
+                        id: request.id,
+                        result: Some(result),
+                        error: None,
+                    };
+                    let mut bytes = serde_json::to_vec(&response).unwrap();
+                    bytes.push(b'\n');
+                    writer.write_all(&bytes).await.unwrap();
+                }
+            });
 
-        let (server_transport, client_transport) = tokio::io::duplex(64 * 1024);
-        let server_task = tokio::spawn(async move {
-            let service = NyaTermMcp::new(BridgeEndpoint::for_test(port))
-                .serve(server_transport)
-                .await
-                .unwrap();
-            service.waiting().await.unwrap();
-        });
-        let (client_reader, mut client_writer) = tokio::io::split(client_transport);
-        let mut client_lines = BufReader::new(client_reader).lines();
+            let (server_transport, client_transport) = tokio::io::duplex(64 * 1024);
+            let server_task = tokio::spawn(async move {
+                let service = NyaTermMcp::new(BridgeEndpoint::for_test(port))
+                    .serve(server_transport)
+                    .await
+                    .unwrap();
+                service.waiting().await.unwrap();
+            });
+            let (client_reader, mut client_writer) = tokio::io::split(client_transport);
+            let mut client_lines = BufReader::new(client_reader).lines();
 
-        send_client_message(
-            &mut client_writer,
-            r#"{
+            send_client_message(
+                &mut client_writer,
+                r#"{
                     "jsonrpc": "2.0",
                     "id": 1,
                     "method": "initialize",
@@ -453,70 +464,102 @@ mod tests {
                         "clientInfo": { "name": "startup-tools-list", "version": "1.0.0" }
                     }
                 }"#,
-        )
-        .await;
-        let initialized = receive_response(&mut client_lines, 1).await;
-        assert_eq!(initialized["result"]["serverInfo"]["name"], "nyaterm-mcp");
+            )
+            .await;
+            let initialized = receive_response(&mut client_lines, 1).await;
+            assert_eq!(initialized["result"]["serverInfo"]["name"], "nyaterm-mcp");
 
-        send_client_message(
-            &mut client_writer,
-            r#"{ "jsonrpc": "2.0", "method": "notifications/initialized" }"#,
-        )
-        .await;
-        // Deliberately no tool call before listing: the very first tools/list
-        // must already reflect the negotiated connection targets.
-        send_client_message(
-            &mut client_writer,
-            r#"{ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }"#,
-        )
-        .await;
-        let listed = receive_response(&mut client_lines, 2).await;
-        let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), MCP_TOOL_REGISTRY.len());
-        let terminal_start = tools
-            .iter()
-            .find(|item| item["name"] == tool::TERMINAL_START)
-            .expect("terminal_start advertised on the initial tools/list");
-        assert!(
-            terminal_start["inputSchema"]["properties"]
-                .as_object()
-                .unwrap()
-                .contains_key("target")
-        );
-        let sftp_list = tools
-            .iter()
-            .find(|item| item["name"] == tool::SFTP_LIST)
-            .expect("sftp_list advertised on the initial tools/list");
-        assert!(
-            sftp_list["inputSchema"]["properties"]
-                .as_object()
-                .unwrap()
-                .contains_key("target")
-        );
+            send_client_message(
+                &mut client_writer,
+                r#"{ "jsonrpc": "2.0", "method": "notifications/initialized" }"#,
+            )
+            .await;
+            // Deliberately no tool call before listing: the very first tools/list
+            // must already reflect the negotiated connection targets.
+            send_client_message(
+                &mut client_writer,
+                r#"{ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }"#,
+            )
+            .await;
+            let listed = receive_response(&mut client_lines, 2).await;
+            let tools = listed["result"]["tools"].as_array().unwrap();
+            let expected = MCP_TOOL_REGISTRY
+                .iter()
+                .filter(|definition| {
+                    nyaterm_mcp_protocol::transfers::transfer_tool_supported(
+                        definition.tool,
+                        upload,
+                        download,
+                    )
+                })
+                .count();
+            assert_eq!(tools.len(), expected);
+            assert_eq!(
+                tools.iter().any(|item| item["name"] == tool::SFTP_UPLOAD),
+                upload
+            );
+            assert_eq!(
+                tools.iter().any(|item| item["name"] == tool::SFTP_DOWNLOAD),
+                download
+            );
+            let terminal_start = tools
+                .iter()
+                .find(|item| item["name"] == tool::TERMINAL_START)
+                .expect("terminal_start advertised on the initial tools/list");
+            assert!(
+                terminal_start["inputSchema"]["properties"]
+                    .as_object()
+                    .unwrap()
+                    .contains_key("target")
+            );
+            let sftp_list = tools
+                .iter()
+                .find(|item| item["name"] == tool::SFTP_LIST)
+                .expect("sftp_list advertised on the initial tools/list");
+            assert!(
+                sftp_list["inputSchema"]["properties"]
+                    .as_object()
+                    .unwrap()
+                    .contains_key("target")
+            );
 
-        // A second listing takes the already-negotiated fast path and must
-        // keep advertising the full surface.
-        send_client_message(
-            &mut client_writer,
-            r#"{ "jsonrpc": "2.0", "id": 3, "method": "tools/list" }"#,
-        )
-        .await;
-        let listed_again = receive_response(&mut client_lines, 3).await;
-        assert_eq!(
-            listed_again["result"]["tools"].as_array().unwrap().len(),
-            MCP_TOOL_REGISTRY.len()
-        );
+            // A second listing takes the already-negotiated fast path and must
+            // keep advertising the full surface.
+            send_client_message(
+                &mut client_writer,
+                r#"{ "jsonrpc": "2.0", "id": 3, "method": "tools/list" }"#,
+            )
+            .await;
+            let listed_again = receive_response(&mut client_lines, 3).await;
+            assert_eq!(
+                listed_again["result"]["tools"].as_array().unwrap().len(),
+                expected
+            );
 
-        drop(client_writer);
-        drop(client_lines);
-        tokio::time::timeout(std::time::Duration::from_secs(5), server_task)
-            .await
-            .expect("MCP service shuts down")
-            .expect("MCP service did not panic");
-        tokio::time::timeout(std::time::Duration::from_secs(5), bridge_task)
-            .await
-            .expect("mock host shuts down")
-            .expect("mock host did not panic");
+            send_client_message(&mut client_writer, &json!({
+                "jsonrpc":"2.0", "id":4, "method":"tools/call",
+                "params":{"name":"sftp_download", "arguments":{"target":{"type":"connection","connectionId":"host"},"remotePath":"/srv/report.zip","localPath":"/tmp/report.zip"}}
+            }).to_string()).await;
+            let called = receive_response(&mut client_lines, 4).await;
+            let content = &called["result"]["structuredContent"];
+            if download {
+                assert_eq!(content["jobId"], "download-1");
+                assert_eq!(content["status"], "queued");
+            } else {
+                assert_eq!(content["code"], "unsupported_capability");
+            }
+
+            drop(client_writer);
+            drop(client_lines);
+            tokio::time::timeout(std::time::Duration::from_secs(5), server_task)
+                .await
+                .expect("MCP service shuts down")
+                .expect("MCP service did not panic");
+            tokio::time::timeout(std::time::Duration::from_secs(5), bridge_task)
+                .await
+                .expect("mock host shuts down")
+                .expect("mock host did not panic");
+        }
     }
 
     #[tokio::test]

@@ -166,7 +166,7 @@ impl NyaTermApp {
             tool::SFTP_HOME | tool::SFTP_LIST | tool::SFTP_STAT | tool::SFTP_READ_TEXT => {
                 self.dispatch_mcp_sftp_read(request, &scope, cx);
             }
-            tool::SFTP_UPLOAD => self.dispatch_mcp_upload(request, cx),
+            tool::SFTP_UPLOAD | tool::SFTP_DOWNLOAD => self.dispatch_mcp_transfer(request, cx),
             tool::SFTP_TRANSFER_STATUS | tool::SFTP_TRANSFER_CANCEL => {
                 self.dispatch_mcp_transfer_control(request)
             }

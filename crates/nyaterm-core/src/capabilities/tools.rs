@@ -19,6 +19,11 @@ pub fn assess_tool_risk_for_shell(
     shell: CommandShell,
 ) -> Option<RiskAssessment> {
     match tool_name {
+        tool::SFTP_DOWNLOAD => Some(RiskAssessment {
+            level: RiskLevel::High,
+            reason: "download writes remote file contents to the local Host filesystem".into(),
+            auto_executable: false,
+        }),
         tool::SFTP_UPLOAD => Some(RiskAssessment {
             level: RiskLevel::High,
             reason: "upload reads a local Host file and sends its contents to the remote target"
@@ -27,7 +32,7 @@ pub fn assess_tool_risk_for_shell(
         }),
         tool::SFTP_TRANSFER_CANCEL => Some(RiskAssessment {
             level: RiskLevel::Medium,
-            reason: "cancel the client's own file upload without deleting remote files".into(),
+            reason: "cancel the client's own file transfer".into(),
             auto_executable: true,
         }),
         tool::SESSION_OPEN => Some(RiskAssessment {
@@ -130,6 +135,22 @@ mod tests {
             &json!({"localPath":"/tmp/file","remotePath":"/tmp/file"}),
         );
         let access = definition_for_tool(tool::SFTP_UPLOAD).unwrap().access;
+        for (mode, expected) in [
+            (AiPermissionMode::Observer, PolicyDecision::Deny),
+            (AiPermissionMode::Auto, PolicyDecision::RequireApproval),
+            (AiPermissionMode::Confirm, PolicyDecision::RequireApproval),
+            (AiPermissionMode::FullAccess, PolicyDecision::Allow),
+        ] {
+            assert_eq!(decide_policy(&mode, access, risk.as_ref()), expected);
+        }
+    }
+    #[test]
+    fn writing_a_local_file_for_download_requires_approval_even_without_overwrite() {
+        let risk = assess_tool_risk(
+            tool::SFTP_DOWNLOAD,
+            &json!({"localPath":"/tmp/file","remotePath":"/tmp/file"}),
+        );
+        let access = definition_for_tool(tool::SFTP_DOWNLOAD).unwrap().access;
         for (mode, expected) in [
             (AiPermissionMode::Observer, PolicyDecision::Deny),
             (AiPermissionMode::Auto, PolicyDecision::RequireApproval),

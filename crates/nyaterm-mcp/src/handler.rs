@@ -56,10 +56,12 @@ impl ServerHandler for NyaTermMcp {
         // await the bounded negotiation first. Inside bridge.call this is a
         // no-op once connected.
         self.bridge.ensure_connected().await;
-        if nyaterm_mcp_protocol::transfers::is_transfer_tool(&request.name)
-            && !self.bridge.supports_file_upload()
-        {
-            return Ok(CallToolResult::structured_error(json!({"code":"unsupported_capability","message":"The connected NyaTerm Host does not support file uploads."})).into());
+        if !nyaterm_mcp_protocol::transfers::transfer_tool_supported(
+            &request.name,
+            self.bridge.supports_file_upload(),
+            self.bridge.supports_file_download(),
+        ) {
+            return Ok(CallToolResult::structured_error(json!({"code":"unsupported_capability","message":"The connected NyaTerm Host does not support this file transfer tool."})).into());
         }
         if matches!(
             request.name.as_ref(),
@@ -128,9 +130,11 @@ impl ServerHandler for NyaTermMcp {
     }
 
     fn get_tool(&self, name: &str) -> Option<Tool> {
-        if nyaterm_mcp_protocol::transfers::is_transfer_tool(name)
-            && !self.bridge.supports_file_upload()
-        {
+        if !nyaterm_mcp_protocol::transfers::transfer_tool_supported(
+            name,
+            self.bridge.supports_file_upload(),
+            self.bridge.supports_file_download(),
+        ) {
             return None;
         }
         let mut item = self.tools.iter().find(|item| item.name == name)?.clone();

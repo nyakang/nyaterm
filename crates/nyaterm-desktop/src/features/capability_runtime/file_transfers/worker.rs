@@ -67,3 +67,58 @@ pub(super) fn upload(
     }
     Ok(result.bytes)
 }
+
+pub(super) fn download(
+    prepared: PreparedFileService,
+    args: nyaterm_mcp_protocol::transfers::SftpDownloadArgs,
+    options: SftpTransferOptions,
+    control: SftpTransferControl,
+    cancellation: CancellationToken,
+    progress: watch::Sender<Option<Progress>>,
+) -> Result<u64, &'static str> {
+    use nyaterm_files::sftp::download_destination::{
+        DownloadDestinationError, SftpDownloadDestination,
+    };
+    fn destination_code(error: &DownloadDestinationError) -> &'static str {
+        match error {
+            DownloadDestinationError::InvalidPath => "invalid_local_path",
+            DownloadDestinationError::InvalidFile => "invalid_local_file",
+            DownloadDestinationError::DestinationExists => "destination_exists",
+            DownloadDestinationError::DestinationChanged => "destination_changed",
+            DownloadDestinationError::Unavailable(_) => "local_file_unavailable",
+        }
+    }
+    if cancellation.is_cancelled() {
+        return Err("cancelled");
+    }
+    let destination = SftpDownloadDestination::prepare(Path::new(&args.local_path), args.overwrite)
+        .map_err(|error| destination_code(&error))?;
+    progress.send_replace(Some(Progress {
+        bytes: 0,
+        total: None,
+    }));
+    let (service, _lease) = prepared
+        .open(&cancellation)
+        .map_err(|_| "connection_failed")?;
+    control.check_cancelled().map_err(|_| "cancelled")?;
+    let result = service
+        .download_sftp_to_destination(
+            &args.remote_path,
+            destination,
+            control,
+            options,
+            move |event| {
+                progress.send_replace(Some(Progress {
+                    bytes: event.bytes_transferred,
+                    total: event.total_bytes,
+                }));
+            },
+        )
+        .map_err(|error| {
+            error
+                .downcast_ref::<DownloadDestinationError>()
+                .map(destination_code)
+                .unwrap_or("transfer_failed")
+        })?;
+    Ok(result.bytes)
+}

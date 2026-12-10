@@ -94,7 +94,8 @@ fn open_with_access(path: &Path, read: bool, write: bool, directory: bool) -> io
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt as _;
-        options.custom_flags(libc::O_NOFOLLOW);
+        // A special file substituted during validation must never block opening.
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     #[cfg(windows)]
     {
@@ -226,7 +227,7 @@ pub(crate) fn writable_file_permissions(
     if permissions.is_some() {
         // Probe write access without truncating the target. The owner write bit alone
         // does not prove that the current user is allowed to modify the file.
-        let probe = OpenOptions::new().write(true).open(target)?;
+        let probe = open_without_following(target, true, false)?;
         drop(probe);
     }
     Ok(permissions)

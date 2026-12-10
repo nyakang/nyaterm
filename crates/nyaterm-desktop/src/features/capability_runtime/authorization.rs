@@ -113,7 +113,7 @@ impl NyaTermApp {
             self.reject_capability(
                 request,
                 "scope_denied",
-                "Local file uploads require an unlocked Host and an external MCP credential.",
+                "Local file transfers require an unlocked Host and an external MCP credential.",
                 cx,
             );
             return None;
@@ -477,6 +477,12 @@ pub(in crate::features) fn mcp_grant_key(
 
 fn mcp_parameter_summary(tool_name: &str, arguments: &Value) -> String {
     match tool_name {
+        tool::SFTP_DOWNLOAD => format!(
+            "download remote file {} -> Host {} (overwrite: {})",
+            arguments["remotePath"].as_str().unwrap_or("?"),
+            arguments["localPath"].as_str().unwrap_or("?"),
+            arguments["overwrite"].as_bool().unwrap_or(false),
+        ),
         tool::SFTP_UPLOAD => format!(
             "upload Host file {} -> {} (overwrite: {})",
             arguments["localPath"].as_str().unwrap_or("?"),
@@ -484,7 +490,10 @@ fn mcp_parameter_summary(tool_name: &str, arguments: &Value) -> String {
             arguments["overwrite"].as_bool().unwrap_or(false),
         ),
         tool::SFTP_TRANSFER_STATUS | tool::SFTP_TRANSFER_CANCEL => {
-            format!("upload job {}", arguments["jobId"].as_str().unwrap_or("?"))
+            format!(
+                "transfer job {}",
+                arguments["jobId"].as_str().unwrap_or("?")
+            )
         }
         tool::TERMINAL_EXECUTE | tool::TERMINAL_START => arguments
             .get("command")
