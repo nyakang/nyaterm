@@ -1,6 +1,7 @@
 //! Lightweight CLI prompt hints. Nested SQL clients cannot run shell wrappers.
 
 use crate::AiExecutionProfile;
+use crate::completion::types::ShellDialect;
 use crate::sql_cli_prompt::{looks_like_sql_prompt, resolve_sql_execution_profile};
 
 /// Device hints override Auto; SQL clients suspend even an explicit shell dialect.
@@ -32,6 +33,21 @@ pub fn ssh_allows_background_execution(
             configured,
             AiExecutionProfile::SendOnly | AiExecutionProfile::Disabled
         )
+}
+
+/// Shell integration identifies an input boundary, not the shell's syntax.
+/// Readline can identify a nested POSIX shell unless a known dialect vetoes it.
+pub fn posix_shell_prompt_is_ready(
+    dialect: Option<ShellDialect>,
+    integrated_input_boundary: bool,
+    readline_prompt: bool,
+) -> bool {
+    (integrated_input_boundary && matches!(dialect, Some(ShellDialect::Bash | ShellDialect::Zsh)))
+        || (readline_prompt
+            && !matches!(
+                dialect,
+                Some(ShellDialect::Fish | ShellDialect::PowerShell | ShellDialect::Cmd)
+            ))
 }
 
 /// A fresh Readline bracketed-paste enable immediately followed by a complete
@@ -341,6 +357,29 @@ mod tests {
         ssh_allows_background_execution,
     };
     use crate::{AiExecutionProfile, build_agent_capture_command};
+
+    #[test]
+    fn posix_prompt_evidence_respects_known_shell_dialects() {
+        use super::posix_shell_prompt_is_ready;
+        use crate::completion::types::ShellDialect;
+
+        for dialect in [ShellDialect::Bash, ShellDialect::Zsh] {
+            assert!(posix_shell_prompt_is_ready(Some(dialect), true, false));
+            assert!(posix_shell_prompt_is_ready(Some(dialect), false, true));
+            assert!(!posix_shell_prompt_is_ready(Some(dialect), false, false));
+        }
+        for dialect in [None, Some(ShellDialect::Unknown)] {
+            assert!(!posix_shell_prompt_is_ready(dialect, true, false));
+            assert!(posix_shell_prompt_is_ready(dialect, false, true));
+        }
+        for dialect in [
+            ShellDialect::Fish,
+            ShellDialect::PowerShell,
+            ShellDialect::Cmd,
+        ] {
+            assert!(!posix_shell_prompt_is_ready(Some(dialect), true, true));
+        }
+    }
 
     #[test]
     fn readline_prompt_evidence_requires_a_fresh_control_boundary() {

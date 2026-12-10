@@ -11,7 +11,7 @@ use nyaterm_core::agent_capture::build_agent_capture_command;
 use nyaterm_core::completion::types::ShellDialect;
 use nyaterm_core::models::connection::AiExecutionProfile;
 use nyaterm_core::network_cli_prompt::{
-    looks_like_network_cli_prompt, looks_like_posix_readline_prompt,
+    looks_like_network_cli_prompt, looks_like_posix_readline_prompt, posix_shell_prompt_is_ready,
 };
 use nyaterm_core::raw_cli_capture::{RawCliCapture, RawCliEnd};
 use nyaterm_core::sql_cli_prompt::looks_like_sql_prompt;
@@ -145,6 +145,11 @@ impl TerminalExecutionState {
     pub fn revoke_posix_shell_confirmation(&mut self, session_id: &str) {
         self.confirmed_posix_shells.remove(session_id);
         self.invalidate_posix_marker_prompt(session_id);
+        if let Some((capture, _, _)) = self.draining.get_mut(session_id) {
+            // Manual takeover ends prompt suppression. Preserve only an unfinished
+            // control string; subsequent shell integration is ordinary session I/O.
+            capture.finish_post_capture_observation();
+        }
     }
 
     pub fn invalidate_posix_marker_prompt(&mut self, session_id: &str) {
@@ -200,7 +205,12 @@ impl TerminalExecutionState {
         })
     }
 
-    pub fn process_output(&mut self, session_id: &str, text: &str) -> AgentCaptureProcessResult {
+    pub fn process_output(
+        &mut self,
+        session_id: &str,
+        shell_dialect: Option<ShellDialect>,
+        text: &str,
+    ) -> AgentCaptureProcessResult {
         let mut text = text.to_string();
         let mut late_ends = Vec::new();
         let mut late_output = Vec::new();
@@ -285,11 +295,7 @@ impl TerminalExecutionState {
                 }
             }
             let prompt_ready = !result.completed.is_empty()
-                && !capture.has_pending_control()
-                && looks_like_posix_readline_prompt(capture.post_capture_text());
-            if prompt_ready {
-                capture.finish_post_capture_observation();
-            }
+                && Self::finish_posix_prompt_observation(capture, shell_dialect);
             self.append_job_output(&id, &result.recording_text);
             if self.tasks[session_id].observe_posix_prompt && prompt_ready {
                 self.posix_shells_after_marker.insert(session_id.to_owned());
@@ -299,10 +305,8 @@ impl TerminalExecutionState {
         if let Some((capture, _, observe_posix_prompt)) = self.draining.get_mut(session_id) {
             let result = capture.process(&text);
             if *observe_posix_prompt
-                && !capture.has_pending_control()
-                && looks_like_posix_readline_prompt(capture.post_capture_text())
+                && Self::finish_posix_prompt_observation(capture, shell_dialect)
             {
-                capture.finish_post_capture_observation();
                 self.posix_shells_after_marker.insert(session_id.to_owned());
             }
             if !capture.has_active() {
@@ -315,6 +319,22 @@ impl TerminalExecutionState {
             recording_text: String::new(),
             completed: Vec::new(),
         }
+    }
+
+    fn finish_posix_prompt_observation(
+        capture: &mut AgentOutputCaptureProcessor,
+        shell_dialect: Option<ShellDialect>,
+    ) -> bool {
+        let ready = !capture.has_pending_control()
+            && posix_shell_prompt_is_ready(
+                shell_dialect,
+                capture.post_capture_input_boundary(),
+                looks_like_posix_readline_prompt(capture.post_capture_text()),
+            );
+        if ready {
+            capture.finish_post_capture_observation();
+        }
+        ready
     }
 
     fn insert(
@@ -765,19 +785,11 @@ impl NyaTermApp {
             .map(|context| context.dialect);
         // Open-time shell detection can describe the outer shell. Pair it with
         // the current OSC 133 input boundary before using its dialect.
-        if matches!(dialect, Some(ShellDialect::Bash | ShellDialect::Zsh))
-            && (raw_output.ends_with("\x1b]133;B\x07") || raw_output.ends_with("\x1b]133;B\x1b\\"))
-        {
-            return true;
-        }
-        // Nested Bash may not be integrated. Require a fresh Readline mode
-        // enable followed by a complete prompt on this PTY.
-        protocol.bracketed_paste
-            && !matches!(
-                dialect,
-                Some(ShellDialect::Fish | ShellDialect::PowerShell | ShellDialect::Cmd)
-            )
-            && looks_like_posix_readline_prompt(raw_output)
+        posix_shell_prompt_is_ready(
+            dialect,
+            raw_output.ends_with("\x1b]133;B\x07") || raw_output.ends_with("\x1b]133;B\x1b\\"),
+            protocol.bracketed_paste && looks_like_posix_readline_prompt(raw_output),
+        )
     }
 
     fn terminal_execution_profile(
@@ -825,6 +837,10 @@ impl NyaTermApp {
         text: &str,
         cx: &mut Context<Self>,
     ) -> AgentCaptureProcessResult {
+        let shell_dialect = self
+            .commands
+            .command_context(session_id)
+            .map(|context| context.dialect);
         let previous_guard = self
             .mcp
             .capabilities
@@ -832,11 +848,11 @@ impl NyaTermApp {
             .recovery
             .get(session_id)
             .map(|guard| (guard.marker_id.clone(), guard.mcp_owned));
-        let result = self
-            .mcp
-            .capabilities
-            .terminal_executions
-            .process_output(session_id, text);
+        let result = self.mcp.capabilities.terminal_executions.process_output(
+            session_id,
+            shell_dialect,
+            text,
+        );
         if let Some((marker_id, mcp_owned)) = previous_guard {
             let still_guarded = self
                 .mcp

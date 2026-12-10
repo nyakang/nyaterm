@@ -196,7 +196,7 @@
   "mcp": {
     "confirmShellReady": "Shell の復旧を確認し、自動コマンドを許可する",
     "confirmPosixShell": "POSIX シェルを確認",
-    "confirmPosixShellBody": "この端末が Bash などの POSIX シェルのプロンプトを表示している場合にのみ確認してください。このセッションの自動コマンドはシェル構文を使用します。端末に手動で入力したり、タブを切り替えたり、再接続したりすると、確認は解除されます。",
+    "confirmPosixShellBody": "この端末が Bash などの POSIX シェルのプロンプトを表示している場合にのみ確認してください。このセッションの自動コマンドはシェル構文を使用します。端末に手動で入力したり、再接続したりすると、確認は解除されます。",
     "revokePosixShell": "POSIX シェルの確認を解除"
   },
   "tray": {
