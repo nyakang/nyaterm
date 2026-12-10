@@ -44,10 +44,6 @@ impl NyaTermApp {
             return true;
         }
 
-        if event.keystroke.key.as_str() == "escape" && self.close_last_floating_panel(cx) {
-            return true;
-        }
-
-        false
+        event.keystroke.key.as_str() == "escape" && self.close_last_floating_panel(cx)
     }
 }

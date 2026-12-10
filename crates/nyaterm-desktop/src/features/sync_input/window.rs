@@ -156,19 +156,20 @@ fn open_sync_groups_window(app: Entity<NyaTermApp>, cx: &mut App) {
     let options = child_window_options(&spec, parent, cx);
     let close_app = app.clone();
     let view_app = app.clone();
-    let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
-        if let Some(parent) = parent {
-            nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
-        }
-        window.on_window_should_close(cx, move |window, cx| {
-            close_sync_groups_window(&close_app, window, cx);
-            true
+    let result: anyhow::Result<NyaWindowHandle> =
+        cx.open_window_sync(options, move |window, cx| {
+            if let Some(parent) = parent {
+                nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
+            }
+            window.on_window_should_close(cx, move |window, cx| {
+                close_sync_groups_window(&close_app, window, cx);
+                true
+            });
+            let focus = view_app.read(cx).sync_input.focus().clone();
+            window.focus(&focus, cx);
+            let view = cx.new(|cx| SyncGroupsWindow::new(view_app, chrome, cx));
+            cx.new(|cx| nya_root(view, window, cx))
         });
-        let focus = view_app.read(cx).sync_input.focus().clone();
-        window.focus(&focus, cx);
-        let view = cx.new(|cx| SyncGroupsWindow::new(view_app, chrome, cx));
-        cx.new(|cx| nya_root(view, window, cx))
-    });
     app.update(cx, |app, cx| {
         match result {
             Ok(handle) => {

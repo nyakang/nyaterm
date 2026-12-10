@@ -278,30 +278,31 @@ fn open_editor(app: Entity<NyaTermApp>, session_id: String, prefill: String, cx:
     let parent = app.read(cx).shell.main_window();
     let options = child_window_options(&spec, parent, cx);
     let view_app = app.clone();
-    let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
-        if let Some(parent) = parent {
-            nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
-        }
-        let editor = cx.new(|cx| {
-            KeywordHighlightWindow::new(
-                view_app.clone(),
-                session_id,
-                prefill,
-                chrome,
-                Some(window),
-                cx,
-            )
+    let result: anyhow::Result<NyaWindowHandle> =
+        cx.open_window_sync(options, move |window, cx| {
+            if let Some(parent) = parent {
+                nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
+            }
+            let editor = cx.new(|cx| {
+                KeywordHighlightWindow::new(
+                    view_app.clone(),
+                    session_id,
+                    prefill,
+                    chrome,
+                    Some(window),
+                    cx,
+                )
+            });
+            view_app.update(cx, |app, _| {
+                app.terminal.keyword_popup.editor = Some(editor.clone())
+            });
+            let weak = editor.downgrade();
+            window.on_window_should_close(cx, move |_, cx| {
+                weak.update(cx, |editor, cx| editor.request_close(cx))
+                    .unwrap_or(true)
+            });
+            cx.new(|cx| nya_root(editor, window, cx))
         });
-        view_app.update(cx, |app, _| {
-            app.terminal.keyword_popup.editor = Some(editor.clone())
-        });
-        let weak = editor.downgrade();
-        window.on_window_should_close(cx, move |_, cx| {
-            weak.update(cx, |editor, cx| editor.request_close(cx))
-                .unwrap_or(true)
-        });
-        cx.new(|cx| nya_root(editor, window, cx))
-    });
     app.update(cx, |app, _| match result {
         Ok(handle) => app.terminal.keyword_popup.window.finish_open(handle),
         Err(_) => {
@@ -2892,7 +2893,7 @@ mod native_probe {
                     let slot = editor_slot.clone();
                     let window = cx.update(|cx| {
                         let app = app.clone();
-                        cx.open_window(
+                        cx.open_window_sync(
                             WindowOptions {
                                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                                     None,

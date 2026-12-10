@@ -3211,7 +3211,7 @@ fn browser_editor_native_probe() {
                         app.settings.replace_summary(summary);
                     });
                     let app = app.clone();
-                    cx.open_window(
+                    cx.open_window_sync(
                         gpui::WindowOptions {
                             window_bounds: Some(gpui::WindowBounds::Windowed(
                                 gpui::Bounds::centered(None, gpui::size(px(width), px(height)), cx),

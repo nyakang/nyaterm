@@ -147,7 +147,7 @@ mod tests {
             );
             #[cfg(not(target_os = "linux"))]
             assert!(prompt_options.window_decorations.is_none());
-            cx.open_window(options, |_, cx| cx.new(|_| EmptyWindow))
+            cx.open_window_sync(options, |_, cx| cx.new(|_| EmptyWindow))
                 .unwrap()
         });
         handles.push(child);

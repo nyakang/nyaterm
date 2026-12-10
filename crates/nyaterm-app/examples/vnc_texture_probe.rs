@@ -62,7 +62,7 @@ fn main() {
     );
     set_trace_enabled(true);
     gpui_platform::application().run(move |cx: &mut App| {
-        let window = cx.open_window(WindowOptions {
+        let window = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(width as f32), px(height as f32)), cx))),
             show: true, focus: true, inactive_frame_interval: None, ..Default::default()
         }, |window, cx| {
