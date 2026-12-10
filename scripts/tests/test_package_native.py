@@ -569,6 +569,10 @@ class PackageNativeTests(unittest.TestCase):
             self.assertIn("Third-Party Notices", license_text)
             self.assertIn("fnOS icon", license_text)
             self.assertIn("CC BY 4.0", license_text)
+            self.assertIn("https://selfh.st/icons/", license_text)
+            self.assertIn("https://github.com/selfhst/icons/blob/main/svg/fnos.svg", license_text)
+            self.assertIn("https://creativecommons.org/licenses/by/4.0/", license_text)
+            self.assertIn('added width="32" and height="32"', license_text)
 
     def test_native_icon_resources_have_expected_formats_and_sizes(self) -> None:
         expected_png_sizes = {

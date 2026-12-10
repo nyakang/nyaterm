@@ -530,7 +530,14 @@ if [ -r /usr/trim/BUILD_VERSION ]; then
 elif [ -d /usr/trim ]; then
   os="fnOS";
 elif [ -r /etc/rpi-issue ]; then
-  os="Raspberry Pi OS";
+  # Keep the release version while correcting the Debian-derived name.
+  VERSION=;
+  VERSION_ID=;
+  if [ -r /etc/os-release ]; then
+    . /etc/os-release;
+  fi;
+  rpi_version=${VERSION:-${VERSION_ID:-}};
+  os="Raspberry Pi OS${rpi_version:+ $rpi_version}";
 elif [ -r /etc/os-release ]; then
   . /etc/os-release;
   os=${PRETTY_NAME:-unknown};
@@ -1165,6 +1172,167 @@ mod tests {
         output
     }
 
+    fn test_shell() -> std::path::PathBuf {
+        use std::path::PathBuf;
+        use std::process::Command;
+
+        std::env::var_os("NYATERM_TEST_SH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                if cfg!(windows) {
+                    let output = Command::new("git").arg("--exec-path").output().unwrap();
+                    assert!(output.status.success());
+                    PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+                        .ancestors()
+                        .nth(3)
+                        .unwrap()
+                        .join("usr/bin/sh.exe")
+                } else {
+                    PathBuf::from("/bin/sh")
+                }
+            })
+    }
+
+    #[test]
+    fn os_probe_preserves_versions_and_prefers_platform_markers() {
+        use std::process::Command;
+
+        // Run the production OS probe against isolated marker files, including
+        // a path with spaces, without reading or changing the host OS identity.
+        let probe = SYSINFO_SCRIPT
+            .split_once("os=unknown;\n")
+            .unwrap()
+            .1
+            .split_once("arch=unknown;\n")
+            .unwrap()
+            .0;
+        let probe = probe
+            .replace("/usr/trim", "\"$NYATERM_TEST_ROOT/usr/trim\"")
+            .replace("/etc/rpi-issue", "\"$NYATERM_TEST_ROOT/etc/rpi-issue\"")
+            .replace("/etc/os-release", "\"$NYATERM_TEST_ROOT/etc/os-release\"");
+        let command = format!("os=unknown;\n{probe}\nprintf \"%s\\n\" \"$os\"\n");
+        let debian = "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nVERSION=\"12 (bookworm)\"\nVERSION_ID=12\n";
+        let shell = test_shell();
+        for (label, fnos, build, rpi, release, expected) in [
+            (
+                "debian",
+                false,
+                None,
+                false,
+                Some(debian),
+                "Debian GNU/Linux 12 (bookworm)",
+            ),
+            (
+                "fnos-newline",
+                true,
+                Some("1.0.0\n"),
+                false,
+                Some(debian),
+                "fnOS 1.0.0",
+            ),
+            (
+                "fnos-no-newline",
+                true,
+                Some("1.0.0"),
+                false,
+                Some(debian),
+                "fnOS 1.0.0",
+            ),
+            ("fnos-empty", true, Some(""), false, Some(debian), "fnOS"),
+            ("fnos-directory", true, None, false, Some(debian), "fnOS"),
+            (
+                "fnos-before-rpi",
+                true,
+                Some("1.0.0"),
+                true,
+                Some(debian),
+                "fnOS 1.0.0",
+            ),
+            (
+                "rpi-version",
+                false,
+                None,
+                true,
+                Some(debian),
+                "Raspberry Pi OS 12 (bookworm)",
+            ),
+            (
+                "rpi-version-id",
+                false,
+                None,
+                true,
+                Some("VERSION_ID=12\n"),
+                "Raspberry Pi OS 12",
+            ),
+            (
+                "rpi-empty-version",
+                false,
+                None,
+                true,
+                Some("VERSION=\"\"\nVERSION_ID=12\n"),
+                "Raspberry Pi OS 12",
+            ),
+            (
+                "rpi-no-version",
+                false,
+                None,
+                true,
+                Some("PRETTY_NAME=Debian\n"),
+                "Raspberry Pi OS",
+            ),
+            ("rpi-no-release", false, None, true, None, "Raspberry Pi OS"),
+        ] {
+            let dir = tempfile::Builder::new()
+                .prefix("nyaterm os probe ")
+                .tempdir()
+                .unwrap();
+            let root = dir.path();
+            std::fs::create_dir(root.join("etc")).unwrap();
+            std::fs::create_dir(root.join("usr")).unwrap();
+            if fnos {
+                std::fs::create_dir(root.join("usr/trim")).unwrap();
+            }
+            if let Some(build) = build {
+                std::fs::write(root.join("usr/trim/BUILD_VERSION"), build).unwrap();
+            }
+            if rpi {
+                std::fs::write(root.join("etc/rpi-issue"), "Raspberry Pi reference\n").unwrap();
+            }
+            if let Some(release) = release {
+                std::fs::write(root.join("etc/os-release"), release).unwrap();
+            }
+            let output = Command::new(&shell)
+                .args(["-c", &command])
+                .env(
+                    "NYATERM_TEST_ROOT",
+                    root.to_string_lossy().replace('\\', "/"),
+                )
+                // Missing release fields must not inherit the caller environment.
+                .env("VERSION", "stale")
+                .env("VERSION_ID", "stale")
+                .env(
+                    "PATH",
+                    if cfg!(windows) {
+                        shell.parent().unwrap().as_os_str().to_os_string()
+                    } else {
+                        std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into())
+                    },
+                )
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{label}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(
+                String::from_utf8(output.stdout).unwrap().trim(),
+                expected,
+                "{label}"
+            );
+        }
+    }
+
     #[test]
     fn fnos_marker_is_checked_before_debian_os_release() {
         let marker = SYSINFO_SCRIPT
@@ -1536,7 +1704,7 @@ mod tests {
     fn login_probe_is_opt_in_and_missing_failing_or_slow_who_preserves_stats() {
         use crate::stats::{LoggedInUsersStatus, RemoteStatsOptions};
         use std::io::Write;
-        use std::path::{Path, PathBuf};
+        use std::path::Path;
         use std::process::{Command, Stdio};
 
         fn script(path: &Path, body: &str) {
@@ -1547,21 +1715,7 @@ mod tests {
                 std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
             }
         }
-        let shell = std::env::var_os("NYATERM_TEST_SH")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                if cfg!(windows) {
-                    let output = Command::new("git").arg("--exec-path").output().unwrap();
-                    assert!(output.status.success());
-                    PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
-                        .ancestors()
-                        .nth(3)
-                        .unwrap()
-                        .join("usr/bin/sh.exe")
-                } else {
-                    PathBuf::from("/bin/sh")
-                }
-            });
+        let shell = test_shell();
         let dir = tempfile::tempdir().unwrap();
         let bin = dir.path().join("bin");
         std::fs::create_dir(&bin).unwrap();

@@ -359,7 +359,6 @@ def copy_release_documents(destination: Path, version: str) -> None:
     completion_licenses = ROOT_DIR / "crates/nyaterm-core/assets/completion"
     documents = [
         LICENSE_PATH,
-        ROOT_DIR / "THIRD_PARTY_NOTICES.md",
         completion_licenses / "NOTICE.txt",
         completion_licenses / "LICENSE.carapace",
         completion_licenses / "LICENSE.nucleo",
