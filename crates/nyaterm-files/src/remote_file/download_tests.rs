@@ -16,13 +16,15 @@ use std::time::Duration;
     target_os = "macos",
     ignore = "Enhanced backend requires GNU stat/find"
 )]
-async fn shell_downloads_follow_only_regular_file_links_and_preserve_destinations_on_failure() {
+async fn shell_downloads_follow_regular_links_bound_growing_files_and_preserve_failed_targets() {
     let root = tempfile::tempdir().unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let directory = Arc::new(Mutex::new(root.path().to_str().unwrap().to_string()));
     let commands = Arc::new(Mutex::new(Vec::new()));
     let peer_commands = commands.clone();
+    let prefix = Arc::new(Mutex::new(String::new()));
+    let peer_prefix = prefix.clone();
     let config = Arc::new(russh::server::Config {
         keys: vec![
             russh::keys::PrivateKey::new(
@@ -41,7 +43,7 @@ async fn shell_downloads_follow_only_regular_file_links_and_preserve_destination
                 channels: HashMap::new(),
                 pending: HashMap::new(),
                 directory: directory.clone(),
-                prefix: Arc::default(),
+                prefix: peer_prefix.clone(),
                 commands: peer_commands.clone(),
             };
             let config = config.clone();
@@ -84,6 +86,7 @@ async fn shell_downloads_follow_only_regular_file_links_and_preserve_destination
             RemoteFileBackendKind::ScpEnhanced,
         ] {
             *service.selected.lock().unwrap() = Some(backend);
+            prefix.lock().unwrap().clear();
             commands.lock().unwrap().clear();
             for path in ["live/cert.pem", "absolute", "-chain 'cert"] {
                 let target = local.path().join("cert.pem");
@@ -157,6 +160,56 @@ async fn shell_downloads_follow_only_regular_file_links_and_preserve_destination
                         .iter()
                         .any(|command| command.contains("stat "))
                 );
+            }
+            for with_progress in [false, true] {
+                let target = local.path().join("downloaded.log");
+                // Append after the metadata query, including between the two
+                // bounded reads. A quoted, leading-dash path also exercises
+                // redirection without treating the filename as a dd argument.
+                let path = "-growing 'log";
+                let quoted = super::shell::shell_quote_path(path);
+                *prefix.lock().unwrap() =
+                    format!("dd() {{ printf appended >> {quoted}; command dd \"$@\"; }}");
+                for size in [0, 1, 65535, 65536, 65537, 3 * 65536 + 7] {
+                    let content = (0..size).map(|n| (n % 251) as u8).collect::<Vec<_>>();
+                    std::fs::write(root.path().join(path), &content).unwrap();
+                    let summary = if with_progress {
+                        service.download_file_with_progress_and_control_options(
+                            path,
+                            &target,
+                            SftpTransferControl::new(),
+                            SftpTransferOptions::default(),
+                            |_| {},
+                        )
+                    } else {
+                        service.download_file(path, &target)
+                    }
+                    .unwrap();
+                    assert_eq!(summary.bytes, size as u64);
+                    assert_eq!(std::fs::read(&target).unwrap(), content);
+                    assert!(std::fs::metadata(root.path().join(path)).unwrap().len() > size as u64);
+                }
+                for failure in [
+                    format!("dd() {{ : > {quoted}; command dd \"$@\"; }}"),
+                    "dd() { command dd \"$@\"; return 1; }".to_string(),
+                ] {
+                    std::fs::write(root.path().join(path), b"initial log").unwrap();
+                    std::fs::write(&target, b"keep existing").unwrap();
+                    *prefix.lock().unwrap() = failure;
+                    let result = if with_progress {
+                        service.download_file_with_progress_and_control_options(
+                            path,
+                            &target,
+                            SftpTransferControl::new(),
+                            SftpTransferOptions::default(),
+                            |_| {},
+                        )
+                    } else {
+                        service.download_file(path, &target)
+                    };
+                    assert!(result.is_err());
+                    assert_eq!(std::fs::read(&target).unwrap(), b"keep existing");
+                }
             }
         }
     })

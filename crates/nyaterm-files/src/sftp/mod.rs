@@ -3186,6 +3186,8 @@ mod compatibility_tests;
 #[cfg(test)]
 mod copy_tests;
 #[cfg(test)]
+mod download_growth_tests;
+#[cfg(test)]
 mod download_retry_tests;
 mod download_source;
 #[cfg(test)]
@@ -3422,19 +3424,23 @@ where
                 .await
                 .inspect_err(|_| local_writes_ok = false)?;
             let final_metadata = await_sftp_request(control, remote.metadata()).await?;
+            let source_unchanged = remote_metadata
+                .size
+                .is_none_or(|size| final_metadata.size == Some(size))
+                && remote_metadata
+                    .mtime
+                    .is_none_or(|mtime| final_metadata.mtime == Some(mtime))
+                && final_metadata.size.is_none_or(|size| bytes == size);
+            // A fresh download reads the initial extent, so appending to a log
+            // does not invalidate bytes already received. A resumed download
+            // also contains an older prefix and retains the stricter contract.
             anyhow::ensure!(
                 final_metadata.file_type() == russh_sftp::protocol::FileType::File
-                    && remote_metadata
-                        .size
-                        .is_none_or(|size| final_metadata.size == Some(size))
-                    && remote_metadata
-                        .mtime
-                        .is_none_or(|mtime| final_metadata.mtime == Some(mtime))
-                    && final_metadata.size.is_none_or(|size| bytes == size),
+                    && (resume_offset == 0 || source_unchanged),
                 FileTransferEntryError::SourceChanged
             );
             await_sftp_request(control, remote.shutdown()).await?;
-            Ok::<_, anyhow::Error>(bytes)
+            Ok::<_, anyhow::Error>((bytes, source_unchanged))
         }
         .await;
         // Finish local writes even on error before committing a valid resume prefix or cleaning up.
@@ -3456,8 +3462,8 @@ where
         drop(local);
         let transfer_us = transfer_started.elapsed().as_micros() as u64;
         let commit_started = Instant::now();
-        let bytes = match result {
-            Ok(bytes) => {
+        let (bytes, source_unchanged) = match result {
+            Ok(outcome) => {
                 flushed?;
                 control.check_cancelled()?;
                 if promised {
@@ -3466,7 +3472,7 @@ where
                         .validate_ancestors(local_path)?;
                 }
                 temporary.commit_async(download_root, local_path).await?;
-                bytes
+                outcome
             }
             Err(error) => {
                 let source_changed = matches!(
@@ -3500,9 +3506,9 @@ where
         );
         let mut runtime = path_options.download_runtime()?;
         runtime.completed(local_path, local_stamp, source)?;
-        if is_symlink {
+        if is_symlink || !source_unchanged {
             // Keep destination ownership, but never reuse content from a link
-            // whose referent may rotate without a size or timestamp change.
+            // whose referent may rotate, or a file that changed while reading.
             runtime.invalidate(local_path);
         }
         Ok(bytes)
