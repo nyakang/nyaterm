@@ -27,6 +27,65 @@ fn request(owner: &str, caller: CapabilityCaller, command: &str) -> CapabilityRe
 }
 
 #[gpui::test]
+fn descriptor_copy_risk_tracks_the_executor_and_rechecks_execution_mode(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::features::test_support::{
+        app_with_visible_local_session, app_with_visible_ssh_session,
+    };
+    use crate::test_support::TestConfigDir;
+    use nyaterm_core::ai::RiskLevel;
+    use nyaterm_core::models::connection::AiExecutionProfile;
+
+    cx.executor().allow_parking();
+    let directory = TestConfigDir::new("nyaterm-descriptor-copy-executor");
+    let local = app_with_visible_local_session(cx, directory.path(), "local");
+    let remote_directory = TestConfigDir::new("nyaterm-descriptor-copy-ssh");
+    let remote = app_with_visible_ssh_session(cx, remote_directory.path(), "ssh");
+    for (app, id, known_background_shell) in [(local, "local", true), (remote, "ssh", false)] {
+        cx.update_entity(&app, |app, _| {
+            let mut invocation = request(
+                "native:fixture",
+                CapabilityCaller::Native {
+                    run_id: "fixture".into(),
+                    ai_session_id: app.ai.chat_session_id().into(),
+                    model_risk: None,
+                },
+                "git 2>&1 status",
+            );
+            invocation.arguments["sessionId"] = json!(id);
+            invocation.resolved_session_id = Some(id.into());
+            // Even an explicit configured profile does not identify an SSH login
+            // shell or the current (possibly nested) shell in an interactive PTY.
+            app.session.metadata_mut(id).unwrap().ai_execution_profile = AiExecutionProfile::Posix;
+            for background in [true, false, true] {
+                let mut settings = app.ai.settings_config_cloned();
+                settings.agent_background_execution_enabled = background;
+                app.ai.replace_settings_config(settings, true);
+                let risk = app.assess_capability_request_risk(&invocation).unwrap();
+                assert_eq!(risk.auto_executable, background && known_background_shell);
+                if risk.auto_executable {
+                    assert_eq!(risk.level, RiskLevel::Low);
+                }
+            }
+            invocation.tool = tool::TERMINAL_START.into();
+            assert!(
+                !app.assess_capability_request_risk(&invocation)
+                    .unwrap()
+                    .auto_executable
+            );
+            invocation.tool = tool::TERMINAL_EXECUTE.into();
+            invocation.resolved_session_id = None;
+            assert!(
+                !app.assess_capability_request_risk(&invocation)
+                    .unwrap()
+                    .auto_executable
+            );
+        });
+    }
+}
+
+#[gpui::test]
 fn approval_rechecks_live_scope_and_execution_disabled_before_dispatch(
     cx: &mut gpui::TestAppContext,
 ) {

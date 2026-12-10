@@ -467,7 +467,10 @@ impl NyaTermApp {
             .resolve_session(args.session_id.as_deref())
             .expect("validated scope");
         let call = self.ai.native_pending_call().expect("live native call");
-        let local_risk = nyaterm_core::capabilities::assess_command_risk(&args.command).level;
+        let local_risk = self
+            .assess_capability_request_risk(&request)
+            .expect("validated terminal command risk")
+            .level;
         let risk = call
             .model_risk
             .unwrap_or(local_risk.clone())
