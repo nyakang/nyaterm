@@ -129,10 +129,10 @@ impl ShellRemote {
             RemoteFileBackendKind::ScpEnhanced => concat!(
                 "command -v sh && command -v find && command -v stat && ",
                 "command -v tar && command -v cat && command -v mkdir && ",
-                "command -v rm && command -v mv"
+                "command -v rm && command -v mv && command -v dd"
             ),
             RemoteFileBackendKind::ScpNormal => {
-                "command -v ls && command -v cat && command -v mkdir && command -v rm && command -v mv"
+                "command -v ls && command -v cat && command -v mkdir && command -v rm && command -v mv && command -v dd"
             }
             RemoteFileBackendKind::Sftp => anyhow::bail!("invalid shell backend probe"),
         };
@@ -282,9 +282,25 @@ pub(super) fn shell_quote_path(path: &str) -> String {
 
 /// Check the referent immediately before reading; never stream directories or
 /// special files merely because a prior metadata query described a regular file.
-pub(super) fn download_command(path: &str) -> String {
+pub(super) fn download_command(path: &str, size: Option<u64>) -> String {
     let path = shell_quote_path(path);
-    format!("test -f {path} && cat {path}")
+    let Some(size) = size else {
+        return format!("test -f {path} && cat {path}");
+    };
+    // Limit the remote read itself so an active log cannot extend the transfer
+    // indefinitely. Both POSIX dd calls share one open file and its offset;
+    // neither GNU head -c nor GNU dd byte-count flags are required.
+    let blocks = size / 65536;
+    let remainder = size % 65536;
+    let read = match (blocks, remainder) {
+        (0, 0) => "dd bs=1 count=0".to_string(),
+        (0, remainder) => format!("dd bs={remainder} count=1"),
+        (blocks, 0) => format!("dd bs=65536 count={blocks}"),
+        (blocks, remainder) => {
+            format!("dd bs=65536 count={blocks} && dd bs={remainder} count=1")
+        }
+    };
+    format!("test -f {path} && {{ {read}; }} < {path}")
 }
 
 #[cfg(test)]

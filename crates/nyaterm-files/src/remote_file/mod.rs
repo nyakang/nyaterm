@@ -1078,7 +1078,13 @@ impl RemoteFileService {
                 ensure_supported_download_source(properties.file_type)?;
                 let bytes = self
                     .shell(kind)
-                    .exec_ok(shell::download_command(&remote_path), None)?;
+                    .exec_ok(shell::download_command(&remote_path, properties.size), None)?;
+                anyhow::ensure!(
+                    properties
+                        .size
+                        .is_none_or(|size| size == bytes.len() as u64),
+                    crate::file_browser::FileTransferEntryError::SourceChanged
+                );
                 crate::download_path::TransferDownload::write(download_root, &local_path, &bytes)?;
                 Ok(SftpTransferSummary {
                     retained_backups: Vec::new(),

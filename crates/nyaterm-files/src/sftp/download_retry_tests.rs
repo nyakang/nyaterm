@@ -265,8 +265,8 @@ fn changed_or_replaced_local_partial_is_not_overwritten_by_retry() -> anyhow::Re
 }
 
 #[test]
-fn remote_change_before_commit_preserves_target_and_invalidates_old_partial() -> anyhow::Result<()>
-{
+fn truncated_or_changed_resumed_sources_preserve_targets_and_invalidate_partials()
+-> anyhow::Result<()> {
     for partial in [false, true] {
         let (remote, files) = service("UTF-8");
         files
@@ -290,7 +290,14 @@ fn remote_change_before_commit_preserves_target_and_invalidates_old_partial() ->
             SftpTransferControl::new(),
             options.with_transfer_options(options.transfer_options().clone()),
             move |progress| {
-                if progress.bytes_transferred > CHUNK as u64 {
+                if !partial && progress.bytes_transferred == 0 {
+                    peer.lock()
+                        .unwrap()
+                        .contents
+                        .get_mut(b"/file".as_slice())
+                        .unwrap()
+                        .truncate(CHUNK / 2);
+                } else if partial && progress.bytes_transferred > CHUNK as u64 {
                     peer.lock().unwrap().modified = Some(42);
                 }
             },

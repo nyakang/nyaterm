@@ -1,4 +1,5 @@
 use super::{ShellRemote, TransferActivity, receive_file, send_file};
+use crate::file_browser::FileTransferEntryError;
 use crate::remote_file::RemoteFileBackendKind;
 use crate::sftp::{SFTP_TRANSFER_CANCELLED, SftpTransferControl};
 use crate::sftp_transfer_types::SftpTransferOptions;
@@ -178,7 +179,7 @@ impl russh::server::Handler for FilePeer {
         } else if command.starts_with("umask") {
             self.uploads.insert(id);
         } else {
-            if command.starts_with("test -f ") && command.contains(" && cat ") {
+            if command.starts_with("test -f ") {
                 for _ in 0..16 {
                     session.data(id, vec![42_u8; 16384])?;
                 }
@@ -350,7 +351,10 @@ async fn real_ssh_streams_report_partial_bytes_and_failed_download_keeps_existin
                         SftpTransferControl::new(),
                         |_| {},
                     );
-                    assert!(result.unwrap_err().to_string().contains("size changed"));
+                    assert!(matches!(
+                        result.unwrap_err().downcast_ref::<FileTransferEntryError>(),
+                        Some(FileTransferEntryError::SourceChanged)
+                    ));
                     assert_eq!(std::fs::read(&target).unwrap(), b"preserve-on-cancel");
                 }
                 assert!(

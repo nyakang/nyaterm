@@ -1,6 +1,7 @@
 use super::metadata::{shell_file_replace_command, shell_upload_properties};
 use super::{REMOTE_FILE_COMMAND_TIMEOUT, ShellRemote, shell_quote, shell_quote_path};
 use crate::download_path::{DownloadTargetAccess, TransferDownload};
+use crate::file_browser::FileTransferEntryError;
 use crate::sftp::SftpTransferControl;
 use crate::sftp_transfer_types::SftpTransferOptions;
 use futures::{Stream, StreamExt as _};
@@ -133,7 +134,7 @@ impl ShellRemote {
         F: FnMut(u64) + Send + 'static,
     {
         self.stream_file(
-            super::download_command(remote),
+            super::download_command(remote, expected_size),
             StreamFile::Download {
                 root: root.to_path_buf(),
                 target: local.to_path_buf(),
@@ -244,7 +245,7 @@ impl ShellRemote {
                             let bytes = result?;
                             anyhow::ensure!(
                                 expected_size.is_none_or(|expected| expected == bytes),
-                                "remote download size changed during transfer"
+                                FileTransferEntryError::SourceChanged
                             );
                             control.wait_if_paused().await?;
                             temporary.commit_async(&root, &target).await?;
