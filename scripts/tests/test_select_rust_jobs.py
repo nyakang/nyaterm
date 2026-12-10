@@ -438,8 +438,9 @@ class WorkflowWiringTests(unittest.TestCase):
             events = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
             self.assertIn("  workflow_dispatch:", events)
             self.assertIn("  merge_group:\n    types: [checks_requested]", events)
-            self.assertIn("  push:\n    branches: [main, migration/gpui]", events)
-            self.assertIn("  pull_request:\n    branches: [main, migration/gpui]", events)
+            branches = "[main, migration/gpui, migration/standalone-gpui]"
+            self.assertIn(f"  push:\n    branches: {branches}", events)
+            self.assertIn(f"  pull_request:\n    branches: {branches}", events)
             self.assertNotRegex(events, r"(?m)^\s+paths(?:-ignore)?:")
             if filename == "rust.yml":
                 self.assertIn("    types: [opened, synchronize, reopened, labeled]", events)
