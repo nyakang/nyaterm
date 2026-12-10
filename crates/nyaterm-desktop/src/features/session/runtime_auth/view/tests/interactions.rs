@@ -54,6 +54,35 @@ fn wait_for_editor_job(app: &Entity<NyaTermApp>, cx: &mut VisualTestContext) {
 }
 
 #[test]
+fn activating_a_password_prompt_focuses_the_secret_field_without_a_click() {
+    let root = TestConfigDir::new("nyaterm-auth-auto-focus-password");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let state = authentication(root.path());
+    let (app, cx) = hosted(&mut cx, root.path(), state, (900., 900.));
+    // The prompt activation only requests focus; drawing the overlay must honour
+    // it so the keyboard reaches the password field without a mouse click.
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            assert!(!app.session.prompt_credential_focus_is_pending());
+            let field = app
+                .existing_text_input("ssh.credential.layout")
+                .expect("password field");
+            // Once the field is mounted its gpui-kit component owns the real
+            // focus handle, so that is the handle the keyboard reaches.
+            assert!(field.read(cx).component_focus_handle(cx).is_focused(window));
+        })
+    });
+    cx.simulate_input("auto-focus-secret");
+    app.read_with(cx, |app, _| {
+        assert_eq!(
+            app.session.prompt_active_credential().unwrap().value,
+            "auto-focus-secret"
+        );
+    });
+}
+
+#[test]
 fn key_editor_above_authentication_owns_pointer_keyboard_and_cancel() {
     let root = TestConfigDir::new("nyaterm-auth-key-editor-input");
     let mut cx = TestAppContext::single();
@@ -189,7 +218,9 @@ fn key_editor_save_failure_keeps_draft_and_success_refreshes_authentication_choi
                 form.key_id.is_none(),
                 "saving must not select or submit credentials"
             );
-            assert!(app.drive_pending_focus(window, cx));
+            // The overlay's pending-focus clock already honoured the restore
+            // request once the dialog closed, so no manual drive is needed.
+            assert!(!app.session.prompt_credential_focus_is_pending());
             assert!(app.select_is_focused("ssh-auth-key", window, cx));
         })
     });
