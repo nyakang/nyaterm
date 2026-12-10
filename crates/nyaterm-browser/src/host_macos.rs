@@ -896,14 +896,17 @@ mod tests {
             None,
         );
         assert!(challenge_origin(&proxy).is_none());
-        let unknown = NSURLProtectionSpace::initWithHost_port_protocol_realm_authenticationMethod(
-            NSURLProtectionSpace::alloc(),
-            &NSString::from_str("device.test"),
-            443,
-            None,
-            None,
-            None,
-        );
-        assert!(challenge_origin(&unknown).is_none());
+        // Foundation normalizes a nil protocol during initialization. Use an
+        // explicit non-HTTP protocol to exercise rejection of unsupported origins.
+        let unsupported =
+            NSURLProtectionSpace::initWithHost_port_protocol_realm_authenticationMethod(
+                NSURLProtectionSpace::alloc(),
+                &NSString::from_str("device.test"),
+                443,
+                Some(&NSString::from_str("ftp")),
+                None,
+                None,
+            );
+        assert!(challenge_origin(&unsupported).is_none());
     }
 }
