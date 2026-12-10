@@ -54,6 +54,22 @@ pub fn quote_path_for_shell(path: &str, shell: DirectoryShell) -> Option<String>
     }
 }
 
+/// Format a literal path argument for interactive insertion. Plain POSIX paths
+/// stay editable and eligible for completion; other paths retain shell-specific
+/// quoting. Keep automatic directory commands on `quote_path_for_shell`.
+pub fn format_path_for_terminal(path: &str, shell: DirectoryShell) -> Option<String> {
+    if shell == DirectoryShell::Posix
+        && !path.is_empty()
+        && path
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_./-".contains(&byte))
+    {
+        Some(path.to_string())
+    } else {
+        quote_path_for_shell(path, shell)
+    }
+}
+
 pub fn build_directory_change_command(
     path: &str,
     shell: DirectoryShell,
@@ -96,9 +112,112 @@ pub fn build_directory_change_command(
 #[cfg(test)]
 mod tests {
     use super::{
-        DirectoryShell, build_directory_change_command, local_directory_shell,
-        quote_path_for_shell, valid_terminal_directory_path,
+        DirectoryShell, build_directory_change_command, format_path_for_terminal,
+        local_directory_shell, quote_path_for_shell, valid_terminal_directory_path,
     };
+
+    #[test]
+    fn interactive_posix_paths_allow_continued_editing_and_completion() {
+        for path in [
+            "/home/Asahey",
+            "/",
+            "./notes",
+            "../notes/",
+            "report-1_2.txt",
+        ] {
+            assert_eq!(
+                format_path_for_terminal(path, DirectoryShell::Posix).as_deref(),
+                Some(path)
+            );
+        }
+        assert_eq!(
+            build_directory_change_command("/home/Asahey", DirectoryShell::Posix, false),
+            Some("cd '/home/Asahey'".into())
+        );
+    }
+
+    #[test]
+    fn interactive_paths_preserve_literal_quoting_and_reject_controls() {
+        for path in [
+            "/home/My Files",
+            "/home/O'Brien",
+            "/tmp/$(echo x);&notes",
+            "/tmp/`echo x`",
+            "/tmp/*?[abc]",
+            "/tmp/{a,b}",
+            r"/tmp/a\b",
+            "~/notes",
+            "=notes",
+            "#notes",
+            "a=b",
+            " notes ",
+            "/home/中文",
+        ] {
+            assert_eq!(
+                format_path_for_terminal(path, DirectoryShell::Posix),
+                quote_path_for_shell(path, DirectoryShell::Posix)
+            );
+        }
+        for shell in [
+            DirectoryShell::Posix,
+            DirectoryShell::PowerShell,
+            DirectoryShell::Cmd,
+            DirectoryShell::Nushell,
+        ] {
+            for path in ["", "x\nexit", "x\rexit", "x\0", "x\u{1b}"] {
+                assert!(format_path_for_terminal(path, shell).is_none());
+            }
+        }
+        for shell in [
+            DirectoryShell::PowerShell,
+            DirectoryShell::Cmd,
+            DirectoryShell::Nushell,
+        ] {
+            for path in [
+                "/home/Asahey",
+                r"C:\Users\name",
+                "a & b",
+                "%TEMP%",
+                "!TEMP!",
+            ] {
+                assert_eq!(
+                    format_path_for_terminal(path, shell),
+                    quote_path_for_shell(path, shell)
+                );
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn interactive_posix_paths_round_trip_as_one_literal_argument() {
+        use std::process::Command;
+
+        for path in [
+            "/home/Asahey",
+            "./report-1_2.txt",
+            "/home/My Files",
+            "/home/O'Brien",
+            "/tmp/$(exit 7); & notes",
+            "/tmp/`exit 7`",
+            "/tmp/*?[abc]{a,b}",
+            r"/tmp/a\b",
+            "~/notes",
+            "a=b",
+            " notes ",
+            "/home/中文",
+        ] {
+            let formatted = format_path_for_terminal(path, DirectoryShell::Posix).unwrap();
+            let script = format!(
+                "expected=$1; set -- {formatted}; test \"$#\" -eq 1 && test \"$1\" = \"$expected\""
+            );
+            let output = Command::new("sh")
+                .args(["-c", &script, "nyaterm-path-test", path])
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "path argument did not round trip");
+        }
+    }
 
     #[test]
     fn quotes_directory_paths_for_each_shell() {

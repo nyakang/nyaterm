@@ -583,13 +583,14 @@ impl NyaTermApp {
             return;
         }
         let path = self.transfer.browser_view().path.to_string();
-        let Some(quoted) = self.quoted_transfer_terminal_path(&path, TransferPathPart::Full) else {
+        let Some(formatted) = self.format_transfer_terminal_path(&path, TransferPathPart::Full)
+        else {
             let message = self.transfer_terminal_path_error(&path, false);
             self.shell.set_status(message);
             cx.notify();
             return;
         };
-        if self.send_terminal_input(quoted.into_bytes(), cx) {
+        if self.send_terminal_input(formatted.into_bytes(), cx) {
             self.shell
                 .set_status("sent current remote directory to terminal".to_string());
             self.transfer

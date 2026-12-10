@@ -523,13 +523,13 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
-        let Some(quoted) = self.quoted_transfer_terminal_path(&value, part) else {
+        let Some(formatted) = self.format_transfer_terminal_path(&value, part) else {
             let message = self.transfer_terminal_path_error(&value, false);
             self.shell.set_status(message);
             cx.notify();
             return;
         };
-        if self.send_terminal_input(quoted.into_bytes(), cx) {
+        if self.send_terminal_input(formatted.into_bytes(), cx) {
             self.shell
                 .set_status(format!("sent remote {} to terminal", part.label()));
             self.transfer
