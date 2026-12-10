@@ -1,4 +1,4 @@
-//! A single submitted tree listing, with the remaining demand kept in session state.
+//! Bounded tree listings, with remaining demand retained in session state.
 
 use super::super::TransferFeatureState;
 use super::{TransferTreeState, TreeSession, key};
@@ -13,6 +13,7 @@ pub(super) struct TreeListingRequest {
     generation: u64,
     job_id: String,
     handle: Option<JobHandle>,
+    cancellation: Option<tokio_util::sync::CancellationToken>,
 }
 
 impl TreeSession {
@@ -50,7 +51,7 @@ impl TreeSession {
                 || !self
                     .nodes
                     .get(&parent_key)
-                    .and_then(|node| node.entries.as_ref())
+                    .and_then(|node| node.preview.as_ref().or(node.entries.as_ref()))
                     .is_some_and(|entries| {
                         entries
                             .iter()
@@ -73,45 +74,54 @@ impl TreeSession {
 
 impl TransferTreeState {
     pub(super) fn cancel_obsolete_listing(&mut self) {
-        let Some(request) = &self.listing else {
-            return;
-        };
-        let wanted = self.sessions.get(&request.session).is_some_and(|state| {
-            state.backend == Some(request.backend)
-                && state.wants_listing(&key(request.backend, &request.path))
-        });
-        if !wanted {
-            self.cancel_listing();
+        let obsolete: Vec<_> = self
+            .listing
+            .iter()
+            .filter(|request| {
+                !self.sessions.get(&request.session).is_some_and(|state| {
+                    state.backend == Some(request.backend)
+                        && state.wants_listing(&key(request.backend, &request.path))
+                })
+            })
+            .map(|request| request.job_id.clone())
+            .collect();
+        for id in obsolete {
+            self.cancel_listing(&id);
         }
     }
 
-    fn cancel_listing(&mut self) {
-        let Some(request) = self.listing.as_mut() else {
+    fn cancel_listing(&mut self, id: &str) {
+        let Some(request) = self.listing.iter_mut().find(|request| request.job_id == id) else {
             return;
         };
         if let Some(handle) = &request.handle {
             handle.cancel();
+        }
+        if let Some(cancel) = &request.cancellation {
+            cancel.cancel();
         }
         if let Some(state) = self.sessions.get_mut(&request.session)
             && let Some(node) = state.nodes.get_mut(&key(request.backend, &request.path))
             && node.pending == Some(request.generation)
         {
             node.pending = None;
-            state.dirty = true;
+            // Partial listings cannot become reusable tree caches after cancellation.
+            node.preview = None;
+            state.mark_dirty();
         }
     }
 
     pub(super) fn cancel_session_requests(&mut self, session: &str) {
-        if self
+        let ids: Vec<_> = self
             .listing
-            .as_ref()
-            .is_some_and(|request| request.session == session)
-        {
-            self.cancel_listing();
+            .iter()
+            .filter(|r| r.session == session)
+            .map(|r| r.job_id.clone())
+            .collect();
+        for id in ids {
+            self.cancel_listing(&id);
         }
         if let Some(state) = self.sessions.get_mut(session) {
-            // Keep demand for the displayed tree so reopening a cached session can
-            // resume loading without another reveal taking over manual selection.
             state.scroll_to_selection = false;
         }
     }
@@ -122,7 +132,7 @@ impl TransferTreeState {
         navigation_path: Option<&RemoteFilePath>,
     ) -> Option<RemoteFilePath> {
         self.cancel_obsolete_listing();
-        if self.listing.is_some() {
+        if self.listing.len() >= 2 {
             return None;
         }
         let state = self.sessions.get(session)?;
@@ -160,54 +170,99 @@ impl TransferTreeState {
         generation: u64,
         job_id: String,
     ) {
-        assert!(self.listing.is_none(), "only one submitted tree listing");
-        self.listing = Some(TreeListingRequest {
+        assert!(self.listing.len() < 2, "bounded tree listings");
+        self.listing.push(TreeListingRequest {
             session,
             backend,
             path,
             generation,
             job_id,
             handle: None,
+            cancellation: None,
         });
     }
 
     pub(super) fn bind_listing_handle(&mut self, handle: Option<JobHandle>) {
-        if let Some(request) = self.listing.as_mut() {
+        if let Some(request) = self.listing.last_mut() {
             request.handle = handle;
         }
     }
 
     pub(super) fn finish_listing(&mut self, job_id: &str) -> bool {
-        if self
+        if let Some(index) = self
             .listing
-            .as_ref()
-            .is_some_and(|request| request.job_id == job_id)
+            .iter()
+            .position(|request| request.job_id == job_id)
         {
-            self.listing = None;
+            self.listing.remove(index);
             return true;
         }
         false
     }
 
     pub(super) fn discard_listing(&mut self, job_id: &str) -> bool {
-        if self
-            .listing
-            .as_ref()
-            .is_some_and(|request| request.job_id == job_id)
-        {
-            self.cancel_listing();
-            return self.finish_listing(job_id);
-        }
-        false
+        self.cancel_listing(job_id);
+        self.finish_listing(job_id)
     }
 }
 
 impl TransferFeatureState {
+    pub(in crate::features) fn bind_tree_listing_cancellation(
+        &mut self,
+        job_id: &str,
+        cancel: tokio_util::sync::CancellationToken,
+    ) {
+        if let Some(request) = self
+            .tree
+            .listing
+            .iter_mut()
+            .find(|request| request.job_id == job_id)
+        {
+            request.cancellation = Some(cancel);
+        }
+    }
+
+    pub(in crate::features) fn preview_tree_listing(
+        &mut self,
+        session: &str,
+        path: &RemoteFilePath,
+        generation: u64,
+        entries: std::sync::Arc<Vec<nyaterm_files::sftp::SftpFileEntry>>,
+    ) {
+        let Some(state) = self.tree.sessions.get_mut(session) else {
+            return;
+        };
+        let Some(backend) = state.backend else { return };
+        let id = key(backend, path);
+        if !state
+            .nodes
+            .get(&id)
+            .is_some_and(|node| node.pending == Some(generation))
+        {
+            return;
+        }
+        for entry in entries.iter().filter(|entry| entry.is_directory()) {
+            let path = entry.remote_path();
+            state
+                .nodes
+                .entry(key(backend, &path))
+                .or_insert_with(|| super::DirectoryNode::new(path));
+        }
+        if let Some(node) = state.nodes.get_mut(&id) {
+            node.preview = Some(entries);
+        }
+        state.mark_dirty();
+    }
+
     pub(in crate::features) fn next_tree_listing_path(
         &mut self,
         session: &str,
         navigation_path: Option<&RemoteFilePath>,
+        limit: usize,
     ) -> Option<RemoteFilePath> {
+        if self.tree.listing.len() >= limit {
+            return None;
+        }
         self.tree.next_listing_path(session, navigation_path)
     }
 

@@ -1,3 +1,4 @@
+pub mod browse;
 pub mod completion;
 pub mod external_edit;
 pub mod lightweight;

@@ -3,6 +3,7 @@
 pub(in crate::features) mod clipboard_copy;
 mod cwd_sync;
 mod delete_runtime;
+pub(in crate::features) mod directory_browser;
 mod drag_aggregate;
 mod drag_download;
 pub(in crate::features) mod drag_export;

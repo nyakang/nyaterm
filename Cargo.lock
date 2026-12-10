@@ -10871,11 +10871,12 @@ dependencies = [
 [[package]]
 name = "russh-sftp"
 version = "4.0.0"
-source = "git+https://github.com/nyakang/russh-sftp?rev=2dc1ddef2365d4b77b2025586ce0cc2c72265b53#2dc1ddef2365d4b77b2025586ce0cc2c72265b53"
+source = "git+https://github.com/nyakang/russh-sftp?rev=3ed2a36c5e501e2c9bb3107cb1d25a24528e735a#3ed2a36c5e501e2c9bb3107cb1d25a24528e735a"
 dependencies = [
  "bitflags 2.13.2",
  "bytes",
  "dashmap",
+ "futures",
  "gloo-timers 0.4.1",
  "jiff 1.0.1",
  "log",

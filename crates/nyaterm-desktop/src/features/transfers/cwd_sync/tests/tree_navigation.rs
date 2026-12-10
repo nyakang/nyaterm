@@ -268,7 +268,7 @@ fn explicit_sync_reusing_ordinary_navigation_rolls_back_to_the_latest_manual_tre
 }
 
 #[test]
-fn rapid_deep_cwd_changes_hold_one_tree_job_and_drop_obsolete_ancestor_requests() {
+fn rapid_deep_cwd_changes_bound_tree_jobs_and_drop_obsolete_ancestor_requests() {
     with_browser(|app, cx, root| {
         prepare_tree(app, cx, root);
         let mut latest = String::new();
@@ -291,10 +291,10 @@ fn rapid_deep_cwd_changes_hold_one_tree_job_and_drop_obsolete_ancestor_requests(
                             .is_some_and(|job| matches!(job.kind, TransferJobKind::ListTree { .. }))
                     })
                     .count();
-                assert_eq!(tree_requests, 1);
+                assert_eq!(tree_requests, (index + 1).min(2));
             });
         }
-        let old_tree = cx.update(|_, cx| {
+        let obsolete_trees = cx.update(|_, cx| {
             let app = app.read(cx);
             app.transfer
                 .browser
@@ -302,18 +302,19 @@ fn rapid_deep_cwd_changes_hold_one_tree_job_and_drop_obsolete_ancestor_requests(
                 .as_ref()
                 .unwrap()
                 .iter()
-                .find(|(id, _)| {
+                .filter(|(id, _)| {
                     app.transfer
                         .transfer_job(id)
                         .is_some_and(|job| matches!(job.kind, TransferJobKind::ListTree { .. }))
                 })
-                .unwrap()
-                .0
-                .clone()
+                .map(|(id, _)| id.clone())
+                .collect::<Vec<_>>()
         });
         finish(app, cx, &latest, Ok("latest"));
         assert_directory(app, cx, &target, "latest");
-        finish(app, cx, &old_tree, Ok("obsolete child"));
+        for old_tree in obsolete_trees {
+            finish(app, cx, &old_tree, Ok("obsolete child"));
+        }
         cx.update(|_, cx| {
             let app = app.read(cx);
             let (id, requested) = app

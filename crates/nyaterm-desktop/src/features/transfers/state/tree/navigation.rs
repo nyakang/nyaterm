@@ -50,7 +50,8 @@ impl TreeNavigationCheckpoint {
         let mut scroll = state.scroll.0.borrow_mut();
         scroll.base_handle.set_offset(self.scroll_offset);
         scroll.deferred_scroll_to_item = self.deferred_scroll;
-        state.dirty = true;
+        drop(scroll);
+        state.mark_dirty();
     }
 }
 

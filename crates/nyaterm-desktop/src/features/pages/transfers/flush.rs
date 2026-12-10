@@ -73,7 +73,7 @@ impl NyaTermApp {
         panel.update(cx, |panel, cx| panel.set_snapshot(snapshot, cx));
     }
 
-    fn build_transfer_snapshot(&mut self, cx: &gpui::App) -> TransferSnapshot {
+    fn build_transfer_snapshot(&mut self, cx: &mut Context<Self>) -> TransferSnapshot {
         self.validate_transfer_path_completion();
         let chrome = self.transfer_chrome();
         let active_session_id = self.session.active_id().map(str::to_string);
@@ -98,6 +98,24 @@ impl NyaTermApp {
         let download_path = self
             .resolved_transfer_download_dir()
             .map(|path| path.display().to_string());
+        let show_hidden = self.settings.summary().ui_file_explorer_show_hidden_files;
+        if let Some((key, entries)) = self.transfer.request_browser_projection(show_hidden) {
+            let projection_key = key.clone();
+            let task = cx.background_executor().spawn(async move {
+                crate::features::transfers::BrowserFilterCache::project(&projection_key, &entries)
+            });
+            cx.spawn(async move |app, cx| {
+                let entries = task.await;
+                let _ = app.update(cx, |app, cx| {
+                    let hidden = app.settings.summary().ui_file_explorer_show_hidden_files;
+                    if app.transfer.finish_browser_projection(key, entries, hidden) {
+                        app.defer_transfer_panel_snapshot_flush(cx);
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
         let visible_entries = self.visible_transfer_browser_entries();
         let queue = self.build_transfer_queue_presentation(active_session_id.as_deref());
 
@@ -109,6 +127,29 @@ impl NyaTermApp {
         });
         let show_hidden_files = self.settings.summary().ui_file_explorer_show_hidden_files;
         let view_mode = self.settings.summary().ui_file_explorer_view_mode;
+        if let Some(session) = active_session_id.as_deref()
+            && let Some((session, revision, build)) = self
+                .transfer
+                .request_tree_projection(session, show_hidden_files)
+        {
+            let task = cx.background_executor().spawn(async move { build() });
+            cx.spawn(async move |app, cx| {
+                let rows = task.await;
+                let _ = app.update(cx, |app, cx| {
+                    if app.transfer.finish_tree_projection(
+                        &session,
+                        revision,
+                        show_hidden_files,
+                        app.settings.summary().ui_file_explorer_show_hidden_files,
+                        rows,
+                    ) {
+                        app.defer_transfer_panel_snapshot_flush(cx);
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
         let tree = self
             .transfer
             .tree_presentation(active_session_id.as_deref(), show_hidden_files);

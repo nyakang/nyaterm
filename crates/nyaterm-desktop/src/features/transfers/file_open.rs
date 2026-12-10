@@ -19,6 +19,10 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if entry.is_symlink() && self.transfer_entry_link_pending(&entry, endpoint.session_id()) {
+            return;
+        }
+
         if matches!(
             endpoint,
             crate::features::file_manager::PaneEndpoint::Mtp(_)

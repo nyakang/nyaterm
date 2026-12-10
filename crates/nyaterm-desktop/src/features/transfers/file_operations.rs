@@ -305,6 +305,13 @@ impl NyaTermApp {
                 )
             }
         };
+        let (source_endpoint, target_endpoint) = context.endpoints();
+        self.transfer
+            .directory_browser
+            .invalidate_endpoint(source_endpoint);
+        self.transfer
+            .directory_browser
+            .invalidate_endpoint(target_endpoint);
         let id = retry.unwrap_or_else(|| self.transfer.next_transfer_job_id("file-operation"));
         let control = SftpTransferControl::new();
         let kind = TransferJobKind::SendTo {

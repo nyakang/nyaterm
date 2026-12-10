@@ -1,0 +1,307 @@
+use crate::sftp::{SftpService, SftpTransferControl};
+use nyaterm_transport::ssh_execution::streaming::{SshExecEvent, stream_ssh_command};
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+use tokio::sync::{Mutex, mpsc};
+use tokio_util::sync::CancellationToken;
+
+struct CachedName {
+    name: Option<String>,
+    expires: Instant,
+}
+
+#[derive(Default)]
+pub(super) struct IdentityCache {
+    owners: Mutex<HashMap<u32, CachedName>>,
+    groups: Mutex<HashMap<u32, CachedName>>,
+}
+
+impl IdentityCache {
+    pub(super) async fn resolve(
+        &self,
+        service: &SftpService,
+        database: &'static str,
+        ids: HashSet<u32>,
+        control: &SftpTransferControl,
+    ) -> HashMap<u32, String> {
+        let cache = if database == "passwd" {
+            &self.owners
+        } else {
+            &self.groups
+        };
+        let Ok(mut cache) = control.until_cancelled(cache.lock()).await else {
+            return HashMap::new();
+        };
+        let now = Instant::now();
+        cache.retain(|_, entry| entry.expires > now);
+        let mut result = HashMap::new();
+        let mut missing = Vec::new();
+        for id in ids {
+            match cache.get(&id) {
+                Some(entry) => {
+                    if let Some(name) = &entry.name {
+                        result.insert(id, name.clone());
+                    }
+                }
+                None => missing.push(id),
+            }
+        }
+        missing.sort_unstable();
+        for batch in missing.chunks(128) {
+            if control.is_cancelled() {
+                break;
+            }
+            let names = query(service, database, batch, control).await;
+            if control.is_cancelled() {
+                break;
+            }
+            let now = Instant::now();
+            for id in batch {
+                let name = names.get(id).cloned();
+                if let Some(name) = &name {
+                    result.insert(*id, name.clone());
+                }
+                if cache.len() >= 4096 {
+                    // Expiry order bounds both positive and negative entries.
+                    if let Some(oldest) = cache
+                        .iter()
+                        .min_by_key(|(_, e)| e.expires)
+                        .map(|(id, _)| *id)
+                    {
+                        cache.remove(&oldest);
+                    }
+                }
+                let ttl = if name.is_some() { 300 } else { 30 };
+                cache.insert(
+                    *id,
+                    CachedName {
+                        name,
+                        expires: now + Duration::from_secs(ttl),
+                    },
+                );
+            }
+        }
+        result
+    }
+}
+
+async fn query(
+    service: &SftpService,
+    database: &str,
+    ids: &[u32],
+    control: &SftpTransferControl,
+) -> HashMap<u32, String> {
+    let keys = ids.iter().map(u32::to_string).collect::<Vec<_>>().join(" ");
+    let (tx, mut rx) = mpsc::channel(32);
+    let task = tokio::spawn(stream_ssh_command(
+        service.config.clone(),
+        service.multiplex.clone(),
+        format!("getent {database} {keys}").into_bytes(),
+        Duration::from_secs(10),
+        CancellationToken::new(),
+        tx,
+    ));
+    let mut output = Vec::new();
+    let mut status = None;
+    let mut valid = true;
+    while let Ok(Some(event)) = control.until_cancelled(rx.recv()).await {
+        match event {
+            SshExecEvent::Output {
+                data,
+                stderr: false,
+            } if output.len() + data.len() <= 1024 * 1024 => output.extend(data),
+            SshExecEvent::Output { stderr: false, .. }
+            | SshExecEvent::OutputDropped { .. }
+            | SshExecEvent::TimedOut
+            | SshExecEvent::Failed
+            | SshExecEvent::FailedBeforeStart => {
+                valid = false;
+                break;
+            }
+            SshExecEvent::ExitStatus(code) => status = Some(code),
+            _ => {}
+        }
+    }
+    // Closing delivery stops the exec helper and closes its channel, including on cancellation.
+    drop(rx);
+    let _ = tokio::time::timeout(Duration::from_secs(3), task).await;
+    if !valid || !matches!(status, Some(0 | 2)) || control.is_cancelled() {
+        return HashMap::new();
+    }
+    String::from_utf8_lossy(&output)
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split(':');
+            let name = fields.next()?;
+            fields.next()?;
+            let id = fields.next()?.parse::<u32>().ok()?;
+            ids.contains(&id).then(|| (id, name.to_string()))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::sftp::{SftpService, SftpTransferControl};
+    use nyaterm_transport::{
+        SshHostKey, SshHostKeyDecision, SshHostKeyVerifier, SshSessionConfig,
+        open_ssh_multiplex_handle,
+    };
+    use russh::keys::ssh_key::private::{Ed25519Keypair, KeypairData};
+    use russh::server::{Auth, ChannelOpenHandle, Msg, Session};
+    use russh::{Channel, ChannelId};
+    use std::collections::HashSet;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use std::time::{Duration, Instant};
+
+    struct AcceptKey;
+    impl SshHostKeyVerifier for AcceptKey {
+        fn verify(&self, _: &SshHostKey) -> Result<SshHostKeyDecision, String> {
+            Ok(SshHostKeyDecision::Accept)
+        }
+    }
+    struct Peer {
+        commands: Arc<AtomicUsize>,
+        channels: std::collections::HashMap<ChannelId, Channel<Msg>>,
+    }
+    impl russh::server::Handler for Peer {
+        type Error = russh::Error;
+        async fn auth_none(&mut self, _: &str) -> Result<Auth, Self::Error> {
+            Ok(Auth::Accept)
+        }
+        async fn channel_open_session(
+            &mut self,
+            channel: Channel<Msg>,
+            reply: ChannelOpenHandle,
+            _: &mut Session,
+        ) -> Result<(), Self::Error> {
+            self.channels.insert(channel.id(), channel);
+            reply.accept().await;
+            Ok(())
+        }
+        async fn exec_request(
+            &mut self,
+            id: ChannelId,
+            command: &[u8],
+            session: &mut Session,
+        ) -> Result<(), Self::Error> {
+            self.commands.fetch_add(1, Ordering::SeqCst);
+            session.channel_success(id)?;
+            let found = command == b"getent passwd 1000";
+            if found {
+                session.data(id, b"owner:x:1000:100:Test:/home/test:/bin/sh\n".to_vec())?;
+            }
+            session.eof(id)?;
+            session.exit_status_request(id, if found { 0 } else { 2 })?;
+            session.close(id)?;
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn identities_cache_positive_negative_and_expired_queries_without_cross_service_reuse() {
+        tokio::time::timeout(Duration::from_secs(15), async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let commands = Arc::new(AtomicUsize::new(0));
+            let peer_commands = commands.clone();
+            let server = tokio::spawn(async move {
+                let (socket, _) = listener.accept().await.unwrap();
+                let config = Arc::new(russh::server::Config {
+                    keys: vec![
+                        russh::keys::PrivateKey::new(
+                            KeypairData::Ed25519(Ed25519Keypair::from_seed(&[24; 32])),
+                            "browse-test",
+                        )
+                        .unwrap(),
+                    ],
+                    auth_rejection_time: Duration::ZERO,
+                    ..Default::default()
+                });
+                let _ = russh::server::run_stream(
+                    config,
+                    socket,
+                    Peer {
+                        commands: peer_commands,
+                        channels: Default::default(),
+                    },
+                )
+                .await
+                .unwrap()
+                .await;
+            });
+            let service = tokio::task::spawn_blocking(move || {
+                let config = SshSessionConfig {
+                    host: "127.0.0.1".into(),
+                    port,
+                    username: "test".into(),
+                    allow_none_auth: true,
+                    host_key_verifier: Some(Arc::new(AcceptKey)),
+                    ..Default::default()
+                };
+                let multiplex = open_ssh_multiplex_handle(config.clone()).unwrap();
+                SftpService::with_multiplex(config, multiplex).unwrap()
+            })
+            .await
+            .unwrap();
+            let control = SftpTransferControl::new();
+            let cache = &service.browse.identities;
+            for _ in 0..2 {
+                let names = cache
+                    .resolve(&service, "passwd", HashSet::from([1000]), &control)
+                    .await;
+                assert_eq!(names.get(&1000).map(String::as_str), Some("owner"));
+            }
+            assert_eq!(commands.load(Ordering::SeqCst), 1);
+            for _ in 0..2 {
+                assert!(
+                    cache
+                        .resolve(&service, "passwd", HashSet::from([9999]), &control)
+                        .await
+                        .is_empty()
+                );
+            }
+            assert_eq!(commands.load(Ordering::SeqCst), 2);
+            cache.owners.lock().await.get_mut(&1000).unwrap().expires =
+                Instant::now() - Duration::from_secs(1);
+            assert!(
+                cache
+                    .resolve(&service, "passwd", HashSet::from([1000]), &control)
+                    .await
+                    .contains_key(&1000)
+            );
+            assert_eq!(commands.load(Ordering::SeqCst), 3);
+            let isolated = SftpService::with_multiplex(
+                service.config.clone(),
+                service.multiplex.clone().unwrap(),
+            )
+            .unwrap();
+            assert!(
+                isolated
+                    .browse
+                    .identities
+                    .resolve(&isolated, "passwd", HashSet::from([1000]), &control)
+                    .await
+                    .contains_key(&1000)
+            );
+            assert_eq!(commands.load(Ordering::SeqCst), 4);
+            control.cancel();
+            assert!(
+                cache
+                    .resolve(&service, "passwd", HashSet::from([1001]), &control)
+                    .await
+                    .is_empty()
+            );
+            assert_eq!(commands.load(Ordering::SeqCst), 4);
+            server.abort();
+            tokio::task::spawn_blocking(move || drop((isolated, service)))
+                .await
+                .unwrap();
+        })
+        .await
+        .unwrap();
+    }
+}

@@ -45,7 +45,7 @@ impl FileManagerWorkspace {
         let count = entries.len();
         let selected = state.selected_paths.len();
         let status = if state.loading {
-            t!("fileManager.loading").to_string()
+            format!("{} · {}", t!("fileManager.loading"), state.entries.len())
         } else if !state.status.is_empty()
             && state.status != format!("{} item(s)", state.entries.len())
         {

@@ -193,6 +193,24 @@ impl NyaTermApp {
         !entry.is_directory() && self.settings.summary().transfer_editor_type == "internal"
     }
 
+    pub(in crate::features) fn transfer_entry_link_pending(
+        &self,
+        entry: &SftpFileEntry,
+        session: Option<&str>,
+    ) -> bool {
+        let identity = entry.identity_key();
+        (session == self.session.active_id()
+            && self.transfer.directory_pending_links.contains(&identity))
+            || session.is_some_and(|session| {
+                self.transfer.tree_preview_link_pending(session, &identity) || self.transfer.directory_browser.link_is_pending(
+                    &crate::features::transfers::file_operations::FileOperationEndpoint::Session(
+                        session.into(),
+                    ),
+                    &identity,
+                )
+            })
+    }
+
     pub(in crate::features) fn open_transfer_default(
         &mut self,
         entry: SftpFileEntry,
@@ -223,6 +241,9 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.transfer_entry_link_pending(&entry, session_id.as_deref()) {
+            return;
+        }
         if !entry.is_directory()
             && self.focus_existing_transfer_editor(&entry, session_id.as_deref(), cx)
         {
@@ -424,6 +445,9 @@ impl NyaTermApp {
         session_id: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        if self.transfer_entry_link_pending(&entry, session_id.as_deref()) {
+            return;
+        }
         let service = match self.transfer_file_browser_service(session_id.as_deref()) {
             Ok(service) => service,
             Err(error) => {

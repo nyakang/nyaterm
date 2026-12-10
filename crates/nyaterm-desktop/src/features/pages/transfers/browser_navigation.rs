@@ -612,6 +612,12 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn reload_transfer_browser(&mut self, cx: &mut Context<Self>) {
+        if let Some(session) = self.session.active_id_owned() {
+            self.transfer.directory_browser.invalidate_path(
+                &crate::features::file_manager::PaneEndpoint::Session(session),
+                &self.transfer.browser_remote_file_path(),
+            );
+        }
         let path = if self.transfer.browser_view().path.trim().is_empty() {
             self.transfer.normalized_remote_path()
         } else {

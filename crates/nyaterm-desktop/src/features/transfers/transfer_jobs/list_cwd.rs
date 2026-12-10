@@ -70,6 +70,51 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
+        if matches!(
+            service,
+            nyaterm_files::file_browser::FileBrowserService::Remote(_)
+        ) {
+            let resolver = service.clone();
+            let task = self
+                .blocking_jobs
+                .submit_task("browse-initial-home", move |_| resolver.home_dir());
+            cx.spawn(async move |app, cx| {
+                let home = crate::features::runtime_jobs::await_blocking_job(task)
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .filter(|home| !home.trim().is_empty())
+                    .unwrap_or_else(|| "/".to_string());
+                let _ = app.update(cx, |app, cx| {
+                    let current = app
+                        .transfer
+                        .transfer_job(&id)
+                        .and_then(|job| job.session_id.as_ref())
+                        .and_then(|session| app.transfer.browser.navigation_jobs.get(session))
+                        == Some(&id);
+                    if !current {
+                        return;
+                    }
+                    let active = app
+                        .transfer
+                        .transfer_job(&id)
+                        .and_then(|job| job.session_id.as_deref())
+                        == app.session.active_id();
+                    if active {
+                        app.transfer.browser.path = home.clone();
+                        app.transfer.set_remote_path(home.clone());
+                    }
+                    app.start_progressive_transfer_listing(
+                        id,
+                        nyaterm_files::sftp::RemoteFilePath::new(home),
+                        service,
+                        cx,
+                    );
+                });
+            })
+            .detach();
+            return;
+        }
         let transfer_tx = self.transfer.transfer_event_sender();
         let handle_id = id.clone();
         let handle = submit_transfer_cancellable_blocking_job(
@@ -162,6 +207,18 @@ impl NyaTermApp {
             control: None,
             speed: Default::default(),
         });
+        if matches!(
+            service,
+            nyaterm_files::file_browser::FileBrowserService::Remote(_)
+        ) {
+            self.start_progressive_transfer_listing(
+                id,
+                nyaterm_files::sftp::RemoteFilePath::new(remote_path),
+                service,
+                cx,
+            );
+            return;
+        }
         let transfer_tx = self.transfer.transfer_event_sender();
         submit_transfer_blocking_job(
             &self.blocking_jobs,
@@ -279,6 +336,13 @@ impl NyaTermApp {
         if let Some(requests) = self.transfer.browser.directory_requests.as_mut() {
             requests.push((id, remote_file_path));
             cx.notify();
+            return;
+        }
+        if matches!(
+            service,
+            nyaterm_files::file_browser::FileBrowserService::Remote(_)
+        ) {
+            self.start_progressive_transfer_listing(id, remote_file_path, service, cx);
             return;
         }
         let transfer_tx = self.transfer.transfer_event_sender();

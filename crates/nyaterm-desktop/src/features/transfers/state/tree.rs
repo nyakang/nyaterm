@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 mod navigation;
+mod projection;
 mod requests;
 
 use navigation::TreeNavigationCheckpoint;
@@ -22,6 +23,7 @@ pub(in crate::features) use nyaterm_file_browser_gpui::transfer_view::models::{
 struct DirectoryNode {
     path: RemoteFilePath,
     entries: Option<Arc<Vec<SftpFileEntry>>>,
+    preview: Option<Arc<Vec<SftpFileEntry>>>,
     pending: Option<u64>,
     error: Option<String>,
 }
@@ -31,6 +33,7 @@ impl DirectoryNode {
         Self {
             path,
             entries: None,
+            preview: None,
             pending: None,
             error: None,
         }
@@ -50,6 +53,8 @@ struct TreeSession {
     scroll_to_selection: bool,
     rows: Arc<[TransferTreeRow]>,
     dirty: bool,
+    projection_revision: u64,
+    projection_pending: Option<(u64, bool)>,
     show_hidden: bool,
     interaction_version: u64,
     reveal_chain: Vec<String>,
@@ -62,7 +67,7 @@ pub(super) struct TransferTreeState {
     next_generation: u64,
     navigations: HashMap<String, TreeNavigationCheckpoint>,
     // Keep the slot until its terminal event, even when cancellation has been requested.
-    listing: Option<TreeListingRequest>,
+    listing: Vec<TreeListingRequest>,
 }
 
 // Valid UTF-8 tokens and display-only paths denote the same directory; invalid
@@ -102,7 +107,7 @@ impl TransferTreeState {
             for node in state.nodes.values_mut() {
                 node.pending = None;
             }
-            state.dirty = true;
+            state.mark_dirty();
             self.sessions.insert(new.to_string(), state);
         }
     }
@@ -116,42 +121,9 @@ impl TransferTreeState {
             .sessions
             .entry(session.unwrap_or_default().to_string())
             .or_default();
-        if state.dirty || state.show_hidden != show_hidden {
-            state.show_hidden = show_hidden;
-            let mut rows = Vec::new();
-            if let Some(root) = &state.root {
-                state.append_rows(root, None, 0, &mut HashSet::new(), &mut rows);
-            }
-            state.rows = rows.into();
-            let visible: HashSet<&str> = state.rows.iter().map(|row| row.key.as_str()).collect();
-            state.selected.retain(|id| visible.contains(id.as_str()));
-            // Missing ancestor listings can hide the reveal target between replies.
-            if !state.scroll_to_selection
-                && state
-                    .focused
-                    .as_deref()
-                    .is_some_and(|id| !visible.contains(id))
-            {
-                state.focused = None;
-            }
-            if !state.scroll_to_selection
-                && state
-                    .anchor
-                    .as_deref()
-                    .is_some_and(|id| !visible.contains(id))
-            {
-                state.anchor = None;
-            }
-            state.dirty = false;
-            if state.scroll_to_selection
-                && let Some(index) = state
-                    .focused
-                    .as_ref()
-                    .and_then(|selected| state.rows.iter().position(|row| &row.key == selected))
-            {
-                state.scroll.scroll_to_item(index, ScrollStrategy::Center);
-                state.scroll_to_selection = false;
-            }
+        if (state.dirty || state.show_hidden != show_hidden) && state.projection_size() < 2000 {
+            let rows = state.projection_input(show_hidden).build();
+            state.apply_projected_rows(rows, show_hidden);
         }
         TransferTreePresentation {
             rows: state.rows.clone(),
@@ -250,7 +222,7 @@ impl TransferTreeState {
                 missing.push(node.path.clone());
             }
         }
-        state.dirty = true;
+        state.mark_dirty();
         self.cancel_obsolete_listing();
         missing
     }
@@ -273,7 +245,7 @@ impl TransferTreeState {
         self.next_generation += 1;
         node.pending = Some(self.next_generation);
         node.error = None;
-        state.dirty = true;
+        state.mark_dirty();
         Some(self.next_generation)
     }
 
@@ -304,7 +276,7 @@ impl TransferTreeState {
                 if state.reveal_chain.contains(&key(backend, path)) {
                     state.scroll_to_selection = false;
                 }
-                state.dirty = true;
+                state.mark_dirty();
             }
         }
         true
@@ -325,7 +297,7 @@ impl TransferTreeState {
             node.pending = None;
             node.error = None;
         }
-        state.dirty = true;
+        state.mark_dirty();
         self.cancel_obsolete_listing();
     }
 
@@ -454,9 +426,9 @@ impl TransferTreeState {
             }
         }
         // Expanding an errored directory explicitly retries it.
-        state.dirty = true;
         let request =
             (expand && node.entries.is_none() && node.pending.is_none()).then(|| node.path.clone());
+        state.mark_dirty();
         self.cancel_obsolete_listing();
         request
     }
@@ -582,10 +554,11 @@ impl TreeSession {
             .nodes
             .entry(id)
             .or_insert_with(|| DirectoryNode::new(path));
+        node.preview = None;
         node.entries = Some(entries);
         node.pending = None;
         node.error = None;
-        self.dirty = true;
+        self.mark_dirty();
     }
 
     fn remove_subtree(&mut self, id: &str, seen: &mut HashSet<String>) {
@@ -617,64 +590,78 @@ impl TreeSession {
         }
     }
 
-    fn append_rows(
-        &self,
-        path: &RemoteFilePath,
-        entry: Option<&SftpFileEntry>,
-        depth: usize,
-        visited: &mut HashSet<String>,
-        rows: &mut Vec<TransferTreeRow>,
-    ) {
-        let Some(backend) = self.backend else {
-            return;
-        };
-        let id = key(backend, path);
-        if depth >= 64 || !visited.insert(id.clone()) {
-            return;
+    fn mark_dirty(&mut self) {
+        self.dirty = true;
+        self.projection_revision = self.projection_revision.wrapping_add(1);
+    }
+
+    fn projection_size(&self) -> usize {
+        self.nodes
+            .values()
+            .map(|node| {
+                node.preview
+                    .as_ref()
+                    .or(node.entries.as_ref())
+                    .map_or(0, |entries| entries.len())
+            })
+            .sum()
+    }
+
+    fn apply_projected_rows(&mut self, rows: Arc<[TransferTreeRow]>, show_hidden: bool) {
+        projection::preserve_anchor(&self.scroll, &self.rows, &rows);
+        self.rows = rows;
+        self.show_hidden = show_hidden;
+        let visible: HashSet<&str> = self.rows.iter().map(|row| row.key.as_str()).collect();
+        self.selected.retain(|id| visible.contains(id.as_str()));
+        // Missing ancestor listings can hide the reveal target between replies.
+        if !self.scroll_to_selection
+            && self
+                .focused
+                .as_deref()
+                .is_some_and(|id| !visible.contains(id))
+        {
+            self.focused = None;
         }
-        let node = self.nodes.get(&id);
-        let root = entry.is_none();
-        let directory = entry.is_none_or(SftpFileEntry::is_directory);
-        let expandable =
-            root || entry.is_some_and(|entry| entry.file_type == SftpFileType::Directory);
-        let expanded = expandable && self.expanded.contains(&id);
-        rows.push(TransferTreeRow {
-            key: id,
-            path: path.clone(),
-            label: entry
-                .map(|e| e.name.clone())
-                .unwrap_or_else(|| path.display_path.clone()),
-            depth,
-            directory,
-            expandable,
-            root,
-            expanded,
-            loading: node.is_some_and(|n| n.pending.is_some()),
-            error: node.and_then(|n| n.error.clone()),
-            entry: entry.cloned(),
-        });
-        if expanded && let Some(entries) = node.and_then(|node| node.entries.as_ref()) {
-            let mut sorted: Vec<&SftpFileEntry> = entries
-                .iter()
-                .filter(|e| {
-                    e.name != "."
-                        && e.name != ".."
-                        && (self.show_hidden || !e.name.starts_with('.'))
-                })
-                .collect();
-            sorted.sort_by(|a, b| {
-                b.is_directory().cmp(&a.is_directory()).then_with(|| {
-                    nyaterm_files::file_browser::listing::natural_compare(&a.name, &b.name)
-                })
-            });
-            for entry in sorted {
-                self.append_rows(&entry.remote_path(), Some(entry), depth + 1, visited, rows);
-            }
+        if !self.scroll_to_selection
+            && self
+                .anchor
+                .as_deref()
+                .is_some_and(|id| !visible.contains(id))
+        {
+            self.anchor = None;
+        }
+        self.dirty = false;
+        if self.scroll_to_selection
+            && let Some(index) = self
+                .focused
+                .as_ref()
+                .and_then(|selected| self.rows.iter().position(|row| &row.key == selected))
+        {
+            self.scroll.scroll_to_item(index, ScrollStrategy::Center);
+            self.scroll_to_selection = false;
         }
     }
 }
 
 impl super::TransferFeatureState {
+    pub(in crate::features) fn tree_preview_link_pending(
+        &self,
+        session: &str,
+        identity: &str,
+    ) -> bool {
+        // An interrupted preview may outlive its reader. Until a complete listing
+        // replaces it, it cannot authorize following a link as a file.
+        self.tree.sessions.get(session).is_some_and(|state| {
+            state.nodes.values().any(|node| {
+                node.preview.as_ref().is_some_and(|entries| {
+                    entries
+                        .iter()
+                        .any(|entry| entry.is_symlink() && entry.matches_identity(identity))
+                })
+            })
+        })
+    }
+
     pub(in crate::features) fn tree_paths_equal(
         &self,
         backend: FileBrowserBackendKind,

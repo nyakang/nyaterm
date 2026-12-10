@@ -54,6 +54,10 @@ struct TransferRetryContext {
 }
 
 pub(in crate::features) struct TransferFeatureState {
+    pub(in crate::features) directory_browser: super::directory_browser::DirectoryBrowser,
+    pub(in crate::features) directory_cancellations:
+        HashMap<String, tokio_util::sync::CancellationToken>,
+    pub(in crate::features) directory_pending_links: Arc<HashSet<String>>,
     pub(super) sudo_prompt: Option<super::privilege_runtime::FileSudoPrompt>,
     external_file_tasks: HashMap<String, std::sync::Arc<std::sync::atomic::AtomicUsize>>,
     file_operations: HashMap<String, super::file_operations::FileOperationContext>,
@@ -210,6 +214,7 @@ pub(super) struct TransferBrowserState {
     pub(super) selected_remote_paths: HashSet<String>,
     pub(super) drag_selection: Option<TransferBrowserDragSelectionState>,
     pub(super) pending_selection_click: Option<String>,
+    pub(super) deferred_navigation_selection: Option<(String, String, bool)>,
     pub(super) external_drop_hover: bool,
     pub(super) context_target: TransferBrowserContextTarget,
     pub(super) rename_click_candidate: Option<String>,
@@ -401,6 +406,9 @@ impl TransferFeatureState {
             worker_cleanup: BackgroundCleanup::new(background_executor),
             paths: TransferPathState::new(remote_path, local_path, duplicate_policy),
             browser_filter: BrowserFilterCache::default(),
+            directory_browser: super::directory_browser::DirectoryBrowser::default(),
+            directory_cancellations: HashMap::new(),
+            directory_pending_links: Arc::default(),
             temporary_browser_favorites: HashMap::new(),
             browser: TransferBrowserState {
                 path: ".".to_string(),
@@ -440,6 +448,7 @@ impl TransferFeatureState {
                 context_target: TransferBrowserContextTarget::default(),
                 rename_click_candidate: None,
                 pending_selection_click: None,
+                deferred_navigation_selection: None,
                 pending_rename: None,
                 pending_rename_token: 0,
                 favorites_menu: None,

@@ -13,13 +13,23 @@ use std::sync::Arc;
 /// so the whole comparison costs a pointer compare, one short string compare and
 /// three enum compares -- cheap on every flush, and impossible for a new mutator to
 /// forget, because there is no counter to bump.
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 pub(in crate::features) struct BrowserFilterKey {
-    entries: usize,
+    entries: Arc<Vec<SftpFileEntry>>,
     query: String,
     show_hidden: bool,
     sort_column: FileBrowserSortColumn,
     sort_direction: FileBrowserSortDirection,
+}
+
+impl PartialEq for BrowserFilterKey {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.entries, &other.entries)
+            && self.query == other.query
+            && self.show_hidden == other.show_hidden
+            && self.sort_column == other.sort_column
+            && self.sort_direction == other.sort_direction
+    }
 }
 
 impl BrowserFilterKey {
@@ -31,7 +41,7 @@ impl BrowserFilterKey {
         sort_direction: FileBrowserSortDirection,
     ) -> Self {
         Self {
-            entries: Arc::as_ptr(entries) as usize,
+            entries: entries.clone(),
             query: search.trim().to_lowercase(),
             show_hidden,
             sort_column,
@@ -43,6 +53,7 @@ impl BrowserFilterKey {
 /// The memo. Holds the key it was built for and the listing it produced.
 #[derive(Default)]
 pub(in crate::features) struct BrowserFilterCache {
+    pending: Option<BrowserFilterKey>,
     key: Option<BrowserFilterKey>,
     entries: Option<Arc<[SftpFileEntry]>>,
     /// How many times the filter and sort actually ran.
@@ -55,6 +66,85 @@ pub(in crate::features) struct BrowserFilterCache {
 }
 
 impl BrowserFilterCache {
+    pub(in crate::features) fn is_ready(&self, key: &BrowserFilterKey) -> bool {
+        self.key.as_ref() == Some(key)
+    }
+
+    pub(in crate::features) fn entries_with_scroll(
+        &mut self,
+        key: BrowserFilterKey,
+        entries: &Arc<Vec<SftpFileEntry>>,
+        scroll: &gpui::UniformListScrollHandle,
+        prefix: usize,
+    ) -> Arc<[SftpFileEntry]> {
+        let previous = self.entries.clone();
+        let next = self.entries(key, entries);
+        if let Some(previous) = previous
+            && !Arc::ptr_eq(&previous, &next)
+        {
+            preserve_browser_anchor(scroll, &previous, &next, prefix);
+        }
+        next
+    }
+    pub(in crate::features) fn request(
+        &mut self,
+        key: BrowserFilterKey,
+        entries: &Arc<Vec<SftpFileEntry>>,
+    ) -> Option<(BrowserFilterKey, Arc<Vec<SftpFileEntry>>)> {
+        if entries.len() < 2000 || self.key.as_ref() == Some(&key) || self.pending.is_some() {
+            return None;
+        }
+        self.pending = Some(key.clone());
+        Some((key, entries.clone()))
+    }
+
+    // Release the sole worker slot even when its query/listing was superseded.
+    // The next flush schedules the newest input, without accumulating sort jobs.
+    pub(in crate::features) fn discard_pending(&mut self, key: &BrowserFilterKey) -> bool {
+        if self.pending.as_ref() != Some(key) {
+            return false;
+        }
+        self.pending = None;
+        true
+    }
+
+    pub(in crate::features) fn project(
+        key: &BrowserFilterKey,
+        entries: &[SftpFileEntry],
+    ) -> Arc<[SftpFileEntry]> {
+        let mut visible: Vec<_> = entries
+            .iter()
+            .filter(|entry| entry_is_visible(entry, &key.query, key.show_hidden))
+            .cloned()
+            .collect();
+        visible.sort_by(|left, right| {
+            compare_entries(left, right, key.sort_column, key.sort_direction)
+        });
+        visible.into()
+    }
+
+    pub(in crate::features) fn finish(
+        &mut self,
+        key: BrowserFilterKey,
+        entries: Arc<[SftpFileEntry]>,
+        scroll: &gpui::UniformListScrollHandle,
+        prefix: usize,
+    ) -> bool {
+        if self.pending.as_ref() != Some(&key) {
+            return false;
+        }
+        if let Some(previous) = &self.entries {
+            preserve_browser_anchor(scroll, previous, &entries, prefix);
+        }
+        self.pending = None;
+        self.key = Some(key);
+        self.entries = Some(entries);
+        #[cfg(test)]
+        {
+            self.recomputes += 1;
+        }
+        true
+    }
     /// The listing for `key`, filtering and sorting only if the memo has nothing.
     pub(in crate::features) fn entries(
         &mut self,
@@ -65,6 +155,10 @@ impl BrowserFilterCache {
             && let Some(cached) = self.entries.as_ref()
         {
             return cached.clone();
+        }
+
+        if entries.len() >= 2000 {
+            return self.entries.clone().unwrap_or_default();
         }
 
         let mut visible = entries
@@ -88,6 +182,40 @@ impl BrowserFilterCache {
     #[cfg(test)]
     pub(in crate::features) fn recomputes(&self) -> usize {
         self.recomputes
+    }
+}
+
+fn preserve_browser_anchor(
+    scroll: &gpui::UniformListScrollHandle,
+    old: &[SftpFileEntry],
+    new: &[SftpFileEntry],
+    prefix: usize,
+) {
+    let state = scroll.0.borrow();
+    if state.deferred_scroll_to_item.is_some() {
+        return;
+    }
+    let Some(size) = state.last_item_size else {
+        return;
+    };
+    let height = f32::from(size.item.height);
+    let offset = state.base_handle.offset();
+    if height <= 0. || offset.y >= gpui::px(0.) {
+        return;
+    }
+    let index = (-f32::from(offset.y) / height).floor() as usize;
+    let Some(entry) = index.checked_sub(prefix).and_then(|index| old.get(index)) else {
+        return;
+    };
+    let identity = entry.identity_key();
+    if let Some(next) = new
+        .iter()
+        .position(|entry| entry.matches_identity(&identity))
+    {
+        state.base_handle.set_offset(gpui::point(
+            offset.x,
+            offset.y - gpui::px((next as f32 + prefix as f32 - index as f32) * height),
+        ));
     }
 }
 

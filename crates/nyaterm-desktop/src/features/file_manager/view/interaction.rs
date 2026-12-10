@@ -226,11 +226,32 @@ impl FileManagerWorkspace {
     pub(super) fn current_visible(
         &mut self,
         pane: PaneId,
-        cx: &gpui::App,
+        cx: &mut Context<Self>,
     ) -> std::sync::Arc<[SftpFileEntry]> {
         let show_hidden = self.read_app(cx, |app| {
             app.settings.summary().ui_file_explorer_show_hidden_files
         });
+        if let Some((key, entries)) = self.pane_mut(pane).request_projection(show_hidden) {
+            let projection_key = key.clone();
+            let task = cx.background_executor().spawn(async move {
+                crate::features::transfers::BrowserFilterCache::project(&projection_key, &entries)
+            });
+            cx.spawn(async move |workspace, cx| {
+                let entries = task.await;
+                let _ = workspace.update(cx, |workspace, cx| {
+                    let hidden = workspace.read_app(cx, |app| {
+                        app.settings.summary().ui_file_explorer_show_hidden_files
+                    });
+                    if workspace
+                        .pane_mut(pane)
+                        .finish_projection(key, entries, hidden)
+                    {
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
         self.pane_mut(pane).visible_entries(show_hidden)
     }
 
@@ -304,6 +325,13 @@ impl FileManagerWorkspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self
+            .pane(pane)
+            .pending_links
+            .contains(&entry.identity_key())
+        {
+            return;
+        }
         if entry.is_directory() {
             self.navigate_to(pane, entry.remote_path(), window, cx);
         } else {

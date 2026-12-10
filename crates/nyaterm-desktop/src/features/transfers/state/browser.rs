@@ -100,6 +100,7 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn select_browser_path(&mut self, path: impl Into<String>) {
+        self.browser.deferred_navigation_selection = None;
         self.browser.selected_remote_path = Some(path.into());
     }
 
@@ -107,6 +108,57 @@ impl TransferFeatureState {
     ///
     /// Recomputed only when one of its real inputs moved. `show_hidden` is passed in
     /// because it lives in settings while everything else here is transfer state.
+    pub(in crate::features) fn request_browser_projection(
+        &mut self,
+        show_hidden: bool,
+    ) -> Option<(
+        BrowserFilterKey,
+        Arc<Vec<nyaterm_files::sftp::SftpFileEntry>>,
+    )> {
+        let key = BrowserFilterKey::new(
+            &self.browser.entries,
+            &self.browser.search,
+            show_hidden,
+            self.browser.sort_column,
+            self.browser.sort_direction,
+        );
+        self.browser_filter.request(key, &self.browser.entries)
+    }
+
+    pub(in crate::features) fn finish_browser_projection(
+        &mut self,
+        key: BrowserFilterKey,
+        entries: Arc<[nyaterm_files::sftp::SftpFileEntry]>,
+        show_hidden: bool,
+    ) -> bool {
+        let current = BrowserFilterKey::new(
+            &self.browser.entries,
+            &self.browser.search,
+            show_hidden,
+            self.browser.sort_column,
+            self.browser.sort_direction,
+        );
+        if current != key {
+            return self.browser_filter.discard_pending(&key);
+        }
+        if !self.browser_filter.finish(
+            key,
+            entries,
+            &self.browser.list_scroll,
+            usize::from(!transfer_browser_path_is_root(&self.browser.path)),
+        ) {
+            return false;
+        }
+        if let Some((requested, query, hidden)) = self.browser.deferred_navigation_selection.take()
+            && query == self.browser.search
+            && hidden == show_hidden
+            && let Some(path) = self.restore_browser_navigation_selection(&requested, show_hidden)
+        {
+            self.set_remote_path(path);
+        }
+        true
+    }
+
     pub(in crate::features) fn visible_browser_entries(
         &mut self,
         show_hidden: bool,
@@ -118,7 +170,12 @@ impl TransferFeatureState {
             self.browser.sort_column,
             self.browser.sort_direction,
         );
-        self.browser_filter.entries(key, &self.browser.entries)
+        self.browser_filter.entries_with_scroll(
+            key,
+            &self.browser.entries,
+            &self.browser.list_scroll,
+            usize::from(!transfer_browser_path_is_root(&self.browser.path)),
+        )
     }
 
     /// Replace the listing the way a store reply does: whole.
@@ -187,6 +244,10 @@ impl TransferFeatureState {
         session_id: &str,
     ) -> Option<TransferBrowserNavigationSnapshot> {
         let id = self.browser.navigation_jobs.remove(session_id)?;
+        if let Some(cancel) = self.directory_cancellations.remove(&id) {
+            cancel.cancel();
+        }
+        self.directory_pending_links = Arc::default();
         if let Some(handle) = self.browser.navigation_handles.remove(&id) {
             handle.cancel();
         }
@@ -279,6 +340,21 @@ impl TransferFeatureState {
     ) -> Option<String> {
         self.clear_browser_selection();
         let visible = self.visible_browser_entries(show_hidden);
+        let key = BrowserFilterKey::new(
+            &self.browser.entries,
+            &self.browser.search,
+            show_hidden,
+            self.browser.sort_column,
+            self.browser.sort_direction,
+        );
+        if !self.browser_filter.is_ready(&key) {
+            self.browser.deferred_navigation_selection = Some((
+                requested.to_string(),
+                self.browser.search.clone(),
+                show_hidden,
+            ));
+            return None;
+        }
         let exact = visible
             .iter()
             .position(|entry| entry.identity_key() == requested);
@@ -343,6 +419,7 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn set_browser_search(&mut self, search: String) {
+        self.browser.deferred_navigation_selection = None;
         self.browser.search = search;
         self.browser
             .list_scroll
@@ -361,6 +438,7 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn clear_browser_search(&mut self) {
+        self.browser.deferred_navigation_selection = None;
         self.browser.search.clear();
         self.browser
             .list_scroll
@@ -538,6 +616,13 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn begin_browser_directory_load_path(&mut self, path: RemoteFilePath) {
+        self.browser.deferred_navigation_selection = None;
+        if self.browser.path != path.display_path
+            || self.browser.raw_path_token != path.raw_path_token
+        {
+            self.browser_filter = Default::default();
+            self.browser.entries = Arc::new(Vec::new());
+        }
         self.cancel_browser_selection_click();
         self.browser.list_scroll = gpui::UniformListScrollHandle::new();
         self.browser.horizontal_scroll = ScrollHandle::new();
@@ -558,6 +643,7 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn begin_browser_parent_load(&mut self, path: String) {
+        self.browser.deferred_navigation_selection = None;
         self.cancel_browser_selection_click();
         self.browser.list_scroll = gpui::UniformListScrollHandle::new();
         self.browser.horizontal_scroll = ScrollHandle::new();
@@ -683,6 +769,7 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn select_browser_entry(&mut self, path: String) {
+        self.browser.deferred_navigation_selection = None;
         self.cancel_browser_selection_click();
         self.browser.selected_remote_path = Some(path.clone());
         self.browser.selected_remote_paths.clear();
@@ -694,6 +781,7 @@ impl TransferFeatureState {
         paths: HashSet<String>,
         active_path: Option<String>,
     ) -> usize {
+        self.browser.deferred_navigation_selection = None;
         self.cancel_browser_selection_click();
         self.browser.selected_remote_paths = paths;
         self.browser.selected_remote_path = active_path;
@@ -701,6 +789,7 @@ impl TransferFeatureState {
     }
 
     pub(in crate::features) fn clear_browser_selection(&mut self) {
+        self.browser.deferred_navigation_selection = None;
         self.cancel_browser_selection_click();
         self.browser.selected_remote_path = None;
         self.browser.selected_remote_paths.clear();

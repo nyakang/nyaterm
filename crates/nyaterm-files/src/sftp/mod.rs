@@ -4,6 +4,7 @@
 //! targets; downloads validate remote names, local path boundaries, and symbolic
 //! links to prevent server-controlled names from redirecting local writes.
 
+mod browse;
 mod chunks;
 mod lightweight;
 
@@ -105,6 +106,7 @@ pub struct SftpService {
     compatibility: Option<Arc<SftpCompatibilityState>>,
     session_id: u64,
     export_budget: Arc<tokio::sync::Semaphore>,
+    browse: Arc<browse::BrowseResources>,
 }
 
 tokio::task_local! {
@@ -637,6 +639,7 @@ impl SftpService {
             compatibility,
             session_id: NEXT_SFTP_COMPATIBILITY_SESSION_ID.fetch_add(1, Ordering::Relaxed),
             export_budget,
+            browse: Arc::new(browse::BrowseResources::default()),
         }
     }
 
@@ -659,6 +662,7 @@ impl SftpService {
             compatibility,
             session_id: NEXT_SFTP_COMPATIBILITY_SESSION_ID.fetch_add(1, Ordering::Relaxed),
             export_budget,
+            browse: Arc::new(browse::BrowseResources::default()),
         })
     }
 

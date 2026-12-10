@@ -22,6 +22,8 @@ fn hosted<'a>(
     root: &std::path::Path,
     connection: &Connection,
 ) -> (Entity<NyaTermApp>, &'a mut VisualTestContext) {
+    // This fixture drives real SSH and blocking directory workers.
+    cx.executor().allow_parking();
     let app = app_with_visible_ssh_session(cx, root, "sudo-test");
     app.update(cx, |app, cx| {
         app.sync_component_theme(cx);
