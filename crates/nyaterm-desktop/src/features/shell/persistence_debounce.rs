@@ -104,6 +104,14 @@ impl NyaTermApp {
         if !self.shell.has_pending_persistence() {
             return None;
         }
+        if self
+            .cloud_sync
+            .operations
+            .replacement_gate()
+            .backup_layout_pending()
+        {
+            return Some(SHELL_PERSISTENCE_RETRY);
+        }
         let now = Instant::now();
         if !shell_persistence_write_is_allowed(
             self.runtime_output_pressure_active(),

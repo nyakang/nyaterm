@@ -80,6 +80,14 @@ impl NyaTermApp {
         &mut self,
         cx: &mut Context<Self>,
     ) {
+        if self
+            .cloud_sync
+            .operations
+            .replacement_gate()
+            .backup_layout_pending()
+        {
+            return;
+        }
         if !self.settings.summary().startup_mode.restores_last_session() {
             self.shell.clear_session_persistence_dirty();
             return;
