@@ -2370,6 +2370,14 @@
   "networktools": {
     "common": {
       "panel": {
+    "historyAll": "すべて",
+    "historyAutomatic": "AI / MCP",
+    "historyFill": "端末に入力",
+    "historyFilled": "コマンドを入力しました。Enter キーで実行します",
+    "historyInputChanged": "端末または入力が変更されたか、安全な貼り付けが利用できません。コマンドを開き直すかコピーしてください。",
+    "historyManual": "手動",
+    "historyPreview": "コマンドを確認",
+    "historySent": "送信済み",
         "listening": "%{addr} で待機中",
         "notRunning": "停止中",
         "configure": "設定",

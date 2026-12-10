@@ -608,7 +608,7 @@ mod tests {
             let history = app.session.command_history_for("s1").unwrap_or_default();
             assert_eq!(
                 history,
-                &expected.into_iter().map(str::to_owned).collect::<Vec<_>>()
+                expected.into_iter().map(str::to_owned).collect::<Vec<_>>()
             );
             // Each remote shell completes independently. Echo from s1 cannot
             // become either the command or the raw prefix in s2's history.
@@ -734,7 +734,7 @@ mod tests {
             app.drain_session_events(cx);
             assert_eq!(
                 app.session.command_history_for("s1"),
-                Some(&["ls".to_string()][..]),
+                Some(vec!["ls".to_string()]),
                 "the accepted-command report must not duplicate the submission already recorded"
             );
         });

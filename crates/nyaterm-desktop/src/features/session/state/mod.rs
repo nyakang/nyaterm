@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 mod catalog;
-mod command_history;
+pub(in crate::features) mod command_history;
 mod dialogs;
 mod events;
 mod prompts;

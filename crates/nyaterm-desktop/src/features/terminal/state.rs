@@ -20,6 +20,7 @@ use super::command_suggestions::paste::SuggestionPasteContext;
 use super::directory_inheritance::PendingDirectoryInheritance;
 use super::editing_state::TerminalEditingState;
 use super::ime_state::TerminalImeState;
+use super::input_checkpoint::HistoryPasteContext;
 use super::keyword_highlight_popup::KeywordHighlightPopupState;
 use super::terminal_surface::TerminalScrollbarDragState;
 use super::terminal_surface_entity::TerminalSurface;
@@ -184,6 +185,7 @@ impl TerminalFeatureState {
 pub(super) struct TerminalPasteReviewState {
     pub(super) editor: Option<Entity<NyaDocumentEditorState>>,
     pub(super) suggestion: Option<SuggestionPasteReview>,
+    pub(super) history: Option<HistoryPasteContext>,
     _subscription: Option<Subscription>,
 }
 
@@ -832,6 +834,7 @@ impl TerminalPasteReviewState {
         Self {
             editor: None,
             suggestion: None,
+            history: None,
             _subscription: None,
         }
     }
@@ -849,6 +852,7 @@ impl TerminalPasteReviewState {
     pub(super) fn clear(&mut self) {
         self.editor = None;
         self.suggestion = None;
+        self.history = None;
         self._subscription = None;
     }
 

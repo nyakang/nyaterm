@@ -1295,6 +1295,11 @@ impl NyaTermApp {
         let timeout = request.timeout.unwrap_or(Duration::from_secs(30));
         let background = request.policy.background;
         let track_insertion = request.track_insertion;
+        let history_source = if request.mcp_owned {
+            crate::features::session::state::command_history::CommandHistorySource::Mcp
+        } else {
+            crate::features::session::state::command_history::CommandHistorySource::Ai
+        };
         self.mcp
             .capabilities
             .terminal_executions
@@ -1407,7 +1412,8 @@ impl NyaTermApp {
         } else {
             let recorded_command = wrapped.as_ref().map(|_| command.as_str());
             let input = wrapped.unwrap_or_else(|| format!("{command}\r"));
-            // The automatic writer bypasses the user-input gate, never broadcast/history.
+            // Automatic input never broadcasts or learns completion history.
+            let sensitive = self.recording_input_is_sensitive(&session_id);
             let result = self.write_automated_terminal_input(
                 &session_id,
                 input.as_bytes(),
@@ -1425,6 +1431,17 @@ impl NyaTermApp {
                     cx,
                 );
             } else {
+                let sensitive = self.commands.take_completion_sensitive(&session_id) || sensitive;
+                self.commands.take_completion_confirmed(&session_id);
+                self.session.record_automatic_command_history(
+                    &session_id,
+                    &id,
+                    &command,
+                    &input,
+                    history_source,
+                    sensitive,
+                );
+                cx.notify();
                 self.mcp
                     .capabilities
                     .terminal_executions

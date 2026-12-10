@@ -144,6 +144,70 @@ impl NyaTermApp {
         cx.notify();
     }
 
+    pub(in crate::features) fn preview_history_command(
+        &mut self,
+        session_id: &str,
+        entry_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.security.screen_locked() || self.session.active_id() != Some(session_id) {
+            return;
+        }
+        let Some(entry) = self.session.session_history_entry(session_id, entry_id) else {
+            return;
+        };
+        let text = entry.command.clone();
+        self.dismiss_command_suggestions(cx);
+        let context = self.history_paste_context(session_id, cx);
+        self.open_multi_line_paste_review(text, window, cx);
+        self.terminal.paste.history = Some(context);
+    }
+
+    pub(in crate::features) fn fill_automatic_history_command(
+        &mut self,
+        session_id: &str,
+        entry_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(entry) = self.session.session_history_entry(session_id, entry_id) else {
+            return;
+        };
+        let text = entry.command.clone();
+        if text.contains(['\r', '\n']) {
+            self.preview_history_command(session_id, entry_id, window, cx);
+            return;
+        }
+        self.dismiss_command_suggestions(cx);
+        let context = self.history_paste_context(session_id, cx);
+        match self.validate_history_paste_input(&context, cx) {
+            Ok(snapshot) => {
+                if self.send_reviewed_terminal_command(session_id, snapshot, &text, false, cx) {
+                    self.shell.set_status(t!("panel.historyFilled").to_string());
+                }
+            }
+            Err(_) => {
+                self.shell
+                    .set_status(t!("panel.historyInputChanged").to_string());
+                cx.notify();
+            }
+        }
+        self.focus_active_workspace_surface(window, cx);
+    }
+
+    pub(in crate::features) fn history_paste_review_active(&self) -> bool {
+        self.terminal.paste.history.is_some()
+    }
+
+    pub(in crate::features) fn copy_paste_review(&self, cx: &mut Context<Self>) {
+        if !self.security.screen_locked()
+            && let Some(text) = self.multi_line_paste_text(cx)
+        {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        }
+    }
+
     pub(in crate::features) fn open_pending_suggestion_paste(
         &mut self,
         window: &mut Window,
@@ -175,6 +239,20 @@ impl NyaTermApp {
             .get(session_id)
             .map(|view| view.protocol_state.bracketed_paste)
             .unwrap_or(false)
+    }
+
+    pub(in crate::features) fn history_paste_fill_unavailable(&self, text: &str) -> bool {
+        self.terminal.paste.history.as_ref().is_none_or(|context| {
+            !self.history_paste_target_available(context)
+                || (text.contains(['\r', '\n', '\t'])
+                    && !self.session_bracketed_paste(&context.session_id))
+                || !self
+                    .terminal
+                    .editing
+                    .sessions
+                    .get(&context.session_id)
+                    .is_some_and(|state| state.allows_editing())
+        })
     }
 
     pub(in crate::features) fn suggestion_paste_needs_bracketed_shell(&self) -> bool {
@@ -384,6 +462,39 @@ impl NyaTermApp {
             cx.notify();
             return;
         };
+        if let Some(context) = self.terminal.paste.history.take() {
+            let snapshot = self.validate_history_paste_input(&context, cx);
+            if let Ok(snapshot) = snapshot {
+                if text.contains(['\r', '\n', '\t'])
+                    && !self.session_bracketed_paste(&context.session_id)
+                {
+                    self.terminal.paste.history = Some(context);
+                    self.shell
+                        .set_status(t!("panel.historyInputChanged").to_string());
+                    cx.notify();
+                    return;
+                }
+                if self.send_reviewed_terminal_command(
+                    &context.session_id,
+                    snapshot,
+                    &text,
+                    false,
+                    cx,
+                ) {
+                    self.terminal.paste.clear();
+                    self.shell.set_status(t!("panel.historyFilled").to_string());
+                    self.focus_active_workspace_surface(window, cx);
+                } else {
+                    self.terminal.paste.history = Some(context);
+                }
+            } else {
+                self.terminal.paste.history = Some(context);
+                self.shell
+                    .set_status(t!("panel.historyInputChanged").to_string());
+                cx.notify();
+            }
+            return;
+        }
         if let Some(review) = self.terminal.paste.suggestion.take() {
             self.terminal.paste.clear();
             self.send_reviewed_command_suggestion(&review.context, &text, false, cx);
@@ -404,6 +515,9 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.history_paste_review_active() {
+            return;
+        }
         let Some(text) = self.multi_line_paste_text(cx) else {
             self.shell
                 .set_status("no multi-line paste is active".to_string());
@@ -443,6 +557,17 @@ impl NyaTermApp {
                 return;
             }
         };
+        self.send_reviewed_terminal_command(&context.session_id, snapshot, text, by_line, cx);
+    }
+
+    fn send_reviewed_terminal_command(
+        &mut self,
+        session_id: &str,
+        snapshot: std::sync::Arc<nyaterm_terminal::TerminalSnapshot>,
+        text: &str,
+        by_line: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let state = self
             .terminal
             .editing
@@ -459,18 +584,19 @@ impl NyaTermApp {
             self.shell
                 .set_status("Cannot safely paste this suggestion; select it again");
             cx.notify();
-            return;
+            return false;
         }
         // Direct completion paste retains the fill-only contract. The separate
         // line-by-line action is the user's explicit request to submit lines.
+        let bracketed = self.session_bracketed_paste(session_id);
         if !by_line
-            && (!state.allows_editing() || !self.session_bracketed_paste(&context.session_id))
+            && (!state.allows_editing() || (text.contains(['\r', '\n', '\t']) && !bracketed))
         {
             self.shell.set_status(
                 "Direct suggestion paste requires a shell with bracketed paste enabled",
             );
             cx.notify();
-            return;
+            return false;
         }
         let insertion = if by_line {
             String::from_utf8(line_by_line_paste_bytes(text)).expect("UTF-8 paste text")
@@ -499,22 +625,22 @@ impl NyaTermApp {
         let Some(mut plan) = plan else {
             self.shell.set_status("Cannot plan this suggestion paste");
             cx.notify();
-            return;
+            return false;
         };
-        let insertion_wire = if by_line {
-            self.encode_session_outgoing(&context.session_id, insertion.as_bytes())
+        let insertion_wire = if !by_line && bracketed {
+            self.wrap_terminal_paste_bytes_for_session(session_id, &insertion)
         } else {
-            self.wrap_terminal_paste_bytes_for_session(&context.session_id, &insertion)
+            self.encode_session_outgoing(session_id, insertion.as_bytes())
         };
         let insertion_wire = match insertion_wire {
             Ok(bytes) => bytes,
             Err(error) => {
                 self.shell.set_status(format!("paste failed: {error}"));
                 cx.notify();
-                return;
+                return false;
             }
         };
-        let mode = self.terminal_key_mode_for_session(Some(&context.session_id));
+        let mode = self.terminal_key_mode_for_session(Some(session_id));
         let (wire, logical) = shell_edit_payload(&plan, mode, insertion_wire);
         if by_line {
             plan.predicted = input.clone();
@@ -525,15 +651,15 @@ impl NyaTermApp {
         }
         self.terminal.view.frame_pipeline.arm_output_event_wake();
         let result = if by_line {
-            self.write_session_wire_input_recorded_as(&context.session_id, &wire, &logical)
+            self.write_session_wire_input_recorded_as(session_id, &wire, &logical)
         } else {
-            self.write_session_literal_wire_input_recorded_as(&context.session_id, &wire, &logical)
+            self.write_session_literal_wire_input_recorded_as(session_id, &wire, &logical)
         };
         if let Err(error) = result {
             self.terminal.editing.state_mut().invalidate();
             self.shell.set_status(format!("paste failed: {error}"));
             cx.notify();
-            return;
+            return false;
         }
         let state = self.terminal.editing.state_mut();
         state.model.accept_plan(plan, Instant::now());
@@ -548,7 +674,7 @@ impl NyaTermApp {
                 .filter(|line| !line.is_empty())
                 .map(ToOwned::to_owned)
                 .collect();
-            self.record_submitted_command_history(&[&context.session_id], submitted);
+            self.record_submitted_command_history(&[session_id], submitted);
         }
         self.clear_terminal_selection(cx);
         self.arm_terminal_input_wake(cx);
@@ -559,6 +685,7 @@ impl NyaTermApp {
             "Suggestion pasted; press Enter to execute"
         });
         cx.notify();
+        true
     }
 
     pub(in crate::features) fn handle_multi_line_paste_key_down(

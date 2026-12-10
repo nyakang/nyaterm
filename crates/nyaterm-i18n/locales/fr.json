@@ -2370,6 +2370,14 @@
   "networktools": {
     "common": {
       "panel": {
+    "historyAll": "Tout",
+    "historyAutomatic": "AI / MCP",
+    "historyFill": "Insérer dans le terminal",
+    "historyFilled": "Commande insérée ; appuyez sur Entrée pour l’exécuter",
+    "historyInputChanged": "Le terminal ou la saisie a changé, ou le collage sécurisé est indisponible. Rouvrez la commande ou copiez-la.",
+    "historyManual": "Manuel",
+    "historyPreview": "Vérifier la commande",
+    "historySent": "Envoyée",
         "listening": "En écoute sur %{addr}",
         "notRunning": "Arrêté",
         "configure": "Configurer",
