@@ -145,6 +145,9 @@ struct CaptureControlFilter {
     // OSC accepts BEL as well as ST; the other control strings accept only ST.
     in_string: Option<bool>,
     string_escape: bool,
+    // Match only the bounded OSC 133 input-boundary payload, never retain titles.
+    shell_input_match: Option<usize>,
+    at_shell_input: bool,
 }
 
 struct CaptureControlOutput {
@@ -158,12 +161,41 @@ impl CaptureControlFilter {
     }
 
     fn process(&mut self, text: &str) -> CaptureControlOutput {
+        self.process_control_text(text, false)
+    }
+
+    fn finish_pending_control(&mut self, text: &str) -> CaptureControlOutput {
+        self.process_control_text(text, true)
+    }
+
+    fn process_control_text(
+        &mut self,
+        text: &str,
+        pass_through_after_control: bool,
+    ) -> CaptureControlOutput {
+        const SHELL_INPUT: &[u8] = b"133;B";
         let mut queries = String::new();
         let mut output = String::with_capacity(text.len());
-        for ch in text.chars() {
+        for (index, ch) in text.char_indices() {
+            self.at_shell_input = false;
+            if pass_through_after_control && !self.has_pending() {
+                output.push_str(&text[index..]);
+                break;
+            }
             if let Some(osc) = self.in_string {
                 if (osc && ch == '\x07') || ch == '\u{009c}' || (self.string_escape && ch == '\\') {
+                    self.at_shell_input = osc
+                        && self.shell_input_match == Some(SHELL_INPUT.len())
+                        && (!self.string_escape || ch == '\\');
                     self.in_string = None;
+                    self.shell_input_match = None;
+                } else if self.string_escape {
+                    self.shell_input_match = None;
+                } else if ch != '\x1b' {
+                    self.shell_input_match = self.shell_input_match.and_then(|index| {
+                        (SHELL_INPUT.get(index).copied().map(char::from) == Some(ch))
+                            .then_some(index + 1)
+                    });
                 }
                 self.string_escape = ch == '\x1b';
                 continue;
@@ -179,6 +211,7 @@ impl CaptureControlFilter {
                         self.pending.clear();
                         self.in_string = Some(ch == ']');
                         self.string_escape = false;
+                        self.shell_input_match = (ch == ']').then_some(0);
                     }
                     'Z' => {
                         queries.push_str("\x1bZ");
@@ -221,6 +254,7 @@ impl CaptureControlFilter {
                     '\u{009d}' | '\u{0090}' | '\u{0098}' | '\u{009e}' | '\u{009f}' => {
                         self.in_string = Some(ch == '\u{009d}');
                         self.string_escape = false;
+                        self.shell_input_match = (ch == '\u{009d}').then_some(0);
                     }
                     _ => output.push(ch),
                 }
@@ -238,6 +272,8 @@ pub struct AgentOutputCaptureProcessor {
     active: HashMap<String, ActiveCapture>,
     pending_marker_tail: String,
     completed: VecDeque<AgentCapturedOutput>,
+    post_capture_text: String,
+    observe_post_capture: bool,
     control_filter: CaptureControlFilter,
 }
 
@@ -338,6 +374,41 @@ impl AgentOutputCaptureProcessor {
         })
     }
 
+    /// Continue collecting a bounded post-END suffix until the caller stops.
+    pub fn observe_post_capture(&mut self) {
+        self.observe_post_capture = true;
+    }
+
+    pub fn post_capture_text(&self) -> &str {
+        &self.post_capture_text
+    }
+
+    /// OSC 133 B after END is evidence only; it must never enter captured output.
+    pub fn post_capture_input_boundary(&self) -> bool {
+        self.control_filter.at_shell_input
+            && self
+                .active
+                .values()
+                .any(|capture| capture.phase == CapturePhase::PostCapture)
+    }
+
+    pub fn finish_post_capture_observation(&mut self) {
+        self.observe_post_capture = false;
+        self.active
+            .retain(|_, capture| capture.phase != CapturePhase::PostCapture);
+        self.post_capture_text.clear();
+    }
+
+    fn remember_post_capture_text(&mut self, text: &str) {
+        const MAX_POST_CAPTURE_BYTES: usize = 4096;
+        if self.post_capture_text.len().saturating_add(text.len()) <= MAX_POST_CAPTURE_BYTES {
+            self.post_capture_text.push_str(text);
+        } else {
+            // A truncated observation cannot establish the next input boundary.
+            self.post_capture_text.clear();
+        }
+    }
+
     pub fn process(&mut self, text: &str) -> AgentCaptureProcessResult {
         if !self.has_active() {
             return AgentCaptureProcessResult {
@@ -347,14 +418,17 @@ impl AgentOutputCaptureProcessor {
             };
         }
 
-        let filtered = self.control_filter.process(text);
         if self.active.is_empty() {
+            // Observation ended mid-control. Hide only its remaining bytes;
+            // subsequent shell integration and manual output are ordinary I/O.
+            let filtered = self.control_filter.finish_pending_control(text);
             return AgentCaptureProcessResult {
                 visible_text: filtered.text,
                 recording_text: String::new(),
                 completed: self.drain_completed(),
             };
         }
+        let filtered = self.control_filter.process(text);
         let text = filtered.text.as_str();
 
         let combined;
@@ -409,9 +483,12 @@ impl AgentOutputCaptureProcessor {
                     remaining = "";
                 }
             } else if let Some(capture_id) = self.any_in_phase(CapturePhase::PostCapture) {
-                self.active.remove(&capture_id);
-                if self.active.is_empty() {
-                    self.pending_marker_tail.clear();
+                self.remember_post_capture_text(remaining);
+                if !self.observe_post_capture && !remaining.trim().is_empty() {
+                    self.active.remove(&capture_id);
+                    if self.active.is_empty() {
+                        self.pending_marker_tail.clear();
+                    }
                 }
                 remaining = "";
             } else if self.any_in_phase(CapturePhase::WaitingForStart).is_some() {
@@ -507,7 +584,9 @@ impl AgentOutputCaptureProcessor {
         });
         capture.phase = CapturePhase::PostCapture;
         // The shell prompt may share this chunk, or arrive in the next chunk.
-        if !text[marker_end..].trim().is_empty() {
+        let after = &text[marker_end..];
+        self.remember_post_capture_text(after);
+        if !self.observe_post_capture && !after.trim().is_empty() {
             self.active.remove(&marker_id);
         }
         Some(MatchResult {
@@ -596,6 +675,93 @@ mod tests {
     use super::AgentOutputCaptureProcessor;
     use nyaterm_core::agent_capture::build_agent_capture_command;
     use nyaterm_core::models::connection::AiExecutionProfile;
+
+    #[test]
+    fn post_capture_shell_input_boundary_survives_every_utf8_split() {
+        for (open, close) in [
+            ("\x1b]", "\x07"),
+            ("\x1b]", "\x1b\\"),
+            ("\u{009d}", "\u{009c}"),
+        ] {
+            let stream = format!(
+                "__DF_CMD_START_shell__\r\n猫\r\n__DF_CMD_END_shell_1__\r\n{open}133;A{close}custom: {open}133;B{close}"
+            );
+            for split in stream.char_indices().map(|(index, _)| index) {
+                let mut capture = AgentOutputCaptureProcessor::new();
+                capture.register("shell".into());
+                capture.observe_post_capture();
+                let first = capture.process(&stream[..split]);
+                assert!(!capture.post_capture_input_boundary(), "split {split}");
+                let second = capture.process(&stream[split..]);
+                let completed: Vec<_> = first
+                    .completed
+                    .into_iter()
+                    .chain(second.completed)
+                    .collect();
+                assert_eq!(completed.len(), 1, "split {split}");
+                assert_eq!(completed[0].output, "猫");
+                assert_eq!(completed[0].exit_code, Some(1));
+                assert!(first.visible_text.is_empty() && second.visible_text.is_empty());
+                assert_eq!(first.recording_text + &second.recording_text, "猫");
+                assert!(capture.post_capture_input_boundary(), "split {split}");
+                assert!(!capture.post_capture_text().contains("133;"));
+                capture.process("typed input");
+                assert!(!capture.post_capture_input_boundary());
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_complete_post_end_osc_input_boundary_is_evidence() {
+        for suffix in [
+            "",
+            "\x1b]133;B",
+            "\x1b]133;B\x1b",
+            "\x1b]133;B\x1b\x07",
+            "\x1b]133;A\x07",
+            "\x1b]133;Bextra\x07",
+            "\x1b]133;\x1bB\x07",
+            "\x1bP133;B\x1b\\",
+            "\x1b]0;\x1b]133;B\x07",
+            "\x1b]133;B\x07typed",
+            "\x1b]133;B\x07\x1b[?2004l",
+            "\x1b]133;B\x07\x1b]0;unfinished title",
+        ] {
+            let mut capture = AgentOutputCaptureProcessor::new();
+            capture.register("shell".into());
+            capture.observe_post_capture();
+            capture.process("\x1b]133;B\x07__DF_CMD_START_shell__\n");
+            assert!(!capture.post_capture_input_boundary());
+            let stream = format!("__DF_CMD_END_shell_0__\n{suffix}");
+            for ch in stream.chars() {
+                capture.process(ch.encode_utf8(&mut [0; 4]));
+            }
+            assert!(!capture.post_capture_input_boundary(), "{suffix:?}");
+        }
+    }
+
+    #[test]
+    fn ending_prompt_observation_filters_only_the_unfinished_control() {
+        let title = "\x1b]0;__DF_CMD_END_shell_9__\x1b\\";
+        let prompt = "\x1b]133;A\x07custom: \x1b]133;B\x07";
+        for split in 1..title.len() {
+            let mut capture = AgentOutputCaptureProcessor::new();
+            capture.register("shell".into());
+            capture.observe_post_capture();
+            let completed = capture.process(&format!(
+                "__DF_CMD_START_shell__\n__DF_CMD_END_shell_0__\n{}",
+                &title[..split]
+            ));
+            assert_eq!(completed.completed.len(), 1);
+            capture.finish_post_capture_observation();
+            assert!(capture.has_pending_control());
+            let output = capture.process(&format!("{}{prompt}", &title[split..]));
+            assert_eq!(output.visible_text, prompt, "split {split}");
+            assert!(output.completed.is_empty());
+            assert!(!capture.has_active());
+            assert!(!capture.post_capture_input_boundary());
+        }
+    }
 
     #[test]
     fn capture_forwards_only_terminal_queries_even_when_split_or_inside_control_strings() {

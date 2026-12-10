@@ -194,7 +194,10 @@
     "invalidScreenSettings": "请输入 128～2560 的边长、1～120 的帧率和 0.1～100 Mbps 的码率。"
   },
   "mcp": {
-    "confirmShellReady": "已恢复 Shell，确认允许自动执行"
+    "confirmShellReady": "已恢复 Shell，确认允许自动执行",
+    "confirmPosixShell": "确认当前为 POSIX Shell",
+    "confirmPosixShellBody": "请先确认当前终端停在 Bash 等 POSIX Shell 的提示符处。自动命令将在此会话使用 Shell 语法。手动输入或重连后，确认失效。",
+    "revokePosixShell": "撤销 POSIX Shell 确认"
   },
   "tray": {
     "show": "显示最近使用的窗口",

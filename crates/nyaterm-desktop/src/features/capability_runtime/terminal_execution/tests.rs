@@ -7,7 +7,7 @@ use gpui::AppContext as _;
 use nyaterm_mcp_protocol::{RpcError, TerminalExecuteResult};
 use nyaterm_terminal::agent_capture::AgentOutputCaptureProcessor;
 use serde_json::Value;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
@@ -75,7 +75,7 @@ fn execution_request(
             source: owner.into(),
             session_id: session.into(),
             command: "pwd".into(),
-            timeout: Duration::from_secs(30),
+            timeout: Some(Duration::from_secs(30)),
             cancellation: CancellationToken::new(),
             track_insertion: true,
             policy: TerminalExecutionPolicy {
@@ -626,7 +626,7 @@ fn shared_entry_routes_native_codex_claude_and_external_calls_on_a_hidden_termin
         let (mut request, receiver) =
             execution_request("powershell", "external", &powershell.id, false);
         request.command = "Write-Output $nyatermCaptureFixture".into();
-        request.timeout = execution_timeout;
+        request.timeout = Some(execution_timeout);
         request.policy.max_lines = 0;
         app.start_terminal_execution(request, cx);
         receiver
@@ -727,7 +727,9 @@ fn output_before_the_boundary_is_preserved_and_stale_boundaries_do_nothing() {
     capture.register("new".into());
     assert!(state.insert(request, Some(capture)).is_ok());
     assert_eq!(
-        state.process_output("a", "previous output\n").visible_text,
+        state
+            .process_output("a", None, "previous output\n")
+            .visible_text,
         "previous output\n"
     );
     assert!(state.begin_capture("a", "old").is_none());
@@ -735,7 +737,7 @@ fn output_before_the_boundary_is_preserved_and_stale_boundaries_do_nothing() {
     assert!(state.begin_capture("a", "new").is_none());
     assert!(
         state
-            .process_output("a", "wrapper echo\n__DF_CMD_START_new__\nhello")
+            .process_output("a", None, "wrapper echo\n__DF_CMD_START_new__\nhello")
             .visible_text
             .is_empty()
     );
@@ -759,7 +761,11 @@ fn a_prompt_from_the_previous_task_cannot_overtake_the_next_start_boundary() {
     capture.register("old".into());
     assert!(state.insert(request, Some(capture)).is_ok());
     state.begin_capture("a", "old");
-    state.process_output("a", "__DF_CMD_START_old__\nok\n__DF_CMD_END_old_0__\n");
+    state.process_output(
+        "a",
+        None,
+        "__DF_CMD_START_old__\nok\n__DF_CMD_END_old_0__\n",
+    );
     state
         .finish("a", "old", Ok(result()), TerminalExecutionStatus::Completed)
         .unwrap();
@@ -767,11 +773,19 @@ fn a_prompt_from_the_previous_task_cannot_overtake_the_next_start_boundary() {
     let mut capture = AgentOutputCaptureProcessor::new();
     capture.register("new".into());
     assert!(state.insert(request, Some(capture)).is_ok());
-    assert!(state.process_output("a", "PS>").visible_text.is_empty());
+    // An automated write invalidates readiness without exposing the previous
+    // command's prompt before the new transport output boundary.
+    state.invalidate_posix_marker_prompt("a");
+    assert!(
+        state
+            .process_output("a", None, "PS>")
+            .visible_text
+            .is_empty()
+    );
     assert!(state.begin_capture("a", "new").is_some());
     assert!(
         state
-            .process_output("a", "wrapper echo")
+            .process_output("a", None, "wrapper echo")
             .visible_text
             .is_empty()
     );
@@ -787,6 +801,7 @@ fn drain_timeout_waits_for_a_split_title_terminator() {
     state.begin_capture("a", "old");
     let output = state.process_output(
         "a",
+        None,
         "__DF_CMD_START_old__\nok\n__DF_CMD_END_old_0__\n\x1b]0;call echo ",
     );
     assert_eq!(output.completed.len(), 1);
@@ -796,7 +811,7 @@ fn drain_timeout_waits_for_a_split_title_terminator() {
     let expired = std::time::Instant::now() + Duration::from_secs(1);
     assert!(state.expire_draining(expired).is_empty());
     assert!(state.intercepting("a"));
-    let tail = state.process_output("a", "__DF_CMD_END_old_%ERRORLEVEL%__\x07\nC:\\>");
+    let tail = state.process_output("a", None, "__DF_CMD_END_old_%ERRORLEVEL%__\x07\nC:\\>");
     assert!(!tail.visible_text.contains("__DF_CMD_"));
     assert!(!state.intercepting("a"));
 }
@@ -811,6 +826,7 @@ fn a_new_capture_inherits_an_unfinished_title_from_the_previous_execution() {
     state.begin_capture("a", "old");
     state.process_output(
         "a",
+        None,
         "__DF_CMD_START_old__\nok\n__DF_CMD_END_old_0__\n\x1b]0;",
     );
     state
@@ -823,6 +839,7 @@ fn a_new_capture_inherits_an_unfinished_title_from_the_previous_execution() {
     state.begin_capture("a", "new");
     let output = state.process_output(
         "a",
+        None,
         "__DF_CMD_START_new__wrong__DF_CMD_END_new_9__\x07\
          __DF_CMD_START_new__\nexpected\n__DF_CMD_END_new_0__\nC:\\>",
     );
@@ -840,13 +857,15 @@ fn retired_markers_remain_hidden_after_cancellation_and_a_new_task() {
     capture.register("old".into());
     assert!(state.insert(request, Some(capture)).is_ok());
     state.begin_capture("a", "old");
-    state.process_output("a", "__DF_CMD_START_old__\npartial\n__DF_CMD_EN");
+    state.process_output("a", None, "__DF_CMD_START_old__\npartial\n__DF_CMD_EN");
     state
         .finish("a", "old", Ok(result()), TerminalExecutionStatus::Cancelled)
         .unwrap();
     assert!(!state.capturing("a"));
     assert_eq!(
-        state.process_output("a", "D_old_0__\nnormal").visible_text,
+        state
+            .process_output("a", None, "D_old_0__\nnormal")
+            .visible_text,
         "\nnormal"
     );
     assert!(!state.intercepting("a"));
@@ -899,6 +918,47 @@ fn generations_keep_separate_counters_and_execution_policies() {
 }
 
 #[test]
+fn unbounded_inline_jobs_are_cancelled_when_their_owner_is_lost() {
+    use crate::features::capability_runtime::{CapabilityCaller, CapabilityRuntimeState};
+
+    let mut state = CapabilityRuntimeState::default();
+    state.owners.insert(
+        "revoked".into(),
+        (CapabilityCaller::Mcp, "generation".into()),
+    );
+    for (session, owner, timeout) in [
+        ("revoked-job", "revoked", None),
+        ("expired-job", "expired", None),
+        ("live-job", "live", None),
+        ("bounded-job", "expired", Some(Duration::from_secs(30))),
+    ] {
+        let (mut request, _receiver) = execution_request(session, owner, session, false);
+        request.mcp_owned = true;
+        request.async_job = true;
+        request.timeout = timeout;
+        assert!(state.terminal_executions.insert(request, None).is_ok());
+    }
+
+    state.revoke_generation("generation");
+    state.expire_mcp_owner("expired");
+    for (session, cancelled) in [
+        ("revoked-job", true),
+        ("expired-job", true),
+        ("live-job", false),
+        ("bounded-job", false),
+    ] {
+        assert_eq!(
+            state.terminal_executions.tasks[session]
+                .request
+                .cancellation
+                .is_cancelled(),
+            cancelled,
+            "{session}",
+        );
+    }
+}
+
+#[test]
 fn completion_replies_once_keeps_full_output_and_ignores_late_results() {
     let mut state = TerminalExecutionState::default();
     let (request, mut receiver) = execution_request("one", "external", "a", false);
@@ -908,6 +968,7 @@ fn completion_replies_once_keeps_full_output_and_ignores_late_results() {
     assert!(state.begin_capture("a", "one").is_some());
     let captured = state.process_output(
         "a",
+        None,
         "__DF_CMD_START_one__\nfirst\nsecond\nthird\n__DF_CMD_END_one_0__\nPS>",
     );
     assert_eq!(captured.completed.len(), 1);
@@ -952,7 +1013,7 @@ fn uncertain_terminal_outcomes_protect_occupancy_and_background_never_draws_a_bl
         capture.register("task".into());
         assert!(state.insert(request, Some(capture)).is_ok());
         assert!(state.begin_capture("a", "task").is_some());
-        state.process_output("a", "__DF_CMD_START_task__\npartial");
+        state.process_output("a", None, "__DF_CMD_START_task__\npartial");
         assert!(state.capturing("a"));
         let completed = state.finish("a", "task", Ok(result()), status).unwrap();
         assert!(
@@ -968,7 +1029,9 @@ fn uncertain_terminal_outcomes_protect_occupancy_and_background_never_draws_a_bl
             assert!(!state.busy("a"));
         }
         assert_eq!(
-            state.process_output("a", "normal output").visible_text,
+            state
+                .process_output("a", None, "normal output")
+                .visible_text,
             "normal output"
         );
     }
@@ -1021,16 +1084,16 @@ fn raw_capture_respects_output_boundary_and_replies_with_unknown_exit_status() {
     state.tasks.get_mut("a").unwrap().raw_capture =
         Some(RawCliCapture::new("Router#", Instant::now()));
     assert!(state.capturing("a"));
-    state.process_output("a", "queued-before-command\r\nRouter#");
+    state.process_output("a", None, "queued-before-command\r\nRouter#");
     assert!(state.begin_capture("a", "wrong").is_none());
     assert!(state.begin_capture("a", "raw").is_some());
-    state.process_output("other", "unrelated");
-    state.process_output("a", "result\r\nRouter(config)#");
+    state.process_output("other", None, "unrelated");
+    state.process_output("a", None, "result\r\nRouter(config)#");
     let task = &state.tasks["a"];
     assert_eq!(
         task.raw_capture.as_ref().unwrap().poll(
             Instant::now() + Duration::from_secs(1),
-            task.started + task.request.timeout
+            task.started + task.request.timeout.unwrap()
         ),
         Some(RawCliEnd::Prompt)
     );
@@ -1071,7 +1134,7 @@ fn raw_capture_respects_output_boundary_and_replies_with_unknown_exit_status() {
     state.tasks.get_mut("a").unwrap().raw_capture =
         Some(RawCliCapture::new("Router#", Instant::now()));
     state.begin_capture("a", "next");
-    state.process_output("a", "next-result\r\nRouter#");
+    state.process_output("a", None, "next-result\r\nRouter#");
     let completion = state
         .finish(
             "a",
@@ -1108,7 +1171,7 @@ fn raw_failures_keep_partial_output_and_require_recovery() {
         state.tasks.get_mut("a").unwrap().raw_capture =
             Some(RawCliCapture::new("Router#", Instant::now()));
         state.begin_capture("a", "raw");
-        state.process_output("a", "partial\r\n---- More ----");
+        state.process_output("a", None, "partial\r\n---- More ----");
         let completion = state
             .finish(
                 "a",
@@ -1183,7 +1246,7 @@ fn raw_session_events_survive_full_degraded_ui_tail(cx: &mut gpui::TestAppContex
         assert_eq!(
             task.raw_capture.as_ref().unwrap().poll(
                 Instant::now() + Duration::from_secs(1),
-                task.started + task.request.timeout
+                task.started + task.request.timeout.unwrap()
             ),
             Some(RawCliEnd::Prompt)
         );
@@ -1312,12 +1375,12 @@ fn sql_execution_sends_bare_query_and_collects_output_without_exit_code(
         assert!(task.raw_capture.is_some());
         let marker = task.capture_marker_id.clone();
         state.begin_capture(&id, &marker).unwrap();
-        state.process_output(&id, "select 1;\r\n 1\r\n(1 row)\r\napp_db=> ");
+        state.process_output(&id, None, "select 1;\r\n 1\r\n(1 row)\r\napp_db=> ");
         let task = &state.tasks[&id];
         assert_eq!(
             task.raw_capture.as_ref().unwrap().poll(
                 Instant::now() + Duration::from_secs(1),
-                task.started + task.request.timeout
+                task.started + task.request.timeout.unwrap()
             ),
             Some(RawCliEnd::Prompt)
         );
@@ -1346,6 +1409,648 @@ fn sql_execution_sends_bare_query_and_collects_output_without_exit_code(
     assert!(reply["output"].as_str().unwrap().contains("(1 row)"));
     assert!(!reply["output"].as_str().unwrap().contains("__DF_CMD_"));
     manager.close(&id).unwrap();
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn mcp_local_bash_waits_through_ten_seconds_of_silence(cx: &mut gpui::TestAppContext) {
+    use crate::features::capability_runtime::{CapabilityCaller, CapabilityRequest};
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::models::SessionLaunchConfig;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_core::{AiExecutionProfile, AiPermissionMode, CapabilityScope};
+    use nyaterm_mcp_protocol::tool;
+    use nyaterm_transport::LocalSessionConfig;
+
+    cx.executor().allow_parking();
+    let directory = TestConfigDir::new("nyaterm-mcp-bash-pty");
+    let app = app_with_visible_local_session(cx, directory.path(), "visible");
+    let (manager, id, generation) = cx.update_entity(&app, |app, _| {
+        let manager = app.session.manager_handle();
+        let config = LocalSessionConfig {
+            shell_path: Some("/bin/bash".into()),
+            shell_args: vec!["--noprofile".into(), "--norc".into(), "-i".into()],
+            working_dir: Some(directory.path().to_path_buf()),
+            ..LocalSessionConfig::default()
+        };
+        let id = manager
+            .create_local_session(config.clone())
+            .expect("local Bash PTY")
+            .id;
+        let mut metadata = app.session.metadata("visible").unwrap().clone();
+        metadata.launch_config = SessionLaunchConfig::Local(config);
+        metadata.ai_execution_profile = AiExecutionProfile::Auto;
+        app.session.register_session_metadata(&id, metadata);
+        app.session.select_active_session(&id);
+        app.terminal
+            .seed_session_view(id.clone(), String::new(), "UTF-8");
+        (manager, id, app.mcp.enable_public_for_test())
+    });
+    for command in ["pwd", "sleep 10 && uname -s", "pwd"] {
+        let (reply, mut receiver) = tokio::sync::oneshot::channel();
+        let started = Instant::now();
+        cx.update_entity(&app, |app, cx| {
+            app.dispatch_capability_request(CapabilityRequest {
+                terminal_plan: None,
+                extended_results: true,
+                resolved_session_id: None,
+                connection_id: "bash-pty-owner".into(),
+                request_id: nyaterm_core::uuid(),
+                generation: generation.clone(),
+                client: "fixture".into(),
+                permission_mode: AiPermissionMode::FullAccess,
+                scope: CapabilityScope::AllSessions,
+                tool: tool::TERMINAL_EXECUTE.into(),
+                arguments: serde_json::json!({"sessionId": id, "command": command, "timeoutMs": 30000}),
+                cancellation: CancellationToken::new(),
+                approved: false,
+                approval_decision: None,
+                caller: CapabilityCaller::Mcp,
+                reply,
+            }, cx);
+        });
+        let result = loop {
+            cx.run_until_parked();
+            cx.update_entity(&app, |app, cx| {
+                app.drain_session_events(cx);
+                app.drain_terminal_frame_events(cx);
+                app.poll_terminal_executions(cx);
+            });
+            if let Ok(result) = receiver.try_recv() {
+                break result.unwrap();
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(32),
+                "{command} did not finish"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(result["exitCode"], 0, "{command}");
+        assert_eq!(result["timedOut"], false, "{command}");
+        if command == "pwd" {
+            let expected = directory.path().canonicalize().unwrap();
+            assert_eq!(
+                result["output"].as_str().unwrap(),
+                expected.to_str().unwrap()
+            );
+        } else {
+            assert!(started.elapsed() >= Duration::from_secs(10));
+            let expected = if cfg!(target_os = "macos") {
+                "Darwin"
+            } else {
+                "Linux"
+            };
+            assert_eq!(result["output"], expected);
+        }
+    }
+    manager.close(&id).unwrap();
+}
+
+#[gpui::test]
+fn mcp_consecutive_commands_keep_the_marked_shell_on_the_same_session(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::features::capability_runtime::{CapabilityCaller, CapabilityRequest};
+    use crate::features::test_support::app_with_visible_ssh_session;
+    use crate::models::SessionLaunchConfig;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_core::capabilities::CapabilityScope;
+    use nyaterm_core::{AiExecutionProfile, AiPermissionMode};
+    use nyaterm_mcp_protocol::tool;
+    use nyaterm_transport::{SessionEvent, SshSessionProfile, TelnetSessionConfig};
+    use std::io::Read;
+    use std::net::TcpListener;
+    use std::time::Duration;
+    use tokio_util::sync::CancellationToken;
+
+    cx.executor().allow_parking();
+    let directory = TestConfigDir::new("nyaterm-mcp-consecutive-shell");
+    let app = app_with_visible_ssh_session(cx, directory.path(), "fixture");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let config = TelnetSessionConfig {
+        host: "127.0.0.1".into(),
+        port: listener.local_addr().unwrap().port(),
+        raw_tcp: true,
+        ..Default::default()
+    };
+    let (manager, id, generation) = cx.update_entity(&app, |app, _| {
+        let manager = app.session.manager_handle();
+        let id = manager.create_telnet_session(config).unwrap().id;
+        let mut metadata = app.session.metadata("fixture").unwrap().clone();
+        metadata.ai_execution_profile = AiExecutionProfile::Auto;
+        let SessionLaunchConfig::Ssh(ssh) = &mut metadata.launch_config else {
+            panic!("SSH test session");
+        };
+        ssh.profile = SshSessionProfile::NetworkDevice;
+        app.session.register_session_metadata(&id, metadata);
+        app.session.select_active_session(&id);
+        app.terminal
+            .seed_session_view(id.clone(), "\x1b[?2004hops@backend:~$ ".into(), "UTF-8");
+        (manager, id, app.mcp.enable_public_for_test())
+    });
+    let (mut stream, _) = listener.accept().unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    for (input, output) in [
+        (b"cd".as_slice(), "cd"),
+        (
+            b"\x03".as_slice(),
+            "^C\x1b[?2004l\r\x1b[?2004h\x1b[?2004l\r\r\n\x1b[?2004h\x1b]0;fixture\x07ops@backend:~$ ",
+        ),
+        (
+            b"\r".as_slice(),
+            "\r\n\x1b[?2004l\r\x1b[?2004h\x1b]0;fixture\x07ops@backend:~$ ",
+        ),
+    ] {
+        cx.update_entity(&app, |app, _| app.write_session_input_recorded(&id, input))
+            .unwrap();
+        let mut sent = vec![0; input.len()];
+        stream.read_exact(&mut sent).unwrap();
+        assert_eq!(sent, input);
+        let previous = cx.update_entity(&app, |app, _| {
+            app.terminal_session_output_tail(&id).unwrap().len()
+        });
+        // Replay transport splits that can bisect ESC sequences and OSC titles.
+        for chunk in output.as_bytes().chunks(7) {
+            cx.update_entity(&app, |app, cx| {
+                app.session.extend_pending_events([SessionEvent::Output {
+                    session_id: id.clone(),
+                    data: chunk.to_vec(),
+                }]);
+                app.drain_session_events(cx);
+            });
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            cx.run_until_parked();
+            let received = cx.update_entity(&app, |app, cx| {
+                app.drain_terminal_frame_events(cx);
+                app.terminal_session_output_tail(&id)
+                    .unwrap()
+                    .get(previous..)
+                    == Some(output)
+            });
+            if received {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "missing Bash PTY output: {output:?}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    let mut repaint = None;
+    for (command, expected, status, suffix) in [
+        (
+            "pwd",
+            "/work",
+            Some(0),
+            "\x1b[?2004h\x1b]0;fixture\x07ops@backend:~$ ops@backend:~$ ",
+        ),
+        (
+            "sleep 10 && uname -s",
+            "Linux",
+            Some(0),
+            "\x1b[?2004hops@backend:~$ ",
+        ),
+        ("false", "", Some(1), "\x1b[?2004hChoose a destination: "),
+        ("show", "menu response", None, "Choose a destination: "),
+    ] {
+        let (reply, mut receiver) = tokio::sync::oneshot::channel();
+        cx.update_entity(&app, |app, cx| {
+            app.dispatch_capability_request(CapabilityRequest {
+                terminal_plan: None,
+                extended_results: true,
+                resolved_session_id: None,
+                connection_id: "fixture-owner".into(),
+                request_id: nyaterm_core::uuid(),
+                generation: generation.clone(),
+                client: "fixture".into(),
+                permission_mode: AiPermissionMode::FullAccess,
+                scope: CapabilityScope::AllSessions,
+                tool: tool::TERMINAL_EXECUTE.into(),
+                arguments: serde_json::json!({"sessionId": id, "command": command, "timeoutMs": 30000}),
+                cancellation: CancellationToken::new(),
+                approved: false,
+                approval_decision: None,
+                caller: CapabilityCaller::Mcp,
+                reply,
+            }, cx);
+        });
+        if let Some(prompt) = repaint.take() {
+            assert!(receiver.try_recv().is_err());
+            let assert_no_write = |stream: &mut std::net::TcpStream| {
+                stream.set_nonblocking(true).unwrap();
+                assert_eq!(
+                    stream.read(&mut [0]).unwrap_err().kind(),
+                    std::io::ErrorKind::WouldBlock
+                );
+                stream.set_nonblocking(false).unwrap();
+            };
+            cx.update_entity(&app, |app, _| {
+                assert!(
+                    !app.mcp
+                        .capabilities
+                        .terminal_executions
+                        .tasks
+                        .contains_key(&id)
+                );
+            });
+            let after_enable = "\x1b[?2004h".len();
+            let after_user = str::find(prompt, "ops@").unwrap() + "ops@".len();
+            for (index, chunk) in [
+                &prompt[..after_enable],
+                &prompt[after_enable..after_user],
+                &prompt[after_user..],
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                assert_no_write(&mut stream);
+                cx.update_entity(&app, |app, cx| {
+                    app.session.extend_pending_events([SessionEvent::Output {
+                        session_id: id.clone(),
+                        data: chunk.as_bytes().to_vec(),
+                    }]);
+                    app.drain_session_events(cx);
+                    app.poll_terminal_executions(cx);
+                    if index < 2 {
+                        assert!(
+                            !app.mcp
+                                .capabilities
+                                .terminal_executions
+                                .tasks
+                                .contains_key(&id)
+                        );
+                    }
+                });
+            }
+        }
+        if status.is_none() {
+            cx.update_entity(&app, |app, cx| {
+                app.mcp
+                    .capabilities
+                    .terminal_executions
+                    .pending_posix_executions
+                    .get_mut(&id)
+                    .unwrap()
+                    .deadline = Instant::now();
+                app.poll_terminal_executions(cx);
+                assert!(!app.mcp.capabilities.terminal_executions.busy(&id));
+            });
+            cx.run_until_parked();
+            assert_eq!(
+                receiver.try_recv().unwrap().unwrap_err().code,
+                "target_not_ready"
+            );
+            stream.set_nonblocking(true).unwrap();
+            assert_eq!(
+                stream.read(&mut [0]).unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+            break;
+        }
+        let marker = cx.update_entity(&app, |app, _| {
+            let task = &app.mcp.capabilities.terminal_executions.tasks[&id];
+            assert_eq!(task.capture.is_some(), status.is_some(), "{command}");
+            task.capture_marker_id.clone()
+        });
+        let wire = if status.is_some() {
+            nyaterm_core::agent_capture::build_agent_capture_command(
+                AiExecutionProfile::Posix,
+                &marker,
+                command,
+            )
+            .unwrap()
+            .replace('\n', "\r")
+        } else {
+            format!("{command}\r")
+        };
+        let mut sent = vec![0; wire.len()];
+        stream.read_exact(&mut sent).unwrap();
+        assert_eq!(sent, wire.as_bytes());
+        let output = if let Some(status) = status {
+            format!(
+                "\x1b[?2004l\r\n__DF_CMD_START_{marker}__\r\n{expected}\r\n__DF_CMD_END_{marker}_{status}__\r\n{suffix}"
+            )
+        } else {
+            format!("{expected}\r\n{suffix}")
+        };
+        cx.update_entity(&app, |app, cx| {
+            // Exercise the draining path as well as a prompt coalesced with END.
+            let chunks = if command == "pwd" {
+                repaint = Some(suffix);
+                vec![&output[..output.len() - suffix.len()]]
+            } else if command == "sleep 10 && uname -s" {
+                let prompt_start = output.len() - suffix.len();
+                vec![&output[..prompt_start], &output[prompt_start..]]
+            } else {
+                vec![output.as_str()]
+            };
+            app.session
+                .extend_pending_events([SessionEvent::OutputBoundary {
+                    session_id: id.clone(),
+                    token: marker,
+                }]);
+            for chunk in chunks {
+                app.session.extend_pending_events([SessionEvent::Output {
+                    session_id: id.clone(),
+                    data: chunk.as_bytes().to_vec(),
+                }]);
+                app.drain_session_events(cx);
+            }
+            if status.is_none() {
+                app.mcp
+                    .capabilities
+                    .terminal_executions
+                    .tasks
+                    .get_mut(&id)
+                    .unwrap()
+                    .started -= Duration::from_secs(31);
+                app.poll_terminal_executions(cx);
+            }
+            assert_eq!(
+                app.mcp
+                    .capabilities
+                    .terminal_executions
+                    .recovery_required(&id),
+                status.is_none()
+            );
+        });
+        cx.run_until_parked();
+        let reply = receiver.try_recv().unwrap();
+        if let Some(status) = status {
+            let reply = reply.unwrap();
+            assert_eq!(reply["exitCode"], status);
+            assert_eq!(reply["output"], expected);
+            assert_eq!(reply["timedOut"], false);
+        } else {
+            assert_eq!(reply.unwrap_err().code, "execution_incomplete");
+        }
+    }
+    manager.close(&id).unwrap();
+}
+
+#[gpui::test]
+fn mcp_execute_uses_background_ssh_shell_evidence_and_preserves_unknown_recovery(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::features::capability_runtime::{CapabilityCaller, CapabilityRequest};
+    use crate::features::test_support::app_with_visible_ssh_session;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_core::capabilities::CapabilityScope;
+    use nyaterm_core::{AiExecutionProfile, AiPermissionMode};
+    use nyaterm_mcp_protocol::tool;
+    use nyaterm_transport::{SessionEvent, TelnetSessionConfig};
+    use std::io::Read;
+    use std::net::TcpListener;
+    use std::time::Duration;
+    use tokio_util::sync::CancellationToken;
+
+    cx.executor().allow_parking();
+    let directory = TestConfigDir::new("nyaterm-mcp-background-ssh-evidence");
+    let app = app_with_visible_ssh_session(cx, directory.path(), "active");
+    for (prompt, command, exit_code, input_in_flight) in [
+        ("\x1b[?2004hops@backend:~$ ", "pwd", Some(0), false),
+        ("\x1b[?2004hops@backend:~$ ", "false", Some(1), false),
+        (
+            "\x1b]133;A\x07custom: \x1b]133;B\x07",
+            "pwd",
+            Some(0),
+            false,
+        ),
+        ("\x1b[?2004hops@backend:~$ ", "pwd", None, true),
+        ("ops@backend:~$ ", "pwd", None, false),
+        ("\x1b[?2004hChoose a destination: ", "pwd", None, false),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let config = TelnetSessionConfig {
+            host: "127.0.0.1".into(),
+            port: listener.local_addr().unwrap().port(),
+            raw_tcp: true,
+            ..Default::default()
+        };
+        let (manager, id, generation) = cx.update_entity(&app, |app, _| {
+            let manager = app.session.manager_handle();
+            // Only the byte transport is replaced. Both app session records
+            // are SSH tabs for the same saved connection.
+            let id = manager.create_telnet_session(config).unwrap().id;
+            let active = app.session.metadata_mut("active").unwrap();
+            active.source_connection_id = Some("same-connection".into());
+            active.ai_execution_profile = AiExecutionProfile::Auto;
+            let mut metadata = active.clone();
+            let crate::models::SessionLaunchConfig::Ssh(ssh) = &mut metadata.launch_config else {
+                panic!("SSH test session");
+            };
+            ssh.profile = nyaterm_transport::SshSessionProfile::NetworkDevice;
+            active.launch_config = metadata.launch_config.clone();
+            app.session.register_session_metadata(&id, metadata);
+            app.terminal.seed_session_view(
+                "active".into(),
+                "\x1b[?2004hadmin@gateway:~$ ".into(),
+                "UTF-8",
+            );
+            app.terminal
+                .seed_session_view(id.clone(), prompt.into(), "UTF-8");
+            if prompt.ends_with("\x1b]133;B\x07") {
+                use nyaterm_core::completion::types::{
+                    CompletionScope, ShellCommandContext, ShellDialect,
+                };
+                app.commands.set_command_context(
+                    id.clone(),
+                    ShellCommandContext {
+                        scope: CompletionScope::new(&["fixture"]),
+                        dialect: ShellDialect::Bash,
+                        command_events: true,
+                    },
+                );
+            }
+            assert_eq!(app.session.active_id(), Some("active"));
+            let generation = app.mcp.enable_public_for_test();
+            (manager, id, generation)
+        });
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        if input_in_flight {
+            cx.update_entity(&app, |app, _| {
+                app.write_session_input_recorded(&id, b"choose\r")
+            })
+            .unwrap();
+            let mut prior = [0; 7];
+            stream.read_exact(&mut prior).unwrap();
+            assert_eq!(&prior, b"choose\r");
+        }
+        let (reply, mut receiver) = tokio::sync::oneshot::channel();
+        let marker = cx.update_entity(&app, |app, cx| {
+            app.dispatch_capability_request(CapabilityRequest {
+                terminal_plan: None,
+                extended_results: true,
+                resolved_session_id: None,
+                connection_id: "fixture-owner".into(),
+                request_id: nyaterm_core::uuid(),
+                generation,
+                client: "fixture".into(),
+                permission_mode: AiPermissionMode::FullAccess,
+                scope: CapabilityScope::AllSessions,
+                tool: tool::TERMINAL_EXECUTE.into(),
+                arguments: serde_json::json!({"sessionId": id, "command": command, "timeoutMs": 5000}),
+                cancellation: CancellationToken::new(),
+                approved: false,
+                approval_decision: None,
+                caller: CapabilityCaller::Mcp,
+                reply,
+            }, cx);
+            assert_eq!(app.session.active_id(), Some("active"));
+            let task = &app.mcp.capabilities.terminal_executions.tasks[&id];
+            assert_eq!(task.capture.is_some(), exit_code.is_some(), "{prompt:?}");
+            task.capture_marker_id.clone()
+        });
+        let expected = if exit_code.is_some() {
+            format!(
+                " printf '\\n__DF_CMD_''START_{marker}__\\n'; {{\r:\r{command}\r}}; _dfec=$?; printf '\\n__DF_CMD_''END_{marker}_'\"$_dfec\"'__\\n'; unset _dfec\r"
+            )
+        } else {
+            format!("{command}\r")
+        };
+        let mut sent = vec![0; expected.len()];
+        stream.read_exact(&mut sent).unwrap();
+        assert_eq!(sent, expected.as_bytes());
+        let output = if let Some(exit_code) = exit_code {
+            format!(
+                "\r\n__DF_CMD_START_{marker}__\r\n/work\r\n__DF_CMD_END_{marker}_{exit_code}__\r\n{prompt}"
+            )
+        } else {
+            format!("{command}\r\n/work\r\n{prompt}")
+        };
+        cx.update_entity(&app, |app, cx| {
+            app.session.extend_pending_events([
+                SessionEvent::OutputBoundary {
+                    session_id: id.clone(),
+                    token: marker,
+                },
+                SessionEvent::Output {
+                    session_id: id.clone(),
+                    data: output.into_bytes(),
+                },
+            ]);
+            app.drain_session_events(cx);
+            if exit_code.is_none() {
+                app.mcp
+                    .capabilities
+                    .terminal_executions
+                    .tasks
+                    .get_mut(&id)
+                    .unwrap()
+                    .started -= Duration::from_secs(6);
+                app.poll_terminal_executions(cx);
+            }
+            assert_eq!(
+                app.mcp
+                    .capabilities
+                    .terminal_executions
+                    .recovery_required(&id),
+                exit_code.is_none()
+            );
+            assert_eq!(app.session.active_id(), Some("active"));
+        });
+        cx.run_until_parked();
+        let result = receiver.try_recv().unwrap();
+        if let Some(exit_code) = exit_code {
+            let result = result.unwrap();
+            assert_eq!(result["exitCode"], exit_code);
+            assert_eq!(result["timedOut"], false);
+            assert_eq!(result["output"].as_str().unwrap().trim(), "/work");
+        } else {
+            assert_eq!(result.unwrap_err().code, "execution_incomplete");
+        }
+        manager.close(&id).unwrap();
+    }
+}
+
+#[gpui::test]
+fn posix_confirmation_is_scoped_to_the_session_and_preserves_recovery(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::features::test_support::app_with_visible_ssh_session;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_core::AiExecutionProfile::{Posix, SendOnly};
+
+    let directory = TestConfigDir::new("nyaterm-posix-confirmation");
+    let app = app_with_visible_ssh_session(cx, directory.path(), "bastion");
+    cx.update_entity(&app, |app, cx| {
+        let id = "bastion";
+        app.session.metadata_mut(id).unwrap().ai_execution_profile = SendOnly;
+        app.terminal
+            .seed_session_view(id.into(), "ops@backend:~$ ".into(), "UTF-8");
+        assert_eq!(app.terminal_execution_profile(id, false), SendOnly);
+        assert!(app.confirm_current_posix_shell(id));
+        assert_eq!(app.terminal_execution_profile(id, false), Posix);
+        assert_eq!(app.terminal_execution_profile(id, true), SendOnly);
+
+        app.mcp
+            .capabilities
+            .terminal_executions
+            .note_manual_takeover(id);
+        assert_eq!(app.terminal_execution_profile(id, false), SendOnly);
+        assert!(app.confirm_current_posix_shell(id));
+        app.session.select_active_session("another-tab");
+        assert_eq!(app.terminal_execution_profile(id, false), Posix);
+        assert!(!app.current_posix_shell_is_confirmed("another-tab"));
+        app.session.select_active_session(id);
+        assert_eq!(app.terminal_execution_profile(id, false), Posix);
+
+        assert!(app.confirm_current_posix_shell(id));
+        app.terminal
+            .seed_session_view(id.into(), "mysql> ".into(), "UTF-8");
+        assert_eq!(app.terminal_execution_profile(id, false), SendOnly);
+        assert!(!app.current_posix_shell_is_confirmed(id));
+        assert!(!app.confirm_current_posix_shell(id));
+
+        app.terminal
+            .seed_session_view(id.into(), "ops@backend:~$ ".into(), "UTF-8");
+        assert!(app.confirm_current_posix_shell(id));
+        let (request, _receiver) = execution_request("incomplete", "native", id, false);
+        let state = &mut app.mcp.capabilities.terminal_executions;
+        assert!(state.insert(request, None).is_ok());
+        app.finish_terminal_execution(
+            id,
+            "incomplete",
+            Err(super::rpc_failure(
+                "execution_incomplete",
+                "No completion marker",
+            )),
+            TerminalExecutionStatus::TimedOut,
+            cx,
+        );
+        assert!(!app.current_posix_shell_is_confirmed(id));
+        assert!(
+            app.mcp
+                .capabilities
+                .terminal_executions
+                .recovery_required(id)
+        );
+        assert!(!app.confirm_current_posix_shell(id));
+        let (request, mut receiver) = execution_request("next", "native", id, false);
+        app.start_terminal_execution(request, cx);
+        assert_eq!(
+            receiver.try_recv().unwrap().unwrap_err().code,
+            "target_recovery_required"
+        );
+
+        assert!(
+            app.mcp
+                .capabilities
+                .terminal_executions
+                .confirm_recovered(id)
+        );
+        assert!(app.confirm_current_posix_shell(id));
+        app.close_terminal_executions_for_session(id, cx);
+        assert!(!app.current_posix_shell_is_confirmed(id));
+    });
 }
 
 #[gpui::test]
@@ -1425,7 +2130,7 @@ fn raw_output_loss_cancellation_and_disconnect_release_the_shared_task(
             state.tasks.get_mut("raw").unwrap().raw_capture =
                 Some(RawCliCapture::new("Router#", Instant::now()));
             state.begin_capture("raw", outcome);
-            state.process_output("raw", "retained-prefix");
+            state.process_output("raw", None, "retained-prefix");
             match outcome {
                 "loss" => app.note_terminal_execution_output_dropped("raw", cx),
                 "cancel" => {
@@ -1492,6 +2197,7 @@ fn cancellation_after_end_keeps_exit_evidence_and_does_not_require_shell_recover
     let captured = state
         .process_output(
             "a",
+            None,
             "__DF_CMD_START_job__\nprefix\n__DF_CMD_END_job_17__\nprompt>",
         )
         .completed
@@ -1522,16 +2228,16 @@ fn timeout_blocks_reexecution_until_matching_late_end_and_retains_job_outcome() 
     capture.register_streaming("job".into(), true);
     assert!(state.insert(request, Some(capture)).is_ok());
     state.begin_capture("a", "job");
-    state.process_output("a", "__DF_CMD_START_job__\nprefix\n");
+    state.process_output("a", None, "__DF_CMD_START_job__\nprefix\n");
     state
         .finish("a", "job", Ok(result()), TerminalExecutionStatus::TimedOut)
         .unwrap();
     assert!(state.recovery_required("a"));
     let (request, _) = execution_request("other", "owner", "a", false);
     assert!(state.insert(request, None).is_err());
-    state.process_output("a", "tail\n__DF_CMD_END_other_0__");
+    state.process_output("a", None, "tail\n__DF_CMD_END_other_0__");
     assert!(state.busy("a"));
-    state.process_output("a", "\n__DF_CMD_END_job_7__\nprompt>");
+    state.process_output("a", None, "\n__DF_CMD_END_job_7__\nprompt>");
     assert!(!state.busy("a"));
     let job = &state.jobs["job"];
     assert_eq!(job.status, TerminalJobStatus::TimedOut);
@@ -1549,12 +2255,12 @@ fn manual_takeover_and_result_expiry_do_not_release_recovery_guard() {
     capture.register("job".into());
     assert!(state.insert(request, Some(capture)).is_ok());
     state.begin_capture("a", "job");
-    state.process_output("a", "__DF_CMD_START_job__\nprefix");
+    state.process_output("a", None, "__DF_CMD_START_job__\nprefix");
     state
         .finish("a", "job", Ok(result()), TerminalExecutionStatus::TimedOut)
         .unwrap();
     state.note_manual_takeover("a");
-    state.process_output("a", "manual command output");
+    state.process_output("a", None, "manual command output");
     assert!(
         !state.jobs["job"]
             .output
@@ -1589,7 +2295,7 @@ fn cancelling_one_waiter_does_not_cancel_another_waiter_or_the_job() {
         ],
     );
     cancelled.cancel();
-    state.prune_waiters();
+    state.prune_waiters(std::time::Instant::now());
     assert_eq!(state.waiters["operation"].len(), 1);
     let result = Ok(serde_json::json!({"output":"once"}));
     state.complete_waiters("operation", &result);
@@ -1683,7 +2389,7 @@ fn inline_job_returns_before_completion_survives_request_cancellation_and_stops_
     cx.update_entity(&app, |app, cx| {
         let (retry, mut receiver) = request(
             tool::TERMINAL_START,
-            serde_json::json!({"sessionId":session,"command":"sleep 30","backend":"inline_pty","timeoutMs":300000,"idempotencyKey":"once"}),
+            serde_json::json!({"sessionId":session,"command":"sleep 30","backend":"inline_pty","idempotencyKey":"once"}),
         );
         app.dispatch_terminal_start(retry, cx);
         assert_eq!(receiver.try_recv().unwrap().unwrap()["jobId"], job);
@@ -1696,8 +2402,24 @@ fn inline_job_returns_before_completion_survives_request_cancellation_and_stops_
     });
     cancellation.cancel();
     cx.update_entity(&app, |app, cx| {
+        let task = app
+            .mcp
+            .capabilities
+            .terminal_executions
+            .tasks
+            .get_mut(&session)
+            .unwrap();
+        task.started -= Duration::from_secs(301);
         app.poll_terminal_executions(cx);
         assert!(app.mcp.capabilities.terminal_executions.busy(&session));
+        let (poll, mut receiver) = request(tool::TERMINAL_POLL, serde_json::json!({"jobId":job}));
+        app.dispatch_terminal_poll(poll);
+        let result = receiver.try_recv().unwrap().unwrap();
+        assert!(matches!(
+            result["status"].as_str(),
+            Some("starting" | "running")
+        ));
+        assert_eq!(result["terminalState"], "busy");
         app.session.extend_pending_events([
             SessionEvent::OutputBoundary {
                 session_id: session.clone(),
@@ -1744,6 +2466,65 @@ fn inline_job_returns_before_completion_survives_request_cancellation_and_stops_
         .set_read_timeout(Some(Duration::from_millis(100)))
         .unwrap();
     assert!(stream.read(&mut interrupt).is_err());
+    cx.update_entity(&app, |app, cx| {
+        let args = serde_json::json!({"sessionId":session,"command":"sleep 30","idempotencyKey":"execute-once"});
+        let (execute, mut receiver) = request(tool::TERMINAL_EXECUTE, args.clone());
+        app.dispatch_shared_terminal_execute(execute, session.clone(), cx);
+        let task = &mut app.mcp.capabilities.terminal_executions.tasks.get_mut(&session).unwrap();
+        assert_eq!(task.request.timeout, None);
+        let execute_job = task.capture_marker_id.clone();
+        task.started -= Duration::from_millis(8500);
+        app.poll_terminal_executions(cx);
+        assert!(matches!(receiver.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+        app.mcp.capabilities.terminal_executions.tasks.get_mut(&session).unwrap().started -=
+            Duration::from_secs(30);
+        app.poll_terminal_executions(cx);
+        let pending = receiver.try_recv().unwrap().unwrap_err();
+        assert_eq!(pending.code, "execution_pending");
+        assert!(pending.message.contains(&execute_job));
+        assert!(!app.mcp.capabilities.terminal_executions.recovery_required(&session));
+
+        app.session.extend_pending_events([
+            SessionEvent::OutputBoundary { session_id: session.clone(), token: execute_job.clone() },
+            SessionEvent::Output {
+                session_id: session.clone(),
+                data: format!("__DF_CMD_START_{execute_job}__\nfinished\n__DF_CMD_END_{execute_job}_0__\nprompt>").into_bytes(),
+            },
+        ]);
+        app.drain_session_events(cx);
+        let (poll, mut receiver) = request(tool::TERMINAL_POLL, serde_json::json!({"jobId":execute_job}));
+        app.dispatch_terminal_poll(poll);
+        let result = receiver.try_recv().unwrap().unwrap();
+        assert_eq!(result["status"], "completed");
+        assert_eq!(result["exitCode"], 0);
+        assert_eq!(result["terminalState"], "ready");
+        let (retry, mut receiver) = request(tool::TERMINAL_EXECUTE, args);
+        app.dispatch_shared_terminal_execute(retry, session.clone(), cx);
+        assert_eq!(receiver.try_recv().unwrap().unwrap()["exitCode"], 0);
+    });
+    cx.update_entity(&app, |app, cx| {
+        let (start, mut receiver) = request(
+            tool::TERMINAL_START,
+            serde_json::json!({"sessionId":session,"command":"sleep 30","timeoutMs":1000}),
+        );
+        app.dispatch_terminal_start(start, cx);
+        let timed_job = receiver.try_recv().unwrap().unwrap()["jobId"].clone();
+        let task = app
+            .mcp
+            .capabilities
+            .terminal_executions
+            .tasks
+            .get_mut(&session)
+            .unwrap();
+        task.started -= Duration::from_secs(2);
+        app.poll_terminal_executions(cx);
+        let (poll, mut receiver) =
+            request(tool::TERMINAL_POLL, serde_json::json!({"jobId":timed_job}));
+        app.dispatch_terminal_poll(poll);
+        let result = receiver.try_recv().unwrap().unwrap();
+        assert_eq!(result["status"], "timed_out");
+        assert_eq!(result["terminalState"], "recovery_required");
+    });
     manager.close(&session).unwrap();
     cx.update_entity(&app, |app, cx| {
         app.session.metadata_mut(&session).unwrap().disconnected = true;
@@ -1780,4 +2561,152 @@ fn mcp_capture_blocks_navigation_fallback_even_with_a_visible_shell_prompt() {
         );
         assert!(app.prepare_command_navigation_input(b"\r").is_none());
     });
+}
+
+#[gpui::test]
+fn osc133_shell_supports_consecutive_commands_with_split_prompts(cx: &mut gpui::TestAppContext) {
+    use crate::features::test_support::app_with_visible_ssh_session;
+    use crate::models::SessionLaunchConfig;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_core::AiExecutionProfile;
+    use nyaterm_core::completion::types::{CompletionScope, ShellCommandContext, ShellDialect};
+    use nyaterm_transport::SshSessionProfile;
+
+    let directory = TestConfigDir::new("nyaterm-osc133-consecutive");
+    let app = app_with_visible_ssh_session(cx, directory.path(), "bastion");
+    cx.update_entity(&app, |app, cx| {
+        let session = "bastion";
+        let metadata = app.session.metadata_mut(session).unwrap();
+        metadata.ai_execution_profile = AiExecutionProfile::Auto;
+        let SessionLaunchConfig::Ssh(ssh) = &mut metadata.launch_config else {
+            panic!("SSH fixture")
+        };
+        ssh.profile = SshSessionProfile::NetworkDevice;
+        for dialect in [ShellDialect::Bash, ShellDialect::Zsh] {
+            app.commands.set_command_context(
+                session.into(),
+                ShellCommandContext {
+                    scope: CompletionScope::new(&["fixture"]),
+                    dialect,
+                    command_events: true,
+                },
+            );
+            for split_prompt in [false, true] {
+                let prompt = "\x1b]133;A\x07custom: \x1b]133;B\x07";
+                app.terminal
+                    .seed_session_view(session.into(), prompt.into(), "UTF-8");
+                for step in 0..2 {
+                    assert_eq!(
+                        app.terminal_execution_profile(session, false),
+                        AiExecutionProfile::Posix
+                    );
+                    // Model the empty fresh-output suffix after command submission.
+                    app.terminal
+                        .seed_session_view(session.into(), String::new(), "UTF-8");
+                    let id = format!("command-{step}");
+                    let (request, _receiver) = execution_request(&id, "owner", session, false);
+                    let mut capture = AgentOutputCaptureProcessor::new();
+                    capture.register(id.clone());
+                    capture.observe_post_capture();
+                    let state = &mut app.mcp.capabilities.terminal_executions;
+                    state.invalidate_posix_marker_prompt(session);
+                    assert!(state.insert(request, Some(capture)).is_ok());
+                    state.begin_capture(session, &id).unwrap();
+                    state.tasks.get_mut(session).unwrap().observe_posix_prompt = true;
+                    let end = format!("__DF_CMD_START_{id}__\n/work\n__DF_CMD_END_{id}_{step}__\n");
+                    let chunks = if split_prompt {
+                        std::iter::once(end)
+                            .chain(prompt.chars().map(|ch| ch.to_string()))
+                            .collect::<Vec<_>>()
+                    } else {
+                        vec![format!("{end}{prompt}")]
+                    };
+                    let mut completions = 0;
+                    for chunk in chunks {
+                        let output = app.process_terminal_execution_output(session, &chunk, cx);
+                        assert!(output.visible_text.is_empty());
+                        for captured in output.completed {
+                            completions += 1;
+                            assert_eq!(captured.exit_code, Some(step));
+                            assert_eq!(captured.output, "/work");
+                            app.finish_terminal_execution(
+                                session,
+                                &id,
+                                Ok(TerminalExecuteResult {
+                                    output: captured.output,
+                                    exit_code: captured.exit_code,
+                                    ..result()
+                                }),
+                                TerminalExecutionStatus::Completed,
+                                cx,
+                            );
+                        }
+                    }
+                    assert_eq!(completions, 1);
+                    assert_eq!(
+                        app.terminal_execution_profile(session, false),
+                        AiExecutionProfile::Posix,
+                        "the same integrated shell must support the next captured command"
+                    );
+                    assert!(!app.mcp.capabilities.terminal_executions.capturing(session));
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn ctrl_c_takeover_releases_post_prompt_capture_and_preserves_new_evidence() {
+    for split_title in [false, true] {
+        let mut state = TerminalExecutionState::default();
+        let (request, _receiver) = execution_request("one", "owner", "session", false);
+        let mut capture = AgentOutputCaptureProcessor::new();
+        capture.register("one".into());
+        capture.observe_post_capture();
+        assert!(state.insert(request, Some(capture)).is_ok());
+        state.begin_capture("session", "one").unwrap();
+        state.tasks.get_mut("session").unwrap().observe_posix_prompt = true;
+        state.process_output(
+            "session",
+            None,
+            &format!(
+                "__DF_CMD_START_one__\n/work\n__DF_CMD_END_one_0__\n{}",
+                if split_title { "\x1b]0;" } else { "" }
+            ),
+        );
+        state
+            .finish(
+                "session",
+                "one",
+                Ok(result()),
+                TerminalExecutionStatus::Completed,
+            )
+            .unwrap();
+        // Ctrl+C is allowed through the input gate during post-command draining.
+        state.note_manual_takeover("session");
+        if split_title {
+            assert!(
+                state
+                    .expire_draining(Instant::now() + Duration::from_secs(2))
+                    .is_empty()
+            );
+        }
+        let prompt = "^C\r\n\x1b]133;A\x07\x1b[?2004hops@backend:~$ \x1b]133;B\x07";
+        let output = state.process_output(
+            "session",
+            None,
+            &format!(
+                "{}{prompt}",
+                if split_title {
+                    "__DF_CMD_END_one_9__\x07"
+                } else {
+                    ""
+                }
+            ),
+        );
+        assert_eq!(output.visible_text, prompt);
+        assert!(output.completed.is_empty());
+        assert!(!state.capturing("session"));
+        assert!(!state.posix_shells_after_marker.contains("session"));
+    }
 }

@@ -256,7 +256,9 @@ impl NyaTermApp {
                 }
                 pending.args.target = None;
                 pending.args.session_id = Some(opened.session_id.clone());
-                pending.args.timeout_ms = Some(remaining_ms);
+                if pending.args.timeout_ms.is_some() {
+                    pending.args.timeout_ms = Some(remaining_ms);
+                }
                 self.start_terminal_job(
                     &pending.request,
                     pending.args,

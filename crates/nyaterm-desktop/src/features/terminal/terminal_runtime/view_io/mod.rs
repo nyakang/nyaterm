@@ -647,12 +647,30 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn terminal_buffer_tail_for_session(&self, session_id: &str) -> &str {
+        self.terminal_session_output_tail(session_id)
+            .unwrap_or(self.terminal.view.output.as_str())
+    }
+
+    pub(in crate::features) fn terminal_session_output_tail(
+        &self,
+        session_id: &str,
+    ) -> Option<&str> {
         self.terminal
             .view
             .views
             .get(session_id)
             .map(|view| view.output.as_str())
-            .unwrap_or(self.terminal.view.output.as_str())
+    }
+
+    pub(in crate::features) fn terminal_session_shell_evidence(
+        &self,
+        session_id: &str,
+    ) -> Option<(nyaterm_terminal::protocol::TerminalProtocolState, &str)> {
+        self.terminal
+            .view
+            .views
+            .get(session_id)
+            .map(|view| (view.protocol_state, view.shell_evidence()))
     }
 
     pub(in crate::features) fn terminal_snapshot_for_session(
