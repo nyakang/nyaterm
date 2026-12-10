@@ -36,6 +36,20 @@ pub(in crate::features) struct SettingsPersistenceCompletion {
 }
 
 impl SettingsFeatureState {
+    /// A backup replaces the layout baseline. Old completions must neither apply
+    /// their result nor resubmit a coalesced snapshot captured before the import.
+    pub(in crate::features) fn invalidate_layout_persistence(&mut self) {
+        if let Some(slot) = self
+            .persistence
+            .get_mut(&SettingsPersistenceDomain::UiLayout)
+        {
+            slot.latest_generation = slot.latest_generation.saturating_add(1);
+            slot.in_flight_generation = None;
+            slot.pending = None;
+            slot.dirty = false;
+        }
+    }
+
     pub(in crate::features) fn queue_persistence(
         &mut self,
         domain: SettingsPersistenceDomain,

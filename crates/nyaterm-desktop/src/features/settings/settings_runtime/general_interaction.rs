@@ -505,6 +505,17 @@ impl NyaTermApp {
         snapshot: AppSettingsSummary,
         cx: &mut Context<Self>,
     ) {
+        if matches!(kind, SettingsSaveKind::UiLayout)
+            && self
+                .cloud_sync
+                .operations
+                .replacement_gate()
+                .backup_layout_pending()
+        {
+            self.settings.invalidate_layout_persistence();
+            self.shell.mark_ui_layout_persist_pending();
+            return;
+        }
         // Capture the window and both profile snapshots before entering the worker;
         // a mode switch while this write is queued cannot retarget the result.
         let workspace_ui = matches!(kind, SettingsSaveKind::UiLayout)

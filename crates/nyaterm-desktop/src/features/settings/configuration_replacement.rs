@@ -9,6 +9,25 @@ use crate::app_shell::configuration_replacement::{
 use crate::features::NyaTermApp;
 
 impl NyaTermApp {
+    pub(crate) fn restore_imported_workspace_layout(
+        &mut self,
+        lease: &ConfigurationReplacementLease,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((imported, ui)) = lease.take_backup_layout(self.workspace_id) else {
+            return;
+        };
+        let rebase = self.settings.has_settings_draft() && !self.settings_draft_dirty();
+        self.settings.invalidate_layout_persistence();
+        let mut settings = self.settings.summary().clone();
+        super::settings_runtime::draft::copy_workspace_state(&mut settings, &imported);
+        self.apply_gpui_settings(settings, cx);
+        self.apply_imported_workspace_layout(&ui, &imported, cx);
+        if rebase {
+            self.rebase_open_settings_draft(cx);
+        }
+    }
+
     pub(in crate::features) fn configuration_replacement_block_reason(
         &self,
         cx: &gpui::App,
@@ -139,6 +158,7 @@ impl NyaTermApp {
                         let rebase =
                             app.settings.has_settings_draft() && !app.settings_draft_dirty();
                         app.apply_store_refresh(snapshot, cx);
+                        app.restore_imported_workspace_layout(&lease, cx);
                         if rebase {
                             app.rebase_open_settings_draft(cx);
                         }
@@ -155,6 +175,9 @@ impl NyaTermApp {
         }
     }
 }
+
+#[cfg(test)]
+mod layout_tests;
 
 #[cfg(test)]
 mod tests {

@@ -15,6 +15,29 @@ use crate::models::{
 };
 
 impl NyaTermApp {
+    pub(in crate::features) fn apply_imported_workspace_layout(
+        &mut self,
+        ui: &nyaterm_core::WorkspaceUiState,
+        settings: &nyaterm_core::AppSettingsSummary,
+        cx: &mut Context<Self>,
+    ) {
+        let was_visible = self.transfer_browser_is_visible();
+        let profiles = ui
+            .layout_profiles
+            .clone()
+            .unwrap_or_else(|| WorkspaceLayoutProfiles::from_legacy(ui, settings));
+        let profile = if profiles.is_supported() {
+            profiles.profile(&profiles.effective_mode()).clone()
+        } else {
+            // Render the legacy projection while retaining the opaque future document.
+            WorkspaceLayoutProfile::from_ui_and_settings(ui, settings)
+        };
+        self.restore_workspace_layout_profiles(Some(profiles));
+        self.shell.layout.focus_pinned = [false; 2];
+        self.apply_layout_profile(&profile);
+        self.finish_workspace_layout_change(was_visible, cx);
+    }
+
     pub(in crate::features) fn workspace_layout_mode(&self) -> BaseLayoutMode {
         self.shell
             .layout

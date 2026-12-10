@@ -69,8 +69,14 @@ impl DesktopController {
                         let lease = lease.clone();
                         cx.defer(move |cx| {
                             // A destroyed window no longer owns a catalog to refresh.
-                            let _ = shell
-                                .update(cx, |shell, cx| shell.apply_shared_state(state, event, cx));
+                            let _ = shell.update(cx, |shell, cx| {
+                                shell.apply_shared_state(state, event, cx);
+                                if let Some(app) = &shell.app {
+                                    app.update(cx, |app, cx| {
+                                        app.restore_imported_workspace_layout(&lease, cx);
+                                    });
+                                }
+                            });
                             let _ = send.send(());
                             drop(lease);
                         });
@@ -131,7 +137,10 @@ impl DesktopController {
             )
             .unwrap();
         let shell = handle.root(cx).unwrap();
-        shell.update(cx, |shell, _| shell.app = Some(app));
+        shell.update(cx, |shell, _| {
+            shell.app = Some(app);
+            shell.lifecycle = crate::app_shell::AppShellLifecycle::Ready;
+        });
         self.windows.insert(
             id,
             super::WorkspaceWindow {

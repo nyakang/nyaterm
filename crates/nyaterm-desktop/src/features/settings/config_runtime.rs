@@ -346,6 +346,7 @@ impl NyaTermApp {
                                     None,
                                 );
                                 registration.as_ref()?;
+                                lease.begin_backup_layout_restore(this.workspace_id);
                                 Some(lease)
                             })
                             .ok()
@@ -368,15 +369,20 @@ impl NyaTermApp {
                         });
                         tracing::info!(operation = "portable_snapshot_import", "started");
                         let task = scheduler.submit_task("portable-snapshot-import", move |_| {
-                            let _replacement = worker_replacement;
-                            _replacement.require_refresh();
+                            worker_replacement.require_refresh();
                             match store.request_mutation_fn(
                                 StoreDomain::Settings,
                                 move |database| {
-                                    database.import_encrypted_portable_snapshot_into_open_store(
-                                        &path,
-                                        master_password.expose_secret(),
-                                    )
+                                    let info = database
+                                        .import_encrypted_portable_snapshot_into_open_store(
+                                            &path,
+                                            master_password.expose_secret(),
+                                        )?;
+                                    worker_replacement.backup_layout_imported(
+                                        database.load_app_settings_summary()?,
+                                        database.load_workspace_restore_manifest()?,
+                                    );
+                                    Ok(info)
                                 },
                             ) {
                                 Ok(info) => ConfigPathPromptResult::Imported(info),
