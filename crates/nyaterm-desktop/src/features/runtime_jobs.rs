@@ -240,6 +240,9 @@ pub(in crate::features) enum CommandPersistenceResult {
 
 #[derive(Debug)]
 pub(in crate::features) struct DockerJobResult {
+    pub(in crate::features) identity:
+        crate::features::remote::remote_runtime::host_tools::HostInteractionIdentity,
+    pub(in crate::features) generation: u64,
     pub(in crate::features) job_id: u64,
     pub(in crate::features) session_id: String,
     pub(in crate::features) result: Result<DockerJobOutput, String>,
@@ -347,6 +350,11 @@ pub(in crate::features) enum ProcessJobOutput {
 
 #[derive(Debug)]
 pub(in crate::features) enum DockerJobOutput {
+    AuthorizationRequired,
+    ResolvedFailure {
+        runtime: nyaterm_remote_ops::docker::runtime::ContainerTarget,
+        error: String,
+    },
     Overview {
         overview: RemoteDockerOverview,
         resource: Option<Result<DockerResource, String>>,

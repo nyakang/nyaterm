@@ -44,6 +44,10 @@ pub enum DockerDerivedItems {
 
 #[derive(Clone)]
 pub struct DockerPresentationState {
+    pub selection: nyaterm_remote_ops::docker::runtime::ContainerSelection,
+    pub resolved: Option<nyaterm_remote_ops::docker::runtime::ContainerTarget>,
+    pub generation: u64,
+    pub authorization_required: bool,
     pub overview: Option<Arc<RemoteDockerOverview>>,
     pub loaded_resources: HashSet<DockerTab>,
     pub status: String,

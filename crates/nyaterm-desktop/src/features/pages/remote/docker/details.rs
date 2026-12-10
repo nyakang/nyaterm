@@ -8,12 +8,14 @@ use gpui::{
 };
 use nyaterm_remote_ops::docker::{DockerContainer, DockerContainerDetails};
 use nyaterm_ui::{NyaButton, NyaDialogHandle, NyaDialogWindowExt};
+use rust_i18n::t;
 
 /// Owns only the dialog lifetime. RemoteOps remains authoritative for its data.
 struct DockerDetailsView {
     app: Entity<NyaTermApp>,
     container_id: String,
     session_id: Option<String>,
+    generation: u64,
     handle: Option<NyaDialogHandle>,
     _subscription: Subscription,
 }
@@ -22,7 +24,8 @@ impl Render for DockerDetailsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = self.app.read(cx);
         let state = app.remote_ops.docker_presentation();
-        let active = state.details_container_id.as_ref() == Some(&self.container_id)
+        let active = state.generation == self.generation
+            && state.details_container_id.as_ref() == Some(&self.container_id)
             && app.session.active_id() == self.session_id.as_deref();
         if !active {
             if let Some(handle) = self.handle.clone() {
@@ -56,6 +59,8 @@ impl Render for DockerDetailsView {
                 container.as_ref(),
                 &docker_labels(),
                 state.pending,
+                app.host_interaction_identity(cx),
+                state.generation,
                 cx,
             )
         })
@@ -94,11 +99,13 @@ impl NyaTermApp {
     ) {
         let app = cx.entity();
         let session_id = self.session.active_id().map(str::to_owned);
+        let generation = self.remote_ops.container_generation();
         let view = cx.new(|cx| DockerDetailsView {
             _subscription: cx.observe(&app, |_, _, cx| cx.notify()),
             app: app.clone(),
             container_id: container_id.clone(),
             session_id: session_id.clone(),
+            generation,
             handle: None,
         });
         let content = view.clone();
@@ -113,7 +120,8 @@ impl NyaTermApp {
                 .content(content.clone())
                 .on_close(move |_, _, cx| {
                     app.update(cx, |app, cx| {
-                        if app.session.active_id() == session_id.as_deref()
+                        if app.remote_ops.container_generation() == generation
+                            && app.session.active_id() == session_id.as_deref()
                             && app
                                 .remote_ops
                                 .docker_presentation()
@@ -140,6 +148,8 @@ fn docker_details_panel(
     container: Option<&DockerContainer>,
     labels: &DockerLabels,
     pending: bool,
+    identity: crate::features::remote::remote_runtime::host_tools::HostInteractionIdentity,
+    generation: u64,
     cx: &mut Context<NyaTermApp>,
 ) -> gpui::AnyElement {
     let refresh_id = container_id.to_owned();
@@ -173,7 +183,11 @@ fn docker_details_panel(
             NyaButton::new("docker-details-refresh", labels.refresh.clone())
                 .disabled(pending)
                 .on_click(cx.listener(move |app, _, _, cx| {
-                    app.load_docker_details(refresh_id.clone(), cx);
+                    if app.host_interaction_identity(cx) == identity
+                        && app.remote_ops.container_generation() == generation
+                    {
+                        app.load_docker_details(refresh_id.clone(), cx);
+                    }
                 })),
         ),
     );
@@ -204,8 +218,9 @@ fn docker_details_panel(
                 details
                     .stats
                     .as_ref()
-                    .map(|s| format!("{:.1}%", s.cpu_percent))
-                    .unwrap_or_else(|| "-".into()),
+                    .and_then(|s| s.cpu_percent)
+                    .map(|value| format!("{value:.1}%"))
+                    .unwrap_or_else(|| t!("containerManager.unavailable").to_string()),
             ))
             .child(docker_metric(
                 palette,
@@ -213,8 +228,9 @@ fn docker_details_panel(
                 details
                     .stats
                     .as_ref()
-                    .map(|s| format!("{:.1}%", s.memory_percent))
-                    .unwrap_or_else(|| "-".into()),
+                    .and_then(|s| s.memory_percent)
+                    .map(|value| format!("{value:.1}%"))
+                    .unwrap_or_else(|| t!("containerManager.unavailable").to_string()),
             ))
             .child(docker_metric(
                 palette,
@@ -223,7 +239,8 @@ fn docker_details_panel(
                     .stats
                     .as_ref()
                     .map(|s| s.pids.clone())
-                    .unwrap_or_else(|| "-".into()),
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or_else(|| t!("containerManager.unavailable").to_string()),
             )),
     );
     if let Some(container) = container {

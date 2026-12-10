@@ -91,6 +91,13 @@ impl NyaTermApp {
     ) -> bool {
         use RemoteMonitorAction as A;
         match action {
+            A::CheckContainer(token) => {
+                return token.generation == self.remote_ops.container_generation()
+                    && token.host == self.remote_panels.host_token
+                    && self.remote_panels.host_identity.as_ref()
+                        == Some(&self.host_interaction_identity(cx));
+            }
+            A::SelectContainer(selection) => self.select_container_environment(selection, cx),
             A::CheckHost(token) => {
                 return token == self.remote_panels.host_token
                     && self.remote_panels.host_identity.as_ref()
@@ -154,6 +161,7 @@ impl NyaTermApp {
                     return false;
                 };
                 match action {
+                    A::AuthorizeContainer => self.authorize_container_environment(window, cx),
                     A::SignalProcess(pid, signal) => {
                         self.request_process_signal(pid, signal, window, cx)
                     }
@@ -203,6 +211,9 @@ impl NyaTermApp {
     pub(in crate::features) fn flush_remote_panel_snapshots(&mut self, cx: &mut Context<Self>) {
         let identity = self.host_interaction_identity(cx);
         if self.remote_panels.host_identity.as_ref() != Some(&identity) {
+            if self.remote_panels.host_identity.is_some() {
+                self.remote_ops.select_container(Default::default());
+            }
             self.remote_panels.host_identity = Some(identity);
             self.remote_panels.host_token.0 = self
                 .remote_panels
@@ -569,6 +580,52 @@ mod tests {
                     .map(IntoElement::into_any_element),
             )
         }
+    }
+
+    #[test]
+    fn container_token_rejects_environment_changes_before_snapshot_flush() {
+        use nyaterm_remote_monitor_gpui::actions::{
+            ContainerInteractionToken, RemoteMonitorAction,
+        };
+        use nyaterm_remote_ops::docker::runtime::ContainerSelection;
+        let test_dir = TestConfigDir::new("nyaterm-container-token");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app(&mut cx, test_dir.path());
+        cx.update_entity(&app, |app, cx| {
+            app.flush_remote_panel_snapshots(cx);
+            let token = ContainerInteractionToken {
+                host: app.remote_panels.host_token,
+                generation: app.remote_ops.container_generation(),
+            };
+            assert!(app.handle_remote_monitor_action(
+                RemoteMonitorAction::CheckContainer(token),
+                None,
+                cx
+            ));
+            app.remote_ops
+                .select_container(ContainerSelection::PodmanRoot);
+            assert!(!app.handle_remote_monitor_action(
+                RemoteMonitorAction::CheckContainer(token),
+                None,
+                cx
+            ));
+            app.flush_remote_panel_snapshots(cx);
+            assert!(!app.handle_remote_monitor_action(
+                RemoteMonitorAction::CheckContainer(token),
+                None,
+                cx
+            ));
+            let current = ContainerInteractionToken {
+                host: app.remote_panels.host_token,
+                generation: app.remote_ops.container_generation(),
+            };
+            assert!(app.handle_remote_monitor_action(
+                RemoteMonitorAction::CheckContainer(current),
+                None,
+                cx
+            ));
+        });
     }
 
     #[test]

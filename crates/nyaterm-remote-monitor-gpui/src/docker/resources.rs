@@ -19,6 +19,7 @@ pub(crate) fn docker_images_panel(
     images: Arc<[DockerImage]>,
     labels: DockerLabels,
     scroll: UniformListScrollHandle,
+    guard: crate::actions::ContainerInteractionToken,
     cx: &mut Context<RemoteMonitorPanel>,
 ) -> impl IntoElement {
     if images.is_empty() {
@@ -59,7 +60,7 @@ pub(crate) fn docker_images_panel(
                                 ),
                                 "icons/fe/delete.svg",
                                 SharedString::from(row_labels.remove_image.to_string()),
-                                cx.listener(move |panel, _, window, cx| {
+                                guard.listener(cx, move |panel, _, window, cx| {
                                     {
                                         panel.dispatch_in(
                                             RemoteMonitorAction::ConfirmDocker(
@@ -100,6 +101,7 @@ pub(crate) fn docker_volumes_panel(
     volumes: Arc<[DockerVolume]>,
     labels: DockerLabels,
     scroll: UniformListScrollHandle,
+    guard: crate::actions::ContainerInteractionToken,
     cx: &mut Context<RemoteMonitorPanel>,
 ) -> impl IntoElement {
     if volumes.is_empty() {
@@ -131,7 +133,7 @@ pub(crate) fn docker_volumes_panel(
                                 format!("docker-volume-remove-{volume_name}"),
                                 "icons/fe/delete.svg",
                                 SharedString::from(row_labels.remove_volume.to_string()),
-                                cx.listener(move |panel, _, window, cx| {
+                                guard.listener(cx, move |panel, _, window, cx| {
                                     {
                                         panel.dispatch_in(
                                             RemoteMonitorAction::ConfirmDocker(
@@ -172,6 +174,7 @@ pub(crate) fn docker_networks_panel(
     networks: Arc<[DockerNetwork]>,
     labels: DockerLabels,
     scroll: UniformListScrollHandle,
+    guard: crate::actions::ContainerInteractionToken,
     cx: &mut Context<RemoteMonitorPanel>,
 ) -> impl IntoElement {
     if networks.is_empty() {
@@ -209,7 +212,7 @@ pub(crate) fn docker_networks_panel(
                                 format!("docker-network-remove-{}", compact_id(&network_id)),
                                 "icons/fe/delete.svg",
                                 SharedString::from(row_labels.remove_network.to_string()),
-                                cx.listener(move |panel, _, window, cx| {
+                                guard.listener(cx, move |panel, _, window, cx| {
                                     {
                                         panel.dispatch_in(
                                             RemoteMonitorAction::ConfirmDocker(

@@ -6,6 +6,7 @@ use futures::channel::mpsc::UnboundedReceiver;
 pub(in crate::features) use nyaterm_remote_monitor_gpui::presentation::{
     DockerDerivedItems, DockerPresentationState,
 };
+use nyaterm_remote_ops::docker::runtime::{ContainerRequest, ContainerSelection, ContainerTarget};
 use nyaterm_remote_ops::docker::{
     DockerComposeProject, DockerComposeService, DockerContainerDetails, RemoteDockerOverview,
 };
@@ -19,6 +20,10 @@ use std::time::{Duration, Instant};
 
 pub(super) struct DockerPaneState {
     job: RemoteJobState<DockerJobResult>,
+    selection: ContainerSelection,
+    resolved: Option<ContainerTarget>,
+    generation: u64,
+    authorization_required: bool,
     overview: Option<Arc<RemoteDockerOverview>>,
     loaded_resources: HashSet<DockerTab>,
     resource_attempts: HashMap<DockerTab, Instant>,
@@ -54,6 +59,32 @@ struct DockerDerivedCache {
 }
 
 impl DockerPaneState {
+    pub(super) fn request(&self) -> ContainerRequest {
+        ContainerRequest {
+            selection: self.selection,
+            resolved: self.resolved.clone(),
+        }
+    }
+    pub(super) fn set_resolved(&mut self, runtime: ContainerTarget) {
+        self.resolved = Some(runtime);
+        self.touch();
+    }
+    pub(super) fn generation(&self) -> u64 {
+        self.generation
+    }
+    pub(super) fn select(&mut self, selection: ContainerSelection) {
+        self.reset_for_session_switch();
+        self.selection = selection;
+        self.tab = DockerTab::Containers;
+        self.tab_menu_open = false;
+        self.header_menu_open = false;
+        self.touch();
+    }
+    pub(super) fn require_authorization(&mut self, required: bool) {
+        self.authorization_required = required;
+        self.touch();
+    }
+
     pub(super) fn resource_load_due(&self, interval: u32) -> bool {
         let tab = self.effective_tab();
         tab != DockerTab::Containers
@@ -122,7 +153,7 @@ impl DockerPaneState {
         }
         self.tab = tab;
         self.reconcile();
-        self.status = format!("Docker tab: {}", tab.label());
+        self.status = format!("Container tab: {}", tab.label());
     }
 
     pub(super) fn toggle_tab_menu(&mut self) {
@@ -133,7 +164,7 @@ impl DockerPaneState {
     pub(super) fn apply_search(&mut self, text: String) {
         self.search_draft = text;
         self.reconcile();
-        self.status = "Docker search updated".to_string();
+        self.status = "Container search updated".to_string();
     }
 
     pub(super) fn close_details(&mut self) {
@@ -145,6 +176,10 @@ impl DockerPaneState {
     }
 
     pub(super) fn apply_overview(&mut self, overview: RemoteDockerOverview) {
+        if let Some(runtime) = &overview.runtime {
+            self.resolved = Some(runtime.clone());
+        }
+        self.authorization_required = false;
         if !overview.available {
             self.loaded_resources.clear();
             self.resource_attempts.clear();
@@ -343,6 +378,10 @@ impl DockerPaneState {
 
     pub(super) fn reset_for_session_switch(&mut self) {
         self.job.reset_for_session_switch();
+        self.selection = ContainerSelection::Automatic;
+        self.resolved = None;
+        self.generation = self.generation.wrapping_add(1);
+        self.authorization_required = false;
         self.clear_overview();
         self.details = None;
         self.details_container_id = None;
@@ -352,7 +391,7 @@ impl DockerPaneState {
         self.compose_expanded = Arc::default();
         self.compose_services = Arc::default();
         self.compose_service_errors = Arc::default();
-        self.status = "start an SSH session to inspect Docker".to_string();
+        self.status = "start a session to inspect containers".to_string();
     }
 }
 
@@ -360,13 +399,17 @@ impl DockerPaneState {
     pub(super) fn new() -> Self {
         Self {
             job: RemoteJobState::new(),
+            selection: ContainerSelection::Automatic,
+            resolved: None,
+            generation: 0,
+            authorization_required: false,
             overview: None,
             loaded_resources: HashSet::new(),
             resource_attempts: HashMap::new(),
             revision: 0,
             data_generation: 0,
             derived: None,
-            status: "start an SSH session to inspect Docker".to_string(),
+            status: "start a session to inspect containers".to_string(),
             details: None,
             details_container_id: None,
             details_last_refresh_at: None,
@@ -386,6 +429,10 @@ impl DockerPaneState {
 impl DockerPaneState {
     pub(super) fn docker_presentation(&self) -> DockerPresentationState {
         DockerPresentationState {
+            selection: self.selection,
+            resolved: self.resolved.clone(),
+            generation: self.generation,
+            authorization_required: self.authorization_required,
             overview: self.overview.clone(),
             loaded_resources: self.loaded_resources.clone(),
             status: self.status.clone(),

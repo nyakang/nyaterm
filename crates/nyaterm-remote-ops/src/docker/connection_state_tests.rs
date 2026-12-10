@@ -40,3 +40,25 @@ fn the_final_connection_or_job_owner_releases_elevation_state() {
     drop(pending_job);
     assert!(weak.upgrade().is_none());
 }
+
+#[test]
+fn podman_root_authorization_is_separate_and_dies_with_its_connection() {
+    let state = DockerConnectionState::default();
+    *state.podman_root.lock().unwrap() =
+        Some(DockerElevation::Password("podman-test-secret".into()));
+    assert!(state.inner.lock().unwrap().is_none());
+    assert!(!format!("{state:?}").contains("podman-test-secret"));
+    let shared = state.clone();
+    assert!(shared.podman_root.lock().unwrap().is_some());
+    assert!(
+        DockerConnectionState::default()
+            .podman_root
+            .lock()
+            .unwrap()
+            .is_none()
+    );
+    let weak = Arc::downgrade(&state.podman_root);
+    drop(state);
+    drop(shared);
+    assert!(weak.upgrade().is_none());
+}

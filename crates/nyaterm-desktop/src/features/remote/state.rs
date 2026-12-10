@@ -111,6 +111,30 @@ impl RemoteOpsFeatureState {
         self.stats.take_icon_probe_snapshot(session_id)
     }
 
+    pub(in crate::features) fn container_request(
+        &self,
+    ) -> nyaterm_remote_ops::docker::runtime::ContainerRequest {
+        self.docker.request()
+    }
+    pub(in crate::features) fn set_container_resolved(
+        &mut self,
+        runtime: nyaterm_remote_ops::docker::runtime::ContainerTarget,
+    ) {
+        self.docker.set_resolved(runtime);
+    }
+    pub(in crate::features) fn container_generation(&self) -> u64 {
+        self.docker.generation()
+    }
+    pub(in crate::features) fn select_container(
+        &mut self,
+        selection: nyaterm_remote_ops::docker::runtime::ContainerSelection,
+    ) {
+        self.docker.select(selection);
+    }
+    pub(in crate::features) fn require_container_authorization(&mut self, required: bool) {
+        self.docker.require_authorization(required);
+    }
+
     pub(in crate::features) fn docker_presentation(&self) -> DockerPresentationState {
         self.docker.docker_presentation()
     }
