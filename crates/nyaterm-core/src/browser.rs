@@ -276,7 +276,8 @@ pub fn host_platform() -> BrowserHostPlatform {
 /// webkit2gtk helper. Wayland has no host, so `auto` and an explicit
 /// `embedded` both end up in the system browser there — and the editor says
 /// so instead of promising a tab it cannot create.
-pub const EMBEDDED_HOST_IMPLEMENTED: bool = cfg!(any(windows, target_os = "macos", target_os = "linux"));
+pub const EMBEDDED_HOST_IMPLEMENTED: bool =
+    cfg!(any(windows, target_os = "macos", target_os = "linux"));
 
 /// Whether a connection opened on this machine right now would get a webview.
 ///
@@ -420,7 +421,9 @@ pub struct BrowserProxySpec {
 }
 
 impl BrowserProxySpec {
-    pub fn from_proxy(proxy: &crate::models::network::ProxyConfig) -> Result<Self, BrowserProxyError> {
+    pub fn from_proxy(
+        proxy: &crate::models::network::ProxyConfig,
+    ) -> Result<Self, BrowserProxyError> {
         let scheme = match proxy.protocol.trim().to_ascii_lowercase().as_str() {
             "http" => BrowserProxyScheme::Http,
             "https" => BrowserProxyScheme::Https,
@@ -570,10 +573,10 @@ pub fn browser_proxy_fingerprint(
 mod tests {
     use super::{
         BrowserHostPlatform, BrowserOpenMode, BrowserProxyError, BrowserProxyScheme,
-        BrowserProxySpec, BrowserUrlError, MAX_BROWSER_URL_LEN, browser_url_host,
-        browser_proxy_fingerprint, browser_proxy_routable, browser_url_origin,
+        BrowserProxySpec, BrowserUrlError, MACOS_EMBEDDED_PROXY_MIN_MAJOR, MAX_BROWSER_URL_LEN,
+        browser_proxy_fingerprint, browser_proxy_routable, browser_url_host, browser_url_origin,
         normalize_browser_url, platform_supports_embedded, platform_supports_embedded_proxy,
-        resolve_open_mode, resolve_proxied_open_mode, MACOS_EMBEDDED_PROXY_MIN_MAJOR,
+        resolve_open_mode, resolve_proxied_open_mode,
     };
     use crate::models::network::ProxyConfig;
 
@@ -762,7 +765,11 @@ mod tests {
             BrowserOpenMode::External
         );
         assert_eq!(
-            resolve_open_mode(BrowserOpenMode::Auto, BrowserHostPlatform::LinuxWayland, true),
+            resolve_open_mode(
+                BrowserOpenMode::Auto,
+                BrowserHostPlatform::LinuxWayland,
+                true
+            ),
             BrowserOpenMode::External
         );
         // An explicit embedded request never silently becomes embedded on a
@@ -785,9 +792,18 @@ mod tests {
     fn a_proxy_without_a_webview_proxy_api_opens_in_the_system_browser() {
         let macos_14 = MACOS_EMBEDDED_PROXY_MIN_MAJOR;
         let macos_13 = macos_14 - 1;
-        assert!(platform_supports_embedded_proxy(BrowserHostPlatform::Windows, 0));
-        assert!(platform_supports_embedded_proxy(BrowserHostPlatform::LinuxX11, 0));
-        assert!(platform_supports_embedded_proxy(BrowserHostPlatform::MacOs, macos_14));
+        assert!(platform_supports_embedded_proxy(
+            BrowserHostPlatform::Windows,
+            0
+        ));
+        assert!(platform_supports_embedded_proxy(
+            BrowserHostPlatform::LinuxX11,
+            0
+        ));
+        assert!(platform_supports_embedded_proxy(
+            BrowserHostPlatform::MacOs,
+            macos_14
+        ));
         assert!(!platform_supports_embedded_proxy(
             BrowserHostPlatform::MacOs,
             macos_13
@@ -891,11 +907,36 @@ mod tests {
     #[test]
     fn a_socket_proxy_becomes_one_endpoint_per_engine() {
         for (stored, scheme, chromium, webkit) in [
-            ("http", BrowserProxyScheme::Http, "http://proxy.internal:1080", "http://proxy.internal:1080"),
-            ("https", BrowserProxyScheme::Https, "https://proxy.internal:1080", "https://proxy.internal:1080"),
-            ("socks5", BrowserProxyScheme::Socks5, "socks5://proxy.internal:1080", "socks://proxy.internal:1080"),
-            ("socks5h", BrowserProxyScheme::Socks5, "socks5://proxy.internal:1080", "socks://proxy.internal:1080"),
-            ("socks4", BrowserProxyScheme::Socks4, "socks4://proxy.internal:1080", "socks://proxy.internal:1080"),
+            (
+                "http",
+                BrowserProxyScheme::Http,
+                "http://proxy.internal:1080",
+                "http://proxy.internal:1080",
+            ),
+            (
+                "https",
+                BrowserProxyScheme::Https,
+                "https://proxy.internal:1080",
+                "https://proxy.internal:1080",
+            ),
+            (
+                "socks5",
+                BrowserProxyScheme::Socks5,
+                "socks5://proxy.internal:1080",
+                "socks://proxy.internal:1080",
+            ),
+            (
+                "socks5h",
+                BrowserProxyScheme::Socks5,
+                "socks5://proxy.internal:1080",
+                "socks://proxy.internal:1080",
+            ),
+            (
+                "socks4",
+                BrowserProxyScheme::Socks4,
+                "socks4://proxy.internal:1080",
+                "socks://proxy.internal:1080",
+            ),
         ] {
             let spec = BrowserProxySpec::from_proxy(&proxy(stored)).unwrap();
             assert_eq!(spec.scheme, scheme, "{stored}");
@@ -939,14 +980,18 @@ mod tests {
 
         let mut authenticated = proxy("http");
         authenticated.username = Some("user".to_string());
-        assert!(!BrowserProxySpec::from_proxy(&authenticated)
-            .unwrap()
-            .supported_by_embedded());
+        assert!(
+            !BrowserProxySpec::from_proxy(&authenticated)
+                .unwrap()
+                .supported_by_embedded()
+        );
         let mut command = proxy("http");
         command.command = Some("ssh -D 1080 bastion".to_string());
-        assert!(!BrowserProxySpec::from_proxy(&command)
-            .unwrap()
-            .supported_by_embedded());
+        assert!(
+            !BrowserProxySpec::from_proxy(&command)
+                .unwrap()
+                .supported_by_embedded()
+        );
     }
 
     #[test]

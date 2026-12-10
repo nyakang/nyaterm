@@ -47,9 +47,10 @@ impl NyaTermApp {
         // per-webview proxy API cannot apply either, so the answer is still
         // "the system browser", and the connection must not be refused by a
         // validation that only makes sense for an embedded page.
-        let proxy_configured = connection.network.as_ref().is_some_and(|network| {
-            network.proxy_id.is_some() || network.proxy_jump_id.is_some()
-        });
+        let proxy_configured = connection
+            .network
+            .as_ref()
+            .is_some_and(|network| network.proxy_id.is_some() || network.proxy_jump_id.is_some());
         let (resolved, proxy_fallback) =
             BrowserFeature::resolve_mode_with_proxy(requested, proxy_configured);
         if resolved == BrowserOpenMode::Embedded {

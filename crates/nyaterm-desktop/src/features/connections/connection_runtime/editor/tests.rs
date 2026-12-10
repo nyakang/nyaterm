@@ -1223,8 +1223,7 @@ fn browser_network_settings_survive_edit_save_reload() {
     }))
     .unwrap();
     store.save_connection(&original).unwrap();
-    let editor =
-        connection_editor_from_saved(store.get_connection("web").unwrap().unwrap(), false);
+    let editor = connection_editor_from_saved(store.get_connection("web").unwrap().unwrap(), false);
     assert_eq!(editor.proxy_id.as_deref(), Some("proxy"));
     let built = build_saved_connection_from_editor(&editor).unwrap();
     assert_eq!(built.network, original.network);

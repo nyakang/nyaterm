@@ -97,32 +97,31 @@ impl NyaTermApp {
         let target = id.to_string();
         cx.spawn(async move |this, cx| {
             let result = await_blocking_result(task).await;
-            let _ = this.update(cx, |this, cx| {
-                let Some(tab) = this
-                    .browser
-                    .get_mut(&target)
-                    .filter(|tab| tab.instance == instance && tab.relay_generation == generation)
-                else {
-                    // Closed, retried or reconfigured while the store was read.
-                    return;
-                };
-                match result {
-                    Ok(relay) => {
-                        tab.proxy = Some(relay.proxy_uri());
-                        tab.relay = Some(relay);
-                        tab.relay_pending = false;
+            let _ =
+                this.update(cx, |this, cx| {
+                    let Some(tab) = this.browser.get_mut(&target).filter(|tab| {
+                        tab.instance == instance && tab.relay_generation == generation
+                    }) else {
+                        // Closed, retried or reconfigured while the store was read.
+                        return;
+                    };
+                    match result {
+                        Ok(relay) => {
+                            tab.proxy = Some(relay.proxy_uri());
+                            tab.relay = Some(relay);
+                            tab.relay_pending = false;
+                        }
+                        Err(error) => {
+                            tab.relay_pending = false;
+                            tab.relay_failed = true;
+                            tab.error = Some(
+                                t!("browser.proxyRelayFailed", error = error.as_str()).to_string(),
+                            );
+                        }
                     }
-                    Err(error) => {
-                        tab.relay_pending = false;
-                        tab.relay_failed = true;
-                        tab.error = Some(
-                            t!("browser.proxyRelayFailed", error = error.as_str()).to_string(),
-                        );
-                    }
-                }
-                this.ensure_presentation_clock(cx);
-                cx.notify();
-            });
+                    this.ensure_presentation_clock(cx);
+                    cx.notify();
+                });
         })
         .detach();
     }
@@ -151,7 +150,12 @@ impl NyaTermApp {
         let network = connection.network.as_ref();
         let proxy = network
             .and_then(|network| network.proxy_id.as_deref())
-            .and_then(|id| self.tunnel_state.proxies().iter().find(|proxy| proxy.id == id));
+            .and_then(|id| {
+                self.tunnel_state
+                    .proxies()
+                    .iter()
+                    .find(|proxy| proxy.id == id)
+            });
         let base = nyaterm_core::browser::browser_proxy_fingerprint(network, proxy)?;
         // A `password_id` reference is resolved to a vault secret on the
         // blocking pool. The in-memory proxy catalog holds the ID, not the
@@ -193,11 +197,7 @@ fn fold_u64(base: u64, extra: Option<u64>) -> u64 {
 /// `proxy_jump_id` alone cannot tell us the route changed. Secrets stay in
 /// memory: only the resulting hash is stored, and a deleted jump host is hashed
 /// distinctly from a missing reference.
-fn fingerprint_with_jump(
-    base: u64,
-    jump_referenced: bool,
-    jump: Option<&SavedConnection>,
-) -> u64 {
+fn fingerprint_with_jump(base: u64, jump_referenced: bool, jump: Option<&SavedConnection>) -> u64 {
     if !jump_referenced {
         return base;
     }
@@ -279,8 +279,7 @@ fn load_browser_proxy_config(
     };
     // A socket proxy still needs a usable host and port; a command proxy needs
     // a command. `browser_proxy_routable` is shared with the open-time check.
-    nyaterm_core::browser::browser_proxy_routable(&proxy)
-        .map_err(|error| error.to_string())?;
+    nyaterm_core::browser::browser_proxy_routable(&proxy).map_err(|error| error.to_string())?;
 
     // Most entries carry their secret inline (decrypted by `list_proxies`).
     // Older imported/synced entries reference the vault instead; hydrate that
@@ -310,9 +309,7 @@ fn load_browser_proxy_config(
         protocol: protocol.to_string(),
         host: proxy.host,
         port: proxy.port,
-        command: proxy
-            .command
-            .filter(|command| !command.trim().is_empty()),
+        command: proxy.command.filter(|command| !command.trim().is_empty()),
         username: proxy
             .username
             .filter(|username| !username.trim().is_empty()),
@@ -369,7 +366,10 @@ mod tests {
         // No jump reference: the base fingerprint is used untouched, so a
         // connection without a jump host never restarts on unrelated edits.
         assert_eq!(base, fingerprint_with_jump(base, false, None));
-        assert_eq!(base, fingerprint_with_jump(base, false, Some(&ssh("x", None))));
+        assert_eq!(
+            base,
+            fingerprint_with_jump(base, false, Some(&ssh("x", None)))
+        );
         assert_ne!(
             fingerprint_with_jump(base, true, None),
             fingerprint_with_jump(base + 1, true, None),
@@ -380,7 +380,11 @@ mod tests {
     #[test]
     fn a_vault_backed_proxy_tracks_the_security_catalog_generation() {
         let base = 42;
-        assert_eq!(base, fold_u64(base, None), "no vault reference changes nothing");
+        assert_eq!(
+            base,
+            fold_u64(base, None),
+            "no vault reference changes nothing"
+        );
         let first = fold_u64(base, Some(3));
         assert_eq!(first, fold_u64(base, Some(3)));
         assert_ne!(

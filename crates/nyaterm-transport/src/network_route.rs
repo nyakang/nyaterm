@@ -494,7 +494,10 @@ async fn tls_proxy_stream(
     let _ = stream.set_nodelay(true);
     let mut roots = rustls::RootCertStore::empty();
     let certs = rustls_native_certs::load_native_certs();
-    anyhow::ensure!(!certs.certs.is_empty(), "no system root certificates available");
+    anyhow::ensure!(
+        !certs.certs.is_empty(),
+        "no system root certificates available"
+    );
     for cert in certs.certs {
         roots.add(cert)?;
     }
