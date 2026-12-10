@@ -17,6 +17,9 @@ use crate::features::shell::{
 };
 use crate::features::view_widgets::{connection_spinner, themed_icon};
 use nyaterm_ui::icons::resolve_connection_icon;
+use nyaterm_ui::window_chrome::title_drag_region;
+
+use crate::window_chrome::WindowChrome;
 
 use super::super::super::view_helpers::session_kind_icon_path;
 
@@ -69,11 +72,11 @@ struct SessionTabStrip {
 }
 
 impl gpui::Render for SessionTabStrip {
-    fn render(&mut self, _: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view_id = cx.entity_id();
         self.app
             .update(cx, |app, cx| {
-                app.render_session_tab_strip(self.group.clone(), view_id, cx)
+                app.render_session_tab_strip(self.group.clone(), view_id, window, cx)
             })
             .unwrap_or_else(|_| div().into_any_element())
     }
@@ -940,6 +943,7 @@ impl NyaTermApp {
         &mut self,
         group_id: Option<String>,
         strip_view_id: gpui::EntityId,
+        window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let palette = self.theme_palette();
@@ -1093,6 +1097,22 @@ impl NyaTermApp {
 
         let end_drop_group = group_id.clone();
         let hover_end_group = group_id.clone();
+        // Only the unused strip space is a caption: tabs retain their own drag
+        // gestures, and the surrounding drop target still accepts tab drops.
+        let title_drag_space = integrated_tabs.then(|| {
+            let on_event = cx.listener(Self::handle_title_drag_event);
+            title_drag_region(
+                div()
+                    .size_full()
+                    .relative()
+                    .debug_selector(|| "session-tab-title-drag-space".into()),
+                "session-tab-title-drag-space",
+                WindowChrome::main(window).drag,
+                window,
+                cx,
+                on_event,
+            )
+        });
         if session_count > 0 {
             let drop_workspace_id = self.workspace_id;
             tabs = tabs.child(
@@ -1106,6 +1126,7 @@ impl NyaTermApp {
                     .flex_1()
                     .when(!integrated_tabs, |this| this.border_b_1())
                     .border_color(rgb(palette.border))
+                    .children(title_drag_space)
                     .hover(move |this| this.bg(shell_hover_bg))
                     .drag_over::<WorkspaceTabDragPayload>(move |this, payload, _, _| {
                         if payload.source_workspace_id == drop_workspace_id
@@ -1141,6 +1162,7 @@ impl NyaTermApp {
                     .flex_1()
                     .when(!integrated_tabs, |this| this.border_b_1())
                     .border_color(rgb(palette.border))
+                    .children(title_drag_space)
                     .drag_over::<WorkspaceTabDragPayload>(move |this, _, _, _| {
                         this.bg(shell_hover_bg)
                             .border_l_2()

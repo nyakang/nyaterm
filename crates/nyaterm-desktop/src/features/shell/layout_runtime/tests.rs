@@ -367,3 +367,97 @@ fn returning_bottom_panel_to_auto_restores_compact_default_without_resetting_unr
         );
     });
 }
+
+#[test]
+fn integrated_title_blank_space_and_overflow_spacer_arm_window_drag_only() {
+    use crate::features::NyaTermApp;
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::test_support::{TestAppCleanup, TestConfigDir};
+    use gpui::{
+        Entity, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent, Render, TestAppContext,
+        div, prelude::*, px, size,
+    };
+    use nyaterm_core::models::workspace_layout::BaseLayoutMode;
+    use std::time::Instant;
+
+    struct Host(Entity<NyaTermApp>);
+    impl Render for Host {
+        fn render(
+            &mut self,
+            window: &mut gpui::Window,
+            cx: &mut gpui::Context<Self>,
+        ) -> impl IntoElement {
+            self.0.update(cx, |app, cx| {
+                div().size_full().child(app.title_bar(window, cx))
+            })
+        }
+    }
+
+    for focus in [false, true] {
+        for tab_count in [1, 16] {
+            let root = TestConfigDir::new("nyaterm-integrated-title-drag");
+            let mut cx = TestAppContext::single();
+            let _cleanup = TestAppCleanup::new(&cx);
+            let app = app_with_visible_local_session(&mut cx, root.path(), "active");
+            app.update(&mut cx, |app, cx| {
+                if focus {
+                    app.toggle_workspace_focus(cx);
+                } else {
+                    app.set_workspace_layout_mode(BaseLayoutMode::Compact, cx);
+                }
+                let metadata = app.session.metadata("active").unwrap().clone();
+                for index in 1..tab_count {
+                    app.session
+                        .register_session_metadata(&format!("other-{index}"), metadata.clone());
+                }
+                nyaterm_ui::apply_component_theme(
+                    app.theme_palette(),
+                    gpui::font("Arial"),
+                    px(12.),
+                    cx,
+                );
+            });
+            let (_, vcx) = cx.add_window_view(|_, cx| {
+                cx.observe(&app, |_, _, cx| cx.notify()).detach();
+                Host(app.clone())
+            });
+            vcx.simulate_resize(size(px(900.), px(100.)));
+            vcx.update(|window, cx| {
+                _ = window.draw(cx);
+            });
+            vcx.run_until_parked();
+            let spacer = vcx.debug_bounds("main-title-spacer").unwrap();
+            assert_eq!(spacer.size.width, px(48.));
+            assert!(spacer.right() <= px(900.));
+            let tab = vcx.debug_bounds("session-tab-active").unwrap();
+            let mut targets = vec![(tab.center(), false), (spacer.center(), true)];
+            if tab_count == 1 {
+                let blank = vcx.debug_bounds("session-tab-title-drag-space").unwrap();
+                assert!(blank.size.width > px(100.));
+                targets.push((blank.center(), true));
+            }
+            for (position, should_drag) in targets {
+                vcx.update(|_, cx| {
+                    app.update(cx, |app, _| {
+                        app.shell.clear_title_drag_activity_for_test();
+                    });
+                });
+                vcx.simulate_event(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position,
+                    click_count: 1,
+                    ..Default::default()
+                });
+                vcx.update(|_, cx| {
+                    assert_eq!(app.read(cx).title_drag_active(Instant::now()), should_drag);
+                });
+                vcx.simulate_event(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position,
+                    click_count: 1,
+                    ..Default::default()
+                });
+            }
+        }
+    }
+}
