@@ -247,7 +247,7 @@ impl TerminalSurface {
                         app.update(cx, |app, cx| {
                             app.terminal_command_block_action(
                                 &session_id,
-                                if head && enabled {
+                                if enabled {
                                     CommandBlockAction::Toggle(id)
                                 } else {
                                     CommandBlockAction::Select(id)
@@ -348,16 +348,62 @@ mod tests {
     fn command_blocks_button_consumes_click_and_search_reveals_hidden_output(
         cx: &mut TestAppContext,
     ) {
+        assert_command_rail_click(cx, 2, 0, false);
+    }
+
+    #[gpui::test]
+    fn command_rail_middle_collapses_output_with_header_above_viewport(cx: &mut TestAppContext) {
+        assert_command_rail_click(cx, 100, 90, false);
+    }
+
+    #[gpui::test]
+    fn command_rail_tail_collapses_output_with_header_above_viewport(cx: &mut TestAppContext) {
+        assert_command_rail_click(cx, 100, 100, false);
+    }
+
+    #[gpui::test]
+    fn unwrapped_command_rail_middle_collapses_output_with_header_above_viewport(
+        cx: &mut TestAppContext,
+    ) {
+        assert_command_rail_click(cx, 100, 90, true);
+    }
+
+    #[gpui::test]
+    fn unwrapped_command_rail_tail_collapses_output_with_header_above_viewport(
+        cx: &mut TestAppContext,
+    ) {
+        assert_command_rail_click(cx, 100, 100, true);
+    }
+
+    fn assert_command_rail_click(
+        cx: &mut TestAppContext,
+        output_lines: usize,
+        clicked_source: usize,
+        no_wrap: bool,
+    ) {
+        use nyaterm_core::models::settings::TerminalWrapMode;
+
+        let scroll_offset = if clicked_source > 0 && clicked_source < output_lines {
+            5
+        } else {
+            0
+        };
         let dir = TestConfigDir::new("nyaterm-command-block-click");
         let _cleanup = TestAppCleanup::new(cx);
         cx.update(nyaterm_ui::init_components);
         let app = app_with_visible_local_session(cx, dir.path(), "s1");
         let id = app.update(cx, |app, _| {
-            let text = "$ \x1b]133;B\x07echo hi\r\n\x1b]133;C\x07one\r\ntwo\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07";
-            app.terminal.seed_session_view("s1".into(), text.into(), "UTF-8");
+            let text = format!(
+                "$ \x1b]133;B\x07run\r\n\x1b]133;C\x07{}\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07",
+                "output\r\n".repeat(output_lines),
+            );
+            app.terminal.seed_session_view("s1".into(), text.clone(), "UTF-8");
             let pipeline = &app.terminal.view.frame_pipeline;
+            pipeline.set_logical_line_snapshots(no_wrap);
             pipeline.seed_session("s1", text, "UTF-8", 1000);
-            pipeline.request_snapshot("s1", 0, false, Default::default());
+            // Keep the synthetic viewport inside the test window before its first resize.
+            pipeline.resize_session("s1", 80, 8);
+            pipeline.request_snapshot("s1", scroll_offset, false, Default::default());
             pipeline.flush_for_test();
             let mut events = VecDeque::new();
             pipeline.drain_events_into(&mut events, usize::MAX);
@@ -366,12 +412,22 @@ mod tests {
             }).next_back().unwrap();
             let id = snapshot.command_blocks[0].id;
             let view = app.terminal.view.views.get_mut("s1").unwrap();
+            view.screen.resize(80, 8);
+            if scroll_offset > 0 {
+                view.scrollback_snapshots.insert(scroll_offset, snapshot.clone());
+            }
             view.frame_snapshot = Some(snapshot);
+            view.scroll_offset = scroll_offset;
             view.render_degraded = false;
             view.output_burst_bytes = 0;
             let mut settings = app.settings.summary().clone();
             settings.terminal_show_line_numbers = false;
             settings.terminal_show_timestamps = false;
+            settings.terminal_wrap_mode = if no_wrap {
+                TerminalWrapMode::None
+            } else {
+                TerminalWrapMode::Character
+            };
             app.settings.replace_summary(settings);
             id
         });
@@ -390,27 +446,69 @@ mod tests {
                 let geometry = app
                     .terminal_hit_test_geometry_for_session(Some("s1"), cx)
                     .unwrap();
+                let snapshot = &geometry.snapshot;
+                let source_start =
+                    snapshot.total_rows - snapshot.display_offset - snapshot.row_count();
+                if output_lines > 2 {
+                    assert!(source_start + geometry.viewport_anchor_row > 0);
+                }
+                let source = clicked_source - source_start;
+                let display = geometry.unwrapped.as_ref().map_or(source, |layout| {
+                    layout.display_position(source, 0).unwrap().0
+                });
+                let y = geometry.visual_y_offset + geometry.cell_h * (display as f32 + 0.5);
+                assert!(
+                    y >= 0.0 && y < f32::from(geometry.bounds.size.height),
+                    "rail click at {y} must fit viewport height {}",
+                    f32::from(geometry.bounds.size.height),
+                );
                 point(
                     geometry.bounds.left() - px(11.0),
-                    geometry.bounds.top() + px(geometry.cell_h * 0.5),
+                    geometry.bounds.top() + px(y),
                 )
             })
         });
         vcx.simulate_mouse_down(position, MouseButton::Left, Modifiers::default());
         vcx.simulate_mouse_up(position, MouseButton::Left, Modifiers::default());
-        vcx.update(|_, cx| app.update(cx, |app, cx| {
-            let view = &app.terminal.view.views["s1"];
-            assert_eq!(view.command_blocks.selected, Some(id));
-            assert!(view.command_blocks.collapsed.contains(&id));
-            assert!(app.terminal.selection.selection.is_none());
-            app.terminal.view.frame_pipeline.flush_for_test();
-            let mut events = VecDeque::new();
-            app.terminal.view.frame_pipeline.drain_events_into(&mut events, usize::MAX);
-            assert!(events.iter().any(|event| matches!(event, TerminalFrameEvent::Snapshot(frame)
-                if frame.snapshot.display_rows.as_ref().is_some_and(|index| index.summary(1) == Some(id)))));
-            app.reveal_terminal_absolute_line(1, cx);
-            assert!(!app.terminal.view.views["s1"].command_blocks.collapsed.contains(&id));
-        }));
+        vcx.update(|_, cx| {
+            app.update(cx, |app, cx| {
+                let view = &app.terminal.view.views["s1"];
+                assert_eq!(view.command_blocks.selected, Some(id));
+                assert!(view.command_blocks.collapsed.contains(&id));
+                assert!(app.terminal.selection.selection.is_none());
+                app.terminal.view.frame_pipeline.flush_for_test();
+                let mut events = VecDeque::new();
+                app.terminal
+                    .view
+                    .frame_pipeline
+                    .drain_events_into(&mut events, usize::MAX);
+                let folded = events
+                    .into_iter()
+                    .filter_map(|event| match event {
+                        TerminalFrameEvent::Snapshot(frame) => Some(frame.snapshot),
+                        _ => None,
+                    })
+                    .next_back()
+                    .expect("folded snapshot after rail click");
+                let index = folded.display_rows.as_ref().unwrap();
+                assert_eq!(index.summary(1), Some(id));
+                let top = index.top(
+                    app.terminal.view.views["s1"].scroll_offset,
+                    folded.viewport_rows,
+                );
+                assert!(
+                    (top..top + folded.viewport_rows).contains(&1),
+                    "folded summary stays visible"
+                );
+                app.reveal_terminal_absolute_line(1, cx);
+                assert!(
+                    !app.terminal.view.views["s1"]
+                        .command_blocks
+                        .collapsed
+                        .contains(&id)
+                );
+            })
+        });
     }
 
     #[gpui::test]
