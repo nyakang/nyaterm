@@ -31,6 +31,14 @@ impl NyaTermApp {
     ) {
         let mut errors = Vec::new();
         for (index, result) in request.actions.into_iter().enumerate() {
+            if let Err(error) = &result {
+                // Parse errors contain only fixed categories, never URL data or credentials.
+                tracing::warn!(
+                    argument_index = index + 1,
+                    reason = ?error,
+                    "External activation request rejected"
+                );
+            }
             let error = match result {
                 Ok(ActivationAction::Activate) => None,
                 Ok(ActivationAction::Connect(request)) => (!self.activation.enqueue(request))

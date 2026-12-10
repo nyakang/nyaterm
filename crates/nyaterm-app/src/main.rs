@@ -123,6 +123,10 @@ fn main() -> anyhow::Result<()> {
     let activation_tx = instance_owner.activation_sender();
     let activation_rx = instance_owner.take_activation_receiver();
     let _log_guard = init_tracing(&runtime)?;
+    #[cfg(windows)]
+    if let Err(error) = url_protocols::repair_user_protocols() {
+        tracing::warn!(%error, "could not repair legacy URL protocol paths");
+    }
     if let Err(error) = crash_report_status {
         tracing::warn!(%error, "panic reporting unavailable");
     }

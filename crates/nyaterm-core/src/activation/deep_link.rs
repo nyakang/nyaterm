@@ -269,6 +269,9 @@ pub fn parse_deep_link(text: &str) -> Result<ActivationAction, ActivationParseEr
     {
         return Err(ActivationParseError::UnsupportedScheme);
     }
+    if matches!(url.scheme(), "ssh" | "telnet" | "mosh" | "et") {
+        validate_connection_path(text)?;
+    }
     match url.scheme() {
         "file" => {
             if url.query().is_some()
@@ -295,11 +298,7 @@ pub fn parse_deep_link(text: &str) -> Result<ActivationAction, ActivationParseEr
             ))
         }
         "et" => {
-            if url.password().is_some()
-                || url.query().is_some()
-                || url.fragment().is_some()
-                || !url.path().is_empty()
-            {
+            if url.password().is_some() || url.query().is_some() || url.fragment().is_some() {
                 return Err(ActivationParseError::UnsupportedComponent);
             }
             let rewritten = format!("ssh://{}", &text[5..]);
@@ -320,11 +319,7 @@ pub fn parse_deep_link(text: &str) -> Result<ActivationAction, ActivationParseEr
             }))
         }
         "mosh" => {
-            if url.password().is_some()
-                || url.query().is_some()
-                || url.fragment().is_some()
-                || !url.path().is_empty()
-            {
+            if url.password().is_some() || url.query().is_some() || url.fragment().is_some() {
                 return Err(ActivationParseError::UnsupportedComponent);
             }
             let rewritten = format!("ssh://{}", &text[7..]);
@@ -354,9 +349,6 @@ pub fn parse_deep_link(text: &str) -> Result<ActivationAction, ActivationParseEr
 
 fn parse_ssh_url(text: &str, url: &Url) -> Result<ActivationAction, ActivationParseError> {
     reject_common_suffix(url)?;
-    if !url.path().is_empty() {
-        return Err(ActivationParseError::UnsupportedComponent);
-    }
     let authority = authority(text, "ssh://")?;
     if authority.ends_with(':') {
         return Err(ActivationParseError::InvalidPort);
@@ -397,7 +389,7 @@ fn parse_ssh_url(text: &str, url: &Url) -> Result<ActivationAction, ActivationPa
 
 fn parse_telnet_url(text: &str, url: &Url) -> Result<ActivationAction, ActivationParseError> {
     reject_common_suffix(url)?;
-    if !url.path().is_empty() || url.query().is_some() {
+    if url.query().is_some() {
         return Err(ActivationParseError::UnsupportedComponent);
     }
     let authority = authority(text, "telnet://")?;
@@ -496,6 +488,20 @@ fn parse_nyaterm_telnet_query(
 
 fn reject_common_suffix(url: &Url) -> Result<(), ActivationParseError> {
     if url.fragment().is_some() {
+        return Err(ActivationParseError::UnsupportedComponent);
+    }
+    Ok(())
+}
+
+fn validate_connection_path(text: &str) -> Result<(), ActivationParseError> {
+    let (_, rest) = text
+        .split_once("://")
+        .ok_or(ActivationParseError::UnsupportedScheme)?;
+    let suffix = &rest[rest.find(['/', '?', '#']).unwrap_or(rest.len())..];
+    let path = suffix.split(['?', '#']).next().unwrap_or_default();
+    // Shell/browser activation may add a root slash. Check the original path:
+    // URL normalization would also turn /command/.. or /%2e into that slash.
+    if !matches!(path, "" | "/") {
         return Err(ActivationParseError::UnsupportedComponent);
     }
     Ok(())
@@ -901,6 +907,90 @@ mod tests {
                 }
             ))
         );
+    }
+
+    #[test]
+    fn connection_root_slashes_preserve_targets_and_ssh_options() {
+        for scheme in ["telnet", "ssh", "mosh", "et"] {
+            for authority in [
+                "192.0.2.1:32769",
+                "example.com",
+                "[2001:db8::1]",
+                "[2001:db8::1]:32769",
+            ] {
+                let link = format!("{scheme}://{authority}");
+                let expected = parse_deep_link(&link).unwrap();
+                assert_eq!(parse_deep_link(&format!("{link}/")), Ok(expected));
+            }
+        }
+        for link in [
+            "SSH://alice:p%40ss@example.com:2222",
+            "ssh://alice@[2001:db8::1]:2222",
+        ] {
+            assert_eq!(
+                parse_deep_link(&format!("{link}/?mode=sftp")),
+                Ok(parse_deep_link(&format!("{link}?mode=sftp")).unwrap()),
+            );
+        }
+    }
+
+    #[test]
+    fn root_slash_compatibility_does_not_accept_paths_or_unsupported_components() {
+        for scheme in ["telnet", "ssh", "mosh", "et"] {
+            for suffix in [
+                "/command",
+                "//",
+                "/.",
+                "/..",
+                "/command/..",
+                "/%2e",
+                "/%2E%2e",
+                "/%2f",
+                "/?command=id",
+                "/#fragment",
+            ] {
+                let link = format!("{scheme}://example.com{suffix}");
+                assert!(parse_deep_link(&link).is_err(), "accepted {link}");
+            }
+            for authority in ["example.com:0", "example.com:", "example.com:65536"] {
+                let link = format!("{scheme}://{authority}/");
+                assert!(parse_deep_link(&link).is_err(), "accepted {link}");
+            }
+        }
+        for link in [
+            "telnet://alice@example.com/",
+            "telnet://alice:password@example.com/",
+            "telnet://example.com/?",
+            "mosh://alice:password@example.com/",
+            "et://alice:password@example.com/",
+            "mosh://example.com/?mode=sftp",
+            "et://example.com/?mode=sftp",
+        ] {
+            assert!(parse_deep_link(link).is_err(), "accepted {link}");
+        }
+    }
+
+    #[test]
+    fn shell_telnet_root_slash_parses_in_native_argument_encodings() {
+        let link = "telnet://192.0.2.1:32769/";
+        for arg in [
+            RawActivationArg::Bytes(link.as_bytes().to_vec()),
+            RawActivationArg::Wide(link.encode_utf16().collect()),
+        ] {
+            let request = ActivationRequest {
+                request_id: [8; 16],
+                args: vec![arg],
+            };
+            assert_eq!(
+                parse_activation_request(&request),
+                Ok(vec![ActivationAction::Connect(
+                    ExternalConnectionRequest::Telnet {
+                        host: "192.0.2.1".into(),
+                        port: 32769,
+                    }
+                )]),
+            );
+        }
     }
 
     #[test]
