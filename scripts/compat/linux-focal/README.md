@@ -1,6 +1,6 @@
 # glibc 2.31 compatibility build
 
-This is a separate **x86-64 Ubuntu 20.04 offline portable artifact**, for the
+These are separate **x86-64 and ARM64 Ubuntu 20.04 offline portable artifacts**, for the
 customized focal/X11 environment described in the adaptation guide. Standard
 release artifacts remain unchanged. Build on focal rather than rewriting ELF
 symbol versions or replacing the destination's patched system libc.
@@ -18,18 +18,23 @@ docker run --rm --user "$(id -u):$(id -g)" \
   -v "$PWD:/src" -w /src nyaterm-focal
 ```
 
-The image pins Ubuntu 20.04 and reads Rust 1.99.1 from the root toolchain contract through the required build argument. Cargo uses the unchanged lockfile.
-The baseline is x86-64, without `target-cpu=native`. Outputs and Cargo downloads
+Run these commands on a native x86-64 or ARM64 Linux host. The pinned Ubuntu image
+supports both architectures; the build selects the host's Rust target and does not
+cross-compile or use QEMU. ARM32 is not supported.
+
+The image pins Ubuntu 20.04 and reads Rust from the root toolchain contract through the required build argument. Cargo uses the unchanged lockfile.
+Both architectures use their generic baseline, without `target-cpu=native`. Outputs and Cargo downloads
 are isolated under `target/linux-focal/`; the host's newer sysroot, compiler
 flags and target cache are not used. Four build jobs are the default; set
 `CARGO_BUILD_JOBS` on the container for smaller builders. The build needs several
 GB of disk; at least 16 GiB RAM is recommended for the optimized desktop build.
-The default command also runs helper lifecycle tests and SPICE native/TLS tests.
+The default command also runs the remote-desktop and Android crate tests.
 
 `build.sh` sets `NYATERM_LINUX_COMPAT=glibc231` at compile time for all
 executables, preserving installed-data isolation even for direct binary launches.
 The installed `nyaterm-compat` deb can download the signed
-`linux-x86_64-deb-glibc231` update and install it with Polkit or sudo authorization.
+`linux-x86_64-deb-glibc231` or `linux-aarch64-deb-glibc231` update for its own
+architecture and install it with Polkit or sudo authorization.
 Archive installations still require manual replacement with compatibility artifacts.
 Previously shipped builds that disabled update checks require one manual upgrade
 to enable this flow.
@@ -41,14 +46,16 @@ For Cargo downloads at runtime, mount that bundle read-only and set
 Never disable TLS or package-signature verification. Do not pass secret values
 as image build arguments.
 
-The build writes `dist/NyaTerm_<version>_linux_x64_glibc231.tar.gz` plus a SHA-256
-file. `NYATERM_FOCAL_VERSION` optionally labels a compatibility packaging revision
+The build writes `dist/NyaTerm_<version>_linux_<arch>_glibc231.tar.gz`, where
+`<arch>` is `x64` or `arm64`. Release records both in the unified `SHA256SUMS`;
+there are no per-package checksum files. `NYATERM_FOCAL_VERSION` optionally labels a compatibility packaging revision
 (for example, `2.0.1+compat.2` for tag `compat-glibc231-2.0.1-r2`) while the
 application keeps its upstream version. Pass this variable into the container;
 use an independent `NYATERM_FOCAL_DIST` so existing release assets remain intact.
-The application, five helpers and ADB must pass the following **before** archive creation:
+The application and MCP must pass the following **before** archive creation:
 
-- ELF64 x86-64 with the system `/lib64/ld-linux-x86-64.so.2` interpreter;
+- Little-endian ELF64 for the builder's architecture, with the system
+  `/lib64/ld-linux-x86-64.so.2` (x86-64) or `/lib/ld-linux-aarch64.so.1` (ARM64) interpreter;
 - GLIBC ≤ 2.31, GLIBCXX ≤ 3.4.28, CXXABI ≤ 1.3.12, no private libc ABI;
 - reviewed focal SONAMEs, no RPATH/RUNPATH into a build machine;
 - `ldd -r` on focal, checking transitive dependencies and unversioned GLib APIs.
@@ -87,12 +94,13 @@ downstream package databases that cannot satisfy ordinary Ubuntu dependencies.
 ## Optional Debian package
 
 Set `NYATERM_FOCAL_DEB=1` on the build container to also generate an installable
-`NyaTerm_<version>_linux_x64_glibc231.deb` and checksum. To package already built
+`NyaTerm_<version>_linux_<arch>_glibc231.deb` (`amd64` or `arm64` Debian architecture).
+To package already built
 executables, run the following **inside the focal builder**:
 
 ```sh
 python3 scripts/compat/linux-focal/package.py \
-  --binary-dir target/linux-focal/x86_64-unknown-linux-gnu/release \
+  --binary-dir "target/linux-focal/$(uname -m)-unknown-linux-gnu/release" \
   --opengl target/linux-focal/opengl --output target/focal-review --deb
 ```
 
@@ -173,13 +181,16 @@ the desktop CPU action.
 ## Private OpenGL runtime
 
 `prepare-opengl.sh` downloads a checksum-pinned Micromamba build tool, then uses
-the SHA-256 explicit locks `opengl-lock.txt` and `opengl-tools-lock.txt`. No solver
+the SHA-256 explicit locks `opengl-lock.txt` and `opengl-tools-lock.txt` for x86-64,
+or `opengl-arm64-lock.txt` and `opengl-tools-arm64-lock.txt` for ARM64. Both pin
+Mesa/llvmpipe 26.2.6; each dependency closure is resolved for its architecture.
+No solver
 refresh or unpinned packages are used in the reusable build. The runtime comes
 from conda-forge's Mesa/llvmpipe and supporting libraries built for older glibc.
 Only runtime libraries/data, notices and source recipes are shipped, not Conda,
 Micromamba, compilers or Python. These libraries are not installed system-wide.
 
-Runtime and patchelf caches use separate prefixes containing the SHA-256 of their
+Build tools are cached by host architecture. Runtime and patchelf caches use separate prefixes containing the SHA-256 of their
 respective lock files. Changing either lock creates a new environment for that
 component. A successful runtime creation writes `.nyaterm-lock.sha256`; an
 incomplete or mismatched prefix is rejected. `NYATERM_OPENGL_RUNTIME` may select
@@ -230,14 +241,22 @@ Evidence is retained in `target/linux-focal/smoke/`. See
 The dedicated `Linux glibc 2.31` Actions workflow is callable by Release and
 manually through `workflow_dispatch` (Actions → Linux glibc 2.31 → Run workflow).
 It does not run automatically for PRs or main pushes. Every stable/preview Release
-and full signing rehearsal requires this variant. It builds,
+and full signing rehearsal requires both architectures. The matrix uses native
+Ubuntu x64/ARM64 runners, or the corresponding `nyaterm-x64`/`nyaterm-arm64`
+self-hosted runners. Each job builds,
 audits, tests, exercises the CPU fallback without Vulkan/NVIDIA, and uploads the
 archive and deb with v2 source records after all gates pass. No per-package
 `.sha256` files are generated. The
 standalone workflow does not publish a release or change the updater channel;
 Release includes its outputs in the versioned GitHub/R2 assets and global
 `SHA256SUMS`. Release also signs the deb and adds the dedicated
-`linux-x86_64-deb-glibc231` updater manifest key.
+`linux-x86_64-deb-glibc231` and `linux-aarch64-deb-glibc231` updater manifest keys.
+
+ARM64 package fixtures, release contracts and updater selection are covered by
+tests. The pinned ARM64 runtime libraries have also been inspected for ELF
+architecture and required glibc versions. Full ARM64 application compilation,
+dynamic linkage and Xvfb rendering must pass on the native ARM64 CI runner;
+historical x64 desktop evidence does not establish ARM64 desktop compatibility.
 
 ### Target desktop acceptance (pending)
 
@@ -264,4 +283,10 @@ shipped; default system-driver mode still needs a working graphics driver.
 
 ## Native components
 
-The application archive is slim. RDP, VNC, SPICE and Android are emitted as four separate component ZIPs with the `x86_64-unknown-linux-gnu-glibc231` identity. CI signs their manifests and publishes them before the application. First use installs a matching component through Plugins; offline users must import matching signed ZIPs. See `crates/nyaterm-plugin-host/README.md` for migration and publication details.
+The application archive contains the application, MCP and the private OpenGL
+runtime. RDP, VNC, SPICE and Android helpers are released independently from
+`nyakang/nyaterm-plugins`. The application requests its own Rust target
+(`x86_64-unknown-linux-gnu` or `aarch64-unknown-linux-gnu`) and the `glibc-2.31`
+runtime. Helper availability depends on that repository publishing a matching
+signed component; this workflow does not build or publish those components.
+Offline users must import matching signed ZIPs. See `NATIVE_COMPONENTS.md`.

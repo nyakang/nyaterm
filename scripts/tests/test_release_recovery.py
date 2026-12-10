@@ -93,7 +93,7 @@ class ReleaseRecoveryTests(unittest.TestCase):
         self.artifacts.append({"name": "rust-tests-linux-x64-2"})
         mode, artifacts = self.select()
         self.assertEqual(mode, "raw")
-        self.assertEqual(len(artifacts), 14)
+        self.assertEqual(len(artifacts), 16)
 
     def test_artifact_and_job_lists_are_paginated(self):
         with patch.object(release_recovery, "api", side_effect=[

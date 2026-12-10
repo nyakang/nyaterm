@@ -13,7 +13,7 @@ on:
         required: true
         type: string
       self_hosted_linux:
-        description: Use the NyaTerm x64 runner for tag releases
+        description: Use the NyaTerm x64 and ARM64 runners for tag releases
         required: false
         default: false
         type: boolean
@@ -27,8 +27,19 @@ env:
 
 jobs:
   build:
-    runs-on: ${{ inputs.self_hosted_linux && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') || 'ubuntu-24.04' }}
+    name: Build glibc231 ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-unknown-linux-gnu
+            os: ${{ inputs.self_hosted_linux && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') || 'ubuntu-24.04' }}
+          - arch: arm64
+            target: aarch64-unknown-linux-gnu
+            os: ${{ inputs.self_hosted_linux && fromJSON('["self-hosted", "Linux", "ARM64", "nyaterm-arm64"]') || 'ubuntu-24.04-arm' }}
     steps:
       - name: Verify Docker access
         shell: bash
@@ -89,11 +100,11 @@ jobs:
           python scripts/release/release_provenance.py record
           --dist dist --records provenance --source-sha "$SOURCE_SHA"
           --version "$VERSION" --run-id "$GITHUB_RUN_ID"
-          --target x86_64-unknown-linux-gnu --variant glibc231
+          --target ${{ matrix.target }} --variant glibc231
           --compiler-file target/linux-focal/compiler.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: provenance-linux-x64-glibc231
+          name: provenance-linux-${{ matrix.arch }}-glibc231
           path: provenance/*.json
           overwrite: true
           if-no-files-found: error
@@ -101,7 +112,7 @@ jobs:
       - name: Upload offline package
         uses: actions/upload-artifact@v4
         with:
-          name: NyaTerm-linux-x64-glibc231
+          name: NyaTerm-linux-${{ matrix.arch }}-glibc231
           path: |
             dist/*_glibc231.tar.gz
             dist/*_glibc231.deb
@@ -111,6 +122,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nyaterm-focal-smoke
+          name: nyaterm-focal-smoke-${{ matrix.arch }}
           path: target/linux-focal/smoke/
           if-no-files-found: ignore

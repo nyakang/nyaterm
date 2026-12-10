@@ -17,7 +17,9 @@ import textwrap
 
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "scripts/release"))
+import focal_arch
 import linux_icons
 import prepare_android
 import prepare_spice
@@ -33,7 +35,7 @@ LIMITS = {"GLIBC": (2, 31), "GLIBCXX": (3, 4, 28), "CXXABI": (1, 3, 12)}
 SYSTEM_LIBRARIES = {
     "libc.so.6", "libm.so.6", "libgcc_s.so.1", "libstdc++.so.6",
     "libpthread.so.0", "libdl.so.2", "librt.so.1", "libutil.so.1",
-    "ld-linux-x86-64.so.2", "libdbus-1.so.3", "libgtk-3.so.0", "libgdk-3.so.0",
+    "libdbus-1.so.3", "libgtk-3.so.0", "libgdk-3.so.0",
     "libgdk_pixbuf-2.0.so.0", "libgio-2.0.so.0", "libgobject-2.0.so.0",
     "libglib-2.0.so.0", "libxcb.so.1", "libxkbcommon.so.0", "libxkbcommon-x11.so.0",
     "libudev.so.1", "libssl.so.1.1", "libcrypto.so.1.1", "libz.so.1", "libasound.so.2",
@@ -66,24 +68,29 @@ def check_versions(output):
     return requirements
 
 
-def audit(binary, *, android=False, shared=False):
+def check_elf_architecture(binary, arch):
     with binary.open("rb") as handle:
         header = handle.read(20)
     if (len(header) < 20 or header[:6] != b"\x7fELF\x02\x01"
-            or struct.unpack_from("<H", header, 18)[0] != 62):
-        raise ValueError(str(binary) + ": expected little-endian ELF64 x86-64")
+            or struct.unpack_from("<H", header, 18)[0] != arch.elf_machine):
+        raise ValueError(str(binary) + ": expected little-endian ELF64 " + arch.machine)
+
+
+def audit(binary, *, android=False, shared=False, machine=None):
+    arch = focal_arch.architecture(machine)
+    check_elf_architecture(binary, arch)
     version_output = command("readelf", "--version-info", "--wide", str(binary))
     versions = check_versions(version_output.partition("Version needs section")[2] if shared else version_output)
     program_headers = command("readelf", "--program-headers", "--wide", str(binary))
-    if not shared and "[Requesting program interpreter: /lib64/ld-linux-x86-64.so.2]" not in program_headers:
-        raise ValueError(str(binary) + ": expected the system x86-64 loader")
+    if not shared and "[Requesting program interpreter: {}]".format(arch.interpreter) not in program_headers:
+        raise ValueError(str(binary) + ": expected the system " + arch.machine + " loader")
     dynamic = command("readelf", "--dynamic", "--wide", str(binary))
     allowed_paths = {"$ORIGIN"} if shared else {"$ORIGIN/android-libs", "$ORIGIN/../android-libs"}
     for search_path in re.findall(r"\((?:RUNPATH|RPATH)\).*\[([^]]*)\]", dynamic):
         if not android or not set(search_path.split(":")) <= allowed_paths:
             raise ValueError(str(binary) + ": unexpected library search path")
     needed = re.findall(r"\(NEEDED\).*Shared library: \[([^]]+)\]", dynamic)
-    unknown = set(needed) - SYSTEM_LIBRARIES - (ANDROID_LIBRARIES if android else set())
+    unknown = set(needed) - SYSTEM_LIBRARIES - {Path(arch.interpreter).name} - (ANDROID_LIBRARIES if android else set())
     if unknown:
         raise ValueError("unreviewed runtime libraries: " + ", ".join(sorted(unknown)))
     # Checks transitive dependencies and unversioned GTK/GLib symbols too.
@@ -123,7 +130,8 @@ def stage_android(binary_dir, stage):
     return reports
 
 
-def audit_opengl(runtime):
+def audit_opengl(runtime, machine=None):
+    arch = focal_arch.architecture(machine)
     for required in ("lib/libEGL.so.1", "lib/libEGL_nyaterm.so.1",
                      "share/glvnd/egl_vendor.d/50_mesa.json", "packages.json", "licenses"):
         if not (runtime / required).exists():
@@ -135,6 +143,7 @@ def audit_opengl(runtime):
         with library.open("rb") as handle:
             if handle.read(4) != b"\x7fELF":
                 continue
+        check_elf_architecture(library, arch)
         if library.name.startswith(("libc.so", "ld-linux", "libpthread.so", "libdl.so")):
             raise ValueError("system libc/loader must not be bundled")
         version_output = command("readelf", "--version-info", "--wide", str(library))
@@ -194,8 +203,9 @@ def stage_spice(binary_dir, stage):
     return reports
 
 
-def create_deb(stage, output, version):
+def create_deb(stage, output, version, machine=None):
     """Package the audited runtime without touching an installed/released copy."""
+    arch = focal_arch.architecture(machine)
     desktop_id = "nyaterm-compat"
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -244,16 +254,16 @@ def create_deb(stage, output, version):
             Version: {}-1+glibc231
             Section: net
             Priority: optional
-            Architecture: amd64
+            Architecture: {}
             Maintainer: NyaTerm compatibility packaging <noreply@github.com>
             Depends: bash, {}
             Recommends: libvulkan1 | mesa-vulkan-drivers
             Description: NyaTerm Ubuntu 20.04 compatibility build with GPU rendering and a CPU fallback
              Includes MCP and private Mesa runtime; native protocol components are installed separately.
              Requires X11. Does not replace libc or system graphics drivers.
-            """).format(version.replace("-", "~"), dependencies), encoding="utf-8")
+            """).format(version.replace("-", "~"), arch.deb, dependencies), encoding="utf-8")
         linux_icons.normalize_permissions(root)
-        artifact = output / ("NyaTerm_{}_linux_x64_glibc231.deb".format(version))
+        artifact = output / ("NyaTerm_{}_linux_{}_glibc231.deb".format(version, arch.artifact))
         subprocess.run(["dpkg-deb", "--build", "--root-owner-group", str(root), str(artifact)],
                        check=True)
     print(artifact)
@@ -297,13 +307,14 @@ def deb_dependencies(binaries):
 
 
 def create_package(binary_dir, output, version, opengl, deb=False):
+    arch = focal_arch.architecture()
     if os.confstr("CS_GNU_LIBC_VERSION") != "glibc 2.31":
         raise ValueError("package and resolve libraries inside the focal / glibc 2.31 image")
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?", version):
         raise ValueError("invalid artifact version")
     graphics = audit_opengl(opengl)
     output.mkdir(parents=True, exist_ok=True)
-    label = "NyaTerm_{}_linux_x64_glibc231".format(version)
+    label = "NyaTerm_{}_linux_{}_glibc231".format(version, arch.artifact)
     with tempfile.TemporaryDirectory() as directory:
         stage = Path(directory) / label
         stage.mkdir()
@@ -326,11 +337,12 @@ def create_package(binary_dir, output, version, opengl, deb=False):
         (stage / "diagnose.sh").chmod(0o755)
         (stage / "start-nyaterm.sh").chmod(0o755)
         shutil.copytree(opengl, stage / "opengl", symlinks=True)
-        for name in ("opengl-lock.txt", "egl_desktop.c"):
-            shutil.copy2(Path(__file__).with_name(name), stage / "opengl" / name)
+        for source_name, name in ((arch.runtime_lock, "opengl-lock.txt"), ("egl_desktop.c", "egl_desktop.c")):
+            shutil.copy2(Path(__file__).with_name(source_name), stage / "opengl" / name)
             (stage / "opengl" / name).chmod(0o644)
         (stage / "abi-report.json").write_text(json.dumps(
-            {"baseline": "Ubuntu 20.04 x86_64 / glibc 2.31", "version": version,
+            {"baseline": "Ubuntu 20.04 {} / glibc 2.31".format(arch.machine), "version": version,
+             "target": arch.target,
              "binaries": reports, "opengl_libraries": graphics,
              "android_runtime": android_reports, "spice_runtime": spice_reports}, indent=2) + "\n", encoding="utf-8")
         linux_icons.normalize_permissions(stage)

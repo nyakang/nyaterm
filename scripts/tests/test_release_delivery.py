@@ -92,7 +92,8 @@ class DeliveryTests(unittest.TestCase):
         hashes = release_channel.checksums(self.dist)
         self.assertEqual(
             {name for name in hashes if "_glibc231" in name},
-            {f"NyaTerm_{self.version}_linux_x64_glibc231{suffix}" for suffix in (".tar.gz", ".deb")},
+            {f"NyaTerm_{self.version}_linux_{arch}_glibc231{suffix}"
+             for arch in ("x64", "arm64") for suffix in (".tar.gz", ".deb")},
         )
         manifest = json.loads((self.dist / "downloads.json").read_text())
         self.assertEqual(set(manifest["platforms"]), set(generate_release_metadata.download_artifacts(self.version)))
@@ -210,7 +211,7 @@ class DeliveryTests(unittest.TestCase):
                                                  variant=variant, compiler=f"rustc {artifact_catalog.toolchain()} (fixture)")
             (records / f"{target}-{variant}.json").write_text(json.dumps(value), encoding="utf-8")
         release_provenance.verify_v2(self.dist, records, self.sha, self.version, "123")
-        path = records / f"{artifact_catalog.FOCAL_TARGET}-glibc231.json"
+        path = records / "aarch64-unknown-linux-gnu-glibc231.json"
         original = path.read_text()
         for field in ("variant", "artifact_version", "compiler", "lockfile_sha256", "build_config_sha256", "source_sha", "run_id"):
             value = json.loads(original)

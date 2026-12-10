@@ -136,8 +136,9 @@ def verify_public(directory: Path, version: str) -> None:
                 time.sleep(5)
         verify_release_metadata.verify(public, version=version, tag=f"v{version}",
                                        base_url="https://downloads.nyaterm.app", check_assets=True)
-        for name in artifact_catalog.names(artifact_catalog.FOCAL_TARGET, "glibc231", version):
-            verify_release_metadata.probe_asset(f"https://downloads.nyaterm.app/releases/v{version}/{name}")
+        for target in artifact_catalog.FOCAL_TARGETS:
+            for name in artifact_catalog.names(target, "glibc231", version):
+                verify_release_metadata.probe_asset(f"https://downloads.nyaterm.app/releases/v{version}/{name}")
 
 
 def commit(store, directory: Path, recovery: Path, version: str, *, source_sha: str | None = None,

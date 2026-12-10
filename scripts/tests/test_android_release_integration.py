@@ -229,10 +229,10 @@ class AndroidReleaseTests(unittest.TestCase):
                         "Name: GLIBC_2.31", interpreter,
                         "(RUNPATH) Library runpath: [" + path + "]\n(NEEDED) Shared library: [libavcodec.so.62]", ""]):
                     if accepted:
-                        focal.audit(binary, android=android)
+                        focal.audit(binary, android=android, machine="x86_64")
                     else:
                         with self.assertRaises(ValueError):
-                            focal.audit(binary, android=android)
+                            focal.audit(binary, android=android, machine="x86_64")
 
 
 if __name__ == "__main__":

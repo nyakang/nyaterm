@@ -152,6 +152,18 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("sha256sum --check --strict", installer)
         self.assertIn("/usr/local/lib/docker/cli-plugins/docker-buildx", installer)
 
+    def test_focal_builds_and_signs_both_native_architectures(self):
+        focal = WORKFLOW.with_name("linux-focal.yml").read_text()
+        self.assertIn("target: x86_64-unknown-linux-gnu", focal)
+        self.assertIn("target: aarch64-unknown-linux-gnu", focal)
+        self.assertIn("ubuntu-24.04-arm", focal)
+        self.assertIn('"ARM64", "nyaterm-arm64"', focal)
+        self.assertIn("--target ${{ matrix.target }} --variant glibc231", focal)
+        for prefix in ("NyaTerm-linux-", "provenance-linux-"):
+            self.assertIn(prefix + "${{ matrix.arch }}-glibc231", focal)
+        for arch in ("x64", "arm64"):
+            self.assertIn('"dist-release/NyaTerm_${VERSION}_linux_' + arch + '_glibc231.deb"', jobs()["prepare_release"])
+
     def test_signing_job_has_no_publication_commands(self) -> None:
         preparation = jobs()["prepare_release"]
         for forbidden in ("gh release create", "gh release upload", "gh release edit", "aws s3", "git push", "gh workflow run"):
