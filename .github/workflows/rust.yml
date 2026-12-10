@@ -7,9 +7,9 @@ on:
   merge_group:
     types: [checks_requested]
   push:
-    branches: [main, migration/gpui]
+    branches: [main, migration/gpui, migration/standalone-gpui]
   pull_request:
-    branches: [main, migration/gpui]
+    branches: [main, migration/gpui, migration/standalone-gpui]
     types: [opened, synchronize, reopened, labeled]
 
 # No paths filter on purpose. A workflow filtered out by `paths` never runs, so its
@@ -85,6 +85,9 @@ jobs:
 
       - name: Install Linux system dependencies
         uses: ./.github/actions/install-linux-deps
+
+      - name: Check coherent GPUI fork dependencies
+        run: python scripts/ci/check_gpui_dependencies.py
 
       - name: Run clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings

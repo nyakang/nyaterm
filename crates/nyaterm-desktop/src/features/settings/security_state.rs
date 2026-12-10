@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use gpui::{AnyWindowHandle, Entity, FocusHandle};
+use gpui::{AnyWindowHandle, Entity, FocusHandle, Subscription};
 use nyaterm_core::models::credentials::CredentialCandidateKey;
 use nyaterm_core::{OtpEntry, SavedCredential, SavedPassword, SecretString, SshKey};
 use nyaterm_store::KnownHostEntry;
@@ -102,11 +102,18 @@ struct SecurityEditorState {
     otp_qr_request_id: u64,
     password: Option<SecurityPasswordEditorState>,
     password_focus: FocusHandle,
+    password_input: AccountPasswordInputState,
     credential: Option<SecurityCredentialEditorState>,
     credential_focus: FocusHandle,
     credential_account_trigger: FocusHandle,
     request_id: u64,
     busy: bool,
+}
+
+#[derive(Default)]
+struct AccountPasswordInputState {
+    revision: u64,
+    key_subscription: Option<Subscription>,
 }
 
 /// Values the user has explicitly revealed, plus generated OTP codes.
@@ -204,6 +211,7 @@ impl SecurityFeatureState {
                 otp_qr_request_id: 0,
                 password: None,
                 password_focus: focus.password_editor,
+                password_input: AccountPasswordInputState::default(),
                 credential: None,
                 credential_focus: focus.credential_editor,
                 credential_account_trigger: focus.credential_account_trigger,
@@ -1173,6 +1181,46 @@ impl SecurityFeatureState {
         &self.editors.password_focus
     }
 
+    pub(in crate::features) fn set_account_password_key_subscription(
+        &mut self,
+        subscription: Subscription,
+    ) {
+        self.editors.password_input.key_subscription = Some(subscription);
+    }
+
+    pub(in crate::features) fn invalidate_account_password_reveal(&mut self) {
+        self.editors.password_input.revision = self.editors.password_input.revision.wrapping_add(1);
+    }
+
+    pub(in crate::features) fn account_password_is_stored(&self) -> bool {
+        self.password_editor().is_some_and(|editor| {
+            editor.id.is_some()
+                && editor.has_password
+                && matches!(
+                    editor.password_update,
+                    nyaterm_core::models::credentials::PasswordUpdate::Keep
+                )
+        })
+    }
+
+    pub(in crate::features) fn begin_account_password_reveal(&mut self) -> Option<(u64, u64)> {
+        if self.editor_busy() || !self.account_password_is_stored() {
+            return None;
+        }
+        self.invalidate_account_password_reveal();
+        Some((
+            self.account_editor_token()?,
+            self.editors.password_input.revision,
+        ))
+    }
+
+    pub(in crate::features) fn account_password_reveal_matches(&self, token: (u64, u64)) -> bool {
+        !self.editor_busy()
+            && self.account_password_is_stored()
+            && self.account_editor_token() == Some(token.0)
+            && self.editors.password_input.revision == token.1
+    }
+
     pub(in crate::features) fn credential_editor(&self) -> Option<&SecurityCredentialEditorState> {
         self.editors.credential.as_ref()
     }
@@ -1261,6 +1309,7 @@ impl SecurityFeatureState {
 
     pub(in crate::features) fn finish_password_editor(&mut self, status: String) {
         self.editors.password = None;
+        self.editors.password_input = AccountPasswordInputState::default();
         self.status = status;
     }
 
@@ -1324,6 +1373,9 @@ impl SecurityFeatureState {
                 }
             }
             "pw-name" | "pw-username" | "pw-value" => {
+                if id == "pw-value" {
+                    self.invalidate_account_password_reveal();
+                }
                 let Some(editor) = self.password_editor_mut() else {
                     return false;
                 };
@@ -1331,8 +1383,11 @@ impl SecurityFeatureState {
                     "pw-name" => editor.name = text,
                     "pw-username" => editor.username = text,
                     _ => {
-                        editor.password_update =
+                        editor.password_update = if text.is_empty() {
+                            nyaterm_core::models::credentials::PasswordUpdate::Remove
+                        } else {
                             nyaterm_core::models::credentials::PasswordUpdate::Replace(text.into())
+                        };
                     }
                 }
                 editor.error = None;
@@ -1382,6 +1437,7 @@ impl SecurityFeatureState {
         self.editors.key = None;
         self.editors.otp = None;
         self.editors.password = None;
+        self.editors.password_input = AccountPasswordInputState::default();
         self.editors.credential = None;
         self.editors.busy = false;
         self.editors.otp_qr_importing = false;
@@ -1413,6 +1469,7 @@ impl SecurityFeatureState {
         self.editors.request_id = self.editors.request_id.wrapping_add(1).max(1);
         self.editors.busy = false;
         self.editors.password = None;
+        self.editors.password_input = AccountPasswordInputState::default();
         self.revealed.passwords.clear();
         self.status = "password editor closed".to_string();
     }
@@ -1459,6 +1516,7 @@ impl SecurityFeatureState {
         self.editors.key = None;
         self.editors.otp = None;
         self.editors.password = None;
+        self.editors.password_input = AccountPasswordInputState::default();
         self.editors.credential = None;
         self.editors.busy = false;
         self.editors.otp_qr_importing = false;
@@ -1743,7 +1801,6 @@ mod tests {
                 password_update: nyaterm_core::models::credentials::PasswordUpdate::Replace(
                     nyaterm_core::SecretString::default(),
                 ),
-                references_expanded: false,
                 connection_origin: None,
                 error_field: None,
                 has_password: false,
@@ -2004,7 +2061,6 @@ mod tests {
                 password_update: nyaterm_core::models::credentials::PasswordUpdate::Replace(
                     "secret".to_string().into(),
                 ),
-                references_expanded: false,
                 connection_origin: None,
                 error_field: None,
                 has_password: false,
@@ -2031,7 +2087,6 @@ mod tests {
             username: "root".into(),
             password_update: PasswordUpdate::Replace("new fixture".into()),
             has_password: true,
-            references_expanded: false,
             connection_origin: Some(1),
             error_field: None,
             error: None,

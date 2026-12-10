@@ -180,25 +180,26 @@ fn open_asset_batch_edit_window_now_from_app(app: Entity<NyaTermApp>, cx: &mut A
     let generation = app.read(cx).start_workspace.asset_batch().generation();
     let close_app = app.clone();
     let view_app = app.clone();
-    let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
-        if let Some(parent) = parent {
-            nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
-        }
-        window.on_window_should_close(cx, move |_, cx| {
-            close_app.update(cx, |app, cx| {
-                if app
-                    .start_workspace
-                    .asset_batch()
-                    .matches_generation(generation)
-                {
-                    app.dismiss_asset_batch_edit(cx);
-                }
+    let result: anyhow::Result<NyaWindowHandle> =
+        cx.open_window_sync(options, move |window, cx| {
+            if let Some(parent) = parent {
+                nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
+            }
+            window.on_window_should_close(cx, move |_, cx| {
+                close_app.update(cx, |app, cx| {
+                    if app
+                        .start_workspace
+                        .asset_batch()
+                        .matches_generation(generation)
+                    {
+                        app.dismiss_asset_batch_edit(cx);
+                    }
+                });
+                true
             });
-            true
+            let view = cx.new(|cx| AssetBatchEditWindow::new(view_app, chrome, cx));
+            cx.new(|cx| nya_root(view, window, cx))
         });
-        let view = cx.new(|cx| AssetBatchEditWindow::new(view_app, chrome, cx));
-        cx.new(|cx| nya_root(view, window, cx))
-    });
 
     app.update(cx, |app, cx| match result {
         Ok(handle) => {
@@ -261,7 +262,7 @@ mod native_probe {
                             app.settings.replace_summary(summary);
                         });
                         let app = app.clone();
-                        cx.open_window(WindowOptions { window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(width), px(height)), cx))), show: true, focus: false, ..Default::default() }, move |window, cx| {
+                        cx.open_window_sync(WindowOptions { window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(width), px(height)), cx))), show: true, focus: false, ..Default::default() }, move |window, cx| {
                             let editor = cx.new(|cx| AssetBatchEditWindow::new(app, ChildWindowSpec::modal_editor("Fixture".into(), width, height).chrome(), cx));
                             cx.new(|cx| nyaterm_ui::nya_root(editor, window, cx))
                         }).unwrap()

@@ -116,7 +116,7 @@ impl DesktopController {
         let hub = self.session_hub.clone();
         let bounds = gpui::Bounds::centered(None, size(px(800.), px(600.)), cx);
         let handle = cx
-            .open_window(
+            .open_window_sync(
                 gpui::WindowOptions {
                     window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
                     ..Default::default()

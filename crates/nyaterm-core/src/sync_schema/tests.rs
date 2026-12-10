@@ -284,6 +284,31 @@ fn settings_allowlist_excludes_unknown_security_and_device_values() {
 }
 
 #[test]
+fn font_smoothing_remains_local_when_preferences_are_synced() {
+    let scope = SyncScope {
+        preferences: true,
+        ..Default::default()
+    };
+    let entities = |appearance| {
+        BTreeMap::from([(
+            "settings".into(),
+            json!({"appearance": appearance}).to_string(),
+        )])
+    };
+    let original = json!({"theme": "dark"});
+    let before = project_entities(&entities(original.clone()), &scope).unwrap();
+    assert!(!before.values.is_empty());
+    for enabled in [false, true] {
+        let mut changed = original.clone();
+        changed["font_smoothing"] = json!(enabled);
+        assert_eq!(
+            before,
+            project_entities(&entities(changed), &scope).unwrap()
+        );
+    }
+}
+
+#[test]
 fn terminal_row_stripes_remain_local_when_preferences_are_synced() {
     let scope = SyncScope {
         preferences: true,

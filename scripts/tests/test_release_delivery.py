@@ -149,7 +149,7 @@ class DeliveryTests(unittest.TestCase):
         records.mkdir()
         for target, variant in artifact_catalog.packages(self.version, include_focal=True):
             value = release_provenance.record_v2(self.dist, target, self.sha, self.version, "123",
-                                                 variant=variant, compiler="rustc 1.99.1 (fixture)")
+                                                 variant=variant, compiler=f"rustc {artifact_catalog.toolchain()} (fixture)")
             (records / f"{target}-{variant}.json").write_text(json.dumps(value), encoding="utf-8")
         with patch.object(verify_candidate, "PUBLIC_KEY_PATH", public):
             verify_candidate.verify(self.dist, records, version=self.version, source_sha=self.sha, run_id="123")
@@ -204,7 +204,7 @@ class DeliveryTests(unittest.TestCase):
         records.mkdir()
         for target, variant in artifact_catalog.packages(self.version, include_focal=True):
             value = release_provenance.record_v2(self.dist, target, self.sha, self.version, "123",
-                                                 variant=variant, compiler="rustc 1.99.1 (fixture)")
+                                                 variant=variant, compiler=f"rustc {artifact_catalog.toolchain()} (fixture)")
             (records / f"{target}-{variant}.json").write_text(json.dumps(value), encoding="utf-8")
         release_provenance.verify_v2(self.dist, records, self.sha, self.version, "123")
         path = records / f"{artifact_catalog.FOCAL_TARGET}-glibc231.json"

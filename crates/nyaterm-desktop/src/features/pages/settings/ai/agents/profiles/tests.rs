@@ -96,7 +96,7 @@ fn agent_settings_native_probe() {
             });
             cx.spawn(async move |cx| {
                 let window = cx.update(|cx| {
-                    cx.open_window(
+                    cx.open_window_sync(
                         WindowOptions {
                             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                                 None,

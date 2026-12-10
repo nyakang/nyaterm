@@ -229,24 +229,25 @@ fn open_connection_editor_window_now_from_app(app: Entity<NyaTermApp>, cx: &mut 
     let options = child_window_options(&spec, parent, cx);
     let close_app = app.clone();
     let view_app = app.clone();
-    let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
-        if let Some(parent) = parent {
-            nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
-        }
-        window.on_window_should_close(cx, move |_, cx| {
-            close_app.update(cx, |app, cx| {
-                app.connection_state.close_editor();
-                app.shell
-                    .set_status(t!("dialog.connectionEditorClosed").to_string());
-                cx.notify();
+    let result: anyhow::Result<NyaWindowHandle> =
+        cx.open_window_sync(options, move |window, cx| {
+            if let Some(parent) = parent {
+                nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
+            }
+            window.on_window_should_close(cx, move |_, cx| {
+                close_app.update(cx, |app, cx| {
+                    app.connection_state.close_editor();
+                    app.shell
+                        .set_status(t!("dialog.connectionEditorClosed").to_string());
+                    cx.notify();
+                });
+                true
             });
-            true
+            let editor_focus = view_app.read(cx).connection_state.editor_focus_handle();
+            window.focus(&editor_focus, cx);
+            let view = cx.new(|cx| ConnectionEditorWindow::new(view_app, chrome, cx));
+            cx.new(|cx| nya_root(view, window, cx))
         });
-        let editor_focus = view_app.read(cx).connection_state.editor_focus_handle();
-        window.focus(&editor_focus, cx);
-        let view = cx.new(|cx| ConnectionEditorWindow::new(view_app, chrome, cx));
-        cx.new(|cx| nya_root(view, window, cx))
-    });
 
     app.update(cx, |app, cx| match result {
         Ok(handle) => {
