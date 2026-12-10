@@ -1,4 +1,6 @@
+use futures::FutureExt;
 use nyaterm_core::capabilities::{CapabilityScope, CapabilitySession};
+use nyaterm_executor::blocking::{BlockingJobScheduler, JobRejected, JobTask};
 use nyaterm_files::sftp::SftpTransferControl;
 use nyaterm_mcp_protocol::transfers::{TransferJobResult, TransferStatus};
 use nyaterm_mcp_protocol::{ExecutionTarget, RpcError};
@@ -22,7 +24,9 @@ pub(super) struct UploadJob {
     pub control: SftpTransferControl,
     pub cancellation: CancellationToken,
     pub progress: watch::Receiver<Option<Progress>>,
+    task: Option<JobTask<Result<u64, &'static str>>>,
     finished: Option<Instant>,
+    completion_pending: bool,
 }
 
 impl UploadJob {
@@ -47,15 +51,52 @@ impl UploadJob {
             control: SftpTransferControl::new(),
             cancellation: CancellationToken::new(),
             progress,
+            task: None,
             finished: None,
+            completion_pending: false,
         }
     }
 
+    pub fn submit(
+        &mut self,
+        executor: &BlockingJobScheduler,
+        run: impl FnOnce() -> Result<u64, &'static str> + Send + 'static,
+    ) -> Result<(), JobRejected> {
+        let id = self.result.job_id.clone();
+        self.task = Some(executor.submit_task("mcp-file-upload", move |_| {
+            let _span = tracing::info_span!("mcp_file_upload", job_id = %id).entered();
+            tracing::info!(stage = "started", "MCP upload worker started");
+            let result = run();
+            tracing::info!(stage = "returned", "MCP upload worker returned");
+            result
+        })?);
+        tracing::info!(
+            job_id = %self.result.job_id,
+            stage = "submitted",
+            queue_depth = executor.metrics().queue_depth,
+            "MCP upload submitted"
+        );
+        Ok(())
+    }
+
     pub fn cancel(&mut self) {
-        if !self.result.status.is_finished() {
-            self.result.status = TransferStatus::Cancelling;
-            self.control.cancel();
-            self.cancellation.cancel();
+        // Consume an already confirmed result before considering cancellation.
+        self.refresh();
+        if self.result.status.is_finished() || self.result.status == TransferStatus::Cancelling {
+            return;
+        }
+        self.control.cancel();
+        self.cancellation.cancel();
+        self.result.status = TransferStatus::Cancelling;
+        let cancelled_before_start = self.task.as_mut().is_some_and(JobTask::try_cancel_queued);
+        tracing::info!(
+            job_id = %self.result.job_id,
+            stage = "cancel_requested",
+            cancelled_before_start,
+            "MCP upload cancellation requested"
+        );
+        if cancelled_before_start {
+            self.refresh();
         }
     }
 
@@ -63,6 +104,14 @@ impl UploadJob {
         if self.result.status.is_finished() {
             return;
         }
+        self.refresh_progress();
+        if let Some(result) = self.task.as_mut().and_then(|task| task.now_or_never()) {
+            self.task = None;
+            self.finish(result.unwrap_or(Err("worker_failed")));
+        }
+    }
+
+    fn refresh_progress(&mut self) {
         if let Some(progress) = *self.progress.borrow_and_update() {
             self.result.bytes_transferred = progress.bytes;
             self.result.total_bytes = progress.total;
@@ -73,7 +122,7 @@ impl UploadJob {
     }
 
     pub fn finish(&mut self, result: Result<u64, &'static str>) {
-        self.refresh();
+        self.refresh_progress();
         // A confirmed CLOSE wins a cancellation arriving after successful upload.
         match result {
             Ok(bytes) => {
@@ -95,6 +144,14 @@ impl UploadJob {
             }
         }
         self.finished = Some(Instant::now());
+        self.completion_pending = true;
+        tracing::info!(
+            job_id = %self.result.job_id,
+            stage = "finished",
+            status = ?self.result.status,
+            error_code = self.result.error_code.as_deref(),
+            "MCP upload finished"
+        );
     }
 }
 
@@ -193,11 +250,16 @@ impl FileTransferState {
         }
     }
 
-    pub fn refresh(&mut self, sessions: &[CapabilitySession]) {
-        self.jobs.retain(|_, job| {
-            !job.finished
-                .is_some_and(|at| at.elapsed() >= Duration::from_secs(600))
-        });
+    pub fn refresh(&mut self, sessions: &[CapabilitySession]) -> Vec<String> {
+        self.refresh_at(sessions, Instant::now())
+    }
+
+    pub(super) fn refresh_at(
+        &mut self,
+        sessions: &[CapabilitySession],
+        now: Instant,
+    ) -> Vec<String> {
+        let mut completed = Vec::new();
         for job in self.jobs.values_mut() {
             if let Some(id) = job.result.target.session_id()
                 && !sessions.iter().any(|s| {
@@ -211,7 +273,17 @@ impl FileTransferState {
                 job.cancel();
             }
             job.refresh();
+            if std::mem::take(&mut job.completion_pending) {
+                completed.push(job.result.job_id.clone());
+            }
         }
+        // Report completion before expiry, including after a suspended window
+        // resumes, so the idempotency ledger never retains an orphaned pin.
+        self.jobs.retain(|_, job| {
+            !job.finished
+                .is_some_and(|at| now.saturating_duration_since(at) >= Duration::from_secs(600))
+        });
+        completed
     }
 }
 

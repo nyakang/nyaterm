@@ -353,14 +353,11 @@ async fn close_sftp_session(session: OpenSftpSession) {
 }
 
 async fn close_upload_session(session: OpenSftpSession, runtime: &UploadRuntime) {
-    if runtime.retry_ready() {
-        close_sftp_session(session).await;
-        return;
-    }
+    let reusable = runtime.retry_ready();
     // An uncertain request may still be running on the server. Do not retain
     // the compatibility channel for another operation or a manual retry.
     let _ = SFTP_COMPATIBILITY_CACHE.try_with(|cache| {
-        if let Some(cache) = cache {
+        if !reusable && let Some(cache) = cache {
             let mut cached = cache.lock().unwrap_or_else(|error| error.into_inner());
             if cached
                 .as_ref()
@@ -370,7 +367,25 @@ async fn close_upload_session(session: OpenSftpSession, runtime: &UploadRuntime)
             }
         }
     });
-    let _ = tokio::time::timeout(Duration::from_secs(5), force_close_sftp_session(session)).await;
+    // Cancellation can arrive before a write invalidates the retry state.
+    // Cleanup must remain bounded on that path too.
+    let cleanup = async move {
+        if reusable {
+            close_sftp_session(session).await;
+        } else {
+            force_close_sftp_session(session).await;
+        }
+    };
+    if tokio::time::timeout(Duration::from_secs(5), cleanup)
+        .await
+        .is_err()
+    {
+        tracing::warn!(
+            stage = "upload_cleanup",
+            category = "timeout",
+            "SFTP upload cleanup timed out"
+        );
+    }
 }
 
 async fn force_close_sftp_session(session: OpenSftpSession) {
@@ -2441,7 +2456,7 @@ impl SftpService {
         let remote_path = remote_path.as_ref().to_string();
         let config = self.config.clone();
         let factory = self.session_factory();
-        self.run_operation("upload_file", async move {
+        self.run_controlled_operation(control.clone(), false, async move {
             if matches!(input, UploadInput::Path(_)) {
                 anyhow::ensure!(
                     tokio::fs::metadata(&local_path).await?.is_file(),
@@ -2458,11 +2473,13 @@ impl SftpService {
                 control.check_cancelled()?;
                 anyhow::ensure!(upload_state.retry_ready(), UploadRetryUnsafe);
                 let result = async {
-                    let session = factory
-                        .open_with_config(
+                    let session = await_sftp_request(
+                        &control,
+                        factory.open_with_config(
                             TransferParameters::new(&options, &config.sftp).client_config(),
-                        )
-                        .await?;
+                        ),
+                    )
+                    .await?;
                     let bytes = async {
                         upload_state.validate(&session.sftp, &control).await?;
                         if !target_prepared {
@@ -3200,6 +3217,8 @@ mod filename_tests;
 mod listing_tests;
 #[cfg(test)]
 mod overwrite_tests;
+#[cfg(test)]
+mod upload_cancellation_tests;
 #[cfg(test)]
 mod upload_metadata_tests;
 #[cfg(test)]

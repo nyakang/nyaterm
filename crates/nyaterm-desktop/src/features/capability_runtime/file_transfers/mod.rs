@@ -47,7 +47,8 @@ impl NyaTermApp {
                 ));
             }
         };
-        let result = self.register_mcp_upload(request, args, &id, cx);
+        self.poll_mcp_transfers();
+        let result = self.register_mcp_upload(request, args, &id);
         self.mcp.capabilities.ledger.finish(&id, result.clone());
         if result.is_ok() {
             self.mcp.capabilities.ledger.pin(&id, true);
@@ -61,7 +62,6 @@ impl NyaTermApp {
         request: &CapabilityRequest,
         args: SftpUploadArgs,
         id: &str,
-        cx: &mut Context<Self>,
     ) -> Result<Value, RpcError> {
         if !self
             .mcp
@@ -93,7 +93,7 @@ impl NyaTermApp {
             })
             .and_then(|session| session.owner_window_label)
             .unwrap_or_else(|| self.mcp.owner_window_label.clone());
-        let job = UploadJob::new(
+        let mut job = UploadJob::new(
             id.into(),
             request.connection_id.clone(),
             window,
@@ -102,32 +102,19 @@ impl NyaTermApp {
         );
         let control = job.control.clone();
         let cancellation = job.cancellation.clone();
-        let task = self
-            .transfer
-            .bulk_executor()
-            .map_err(|_| rpc_failure("host_unavailable", "The transfer executor is unavailable."))?
-            .submit_task("mcp-file-upload", move |_| {
-                worker::upload(prepared, args, options, control, cancellation, progress)
-            })
-            .map_err(|_| rpc_failure("resource_limit", "The transfer executor queue is full."))?;
+        let executor = self.transfer.bulk_executor().map_err(|_| {
+            rpc_failure("host_unavailable", "The transfer executor is unavailable.")
+        })?;
+        job.submit(executor, move || {
+            worker::upload(prepared, args, options, control, cancellation, progress)
+        })
+        .map_err(|_| rpc_failure("resource_limit", "The transfer executor queue is full."))?;
         let response = to_value(job.result.clone());
         self.mcp
             .capabilities
             .file_transfers
             .jobs
             .insert(id.into(), job);
-        let id = id.to_string();
-        cx.spawn(async move |this, cx| {
-            let result = task.await.unwrap_or(Err("worker_failed"));
-            let _ = this.update(cx, |this, cx| {
-                if let Some(job) = this.mcp.capabilities.file_transfers.jobs.get_mut(&id) {
-                    job.finish(result);
-                }
-                this.mcp.capabilities.ledger.pin(&id, false);
-                cx.notify();
-            });
-        })
-        .detach();
         response
     }
 
@@ -149,11 +136,14 @@ impl NyaTermApp {
                 job.refresh();
                 to_value(job.result.clone())
             });
+        self.poll_mcp_transfers();
         let _ = request.reply.send(result);
     }
 
     pub(in crate::features) fn poll_mcp_transfers(&mut self) {
         let sessions = self.mcp_live_sessions();
-        self.mcp.capabilities.file_transfers.refresh(&sessions);
+        for id in self.mcp.capabilities.file_transfers.refresh(&sessions) {
+            self.mcp.capabilities.ledger.pin(&id, false);
+        }
     }
 }
