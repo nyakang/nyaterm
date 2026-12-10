@@ -22,6 +22,8 @@ use nyaterm_files::file_browser::listing::FileBrowserSortColumn;
 use nyaterm_ui::{NyaContextMenu, NyaHorizontalScrollbar, NyaSearchInput, NyaUniformListScrollbar};
 use rust_i18n::t;
 
+use crate::shortcuts::format_label_with_shortcut;
+
 const FILE_BROWSER_SCROLLBAR_SIZE_PX: f32 = 16.;
 
 /// The SFTP browser.
@@ -451,14 +453,14 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                                         .child(transfer_toolbar_divider(palette))
                                         .child(compact_transfer_upload_menu_button(
                                             palette,
-                                            format!("{} ({})", t!("fileExplorer.upload"), browser.upload_shortcut),
+                                            format_label_with_shortcut(&t!("fileExplorer.upload"), &browser.upload_shortcut),
                                             cx,
                                         ))
                                         .child(compact_transfer_toolbar_button_enabled(
                                             palette,
                                             "transfer-browser-download-selected",
                                             "icons/fe/download.svg",
-                                            format!("{} ({})", t!("fileExplorer.downloadSelected"), browser.download_shortcut),
+                                            format_label_with_shortcut(&t!("fileExplorer.downloadSelected"), &browser.download_shortcut),
                                             footer_stats.selected_item_count > 0,
                                             cx.listener(|panel, _, window, cx| panel.with_app(cx, |this, cx| {
                                                 this.start_selected_sftp_download_jobs(window, cx);

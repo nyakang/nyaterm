@@ -137,6 +137,12 @@ fn main() -> anyhow::Result<()> {
         .map_err(anyhow::Error::msg)
         .context("preload translation catalogs")?;
 
+    // GPUI caches AppleFontSmoothing on first use, including the loading window.
+    // Read the committed database before creating the application/text system.
+    #[cfg(target_os = "macos")]
+    if let Err(error) = startup.init_native_text_rendering() {
+        tracing::warn!(%error, "could not initialize native text rendering");
+    }
     nyaterm_desktop::platform::init_native_menu_theme();
     let application = gpui_platform::application().with_assets(assets::NyaTermAssets);
     let open_url_tx = activation_tx.clone();

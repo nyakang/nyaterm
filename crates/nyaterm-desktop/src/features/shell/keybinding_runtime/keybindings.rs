@@ -11,6 +11,9 @@ impl NyaTermApp {
         use crate::shortcuts::{format_hotkey_for_display, shortcut_keys_for};
         let raw = shortcut_keys_for(id, &self.settings.summary().keybindings)
             .unwrap_or_else(|| fallback.to_string());
+        if raw.is_empty() {
+            return raw;
+        }
         let display = format_hotkey_for_display(&raw);
         display
             .split(" / ")
@@ -51,35 +54,35 @@ impl NyaTermApp {
             cx.notify();
             return;
         };
-        let Some(binding) = self.settings.pending_keybinding().cloned() else {
-            self.shell
-                .set_status("press a shortcut before saving".to_string());
-            cx.notify();
-            return;
-        };
-
-        self.settings.finish_keybinding_recording();
-        let keys = binding.canonical();
-        if let Some(conflict) = self.keybinding_conflict_label(&keys, shortcut_id.as_str()) {
-            self.settings.begin_keybinding_recording(shortcut_id);
-            self.settings.set_pending_keybinding(Some(binding));
-            let message =
-                rust_i18n::t!("settings.shortcutConflictMessage", shortcut = conflict).to_string();
-            self.shell.set_status(message.clone());
-            self.notify_operation(
-                "shortcut-conflict",
-                nyaterm_ui::notification::NyaNotificationKind::Warning,
-                message,
-                cx,
-            );
-            cx.notify();
-            return;
-        }
         let mut keybindings = self.settings.summary().keybindings.clone();
-        if crate::shortcuts::is_default_binding(shortcut_id, &binding) {
-            keybindings.remove(shortcut_id.as_str());
+        if let Some(binding) = self.settings.pending_keybinding() {
+            if shortcut_id == crate::shortcuts::ShortcutId::SwitchToTab
+                && !binding.is_indexed_template()
+            {
+                return;
+            }
+            let keys = binding.canonical();
+            if let Some(conflict) = self.keybinding_conflict_label(&keys, shortcut_id.as_str()) {
+                let message =
+                    rust_i18n::t!("settings.shortcutConflictMessage", shortcut = conflict)
+                        .to_string();
+                self.shell.set_status(message.clone());
+                self.notify_operation(
+                    "shortcut-conflict",
+                    nyaterm_ui::notification::NyaNotificationKind::Warning,
+                    message,
+                    cx,
+                );
+                cx.notify();
+                return;
+            }
+            if crate::shortcuts::is_default_binding(shortcut_id, binding) {
+                keybindings.remove(shortcut_id.as_str());
+            } else {
+                keybindings.insert(shortcut_id.as_str().to_string(), keys);
+            }
         } else {
-            keybindings.insert(shortcut_id.as_str().to_string(), keys);
+            keybindings.insert(shortcut_id.as_str().to_string(), String::new());
         }
         self.save_keybindings(
             keybindings,
@@ -176,18 +179,15 @@ impl NyaTermApp {
         let Ok(binding) = crate::shortcuts::ShortcutBinding::parse(&keys) else {
             return;
         };
-        if recording_id == crate::shortcuts::ShortcutId::SwitchToTab
-            && !crate::shortcuts::is_indexed_shortcut_template(&keys)
+        let status = if recording_id == crate::shortcuts::ShortcutId::SwitchToTab
+            && !binding.is_indexed_template()
         {
-            self.settings.set_pending_keybinding(None);
-            self.shell
-                .set_status("tab switch shortcut must end with number 1".to_string());
-            cx.notify();
-            return;
-        }
+            "tab switch shortcut must end with number 1"
+        } else {
+            "Shortcut captured. Press Enter or click OK"
+        };
         self.settings.set_pending_keybinding(Some(binding));
-        self.shell
-            .set_status("shortcut captured; press Enter or Save".to_string());
+        self.shell.set_status(status.to_string());
         cx.notify();
     }
 
@@ -229,9 +229,12 @@ mod tests {
         prelude::*,
     };
     use nyaterm_core::test_support::TestTempDir;
+    use nyaterm_store::StoreDomain;
 
     use crate::features::NyaTermApp;
     use crate::features::test_support::app_with_visible_local_session;
+    use crate::models::NavItem;
+    use crate::shortcuts::ShortcutId;
 
     actions!(keybinding_recording_tests, [BoundToCtrlW]);
 
@@ -302,6 +305,67 @@ mod tests {
                     .pending_keybinding()
                     .map(|binding| binding.canonical()),
                 Some("ctrl+w".to_string())
+            );
+        });
+    }
+
+    #[test]
+    fn confirming_empty_recording_disables_shortcut_and_persists_on_apply() {
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let root = TestTempDir::new("nyaterm-disable-shortcut");
+        let app = app_with_visible_local_session(&mut cx, root.path(), "local");
+        let shortcut = ShortcutId::SwitchToTab;
+        let default_display = app.read_with(&cx, |app, _| {
+            app.display_shortcut_for(shortcut.as_str(), "Ctrl+1")
+        });
+        assert!(!default_display.is_empty());
+        app.update(&mut cx, |app, cx| {
+            app.open_page(NavItem::Settings, cx);
+
+            app.settings.begin_keybinding_recording(shortcut);
+            app.record_keybinding_keystroke(&gpui::Keystroke::parse("ctrl-2").unwrap(), cx);
+            app.confirm_keybinding_recording(cx);
+            assert_eq!(app.settings.keybinding_recording_id(), Some(shortcut));
+            assert!(
+                !app.settings
+                    .summary()
+                    .keybindings
+                    .contains_key(shortcut.as_str())
+            );
+            app.cancel_keybinding_recording(cx);
+
+            app.settings.begin_keybinding_recording(shortcut);
+            app.confirm_keybinding_recording(cx);
+            assert_eq!(app.settings.keybinding_recording_id(), None);
+            assert_eq!(app.settings.summary().keybindings[shortcut.as_str()], "");
+            assert!(
+                app.display_shortcut_for(shortcut.as_str(), "Ctrl+1")
+                    .is_empty()
+            );
+            assert!(app.settings_draft_dirty());
+            app.apply_settings_draft(false, cx);
+        });
+        cx.run_until_parked();
+        app.update(&mut cx, |app, cx| {
+            let stored = app
+                .store_blocking_client()
+                .request_fn(StoreDomain::Settings, |store| {
+                    store.load_app_settings_summary()
+                })
+                .unwrap();
+            assert_eq!(stored.keybindings[shortcut.as_str()], "");
+
+            app.reset_keybinding(shortcut.as_str().to_string(), cx);
+            assert!(
+                !app.settings
+                    .summary()
+                    .keybindings
+                    .contains_key(shortcut.as_str())
+            );
+            assert_eq!(
+                app.display_shortcut_for(shortcut.as_str(), "Ctrl+1"),
+                default_display
             );
         });
     }

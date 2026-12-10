@@ -472,6 +472,7 @@ mod tests {
     use nyaterm_sync::selection::SelectionState;
     use redb::ReadableTable;
     use serde_json::json;
+    use std::collections::HashMap;
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
     fn selection() -> CloudSyncSelection {
@@ -487,8 +488,11 @@ mod tests {
         store.save_cloud_sync_settings(settings).unwrap();
     }
 
-    fn incoming(source: &ConnectionStore, target: &ConnectionStore) -> PreparedSelectedApply {
-        let policy = selection();
+    fn incoming(
+        source: &ConnectionStore,
+        target: &ConnectionStore,
+        policy: CloudSyncSelection,
+    ) -> PreparedSelectedApply {
         let source = source
             .project_selected_sync("password", &policy, KeybindingPlatform::Linux, 0)
             .unwrap();
@@ -529,6 +533,45 @@ mod tests {
     }
 
     #[test]
+    fn disabled_keybinding_survives_backup_and_selected_cloud_sync() {
+        let dir = TestTempDir::new("nyaterm-disabled-keybinding-round-trip");
+        let source = ConnectionStore::open(dir.join("source")).unwrap();
+        let target = ConnectionStore::open(dir.join("target")).unwrap();
+        let bindings = HashMap::from([
+            ("terminal.copy".to_string(), String::new()),
+            ("terminal.find".to_string(), "ctrl+alt+9".to_string()),
+        ]);
+        source.save_keybindings(&bindings).unwrap();
+
+        let backup = dir.join("shortcuts.nya");
+        source
+            .export_encrypted_portable_snapshot_from_open_store(
+                &backup, "source", "fixture", "password",
+            )
+            .unwrap();
+        let restored = ConnectionStore::open(dir.join("restored")).unwrap();
+        restored
+            .import_encrypted_portable_snapshot_into_open_store(&backup, "password")
+            .unwrap();
+        assert_eq!(
+            restored.load_app_settings_summary().unwrap().keybindings,
+            bindings
+        );
+
+        let policy = CloudSyncSelection::only(CloudSyncCategory::Keybindings);
+        let mut settings = target.load_cloud_sync_settings().unwrap();
+        settings.selection = policy.clone();
+        target.save_cloud_sync_settings(settings).unwrap();
+        target
+            .apply_selected_plan(incoming(&restored, &target, policy), "password")
+            .unwrap();
+        assert_eq!(
+            target.load_app_settings_summary().unwrap().keybindings,
+            bindings
+        );
+    }
+
+    #[test]
     fn selected_business_and_causal_state_commit_together_and_survive_restart() {
         let source_dir = TestTempDir::new("nyaterm-selected-atomic-source");
         let target_dir = TestTempDir::new("nyaterm-selected-atomic-target");
@@ -550,7 +593,7 @@ mod tests {
             ApplyPoint::Settings,
             ApplyPoint::Replica,
         ] {
-            let prepared = incoming(&source, &target);
+            let prepared = incoming(&source, &target, selection());
             assert!(
                 catch_unwind(AssertUnwindSafe(|| target.apply_selected_observed(
                     prepared,
@@ -571,7 +614,7 @@ mod tests {
                     .is_none()
             );
         }
-        let prepared = incoming(&source, &target);
+        let prepared = incoming(&source, &target, selection());
         let record = target.apply_selected_plan(prepared, "password").unwrap();
         assert!(record.migration_complete);
         assert!(record.deferred.is_empty());
@@ -611,7 +654,7 @@ mod tests {
         let dir = TestTempDir::new("nyaterm-selected-stale-plan");
         let store = ConnectionStore::open(dir.path()).unwrap();
         configure(&store);
-        let prepared = incoming(&store, &store);
+        let prepared = incoming(&store, &store, selection());
         let mut settings = store.load_cloud_sync_settings().unwrap();
         settings
             .selection

@@ -1,19 +1,20 @@
 use gpui::{KeyBinding, KeyContext, Keymap};
 use nyaterm_ui::NyaPaste;
 
-use super::actions::{OpenSettings, RenameFile, SwitchToTab, TerminalCopy, TerminalPaste};
+use super::actions::{
+    OpenSettings, RenameFile, SwitchToTab, TerminalCopy, TerminalPaste, ToggleRdpFullscreen,
+};
 use super::binding::ShortcutBinding;
 use super::gpui_keymap::gpui_bindings;
 use super::registry::{
-    FILE_EXPLORER_KEY_CONTEXT, MODAL_KEY_CONTEXT, SCREEN_LOCKED_KEY_CONTEXT, SHORTCUT_REGISTRY,
-    ShortcutId, ShortcutPlatform, ShortcutScope, WORKSPACE_KEY_CONTEXT,
+    FILE_EXPLORER_KEY_CONTEXT, MODAL_KEY_CONTEXT, RDP_FULLSCREEN_KEY_CONTEXT,
+    SCREEN_LOCKED_KEY_CONTEXT, SHORTCUT_REGISTRY, ShortcutId, ShortcutPlatform, ShortcutScope,
+    WORKSPACE_KEY_CONTEXT,
 };
 use super::resolution::{
-    ResolvedKeymap, ShortcutDiagnosticKind, ShortcutInvocation, is_default_binding,
-    reset_known_overrides, resolve_invocation,
+    ResolvedKeymap, ShortcutDiagnosticKind, ShortcutInvocation, conflicting_shortcut,
+    is_default_binding, reset_known_overrides, resolve_invocation, shortcut_keys_for,
 };
-#[cfg(not(target_os = "macos"))]
-use super::resolution::{conflicting_shortcut, shortcut_keys_for};
 use std::collections::{HashMap, HashSet};
 
 #[test]
@@ -54,6 +55,68 @@ fn rdp_fullscreen_shortcut_is_ctrl_shift_alt_f11() {
     assert!(keystroke.modifiers.control);
     assert!(keystroke.modifiers.shift);
     assert!(keystroke.modifiers.alt);
+}
+
+#[gpui::test]
+fn detached_fullscreen_keymap_honors_overrides_and_keeps_workspace_shortcuts_out(
+    cx: &mut gpui::TestAppContext,
+) {
+    let contexts = [
+        KeyContext::parse(RDP_FULLSCREEN_KEY_CONTEXT).unwrap(),
+        KeyContext::parse("RemoteDesktop").unwrap(),
+    ];
+    for (value, active_key) in [
+        (None, Some("ctrl-shift-alt-f11")),
+        (Some("ctrl+alt+f10"), Some("ctrl-alt-f10")),
+        (Some(""), None),
+        // TerminalPaste already owns Shift+Insert on every platform. A conflicting
+        // import must not become an exit shortcut in the detached host either.
+        (Some("shift+insert"), None),
+    ] {
+        let overrides = value.map_or_else(HashMap::new, |value| {
+            HashMap::from([(
+                ShortcutId::ToggleRdpFullscreen.as_str().into(),
+                value.into(),
+            )])
+        });
+        let resolved = ResolvedKeymap::resolve(&overrides);
+        let keymap = Keymap::new(cx.update(|cx| gpui_bindings(&resolved, cx)));
+        for key in [
+            "ctrl-shift-alt-f11",
+            "ctrl-alt-f10",
+            "shift-insert",
+            "ctrl-shift-t",
+        ] {
+            let key_stroke = [gpui::Keystroke::parse(key).unwrap()];
+            let (bindings, pending) = keymap.bindings_for_input(&key_stroke, &contexts);
+            assert!(!pending);
+            if Some(key) == active_key {
+                assert_eq!(bindings.len(), 1);
+                assert!(bindings[0].action().partial_eq(&ToggleRdpFullscreen));
+                for blocked in ["Dialog", MODAL_KEY_CONTEXT, SCREEN_LOCKED_KEY_CONTEXT] {
+                    let mut blocked_contexts = contexts.to_vec();
+                    blocked_contexts.push(KeyContext::parse(blocked).unwrap());
+                    assert!(
+                        keymap
+                            .bindings_for_input(&key_stroke, &blocked_contexts)
+                            .0
+                            .is_empty()
+                    );
+                }
+                assert!(
+                    keymap
+                        .bindings_for_input(
+                            &key_stroke,
+                            &[KeyContext::parse("ChildWindow").unwrap()],
+                        )
+                        .0
+                        .is_empty()
+                );
+            } else {
+                assert!(bindings.is_empty(), "unexpected binding for {key}");
+            }
+        }
+    }
 }
 
 #[gpui::test]
@@ -226,6 +289,51 @@ fn invalid_override_disables_and_conflicts_keep_registry_first() {
             .shortcuts
             .iter()
             .any(|item| { matches!(item.id, ShortcutId::TerminalFind | ShortcutId::CloseTab) })
+    );
+}
+
+#[gpui::test]
+fn empty_overrides_release_copy_alternatives_and_indexed_tab_bindings(
+    cx: &mut gpui::TestAppContext,
+) {
+    let defaults = ResolvedKeymap::resolve(&HashMap::new());
+    let default_copy = defaults
+        .shortcuts
+        .iter()
+        .find(|item| item.id == ShortcutId::TerminalCopy)
+        .unwrap();
+    let overrides = HashMap::from([
+        (ShortcutId::TerminalCopy.as_str().into(), String::new()),
+        (ShortcutId::SwitchToTab.as_str().into(), String::new()),
+    ]);
+    let resolved = ResolvedKeymap::resolve(&overrides);
+    for id in [ShortcutId::TerminalCopy, ShortcutId::SwitchToTab] {
+        assert_eq!(resolved.diagnostic(id), None);
+        assert!(!resolved.shortcuts.iter().any(|item| item.id == id));
+        assert_eq!(
+            shortcut_keys_for(id.as_str(), &overrides).as_deref(),
+            Some("")
+        );
+    }
+
+    let bindings = cx.update(|cx| gpui_bindings(&resolved, cx));
+    assert!(bindings.iter().all(|binding| {
+        !binding.action().partial_eq(&TerminalCopy)
+            && !binding.action().as_any().is::<SwitchToTab>()
+    }));
+    let contexts = [
+        KeyContext::parse(WORKSPACE_KEY_CONTEXT).unwrap(),
+        KeyContext::parse("Terminal").unwrap(),
+    ];
+    for chord in default_copy.binding.chords() {
+        assert_eq!(
+            resolve_invocation(&resolved, chord.keystroke(), &contexts),
+            None
+        );
+    }
+    assert_eq!(
+        conflicting_shortcut(&default_copy.binding, ShortcutId::TerminalPaste, &overrides),
+        None
     );
 }
 

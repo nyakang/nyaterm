@@ -353,8 +353,7 @@ impl NyaTermApp {
                 self.dispatch_capability_request(request, cx)
             }
             Some(McpApprovalOutcome::Denied(request)) => {
-                let assessment =
-                    nyaterm_core::capabilities::assess_tool_risk(&request.tool, &request.arguments);
+                let assessment = self.assess_capability_request_risk(&request);
                 self.record_mcp_audit(
                     &request,
                     assessment.as_ref(),
@@ -379,8 +378,7 @@ impl NyaTermApp {
 
     fn handle_pending_mcp_cancel(&mut self, request_id: &str, cx: &mut Context<Self>) {
         for request in self.mcp.capabilities.request_cancelled(request_id) {
-            let assessment =
-                nyaterm_core::capabilities::assess_tool_risk(&request.tool, &request.arguments);
+            let assessment = self.assess_capability_request_risk(&request);
             self.record_mcp_audit(
                 &request,
                 assessment.as_ref(),
@@ -409,8 +407,7 @@ impl NyaTermApp {
             .forget_owner(connection_id);
         self.mcp.capabilities.outputs.remove(connection_id);
         for request in self.mcp.capabilities.connection_disconnected(connection_id) {
-            let assessment =
-                nyaterm_core::capabilities::assess_tool_risk(&request.tool, &request.arguments);
+            let assessment = self.assess_capability_request_risk(&request);
             self.record_mcp_audit(
                 &request,
                 assessment.as_ref(),

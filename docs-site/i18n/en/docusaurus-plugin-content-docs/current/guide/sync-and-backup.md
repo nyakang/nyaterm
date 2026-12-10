@@ -2,7 +2,7 @@
 
 ## Sync scope and existing field-merge configurations
 
-Cloud Sync uses a fixed scope in both snapshot and field-merge modes: connections and groups, connection icons, proxies and groups, tunnels and groups, quick commands and categories, notes and folders, and custom themes. There are no scope switches. Passwords, private keys, OTP, AI configuration and keys, shortcuts, host trust and appearance preferences stay on each device. New devices need local authentication setup.
+The basic sync scope includes connections and groups, connection icons, proxies and groups, tunnels and groups, quick commands and categories, notes and folders, and custom themes. Passwords, private keys, OTP, AI configuration and keys, shortcuts, host trust and appearance preferences stay on each device by default. Set up any authentication data that did not sync on the new device.
 
 The settings page no longer shows the version introduction or mode selector. Snapshot mode remains the default. Existing field-merge configurations retain their mode and support Local Directory, WebDAV, S3, Google Drive, OneDrive and Aliyun Drive. Click Push Now or Pull Now to prepare a preview, review and resolve conflicts in Conflict Handling, then click Confirm, apply and publish to synchronize. Independent fields merge automatically; conflicting fields and concurrent deletion/editing retain candidates for local resolution. Missing local credentials or changes redirecting an existing secret defer the affected fields.
 
@@ -264,7 +264,7 @@ Device commits and causal records preserve concurrent branches. Explicitly choos
 
 Both modes sync connections and groups, connection icons, proxies and groups, tunnels and groups, quick commands and categories, notes and folders, and custom themes.
 
-Passwords, private keys, OTP, AI configuration and keys, shortcuts, trusted hosts, appearance preferences, history, device paths and window state remain local. Selecting a theme remains local even though custom theme definitions sync. Use a full encrypted `.nya` backup to migrate secrets and application settings.
+Passwords, private keys, OTP, AI configuration and keys, trusted hosts, appearance preferences, history, device paths and window state remain local by default. Enable **Keybindings (separate for each platform)** to sync custom and disabled shortcuts between devices on the same platform. Selecting a theme remains local even though custom theme definitions sync. Use a full encrypted `.nya` backup to migrate secrets and application settings.
 
 ## Recommended first-time setup order
 

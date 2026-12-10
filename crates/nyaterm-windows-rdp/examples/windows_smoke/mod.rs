@@ -261,7 +261,7 @@ pub fn run() -> Result<()> {
         let layout = Rc::new(RefCell::new(Layout::default()));
         let close = layout.clone();
         let view_layout = layout.clone();
-        let window = cx.open_window(WindowOptions {
+        let window = cx.open_window_sync(WindowOptions {
             native_child_surfaces: true,
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1100.), px(760.)), cx))),
             titlebar: Some(gpui::TitlebarOptions { title: Some("NyaTerm native overlay smoke".into()), ..Default::default() }),

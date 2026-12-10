@@ -52,7 +52,7 @@ fn notes_editor_native_probe() {
                             app.sync_component_theme(cx);
                         });
                         nyaterm_i18n::apply_locale("zh-CN");
-                        cx.open_window(
+                        cx.open_window_sync(
                             WindowOptions {
                                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                                     None,

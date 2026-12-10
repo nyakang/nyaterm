@@ -85,6 +85,7 @@ impl SettingsPanel {
     ) -> impl IntoElement {
         let palette = self.theme_palette();
         let needle = search.trim().to_ascii_lowercase();
+        let keybindings = &self.settings.summary().keybindings;
         let shortcuts = SHORTCUT_REGISTRY
             .iter()
             .filter(|shortcut| shortcut.category == category)
@@ -92,15 +93,18 @@ impl SettingsPanel {
                 if needle.is_empty() {
                     return true;
                 }
-                let keys =
-                    shortcut_keys_for(shortcut.id.as_str(), &self.settings.summary().keybindings)
-                        .unwrap_or_else(|| shortcut.default_keys());
-                let display = format_hotkey_for_display(&keys).to_ascii_lowercase();
+                let keys = shortcut_keys_for(shortcut.id.as_str(), keybindings)
+                    .unwrap_or_else(|| shortcut.default_keys());
+                let display = if keys.is_empty() && keybindings.contains_key(shortcut.id.as_str()) {
+                    t!("settings.keybindingsDisabled").into_owned()
+                } else {
+                    format_hotkey_for_display(&keys)
+                };
                 t!(shortcut.label_key)
                     .to_ascii_lowercase()
                     .contains(&needle)
                     || shortcut.id.as_str().to_ascii_lowercase().contains(&needle)
-                    || display.contains(&needle)
+                    || display.to_ascii_lowercase().contains(&needle)
                     || keys.to_ascii_lowercase().contains(&needle)
             })
             .collect::<Vec<_>>();
@@ -141,6 +145,7 @@ impl SettingsPanel {
         let effective_keys =
             shortcut_keys_for(shortcut.id.as_str(), &self.settings.summary().keybindings)
                 .unwrap_or_else(|| shortcut.default_keys());
+        let is_disabled = is_custom && effective_keys.is_empty();
         let issue = if is_recording {
             interaction
                 .pending_keys
@@ -163,7 +168,6 @@ impl SettingsPanel {
                 })
         };
         let custom_label = t!("settings.keybindingsCustom");
-        let recording_label = t!("settings.keybindingsRecording");
         let reset_label = t!("settings.keybindingsReset");
         let indexed_hint = t!("settings.keybindingsIndexedHint");
         let shortcut_label = t!(shortcut.label_key);
@@ -219,21 +223,18 @@ impl SettingsPanel {
                         .text_color(key_color),
                 );
             }
-        } else if let Some(keys) = displayed_keys {
-            key_display = key_display.child(
-                div()
-                    .text_size(px(10.))
-                    .font_weight(FontWeight(600.))
-                    .text_color(key_color)
-                    .child(format_hotkey_for_display(keys)),
-            );
         } else {
+            let label = match displayed_keys {
+                None => t!("settings.keybindingsRecording").into_owned(),
+                Some("") if is_disabled => t!("settings.keybindingsDisabled").into_owned(),
+                Some(keys) => format_hotkey_for_display(keys),
+            };
             key_display = key_display.child(
                 div()
                     .text_size(px(10.))
                     .font_weight(FontWeight(600.))
                     .text_color(key_color)
-                    .child(recording_label),
+                    .child(label),
             );
         }
         let shortcut_id = shortcut.id.as_str().to_string();
@@ -277,7 +278,7 @@ impl SettingsPanel {
                                     .overflow_hidden()
                                     .child(shortcut_label),
                             )
-                            .when(is_custom, |this| {
+                            .when(is_custom && !is_disabled, |this| {
                                 this.child(
                                     div()
                                         .text_size(px(10.))

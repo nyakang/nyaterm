@@ -468,6 +468,11 @@ pub struct AppSettingsSummary {
     /// Use the intense default foreground for bold cells without an explicit ANSI color.
     #[serde(default)]
     pub bold_default_foreground: bool,
+    /// Thinner macOS glyph strokes without the system's stroke dilation;
+    /// antialiasing remains enabled. Device-local rendering concern;
+    /// only applied on macOS and excluded from cloud-synced preferences.
+    #[serde(default)]
+    pub font_smoothing: bool,
     pub x11_display: String,
     #[serde(default)]
     pub x11_mode: crate::x11::X11Mode,
@@ -847,6 +852,7 @@ impl Default for AppSettingsSummary {
             terminal_font_weight: default_terminal_font_weight(),
             terminal_font_weight_bold: default_terminal_font_weight_bold(),
             bold_default_foreground: false,
+            font_smoothing: false,
             x11_display: String::new(),
             x11_mode: Default::default(),
             x11_clipboard: false,

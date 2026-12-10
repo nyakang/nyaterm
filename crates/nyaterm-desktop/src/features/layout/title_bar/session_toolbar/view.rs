@@ -6,6 +6,7 @@ use super::policy::SessionToolbarAction;
 use crate::features::NyaTermApp;
 use crate::features::layout::title_bar::definition::{TitleMenuCommand, TitleMenuDefinition};
 use crate::models::HeaderStatusMode;
+use crate::shortcuts::format_label_with_shortcut;
 
 impl NyaTermApp {
     pub(in crate::features::layout::title_bar) fn session_toolbar_menu_definitions(
@@ -87,14 +88,14 @@ impl NyaTermApp {
         if let Some(id) = context.session_id.as_deref() {
             for action in context.shortcut_actions(self.shell.viewport_size().0) {
                 let label = match action {
-                    SessionToolbarAction::Fullscreen => format!(
-                        "{} ({})",
-                        if context.fullscreen_active {
+                    SessionToolbarAction::Fullscreen => format_label_with_shortcut(
+                        &if context.fullscreen_active {
                             t!("remoteDesktop.exitFullscreen")
                         } else {
                             t!("remoteDesktop.fullscreen")
                         },
-                        self.display_shortcut_for("view.toggleRdpFullscreen", "Ctrl+Shift+Alt+F11")
+                        &self
+                            .display_shortcut_for("view.toggleRdpFullscreen", "Ctrl+Shift+Alt+F11"),
                     ),
                     SessionToolbarAction::RefitWindow => {
                         t!("remoteDesktop.refitWindow").to_string()

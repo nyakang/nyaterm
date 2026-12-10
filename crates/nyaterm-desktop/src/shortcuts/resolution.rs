@@ -44,6 +44,7 @@ impl ResolvedKeymap {
         let mut accepted: Vec<(ShortcutId, ShortcutScope, ShortcutChord)> = Vec::new();
         for definition in SHORTCUT_REGISTRY {
             let binding = match overrides.get(definition.id.as_str()) {
+                Some(raw) if raw.is_empty() => continue,
                 Some(raw) => match ShortcutBinding::parse(raw) {
                     Ok(binding) => binding,
                     Err(error) => {
@@ -79,6 +80,9 @@ impl ResolvedKeymap {
         // yield to accepted bindings that can actually run in the terminal.
         // Resolve this last so the fallback does not displace user bindings.
         #[cfg(not(target_os = "macos"))]
+        if !overrides
+            .get(ShortcutId::TerminalCopy.as_str())
+            .is_some_and(String::is_empty)
         {
             let chord = parse_chord("ctrl+insert").expect("copy fallback must be valid");
             if shortcut_conflict(

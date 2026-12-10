@@ -543,7 +543,7 @@ fn command_send_target_picker_native_preview() {
                 }
             });
             let window = cx
-                .open_window(
+                .open_window_sync(
                     WindowOptions {
                         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                             None,

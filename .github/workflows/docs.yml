@@ -7,9 +7,9 @@ on:
   merge_group:
     types: [checks_requested]
   push:
-    branches: [main, migration/gpui]
+    branches: [main, migration/gpui, migration/standalone-gpui]
   pull_request:
-    branches: [main, migration/gpui]
+    branches: [main, migration/gpui, migration/standalone-gpui]
 
 # No paths filter, for the same reason as rust.yml: a filtered-out workflow never
 # reports its gate, which blocks any pull request that requires it.

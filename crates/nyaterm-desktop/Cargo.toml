@@ -110,14 +110,16 @@ windows-sys = { version = "0.61", features = [
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"
-objc2-foundation = { version = "0.3.2", default-features = false, features = [
-    "std", "block2", "NSNotification", "NSOperation", "NSString",
-] }
+core-foundation = "0.10"
+core-foundation-sys = "0.8"
 objc2 = { version = "0.6.4", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std",
     "NSApplication",
     "NSResponder",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std", "block2", "NSNotification", "NSOperation", "NSString",
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

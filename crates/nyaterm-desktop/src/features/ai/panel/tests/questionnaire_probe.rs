@@ -116,7 +116,7 @@ fn ai_questionnaire_native_probe() {
             let app = cx.new(|cx| NyaTermApp::new(runtime, stores, cx));
             let panel = app.read(cx).ai_panel.clone();
             let window = cx
-                .open_window(
+                .open_window_sync(
                     WindowOptions {
                         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                             None,
