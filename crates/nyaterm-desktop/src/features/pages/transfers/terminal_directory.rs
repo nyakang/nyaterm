@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use gpui::{Context, Window};
 use nyaterm_core::completion::types::ShellDialect;
 use nyaterm_files::file_browser::terminal_path::local_browser_path_to_shell_path;
-use nyaterm_transport::directory_command::quote_path_for_shell;
+use nyaterm_transport::directory_command::format_path_for_terminal;
 use nyaterm_transport::local_shell::LocalShellPathStyle;
 use nyaterm_transport::{
     DirectoryShell, SessionKind, build_directory_change_command, build_ssh_reconnect_cwd_command,
@@ -117,7 +117,7 @@ impl NyaTermApp {
         }
     }
 
-    pub(in crate::features::pages::transfers) fn quoted_transfer_terminal_path(
+    pub(in crate::features::pages::transfers) fn format_transfer_terminal_path(
         &self,
         value: &str,
         part: TransferPathPart,
@@ -130,7 +130,7 @@ impl NyaTermApp {
         } else {
             self.transfer_path_in_terminal_namespace(value)?
         };
-        quote_path_for_shell(&path, shell)
+        format_path_for_terminal(&path, shell)
     }
 
     fn transfer_directory_command(&self, path: &str) -> Option<String> {
@@ -319,8 +319,50 @@ mod tests {
                 Some("cd -- '-P'".into())
             );
             assert_eq!(
-                app.quoted_transfer_terminal_path(r"/srv/O'Brien\notes", TransferPathPart::Full),
+                app.format_transfer_terminal_path(r"/srv/O'Brien\notes", TransferPathPart::Full),
                 Some("'/srv/O'\\''Brien\\notes'".into())
+            );
+        });
+    }
+
+    #[test]
+    fn sent_ssh_paths_remain_completable_for_cd_scp_and_rsync() {
+        use super::super::TransferPathPart;
+        use crate::features::test_support::app_with_visible_ssh_session;
+        use crate::test_support::{TestAppCleanup, TestConfigDir};
+        use gpui::{AppContext as _, TestAppContext};
+        use nyaterm_core::completion::path::path_query_for_input;
+        use nyaterm_core::completion::types::{CompletionScope, ShellDialect};
+
+        let root = TestConfigDir::new("nyaterm-browser-path-completion");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let app = app_with_visible_ssh_session(&mut cx, root.path(), "ssh-path-session");
+        cx.update_entity(&app, |app, _| {
+            for part in [TransferPathPart::Full, TransferPathPart::Directory] {
+                let path = app
+                    .format_transfer_terminal_path("/home/Asahey", part)
+                    .unwrap();
+                assert_eq!(path, "/home/Asahey");
+                for command in ["cd", "scp", "rsync"] {
+                    for dialect in [ShellDialect::Bash, ShellDialect::Zsh, ShellDialect::Fish] {
+                        for (suffix, directory, base) in
+                            [("", "/home/", "Asahey"), ("/Do", "/home/Asahey/", "Do")]
+                        {
+                            let input = format!("{command} {path}{suffix}");
+                            let query =
+                                path_query_for_input(&input, dialect, CompletionScope::legacy())
+                                    .expect("inserted path should remain eligible for completion");
+                            assert_eq!(query.dir_text, directory);
+                            assert_eq!(query.base, base);
+                            assert_eq!(query.range, command.len() + 1..input.len());
+                        }
+                    }
+                }
+            }
+            assert_eq!(
+                app.format_transfer_terminal_path("report-1.txt", TransferPathPart::Name),
+                Some("report-1.txt".into())
             );
         });
     }
@@ -349,38 +391,40 @@ mod tests {
             };
             config.shell_path = Some("wsl.exe".into());
             config.shell_args = vec!["-d".into(), "Ubuntu".into()];
-            for (browser, expected) in [
+            for (browser, expected, directory_command) in [
                 (
                     r"E:\Projects\Rust\nyaterm",
-                    "'/mnt/e/Projects/Rust/nyaterm'",
+                    "/mnt/e/Projects/Rust/nyaterm",
+                    "cd '/mnt/e/Projects/Rust/nyaterm'",
                 ),
-                (r"\\wsl.localhost\Ubuntu\root", "'/root'"),
-                (r"\\wsl$\Ubuntu", "'/'"),
+                (r"\\wsl.localhost\Ubuntu\root", "/root", "cd '/root'"),
+                (r"\\wsl$\Ubuntu", "/", "cd '/'"),
                 (
                     r"\\wsl.localhost\Ubuntu\home\O'Brien & notes ",
                     "'/home/O'\\''Brien & notes '",
+                    "cd '/home/O'\\''Brien & notes '",
                 ),
             ] {
                 for part in [TransferPathPart::Full, TransferPathPart::Directory] {
                     assert_eq!(
-                        app.quoted_transfer_terminal_path(browser, part).as_deref(),
+                        app.format_transfer_terminal_path(browser, part).as_deref(),
                         Some(expected)
                     );
                 }
                 assert_eq!(
                     app.transfer_directory_command(browser),
-                    Some(format!("cd {expected}"))
+                    Some(directory_command.to_string())
                 );
             }
             for browser in [r"\\wsl.localhost\Debian\root", r"\\server\share", "x\nexit"] {
                 assert!(
-                    app.quoted_transfer_terminal_path(browser, TransferPathPart::Full)
+                    app.format_transfer_terminal_path(browser, TransferPathPart::Full)
                         .is_none()
                 );
                 assert!(app.transfer_directory_command(browser).is_none());
             }
             assert_eq!(
-                app.quoted_transfer_terminal_path(
+                app.format_transfer_terminal_path(
                     r"a\b $(echo x); O'Brien",
                     TransferPathPart::Name
                 ),
@@ -430,7 +474,7 @@ mod tests {
                     },
                 );
                 assert_eq!(
-                    app.quoted_transfer_terminal_path(path, TransferPathPart::Full)
+                    app.format_transfer_terminal_path(path, TransferPathPart::Full)
                         .as_deref(),
                     Some(expected)
                 );
