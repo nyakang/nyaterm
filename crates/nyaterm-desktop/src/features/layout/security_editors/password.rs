@@ -1,6 +1,6 @@
-use gpui::{Context, IntoElement, KeyDownEvent, div, prelude::*, px, rgb};
+use gpui::{Context, FontWeight, IntoElement, KeyDownEvent, div, prelude::*, px, rgb};
 use nyaterm_core::models::credentials::PasswordUpdate;
-use nyaterm_ui::NyaButton;
+use nyaterm_ui::{NyaDropdownMenu, NyaInputShell, NyaMenuItem};
 use rust_i18n::t;
 
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
@@ -9,6 +9,75 @@ use crate::models::SecurityPasswordEditorState;
 use super::super::view_helpers::security_editor_field;
 
 impl NyaTermApp {
+    pub(in crate::features) fn security_password_editor_header_view(&self) -> impl IntoElement {
+        let palette = self.theme_palette();
+        let account_id = self
+            .security
+            .password_editor()
+            .and_then(|editor| editor.id.as_deref());
+        let mut header = div()
+            .w_full()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(div().child(t!(if account_id.is_some() {
+                "passwordManager.editTitle"
+            } else {
+                "passwordManager.newTitle"
+            })));
+        if let Some(id) = account_id {
+            let mut seen = std::collections::HashSet::new();
+            let mut names = self
+                .connection_state
+                .connections()
+                .iter()
+                .filter(|connection| {
+                    connection.auth.as_ref().is_some_and(|auth| {
+                        auth.account_id.as_deref() == Some(id)
+                            || auth.password_id.as_deref() == Some(id)
+                    }) && seen.insert(connection.id.clone())
+                })
+                .map(|connection| connection.name.clone())
+                .collect::<Vec<_>>();
+            names.extend(
+                self.security
+                    .credentials()
+                    .iter()
+                    .filter(|credential| credential.references_account(id))
+                    .map(|credential| {
+                        format!(
+                            "{} · {}",
+                            t!("credentialManager.linkedCredential"),
+                            credential.name
+                        )
+                    }),
+            );
+            let reference_text = div()
+                .text_xs()
+                .font_weight(FontWeight::NORMAL)
+                .text_color(rgb(palette.text_muted))
+                .child(t!("authForm.references", count = names.len()));
+            header = if names.is_empty() {
+                header.child(reference_text)
+            } else {
+                header.child(
+                    div().flex_none().max_w_full().child(
+                        NyaDropdownMenu::new("account-references")
+                            .content(reference_text)
+                            .tooltip(t!("authForm.references", count = names.len()))
+                            .max_width(px(360.))
+                            .max_height(px(240.))
+                            .scrollable(true)
+                            .items(names.into_iter().map(NyaMenuItem::label)),
+                    ),
+                )
+            };
+        }
+        header
+    }
+
     pub(in crate::features) fn security_password_editor_view(
         &mut self,
         editor: SecurityPasswordEditorState,
@@ -55,155 +124,56 @@ impl NyaTermApp {
                 );
             }
         }
-        let status = match &editor.password_update {
-            PasswordUpdate::Remove => t!("authForm.passwordWillRemove"),
-            PasswordUpdate::Replace(_) => t!("authForm.newPassword"),
-            PasswordUpdate::Keep if editor.has_password => t!("authForm.passwordSaved"),
-            PasswordUpdate::Keep => t!("authForm.passwordNotSaved"),
+        let value = match &editor.password_update {
+            PasswordUpdate::Replace(value) => value.expose_secret(),
+            PasswordUpdate::Keep | PasswordUpdate::Remove => "",
         };
-        body = body.child(div().text_xs().child(status));
-        if let PasswordUpdate::Replace(value) = &editor.password_update {
-            body = body.child(div().flex().items_end().gap_1().child(
-                div().min_w_0().flex_1().child(security_editor_field(
-                    self,
-                    "pw-value",
-                    if editor.id.is_some() {
-                        t!("authForm.newPasswordRequiredLabel")
-                    } else {
-                        t!("authForm.passwordOptional")
-                    },
-                    value.expose_secret().to_owned(),
-                    TextInputSetup::new_password(),
-                    cx,
-                )),
-            ));
-            if editor.error_field == Some("pw-value") {
-                body = body.child(
+        let input = self.text_input(
+            "security.editor.pw-value",
+            value,
+            TextInputSetup::new_password(),
+            cx,
+        );
+        let placeholder = match &editor.password_update {
+            PasswordUpdate::Keep if editor.has_password => "••••••••".to_string(),
+            PasswordUpdate::Remove if editor.has_password => {
+                t!("authForm.passwordWillRemove").to_string()
+            }
+            _ => String::new(),
+        };
+        input.update(cx, |input, cx| {
+            input.set_disabled(busy, cx);
+            input.set_placeholder(placeholder, cx);
+        });
+        let submit_app = cx.weak_entity();
+        body = body.child(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
                     div()
                         .text_xs()
-                        .text_color(rgb(palette.danger))
-                        .child(editor.error.clone().unwrap_or_default()),
-                );
-            }
-        }
-        let mut actions = div().flex().flex_wrap().gap_2();
-        if matches!(editor.password_update, PasswordUpdate::Keep) {
-            actions = actions.child(
-                NyaButton::new("account-change-password", t!("authForm.changePassword"))
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.set_account_password_update(
-                            PasswordUpdate::Replace(Default::default()),
-                            cx,
-                        )
-                    })),
-            );
-            if editor.has_password {
-                actions = actions.child(
-                    NyaButton::new("account-remove-password", t!("authForm.removePassword"))
-                        .disabled(busy)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.set_account_password_update(PasswordUpdate::Remove, cx)
-                        })),
-                );
-            }
-        } else if editor.id.is_some() {
-            actions = actions.child(
-                NyaButton::new("account-cancel-password", t!("authForm.undoPasswordChange"))
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.set_account_password_update(PasswordUpdate::Keep, cx)
-                    })),
-            );
-        }
-        if let Some(id) = editor.id.clone() {
-            if editor.has_password {
-                let copy_id = id.clone();
-                let reveal_id = id.clone();
-                actions = actions
-                    .child(
-                        NyaButton::new(
-                            "account-show-original",
-                            t!("authForm.viewOriginalPassword"),
-                        )
-                        .disabled(busy)
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.reveal_security_password(reveal_id.clone(), window, cx)
-                            },
-                        )),
-                    )
-                    .child(
-                        NyaButton::new(
-                            "account-copy-original",
-                            t!("authForm.copyOriginalPassword"),
-                        )
-                        .disabled(busy)
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.copy_security_password(copy_id.clone(), window, cx)
-                            },
-                        )),
-                    );
-            }
-            body = body.child(actions);
-            if let Some(value) = self.security.revealed_password(&id) {
-                body = body.child(div().text_xs().whitespace_normal().child(value.to_owned()));
-            }
-            let mut seen = std::collections::HashSet::new();
-            let mut names = self
-                .connection_state
-                .connections()
-                .iter()
-                .filter(|connection| {
-                    connection.auth.as_ref().is_some_and(|auth| {
-                        auth.account_id.as_deref() == Some(id.as_str())
-                            || auth.password_id.as_deref() == Some(id.as_str())
-                    }) && seen.insert(connection.id.clone())
-                })
-                .map(|connection| connection.name.clone())
-                .collect::<Vec<_>>();
-            names.extend(
-                self.security
-                    .credentials()
-                    .iter()
-                    .filter(|credential| credential.references_account(id.as_str()))
-                    .map(|credential| {
-                        format!(
-                            "{} · {}",
-                            t!("credentialManager.linkedCredential"),
-                            credential.name
-                        )
-                    }),
-            );
-
-            body = body.child(
-                NyaButton::new(
-                    "account-references",
-                    t!("authForm.references", count = names.len()),
+                        .text_color(rgb(palette.text_muted))
+                        .child(t!("authForm.passwordOptional")),
                 )
-                .disabled(busy)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if let Some(editor) = this.security.password_editor_mut() {
-                        editor.references_expanded = !editor.references_expanded;
-                    }
-                    cx.notify();
-                })),
-            );
-            if editor.references_expanded {
-                for name in names {
-                    body = body.child(div().text_xs().child(name));
-                }
-            }
-            body = body.child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(palette.text_muted))
-                    .child(t!("authForm.nextAuthentication")),
-            );
-        } else {
-            body = body.child(actions);
-        }
+                .child(
+                    div().w_full().h(px(32.)).child(
+                        NyaInputShell::new("account-password-input", &input)
+                            .height(px(32.))
+                            .metrics(self.effective_ui_metrics())
+                            .on_mask_toggle(cx.listener(|this, _, window, cx| {
+                                this.toggle_account_password_visibility(window, cx);
+                            }))
+                            .on_plain_enter(move |window, cx| {
+                                let _ = submit_app.update(cx, |app, cx| {
+                                    app.save_security_password_editor(window, cx);
+                                });
+                            }),
+                    ),
+                ),
+        );
         if editor.error_field.is_none()
             && let Some(error) = editor.error
         {

@@ -18,6 +18,10 @@ pub(crate) enum SecurityUnlockAction {
     OpenKeyEditor(String),
     CopyPublicKey(String),
     RevealPassword(String),
+    RevealAccountPassword {
+        editor_generation: u64,
+        revision: u64,
+    },
     CopyPassword(String),
     SendPassword(SecurityPasswordSendRequest),
     DeletePassword(String),
@@ -109,7 +113,6 @@ pub(crate) struct SecurityPasswordEditorState {
     pub(crate) name: String,
     pub(crate) username: String,
     pub(crate) password_update: nyaterm_core::models::credentials::PasswordUpdate,
-    pub(crate) references_expanded: bool,
     pub(crate) connection_origin: Option<u64>,
     pub(crate) error_field: Option<&'static str>,
     pub(crate) has_password: bool,
