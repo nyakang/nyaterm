@@ -10,32 +10,69 @@ use super::{CapabilityRequest, to_value};
 use crate::features::NyaTermApp;
 use crate::features::mcp::server::rpc_failure;
 use gpui::Context;
-use nyaterm_mcp_protocol::transfers::{SftpUploadArgs, TransferJobArgs};
+use nyaterm_mcp_protocol::transfers::{SftpDownloadArgs, SftpUploadArgs, TransferJobArgs};
 use nyaterm_mcp_protocol::{ExecutionTarget, RpcError, tool};
 use serde_json::Value;
-use state::UploadJob;
+use state::{TransferDirection, TransferJob};
+
+enum TransferRequest {
+    Upload(SftpUploadArgs),
+    Download(SftpDownloadArgs),
+}
+
+impl TransferRequest {
+    fn direction(&self) -> TransferDirection {
+        match self {
+            Self::Upload(_) => TransferDirection::Upload,
+            Self::Download(_) => TransferDirection::Download,
+        }
+    }
+
+    fn idempotency_key(&self) -> Option<&str> {
+        match self {
+            Self::Upload(args) => args.idempotency_key.as_deref(),
+            Self::Download(args) => args.idempotency_key.as_deref(),
+        }
+    }
+
+    fn target(&self) -> ExecutionTarget {
+        let (target, session_id) = match self {
+            Self::Upload(args) => (&args.target, &args.session_id),
+            Self::Download(args) => (&args.target, &args.session_id),
+        };
+        target.clone().unwrap_or_else(|| ExecutionTarget::Session {
+            session_id: session_id.clone(),
+        })
+    }
+}
 
 impl NyaTermApp {
-    pub(super) fn dispatch_mcp_upload(
+    pub(super) fn dispatch_mcp_transfer(
         &mut self,
         request: CapabilityRequest,
         cx: &mut Context<Self>,
     ) {
-        let result = self.start_mcp_upload(&request, cx);
+        let result = self.start_mcp_transfer(&request, cx);
         let _ = request.reply.send(result);
     }
 
-    fn start_mcp_upload(
+    fn start_mcp_transfer(
         &mut self,
         request: &CapabilityRequest,
         cx: &mut Context<Self>,
     ) -> Result<Value, RpcError> {
-        let args: SftpUploadArgs =
-            serde_json::from_value(request.arguments.clone()).expect("validated upload");
+        let args = match request.tool.as_str() {
+            tool::SFTP_DOWNLOAD => TransferRequest::Download(
+                serde_json::from_value(request.arguments.clone()).expect("validated download"),
+            ),
+            _ => TransferRequest::Upload(
+                serde_json::from_value(request.arguments.clone()).expect("validated upload"),
+            ),
+        };
         let id = match self.mcp.capabilities.ledger.begin(
             &request.connection_id,
             &request.tool,
-            args.idempotency_key.as_deref(),
+            args.idempotency_key(),
             &request.arguments,
         )? {
             Lookup::New(id) => id,
@@ -43,12 +80,12 @@ impl NyaTermApp {
             Lookup::Pending(_) => {
                 return Err(rpc_failure(
                     "operation_pending",
-                    "Upload registration is pending.",
+                    "Transfer registration is pending.",
                 ));
             }
         };
         self.poll_mcp_transfers();
-        let result = self.register_mcp_upload(request, args, &id);
+        let result = self.register_mcp_transfer(request, args, &id);
         self.mcp.capabilities.ledger.finish(&id, result.clone());
         if result.is_ok() {
             self.mcp.capabilities.ledger.pin(&id, true);
@@ -57,10 +94,10 @@ impl NyaTermApp {
         result
     }
 
-    fn register_mcp_upload(
+    fn register_mcp_transfer(
         &mut self,
         request: &CapabilityRequest,
-        args: SftpUploadArgs,
+        args: TransferRequest,
         id: &str,
     ) -> Result<Value, RpcError> {
         if !self
@@ -71,16 +108,17 @@ impl NyaTermApp {
         {
             return Err(rpc_failure("host_unavailable", "The workspace is closing."));
         }
+        let direction = args.direction();
+        let concurrent = match direction {
+            TransferDirection::Upload => self.settings.summary().transfer_upload_threads,
+            TransferDirection::Download => self.settings.summary().transfer_download_threads,
+        };
         self.mcp.capabilities.file_transfers.check_capacity(
             &request.connection_id,
-            self.settings.summary().transfer_upload_threads as usize,
+            direction,
+            concurrent as usize,
         )?;
-        let target = args
-            .target
-            .clone()
-            .unwrap_or_else(|| ExecutionTarget::Session {
-                session_id: args.session_id.clone(),
-            });
+        let target = args.target();
         let prepared = self.prepare_mcp_file_service(request)?;
         let options = self.sftp_transfer_options();
         let (progress, receiver) = tokio::sync::watch::channel(None);
@@ -93,11 +131,12 @@ impl NyaTermApp {
             })
             .and_then(|session| session.owner_window_label)
             .unwrap_or_else(|| self.mcp.owner_window_label.clone());
-        let mut job = UploadJob::new(
+        let mut job = TransferJob::new(
             id.into(),
             request.connection_id.clone(),
             window,
             target,
+            direction,
             receiver,
         );
         let control = job.control.clone();
@@ -105,8 +144,13 @@ impl NyaTermApp {
         let executor = self.transfer.bulk_executor().map_err(|_| {
             rpc_failure("host_unavailable", "The transfer executor is unavailable.")
         })?;
-        job.submit(executor, move || {
-            worker::upload(prepared, args, options, control, cancellation, progress)
+        job.submit(executor, move || match args {
+            TransferRequest::Upload(args) => {
+                worker::upload(prepared, args, options, control, cancellation, progress)
+            }
+            TransferRequest::Download(args) => {
+                worker::download(prepared, args, options, control, cancellation, progress)
+            }
         })
         .map_err(|_| rpc_failure("resource_limit", "The transfer executor queue is full."))?;
         let response = to_value(job.result.clone());
@@ -128,7 +172,7 @@ impl NyaTermApp {
             .jobs
             .get_mut(&args.job_id)
             .filter(|job| job.owner == request.connection_id)
-            .ok_or_else(|| rpc_failure("job_not_found", "Upload is unavailable."))
+            .ok_or_else(|| rpc_failure("job_not_found", "Transfer is unavailable."))
             .and_then(|job| {
                 if request.tool == tool::SFTP_TRANSFER_CANCEL {
                     job.cancel();

@@ -17,7 +17,14 @@ pub(super) struct Progress {
     pub total: Option<u64>,
 }
 
-pub(super) struct UploadJob {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TransferDirection {
+    Upload,
+    Download,
+}
+
+pub(super) struct TransferJob {
+    pub direction: TransferDirection,
     pub owner: String,
     pub window: String,
     pub result: TransferJobResult,
@@ -29,15 +36,17 @@ pub(super) struct UploadJob {
     completion_pending: bool,
 }
 
-impl UploadJob {
+impl TransferJob {
     pub fn new(
         id: String,
         owner: String,
         window: String,
         target: ExecutionTarget,
+        direction: TransferDirection,
         progress: watch::Receiver<Option<Progress>>,
     ) -> Self {
         Self {
+            direction,
             owner,
             window,
             result: TransferJobResult {
@@ -63,18 +72,20 @@ impl UploadJob {
         run: impl FnOnce() -> Result<u64, &'static str> + Send + 'static,
     ) -> Result<(), JobRejected> {
         let id = self.result.job_id.clone();
-        self.task = Some(executor.submit_task("mcp-file-upload", move |_| {
-            let _span = tracing::info_span!("mcp_file_upload", job_id = %id).entered();
-            tracing::info!(stage = "started", "MCP upload worker started");
+        let direction = self.direction;
+        self.task = Some(executor.submit_task("mcp-file-transfer", move |_| {
+            let _span =
+                tracing::info_span!("mcp_file_transfer", job_id = %id, ?direction).entered();
+            tracing::info!(stage = "started", "MCP file transfer worker started");
             let result = run();
-            tracing::info!(stage = "returned", "MCP upload worker returned");
+            tracing::info!(stage = "returned", "MCP file transfer worker returned");
             result
         })?);
         tracing::info!(
             job_id = %self.result.job_id,
             stage = "submitted",
             queue_depth = executor.metrics().queue_depth,
-            "MCP upload submitted"
+            "MCP file transfer submitted"
         );
         Ok(())
     }
@@ -93,7 +104,7 @@ impl UploadJob {
             job_id = %self.result.job_id,
             stage = "cancel_requested",
             cancelled_before_start,
-            "MCP upload cancellation requested"
+            "MCP file transfer cancellation requested"
         );
         if cancelled_before_start {
             self.refresh();
@@ -123,7 +134,7 @@ impl UploadJob {
 
     pub fn finish(&mut self, result: Result<u64, &'static str>) {
         self.refresh_progress();
-        // A confirmed CLOSE wins a cancellation arriving after successful upload.
+        // A confirmed transfer commit wins a cancellation arriving after successful transfer.
         match result {
             Ok(bytes) => {
                 self.result.status = TransferStatus::Completed;
@@ -150,14 +161,14 @@ impl UploadJob {
             stage = "finished",
             status = ?self.result.status,
             error_code = self.result.error_code.as_deref(),
-            "MCP upload finished"
+            "MCP file transfer finished"
         );
     }
 }
 
 #[derive(Default)]
 pub(in crate::features) struct FileTransferState {
-    pub(super) jobs: HashMap<String, UploadJob>,
+    pub(super) jobs: HashMap<String, TransferJob>,
 }
 
 impl FileTransferState {
@@ -178,19 +189,24 @@ impl FileTransferState {
         !self.jobs.is_empty()
     }
 
-    pub fn check_capacity(&self, owner: &str, concurrent: usize) -> Result<(), RpcError> {
+    pub(super) fn check_capacity(
+        &self,
+        owner: &str,
+        direction: TransferDirection,
+        concurrent: usize,
+    ) -> Result<(), RpcError> {
         if self.jobs.len() >= 128
             || self.jobs.values().filter(|job| job.owner == owner).count() >= 32
             || self
                 .jobs
                 .values()
-                .filter(|job| !job.result.status.is_finished())
+                .filter(|job| job.direction == direction && !job.result.status.is_finished())
                 .count()
                 >= concurrent.clamp(1, 10)
         {
             return Err(rpc_failure(
                 "resource_limit",
-                "The file upload capacity is full; wait for an existing job to finish.",
+                "The file transfer capacity is full; wait for an existing job to finish.",
             ));
         }
         Ok(())
@@ -210,7 +226,7 @@ impl FileTransferState {
             .ok_or_else(|| {
                 rpc_failure(
                     "job_not_found",
-                    "Upload is unavailable or owned by another client.",
+                    "Transfer is unavailable or owned by another client.",
                 )
             })?;
         let allowed = match &job.result.target {
@@ -232,7 +248,7 @@ impl FileTransferState {
         if !allowed {
             return Err(rpc_failure(
                 "scope_denied",
-                "The upload target is outside the current scope.",
+                "The transfer target is outside the current scope.",
             ));
         }
         Ok(job.result.target.clone())

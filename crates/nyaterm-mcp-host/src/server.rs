@@ -272,7 +272,7 @@ async fn handle_connection(
         &mut writer,
         rpc_ok(
             request.id,
-            json!({ "authenticated": true, "features": ["client_resume", "mcp_lifecycle", "connection_targets", nyaterm_mcp_protocol::transfers::FEATURE] }),
+            json!({ "authenticated": true, "features": ["client_resume", "mcp_lifecycle", "connection_targets", nyaterm_mcp_protocol::transfers::FEATURE, nyaterm_mcp_protocol::transfers::DOWNLOAD_FEATURE] }),
         ),
     )
     .await

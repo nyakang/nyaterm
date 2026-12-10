@@ -93,6 +93,15 @@ impl DownloadRuntime {
         }
     }
 
+    /// Freeze explicit single-file authorization without a directory selection.
+    pub(crate) fn authorize_file(&mut self, path: &Path, access: DownloadTargetAccess) {
+        self.access.entry(path.to_owned()).or_insert(access);
+    }
+
+    pub(crate) fn tracks_directory(&self, path: &Path) -> bool {
+        self.directories.contains_key(path)
+    }
+
     pub(crate) fn validate_ancestors(&self, path: &Path) -> anyhow::Result<()> {
         for ancestor in path.ancestors().skip(1) {
             if let Some(identity) = self.directories.get(ancestor) {

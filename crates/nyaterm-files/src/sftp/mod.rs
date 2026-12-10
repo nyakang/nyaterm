@@ -64,6 +64,9 @@ mod transfer_paths;
 mod tuning;
 mod upload;
 use upload::{upload_local_file, upload_local_file_bytes, upload_reader_bytes};
+pub mod download_destination;
+#[cfg(test)]
+mod download_destination_tests;
 pub mod upload_source;
 use upload_source::{SftpUploadSource, UploadInput};
 mod upload_metadata;
@@ -2026,17 +2029,68 @@ impl SftpService {
         local_path: impl Into<PathBuf>,
         control: SftpTransferControl,
         options: SftpTransferOptions,
-        mut progress: F,
+        progress: F,
     ) -> anyhow::Result<SftpTransferSummary>
     where
         F: FnMut(SftpTransferProgress) + Send + 'static,
     {
         let options = self.effective_transfer_options(options);
-        let source_service_id = self.session_id;
         let path_options =
             SftpPathTransferOptions::default().with_transfer_options(options.clone());
+        self.download_file_with_destination(
+            remote_path,
+            local_path.into(),
+            control,
+            path_options,
+            None,
+            progress,
+        )
+    }
+
+    /// Explicit single-file download: publish only after success and never resume
+    /// from or publish a partial file, regardless of the UI's transfer settings.
+    pub fn download_to_destination<F>(
+        &self,
+        remote_path: &str,
+        destination: download_destination::SftpDownloadDestination,
+        control: SftpTransferControl,
+        options: SftpTransferOptions,
+        progress: F,
+    ) -> anyhow::Result<SftpTransferSummary>
+    where
+        F: FnMut(SftpTransferProgress) + Send + 'static,
+    {
+        control.check_cancelled()?;
+        let options = self
+            .effective_transfer_options(options)
+            .with_resume_broken_transfer(false);
+        let path_options = SftpPathTransferOptions::default().with_transfer_options(options);
+        destination.authorize(&path_options)?;
+        self.download_file_with_destination(
+            &RemoteFilePath::new(remote_path),
+            destination.path().to_owned(),
+            control,
+            path_options,
+            Some(destination),
+            progress,
+        )
+    }
+
+    fn download_file_with_destination<F>(
+        &self,
+        remote_path: &RemoteFilePath,
+        local_path: PathBuf,
+        control: SftpTransferControl,
+        path_options: SftpPathTransferOptions,
+        destination: Option<download_destination::SftpDownloadDestination>,
+        mut progress: F,
+    ) -> anyhow::Result<SftpTransferSummary>
+    where
+        F: FnMut(SftpTransferProgress) + Send + 'static,
+    {
+        let options = path_options.transfer_options().clone();
+        let source_service_id = self.session_id;
         let remote_path = remote_path.clone();
-        let local_path = local_path.into();
         let config = self.config.clone();
         let factory = self.session_factory();
         self.run_operation("download_file", async move {
@@ -2044,6 +2098,9 @@ impl SftpService {
             let download_root = crate::download_path::root_for_target(&local_path);
             for _attempt in 0..=options.max_retries() {
                 control.check_cancelled()?;
+                if let Some(destination) = &destination {
+                    destination.validate()?;
+                }
                 let result = async {
                     let codec = SftpPathCodec::from_ssh_config(&config)?;
                     let parameters = TransferParameters::new(&options, &config.sftp);
@@ -2080,7 +2137,12 @@ impl SftpService {
                 match result {
                     Ok(summary) => return Ok(summary),
                     Err(error) if is_sftp_transfer_cancelled(&error) => return Err(error),
-                    Err(error) => last_error = Some(error),
+                    Err(error) => {
+                        if let Some(destination) = &destination {
+                            destination.validate()?;
+                        }
+                        last_error = Some(error);
+                    }
                 }
             }
             Err(last_sftp_retry_error(last_error))
@@ -3329,7 +3391,16 @@ where
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
     {
-        tokio::fs::create_dir_all(parent).await?;
+        // Explicit destinations and promised directories pin the existing parent;
+        // losing that directory must fail rather than silently recreating it.
+        let tracked = path_options.download_runtime()?.tracks_directory(parent);
+        if tracked {
+            path_options
+                .download_runtime()?
+                .validate_ancestors(local_path)?;
+        } else {
+            tokio::fs::create_dir_all(parent).await?;
+        }
     }
     crate::download_path::writable_file_permissions(download_root, local_path)?;
     let mut remote = await_sftp_request(control, sftp.open_bytes(raw_path.clone())).await?;
@@ -3489,11 +3560,9 @@ where
             Ok(outcome) => {
                 flushed?;
                 control.check_cancelled()?;
-                if promised {
-                    path_options
-                        .download_runtime()?
-                        .validate_ancestors(local_path)?;
-                }
+                path_options
+                    .download_runtime()?
+                    .validate_ancestors(local_path)?;
                 temporary.commit_async(download_root, local_path).await?;
                 outcome
             }

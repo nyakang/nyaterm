@@ -1289,6 +1289,23 @@ impl RemoteFileService {
         }
     }
 
+    /// Explicit SFTP download; retain the destination authorization and never fall back to shell.
+    pub fn download_sftp_to_destination<F>(
+        &self,
+        remote_path: &str,
+        destination: crate::sftp::download_destination::SftpDownloadDestination,
+        control: SftpTransferControl,
+        options: SftpTransferOptions,
+        progress: F,
+    ) -> anyhow::Result<SftpTransferSummary>
+    where
+        F: FnMut(SftpTransferProgress) + Send + 'static,
+    {
+        control.check_cancelled()?;
+        self.sftp()?
+            .download_to_destination(remote_path, destination, control, options, progress)
+    }
+
     /// Explicit SFTP upload; no shell fallback can weaken exclusive-creation semantics.
     pub fn upload_sftp_file_with_overwrite_policy<F>(
         &self,
