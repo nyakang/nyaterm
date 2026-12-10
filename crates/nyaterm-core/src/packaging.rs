@@ -11,6 +11,7 @@
 
 const PACKAGE_MANAGER: Option<&str> = option_env!("NYATERM_PACKAGE_MANAGER");
 
+pub mod macos;
 pub mod portable;
 
 /// Name of the external package manager that owns updates for this build.

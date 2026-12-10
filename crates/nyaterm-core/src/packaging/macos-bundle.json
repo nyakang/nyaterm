@@ -1,0 +1,4 @@
+{
+  "executable": "NyaTerm",
+  "helper_binaries": ["nyaterm-mcp"]
+}

@@ -632,17 +632,17 @@ fn staged_macos_bundle(
     stage: &Path,
     flavor: nyaterm_core::app_identity::AppFlavor,
 ) -> Result<PathBuf, UpdateError> {
+    use nyaterm_core::packaging::macos::macos_bundle_layout;
+
     let bundle = stage.join(flavor.macos_bundle_name());
-    for binary in [
-        "NyaTerm",
-        "nyaterm-rdp-helper",
-        "nyaterm-vnc-helper",
-        "nyaterm-mcp",
-    ] {
-        if !bundle.join("Contents/MacOS").join(binary).is_file() {
-            return Err(UpdateError::download(
-                "update bundle is missing an application helper",
-            ));
+    for binary in macos_bundle_layout().binaries() {
+        let relative = format!("Contents/MacOS/{binary}");
+        if !bundle.join(&relative).is_file() {
+            return Err(UpdateError::package(
+                UpdatePackageProblem::MissingFile,
+                format!("update bundle is missing {relative}"),
+            )
+            .with_detail(relative));
         }
     }
     Ok(bundle)
@@ -651,6 +651,7 @@ fn staged_macos_bundle(
 #[cfg(test)]
 mod tests {
     use super::staged_macos_bundle;
+    use crate::error::{UpdateError, UpdatePackageProblem};
     use nyaterm_core::app_identity::AppFlavor;
 
     #[cfg(windows)]
@@ -697,20 +698,82 @@ mod tests {
     }
 
     #[test]
-    fn staged_updates_require_the_current_flavor_bundle_and_all_helpers() {
+    fn staged_macos_updates_accept_base_bundles_without_native_components() {
         let stage = nyaterm_core::test_support::TestTempDir::new("nyaterm-update-test");
         for flavor in [AppFlavor::Stable, AppFlavor::Preview] {
-            assert!(staged_macos_bundle(&stage, flavor).is_err());
             let bundle = stage.join(flavor.macos_bundle_name());
             let binaries = bundle.join("Contents/MacOS");
             std::fs::create_dir_all(&binaries).unwrap();
-            for name in ["NyaTerm", "nyaterm-rdp-helper", "nyaterm-vnc-helper"] {
+            for name in ["NyaTerm", "nyaterm-mcp"] {
+                std::fs::write(binaries.join(name), b"test").unwrap();
+            }
+            assert_eq!(staged_macos_bundle(&stage, flavor).unwrap(), bundle);
+        }
+    }
+
+    #[test]
+    fn staged_macos_updates_report_missing_required_files_as_package_errors() {
+        for flavor in [AppFlavor::Stable, AppFlavor::Preview] {
+            for missing in ["NyaTerm", "nyaterm-mcp"] {
+                let stage = nyaterm_core::test_support::TestTempDir::new("nyaterm-update-missing");
+                let binaries = stage
+                    .join(flavor.macos_bundle_name())
+                    .join("Contents/MacOS");
+                std::fs::create_dir_all(&binaries).unwrap();
+                for name in ["NyaTerm", "nyaterm-mcp"] {
+                    if name != missing {
+                        std::fs::write(binaries.join(name), b"test").unwrap();
+                    }
+                }
+                for directory_instead_of_file in [false, true] {
+                    if directory_instead_of_file {
+                        std::fs::create_dir(binaries.join(missing)).unwrap();
+                    }
+                    let error = staged_macos_bundle(&stage, flavor).unwrap_err();
+                    assert!(
+                        matches!(
+                            error,
+                            UpdateError::Package {
+                                problem: UpdatePackageProblem::MissingFile,
+                                detail: Some(ref detail),
+                                ..
+                            } if detail == &format!("Contents/MacOS/{missing}")
+                        ),
+                        "{error:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn staged_macos_updates_reject_the_other_flavor_bundle() {
+        for (flavor, other) in [
+            (AppFlavor::Stable, AppFlavor::Preview),
+            (AppFlavor::Preview, AppFlavor::Stable),
+        ] {
+            let stage = nyaterm_core::test_support::TestTempDir::new("nyaterm-update-flavor");
+            let binaries = stage.join(other.macos_bundle_name()).join("Contents/MacOS");
+            std::fs::create_dir_all(&binaries).unwrap();
+            for name in ["NyaTerm", "nyaterm-mcp"] {
                 std::fs::write(binaries.join(name), b"test").unwrap();
             }
             assert!(staged_macos_bundle(&stage, flavor).is_err());
-            std::fs::write(binaries.join("nyaterm-mcp"), b"test").unwrap();
-            assert_eq!(staged_macos_bundle(&stage, flavor).unwrap(), bundle);
         }
+    }
+
+    /// Release CI supplies the tarball produced by the actual macOS packager.
+    #[test]
+    #[ignore = "requires NYATERM_TEST_MACOS_ARCHIVE"]
+    fn macos_release_archive_validation() {
+        let archive =
+            std::env::var_os("NYATERM_TEST_MACOS_ARCHIVE").expect("archive path required");
+        let stage = nyaterm_core::test_support::TestTempDir::new("nyaterm-update-release");
+        let file = std::fs::File::open(archive).unwrap();
+        tar::Archive::new(flate2::read::GzDecoder::new(file))
+            .unpack(&stage)
+            .unwrap();
+        staged_macos_bundle(&stage, AppFlavor::current()).unwrap();
     }
 
     #[cfg(windows)]

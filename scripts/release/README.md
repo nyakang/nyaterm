@@ -245,6 +245,34 @@ local Git history summary. The 2.0.0 notes include the required manual portable
 and MSI migration instructions. Check in version-specific notes before the
 candidate is frozen.
 
+## macOS update recovery after native component separation
+
+The v2.0.9 and v2.1.0 macOS updaters still require bundled RDP/VNC helpers,
+although these versions package native helpers as independently installed
+components. They reject a valid base application with
+`update bundle is missing an application helper`, displayed as a download
+failure. Retrying cannot repair the installed updater. Affected users must quit
+NyaTerm and manually replace the application using the matching architecture's
+DMG from Releases, retaining the same stable/preview identity and existing user
+data. Include this manual upgrade requirement in the next release notes.
+
+The corrected updater and packager share
+`crates/nyaterm-core/src/packaging/macos-bundle.json`. Only the main executable
+and MCP are required; missing required binaries produce a package error with
+the missing path. Release and snapshot jobs validate their actual `.app.tar.gz`
+through the Rust bundle validator before upload. To repeat this check locally:
+
+```sh
+NYATERM_TEST_MACOS_ARCHIVE="$PWD/dist/NyaTerm_2.1.0_macos_arm64.app.tar.gz" \
+  cargo test -p nyaterm-updater --lib --locked macos_release_archive_validation -- --ignored
+```
+
+The test extracts into an isolated temporary directory and does not execute
+the packaged binaries. Use a package with the same stable/preview identity as
+the source version; verify application replacement and restart on macOS too.
+The shared contract prevents same-release packaging drift; changing required
+files still needs compatibility checks against already released updaters.
+
 ## Windows portable update recovery (#1089)
 
 The v2.0.0 portable updater rejects the ConPTY files in normal release ZIPs.
