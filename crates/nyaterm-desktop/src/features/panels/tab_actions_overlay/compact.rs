@@ -699,6 +699,62 @@ impl NyaTermApp {
                                     ))
                                 },
                             )
+                            .when(self.current_posix_shell_is_confirmed(&session_id), |menu| {
+                                let id = session_id.clone();
+                                menu.child(tab_menu_item(
+                                    palette,
+                                    "tab-actions-revoke-posix-shell",
+                                    t!("mcp.revokePosixShell"),
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.close_tab_actions(cx);
+                                        this.mcp
+                                            .capabilities
+                                            .terminal_executions
+                                            .revoke_posix_shell_confirmation(&id);
+                                        cx.notify();
+                                    }),
+                                ))
+                            })
+                            .when(
+                                self.can_confirm_current_posix_shell(&session_id)
+                                    && !self.current_posix_shell_is_confirmed(&session_id),
+                                |menu| {
+                                    let id = session_id.clone();
+                                    menu.child(tab_menu_item(
+                                        palette,
+                                        "tab-actions-confirm-posix-shell",
+                                        t!("mcp.confirmPosixShell"),
+                                        cx.listener(move |this, _, window, cx| {
+                                            this.close_tab_actions(cx);
+                                            if !this.can_confirm_current_posix_shell(&id) {
+                                                return;
+                                            }
+                                            let id = id.clone();
+                                            let selection_generation =
+                                                this.session.selection_generation();
+                                            this.open_confirm_dialog(
+                                                (
+                                                    t!("mcp.confirmPosixShell").to_string(),
+                                                    t!("mcp.confirmPosixShellBody").to_string(),
+                                                    t!("mcp.confirmPosixShell").to_string(),
+                                                    false,
+                                                    move |app, _, cx| {
+                                                        if app.session.selection_generation()
+                                                            == selection_generation
+                                                            && app.confirm_current_posix_shell(&id)
+                                                        {
+                                                            cx.notify();
+                                                        }
+                                                        true
+                                                    },
+                                                ),
+                                                window,
+                                                cx,
+                                            );
+                                        }),
+                                    ))
+                                },
+                            )
                             .when(support.ai, |this| {
                                 this.child(tab_actions_submenu_host(
                                     "tab-actions-ai-submenu",

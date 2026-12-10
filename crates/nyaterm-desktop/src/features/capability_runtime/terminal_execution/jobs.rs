@@ -277,6 +277,7 @@ impl TerminalExecutionState {
                 < 8
     }
     pub fn note_manual_takeover(&mut self, session_id: &str) {
+        self.revoke_posix_shell_confirmation(session_id);
         if let Some(guard) = self.recovery.get(session_id)
             && let Some(job) = self.jobs.get_mut(&guard.marker_id)
         {
@@ -465,7 +466,6 @@ impl NyaTermApp {
     ) {
         let mut args: TerminalStartArgs =
             serde_json::from_value(request.arguments.clone()).expect("validated terminal start");
-        args.timeout_ms = Some(args.timeout_ms.unwrap_or(300_000));
         args.backend = Some(args.backend());
         // Fingerprint caller arguments before applying mutable application settings
         // or resolving a saved connection to a newly created session.
@@ -561,7 +561,7 @@ impl NyaTermApp {
     ) -> Result<Value, nyaterm_mcp_protocol::RpcError> {
         let backend = args.backend();
         if !matches!(
-            self.ai_execution_profile_for_session(&session_id),
+            self.terminal_execution_profile(&session_id, backend != TerminalBackend::InlinePty),
             AiExecutionProfile::Posix | AiExecutionProfile::Powershell | AiExecutionProfile::Cmd
         ) {
             return Err(rpc_failure(
@@ -600,7 +600,7 @@ impl NyaTermApp {
             source: request.client.clone(),
             session_id: session_id.clone(),
             command: args.command.clone(),
-            timeout: Duration::from_millis(args.timeout_ms.unwrap_or(300_000)),
+            timeout: args.timeout_ms.map(Duration::from_millis),
             cancellation: CancellationToken::new(),
             policy: request
                 .terminal_plan
@@ -690,7 +690,7 @@ impl NyaTermApp {
                     config,
                     multiplex,
                     args.command.into_bytes(),
-                    execution.timeout,
+                    execution.timeout.unwrap_or(Duration::from_secs(300)),
                     interrupt,
                     tx,
                 ),
@@ -1241,7 +1241,7 @@ mod tests {
             async_job: true,
             return_job: true,
             operation_id: None,
-            timeout: Duration::from_secs(300),
+            timeout: Some(Duration::from_secs(300)),
             cancellation: CancellationToken::new(),
             policy: TerminalExecutionPolicy {
                 background: false,

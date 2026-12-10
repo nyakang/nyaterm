@@ -1,6 +1,7 @@
 //! Lightweight CLI prompt hints. Nested SQL clients cannot run shell wrappers.
 
 use crate::AiExecutionProfile;
+use crate::completion::types::ShellDialect;
 use crate::sql_cli_prompt::{looks_like_sql_prompt, resolve_sql_execution_profile};
 
 /// Device hints override Auto; SQL clients suspend even an explicit shell dialect.
@@ -32,6 +33,119 @@ pub fn ssh_allows_background_execution(
             configured,
             AiExecutionProfile::SendOnly | AiExecutionProfile::Disabled
         )
+}
+
+/// Shell integration identifies an input boundary, not the shell's syntax.
+/// Readline can identify a nested POSIX shell unless a known dialect vetoes it.
+pub fn posix_shell_prompt_is_ready(
+    dialect: Option<ShellDialect>,
+    integrated_input_boundary: bool,
+    readline_prompt: bool,
+) -> bool {
+    (integrated_input_boundary && matches!(dialect, Some(ShellDialect::Bash | ShellDialect::Zsh)))
+        || (readline_prompt
+            && !matches!(
+                dialect,
+                Some(ShellDialect::Fish | ShellDialect::PowerShell | ShellDialect::Cmd)
+            ))
+}
+
+/// A fresh Readline bracketed-paste enable immediately followed by a complete
+/// traditional POSIX prompt. A mode left enabled on an earlier line is not
+/// evidence about the current program. Use this for selecting a wrapper only.
+pub fn looks_like_posix_readline_prompt(output: &str) -> bool {
+    const ENABLE: &str = "\x1b[?2004h";
+    let tail = tail_chars(output, 4096);
+    let Some((_, mut prompt)) = tail.rsplit_once(ENABLE) else {
+        return false;
+    };
+    // Bash can emit a title update and color codes in PS1. Other terminal
+    // controls could move the cursor or change modes, so fail closed on those.
+    let mut visible = String::with_capacity(prompt.len());
+    while let Some((text, escape)) = prompt.split_once('\x1b') {
+        visible.push_str(text);
+        if let Some(title) = escape
+            .strip_prefix("]0;")
+            .or_else(|| escape.strip_prefix("]1;"))
+            .or_else(|| escape.strip_prefix("]2;"))
+        {
+            // The first control byte must terminate OSC. Never skip over an
+            // incomplete title, newline, or nested escape to reach a prompt.
+            let Some(end) = title.find(char::is_control) else {
+                return false;
+            };
+            let terminator = &title[end..];
+            let Some(rest) = terminator
+                .strip_prefix('\x07')
+                .or_else(|| terminator.strip_prefix("\x1b\\"))
+                .or_else(|| terminator.strip_prefix('\u{009c}'))
+            else {
+                return false;
+            };
+            prompt = rest;
+            continue;
+        }
+        let Some(sgr) = escape.strip_prefix('[') else {
+            return false;
+        };
+        let Some((parameters, rest)) = sgr.split_once('m') else {
+            return false;
+        };
+        if !parameters
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b';' | b':'))
+        {
+            return false;
+        }
+        prompt = rest;
+    }
+    visible.push_str(prompt);
+    if visible.chars().any(char::is_control) {
+        return false;
+    }
+    // Readline can redraw the same PS1 without emitting another mode enable.
+    let mut prompt = visible.trim_end();
+    if let Some(first_end) = prompt.find(['$', '#']) {
+        let (first, rest) = prompt.split_at(first_end + 1);
+        if first == rest.trim_start() {
+            prompt = first;
+        }
+    }
+    let Some(body) = prompt.strip_suffix(['$', '#']) else {
+        return false;
+    };
+    let Some((user, address)) = body.trim_end().trim_start_matches('[').split_once('@') else {
+        return false;
+    };
+    let host = if let Some(bracketed) = body.trim_end().strip_prefix('[') {
+        if !bracketed.ends_with(']') {
+            return false;
+        }
+        let Some((host, location)) = address
+            .strip_suffix(']')
+            .and_then(|value| value.split_once(' '))
+        else {
+            return false;
+        };
+        if location.trim().is_empty() {
+            return false;
+        }
+        host
+    } else {
+        let Some((host, path)) = address.split_once(':') else {
+            return false;
+        };
+        if !path.starts_with(['~', '/']) {
+            return false;
+        }
+        host
+    };
+    is_hostname_token(user)
+        && is_hostname_token(host)
+        && crate::terminal::shell_prompt::classify_shell_prompt(prompt).is_some_and(|evidence| {
+            evidence.dialect.is_none()
+                && evidence.platform == Some(crate::action_links::ActionLinkPlatform::Posix)
+        })
 }
 
 /// Returns true when the last non-empty line of `output` looks like an
@@ -243,6 +357,59 @@ mod tests {
         ssh_allows_background_execution,
     };
     use crate::{AiExecutionProfile, build_agent_capture_command};
+
+    #[test]
+    fn posix_prompt_evidence_respects_known_shell_dialects() {
+        use super::posix_shell_prompt_is_ready;
+        use crate::completion::types::ShellDialect;
+
+        for dialect in [ShellDialect::Bash, ShellDialect::Zsh] {
+            assert!(posix_shell_prompt_is_ready(Some(dialect), true, false));
+            assert!(posix_shell_prompt_is_ready(Some(dialect), false, true));
+            assert!(!posix_shell_prompt_is_ready(Some(dialect), false, false));
+        }
+        for dialect in [None, Some(ShellDialect::Unknown)] {
+            assert!(!posix_shell_prompt_is_ready(dialect, true, false));
+            assert!(posix_shell_prompt_is_ready(dialect, false, true));
+        }
+        for dialect in [
+            ShellDialect::Fish,
+            ShellDialect::PowerShell,
+            ShellDialect::Cmd,
+        ] {
+            assert!(!posix_shell_prompt_is_ready(Some(dialect), true, true));
+        }
+    }
+
+    #[test]
+    fn readline_prompt_evidence_requires_a_fresh_control_boundary() {
+        use super::looks_like_posix_readline_prompt;
+
+        for valid in [
+            "previous output\r\n\x1b[?2004hops@backend:~$ ",
+            "\x1b[?2004h\x1b[32mops@backend\x1b[0m:/opt/app# ",
+            "\x1b[?2004h[ops@backend app]$ ",
+            "\r\n\x1b[?2004l\r\x1b[?2004h\x1b]0;fixture\x07ops@backend:~$ ",
+            "\x1b[?2004h\x1b]2;fixture\x1b\\\x1b[32mops@backend:~$\x1b[0m ",
+            "\x1b]0;fixture\x07\x1b[?2004hops@backend:~$ ",
+        ] {
+            assert!(looks_like_posix_readline_prompt(valid), "{valid:?}");
+        }
+        for invalid in [
+            "ops@backend:~$ ",
+            "\x1b[?2004hops@backend:~$ pwd",
+            "\x1b[?2004hops@backend:~$ \r\nChoose a destination: ",
+            "\x1b[?2004h\x1b[?2004lops@backend:~$ ",
+            "\x1b[?2004h\x1b]0;ops@backend:~$ ",
+            "\x1b[?2004h\x1b]0;bad\nfixture\x07ops@backend:~$ ",
+            "\x1b[?2004h\x1b]52;c;fixture\x07ops@backend:~$ ",
+            "\x1b[?2004h\x1b]0;fixture\x07ops@backend:~$ cd",
+            "\x1b[?2004hChoose a destination: ",
+            "\x1b[?2004hPS /home/ops> ",
+        ] {
+            assert!(!looks_like_posix_readline_prompt(invalid), "{invalid:?}");
+        }
+    }
 
     #[test]
     fn ssh_profile_priority_preserves_explicit_choices_and_shell_markers() {

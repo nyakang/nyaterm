@@ -338,6 +338,23 @@ mod tests {
     }
 
     #[test]
+    fn unix_prompt_text_is_not_completion_in_send_only_capture() {
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(30);
+        let prompt = "ops@host:~/digital-employee/docker$ ";
+        for baseline in [prompt.to_string(), format!("{prompt}\r\n")] {
+            let mut capture = RawCliCapture::new(&baseline, now);
+            capture.feed("pwd\r\n/home/ops/digital-employee/docker\r\n", now);
+            capture.feed(prompt, now);
+            assert_eq!(capture.poll(now + Duration::from_secs(1), deadline), None);
+            assert_eq!(
+                capture.poll(now + Duration::from_secs(9), deadline),
+                Some(RawCliEnd::IdleUnconfirmed)
+            );
+        }
+    }
+
+    #[test]
     fn unknown_prompt_idle_is_explicitly_unconfirmed() {
         let now = Instant::now();
         let mut capture = RawCliCapture::new("unknown CLI", now);

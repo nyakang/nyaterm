@@ -194,7 +194,10 @@
     "invalidScreenSettings": "請輸入 128～2560 的邊長、1～120 的影格率及 0.1～100 Mbps 的位元率。"
   },
   "mcp": {
-    "confirmShellReady": "已恢復 Shell，確認允許自動執行"
+    "confirmShellReady": "已恢復 Shell，確認允許自動執行",
+    "confirmPosixShell": "確認目前為 POSIX Shell",
+    "confirmPosixShellBody": "請先確認目前的終端機停在 Bash 等 POSIX Shell 的提示字元處。自動指令會在此工作階段使用 Shell 語法。手動輸入或重新連線後，確認會失效。",
+    "revokePosixShell": "撤銷 POSIX Shell 確認"
   },
   "tray": {
     "show": "顯示最近使用的視窗",

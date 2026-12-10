@@ -194,7 +194,10 @@
     "invalidScreenSettings": "Enter a size from 128 to 2560, FPS from 1 to 120, and bit rate from 0.1 to 100 Mbps."
   },
   "mcp": {
-    "confirmShellReady": "I have recovered the shell; allow automatic commands"
+    "confirmShellReady": "I have recovered the shell; allow automatic commands",
+    "confirmPosixShell": "Confirm POSIX Shell",
+    "confirmPosixShellBody": "Confirm only when this terminal is at a POSIX shell prompt, such as Bash. Automatic commands will use shell syntax in this session. Manual terminal input or reconnecting clears this confirmation.",
+    "revokePosixShell": "Revoke POSIX Shell Confirmation"
   },
   "tray": {
     "show": "Show Most Recent Window",

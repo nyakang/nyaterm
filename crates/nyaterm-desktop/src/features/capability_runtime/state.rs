@@ -29,6 +29,8 @@ impl CapabilityRuntimeState {
         // jobs before discarding the owner-to-generation association.
         self.terminal_executions
             .request_owner_background_shutdown(owner);
+        self.terminal_executions
+            .cancel_unbounded_inline_jobs_for_owner(owner);
     }
 
     pub(super) fn read_output(
@@ -87,6 +89,8 @@ impl CapabilityRuntimeState {
             self.file_transfers.cancel_owner(&owner);
             self.terminal_executions
                 .request_owner_background_shutdown(&owner);
+            self.terminal_executions
+                .cancel_unbounded_inline_jobs_for_owner(&owner);
             for request in self.connection_disconnected(&owner) {
                 let _ = request.reply.send(Err(rpc_failure(
                     "cancelled",
