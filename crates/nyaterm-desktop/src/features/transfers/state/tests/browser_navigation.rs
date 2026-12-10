@@ -37,6 +37,19 @@ fn navigation_selection_uses_visible_sorted_rows_and_the_actual_parent_offset() 
                 entries.push(file_entry(&format!("{path}/.item-hidden")));
                 entries.push(file_entry(&format!("{path}/another")));
                 state.replace_browser_entries_for_test(entries);
+                assert!(
+                    state
+                        .restore_browser_navigation_selection(&target.identity_key(), false)
+                        .is_none()
+                );
+                let (key, source) = state.request_browser_projection(false).unwrap();
+                let projected =
+                    crate::features::transfers::BrowserFilterCache::project(&key, &source);
+                assert!(state.finish_browser_projection(key, projected, false));
+                assert_eq!(
+                    state.browser.selected_remote_path,
+                    Some(target.identity_key())
+                );
                 // Exercise both identity-based requests and legacy display paths.
                 for requested in [target.path.clone(), target.identity_key()] {
                     assert_eq!(
@@ -156,5 +169,40 @@ fn raw_identity_disambiguates_entries_that_share_a_display_path() {
     assert_ne!(
         state.browser.selected_remote_path,
         Some(first.identity_key())
+    );
+}
+
+#[test]
+fn user_selection_cancels_navigation_reveal_waiting_for_background_projection() {
+    let cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let mut state = transfer_state(&cx);
+    state.begin_browser_directory_load("/srv".into());
+    state.replace_browser_entries_for_test(
+        (0..2000)
+            .map(|i| file_entry(&format!("/srv/item{i}")))
+            .collect(),
+    );
+    assert!(
+        state
+            .restore_browser_navigation_selection("/srv/item1500", true)
+            .is_none()
+    );
+    let (key, source) = state.request_browser_projection(true).unwrap();
+    state.select_browser_entry("/srv/item1".into());
+    let rows = crate::features::transfers::BrowserFilterCache::project(&key, &source);
+    assert!(state.finish_browser_projection(key, rows, true));
+    assert_eq!(
+        state.browser.selected_remote_path.as_deref(),
+        Some("/srv/item1")
+    );
+    assert!(
+        state
+            .browser
+            .list_scroll
+            .0
+            .borrow()
+            .deferred_scroll_to_item
+            .is_none()
     );
 }

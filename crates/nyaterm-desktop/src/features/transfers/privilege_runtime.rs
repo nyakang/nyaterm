@@ -445,6 +445,9 @@ impl NyaTermApp {
         }
         for alias in &aliases {
             self.transfer.invalidate_browser_navigation(alias);
+            self.transfer.directory_browser.invalidate_endpoint(
+                &crate::features::file_manager::PaneEndpoint::Session(alias.to_string()),
+            );
             self.transfer.remove_browser_session_cache(alias);
         }
         self.transfer.invalidate_file_readers(&aliases);

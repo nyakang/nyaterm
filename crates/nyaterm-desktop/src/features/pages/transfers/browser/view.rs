@@ -225,13 +225,13 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
         let current_browser_path = normalized_transfer_browser_path(&browser.path);
         let has_parent_entry =
             can_transfer && !transfer_browser_path_is_root(&current_browser_path);
-        let show_list_scrollbar = can_transfer && !browser.loading && !visible_entries.is_empty();
+        let show_list_scrollbar = can_transfer && !visible_entries.is_empty();
         let auto_sync_cwd = browser.auto_sync_cwd_enabled;
         let auto_cwd_tracking_available = can_transfer
             && browser.connection_id.is_some()
             && (browser.cwd_tracking.can_follow() || auto_sync_cwd);
         let external_drop_hover = browser.external_drop_hover;
-        let rows: AnyElement = if browser.loading {
+        let rows: AnyElement = if browser.loading && browser.all_entries.is_empty() {
             div()
                 .flex()
                 .flex_col()
@@ -729,6 +729,8 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                             .gap_3()
                             .text_size(px(11.))
                             .text_color(rgb(palette.text_muted))
+                            .when(browser.loading, |this| this.child(format!("{} · {}", t!("fileExplorer.loading"), browser.all_entries.len())))
+                            .when_some(browser.error.as_ref(), |this, error| this.child(truncate_preview(error, 120)))
                             .when(
                                 !browser.loading
                                     && browser.error.is_none()

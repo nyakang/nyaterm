@@ -218,6 +218,7 @@ impl NyaTermApp {
         }
         let event_finished = matches!(event.event, TransferJobEvent::Finished(_));
         if event_finished {
+            self.transfer.directory_cancellations.remove(&event.id);
             self.transfer.browser.navigation_handles.remove(&event.id);
         }
         let Some((job_index, mut job)) = self.transfer.take_transfer_job_for_event(&event.id)
@@ -240,6 +241,39 @@ impl NyaTermApp {
         let mut dirty = false;
         let event_id = event.id.clone();
         let job_session_id = job.session_id.clone();
+        if event_finished
+            && matches!(
+                &job.kind,
+                TransferJobKind::Upload { .. }
+                    | TransferJobKind::Rename { .. }
+                    | TransferJobKind::Move { .. }
+                    | TransferJobKind::Delete { .. }
+                    | TransferJobKind::SendTo { .. }
+                    | TransferJobKind::Mkdir { .. }
+                    | TransferJobKind::CreateFile { .. }
+                    | TransferJobKind::Symlink { .. }
+                    | TransferJobKind::UpdateProperties { .. }
+                    | TransferJobKind::SaveEditor { .. }
+            )
+        {
+            if let Some(session) = &job_session_id {
+                self.transfer.directory_browser.invalidate_endpoint(
+                    &crate::features::file_manager::PaneEndpoint::Session(session.clone()),
+                );
+            }
+            if let TransferJobEvent::Finished(Ok(TransferJobOutput::Sent {
+                target_session_id,
+                ..
+            })) = &event.event
+            {
+                self.transfer.directory_browser.invalidate_endpoint(
+                    &crate::features::file_manager::PaneEndpoint::Session(
+                        target_session_id.clone(),
+                    ),
+                );
+            }
+        }
+
         if let (TransferJobKind::Delete { batch_id, .. }, TransferJobEvent::Finished(result)) =
             (&job.kind, &event.event)
         {

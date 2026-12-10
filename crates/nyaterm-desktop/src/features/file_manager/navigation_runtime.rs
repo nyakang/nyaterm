@@ -96,6 +96,7 @@ impl NyaTermApp {
             let pane = workspace.pane_mut(pane_id);
             pane.menu_request = pane.menu_request.wrapping_add(1);
             pane.open_path_menu(PanePathMenu::Children {
+                cancellation: None,
                 path: path.clone(),
                 branch,
                 request: pane.menu_request,
@@ -106,6 +107,53 @@ impl NyaTermApp {
             (pane.generation, pane.menu_request)
         });
         let service = self.file_browser_service_for_endpoint(&endpoint);
+        if let Ok(nyaterm_files::file_browser::FileBrowserService::Remote(_)) = &service {
+            let service = service.expect("checked service");
+            let key = crate::features::transfers::directory_browser::DirectoryKey::new(
+                endpoint.clone(),
+                access_generation,
+                &service,
+                &path,
+            );
+            let mut subscription = self.transfer.directory_browser.request(
+                key,
+                path.clone(),
+                service,
+                &self.blocking_jobs,
+            );
+            workspace.update(cx, |workspace, _| {
+                if let Some(PanePathMenu::Children { cancellation, .. }) =
+                    &mut workspace.pane_mut(pane_id).path_menu
+                {
+                    *cancellation = Some(subscription.cancellation().drop_guard());
+                }
+            });
+            let workspace = workspace.downgrade();
+            cx.spawn(async move |app, cx| {
+                loop {
+                    let snapshot = subscription.snapshot();
+                    let complete = (snapshot.complete && !snapshot.cached) || snapshot.finished;
+                    let keep = app.update(cx, |app, cx| {
+                        if endpoint.session_id().and_then(|id| app.file_access_generation(id)) != access_generation { return false; }
+                        let Some(workspace) = workspace.upgrade() else { return false };
+                        workspace.update(cx, |workspace, cx| {
+                            let pane = workspace.pane_mut(pane_id);
+                            if pane.generation != generation || pane.endpoint != endpoint
+                                || !matches!(&pane.path_menu, Some(PanePathMenu::Children { request: current, .. }) if *current == request) { return false; }
+                            if snapshot.complete || snapshot.cached || !snapshot.entries.is_empty() || snapshot.error.is_some() {
+                                let result = snapshot.error.clone().map_or_else(|| Ok(snapshot.entries.as_ref().clone()), Err);
+                                pane.apply_children_result(generation, &endpoint, request, &path, result);
+                                cx.notify();
+                            }
+                            true
+                        })
+                    }).unwrap_or(false);
+                    if !keep || complete || !subscription.changed().await { break; }
+                }
+            }).detach();
+            return;
+        }
+
         let task = self.blocking_jobs.submit_task("file-manager-children", {
             let path = path.clone();
             move |_| {

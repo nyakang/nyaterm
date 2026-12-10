@@ -36,6 +36,7 @@ pub(in crate::features) use crate::features::transfers::file_operations::FileOpe
 pub(super) enum PanePathMenu {
     Paths(Vec<(String, RemoteFilePath)>),
     Children {
+        cancellation: Option<tokio_util::sync::DropGuard>,
         path: RemoteFilePath,
         branch: Option<RemoteFilePath>,
         request: u64,
@@ -61,6 +62,8 @@ pub(in crate::features) struct PaneNavigationSnapshot {
 }
 
 pub(in crate::features) struct BrowserPaneState {
+    pub directory_cancellation: Option<tokio_util::sync::CancellationToken>,
+    pub pending_links: Arc<HashSet<String>>,
     pub endpoint: PaneEndpoint,
     pub path: RemoteFilePath,
     pub home_dir: String,
@@ -103,9 +106,19 @@ pub(in crate::features) struct BrowserPaneState {
     visibility_filter: Option<(String, bool)>,
 }
 
+impl Drop for BrowserPaneState {
+    fn drop(&mut self) {
+        if let Some(cancel) = self.directory_cancellation.take() {
+            cancel.cancel();
+        }
+    }
+}
+
 impl BrowserPaneState {
     pub(in crate::features) fn new(endpoint: PaneEndpoint, focus: FocusHandle) -> Self {
         Self {
+            directory_cancellation: None,
+            pending_links: Arc::default(),
             endpoint,
             path: RemoteFilePath::new(String::new()),
             home_dir: String::new(),
@@ -217,6 +230,42 @@ impl BrowserPaneState {
         }
     }
 
+    pub(in crate::features) fn request_projection(
+        &mut self,
+        show_hidden: bool,
+    ) -> Option<(BrowserFilterKey, Arc<Vec<SftpFileEntry>>)> {
+        let key = BrowserFilterKey::new(
+            &self.entries,
+            &self.search,
+            show_hidden,
+            self.sort_column,
+            self.sort_direction,
+        );
+        self.filter.request(key, &self.entries)
+    }
+    pub(in crate::features) fn finish_projection(
+        &mut self,
+        key: BrowserFilterKey,
+        entries: Arc<[SftpFileEntry]>,
+        show_hidden: bool,
+    ) -> bool {
+        let current = BrowserFilterKey::new(
+            &self.entries,
+            &self.search,
+            show_hidden,
+            self.sort_column,
+            self.sort_direction,
+        );
+        if current != key {
+            return self.filter.discard_pending(&key);
+        }
+        if !self.filter.finish(key, entries, &self.list_scroll, 1) {
+            return false;
+        }
+        self.restore_navigation_selection(show_hidden);
+        true
+    }
+
     pub(in crate::features) fn visible_entries(
         &mut self,
         show_hidden: bool,
@@ -237,7 +286,8 @@ impl BrowserPaneState {
             self.sort_column,
             self.sort_direction,
         );
-        self.filter.entries(key, &self.entries)
+        self.filter
+            .entries_with_scroll(key, &self.entries, &self.list_scroll, 1)
     }
 
     pub(in crate::features) fn capture_navigation(&self) -> PaneNavigationSnapshot {
@@ -257,6 +307,7 @@ impl BrowserPaneState {
     }
 
     pub(in crate::features) fn restore_navigation(&mut self, snapshot: PaneNavigationSnapshot) {
+        self.filter = Default::default();
         self.path = snapshot.path;
         self.home_dir = snapshot.home_dir;
         self.entries = snapshot.entries;
@@ -274,18 +325,25 @@ impl BrowserPaneState {
     }
 
     pub(in crate::features) fn begin_load(&mut self, path: RemoteFilePath) -> u64 {
+        if let Some(cancel) = self.directory_cancellation.take() {
+            cancel.cancel();
+        }
+        self.pending_links = Arc::default();
         self.generation = self.generation.wrapping_add(1);
         self.path_menu = None;
         self.path_editing = false;
         self.completion.reset();
         // All navigation entry points share this intent, including breadcrumbs and history.
-        self.select_after_load = (self.endpoint.kind() == FileBrowserBackendKind::Remote
+        let select_after_load = (self.endpoint.kind() == FileBrowserBackendKind::Remote
             && self.path != path
             && self.path.parent().is_ok_and(|parent| parent == path))
         .then(|| self.path.identity_key());
         if self.path != path {
+            self.filter = Default::default();
+            self.entries = Arc::new(Vec::new());
             self.clear_selection();
         }
+        self.select_after_load = select_after_load;
         self.path = path;
         self.loading = true;
         self.error = None;
@@ -321,18 +379,7 @@ impl BrowserPaneState {
         {
             self.selected_path = None;
         }
-        if let Some(identity) = self.select_after_load.take() {
-            let visible = self.visible_entries(show_hidden);
-            if let Some(index) = visible
-                .iter()
-                .position(|entry| entry.matches_identity(&identity))
-            {
-                self.select_entry(visible[index].identity_key());
-                // The first list row is the parent-directory entry (`..`).
-                self.list_scroll
-                    .scroll_to_item(index + 1, gpui::ScrollStrategy::Nearest);
-            }
-        }
+        self.restore_navigation_selection(show_hidden);
         self.loading = false;
         self.error = None;
         self.disconnected = false;
@@ -347,6 +394,33 @@ impl BrowserPaneState {
             self.record_history(self.path.clone());
         }
         true
+    }
+
+    fn restore_navigation_selection(&mut self, show_hidden: bool) {
+        // Updating visibility clears the old selection, but this navigation's
+        // reveal still needs to resolve against the newly filtered rows.
+        let intent = self.select_after_load.take();
+        let visible = self.visible_entries(show_hidden);
+        self.select_after_load = intent;
+        let key = BrowserFilterKey::new(
+            &self.entries,
+            &self.search,
+            show_hidden,
+            self.sort_column,
+            self.sort_direction,
+        );
+        if !self.filter.is_ready(&key) {
+            return;
+        }
+        if let Some(identity) = self.select_after_load.take()
+            && let Some(index) = visible
+                .iter()
+                .position(|entry| entry.matches_identity(&identity))
+        {
+            self.select_entry(visible[index].identity_key());
+            self.list_scroll
+                .scroll_to_item(index + 1, gpui::ScrollStrategy::Nearest);
+        }
     }
 
     pub(in crate::features) fn apply_error(
@@ -375,6 +449,12 @@ impl BrowserPaneState {
         if self.endpoint == endpoint {
             return;
         }
+        if let Some(cancel) = self.directory_cancellation.take() {
+            cancel.cancel();
+        }
+        self.filter = Default::default();
+        self.visibility_filter = None;
+        self.pending_links = Arc::default();
         let mut snapshot = self.capture_navigation();
         snapshot.loading = false;
         snapshot.selected_path = None;
@@ -433,6 +513,7 @@ impl BrowserPaneState {
     }
 
     pub(in crate::features) fn select_entry(&mut self, path: String) {
+        self.select_after_load = None;
         self.selection_anchor = Some(path.clone());
         self.selected_path = Some(path.clone());
         self.selected_paths.clear();
@@ -440,6 +521,7 @@ impl BrowserPaneState {
     }
 
     pub(in crate::features) fn toggle_mark(&mut self, path: String) {
+        self.select_after_load = None;
         if !self.selected_paths.remove(&path) {
             self.selected_paths.insert(path.clone());
         }
@@ -456,6 +538,7 @@ impl BrowserPaneState {
     }
 
     pub(in crate::features) fn clear_selection(&mut self) {
+        self.select_after_load = None;
         self.selected_path = None;
         self.selection_anchor = None;
         self.selected_paths.clear();
@@ -468,6 +551,7 @@ impl BrowserPaneState {
         range: bool,
         visible: &[SftpFileEntry],
     ) {
+        self.select_after_load = None;
         if range {
             let anchor = self
                 .selection_anchor
@@ -739,6 +823,11 @@ mod tests {
                     entries.push(directory);
                 }
                 assert!(pane.apply_listing(generation, &endpoint, &parent, entries, false));
+                assert!(pane.selected_path.is_none());
+                let (key, source) = pane.request_projection(false).unwrap();
+                let projected =
+                    crate::features::transfers::BrowserFilterCache::project(&key, &source);
+                assert!(pane.finish_projection(key, projected, false));
                 assert_eq!(pane.selected_path, Some(child.identity_key()));
                 assert_eq!(pane.selected_paths.len(), 1);
                 assert_eq!(pane.selection_anchor, Some(child.identity_key()));

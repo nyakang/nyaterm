@@ -36,15 +36,16 @@ impl NyaTermApp {
                 .transfer
                 .browser_navigation_job_running_for_session(&session_id))
         .then(|| self.transfer_tree_current_path(backend));
-        let Some(path) = self
-            .transfer
-            .next_tree_listing_path(&session_id, navigation_path.as_ref())
-        else {
-            return;
-        };
         let service = match self.active_file_browser_service() {
             Ok(service) => service,
             Err(_) => return,
+        };
+        let Some(path) = self.transfer.next_tree_listing_path(
+            &session_id,
+            navigation_path.as_ref(),
+            service.browse_parallelism(),
+        ) else {
+            return;
         };
         let Some(generation) = self
             .transfer
@@ -82,6 +83,14 @@ impl NyaTermApp {
         if let Some(requests) = self.transfer.browser.directory_requests.as_mut() {
             requests.push((id, path));
             cx.notify();
+            return;
+        }
+        if matches!(
+            service,
+            nyaterm_files::file_browser::FileBrowserService::Remote(_)
+        ) {
+            self.start_progressive_transfer_listing(id, path, service, cx);
+            self.request_missing_expanded_tree_listings(cx);
             return;
         }
         let tx = self.transfer.transfer_event_sender();

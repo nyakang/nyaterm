@@ -164,7 +164,7 @@ rustls = { version = "0.23.43", default-features = false, features = ["aws_lc_rs
 rustls-native-certs = "0.8.4"
 tokio-rustls = "0.26.5"
 russh = { git = "https://github.com/nyakang/russh", rev = "c61abddc0a1127aa7b71e30eee0bf77262353e9f", features = ["des", "dsa"] }
-russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "2dc1ddef2365d4b77b2025586ce0cc2c72265b53" }
+russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "3ed2a36c5e501e2c9bb3107cb1d25a24528e735a" }
 rusty-leveldb = "4.0"
 rust-embed = { version = "8.11", features = ["include-exclude", "debug-embed"] }
 rust-i18n = "4.2"

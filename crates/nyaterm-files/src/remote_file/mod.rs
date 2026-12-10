@@ -632,6 +632,38 @@ impl RemoteFileService {
         self.list_dir_path(&RemoteFilePath::new(path.as_ref()))
     }
 
+    pub fn browse_directory(
+        &self,
+        path: &RemoteFilePath,
+        control: crate::sftp::SftpTransferControl,
+        sink: crate::file_browser::browse::BrowseSink,
+    ) -> anyhow::Result<()> {
+        use crate::file_browser::browse::BrowseEvent;
+        control.check_cancelled()?;
+        if self.backend()? == RemoteFileBackendKind::Sftp {
+            return self.sftp()?.browse_directory(path, control, sink);
+        }
+        let entries = self.list_dir_path(path)?;
+        control.check_cancelled()?;
+        let links = entries
+            .iter()
+            .filter(|entry| entry.is_symlink())
+            .map(|entry| (entry.identity_key(), entry.is_directory()))
+            .collect();
+        sink(BrowseEvent::Entries(entries));
+        sink(BrowseEvent::Links(links));
+        sink(BrowseEvent::Complete);
+        Ok(())
+    }
+
+    pub fn browse_parallelism(&self) -> usize {
+        if self.config.sftp.compatibility_mode {
+            1
+        } else {
+            2
+        }
+    }
+
     pub fn list_dir_path(&self, path: &RemoteFilePath) -> anyhow::Result<Vec<SftpFileEntry>> {
         match self.backend()? {
             RemoteFileBackendKind::Sftp => self.sftp()?.list_dir_path(path),
