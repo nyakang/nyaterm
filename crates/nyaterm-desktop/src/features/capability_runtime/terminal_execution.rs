@@ -609,15 +609,11 @@ impl NyaTermApp {
         result
     }
 
-    pub(in crate::features) fn dispatch_shared_terminal_execute(
-        &mut self,
-        request: CapabilityRequest,
-        session_id: String,
-        cx: &mut Context<Self>,
-    ) {
-        let mut args: TerminalExecuteArgs = serde_json::from_value(request.arguments.clone())
-            .expect("validated terminal arguments");
-        let policy = request
+    pub(super) fn terminal_execution_policy(
+        &self,
+        request: &CapabilityRequest,
+    ) -> TerminalExecutionPolicy {
+        request
             .terminal_plan
             .map(|plan| plan.policy)
             .unwrap_or_else(|| match &request.caller {
@@ -634,7 +630,18 @@ impl NyaTermApp {
                     self.ai.settings_config().external_mcp.terminal_display_mode,
                     self.ai.settings_config().terminal_output_lines,
                 ),
-            });
+            })
+    }
+
+    pub(in crate::features) fn dispatch_shared_terminal_execute(
+        &mut self,
+        request: CapabilityRequest,
+        session_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        let mut args: TerminalExecuteArgs = serde_json::from_value(request.arguments.clone())
+            .expect("validated terminal arguments");
+        let policy = self.terminal_execution_policy(&request);
         let default_timeout = if matches!(&request.caller, CapabilityCaller::Native { .. }) {
             self.ai
                 .run_settings()
