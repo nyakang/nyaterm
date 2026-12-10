@@ -1,0 +1,22 @@
+name: Native macOS browser
+on:
+  pull_request:
+    paths:
+      - 'crates/nyaterm-browser/**'
+      - '.github/workflows/browser-native.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wkwebview:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: browser-native-macos
+      - run: cargo test -p nyaterm-browser --locked
+      - run: cargo run -p nyaterm-browser --example macos_host --locked
