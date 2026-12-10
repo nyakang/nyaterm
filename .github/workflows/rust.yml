@@ -7,9 +7,9 @@ on:
   merge_group:
     types: [checks_requested]
   push:
-    branches: [main, migration/gpui]
+    branches: [main, migration/gpui, migration/standalone-gpui]
   pull_request:
-    branches: [main, migration/gpui]
+    branches: [main, migration/gpui, migration/standalone-gpui]
     types: [opened, synchronize, reopened, labeled]
 
 # No paths filter on purpose. A workflow filtered out by `paths` never runs, so its
