@@ -1428,7 +1428,10 @@ fn connection_editor_icon_picker_scrolls_custom_icons_without_moving_actions(
     }
     let popup_with_seven_custom = vcx
         .debug_bounds("connection-editor-icon-popover-content")
-        .expect("icon picker should grow with seven custom icons");
+        .expect("icon picker should remain open with seven custom icons");
+    let grid_with_seven_custom = vcx
+        .debug_bounds("connection-editor-icon-grid")
+        .expect("custom icons should render inside the grid");
     let first_custom_icon = vcx
         .debug_bounds("connection-editor-custom-icon-first")
         .expect("first custom icon should render");
@@ -1436,9 +1439,16 @@ fn connection_editor_icon_picker_scrolls_custom_icons_without_moving_actions(
         .debug_bounds("connection-editor-custom-image-first")
         .expect("image inside first custom icon should render");
     assert_eq!(first_custom_image.left() - first_custom_icon.left(), px(6.));
+    // Seven additional icons add one row, but the viewport may already be
+    // capped with the built-in catalog. Keep this independent of catalog size.
+    assert_eq!(
+        grid_with_seven_custom.size.height - grid_without_custom.size.height,
+        px(32.)
+    );
     assert_eq!(
         popup_with_seven_custom.size.height - popup_without_custom.size.height,
-        px(28.)
+        grid_with_seven_custom.size.height.min(px(316.))
+            - grid_without_custom.size.height.min(px(316.))
     );
 
     vcx.update(|_, cx| {
@@ -1462,12 +1472,15 @@ fn connection_editor_icon_picker_scrolls_custom_icons_without_moving_actions(
     let auto_detect_before = vcx
         .debug_bounds("connection-editor-icon-auto-detect")
         .expect("auto-detect action should render below the icon grid");
-    assert_eq!(grid_without_custom.size.height, px(252.));
-    assert!(grid_before.size.height > px(280.));
+    assert_eq!(
+        grid_before.size.height - grid_without_custom.size.height,
+        px(64.)
+    );
+    assert!(grid_before.size.height > px(316.));
     assert!(popup_before.right() - rightmost_icon.right() >= px(25.));
     assert_eq!(
         popup_before.size.height - popup_without_custom.size.height,
-        px(28.)
+        grid_before.size.height.min(px(316.)) - grid_without_custom.size.height.min(px(316.))
     );
     vcx.simulate_event(ScrollEvent {
         position: point(grid_before.left() + px(20.), grid_before.top() + px(20.)),

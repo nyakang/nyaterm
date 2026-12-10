@@ -21,19 +21,24 @@ const DISTRO_MATCHES: &[(&[&str], &str)] = &[
     (&["alma linux", "almalinux"], "alma"),
     (&["alpine"], "alpine"),
     (&["anolis"], "anolis"),
+    (&["fnos", "feiniu", "飞牛"], "fnos"),
     (&["arch linux", "arch-linux", "archlinux", "arch"], "arch"),
     (&["centos", "cent os"], "centos"),
     (&["debian"], "debian"),
     (&["deepin"], "deepin"),
     (&["fedora"], "fedora"),
+    (&["gentoo"], "gentoo"),
+    (&["h3c"], "h3c"),
     (&["huawei", "opencloudos"], "huawei"),
     (&["kali"], "kali"),
     (&["kylin"], "kylin"),
     (&["linux mint", "linuxmint"], "mint"),
+    (&["manjaro"], "manjaro"),
     (&["nixos", "nix os"], "nixos"),
     (&["open euler", "openeuler"], "openeuler"),
     (&["openwrt", "open-wrt"], "openwrt"),
     (&["opensuse", "open suse", "sles", "suse"], "opensuse"),
+    (&["raspberry pi", "raspbian"], "raspberrypi"),
     (&["rocky"], "rocky"),
     (&["tencent", "tlinux"], "tencentos"),
     (&["ubuntu"], "ubuntu"),
@@ -140,6 +145,15 @@ mod tests {
         assert_eq!(infer("Amazon Linux 2023"), Some("aws"));
         assert_eq!(infer("Kylin V10"), Some("kylin"));
         assert_eq!(infer("UnionTech OS Server 20"), Some("uos"));
+        assert_eq!(infer("fnOS 1.0"), Some("fnos"));
+        assert_eq!(infer("飞牛 fnOS"), Some("fnos"));
+        assert_eq!(infer("飞牛 OS"), Some("fnos"));
+        assert_eq!(infer("Feiniu OS"), Some("fnos"));
+        assert_eq!(infer("Raspbian GNU/Linux 12"), Some("raspberrypi"));
+        assert_eq!(infer("Gentoo Linux"), Some("gentoo"));
+        assert_eq!(infer("Manjaro Linux"), Some("manjaro"));
+        assert_eq!(infer("Raspberry Pi OS"), Some("raspberrypi"));
+        assert_eq!(infer("H3C Linux"), Some("h3c"));
     }
 
     #[test]
