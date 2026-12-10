@@ -597,6 +597,34 @@ define_class!(
     unsafe impl NSObjectProtocol for HostBox {}
 );
 
+/// Owns a main-thread reference while the worker is queued or retiring. The
+/// address is only dereferenced on AppKit's thread, including during Drop.
+pub(crate) struct ParentLease(usize);
+
+impl ParentLease {
+    pub(crate) fn retain(pointer: u64) -> std::io::Result<Self> {
+        MainThreadMarker::new()
+            .ok_or_else(|| std::io::Error::other("WKWebView must be started on the main thread"))?;
+        let parent = unsafe { Retained::retain(pointer as *mut NSView) }
+            .ok_or_else(|| std::io::Error::other("WKWebView requires a parent view"))?;
+        Ok(Self(Retained::into_raw(parent) as usize))
+    }
+}
+
+impl Drop for ParentLease {
+    fn drop(&mut self) {
+        let pointer = self.0;
+        let release = move || {
+            drop(unsafe { Retained::from_raw(pointer as *mut NSView) });
+        };
+        if MainThreadMarker::new().is_some() {
+            release();
+        } else {
+            DispatchQueue::main().exec_async(release);
+        }
+    }
+}
+
 /// Creates the webview on the main thread and returns the pointer the worker
 /// thread keeps across dispatch boundaries.
 ///
