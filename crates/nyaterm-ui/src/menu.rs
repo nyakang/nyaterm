@@ -266,7 +266,8 @@ impl NyaMenuItem {
     }
 
     pub fn shortcut(mut self, shortcut: impl Into<SharedString>) -> Self {
-        self.shortcut = Some(shortcut.into());
+        let shortcut = shortcut.into();
+        self.shortcut = (!shortcut.is_empty()).then_some(shortcut);
         self
     }
 

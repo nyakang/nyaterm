@@ -111,6 +111,10 @@ impl ShortcutBinding {
     pub(crate) fn contains(&self, chord: &ShortcutChord) -> bool {
         self.chords.contains(chord)
     }
+
+    pub(crate) fn is_indexed_template(&self) -> bool {
+        !self.chords.is_empty() && self.chords.iter().all(|chord| chord.keystroke().key == "1")
+    }
 }
 
 pub(crate) fn keystroke_to_hotkey_string(keystroke: &Keystroke) -> Option<String> {
@@ -137,6 +141,15 @@ pub(crate) fn format_hotkey_for_display(keys: &str) -> String {
         })
         .unwrap_or_else(|_| keys.to_string())
 }
+
+pub(crate) fn format_label_with_shortcut(label: &str, shortcut: &str) -> String {
+    if shortcut.is_empty() {
+        label.to_string()
+    } else {
+        format!("{label} ({shortcut})")
+    }
+}
+
 pub(crate) fn hotkey_keystrokes_for_display(keys: &str) -> Option<Vec<Keystroke>> {
     ShortcutBinding::parse(keys)
         .ok()
@@ -150,15 +163,6 @@ pub(crate) fn compact_indexed_hotkey_keystrokes_for_display(
         keystrokes[0].key_char = None;
     }
     keystrokes
-}
-pub(crate) fn is_indexed_shortcut_template(keys: &str) -> bool {
-    ShortcutBinding::parse(keys).is_ok_and(|binding| {
-        !binding.chords().is_empty()
-            && binding
-                .chords()
-                .iter()
-                .all(|chord| chord.keystroke().key == "1")
-    })
 }
 pub(super) fn parse_chord(source: &str) -> Result<ShortcutChord, String> {
     let mut modifiers = Modifiers::default();
