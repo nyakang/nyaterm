@@ -183,6 +183,10 @@ jobs:
         run: cargo fmt --manifest-path examples/plugins/guests/Cargo.toml --all -- --check
 
       - name: Build SDK guests and test regenerated components
+        # The wasm linker runs directly and cannot accept the native C-driver
+        # -fuse-ld flag installed by setup-rust. Encoded flags take precedence.
+        env:
+          CARGO_ENCODED_RUSTFLAGS: ''
         run: python scripts/plugins/build.py --fixtures --check
 
       - name: Verify packaged SDK

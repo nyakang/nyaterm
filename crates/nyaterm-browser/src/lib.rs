@@ -3,9 +3,12 @@
 
 mod commands;
 pub mod error;
+#[cfg(target_os = "macos")]
+mod host_macos;
 pub mod process;
 pub mod profile;
 pub mod protocol;
+pub mod runtime;
 mod supervisor;
 pub mod viewport;
 
@@ -19,3 +22,18 @@ pub use protocol::{
 };
 pub use supervisor::BrowserHelper;
 pub use viewport::{DEFAULT_HEARTBEAT, SurfaceState, SurfaceSync};
+
+/// The macOS version this process runs on, `0` elsewhere.
+///
+/// Proxy policy is a pure function of the platform and this number (macOS 14
+/// added the per-data-store proxy configuration the loopback relay needs), so
+/// the desktop asks here instead of guessing from `cfg!` alone.
+#[cfg(target_os = "macos")]
+pub fn macos_major_version() -> i64 {
+    host_macos::os_major_version()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn macos_major_version() -> i64 {
+    0
+}

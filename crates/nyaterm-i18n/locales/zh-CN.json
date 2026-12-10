@@ -1074,6 +1074,8 @@
     "encodingFollowGlobal": "跟随全局设置",
     "browserOpened": "已在系统浏览器中打开 %{host}",
     "browserOpenFailed": "无法打开 %{name}：%{error}",
+    "browserExternalLimited": "已在系统浏览器中打开；连接的认证、代理或证书设置不会在外部浏览器中生效",
+    "browserProxyExternalFallback": "此平台的内嵌浏览器无法应用连接代理，已改用系统浏览器打开；代理设置不会在外部浏览器中生效",
     "skippedUnsupported": "有 %{count} 条连接记录无法读取，原始数据仍保留。请升级应用或恢复有效备份；完整备份已被阻止。"
   },
   "credentialAutofill": {
@@ -1476,8 +1478,10 @@
     "browserOpenModeAuto": "自动",
     "browserOpenModeEmbedded": "内嵌标签页",
     "browserOpenModeExternal": "系统浏览器",
-    "browserOpenModeHint": "Windows 内嵌模式使用独立安装的浏览器组件。系统浏览器仅打开网址，不能应用连接设置。",
-    "browserEmbeddedUnavailable": "此系统不支持内嵌浏览器。可选择系统浏览器打开普通网址，但它无法应用连接的代理、认证或证书设置。",
+    "browserOpenModeHint": "内嵌模式使用平台原生浏览器组件（Windows 为 WebView2，macOS 为 WKWebView，Linux X11 为 WebKitGTK）。系统浏览器仅打开网址，不能应用连接设置；Wayland 会自动降级为系统浏览器。",
+    "browserEmbeddedUnavailable": "此系统不支持内嵌浏览器（例如 Wayland 会话）。可选择系统浏览器打开普通网址，但它无法应用连接的代理、认证或证书设置。",
+    "browserNetworkDescription": "内嵌页面会通过所选代理或 SSH 跳板访问该地址。带认证的代理、ProxyCommand 与跳板机都经由独立的本地回环中继，凭据不会进入浏览器；跳板机优先于代理。改用系统浏览器打开时该路由不生效。",
+    "browserProxyEmbeddedUnavailable": "此平台的内嵌浏览器无法应用连接代理（macOS 需要 14 或更高版本；Wayland 无法内嵌）。该连接将改用系统浏览器打开，代理设置不会生效。",
     "ftpNetworkRouteDescription": "选择跳板机时优先使用跳板，本页代理不参与连接。访问跳板所需的代理请在该 SSH 连接上配置。",
     "ftpNetworkPlaintextDescription": "代理与跳板设置会随连接一起保存。",
     "ftpSecurityModeInvalid": "FTP 安全模式无效。",
@@ -1658,7 +1662,7 @@
     "browserAllowInvalidCertificates": "信任不受信任的证书",
     "browserAllowInvalidCertificatesHint": "仅对初始网址的 origin（协议、主机和端口）放宽证书检查，不适用于跳转后的其他站点。此设置不会同步。",
     "browserAddressSchemeHint": "只输入主机名时按 https 打开（例如 esxi.lan:8443）。设备只开放 80 端口时请写全 http://。",
-    "browserAuthenticationLimits": "保存的账户仅用于初始网址同源的 HTTP 认证。网页表单自动填写、SSH 跳板和需要认证的代理暂不支持；现有自动填写设置仍会保留。"
+    "browserAuthenticationLimits": "保存的账户仅用于初始网址同源的 HTTP 认证。网页表单自动填写暂不支持，现有自动填写设置仍会保留；带认证的代理与 SSH 跳板可通过页面的本地代理中继使用。"
   },
   "dockerManager": {
     "actionRunning": "正在执行 Docker 操作...",
@@ -5759,7 +5763,7 @@
     "errorCredentialsRejectedAnonymous": "服务器拒绝了这次登录，但连接里只有密码、没有用户名。请补上用户名后保存，再点重试；若服务器要求 Windows 域认证（NTLM），用户名密码同样无效，请改用「用系统浏览器打开」。",
     "embeddedUnavailableFellBack": "内嵌打开不可用（未检测到 WebView2 运行库，或当前平台不支持），已改用系统浏览器打开。",
     "stop": "停止加载",
-    "jumpHostNotUsedForPages": "这个连接绑定的是跳板机隧道，内嵌页面暂时不会自动走它。请在连接的网络设置里改用「代理」，或先用系统浏览器打开。",
+    "proxyRelayFailed": "无法启动本地代理中继：%{error}。请检查连接的网络设置后重试。",
     "errorProcessExited": "页面进程已退出，页面被关闭了。点刷新可重新打开。",
     "actionBlocked": "此浏览器操作暂不支持：%{action}",
     "credentialsUnavailable": "无法读取所选浏览器凭据，请检查连接账户后重试。",

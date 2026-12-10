@@ -429,3 +429,221 @@ fn cancelling_conflicted_note_batch_close_keeps_all_tabs() {
     });
     editor.read_with(vcx, |editor, _| assert!(!editor.close_requested));
 }
+
+#[test]
+fn clean_deleted_note_tab_closes_and_clears_close_transaction() {
+    use nyaterm_notes_gpui::editor::SaveStatus;
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let root = TestConfigDir::new("nyaterm-note-close-deleted-clean");
+    let app = crate::features::test_support::app_with_visible_local_session(
+        &mut cx,
+        root.path(),
+        "fixture",
+    );
+    app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
+    let note = NoteDocument {
+        id: "deleted-clean-note".into(),
+        parent_id: None,
+        title: "Deleted".into(),
+        markdown: "saved".into(),
+        sort_order: 0,
+        revision: 1,
+        created_at_ms: 1,
+        updated_at_ms: 1,
+        extra: Default::default(),
+    };
+    let mut editor = None;
+    let (_, vcx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| {
+            NoteEditor::new(
+                app.clone(),
+                note,
+                ChildWindowSpec::document("Note".into(), 640., 480.).chrome(),
+                window,
+                cx,
+            )
+        });
+        editor = Some(view.clone());
+        nya_root(view, window, cx)
+    });
+    let editor = editor.unwrap();
+    app.update(vcx, |app, _| {
+        app.notes
+            .register_editor_view("deleted-clean-note".into(), editor.clone())
+    });
+    vcx.update(|_, cx| {
+        super::super::workspace::mount_editor(app.clone(), editor.clone(), false, cx)
+    });
+    editor.update(vcx, |editor, _| {
+        editor.dirty = false;
+        editor.status = SaveStatus::Deleted;
+    });
+    let note_key = crate::models::WorkspaceTabId::Note("deleted-clean-note".into()).layout_key();
+    let before = app.read_with(vcx, |app, _| app.workspace_tab_ids());
+    assert!(before.contains(&note_key));
+    app.update(vcx, |app, cx| {
+        app.request_workspace_tabs_close(before.clone(), None, cx)
+    });
+    vcx.run_until_parked();
+    app.read_with(vcx, |app, _| {
+        assert!(!app.workspace_tab_ids().contains(&note_key));
+        assert!(app.shell.workspace.editor_close.is_none());
+    });
+}
+
+#[test]
+fn deleted_note_with_unsaved_edits_cancels_without_native_window() {
+    use nyaterm_notes_gpui::editor::SaveStatus;
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let root = TestConfigDir::new("nyaterm-note-close-deleted-dirty");
+    let app = crate::features::test_support::app_with_visible_local_session(
+        &mut cx,
+        root.path(),
+        "fixture",
+    );
+    app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
+    let note = NoteDocument {
+        id: "deleted-dirty-note".into(),
+        parent_id: None,
+        title: "Deleted dirty".into(),
+        markdown: "unsaved".into(),
+        sort_order: 0,
+        revision: 1,
+        created_at_ms: 1,
+        updated_at_ms: 1,
+        extra: Default::default(),
+    };
+    let mut editor = None;
+    let (_, vcx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| {
+            NoteEditor::new(
+                app.clone(),
+                note,
+                ChildWindowSpec::document("Note".into(), 640., 480.).chrome(),
+                window,
+                cx,
+            )
+        });
+        editor = Some(view.clone());
+        nya_root(view, window, cx)
+    });
+    let editor = editor.unwrap();
+    app.update(vcx, |app, _| {
+        app.notes
+            .register_editor_view("deleted-dirty-note".into(), editor.clone())
+    });
+    vcx.update(|_, cx| {
+        super::super::workspace::mount_editor(app.clone(), editor.clone(), false, cx)
+    });
+    editor.update(vcx, |editor, _| {
+        editor.dirty = true;
+        editor.status = SaveStatus::Deleted;
+    });
+    let before = app.read_with(vcx, |app, _| app.workspace_tab_ids());
+    app.update(vcx, |app, cx| {
+        app.request_workspace_tabs_close(before.clone(), None, cx)
+    });
+    vcx.run_until_parked();
+    app.read_with(vcx, |app, cx| {
+        assert_eq!(app.workspace_tab_ids(), before);
+        assert!(app.shell.workspace.editor_close.is_none());
+        assert!(app.has_unconfirmed_editor_changes(cx));
+    });
+    editor.read_with(vcx, |editor, _| {
+        assert!(!editor.close_requested);
+        assert!(!editor.close_prompt_open);
+    });
+}
+
+#[test]
+fn marking_deleted_document_stops_autosave_and_disables_title() {
+    use nyaterm_notes_gpui::editor::SaveStatus;
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let root = TestConfigDir::new("nyaterm-note-deleted-autosave");
+    let app = crate::features::test_support::app_with_visible_local_session(
+        &mut cx,
+        root.path(),
+        "fixture",
+    );
+    app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
+    let note = NoteDocument {
+        id: "autosave-note".into(),
+        parent_id: None,
+        title: "Autosave".into(),
+        markdown: "draft".into(),
+        sort_order: 0,
+        revision: 1,
+        created_at_ms: 1,
+        updated_at_ms: 1,
+        extra: Default::default(),
+    };
+    let mut editor = None;
+    let (_, vcx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| {
+            NoteEditor::new(
+                app.clone(),
+                note,
+                ChildWindowSpec::document("Note".into(), 640., 480.).chrome(),
+                window,
+                cx,
+            )
+        });
+        editor = Some(view.clone());
+        nya_root(view, window, cx)
+    });
+    let editor = editor.unwrap();
+    editor.update(vcx, |editor, cx| {
+        editor.dirty = true;
+        editor.status = SaveStatus::Unsaved;
+        editor.mark_dirty(cx);
+        assert!(editor.debounce.is_some());
+        editor.mark_document_deleted(cx);
+        assert!(editor.debounce.is_none());
+        assert_eq!(editor.status, SaveStatus::Deleted);
+    });
+    vcx.run_until_parked();
+    editor.read_with(vcx, |editor, cx| {
+        assert!(editor.title.read(cx).is_disabled());
+    });
+}
+
+#[test]
+fn missing_parent_note_copy_falls_back_to_root() {
+    use nyaterm_core::{NoteFolder, NoteTreePayload};
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let root = TestConfigDir::new("nyaterm-note-copy-parent");
+    let app = crate::features::test_support::app_with_visible_local_session(
+        &mut cx,
+        root.path(),
+        "fixture",
+    );
+    app.update(&mut cx, |app, _| {
+        let generation = app.notes.begin_refresh();
+        assert!(app.notes.apply_load(
+            generation,
+            NoteTreePayload {
+                folders: vec![NoteFolder {
+                    id: "folder".into(),
+                    parent_id: None,
+                    name: "Folder".into(),
+                    sort_order: 0,
+                    created_at_ms: 1,
+                    updated_at_ms: 1,
+                    extra: Default::default(),
+                }],
+                notes: vec![],
+                ui: Default::default(),
+            },
+        ));
+        assert_eq!(
+            app.note_copy_parent(Some("folder".into())),
+            Some("folder".into())
+        );
+        assert_eq!(app.note_copy_parent(Some("missing".into())), None);
+        assert_eq!(app.note_copy_parent(None), None);
+    });
+}

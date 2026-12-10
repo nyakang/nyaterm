@@ -1074,6 +1074,8 @@
     "encodingFollowGlobal": "Follow Global Settings",
     "browserOpened": "Opened %{host} in the system browser",
     "browserOpenFailed": "Could not open %{name}: %{error}",
+    "browserExternalLimited": "Opened in the system browser; the connection's authentication, proxy or certificate settings do not apply there",
+    "browserProxyExternalFallback": "Embedded browsing on this platform cannot apply the connection proxy; opened in the system browser instead. Proxy settings do not apply there",
     "skippedUnsupported": "%{count} connection records could not be read. Their original data is retained. Upgrade the app or restore a valid backup; complete backup export is blocked."
   },
   "credentialAutofill": {
@@ -1476,8 +1478,10 @@
     "browserOpenModeAuto": "Automatic",
     "browserOpenModeEmbedded": "Embedded tab",
     "browserOpenModeExternal": "System browser",
-    "browserOpenModeHint": "Embedded mode on Windows uses an independently installed browser component. The system browser opens only the URL and cannot apply connection settings.",
-    "browserEmbeddedUnavailable": "Embedded browsing is unavailable on this system. The system browser can open plain URLs but cannot apply connection proxy, authentication or certificate settings.",
+    "browserOpenModeHint": "Embedded mode uses the platform native webview (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux X11). The system browser opens only the URL and cannot apply connection settings. Wayland degrades to the system browser.",
+    "browserEmbeddedUnavailable": "Embedded browsing is unavailable on this system (for example a Wayland session). The system browser can open plain URLs but cannot apply connection proxy, authentication or certificate settings.",
+    "browserNetworkDescription": "Embedded pages reach the address through the selected proxy or SSH jump host. Authenticated proxies, ProxyCommand and jump hosts work through a private local relay, so credentials never reach the browser. A jump host takes precedence over the proxy. The route does not apply when the connection opens in the system browser.",
+    "browserProxyEmbeddedUnavailable": "Embedded browsing cannot use the connection proxy on this platform (macOS needs version 14 or newer; Wayland cannot embed at all). This connection will open in the system browser, where the proxy does not apply.",
     "ftpNetworkRouteDescription": "When a jump host is selected it takes precedence and the proxy on this page is not used. Configure the proxy needed to reach the jump host on that SSH connection.",
     "ftpNetworkPlaintextDescription": "Proxy and jump settings are saved with the connection.",
     "ftpSecurityModeInvalid": "The FTP security mode is invalid.",
@@ -1658,7 +1662,7 @@
     "browserAllowInvalidCertificates": "Trust untrusted certificates",
     "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
     "browserAddressSchemeHint": "A bare host opens over https (for example esxi.lan:8443). Write http:// explicitly for a device that only serves port 80.",
-    "browserAuthenticationLimits": "Saved accounts answer HTTP authentication only for the initial site origin. Form auto-login, SSH jump hosts and authenticated proxies are not supported; existing auto-type settings are retained."
+    "browserAuthenticationLimits": "Saved accounts answer HTTP authentication only for the initial site origin. Form auto-login is not supported; existing auto-type settings are retained. Authenticated proxies and SSH jump hosts are supported through the page's local proxy relay."
   },
   "dockerManager": {
     "actionRunning": "Running Docker action...",
@@ -5759,7 +5763,7 @@
     "errorCredentialsRejectedAnonymous": "The server refused this sign-in, but the connection holds a password without a username. Add the username, save, then press retry. If the server requires Windows domain authentication (NTLM), a password cannot work there either — use \\u201cOpen in system browser\\u201d.",
     "embeddedUnavailableFellBack": "Embedded open is unavailable (no WebView2 runtime detected, or this platform cannot host one). The page was opened in your system browser instead.",
     "stop": "Stop loading",
-    "jumpHostNotUsedForPages": "This connection is bound to a jump-host tunnel, which an embedded page cannot use yet. Pick a proxy in the connection's network settings, or open the page in your system browser.",
+    "proxyRelayFailed": "Could not start the local proxy relay: %{error}. Check the connection's network settings and retry.",
     "errorProcessExited": "The page's process exited, so the page was closed. Reload to open it again.",
     "actionBlocked": "This browser action is not supported: %{action}",
     "credentialsUnavailable": "Cannot read the selected browser credentials. Check the connection account and retry.",

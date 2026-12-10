@@ -1074,6 +1074,8 @@
     "encodingFollowGlobal": "Suivre les paramètres globaux",
     "browserOpened": "%{host} ouvert dans le navigateur système",
     "browserOpenFailed": "Impossible d'ouvrir %{name} : %{error}",
+    "browserExternalLimited": "Ouvert dans le navigateur système ; les paramètres d'authentification, de proxy ou de certificat de la connexion ne s'y appliquent pas",
+    "browserProxyExternalFallback": "La navigation integree sur cette plateforme ne peut pas appliquer le proxy de la connexion ; ouverture dans le navigateur systeme. Les parametres de proxy ne s'y appliquent pas",
     "skippedUnsupported": "%{count} connection records could not be read. Their original data is retained. Upgrade the app or restore a valid backup; complete backup export is blocked."
   },
   "credentialAutofill": {
@@ -1476,8 +1478,10 @@
     "browserOpenModeAuto": "Automatique",
     "browserOpenModeEmbedded": "Onglet intégré",
     "browserOpenModeExternal": "Navigateur système",
-    "browserOpenModeHint": "Embedded mode on Windows uses an independently installed browser component. The system browser opens only the URL and cannot apply connection settings.",
-    "browserEmbeddedUnavailable": "Embedded browsing is unavailable on this system. The system browser can open plain URLs but cannot apply connection proxy, authentication or certificate settings.",
+    "browserOpenModeHint": "Le mode integre utilise le webview natif de la plateforme (WebView2 sur Windows, WKWebView sur macOS, WebKitGTK sur Linux X11). Le navigateur systeme ouvre uniquement l'URL et ne peut pas appliquer les parametres de connexion. Wayland bascule vers le navigateur systeme.",
+    "browserEmbeddedUnavailable": "La navigation integree n'est pas disponible sur ce systeme (par exemple une session Wayland). Le navigateur systeme peut ouvrir des URL simples mais ne peut pas appliquer les parametres de proxy, d'authentification ou de certificat de la connexion.",
+    "browserNetworkDescription": "Les pages integrees accedent a l'adresse via le proxy ou l'hote de rebond selectionne. Les proxies authentifies, ProxyCommand et hotes de rebond passent par un relais local prive ; les identifiants n'atteignent jamais le navigateur. L'hote de rebond est prioritaire sur le proxy. La route ne s'applique pas dans le navigateur systeme.",
+    "browserProxyEmbeddedUnavailable": "La navigation intégrée ne peut pas utiliser le proxy de la connexion sur cette plateforme (macOS exige la version 14 ou ultérieure ; Wayland ne permet pas l'intégration). Cette connexion s'ouvrira dans le navigateur système, où le proxy ne s'applique pas.",
     "ftpNetworkRouteDescription": "Lorsqu'un hôte de rebond est sélectionné, il est prioritaire et le proxy de cette page n'est pas utilisé. Configurez le proxy nécessaire sur cette connexion SSH.",
     "ftpNetworkPlaintextDescription": "Les paramètres de proxy et de rebond sont enregistrés avec la connexion.",
     "ftpSecurityModeInvalid": "Le mode de sécurité FTP est invalide.",
@@ -1658,7 +1662,7 @@
     "browserAllowInvalidCertificates": "Accepter les certificats non fiables",
     "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
     "browserAddressSchemeHint": "Un hôte seul s'ouvre en https (par exemple esxi.lan:8443). Écrivez http:// pour un équipement qui n'écoute que le port 80.",
-    "browserAuthenticationLimits": "Saved accounts answer HTTP authentication only for the initial site origin. Form auto-login, SSH jump hosts and authenticated proxies are not supported; existing auto-type settings are retained."
+    "browserAuthenticationLimits": "Les comptes enregistres ne repondent a l'authentification HTTP que pour l'origine initiale. Le remplissage automatique des formulaires n'est pas pris en charge ; les reglages de saisie automatique existants sont conserves. Les proxies authentifies et les hotes de rebond SSH sont pris en charge via le relais local de la page."
   },
   "dockerManager": {
     "actionRunning": "Action Docker en cours…",
@@ -5759,7 +5763,7 @@
     "errorCredentialsRejectedAnonymous": "Le serveur a refusé cette connexion, mais la connexion ne contient qu'un mot de passe, sans identifiant. Ajoutez l'identifiant, enregistrez, puis relancez. Si le serveur exige l'authentification de domaine Windows (NTLM), un mot de passe ne suffira pas non plus : utilisez « Ouvrir dans le navigateur système ».",
     "embeddedUnavailableFellBack": "L'ouverture intégrée est indisponible (runtime WebView2 absent ou plateforme non prise en charge). La page a été ouverte dans le navigateur système.",
     "stop": "Arrêter le chargement",
-    "jumpHostNotUsedForPages": "Cette connexion est liée à un tunnel d'hôte de rebond, qu'une page intégrée ne peut pas encore utiliser. Choisissez un proxy dans les réglages réseau de la connexion, ou ouvrez la page dans le navigateur système.",
+    "proxyRelayFailed": "Impossible de demarrer le relais proxy local : %{error}. Verifiez les parametres reseau de la connexion et reessayez.",
     "errorProcessExited": "Le processus de la page s'est arrêté et la page a été fermée. Rechargez-la pour l'ouvrir à nouveau.",
     "actionBlocked": "This browser action is not supported: %{action}",
     "credentialsUnavailable": "Cannot read the selected browser credentials. Check the connection account and retry.",

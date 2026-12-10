@@ -6,6 +6,7 @@ use gpui::{
 };
 use nyaterm_ui::{NyaScrollable, NyaSelectOption};
 
+use crate::features::commands::state::quick_command_variable_input_id;
 use crate::features::view_widgets::dialog_action_button;
 use crate::features::{
     NyaTermApp,
@@ -13,10 +14,6 @@ use crate::features::{
 };
 use crate::models::QuickCommandVariablePromptState;
 use crate::widgets::small_button;
-
-fn quick_command_variable_input_key(index: usize) -> String {
-    format!("quick-command.variable.{index}")
-}
 
 /// The first parameter that renders a text box. Option-backed parameters are
 /// selects, so they are skipped; display order is the iterated order.
@@ -59,7 +56,7 @@ impl NyaTermApp {
         for (index, variable) in prompt.variables.iter().cloned().enumerate() {
             let variable_name = variable.name.clone();
             let field_id = format!("quick-command-variable-{index}");
-            let key = quick_command_variable_input_key(index);
+            let key = quick_command_variable_input_id(index);
             let field = if variable.options.is_empty() {
                 let input =
                     self.text_input(key.clone(), &variable.value, TextInputSetup::default(), cx);
@@ -269,7 +266,7 @@ impl NyaTermApp {
         else {
             return;
         };
-        let Some(field) = self.existing_text_input(quick_command_variable_input_key(index)) else {
+        let Some(field) = self.existing_text_input(quick_command_variable_input_id(index)) else {
             return;
         };
         window.focus(&field.read(cx).focus_handle(), cx);

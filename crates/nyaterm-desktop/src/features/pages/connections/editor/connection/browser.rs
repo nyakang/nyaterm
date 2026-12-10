@@ -29,6 +29,7 @@ pub(super) fn connection_editor_browser_section(
 ) -> gpui::Div {
     let content = match section.editor.section {
         ConnectionEditorSection::Basic => browser_basic(section, cx),
+        ConnectionEditorSection::Network => browser_network(section, cx),
         _ => div(),
     };
     div()
@@ -54,6 +55,23 @@ fn browser_basic(
             && !nyaterm_core::browser::embedded_supported_here(
                 crate::features::browser::embedded_host_ready(),
             );
+    // WKWebView can route a page through a proxy from macOS 14 on (per-data
+    // store `proxyConfigurations`); older macOS releases and Wayland cannot.
+    // On either of those a connection that picked a proxy will be opened in
+    // the system browser, so the editor says so before the user wonders why
+    // their tunnel was ignored.
+    let proxy_embedded_unavailable = !nyaterm_core::browser::platform_supports_embedded_proxy(
+        nyaterm_core::browser::host_platform(),
+        nyaterm_browser::macos_major_version(),
+    ) && (editor
+        .proxy_id
+        .as_deref()
+        .is_some_and(|id| !id.trim().is_empty())
+        || editor
+            .proxy_jump_id
+            .as_deref()
+            .is_some_and(|id| !id.trim().is_empty()))
+        && !embedded_unavailable;
 
     let mut body = div()
         .flex()
@@ -103,6 +121,22 @@ fn browser_basic(
                 .text_xs()
                 .text_color(rgb(palette.warning))
                 .child(t!("dialog.browserEmbeddedUnavailable")),
+        );
+    }
+    if proxy_embedded_unavailable {
+        body = body.child(
+            div()
+                .debug_selector(|| {
+                    "connection-editor-browser-proxy-embedded-unavailable".to_string()
+                })
+                .rounded_md()
+                .border_1()
+                .border_color(rgb(palette.warning))
+                .px_3()
+                .py_2()
+                .text_xs()
+                .text_color(rgb(palette.warning))
+                .child(t!("dialog.browserProxyEmbeddedUnavailable")),
         );
     }
     // Appliance consoles ship a self-signed certificate, which WebView2 refuses
@@ -162,5 +196,49 @@ fn browser_basic(
                 .text_xs()
                 .text_color(rgb(palette.text_muted))
                 .child(t!("dialog.browserAuthenticationLimits")),
+        )
+}
+
+/// The network page holds the routing decisions a browser connection shares
+/// with every other connection. Both a shared proxy entry and an SSH jump host
+/// are usable now that each tab runs its own loopback relay; on platforms where
+/// the embedded webview has no per-webview proxy API, the Basic page warns that
+/// these settings will open the system browser instead.
+fn browser_network(
+    section: ConnectionEditorSectionContext<'_>,
+    cx: &mut Context<NyaTermApp>,
+) -> gpui::Div {
+    let ConnectionEditorSectionContext {
+        palette, fields, ..
+    } = section;
+    div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(connection_editor_select(
+            ConnectionEditorRenderContext {
+                palette,
+                fields,
+                cx,
+            },
+            "connection-editor-browser-proxy",
+            t!("dialog.proxySelect"),
+            ConnectionEditorSelect::Proxy,
+        ))
+        .child(connection_editor_select(
+            ConnectionEditorRenderContext {
+                palette,
+                fields,
+                cx,
+            },
+            "connection-editor-browser-proxy-jump",
+            t!("dialog.proxyJump"),
+            ConnectionEditorSelect::ProxyJump,
+        ))
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(palette.text_muted))
+                .child(t!("dialog.browserNetworkDescription")),
         )
 }

@@ -70,6 +70,39 @@ fn every_android_label_and_error_is_translated_in_all_seven_catalogs() {
 }
 
 #[test]
+fn browser_proxy_labels_are_translated_in_all_seven_catalogs() {
+    crate::preload().unwrap();
+    let english = flatten(catalog_source("en"));
+    for key in [
+        "connection.browserProxyExternalFallback",
+        "browser.proxyRelayFailed",
+        "dialog.browserNetworkDescription",
+        "dialog.browserAuthenticationLimits",
+        "dialog.browserProxyEmbeddedUnavailable",
+    ] {
+        for (locale, json) in CATALOGS {
+            let value = flatten(json)
+                .get(key)
+                .unwrap_or_else(|| panic!("{locale}: missing {key}"))
+                .clone();
+            assert!(!value.trim().is_empty(), "{locale}: {key}");
+            // The relay-failure message interpolates the error; every locale
+            // must use the same placeholder or it renders literally.
+            assert_eq!(
+                placeholder_names(&value),
+                placeholder_names(&english[key]),
+                "{locale}: {key} placeholders"
+            );
+            assert_eq!(
+                rust_i18n::t!(key, locale = *locale),
+                value.as_str(),
+                "{locale}: {key}"
+            );
+        }
+    }
+}
+
+#[test]
 fn resolves_tauri_locale_keys_and_normalizes_chinese_ids() {
     crate::preload().unwrap();
     assert_eq!(text("en", "menu.file"), "File");

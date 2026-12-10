@@ -51,13 +51,14 @@ fn highlighter(
 
 fn colors(line: &str, highlighter: &TerminalKeywordHighlighter) -> Vec<Option<u32>> {
     let mut colors = vec![None; line.len()];
-    for (start, end, color, _) in
-        keyword_matches_with_context(line, highlighter, &SemanticContext::default())
-    {
-        assert!(line.is_char_boundary(start) && line.is_char_boundary(end));
-        for cell in &mut colors[start..end] {
+    for found in keyword_matches_with_context(line, highlighter, &SemanticContext::default()) {
+        assert!(
+            line.is_char_boundary(found.start) && line.is_char_boundary(found.end),
+            "match must land on character boundaries"
+        );
+        for cell in &mut colors[found.start..found.end] {
             assert!(cell.is_none(), "overlapping final ranges");
-            *cell = Some(color);
+            *cell = Some(found.color);
         }
     }
     colors
@@ -80,10 +81,13 @@ fn version_suffix_does_not_swallow_session_mark() {
 }
 
 #[test]
-fn ansi_green_still_suppresses_user_foreground_and_background() {
+fn a_user_rule_repaints_text_the_program_coloured_itself() {
+    // `ls --color` colours a directory blue. A user rule is explicit about the
+    // text it wants, so it has to win over that colour, foreground and
+    // background alike.
     let compiled = highlighter(&[], &[rule("speed", "speed", "#f0e2ff")], true);
     let palette = nyaterm_ui::theme_palette("github-dark");
-    for (prefix, expected) in [("", true), ("\x1b[32m", false)] {
+    for prefix in ["", "\x1b[32m", "\x1b[1;34m", "\x1b[38;2;12;34;56m"] {
         let mut screen = TerminalScreen::new(80, 1);
         screen.advance(format!("{prefix}io_speed.sh\x1b[0m").as_bytes());
         let snapshot = screen.snapshot();
@@ -98,14 +102,124 @@ fn ansi_green_still_suppresses_user_foreground_and_background() {
             palette,
             false,
         );
-        assert_eq!(
+        assert!(
             spans
                 .iter()
                 .any(|span| span.keyword && span.text.contains("speed")),
-            expected
+            "user rule must repaint {prefix:?}"
         );
-        assert_eq!(spans.iter().any(|span| span.bg == Some(0x6a2ebf)), expected);
+        assert!(
+            spans.iter().any(|span| span.bg == Some(0x6a2ebf)),
+            "user background must survive {prefix:?}"
+        );
     }
+}
+
+/// Paint a one-row `ls --color` listing and flatten its spans.
+fn ls_listing_spans(
+    compiled: &TerminalKeywordHighlighter,
+    line: &str,
+) -> Vec<(String, Option<u32>, Option<u32>, bool)> {
+    let palette = nyaterm_ui::theme_palette("github-dark");
+    let mut screen = TerminalScreen::new(80, 1);
+    screen.advance(line.as_bytes());
+    let snapshot = screen.snapshot();
+    let computed = precompute_terminal_keyword_highlights(&snapshot, compiled, palette, None);
+    let row = snapshot.row(0).unwrap();
+    let lookup = computed.lookup(0, &snapshot).unwrap();
+    terminal_highlight_spans_with_keyword_ranges_and_options(
+        &row.text,
+        Some(&row.styled_spans),
+        lookup.ranges(),
+        &[],
+        palette,
+        false,
+    )
+    .into_iter()
+    .map(|span| (span.text, span.color, span.bg, span.keyword))
+    .collect()
+}
+
+const DIRECTORY_LISTING: &str =
+    "drwxr-xr-x 2 user user 4096 Nov 30 12:00 \x1b[01;34mDocuments\x1b[0m";
+
+#[test]
+fn a_session_rule_colours_a_directory_that_ls_painted_blue() {
+    // `ls --color=always` marks the directory name with an explicit ANSI
+    // foreground. The role parser only colours the mode and size columns, so
+    // the name is left to the user rule.
+    let compiled = highlighter(&[], &[rule("docs", "Documents", "#ff2244")], true);
+    let spans = ls_listing_spans(&compiled, DIRECTORY_LISTING);
+    let name = spans
+        .iter()
+        .find(|span| span.0 == "Documents")
+        .expect("directory name span");
+    assert_eq!(name.1, Some(0xff2244));
+    assert!(name.3);
+}
+
+#[test]
+fn a_global_rule_colours_a_directory_that_ls_painted_blue() {
+    let compiled = highlighter(&[rule("docs", "Documents", "#ff2244")], &[], true);
+    let spans = ls_listing_spans(&compiled, DIRECTORY_LISTING);
+    let name = spans
+        .iter()
+        .find(|span| span.0 == "Documents")
+        .expect("directory name span");
+    assert_eq!(name.1, Some(0xff2244));
+    assert!(name.3);
+}
+
+#[test]
+fn a_global_rule_repaints_a_special_file_the_program_coloured_itself() {
+    // A pipe carries both an explicit foreground and an explicit background.
+    // A global rule owns the text it matches, so it replaces both.
+    let compiled = highlighter(&[rule("pipe", "fifo", "#ff2244")], &[], true);
+    let spans = ls_listing_spans(
+        &compiled,
+        "prw-r--r-- 1 user user 0 Nov 30 12:00 \x1b[33;40mfifo\x1b[0m",
+    );
+    let name = spans
+        .iter()
+        .find(|span| span.0 == "fifo")
+        .expect("special file name span");
+    assert_eq!(name.1, Some(0xff2244));
+    assert_eq!(name.2, Some(0x6a2ebf));
+    assert!(name.3);
+}
+
+#[test]
+fn a_user_rule_may_reuse_a_built_in_id() {
+    // Imported and migrated rule sets keep the built-in ids. Such a rule used
+    // to be dropped from the user layers, and the built-in entry with the same
+    // id then replaced its colour, so the rule painted nothing at all.
+    let compiled = highlighter(&[rule("builtin-path", "Documents", "#ff2244")], &[], true);
+    let spans = ls_listing_spans(&compiled, DIRECTORY_LISTING);
+    let name = spans
+        .iter()
+        .find(|span| span.0 == "Documents")
+        .expect("directory name span");
+    assert_eq!(name.1, Some(0xff2244));
+    assert!(name.3);
+}
+
+#[test]
+fn a_user_rule_owns_the_built_in_role_it_shadows() {
+    // The path role is the only thing that colours this path. A user rule that
+    // took over `builtin-path` owns the token, so it repaints the program's
+    // own red even though its patterns do not match the text.
+    let compiled = highlighter(
+        &[rule("builtin-path", "zzz-never-matches", "#ff2244")],
+        &[],
+        true,
+    );
+    let spans = ls_listing_spans(&compiled, "\tmodified:   \x1b[31msrc/main.rs\x1b[0m");
+    let path = spans
+        .iter()
+        .find(|span| span.0 == "src/main.rs")
+        .expect("path span");
+    assert_eq!(path.1, Some(0xff2244));
+    assert!(path.3);
 }
 
 #[test]

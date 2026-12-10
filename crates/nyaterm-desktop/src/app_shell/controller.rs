@@ -7,6 +7,7 @@ use crate::app_shell::SessionHub;
 use crate::app_shell::tab_drag::TabDragCoordinator;
 use crate::features::shell::tray::SystemTray;
 use crate::features::update::UpdateStore;
+use futures::StreamExt as _;
 use gpui::AnyWindowHandle;
 use gpui::AppContext as _;
 use gpui::Context;
@@ -136,6 +137,8 @@ pub struct DesktopController {
     auto_sync: AutoSyncCoordinator,
     http_mcp: mcp_http::HttpMcpState,
     native_menu: native_menu::NativeMenuState,
+    /// Process-wide suspend/resume registration. Dropping it unregisters.
+    system_power_observer: Option<crate::platform::SystemPowerObserver>,
     #[cfg(target_os = "macos")]
     mcp_attention: mcp_attention::McpApplicationAttention,
 }
@@ -159,6 +162,7 @@ impl DesktopController {
             ai_runtime: crate::ai_runtime::AiRuntime::new(),
             x11_service: crate::features::session::x11_service::X11Service::new(cx),
             native_menu: Default::default(),
+            system_power_observer: None,
             #[cfg(target_os = "macos")]
             mcp_attention: Default::default(),
             plugin_process: cx
@@ -229,7 +233,48 @@ impl DesktopController {
         self.start_update_runtime(cx);
         self.start_auto_sync_runtime(cx);
         self.start_tray(cx);
+        self.start_system_power_runtime(cx);
         Ok(())
+    }
+
+    /// Forward OS suspend/resume transitions to every workspace, which owns
+    /// remote-desktop recovery. A platform without a notification source simply
+    /// has no observer and relies on the wall-clock fallback instead.
+    fn start_system_power_runtime(&mut self, cx: &mut Context<Self>) {
+        if self.system_power_observer.is_some() {
+            return;
+        }
+        let Some((observer, mut receiver)) = crate::platform::observe_system_power() else {
+            return;
+        };
+        self.system_power_observer = Some(observer);
+        cx.spawn(async move |this, cx| {
+            while let Some(event) = receiver.next().await {
+                if this
+                    .update(cx, |controller, cx| {
+                        controller.broadcast_system_power(event, cx);
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn broadcast_system_power(
+        &mut self,
+        event: crate::platform::SystemPowerEvent,
+        cx: &mut Context<Self>,
+    ) {
+        for entry in self.windows.values() {
+            let _ = entry.shell.update(cx, |shell, cx| {
+                if let Some(app) = shell.app.as_ref() {
+                    app.update(cx, |app, cx| app.handle_system_power_event(event, cx));
+                }
+            });
+        }
     }
 
     fn open_startup_workspaces(

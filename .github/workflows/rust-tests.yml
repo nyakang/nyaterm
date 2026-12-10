@@ -169,6 +169,11 @@ jobs:
         id: suite
         run: python scripts/ci/test_rust.py --suite ${{ matrix.suite }}
 
+      - name: Exercise native WKWebView find and ephemeral profiles
+        if: runner.os == 'macOS' && matrix.suite == 'rest'
+        run: cargo run -p nyaterm-browser --example macos_host --locked
+
+
       - name: Test Windows executable resources
         if: ${{ !cancelled() && runner.os == 'Windows' && matrix.suite == 'rest' }}
         run: python scripts/ci/test_scripts.py --suite windows-resources

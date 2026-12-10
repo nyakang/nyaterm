@@ -30,4 +30,11 @@ pub(super) struct TerminalKeywordRange {
     pub(super) color: u32,
     /// Explicit highlight background from the rule, if any.
     pub(super) background: Option<u32>,
+    /// The range comes from a session or global rule.
+    ///
+    /// A user rule is explicit about which text it wants coloured, so it also
+    /// repaints text the program coloured itself (`ls --color` marks a
+    /// directory blue). A built-in role range steps back instead and leaves
+    /// that colour alone.
+    pub(super) user: bool,
 }

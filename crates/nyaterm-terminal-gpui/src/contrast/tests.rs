@@ -163,6 +163,7 @@ fn keyword_colors_are_corrected_after_both_keyword_style_paths() {
         end_col: 5,
         color: palette.terminal_bg,
         background: None,
+        user: true,
     }];
     let paths = [
         ansi_to_highlight_spans_compiled(&ansi, palette, &rules, false),

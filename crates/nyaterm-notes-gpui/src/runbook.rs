@@ -259,6 +259,7 @@ pub fn controls(
                                 ScriptEnvironment::Posix,
                                 ScriptEnvironment::Fish,
                                 ScriptEnvironment::PowerShell,
+                                ScriptEnvironment::RouterOs,
                             ]
                             .into_iter()
                             .map(|env| {
@@ -342,6 +343,7 @@ fn environment_label(environment: ScriptEnvironment) -> String {
         ScriptEnvironment::Posix => "POSIX (sh / bash / zsh)",
         ScriptEnvironment::Fish => "Fish",
         ScriptEnvironment::PowerShell => "PowerShell",
+        ScriptEnvironment::RouterOs => "RouterOS",
     }
     .into()
 }

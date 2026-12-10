@@ -1,6 +1,6 @@
 use gpui::{App, AppContext as _, Context, Window};
 use nyaterm_core::terminal::script::{
-    ScriptEnvironment, ScriptLanguage, normalize_script, plan_script,
+    ScriptDispatch, ScriptEnvironment, ScriptLanguage, normalize_script, plan_script,
 };
 use nyaterm_notes_gpui::runbook::{Review, RunbookAction, RunbookHandler, RunbookView, Target};
 use rust_i18n::t;
@@ -299,8 +299,13 @@ impl NoteEditor {
                 .app
                 .upgrade()
                 .ok_or_else(|| t!("notes.runTargetUnavailable").to_string())?;
-            app.update(cx, |app, cx| {
-                app.send_note_terminal_input(&pending.target, &plan.command, true, cx)
+            app.update(cx, |app, cx| match plan.dispatch {
+                ScriptDispatch::Interpreter => {
+                    app.send_note_terminal_input(&pending.target, &plan.command, true, cx)
+                }
+                ScriptDispatch::LineByLine => {
+                    app.send_note_terminal_lines(&pending.target, &plan.command, cx)
+                }
             })
         })();
         self.run.feedback = Some(match result {

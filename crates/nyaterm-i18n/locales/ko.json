@@ -1074,6 +1074,8 @@
     "encodingFollowGlobal": "전역 설정 따르기",
     "browserOpened": "시스템 브라우저에서 %{host} 을(를) 열었습니다",
     "browserOpenFailed": "%{name} 을(를) 열 수 없습니다: %{error}",
+    "browserExternalLimited": "시스템 브라우저에서 열었습니다. 연결의 인증, 프록시 또는 인증서 설정은 외부 브라우저에 적용되지 않습니다",
+    "browserProxyExternalFallback": "이 플랫폼의 내장 브라우저는 연결 프록시를 적용할 수 없어 시스템 브라우저에서 열었습니다. 프록시 설정은 외부 브라우저에 적용되지 않습니다",
     "skippedUnsupported": "%{count} connection records could not be read. Their original data is retained. Upgrade the app or restore a valid backup; complete backup export is blocked."
   },
   "credentialAutofill": {
@@ -1476,8 +1478,10 @@
     "browserOpenModeAuto": "자동",
     "browserOpenModeEmbedded": "내장 탭",
     "browserOpenModeExternal": "시스템 브라우저",
-    "browserOpenModeHint": "Embedded mode on Windows uses an independently installed browser component. The system browser opens only the URL and cannot apply connection settings.",
-    "browserEmbeddedUnavailable": "Embedded browsing is unavailable on this system. The system browser can open plain URLs but cannot apply connection proxy, authentication or certificate settings.",
+    "browserOpenModeHint": "내장 모드는 플랫폼 기본 웹뷰를 사용합니다(Windows: WebView2, macOS: WKWebView, Linux X11: WebKitGTK). 시스템 브라우저는 URL만 열며 연결 설정을 적용할 수 없습니다. Wayland에서는 시스템 브라우저로 강등됩니다.",
+    "browserEmbeddedUnavailable": "이 시스템에서는 내장 브라우저를 사용할 수 없습니다(예: Wayland 세션). 시스템 브라우저는 일반 URL을 열 수 있지만 연결의 프록시, 인증 또는 인증서 설정은 적용할 수 없습니다.",
+    "browserNetworkDescription": "내장 페이지는 선택한 프록시 또는 SSH 점프 호스트를 통해 주소에 접속합니다. 인증 프록시, ProxyCommand, 점프 호스트는 비공개 로컬 릴레이를 사용하므로 자격 증명이 브라우저에 전달되지 않습니다. 점프 호스트가 프록시보다 우선합니다. 시스템 브라우저에서는 이 경로가 적용되지 않습니다.",
+    "browserProxyEmbeddedUnavailable": "이 플랫폼의 내장 브라우저에서는 연결 프록시를 사용할 수 없습니다(macOS는 버전 14 이상이 필요하며, Wayland는 내장을 지원하지 않음). 이 연결은 시스템 브라우저에서 열리며 프록시가 적용되지 않습니다.",
     "ftpNetworkRouteDescription": "점프 호스트를 선택하면 점프가 우선이며 이 페이지의 프록시는 사용되지 않습니다. 점프 호스트 연결에 필요한 프록시는 해당 SSH 연결에서 설정하세요.",
     "ftpNetworkPlaintextDescription": "프록시 및 점프 설정은 연결과 함께 저장됩니다.",
     "ftpSecurityModeInvalid": "FTP 보안 모드가 올바르지 않습니다.",
@@ -1658,7 +1662,7 @@
     "browserAllowInvalidCertificates": "신뢰할 수 없는 인증서 허용",
     "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
     "browserAddressSchemeHint": "호스트 이름만 입력하면 https로 엽니다(예: esxi.lan:8443). 80번 포트만 여는 장비는 http://를 명시하세요.",
-    "browserAuthenticationLimits": "Saved accounts answer HTTP authentication only for the initial site origin. Form auto-login, SSH jump hosts and authenticated proxies are not supported; existing auto-type settings are retained."
+    "browserAuthenticationLimits": "저장된 계정은 초기 사이트 출처의 HTTP 인증에만 응답합니다. 양식 자동 로그인은 지원되지 않으며 기존 자동 입력 설정은 유지됩니다. 인증 프록시와 SSH 점프 호스트는 페이지의 로컬 프록시 릴레이를 통해 지원됩니다."
   },
   "dockerManager": {
     "actionRunning": "Docker 작업 실행 중...",
@@ -5759,7 +5763,7 @@
     "errorCredentialsRejectedAnonymous": "서버가 이 로그인을 거부했지만 연결에는 비밀번호만 있고 사용자 이름이 없습니다. 사용자 이름을 입력해 저장한 뒤 다시 시도하세요. Windows 도메인 인증(NTLM)이 필요하다면 비밀번호도 통하지 않으므로 \\u201c시스템 브라우저에서 열기\\u201d를 사용하세요.",
     "embeddedUnavailableFellBack": "내장 열기를 사용할 수 없습니다(WebView2 런타임이 없거나 이 플랫폼이 지원하지 않음). 대신 시스템 브라우저로 열었습니다.",
     "stop": "로드 중지",
-    "jumpHostNotUsedForPages": "이 연결은 점프 호스트 터널에 묶여 있지만 내장 페이지는 아직 자동으로 사용하지 않습니다. 연결의 네트워크 설정에서 프록시를 선택하거나 시스템 브라우저로 여세요.",
+    "proxyRelayFailed": "로컬 프록시 릴레이를 시작할 수 없습니다: %{error}. 연결의 네트워크 설정을 확인하고 다시 시도하세요.",
     "errorProcessExited": "페이지 프로세스가 종료되어 페이지가 닫혔습니다. 새로 고침하면 다시 열립니다.",
     "actionBlocked": "This browser action is not supported: %{action}",
     "credentialsUnavailable": "Cannot read the selected browser credentials. Check the connection account and retry.",

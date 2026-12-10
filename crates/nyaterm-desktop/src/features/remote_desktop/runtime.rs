@@ -8,6 +8,7 @@ mod framebuffer;
 mod helper_start;
 mod input;
 pub(super) mod lifecycle;
+mod power;
 #[cfg(test)]
 mod recovery_tests;
 mod redirection;

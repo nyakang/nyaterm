@@ -1,11 +1,13 @@
 //! One retained editor per note; moving its host never reloads its document.
-use gpui::{App, AppContext as _, Context, Entity, IntoElement, div};
-use nyaterm_core::NoteDocument;
+use gpui::{App, AppContext as _, Context, Entity, IntoElement, Window, div, prelude::*};
+use nyaterm_core::{NoteDocument, NoteNodeKind};
 use nyaterm_store::{StoreDomain, store_request};
-use nyaterm_ui::{NyaWindowHandle, nya_root};
+use nyaterm_ui::{NyaButton, NyaDialogWindowExt, NyaWindowHandle, nya_root};
 use rust_i18n::t;
+use std::cell::Cell;
+use std::rc::Rc;
 
-use super::editor::NoteEditor;
+use super::editor::{NoteCloseBlock, NoteEditor};
 use crate::features::NyaTermApp;
 use crate::features::view_widgets::{ChildWindowSpec, child_window_options};
 use crate::models::{NavItem, WorkspaceTabId};
@@ -326,6 +328,11 @@ impl super::state::NotesFeatureState {
             .get(id)
             .is_some_and(|editor| editor.read(cx).needs_close_approval())
     }
+    pub(in crate::features) fn is_close_pending(&self, id: &str, cx: &App) -> bool {
+        self.editor_views
+            .get(id)
+            .is_some_and(|editor| editor.read(cx).is_close_pending())
+    }
     pub(in crate::features) fn all_editor_keys(&self) -> Vec<String> {
         self.editor_views
             .keys()
@@ -359,5 +366,214 @@ impl NyaTermApp {
                 editor.update(cx, |editor, cx| editor.prepare_batch_close(cx));
             });
         }
+    }
+
+    /// Deletion success reconciliation: clean editors lose nothing by closing;
+    /// editors with unsaved work stay readable and stop writing to a missing id.
+    pub(in crate::features) fn reconcile_note_editors_after_delete(
+        &mut self,
+        ids: &[String],
+        cx: &mut Context<Self>,
+    ) {
+        let mut removed = false;
+        for id in ids {
+            let Some(editor) = self.notes.editor_views.get(id).cloned() else {
+                continue;
+            };
+            if editor.read(cx).has_unsaved_local_edits() {
+                editor.update(cx, |editor, cx| editor.mark_document_deleted(cx));
+            } else {
+                self.remove_note_editor(id, cx);
+                removed = true;
+            }
+        }
+        if removed && self.shell.workspace.editor_close.is_some() {
+            if let Some(close) = self.shell.workspace.editor_close.as_mut() {
+                close.prompt_open = false;
+            }
+            let app = cx.entity();
+            cx.defer(move |cx| {
+                app.update(cx, |app, cx| app.continue_workspace_tabs_close(cx));
+            });
+        }
+        cx.notify();
+    }
+
+    pub(in crate::features) fn note_copy_parent(
+        &self,
+        parent_id: Option<String>,
+    ) -> Option<String> {
+        parent_id.filter(|id| matches!(self.notes.node(id), Some((NoteNodeKind::Folder, _, _))))
+    }
+
+    pub(in crate::features) fn request_note_close_prompt(
+        &mut self,
+        id: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = self.notes.editor_views.get(&id).cloned() else {
+            // The editor disappeared before the deferred prompt ran. Release
+            // any transaction that was waiting for it.
+            if let Some(close) = self.shell.workspace.editor_close.as_mut() {
+                close.prompt_open = false;
+            }
+            self.continue_workspace_tabs_close(cx);
+            return;
+        };
+        let Some(parent) = self.shell.main_window() else {
+            // Without a window there is nowhere to ask. Cancel rather than
+            // leaving the close transaction occupied forever.
+            editor.update(cx, |editor, cx| editor.cancel_close(cx));
+            return;
+        };
+        let app = cx.entity();
+        cx.defer(move |cx| {
+            let _ = cx.update_window(parent.into(), |_, window, cx| {
+                app.update(cx, |app, cx| app.open_note_close_prompt(id, window, cx))
+            });
+        });
+    }
+
+    fn open_note_close_prompt(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.notes.editor_views.get(&id).cloned() else {
+            if let Some(close) = self.shell.workspace.editor_close.as_mut() {
+                close.prompt_open = false;
+            }
+            self.continue_workspace_tabs_close(cx);
+            return;
+        };
+        let Some(block) = editor.read(cx).close_block() else {
+            editor.update(cx, |editor, cx| {
+                editor.release_close_prompt();
+                editor.handle_close_blocked(cx);
+            });
+            return;
+        };
+        let handled = Rc::new(Cell::new(false));
+        window.open_nya_dialog(cx, move |dialog, _, _| {
+            let cancel_editor = editor.clone();
+            let cancel_handled = handled.clone();
+            let discard_editor = editor.clone();
+            let discard_handled = handled.clone();
+            let primary_editor = editor.clone();
+            let primary_handled = handled.clone();
+            let secondary_editor = editor.clone();
+            let secondary_handled = handled.clone();
+            let close_editor = editor.clone();
+            let close_handled = handled.clone();
+
+            let actions = div()
+                .flex()
+                .justify_end()
+                .gap_2()
+                .child(
+                    NyaButton::new("note-close-cancel", t!("common.cancel").to_string()).on_click(
+                        move |_, window, cx| {
+                            cancel_handled.set(true);
+                            window.close_nya_dialog(cx);
+                            cancel_editor.update(cx, |editor, cx| {
+                                editor.release_close_prompt();
+                                editor.cancel_close(cx);
+                            });
+                        },
+                    ),
+                )
+                .child(
+                    NyaButton::new(
+                        "note-close-discard",
+                        t!("notes.discardAndClose").to_string(),
+                    )
+                    .on_click(move |_, window, cx| {
+                        discard_handled.set(true);
+                        window.close_nya_dialog(cx);
+                        discard_editor.update(cx, |editor, cx| {
+                            editor.release_close_prompt();
+                            editor.discard_and_close(window, cx);
+                        });
+                    }),
+                );
+
+            let actions = match block {
+                NoteCloseBlock::Deleted => actions.child(
+                    NyaButton::new("note-close-save-copy", t!("notes.saveCopy").to_string())
+                        .on_click(move |_, window, cx| {
+                            primary_handled.set(true);
+                            window.close_nya_dialog(cx);
+                            primary_editor.update(cx, |editor, cx| {
+                                editor.release_close_prompt();
+                                editor.save_copy(cx);
+                            });
+                        }),
+                ),
+                NoteCloseBlock::Conflict => actions
+                    .child(
+                        NyaButton::new("note-close-overwrite", t!("notes.overwrite").to_string())
+                            .on_click(move |_, window, cx| {
+                                primary_handled.set(true);
+                                window.close_nya_dialog(cx);
+                                primary_editor.update(cx, |editor, cx| {
+                                    editor.release_close_prompt();
+                                    editor.save_now(true, cx);
+                                });
+                            }),
+                    )
+                    .child(
+                        NyaButton::new("note-close-save-copy", t!("notes.saveCopy").to_string())
+                            .on_click(move |_, window, cx| {
+                                secondary_handled.set(true);
+                                window.close_nya_dialog(cx);
+                                secondary_editor.update(cx, |editor, cx| {
+                                    editor.release_close_prompt();
+                                    editor.save_copy(cx);
+                                });
+                            }),
+                    ),
+                NoteCloseBlock::Failed => actions.child(
+                    NyaButton::new("note-close-retry", t!("notes.retry").to_string()).on_click(
+                        move |_, window, cx| {
+                            primary_handled.set(true);
+                            window.close_nya_dialog(cx);
+                            primary_editor.update(cx, |editor, cx| {
+                                editor.release_close_prompt();
+                                editor.save_now(false, cx);
+                            });
+                        },
+                    ),
+                ),
+            };
+
+            let (title, description) = match block {
+                NoteCloseBlock::Deleted => {
+                    (t!("notes.deletedStatus"), t!("notes.deletedDescription"))
+                }
+                NoteCloseBlock::Conflict => (
+                    t!("notes.revisionConflict"),
+                    t!("notes.revisionConflictDescription"),
+                ),
+                NoteCloseBlock::Failed => {
+                    (t!("notes.saveFailed"), t!("notes.closeBlockedDescription"))
+                }
+            };
+
+            dialog
+                .title(title.to_string())
+                .width(440.)
+                .content(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(description.to_string())
+                        .child(actions),
+                )
+                .on_close(move |_, _, cx| {
+                    if !close_handled.get() {
+                        close_editor.update(cx, |editor, cx| {
+                            editor.release_close_prompt();
+                            editor.cancel_close(cx);
+                        });
+                    }
+                })
+        });
     }
 }

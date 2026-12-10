@@ -1319,6 +1319,7 @@ fn semantic_foreground_respects_ansi_color_and_hidden_text() {
                     end_col: token.len(),
                     color: swatch(id),
                     background: None,
+                    user: false,
                 }]),
                 &[],
                 nyaterm_ui::theme_palette("github-dark"),

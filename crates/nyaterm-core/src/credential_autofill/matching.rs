@@ -46,6 +46,48 @@ impl CredentialAutofillMatcher {
         detected
     }
 
+    /// Like [`Self::detect_custom_prompt_kind`], but a pattern only classifies
+    /// the prompt when its match is followed by nothing but decoration.
+    ///
+    /// The line above an empty input row is weaker evidence than the live input
+    /// row: startup output such as `Last login: … from 10.0.0.1` sits in that
+    /// position and a loose pattern like `login:` would otherwise classify it as
+    /// a username prompt. Prompts that finish the line, including decorated TUI
+    /// prompts such as `----<< USERNAME >>----`, still qualify.
+    pub fn detect_custom_prompt_kind_ending_line(
+        &mut self,
+        prompt: &str,
+        credentials: &[CredentialAutofillTarget],
+    ) -> Option<CredentialPromptKind> {
+        if prompt.trim().is_empty() {
+            return None;
+        }
+        let mut detected = None;
+        for kind in [
+            CredentialPromptKind::Username,
+            CredentialPromptKind::Password,
+        ] {
+            let matches = credentials.iter().any(|target| match target {
+                CredentialAutofillTarget::Vault(credential) => credential_matches_line_tail_cached(
+                    credential,
+                    kind,
+                    prompt,
+                    &mut self.regex_cache,
+                ),
+                CredentialAutofillTarget::Otp(otp) => {
+                    otp_matches_line_tail_cached(otp, kind, prompt, &mut self.regex_cache)
+                }
+            });
+            if matches {
+                if detected.is_some() {
+                    return None;
+                }
+                detected = Some(kind);
+            }
+        }
+        detected
+    }
+
     pub fn evaluate(
         &mut self,
         request: CredentialAutofillMatchRequest,
@@ -319,48 +361,73 @@ fn find_matching_credential_targets_cached(
         .collect()
 }
 
-fn otp_matches_prompt_cached(
+fn otp_prompt_regex<'a>(
     otp: &OtpPromptTarget,
     kind: CredentialPromptKind,
-    output: &str,
-    regex_cache: &mut HashMap<String, regex::Regex>,
-) -> bool {
+    regex_cache: &'a mut HashMap<String, regex::Regex>,
+) -> Option<&'a regex::Regex> {
     if kind != CredentialPromptKind::Password {
-        return false;
+        return None;
     }
     let pattern = otp.prompt_regex.trim();
     if pattern.is_empty() {
-        return false;
+        return None;
     }
     let cache_key = format!("otp:{}:{kind:?}:{pattern}", otp.id);
     if !regex_cache.contains_key(&cache_key) {
         if regex_cache.len() >= CREDENTIAL_AUTOFILL_MATCH_REGEX_CACHE_LIMIT {
             regex_cache.clear();
         }
-        let Some(regex) = compile_prompt_regex(pattern) else {
-            return false;
-        };
+        let regex = compile_prompt_regex(pattern)?;
         regex_cache.insert(cache_key.clone(), regex);
     }
-    regex_cache
-        .get(&cache_key)
-        .is_some_and(|regex| regex.is_match(output))
+    regex_cache.get(&cache_key)
 }
 
-fn credential_matches_prompt_cached(
-    credential: &CredentialPromptMetadata,
+fn otp_matches_prompt_cached(
+    otp: &OtpPromptTarget,
     kind: CredentialPromptKind,
     output: &str,
     regex_cache: &mut HashMap<String, regex::Regex>,
 ) -> bool {
+    otp_prompt_regex(otp, kind, regex_cache).is_some_and(|regex| regex.is_match(output))
+}
+
+fn otp_matches_line_tail_cached(
+    otp: &OtpPromptTarget,
+    kind: CredentialPromptKind,
+    output: &str,
+    regex_cache: &mut HashMap<String, regex::Regex>,
+) -> bool {
+    otp_prompt_regex(otp, kind, regex_cache)
+        .is_some_and(|regex| regex_matches_line_tail(regex, output))
+}
+
+/// A pattern classifies a weak prompt only when its match is followed by
+/// nothing but decoration. `----<< USERNAME >>----` qualifies, while
+/// `Last login: … from 10.0.0.1` does not because its tail holds words.
+fn regex_matches_line_tail(regex: &regex::Regex, output: &str) -> bool {
+    let line = output.trim();
+    // `find_iter`, not `find`: an alternation branch matching at the line tail
+    // must still count even when another branch matches earlier.
+    regex
+        .find_iter(line)
+        .any(|found| line[found.end()..].chars().all(|ch| !ch.is_alphanumeric()))
+}
+
+fn credential_prompt_regex<'a>(
+    credential: &CredentialPromptMetadata,
+    kind: CredentialPromptKind,
+    regex_cache: &'a mut HashMap<String, regex::Regex>,
+) -> Option<&'a regex::Regex> {
     if !credential.enabled {
-        return false;
+        return None;
     }
     if kind == CredentialPromptKind::Username && credential.username.trim().is_empty() {
-        return false;
+        return None;
     }
     if kind == CredentialPromptKind::Password && !credential.has_password {
-        return false;
+        return None;
     }
 
     let pattern = match kind {
@@ -370,21 +437,37 @@ fn credential_matches_prompt_cached(
     .unwrap_or_default()
     .trim();
     if pattern.is_empty() {
-        return false;
+        return None;
     }
     let cache_key = format!("{}:{kind:?}:{pattern}", credential.id);
     if !regex_cache.contains_key(&cache_key) {
         if regex_cache.len() >= CREDENTIAL_AUTOFILL_MATCH_REGEX_CACHE_LIMIT {
             regex_cache.clear();
         }
-        let Some(regex) = compile_prompt_regex(pattern) else {
-            return false;
-        };
+        let regex = compile_prompt_regex(pattern)?;
         regex_cache.insert(cache_key.clone(), regex);
     }
-    regex_cache
-        .get(&cache_key)
+    regex_cache.get(&cache_key)
+}
+
+fn credential_matches_prompt_cached(
+    credential: &CredentialPromptMetadata,
+    kind: CredentialPromptKind,
+    output: &str,
+    regex_cache: &mut HashMap<String, regex::Regex>,
+) -> bool {
+    credential_prompt_regex(credential, kind, regex_cache)
         .is_some_and(|regex| regex.is_match(output))
+}
+
+fn credential_matches_line_tail_cached(
+    credential: &CredentialPromptMetadata,
+    kind: CredentialPromptKind,
+    output: &str,
+    regex_cache: &mut HashMap<String, regex::Regex>,
+) -> bool {
+    credential_prompt_regex(credential, kind, regex_cache)
+        .is_some_and(|regex| regex_matches_line_tail(regex, output))
 }
 
 /// Classify an already extracted live prompt without stripping terminal control
@@ -595,6 +678,51 @@ mod tests {
         assert_eq!(
             matcher.detect_custom_prompt_kind("令牌输入", &otp),
             Some(CredentialPromptKind::Password)
+        );
+    }
+
+    #[test]
+    fn line_tail_classifier_rejects_login_banner() {
+        let targets = vault_credentials(vec![
+            credential(
+                "h3c",
+                "admin",
+                Some("username:|login:"),
+                Some("password:|password for \\S+:"),
+                true,
+            ),
+            credential(
+                "gate",
+                "operator",
+                Some(r"<<\s*USERNAME\s*>>"),
+                Some(r"<<\s*PASSWORD\s*>>"),
+                true,
+            ),
+        ]);
+        let mut matcher = super::CredentialAutofillMatcher::default();
+
+        assert_eq!(
+            matcher.detect_custom_prompt_kind_ending_line(
+                "Last login: Mon Dec 7 10:08:11 2026 from 172.19.1.140",
+                &targets
+            ),
+            None
+        );
+        assert_eq!(
+            matcher.detect_custom_prompt_kind_ending_line("login:", &targets),
+            Some(CredentialPromptKind::Username)
+        );
+        assert_eq!(
+            matcher.detect_custom_prompt_kind_ending_line("Username:", &targets),
+            Some(CredentialPromptKind::Username)
+        );
+        assert_eq!(
+            matcher.detect_custom_prompt_kind_ending_line("<< USERNAME >>", &targets),
+            Some(CredentialPromptKind::Username)
+        );
+        assert_eq!(
+            matcher.detect_custom_prompt_kind_ending_line("----<< USERNAME >>----", &targets),
+            Some(CredentialPromptKind::Username)
         );
     }
 
