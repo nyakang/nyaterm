@@ -171,6 +171,12 @@ impl NyaTermApp {
             self.restore_canceled_suspend(cx);
             return;
         }
+        self.recover_remote_sessions(slept, cx);
+    }
+
+    fn recover_remote_sessions(&mut self, slept: Duration, cx: &mut Context<Self>) {
+        self.remote_desktop.suspended_at = None;
+        self.remote_desktop.suspended_monotonic = None;
         let ids: Vec<String> = self.remote_desktop.sessions.keys().cloned().collect();
         let mut resumed = false;
         for id in ids {
@@ -259,7 +265,7 @@ impl NyaTermApp {
         // Synthesize the notification pair. Every session is recorded in its
         // current view state and then rebuilt because the gap is a long sleep.
         self.suspend_remote_sessions(cx);
-        self.resume_remote_sessions(cx);
+        self.recover_remote_sessions(now.duration_since(previous).unwrap_or_default(), cx);
     }
 
     /// A canceled suspend never stopped the machine. Put back the reconnect
@@ -404,6 +410,27 @@ mod tests {
             app.remote_desktop.last_power_check = Some(SystemTime::now());
             app.check_missing_power_event(cx);
             assert!(app.remote_desktop.suspended_at.is_none());
+            assert_eq!(app.remote_desktop.sessions["rdp"].pre_suspend_state, None);
+        });
+    }
+
+    #[test]
+    fn missing_power_notifications_invalidate_the_previous_attempt() {
+        crate::preload_i18n().unwrap();
+        let root = TestConfigDir::new("nyaterm-rdp-power-clock-gap");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
+        app.update(&mut cx, |app, cx| {
+            app.remote_desktop.insert_disconnected("rdp".into());
+            let session = app.remote_desktop.sessions.get_mut("rdp").unwrap();
+            session.state = RemoteDesktopViewState::Connected;
+            let token = session.start_token.clone();
+            app.remote_desktop.last_power_check = Some(SystemTime::now() - MISSING_POWER_EVENT_GAP);
+            app.check_missing_power_event(cx);
+            assert_ne!(app.remote_desktop.sessions["rdp"].start_token, token);
+            assert!(app.remote_desktop.suspended_at.is_none());
+            assert!(app.remote_desktop.suspended_monotonic.is_none());
             assert_eq!(app.remote_desktop.sessions["rdp"].pre_suspend_state, None);
         });
     }

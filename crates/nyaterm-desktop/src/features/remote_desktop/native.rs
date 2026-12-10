@@ -336,18 +336,16 @@ impl NyaTermApp {
     }
 }
 
-/// RDP disconnect reasons that carry a transport failure are worth retrying.
-/// Reason 5 is a takeover, and a server-stated reason ends the replacement the
-/// same way.
+/// Retry only documented transport failures. Server session termination,
+/// administrative policy, logoff and unknown reasons must not reopen a session.
 fn native_disconnect_error_kind(info: &NativeRdpDisconnectInfo) -> RdpErrorKind {
     match info.extended_reason {
         Some(3 | 4) => RdpErrorKind::Timeout,
-        Some(5) => RdpErrorKind::Session,
-        Some(_) => RdpErrorKind::Transport,
-        None => match info.basic_reason {
-            Some(3) => RdpErrorKind::Session,
-            _ => RdpErrorKind::Transport,
+        Some(0) | None => match info.basic_reason {
+            Some(260 | 264 | 516 | 520 | 772 | 776 | 1288) => RdpErrorKind::Transport,
+            _ => RdpErrorKind::Session,
         },
+        Some(_) => RdpErrorKind::Session,
     }
 }
 
@@ -519,7 +517,7 @@ mod tests {
             (Some(3), RdpErrorKind::Timeout),
             (Some(4), RdpErrorKind::Timeout),
             (Some(5), RdpErrorKind::Session),
-            (Some(12), RdpErrorKind::Transport),
+            (Some(12), RdpErrorKind::Session),
         ] {
             let info = NativeRdpDisconnectInfo {
                 extended_reason: extended,
