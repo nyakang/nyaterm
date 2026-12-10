@@ -12,7 +12,7 @@ use crate::features::terminal::command_suggestions::paste::SuggestionPasteContex
 use crate::features::terminal::editing_payload::shell_edit_payload;
 use crate::features::terminal::editing_state::SnapshotEvidence;
 use crate::models::{
-    BRACKETED_PASTE_END, BRACKETED_PASTE_START, is_multi_line_paste, normalize_paste_newlines,
+    BRACKETED_PASTE_END, BRACKETED_PASTE_START, normalize_paste_newlines,
     strip_bracketed_paste_markers,
 };
 
@@ -56,17 +56,17 @@ impl NyaTermApp {
             cx.notify();
             return;
         };
-        let text = strip_bracketed_paste_markers(&text);
-        if text.is_empty() {
-            self.shell.set_status("clipboard text is empty".to_string());
-            cx.notify();
-            return;
-        }
         if let Some(session_id) = self
             .session
             .active_id_owned()
             .filter(|session_id| self.remote_desktop.is_session(session_id))
         {
+            let text = strip_bracketed_paste_markers(&text);
+            if text.is_empty() {
+                self.shell.set_status("clipboard text is empty".to_string());
+                cx.notify();
+                return;
+            }
             let _ = self.send_remote_committed_text(&session_id, &text);
 
             cx.notify();
@@ -99,9 +99,9 @@ impl NyaTermApp {
             .settings
             .summary()
             .terminal_show_multi_line_paste_dialog
-            && is_multi_line_paste(&text)
+            && text.contains('\n')
         {
-            self.open_multi_line_paste_review(text, window, cx);
+            self.open_multi_line_paste_review(text.into_owned(), window, cx);
             return;
         }
         let payload = text;
@@ -614,7 +614,7 @@ fn multi_line_paste_shortcut(keystroke: &Keystroke) -> Option<MultiLinePasteShor
 fn normalized_review_text(text: &str) -> Option<String> {
     let text = normalize_paste_newlines(text);
     let text = strip_bracketed_paste_markers(&text);
-    (!text.is_empty()).then_some(text)
+    (!text.is_empty()).then(|| text.into_owned())
 }
 
 fn line_by_line_paste_bytes(text: &str) -> Vec<u8> {
@@ -734,6 +734,13 @@ mod tests {
             Some("first")
         );
         assert_eq!(normalized_review_text("\x1b[200~\x1b[201~"), None);
+        assert_eq!(normalized_review_text("\x1b[20\x1b[201~1~"), None);
+        let reviewed = normalized_review_text("前\x1b[20\x1b[201~1~后\r\nnext\n").unwrap();
+        assert_eq!(reviewed, "前后\nnext\n");
+        assert_eq!(
+            line_by_line_paste_bytes(&reviewed),
+            "前后\rnext\r\r".as_bytes()
+        );
         assert_eq!(normalized_review_text(""), None);
     }
 
@@ -828,6 +835,17 @@ mod tests {
             });
         });
         let expected = b"\x1b[200~paste\x1b[201~";
+        let mut bracketed = vec![0; expected.len()];
+        stream.read_exact(&mut bracketed).unwrap();
+        assert_eq!(bracketed, expected);
+
+        cx.update(|_, cx| {
+            app.update(cx, |app, cx| {
+                app.send_terminal_paste_input("前\x1b[20\x1b[201~1~后\r\nnext\n", cx);
+            });
+        });
+        // The default Telnet Enter mode maps logical line breaks to CR.
+        let expected = "\x1b[200~前后\rnext\r\x1b[201~".as_bytes();
         let mut bracketed = vec![0; expected.len()];
         stream.read_exact(&mut bracketed).unwrap();
         assert_eq!(bracketed, expected);
