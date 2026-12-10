@@ -1,6 +1,7 @@
 use super::helpers::{TransferProgressEventSender, transfer_job_remote_parent_path};
 use crate::features::NyaTermApp;
 use crate::features::transfers::FileTransferSession;
+use crate::features::view_widgets::dialogs::ConfirmationOptions;
 use crate::models::{
     TransferJobEvent, TransferJobKind, TransferJobOutput, TransferJobResult, TransferJobState,
     TransferJobStatus,
@@ -540,7 +541,7 @@ impl NyaTermApp {
                     t!("fileTransfer.restartUploadTitle").to_string(),
                     t!("fileTransfer.restartUploadDesc").to_string(),
                     t!("fileTransfer.restartUpload").to_string(),
-                    false,
+                    ConfirmationOptions::default_action(false),
                     move |app, window, cx| {
                         app.retry_transfer_job_after_confirmation(job_id.clone(), true, window, cx);
                         true

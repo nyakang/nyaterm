@@ -10,12 +10,15 @@ use crate::features::formatting::download_file_name_from_remote_path;
 use crate::features::session::{DuplicatePromptAction, SftpDuplicatePromptState};
 use crate::features::view_widgets::bounded_dialog_width;
 use crate::theme::ThemePalette;
-use gpui::{Context, IntoElement, Render, Subscription, Window, div, prelude::*, px, rgb};
+use gpui::{
+    Context, FocusHandle, IntoElement, Render, Subscription, Window, div, prelude::*, px, rgb,
+};
 use nyaterm_files::sftp_transfer_types::SftpDuplicateDecision;
 use nyaterm_ui::{NyaDialogWindowExt as _, NyaDropdownMenu, NyaMenuItem};
 use rust_i18n::t;
 
 struct DuplicatePromptDialogContent {
+    focus: FocusHandle,
     app: gpui::WeakEntity<NyaTermApp>,
     prompt: SftpDuplicatePromptState,
     palette: ThemePalette,
@@ -55,6 +58,7 @@ impl DuplicatePromptDialogContent {
             });
         });
         Self {
+            focus: cx.focus_handle(),
             app,
             prompt,
             palette,
@@ -172,6 +176,7 @@ impl Render for DuplicatePromptDialogContent {
         }
         div()
             .id("duplicate-prompt-dialog")
+            .track_focus(&self.focus)
             .debug_selector(|| "duplicate-prompt-dialog".to_string())
             .flex()
             .flex_col()
@@ -219,6 +224,7 @@ impl NyaTermApp {
                 cx,
             )
         });
+        let initial_focus = content.read(cx).focus.clone();
 
         window.open_nya_dialog(cx, move |dialog, _, _| {
             let close_app = app.clone();
@@ -252,5 +258,8 @@ impl NyaTermApp {
                     });
                 })
         });
+        // Conflicts have no implicit overwrite/skip decision. Tab explicitly
+        // chooses a button, whose Enter/Space activation then owns the answer.
+        window.focus(&initial_focus, cx);
     }
 }

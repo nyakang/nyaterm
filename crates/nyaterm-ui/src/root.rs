@@ -21,6 +21,7 @@ pub type NyaWindowHandle = WindowHandle<NyaRoot>;
 /// Install component actions and keybindings once before creating UI roots.
 pub fn init_components(cx: &mut App) {
     gpui_kit::init(cx);
+    crate::button::init(cx);
 }
 
 /// Override only this window's component root; restoring removes the override so
@@ -58,6 +59,7 @@ pub fn nya_root(
     window: &mut Window,
     cx: &mut Context<NyaRoot>,
 ) -> NyaRoot {
+    crate::button::init(cx);
     let content = cx.new(|_| NyaRootContent::new(view));
     // The component plugin decorates this root once with the Linux CSD frame,
     // including resize hitboxes and overlays. Child content must not add a frame.

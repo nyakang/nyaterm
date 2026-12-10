@@ -1,6 +1,6 @@
 use gpui::{
-    AppContext as _, Context, Entity, IntoElement, MouseDownEvent, MouseMoveEvent, Render,
-    TestAppContext, Window, div, point, prelude::*, px,
+    AppContext as _, Context, Entity, IntoElement, KeyUpEvent, Keystroke, MouseDownEvent,
+    MouseMoveEvent, Render, TestAppContext, Window, div, point, prelude::*, px,
 };
 use nyaterm_core::{AppRuntime, RuntimeMode, test_support::TestTempDir};
 
@@ -818,6 +818,9 @@ fn command_send_tabs_confirm_discard_and_rename_with_enter_or_escape() {
     });
     // Enter on the initially focused Cancel must not discard the draft.
     cx.simulate_keystrokes("enter");
+    cx.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse("enter").unwrap(),
+    });
     app.read_with(cx, |app, _| {
         assert_eq!(app.send_command.tab_labels().len(), 2)
     });
@@ -828,6 +831,9 @@ fn command_send_tabs_confirm_discard_and_rename_with_enter_or_escape() {
         })
     });
     cx.simulate_keystrokes("tab enter");
+    cx.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse("enter").unwrap(),
+    });
     app.read_with(cx, |app, _| {
         assert_eq!(app.send_command.tab_labels().len(), 1);
         assert_eq!(app.send_command.active_id(), second);

@@ -495,8 +495,9 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use gpui::{
-        AppContext as _, Context, Entity, IntoElement, Modifiers, ParentElement as _, Render,
-        Styled as _, TestAppContext, VisualTestContext, Window, div, px,
+        AppContext as _, Context, Entity, IntoElement, KeyUpEvent, Keystroke, Modifiers,
+        ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext, Window, div,
+        px,
     };
     use nyaterm_core::cloud_sync::{CloudSyncSettings, SYNC_CURRENT_FILE};
     use nyaterm_core::{AppRuntime, RuntimeMode};
@@ -720,6 +721,9 @@ mod tests {
         draw(cx);
         // Confirmation prompts initially focus Cancel; Tab selects Restore.
         cx.simulate_keystrokes("tab enter");
+        cx.simulate_event(KeyUpEvent {
+            keystroke: Keystroke::parse("enter").unwrap(),
+        });
         draw(cx);
         assert!(
             cx.debug_bounds("snapshot-password-dialog-content")

@@ -4,13 +4,13 @@ use std::{
 };
 
 use gpui::{
-    App, ClickEvent, Global, InteractiveElement as _, IntoElement, ParentElement as _,
+    App, ClickEvent, Global, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
     SharedString, Styled as _, Window, WindowId, div, px,
 };
 use gpui_kit::component::{
     DialogHandle, Disableable as _, WindowExt as _,
     button::{Button, ButtonVariant, ButtonVariants as _},
-    dialog::{Cancel, Confirm, Dialog, DialogAction, DialogButtonProps, DialogClose, DialogFooter},
+    dialog::{Confirm, Dialog, DialogButtonProps, DialogClose, DialogFooter},
 };
 
 pub mod confirmation;
@@ -117,7 +117,7 @@ impl NyaDialog {
         self.inner = self
             .inner
             .button_props(footer.button_props())
-            .footer(footer.into_footer());
+            .footer(footer);
         self
     }
 
@@ -213,6 +213,7 @@ impl NyaConfirmDialog {
     }
 }
 
+#[derive(IntoElement)]
 pub struct NyaDialogFooter {
     cancel_label: SharedString,
     action_label: SharedString,
@@ -220,7 +221,7 @@ pub struct NyaDialogFooter {
     disabled: bool,
     action_disabled: bool,
     loading: bool,
-    cancel_on_enter: bool,
+    focus_action: bool,
 }
 
 impl NyaDialogFooter {
@@ -235,7 +236,7 @@ impl NyaDialogFooter {
             disabled: false,
             action_disabled: false,
             loading: false,
-            cancel_on_enter: false,
+            focus_action: false,
         }
     }
 
@@ -244,10 +245,10 @@ impl NyaDialogFooter {
         self
     }
 
-    /// Confirmation prompts activate the focused Cancel button with Enter.
-    /// Forms retain their existing Enter-to-submit behavior by default.
-    pub fn cancel_on_enter(mut self) -> Self {
-        self.cancel_on_enter = true;
+    /// Focus the primary action once when this footer mounts. Forms normally
+    /// leave initial focus to their first input; destructive prompts to Cancel.
+    pub fn focus_action(mut self) -> Self {
+        self.focus_action = true;
         self
     }
 
@@ -267,10 +268,6 @@ impl NyaDialogFooter {
         self
     }
 
-    pub fn into_element(self) -> impl IntoElement {
-        self.into_footer()
-    }
-
     fn button_props(&self) -> DialogButtonProps {
         DialogButtonProps::default()
             .cancel_text(self.cancel_label.clone())
@@ -282,8 +279,10 @@ impl NyaDialogFooter {
                 ButtonVariant::Primary
             })
     }
+}
 
-    fn into_footer(self) -> DialogFooter {
+impl RenderOnce for NyaDialogFooter {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let action_variant = if self.danger {
             ButtonVariant::Danger
         } else {
@@ -293,41 +292,69 @@ impl NyaDialogFooter {
         // Let the close primitive own activation on the button itself so
         // native keyboard clicks cancel as well as pointer clicks do.
         let cancel = DialogClose::new().trigger(|button| {
-            button
-                .outline()
+            crate::button::keyboard_button(
+                button
+                    .outline()
+                    .min_w(px(80.))
+                    .h(px(34.))
+                    .label(self.cancel_label)
+                    .disabled(self.disabled)
+                    .debug_selector(|| "nya-dialog-cancel-button".to_string()),
+            )
+        });
+        let action = DialogActionButton {
+            label: self.action_label,
+            variant: action_variant,
+            disabled: self.disabled || self.action_disabled,
+            loading: self.loading,
+            autofocus: self.focus_action,
+        };
+
+        // Keep keyed button state mounted during saves. Each action retains its
+        // intrinsic width rather than inheriting the close primitive's width.
+        DialogFooter::new()
+            .child(div().flex_none().child(cancel))
+            .child(div().flex_none().child(action))
+    }
+}
+
+#[derive(IntoElement)]
+struct DialogActionButton {
+    label: SharedString,
+    variant: ButtonVariant,
+    disabled: bool,
+    loading: bool,
+    autofocus: bool,
+}
+
+impl RenderOnce for DialogActionButton {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focus = window
+            .use_keyed_state("nya-dialog-action-focus", cx, |window, cx| {
+                let focus = cx.focus_handle();
+                if self.autofocus && !self.disabled && !self.loading {
+                    window.focus(&focus, cx);
+                }
+                focus
+            })
+            .read(cx)
+            .clone();
+        crate::button::keyboard_button(
+            Button::new("nya-dialog-action")
                 .min_w(px(80.))
                 .h(px(34.))
-                .label(self.cancel_label)
+                .label(self.label)
+                .with_variant(self.variant)
+                .track_focus(&focus)
                 .disabled(self.disabled)
-                .debug_selector(|| "nya-dialog-cancel-button".to_string())
-        });
-        let action = Button::new("nya-dialog-action")
-            .min_w(px(80.))
-            .h(px(34.))
-            .label(self.action_label)
-            .with_variant(action_variant)
-            .loading(self.loading)
-            .disabled(self.disabled || self.action_disabled)
-            .debug_selector(|| "nya-dialog-action-button".to_string());
-
-        // Keep the buttons' keyed focus state mounted while a save disables them.
-        // Disabled buttons block pointer activation before it reaches the wrappers.
-        // The upstream action wrappers request the full available width. Give
-        // each its own intrinsic-width container instead of splitting the footer.
-        let disabled = self.disabled;
-        let mut cancel_container = div().flex_none();
-        if self.cancel_on_enter {
-            cancel_container = cancel_container.on_action(move |_: &Confirm, window, cx| {
-                // The dialog's Enter binding otherwise confirms even while
-                // Cancel owns focus. Resolve it inside this button's subtree.
-                if !disabled {
-                    window.dispatch_action(Box::new(Cancel), cx);
-                }
-            });
-        }
-        DialogFooter::new()
-            .child(cancel_container.child(cancel))
-            .child(div().flex_none().child(DialogAction::new().child(action)))
+                .loading(self.loading)
+                .debug_selector(|| "nya-dialog-action-button".to_string())
+                .on_click(move |_, window, cx| {
+                    // Dispatch from this button even if a native child surface
+                    // has taken keyboard focus away from the dialog.
+                    focus.dispatch_action(&Confirm { secondary: false }, window, cx);
+                }),
+        )
     }
 }
 
@@ -335,16 +362,13 @@ fn nya_dialog_action_footer(
     action_label: SharedString,
     action_variant: ButtonVariant,
 ) -> DialogFooter {
-    DialogFooter::new().child(nya_dialog_action(action_label, action_variant))
-}
-
-fn nya_dialog_action(action_label: SharedString, action_variant: ButtonVariant) -> DialogAction {
-    DialogAction::new().child(
-        Button::new("nya-dialog-action")
-            .label(action_label)
-            .with_variant(action_variant)
-            .debug_selector(|| "nya-dialog-action-button".to_string()),
-    )
+    DialogFooter::new().child(DialogActionButton {
+        label: action_label,
+        variant: action_variant,
+        disabled: false,
+        loading: false,
+        autofocus: false,
+    })
 }
 
 pub trait NyaDialogWindowExt {

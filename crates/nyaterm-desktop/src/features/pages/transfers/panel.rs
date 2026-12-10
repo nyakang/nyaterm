@@ -3000,8 +3000,17 @@ mod tests {
         assert!(bounds.size.width > px(320.), "弹框不应受侧栏宽度限制");
         assert!((bounds.center().x - viewport.width / 2.).abs() < px(1.));
 
-        // 对话框没有默认确认项，Enter 只能保持等待，不能隐式选择 Skip。
-        vcx.simulate_keystrokes("enter");
+        let press_enter = |vcx: &mut VisualTestContext| {
+            let keystroke = gpui::Keystroke::parse("enter").unwrap();
+            vcx.simulate_event(gpui::KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            vcx.simulate_event(gpui::KeyUpEvent { keystroke });
+        };
+        // No implicit decision, even with a complete Enter press and release.
+        press_enter(vcx);
         vcx.run_until_parked();
         vcx.update(|window, cx| {
             assert!(window.has_active_nya_dialog(cx));
@@ -3016,10 +3025,10 @@ mod tests {
             );
         });
 
-        let overwrite = vcx
-            .debug_bounds("duplicate-overwrite-action")
-            .expect("覆盖按钮应显示");
-        vcx.simulate_click(overwrite.center(), Modifiers::default());
+        assert!(vcx.debug_bounds("duplicate-overwrite-action").is_some());
+        // Once the user selects Overwrite with Tab, Enter must activate it.
+        vcx.simulate_keystrokes("tab");
+        press_enter(vcx);
         vcx.run_until_parked();
         assert_eq!(
             response_receivers

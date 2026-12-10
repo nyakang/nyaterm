@@ -1,5 +1,6 @@
 use crate::features::NyaTermApp;
 use crate::features::pages::transfers::confirmations::file_delete_body;
+use crate::features::view_widgets::dialogs::ConfirmationOptions;
 use crate::models::{
     TransferJobEvent, TransferJobKind, TransferJobOutput, TransferJobResult, TransferJobState,
     TransferJobStatus, TransferMoveEntry, TransferMoveState,
@@ -379,10 +380,16 @@ impl NyaTermApp {
         self.shell
             .set_status(t!("fileTransfer.statusDeleteConfirmOpened").to_string());
         self.open_structured_confirm_dialog(
-            (title, detail, action, true, move |app, window, cx| {
-                app.start_sftp_delete_batch(paths.clone(), window, cx);
-                true
-            }),
+            (
+                title,
+                detail,
+                action,
+                ConfirmationOptions::default_action(true),
+                move |app, window, cx| {
+                    app.start_sftp_delete_batch(paths.clone(), window, cx);
+                    true
+                },
+            ),
             window,
             cx,
         );
