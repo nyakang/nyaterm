@@ -393,7 +393,7 @@ impl NyaTermApp {
             }
             let app = cx.entity();
             cx.defer(move |cx| {
-                let _ = app.update(cx, |app, cx| app.continue_workspace_tabs_close(cx));
+                app.update(cx, |app, cx| app.continue_workspace_tabs_close(cx));
             });
         }
         cx.notify();
@@ -471,7 +471,7 @@ impl NyaTermApp {
                         move |_, window, cx| {
                             cancel_handled.set(true);
                             window.close_nya_dialog(cx);
-                            let _ = cancel_editor.update(cx, |editor, cx| {
+                            cancel_editor.update(cx, |editor, cx| {
                                 editor.release_close_prompt();
                                 editor.cancel_close(cx);
                             });
@@ -486,7 +486,7 @@ impl NyaTermApp {
                     .on_click(move |_, window, cx| {
                         discard_handled.set(true);
                         window.close_nya_dialog(cx);
-                        let _ = discard_editor.update(cx, |editor, cx| {
+                        discard_editor.update(cx, |editor, cx| {
                             editor.release_close_prompt();
                             editor.discard_and_close(window, cx);
                         });
@@ -499,7 +499,7 @@ impl NyaTermApp {
                         .on_click(move |_, window, cx| {
                             primary_handled.set(true);
                             window.close_nya_dialog(cx);
-                            let _ = primary_editor.update(cx, |editor, cx| {
+                            primary_editor.update(cx, |editor, cx| {
                                 editor.release_close_prompt();
                                 editor.save_copy(cx);
                             });
@@ -511,7 +511,7 @@ impl NyaTermApp {
                             .on_click(move |_, window, cx| {
                                 primary_handled.set(true);
                                 window.close_nya_dialog(cx);
-                                let _ = primary_editor.update(cx, |editor, cx| {
+                                primary_editor.update(cx, |editor, cx| {
                                     editor.release_close_prompt();
                                     editor.save_now(true, cx);
                                 });
@@ -522,7 +522,7 @@ impl NyaTermApp {
                             .on_click(move |_, window, cx| {
                                 secondary_handled.set(true);
                                 window.close_nya_dialog(cx);
-                                let _ = secondary_editor.update(cx, |editor, cx| {
+                                secondary_editor.update(cx, |editor, cx| {
                                     editor.release_close_prompt();
                                     editor.save_copy(cx);
                                 });
@@ -533,7 +533,7 @@ impl NyaTermApp {
                         move |_, window, cx| {
                             primary_handled.set(true);
                             window.close_nya_dialog(cx);
-                            let _ = primary_editor.update(cx, |editor, cx| {
+                            primary_editor.update(cx, |editor, cx| {
                                 editor.release_close_prompt();
                                 editor.save_now(false, cx);
                             });
@@ -568,7 +568,7 @@ impl NyaTermApp {
                 )
                 .on_close(move |_, _, cx| {
                     if !close_handled.get() {
-                        let _ = close_editor.update(cx, |editor, cx| {
+                        close_editor.update(cx, |editor, cx| {
                             editor.release_close_prompt();
                             editor.cancel_close(cx);
                         });

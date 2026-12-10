@@ -8,6 +8,12 @@ use crate::features::browser::BrowserFeature;
 use crate::features::runtime_jobs::await_blocking_job;
 use crate::features::session::SavedConnectionStartOptions;
 
+enum ExternalBrowserNotice {
+    None,
+    LimitedSettings,
+    UnsupportedProxy,
+}
+
 impl NyaTermApp {
     /// Opens a browser connection, embedded or external, as the policy decides.
     ///
@@ -92,6 +98,13 @@ impl NyaTermApp {
         let host = browser_url_host(&normalized)
             .unwrap_or(normalized.as_str())
             .to_string();
+        let notice = if proxy_fallback {
+            ExternalBrowserNotice::UnsupportedProxy
+        } else if limited {
+            ExternalBrowserNotice::LimitedSettings
+        } else {
+            ExternalBrowserNotice::None
+        };
         let name = connection.name.clone();
         let request_id = options.request_id.clone();
         let url = normalized.clone();
@@ -104,15 +117,7 @@ impl NyaTermApp {
                 Err(error) => Err(error),
             };
             let _ = this.update(cx, |this, cx| {
-                this.finish_browser_open(
-                    request_id,
-                    name,
-                    host,
-                    limited,
-                    proxy_fallback,
-                    result,
-                    cx,
-                );
+                this.finish_browser_open(request_id, name, host, notice, result, cx);
             });
         })
         .detach();
@@ -151,19 +156,14 @@ impl NyaTermApp {
 
     /// Applies the outcome of handing an address to the system browser.
     ///
-    /// `limited` marks a connection whose authentication, proxy or certificate
-    /// settings cannot follow it into the system browser; the open still
-    /// succeeded, so the degradation is a warning rather than a failure.
-    /// `proxy_fallback` is stronger: the connection would have been embedded but
-    /// this platform cannot apply its proxy, so the reason for the external open
-    /// has to be spelled out.
+    /// The notice distinguishes settings that cannot follow the page from an
+    /// unsupported proxy that forced the external open.
     fn finish_browser_open(
         &mut self,
         request_id: Option<String>,
         name: String,
         host: String,
-        limited: bool,
-        proxy_fallback: bool,
+        notice: ExternalBrowserNotice,
         result: Result<(), String>,
         cx: &mut Context<Self>,
     ) {
@@ -176,12 +176,16 @@ impl NyaTermApp {
                     self.session.complete_start_preparation(request_id);
                 }
                 self.settle_session_start_tab_placements_if_idle();
-                if proxy_fallback || limited {
-                    let message = if proxy_fallback {
-                        t!("connection.browserProxyExternalFallback").to_string()
-                    } else {
-                        t!("connection.browserExternalLimited").to_string()
-                    };
+                let warning = match notice {
+                    ExternalBrowserNotice::None => None,
+                    ExternalBrowserNotice::LimitedSettings => {
+                        Some(t!("connection.browserExternalLimited").to_string())
+                    }
+                    ExternalBrowserNotice::UnsupportedProxy => {
+                        Some(t!("connection.browserProxyExternalFallback").to_string())
+                    }
+                };
+                if let Some(message) = warning {
                     self.shell.set_status(message.clone());
                     self.notify_operation(
                         "browser-connection",
