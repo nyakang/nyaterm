@@ -27,7 +27,8 @@ mod native {
 
     pub fn run() {
         let mtm = MainThreadMarker::new().expect("native probe must run on main thread");
-        let _app = NSApplication::sharedApplication(mtm);
+        let app = NSApplication::sharedApplication(mtm);
+        app.finishLaunching();
         let window = unsafe {
             NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(mtm),
@@ -37,6 +38,7 @@ mod native {
                 false,
             )
         };
+        window.orderFrontRegardless();
         let parent = window
             .contentView()
             .map(|view| Retained::as_ptr(&view) as u64)
@@ -94,7 +96,7 @@ mod native {
                     match_case: true,
                 })
                 .unwrap();
-            wait(&first, |event| {
+            wait(&first, "find", |event| {
                 matches!(event, BrowserEvent::FindResult { found: true })
             });
         }
@@ -152,20 +154,29 @@ mod native {
     fn title(helper: &BrowserHelper, expected: &str) {
         wait(
             helper,
+            expected,
             |event| matches!(event, BrowserEvent::TitleChanged { title } if title == expected),
         );
     }
-    fn wait(helper: &BrowserHelper, predicate: impl Fn(&BrowserEvent) -> bool) {
+    fn wait(helper: &BrowserHelper, stage: &str, predicate: impl Fn(&BrowserEvent) -> bool) {
+        eprintln!("WKWebView probe: waiting for {stage}");
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             pump();
             for event in helper.drain_events() {
+                // Only test-stage/event kinds are logged, never page contents,
+                // URLs or credentials.
+                eprintln!("{stage}: {:?}", std::mem::discriminant(&event));
                 assert!(
                     !matches!(
                         event,
                         BrowserEvent::Fatal { .. } | BrowserEvent::ProcessFailed { .. }
                     ),
-                    "native browser failed"
+                    "native browser failed during {stage}"
+                );
+                assert!(
+                    !matches!(event, BrowserEvent::LoadingFinished { success: false, .. }),
+                    "page load failed during {stage}"
                 );
                 if predicate(&event) {
                     return;
@@ -173,7 +184,7 @@ mod native {
             }
             assert!(
                 Instant::now() < deadline,
-                "WKWebView did not produce the expected event"
+                "WKWebView did not produce the expected {stage} event"
             );
         }
     }
