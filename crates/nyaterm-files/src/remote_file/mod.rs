@@ -1270,10 +1270,9 @@ impl RemoteFileService {
     where
         F: FnMut(SftpTransferProgress) + Send + 'static,
     {
-        anyhow::ensure!(
-            self.backend()? == RemoteFileBackendKind::Sftp,
-            "File upload requires an SFTP backend"
-        );
+        // This API explicitly requires SFTP. Backend discovery would perform
+        // unrelated, non-cancellable directory/shell probes before the upload.
+        control.check_cancelled()?;
         self.sftp()?.upload_file_with_overwrite_policy(
             local_path,
             remote_path,
@@ -1297,10 +1296,7 @@ impl RemoteFileService {
     where
         F: FnMut(SftpTransferProgress) + Send + 'static,
     {
-        anyhow::ensure!(
-            self.backend()? == RemoteFileBackendKind::Sftp,
-            "File upload requires an SFTP backend"
-        );
+        control.check_cancelled()?;
         self.sftp()?.upload_source_with_overwrite_policy(
             source,
             remote_path,

@@ -8,8 +8,8 @@ use std::fmt;
 use std::future::Future;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::task::{Context, Poll};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
@@ -19,6 +19,9 @@ use futures::channel::oneshot;
 const DEFAULT_QUEUE_CAPACITY: usize = 256;
 const MIN_WORKERS: usize = 2;
 const MAX_WORKERS: usize = 8;
+const TASK_QUEUED: u8 = 0;
+const TASK_STARTED: u8 = 1;
+const TASK_CANCELLED_BEFORE_START: u8 = 2;
 
 #[derive(Clone)]
 pub struct CancellationToken {
@@ -124,6 +127,8 @@ impl JobCancellationHandle {
 pub struct JobTask<T> {
     handle: JobHandle,
     result_rx: oneshot::Receiver<Result<T, JobExecutionError>>,
+    start: Arc<AtomicU8>,
+    queued_result: Weak<TaskResult<T>>,
 }
 
 impl<T> JobTask<T> {
@@ -139,6 +144,30 @@ impl<T> JobTask<T> {
 
     pub fn cancel(&self) {
         self.handle.cancel();
+    }
+
+    /// Prevent work that has not started from running and make its future ready
+    /// immediately, even when every worker is busy. A false result leaves running
+    /// work untouched; callers must use its cooperative cancellation protocol.
+    /// Captured resources remain in the bounded queue for disposal by a worker.
+    pub fn try_cancel_queued(&mut self) -> bool {
+        if self
+            .start
+            .compare_exchange(
+                TASK_QUEUED,
+                TASK_CANCELLED_BEFORE_START,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_err()
+        {
+            return false;
+        }
+        self.handle.cancel();
+        if let Some(result_tx) = self.queued_result.upgrade() {
+            send_task_result(&result_tx, Err(JobExecutionError::Cancelled));
+        }
+        true
     }
 }
 
@@ -183,7 +212,8 @@ pub struct SchedulerMetrics {
 
 type JobFn = Box<dyn FnOnce(CancellationToken) + Send + 'static>;
 type OutcomeFn = Box<dyn FnOnce(JobOutcome) + Send + 'static>;
-type TaskResultSender<T> = Arc<Mutex<Option<oneshot::Sender<Result<T, JobExecutionError>>>>>;
+type TaskResult<T> = Mutex<Option<oneshot::Sender<Result<T, JobExecutionError>>>>;
+type TaskResultSender<T> = Arc<TaskResult<T>>;
 
 struct QueuedJob {
     id: u64,
@@ -424,8 +454,22 @@ impl BlockingJobScheduler {
     ) -> Result<JobTask<T>, JobRejected> {
         let (result_tx, result_rx) = oneshot::channel();
         let result_tx = Arc::new(Mutex::new(Some(result_tx)));
+        let queued_result = Arc::downgrade(&result_tx);
         let run_result_tx = Arc::clone(&result_tx);
+        let start = Arc::new(AtomicU8::new(TASK_QUEUED));
+        let worker_start = Arc::clone(&start);
         let run = Box::new(move |cancel: CancellationToken| {
+            if worker_start
+                .compare_exchange(
+                    TASK_QUEUED,
+                    TASK_STARTED,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                )
+                .is_err()
+            {
+                return;
+            }
             let result = run(cancel.clone());
             let result = if cancel.is_cancelled() {
                 Err(JobExecutionError::Cancelled)
@@ -442,7 +486,12 @@ impl BlockingJobScheduler {
             send_task_result(&result_tx, Err(error));
         });
         let handle = self.submit_inner(name, run, Some(on_outcome))?;
-        Ok(JobTask { handle, result_rx })
+        Ok(JobTask {
+            handle,
+            result_rx,
+            start,
+            queued_result,
+        })
     }
 
     pub fn metrics(&self) -> SchedulerMetrics {
@@ -486,6 +535,11 @@ fn worker_loop(receiver: Arc<Mutex<mpsc::Receiver<QueuedJob>>>, shared: Arc<Sche
             if let Some(on_outcome) = job.on_outcome {
                 on_outcome(JobOutcome::Cancelled);
             }
+            // Skipped work still owns resources. Its destructors must not kill
+            // a worker and silently reduce the capacity of the shared queue.
+            if catch_unwind(AssertUnwindSafe(|| drop(job.run))).is_err() {
+                shared.panicked.fetch_add(1, Ordering::Relaxed);
+            }
             continue;
         }
         let QueuedJob {
@@ -513,17 +567,19 @@ fn worker_loop(receiver: Arc<Mutex<mpsc::Receiver<QueuedJob>>>, shared: Arc<Sche
 }
 
 fn send_task_result<T>(result_tx: &TaskResultSender<T>, result: Result<T, JobExecutionError>) {
-    if let Some(result_tx) = result_tx
+    let result_tx = result_tx
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .take()
-    {
+        .take();
+    // Wakers may run arbitrary caller code; never invoke one under our mutex.
+    if let Some(result_tx) = result_tx {
         let _ = result_tx.send(result);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use futures::FutureExt;
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -638,6 +694,134 @@ mod tests {
         assert!(cancellation.is_cancelled());
         assert_eq!(scheduler.metrics().panicked, 0);
         scheduler.shutdown();
+    }
+
+    #[test]
+    fn queued_task_cancellation_finishes_before_busy_worker_is_released() {
+        struct WakeCounter(std::sync::atomic::AtomicUsize);
+        impl std::task::Wake for WakeCounter {
+            fn wake(self: std::sync::Arc<Self>) {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        let scheduler = BlockingJobScheduler::with_limits(1, 2).unwrap();
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let held = scheduler
+            .submit_task("held", move |_| {
+                started_tx.send(()).unwrap();
+                release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            })
+            .unwrap();
+        started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let mut cancelled = scheduler
+            .submit_task::<()>("cancelled", |_| panic!("cancelled work ran"))
+            .unwrap();
+        let wakes = std::sync::Arc::new(WakeCounter(Default::default()));
+        let waker = std::task::Waker::from(wakes.clone());
+        assert!(
+            std::future::Future::poll(
+                std::pin::Pin::new(&mut cancelled),
+                &mut std::task::Context::from_waker(&waker),
+            )
+            .is_pending()
+        );
+        assert!(cancelled.try_cancel_queued());
+        assert!(wakes.0.load(std::sync::atomic::Ordering::Relaxed) > 0);
+        assert_eq!(
+            cancelled.now_or_never(),
+            Some(Err(JobExecutionError::Cancelled))
+        );
+        let next = scheduler.submit_task("next", |_| 42).unwrap();
+        release_tx.send(()).unwrap();
+        assert_eq!(futures::executor::block_on(held), Ok(()));
+        assert_eq!(futures::executor::block_on(next), Ok(42));
+        scheduler.shutdown();
+        assert_eq!(scheduler.metrics().panicked, 0);
+        assert_eq!(scheduler.metrics().queue_depth, 0);
+    }
+
+    #[test]
+    fn cancelling_only_queued_work_preserves_a_started_tasks_result() {
+        let scheduler = BlockingJobScheduler::with_limits(1, 1).unwrap();
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let mut task = scheduler
+            .submit_task("started", move |cancel| {
+                started_tx.send(()).unwrap();
+                release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                assert!(!cancel.is_cancelled());
+                42
+            })
+            .unwrap();
+        started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(!task.try_cancel_queued());
+        release_tx.send(()).unwrap();
+        assert_eq!(futures::executor::block_on(task), Ok(42));
+        scheduler.shutdown();
+    }
+
+    #[test]
+    fn panicking_cleanup_of_cancelled_work_does_not_kill_the_worker() {
+        struct PanickingCleanup;
+        impl Drop for PanickingCleanup {
+            fn drop(&mut self) {
+                panic!("test cancellation cleanup panic");
+            }
+        }
+        let scheduler = BlockingJobScheduler::with_limits(1, 2).unwrap();
+        let (started, ready) = mpsc::channel();
+        let (release, held) = mpsc::channel();
+        let blocker = scheduler
+            .submit("held", move |_| {
+                started.send(()).unwrap();
+                held.recv_timeout(Duration::from_secs(5)).unwrap();
+            })
+            .unwrap();
+        ready.recv_timeout(Duration::from_secs(5)).unwrap();
+        let cleanup = PanickingCleanup;
+        let mut cancelled = scheduler
+            .submit_task("cancelled", move |_| drop(cleanup))
+            .unwrap();
+        assert!(cancelled.try_cancel_queued());
+        assert_eq!(
+            cancelled.now_or_never(),
+            Some(Err(JobExecutionError::Cancelled))
+        );
+        let next = scheduler.submit_task("next", |_| 42).unwrap();
+        release.send(()).unwrap();
+        assert_eq!(blocker.wait(), JobOutcome::Completed);
+        assert_eq!(futures::executor::block_on(next), Ok(42));
+        scheduler.shutdown();
+        assert_eq!(scheduler.metrics().panicked, 1);
+        assert_eq!(scheduler.metrics().queue_depth, 0);
+    }
+
+    #[test]
+    fn queued_cancellation_racing_worker_start_never_runs_cancelled_work() {
+        let scheduler = BlockingJobScheduler::with_limits(2, 2).unwrap();
+        for _ in 0..256 {
+            let (ran, observed) = mpsc::channel();
+            let mut task = scheduler
+                .submit_task("race", move |_| ran.send(()).unwrap())
+                .unwrap();
+            let cancelled = task.try_cancel_queued();
+            assert_eq!(
+                futures::executor::block_on(task),
+                if cancelled {
+                    Err(JobExecutionError::Cancelled)
+                } else {
+                    Ok(())
+                }
+            );
+            // Drain the bounded queue before the next round, including closures
+            // cancelled before start whose captures still need worker disposal.
+            let barrier = scheduler.submit_task("barrier", |_| ()).unwrap();
+            futures::executor::block_on(barrier).unwrap();
+            assert_eq!(observed.try_recv().is_ok(), !cancelled);
+        }
+        scheduler.shutdown();
+        assert_eq!(scheduler.metrics().panicked, 0);
     }
 
     #[test]

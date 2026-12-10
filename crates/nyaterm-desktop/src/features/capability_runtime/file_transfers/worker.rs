@@ -30,10 +30,16 @@ pub(super) fn upload(
         bytes: 0,
         total: Some(total_bytes),
     }));
+    tracing::info!(
+        stage = "connecting",
+        total_bytes,
+        "MCP upload source opened"
+    );
     let (service, _lease) = prepared
         .open(&cancellation)
         .map_err(|_| "connection_failed")?;
     control.check_cancelled().map_err(|_| "cancelled")?;
+    tracing::info!(stage = "uploading", "MCP upload connection acquired");
     let result = service
         .upload_sftp_source_with_overwrite_policy(
             source,
