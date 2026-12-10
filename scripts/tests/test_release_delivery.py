@@ -90,7 +90,10 @@ class DeliveryTests(unittest.TestCase):
     def test_complete_focal_inventory_enters_checksums_without_changing_manifest_keys(self):
         release_channel.validate_candidate(self.dist, self.version)
         hashes = release_channel.checksums(self.dist)
-        self.assertTrue(artifact_catalog.names(artifact_catalog.FOCAL_TARGET, "glibc231", self.version) <= hashes.keys())
+        self.assertEqual(
+            {name for name in hashes if "_glibc231" in name},
+            {f"NyaTerm_{self.version}_linux_x64_glibc231{suffix}" for suffix in (".tar.gz", ".deb")},
+        )
         manifest = json.loads((self.dist / "downloads.json").read_text())
         self.assertEqual(set(manifest["platforms"]), set(generate_release_metadata.download_artifacts(self.version)))
         next(self.dist.glob("*glibc231.deb")).write_bytes(b"damaged")
