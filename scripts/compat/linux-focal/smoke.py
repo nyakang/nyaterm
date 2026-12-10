@@ -17,6 +17,8 @@ import tarfile
 import tempfile
 import time
 
+from focal_arch import architecture
+
 
 def spice_probe(application):
     root = application.parent
@@ -128,7 +130,8 @@ def main():
     for name in ("workbench.xwd", "workbench.png", "window-tree.txt", "wm-class.txt", "android-runtime.txt", "spice-runtime.txt"):
         (output / name).unlink(missing_ok=True)
     dist = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("dist")
-    archives = list(dist.glob("NyaTerm_*_linux_x64_glibc231.tar.gz"))
+    arch = architecture()
+    archives = list(dist.glob("NyaTerm_*_linux_{}_glibc231.tar.gz".format(arch.artifact)))
     if len(archives) != 1:
         raise RuntimeError("expected exactly one newly built focal archive in dist")
     with tempfile.TemporaryDirectory() as directory:
@@ -136,16 +139,19 @@ def main():
         with tarfile.open(archives[0]) as archive:
             archive.extractall(directory)
         application = next(Path(directory).glob("*/nyaterm"))
-        debs = list(dist.glob("NyaTerm_*_linux_x64_glibc231.deb"))
+        debs = list(dist.glob("NyaTerm_*_linux_{}_glibc231.deb".format(arch.artifact)))
         if debs:
             if len(debs) != 1:
                 raise RuntimeError("expected one focal deb")
+            deb_arch = subprocess.check_output(["dpkg-deb", "-f", str(debs[0]), "Architecture"], text=True).strip()
+            if deb_arch != arch.deb:
+                raise RuntimeError("compatibility DEB architecture does not match the smoke host")
             installed = Path(directory) / "installed"
             subprocess.run(["dpkg-deb", "--extract", str(debs[0]), str(installed)], check=True)
             if not (installed / "opt/nyaterm-compat/nyaterm").is_file():
                 raise RuntimeError("compatibility DEB is missing the application")
-        (output / "android-runtime.txt").write_text("PASS: packaged ADB, FFmpeg loader, helper IPC and checksums\n")
-        (output / "spice-runtime.txt").write_text("PASS: packaged SPICE libraries, video elements, helper IPC and checksums\n")
+        (output / "android-runtime.txt").write_text("NOT RUN: Android is an independently installed native component.\n")
+        (output / "spice-runtime.txt").write_text("NOT RUN: SPICE is an independently installed native component.\n")
         with (output / "application.log").open("w") as log:
             launcher = application.with_name("start-nyaterm.sh")
             process = subprocess.Popen(["dbus-run-session", "--", str(launcher), "--software"],

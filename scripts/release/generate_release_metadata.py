@@ -46,6 +46,7 @@ LINUX_PACKAGE_UPDATES = {
 }
 FOCAL_PACKAGE_UPDATES = {
     "linux-x86_64-deb-glibc231": "NyaTerm_{version}_linux_x64_glibc231.deb",
+    "linux-aarch64-deb-glibc231": "NyaTerm_{version}_linux_arm64_glibc231.deb",
 }
 
 MSI_ARTIFACTS = {

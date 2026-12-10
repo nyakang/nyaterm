@@ -14,7 +14,7 @@ RUN --mount=type=secret,id=proxy_ca,mode=0444 \
       apt-get -o Acquire::Retries=3 update && \
       apt-get -o Acquire::Retries=3 install -y --no-install-recommends ca-certificates || exit 1; \
     fi; \
-    sed -i 's|http://archive.ubuntu.com|https://archive.ubuntu.com|g; s|http://security.ubuntu.com|https://security.ubuntu.com|g' /etc/apt/sources.list && \
+    sed -i 's|http://archive.ubuntu.com|https://archive.ubuntu.com|g; s|http://security.ubuntu.com|https://security.ubuntu.com|g; s|http://ports.ubuntu.com|https://ports.ubuntu.com|g' /etc/apt/sources.list && \
     apt-get -o Acquire::Retries=3 update && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
       build-essential dpkg-dev clang libclang-dev ca-certificates curl git pkg-config python3 binutils patchelf \
       libgtk-3-dev libayatana-appindicator3-dev libdbus-1-dev \

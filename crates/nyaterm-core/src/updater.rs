@@ -218,10 +218,7 @@ impl UpdateTarget {
             UpdatePackageKind::Installed => "",
             UpdatePackageKind::LinuxDeb if self.platform == UpdatePlatform::Linux => "-deb",
             UpdatePackageKind::LinuxRpm if self.platform == UpdatePlatform::Linux => "-rpm",
-            UpdatePackageKind::LinuxDebGlibc231
-                if self.platform == UpdatePlatform::Linux
-                    && self.architecture == UpdateArchitecture::X86_64 =>
-            {
+            UpdatePackageKind::LinuxDebGlibc231 if self.platform == UpdatePlatform::Linux => {
                 "-deb-glibc231"
             }
             UpdatePackageKind::WindowsPortable if self.platform == UpdatePlatform::Windows => {
@@ -250,10 +247,8 @@ impl UpdateTarget {
             (UpdatePlatform::Linux, UpdatePackageKind::LinuxRpm) => {
                 format!("linux_{architecture}.rpm")
             }
-            (UpdatePlatform::Linux, UpdatePackageKind::LinuxDebGlibc231)
-                if self.architecture == UpdateArchitecture::X86_64 =>
-            {
-                "linux_x64_glibc231.deb".to_string()
+            (UpdatePlatform::Linux, UpdatePackageKind::LinuxDebGlibc231) => {
+                format!("linux_{architecture}_glibc231.deb")
             }
             (UpdatePlatform::Windows, UpdatePackageKind::Installed) => {
                 format!("windows_{architecture}-setup.exe")
@@ -588,10 +583,34 @@ mod package_update_tests {
             }
         }
         let arm = UpdateTarget::from_rust_target("linux", "aarch64").unwrap();
-        assert!(matches!(
-            arm.manifest_key(UpdatePackageKind::LinuxDebGlibc231),
-            Err(UpdaterError::UnsupportedPackageKind)
-        ));
+        let filename = "NyaTerm_2.0.9_linux_arm64_glibc231.deb";
+        let json = serde_json::json!({ "version": "2.0.9", "platforms": {
+            "linux-aarch64-deb-glibc231": {
+                "url": format!("https://downloads.nyaterm.app/releases/v2.0.9/{filename}"),
+                "signature": "signed"
+            }
+        }});
+        let manifest = UpdateManifest::parse(&json.to_string()).unwrap();
+        let selected = manifest
+            .select_artifact(&version, arm, UpdatePackageKind::LinuxDebGlibc231)
+            .unwrap();
+        assert_eq!(selected.filename, filename);
+        assert_eq!(
+            selected.fallback_url.as_deref(),
+            Some(
+                "https://github.com/nyakang/nyaterm/releases/download/v2.0.9/NyaTerm_2.0.9_linux_arm64_glibc231.deb"
+            )
+        );
+        for (wrong_target, wrong_kind) in [
+            (target, UpdatePackageKind::LinuxDebGlibc231),
+            (arm, UpdatePackageKind::LinuxDeb),
+            (arm, UpdatePackageKind::Installed),
+        ] {
+            assert!(matches!(
+                manifest.select_artifact(&version, wrong_target, wrong_kind),
+                Err(UpdaterError::MissingArtifact(_))
+            ));
+        }
         let windows = UpdateTarget::from_rust_target("windows", "x86_64").unwrap();
         assert!(matches!(
             windows.manifest_key(UpdatePackageKind::LinuxDeb),

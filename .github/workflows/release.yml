@@ -429,6 +429,7 @@ jobs:
             "dist-release/NyaTerm_${VERSION}_linux_x64.rpm"
             "dist-release/NyaTerm_${VERSION}_linux_arm64.rpm"
             "dist-release/NyaTerm_${VERSION}_linux_x64_glibc231.deb"
+            "dist-release/NyaTerm_${VERSION}_linux_arm64_glibc231.deb"
             "dist-release/NyaTerm_${VERSION}_windows_arm64-setup.exe"
             "dist-release/NyaTerm_${VERSION}_windows_x64-setup.exe"
             "dist-release/NyaTerm_${VERSION}_windows_arm64_portable.zip"

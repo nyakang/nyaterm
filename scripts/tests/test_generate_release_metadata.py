@@ -89,6 +89,10 @@ class GenerateReleaseMetadataTests(unittest.TestCase):
                     self.assertEqual(item["signature"], "signature")
                 self.assertTrue(manifest["platforms"][f"linux-{arch}"]["url"].endswith(".AppImage"))
             self.assertTrue(manifest["platforms"]["linux-x86_64-deb-glibc231"]["url"].endswith("_glibc231.deb"))
+            self.assertTrue(manifest["platforms"]["linux-aarch64-deb-glibc231"]["url"].endswith("_arm64_glibc231.deb"))
+            verify_release_metadata.verify(directory, version=version, tag=f"v{version}", base_url="https://downloads.nyaterm.app", check_assets=False)
+            del manifest["platforms"]["linux-aarch64-deb-glibc231"]
+            (directory / "latest.json").write_text(json.dumps(manifest))
             verify_release_metadata.verify(directory, version=version, tag=f"v{version}", base_url="https://downloads.nyaterm.app", check_assets=False)
             (directory / f"NyaTerm_{version}_linux_x64.deb.sig").unlink()
             with self.assertRaisesRegex(RuntimeError, "missing updater signature"):

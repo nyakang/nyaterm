@@ -22,7 +22,7 @@ import zipfile
 
 PLATFORMS = (
     "macos-x64", "macos-arm64", "windows-x64", "windows-arm64",
-    "linux-x64", "linux-arm64", "linux-x64-glibc231",
+    "linux-x64", "linux-arm64", "linux-x64-glibc231", "linux-arm64-glibc231",
 )
 TEST_JOBS = {
     f"test / Test ({label})" for label in (

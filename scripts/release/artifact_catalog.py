@@ -12,14 +12,18 @@ import package_native
 
 
 ROOT = Path(__file__).resolve().parents[2]
-FOCAL_TARGET = "x86_64-unknown-linux-gnu"
+FOCAL_TARGETS = {
+    "x86_64-unknown-linux-gnu": "x64",
+    "aarch64-unknown-linux-gnu": "arm64",
+}
 
 
 def packages(artifact_version: str, *, include_focal: bool = False) -> dict[tuple[str, str], set[str]]:
     result = {(target, "native"): package_native.artifact_names(target, artifact_version)
               for target in package_native.TARGETS}
     if include_focal:
-        result[(FOCAL_TARGET, "glibc231")] = names(FOCAL_TARGET, "glibc231", artifact_version)
+        for target in FOCAL_TARGETS:
+            result[(target, "glibc231")] = names(target, "glibc231", artifact_version)
     return result
 
 
@@ -27,9 +31,9 @@ def names(target: str, variant: str, artifact_version: str) -> set[str]:
     package_native.validate_artifact_version(artifact_version)
     if variant == "native":
         return package_native.artifact_names(target, artifact_version)
-    if (target, variant) != (FOCAL_TARGET, "glibc231") or artifact_version == "main-snapshot":
+    if target not in FOCAL_TARGETS or variant != "glibc231" or artifact_version == "main-snapshot":
         raise ValueError("unsupported package target/variant")
-    prefix = f"NyaTerm_{artifact_version}_linux_x64_glibc231"
+    prefix = f"NyaTerm_{artifact_version}_linux_{FOCAL_TARGETS[target]}_glibc231"
     return {prefix + suffix for suffix in (".tar.gz", ".deb")}
 
 
