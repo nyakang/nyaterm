@@ -239,7 +239,7 @@ impl NyaTermApp {
                         .interaction_duplicate_session_command_delay_ms,
                 );
                 self.duplicate_active_session_with_startup(
-                    Some(StartupCommandRequest { command, delay_ms }),
+                    Some(StartupCommandRequest::explicit(command, delay_ms)),
                     window,
                     cx,
                 );

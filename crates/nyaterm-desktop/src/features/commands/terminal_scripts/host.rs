@@ -290,7 +290,7 @@ impl NyaTermApp {
                     return;
                 }
                 let operation = self.next_script_operation();
-                self.terminal.cancel_serial_reconnect_enter(&handle.id);
+                self.terminal.cancel_pending_automatic_input(&handle.id);
                 self.commands.scripts.owners.insert(
                     handle.id.clone(),
                     ScriptLease {
@@ -637,7 +637,7 @@ impl NyaTermApp {
             instance,
         };
         pending.handle = Some(handle.clone());
-        self.terminal.cancel_serial_reconnect_enter(session);
+        self.terminal.cancel_pending_automatic_input(session);
         self.commands.scripts.owners.insert(
             session.to_owned(),
             ScriptLease {

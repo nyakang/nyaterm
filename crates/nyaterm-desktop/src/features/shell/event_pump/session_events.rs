@@ -319,7 +319,23 @@ impl NyaTermApp {
                             &mut pending_frame_outputs,
                             &mut drain_timings,
                         );
-                        self.commands.set_command_context(session_id, context);
+                        self.commands
+                            .set_command_context(session_id.clone(), context);
+                        // Mode confirmation and shell discovery can arrive in
+                        // either order, including with a zero startup delay.
+                        let startup = self.session.metadata_mut(&session_id).and_then(|metadata| {
+                            metadata
+                                .pending_ssh_startup_command
+                                .as_ref()
+                                .is_some_and(
+                                    crate::models::StartupCommandRequest::is_directory_inheritance,
+                                )
+                                .then(|| metadata.pending_ssh_startup_command.take())
+                                .flatten()
+                        });
+                        if let Some(startup) = startup {
+                            self.schedule_startup_command(session_id, startup, cx);
+                        }
                     }
                     SessionEvent::CommandAccepted {
                         session_id,
@@ -393,6 +409,7 @@ impl NyaTermApp {
                         {
                             let startup = metadata.pending_ssh_startup_command.take();
                             if mode == nyaterm_core::models::ssh_runtime::SshRuntimeMode::Sftp {
+                                self.terminal.cancel_pending_automatic_input(&session_id);
                                 self.ensure_sftp_session_view(&session_id, cx);
                             } else if let Some(startup) = startup {
                                 self.schedule_startup_command(session_id, startup, cx);
@@ -401,6 +418,7 @@ impl NyaTermApp {
                         }
                     }
                     SessionEvent::Exited { session_id, reason } => {
+                        self.terminal.cancel_pending_automatic_input(&session_id);
                         self.extension_session_event(&session_id, false, cx);
                         self.flush_pending_session_frame_outputs(
                             &mut pending_frame_outputs,

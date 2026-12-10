@@ -3996,6 +3996,8 @@
     "interactionEncoding": "Encodage",
     "interactionEncodingDesc": "Configurer l'encodage de caractères par défaut des flux du terminal.",
     "keepAliveInterval": "Intervalle Keep-Alive (secondes)",
+    "duplicateInheritCwd": "Hériter du dossier lors de la duplication ou du multiplexage SSH",
+    "duplicateInheritCwdDesc": "Utilise le dernier dossier signalé par le terminal source. Nécessite un shell reconnu ; ignoré si une commande de démarrage ou après connexion est définie.",
     "reconnectRestoreCwd": "Restaurer le dossier après reconnexion",
     "reconnectRestoreCwdDesc": "Rétablit la session SSH dans le dernier dossier de travail fiable.",
     "serialReconnectEnter": "Envoyer Entrée après reconnexion série",

@@ -433,10 +433,8 @@ impl SessionDialogState {
         if command.is_empty() {
             return None;
         }
-        let request = StartupCommandRequest {
-            command,
-            delay_ms: self.startup_command_delay_ms.min(60_000),
-        };
+        let request =
+            StartupCommandRequest::explicit(command, self.startup_command_delay_ms.min(60_000));
         let action = self.startup_command_action;
         self.startup_command_open = false;
         self.startup_command_action = StartupCommandAction::Duplicate;

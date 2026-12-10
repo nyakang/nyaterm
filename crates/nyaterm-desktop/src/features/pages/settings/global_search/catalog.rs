@@ -561,6 +561,14 @@ pub(super) const DEFINITIONS: &[Definition] = &[
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,
+        key: "settings.duplicateInheritCwd",
+        description: Some("settings.duplicateInheritCwdDesc"),
+        parent: "settings.sessionBehavior",
+        anchor: None,
+        aliases: "ssh duplicate multiplex cwd directory 复制 复用 目录",
+    },
+    Definition {
+        tab: SettingsTab::TerminalGeneral,
         key: "settings.serialReconnectEnter",
         description: None,
         parent: "settings.sessionBehavior",

@@ -364,6 +364,25 @@ impl SettingsPanel {
                             cx,
                         ))
                         .child(settings_search_item(
+                            "settings.duplicateInheritCwd",
+                            settings_preference_toggle_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.duplicateInheritCwd"),
+                                Some(SharedString::from(t!("settings.duplicateInheritCwdDesc"))),
+                                settings_switch(
+                                    palette,
+                                    "terminal-duplicate-inherit-cwd",
+                                    self.settings.summary().terminal_duplicate_inherit_cwd,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_terminal_duplicate_inherit_cwd(cx);
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
                             "settings.serialReconnectEnter",
                             settings_preference_toggle_row(
                                 palette,

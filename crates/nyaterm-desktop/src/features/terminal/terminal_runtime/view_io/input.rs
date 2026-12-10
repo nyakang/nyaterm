@@ -1210,7 +1210,7 @@ impl NyaTermApp {
             self.invalidate_terminal_shell_evidence_after_input(&handle.id, bytes);
             self.commands.mark_completion_sensitive(&handle.id);
             if !bytes.is_empty() {
-                self.terminal.cancel_serial_reconnect_enter(&handle.id);
+                self.terminal.cancel_pending_automatic_input(&handle.id);
             }
             if bytes.contains(&b'\r') || bytes.contains(&b'\n') {
                 self.commands.complete_completion_submission(&handle.id);
@@ -1330,7 +1330,7 @@ impl NyaTermApp {
         }
         self.invalidate_terminal_shell_evidence_after_input(session_id, bytes);
         if !bytes.is_empty() {
-            self.terminal.cancel_serial_reconnect_enter(session_id);
+            self.terminal.cancel_pending_automatic_input(session_id);
         }
         self.record_macro_input(session_id, bytes, macro_line.as_deref(), sensitive);
         if bytes.contains(&b'\r') || bytes.contains(&b'\n') {
@@ -1442,7 +1442,7 @@ impl NyaTermApp {
         }
         self.invalidate_terminal_shell_evidence_after_input(session_id, bytes);
         if !bytes.is_empty() {
-            self.terminal.cancel_serial_reconnect_enter(session_id);
+            self.terminal.cancel_pending_automatic_input(session_id);
         }
         if disposition.record_raw_input
             && self
@@ -1536,7 +1536,7 @@ impl NyaTermApp {
             .map_err(|error| self.terminal_session_write_error_text(session_id, error))?;
         self.invalidate_terminal_shell_evidence_after_input(session_id, bytes);
         if !bytes.is_empty() {
-            self.terminal.cancel_serial_reconnect_enter(session_id);
+            self.terminal.cancel_pending_automatic_input(session_id);
         }
         if bytes.contains(&b'\r') || bytes.contains(&b'\n') {
             self.commands.complete_completion_submission(session_id);
@@ -1663,7 +1663,7 @@ impl NyaTermApp {
         }
         self.invalidate_terminal_shell_evidence_after_input(session_id, wire_bytes);
         if !wire_bytes.is_empty() {
-            self.terminal.cancel_serial_reconnect_enter(session_id);
+            self.terminal.cancel_pending_automatic_input(session_id);
         }
         self.record_macro_paste(session_id, recording_bytes);
         if disposition.record_logical_input

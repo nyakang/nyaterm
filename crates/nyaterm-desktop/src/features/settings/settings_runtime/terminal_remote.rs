@@ -175,6 +175,18 @@ impl NyaTermApp {
         self.save_terminal_settings(cx);
     }
 
+    pub(in crate::features) fn toggle_terminal_duplicate_inherit_cwd(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.toggle_terminal_duplicate_inherit_cwd();
+        if !self.settings.summary().terminal_duplicate_inherit_cwd {
+            self.terminal.cancel_all_directory_inheritance();
+            self.session.cancel_pending_directory_inheritance();
+        }
+        self.save_terminal_settings(cx);
+    }
+
     pub(in crate::features) fn toggle_terminal_serial_reconnect_send_enter(
         &mut self,
         cx: &mut Context<Self>,

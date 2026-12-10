@@ -3996,6 +3996,8 @@
     "interactionEncoding": "Encoding",
     "interactionEncodingDesc": "Configure the default character encoding for terminal streams.",
     "keepAliveInterval": "Keep-Alive Interval (seconds)",
+    "duplicateInheritCwd": "Inherit directory when duplicating or multiplexing SSH sessions",
+    "duplicateInheritCwdDesc": "Use the source terminal’s last reported directory. Requires a recognized shell; skipped when a startup or post-login command is specified.",
     "reconnectRestoreCwd": "Restore directory after reconnect",
     "reconnectRestoreCwdDesc": "Return SSH sessions to the last trusted working directory.",
     "serialReconnectEnter": "Send Enter after serial reconnect",
