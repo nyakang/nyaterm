@@ -196,7 +196,7 @@
   "mcp": {
     "confirmShellReady": "Shell rétabli : autoriser les commandes automatiques",
     "confirmPosixShell": "Confirmer le shell POSIX",
-    "confirmPosixShellBody": "Confirmez uniquement si ce terminal affiche une invite de shell POSIX, par exemple Bash. Les commandes automatiques utiliseront la syntaxe du shell dans cette session. Une saisie manuelle, un changement d’onglet ou une reconnexion annule cette confirmation.",
+    "confirmPosixShellBody": "Confirmez uniquement si ce terminal affiche une invite de shell POSIX, par exemple Bash. Les commandes automatiques utiliseront la syntaxe du shell dans cette session. Une saisie manuelle ou une reconnexion annule cette confirmation.",
     "revokePosixShell": "Annuler la confirmation du shell POSIX"
   },
   "tray": {

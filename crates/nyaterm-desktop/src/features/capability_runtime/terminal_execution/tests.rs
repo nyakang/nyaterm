@@ -727,7 +727,9 @@ fn output_before_the_boundary_is_preserved_and_stale_boundaries_do_nothing() {
     capture.register("new".into());
     assert!(state.insert(request, Some(capture)).is_ok());
     assert_eq!(
-        state.process_output("a", "previous output\n").visible_text,
+        state
+            .process_output("a", None, "previous output\n")
+            .visible_text,
         "previous output\n"
     );
     assert!(state.begin_capture("a", "old").is_none());
@@ -735,7 +737,7 @@ fn output_before_the_boundary_is_preserved_and_stale_boundaries_do_nothing() {
     assert!(state.begin_capture("a", "new").is_none());
     assert!(
         state
-            .process_output("a", "wrapper echo\n__DF_CMD_START_new__\nhello")
+            .process_output("a", None, "wrapper echo\n__DF_CMD_START_new__\nhello")
             .visible_text
             .is_empty()
     );
@@ -759,7 +761,11 @@ fn a_prompt_from_the_previous_task_cannot_overtake_the_next_start_boundary() {
     capture.register("old".into());
     assert!(state.insert(request, Some(capture)).is_ok());
     state.begin_capture("a", "old");
-    state.process_output("a", "__DF_CMD_START_old__\nok\n__DF_CMD_END_old_0__\n");
+    state.process_output(
+        "a",
+        None,
+        "__DF_CMD_START_old__\nok\n__DF_CMD_END_old_0__\n",
+    );
     state
         .finish("a", "old", Ok(result()), TerminalExecutionStatus::Completed)
         .unwrap();
@@ -767,11 +773,19 @@ fn a_prompt_from_the_previous_task_cannot_overtake_the_next_start_boundary() {
     let mut capture = AgentOutputCaptureProcessor::new();
     capture.register("new".into());
     assert!(state.insert(request, Some(capture)).is_ok());
-    assert!(state.process_output("a", "PS>").visible_text.is_empty());
+    // An automated write invalidates readiness without exposing the previous
+    // command's prompt before the new transport output boundary.
+    state.invalidate_posix_marker_prompt("a");
+    assert!(
+        state
+            .process_output("a", None, "PS>")
+            .visible_text
+            .is_empty()
+    );
     assert!(state.begin_capture("a", "new").is_some());
     assert!(
         state
-            .process_output("a", "wrapper echo")
+            .process_output("a", None, "wrapper echo")
             .visible_text
             .is_empty()
     );
@@ -787,6 +801,7 @@ fn drain_timeout_waits_for_a_split_title_terminator() {
     state.begin_capture("a", "old");
     let output = state.process_output(
         "a",
+        None,
         "__DF_CMD_START_old__\nok\n__DF_CMD_END_old_0__\n\x1b]0;call echo ",
     );
     assert_eq!(output.completed.len(), 1);
@@ -796,7 +811,7 @@ fn drain_timeout_waits_for_a_split_title_terminator() {
     let expired = std::time::Instant::now() + Duration::from_secs(1);
     assert!(state.expire_draining(expired).is_empty());
     assert!(state.intercepting("a"));
-    let tail = state.process_output("a", "__DF_CMD_END_old_%ERRORLEVEL%__\x07\nC:\\>");
+    let tail = state.process_output("a", None, "__DF_CMD_END_old_%ERRORLEVEL%__\x07\nC:\\>");
     assert!(!tail.visible_text.contains("__DF_CMD_"));
     assert!(!state.intercepting("a"));
 }
@@ -811,6 +826,7 @@ fn a_new_capture_inherits_an_unfinished_title_from_the_previous_execution() {
     state.begin_capture("a", "old");
     state.process_output(
         "a",
+        None,
         "__DF_CMD_START_old__\nok\n__DF_CMD_END_old_0__\n\x1b]0;",
     );
     state
@@ -823,6 +839,7 @@ fn a_new_capture_inherits_an_unfinished_title_from_the_previous_execution() {
     state.begin_capture("a", "new");
     let output = state.process_output(
         "a",
+        None,
         "__DF_CMD_START_new__wrong__DF_CMD_END_new_9__\x07\
          __DF_CMD_START_new__\nexpected\n__DF_CMD_END_new_0__\nC:\\>",
     );
@@ -840,13 +857,15 @@ fn retired_markers_remain_hidden_after_cancellation_and_a_new_task() {
     capture.register("old".into());
     assert!(state.insert(request, Some(capture)).is_ok());
     state.begin_capture("a", "old");
-    state.process_output("a", "__DF_CMD_START_old__\npartial\n__DF_CMD_EN");
+    state.process_output("a", None, "__DF_CMD_START_old__\npartial\n__DF_CMD_EN");
     state
         .finish("a", "old", Ok(result()), TerminalExecutionStatus::Cancelled)
         .unwrap();
     assert!(!state.capturing("a"));
     assert_eq!(
-        state.process_output("a", "D_old_0__\nnormal").visible_text,
+        state
+            .process_output("a", None, "D_old_0__\nnormal")
+            .visible_text,
         "\nnormal"
     );
     assert!(!state.intercepting("a"));
@@ -949,6 +968,7 @@ fn completion_replies_once_keeps_full_output_and_ignores_late_results() {
     assert!(state.begin_capture("a", "one").is_some());
     let captured = state.process_output(
         "a",
+        None,
         "__DF_CMD_START_one__\nfirst\nsecond\nthird\n__DF_CMD_END_one_0__\nPS>",
     );
     assert_eq!(captured.completed.len(), 1);
@@ -993,7 +1013,7 @@ fn uncertain_terminal_outcomes_protect_occupancy_and_background_never_draws_a_bl
         capture.register("task".into());
         assert!(state.insert(request, Some(capture)).is_ok());
         assert!(state.begin_capture("a", "task").is_some());
-        state.process_output("a", "__DF_CMD_START_task__\npartial");
+        state.process_output("a", None, "__DF_CMD_START_task__\npartial");
         assert!(state.capturing("a"));
         let completed = state.finish("a", "task", Ok(result()), status).unwrap();
         assert!(
@@ -1009,7 +1029,9 @@ fn uncertain_terminal_outcomes_protect_occupancy_and_background_never_draws_a_bl
             assert!(!state.busy("a"));
         }
         assert_eq!(
-            state.process_output("a", "normal output").visible_text,
+            state
+                .process_output("a", None, "normal output")
+                .visible_text,
             "normal output"
         );
     }
@@ -1062,11 +1084,11 @@ fn raw_capture_respects_output_boundary_and_replies_with_unknown_exit_status() {
     state.tasks.get_mut("a").unwrap().raw_capture =
         Some(RawCliCapture::new("Router#", Instant::now()));
     assert!(state.capturing("a"));
-    state.process_output("a", "queued-before-command\r\nRouter#");
+    state.process_output("a", None, "queued-before-command\r\nRouter#");
     assert!(state.begin_capture("a", "wrong").is_none());
     assert!(state.begin_capture("a", "raw").is_some());
-    state.process_output("other", "unrelated");
-    state.process_output("a", "result\r\nRouter(config)#");
+    state.process_output("other", None, "unrelated");
+    state.process_output("a", None, "result\r\nRouter(config)#");
     let task = &state.tasks["a"];
     assert_eq!(
         task.raw_capture.as_ref().unwrap().poll(
@@ -1112,7 +1134,7 @@ fn raw_capture_respects_output_boundary_and_replies_with_unknown_exit_status() {
     state.tasks.get_mut("a").unwrap().raw_capture =
         Some(RawCliCapture::new("Router#", Instant::now()));
     state.begin_capture("a", "next");
-    state.process_output("a", "next-result\r\nRouter#");
+    state.process_output("a", None, "next-result\r\nRouter#");
     let completion = state
         .finish(
             "a",
@@ -1149,7 +1171,7 @@ fn raw_failures_keep_partial_output_and_require_recovery() {
         state.tasks.get_mut("a").unwrap().raw_capture =
             Some(RawCliCapture::new("Router#", Instant::now()));
         state.begin_capture("a", "raw");
-        state.process_output("a", "partial\r\n---- More ----");
+        state.process_output("a", None, "partial\r\n---- More ----");
         let completion = state
             .finish(
                 "a",
@@ -1353,7 +1375,7 @@ fn sql_execution_sends_bare_query_and_collects_output_without_exit_code(
         assert!(task.raw_capture.is_some());
         let marker = task.capture_marker_id.clone();
         state.begin_capture(&id, &marker).unwrap();
-        state.process_output(&id, "select 1;\r\n 1\r\n(1 row)\r\napp_db=> ");
+        state.process_output(&id, None, "select 1;\r\n 1\r\n(1 row)\r\napp_db=> ");
         let task = &state.tasks[&id];
         assert_eq!(
             task.raw_capture.as_ref().unwrap().poll(
@@ -2108,7 +2130,7 @@ fn raw_output_loss_cancellation_and_disconnect_release_the_shared_task(
             state.tasks.get_mut("raw").unwrap().raw_capture =
                 Some(RawCliCapture::new("Router#", Instant::now()));
             state.begin_capture("raw", outcome);
-            state.process_output("raw", "retained-prefix");
+            state.process_output("raw", None, "retained-prefix");
             match outcome {
                 "loss" => app.note_terminal_execution_output_dropped("raw", cx),
                 "cancel" => {
@@ -2175,6 +2197,7 @@ fn cancellation_after_end_keeps_exit_evidence_and_does_not_require_shell_recover
     let captured = state
         .process_output(
             "a",
+            None,
             "__DF_CMD_START_job__\nprefix\n__DF_CMD_END_job_17__\nprompt>",
         )
         .completed
@@ -2205,16 +2228,16 @@ fn timeout_blocks_reexecution_until_matching_late_end_and_retains_job_outcome() 
     capture.register_streaming("job".into(), true);
     assert!(state.insert(request, Some(capture)).is_ok());
     state.begin_capture("a", "job");
-    state.process_output("a", "__DF_CMD_START_job__\nprefix\n");
+    state.process_output("a", None, "__DF_CMD_START_job__\nprefix\n");
     state
         .finish("a", "job", Ok(result()), TerminalExecutionStatus::TimedOut)
         .unwrap();
     assert!(state.recovery_required("a"));
     let (request, _) = execution_request("other", "owner", "a", false);
     assert!(state.insert(request, None).is_err());
-    state.process_output("a", "tail\n__DF_CMD_END_other_0__");
+    state.process_output("a", None, "tail\n__DF_CMD_END_other_0__");
     assert!(state.busy("a"));
-    state.process_output("a", "\n__DF_CMD_END_job_7__\nprompt>");
+    state.process_output("a", None, "\n__DF_CMD_END_job_7__\nprompt>");
     assert!(!state.busy("a"));
     let job = &state.jobs["job"];
     assert_eq!(job.status, TerminalJobStatus::TimedOut);
@@ -2232,12 +2255,12 @@ fn manual_takeover_and_result_expiry_do_not_release_recovery_guard() {
     capture.register("job".into());
     assert!(state.insert(request, Some(capture)).is_ok());
     state.begin_capture("a", "job");
-    state.process_output("a", "__DF_CMD_START_job__\nprefix");
+    state.process_output("a", None, "__DF_CMD_START_job__\nprefix");
     state
         .finish("a", "job", Ok(result()), TerminalExecutionStatus::TimedOut)
         .unwrap();
     state.note_manual_takeover("a");
-    state.process_output("a", "manual command output");
+    state.process_output("a", None, "manual command output");
     assert!(
         !state.jobs["job"]
             .output
@@ -2538,4 +2561,152 @@ fn mcp_capture_blocks_navigation_fallback_even_with_a_visible_shell_prompt() {
         );
         assert!(app.prepare_command_navigation_input(b"\r").is_none());
     });
+}
+
+#[gpui::test]
+fn osc133_shell_supports_consecutive_commands_with_split_prompts(cx: &mut gpui::TestAppContext) {
+    use crate::features::test_support::app_with_visible_ssh_session;
+    use crate::models::SessionLaunchConfig;
+    use crate::test_support::TestConfigDir;
+    use nyaterm_core::AiExecutionProfile;
+    use nyaterm_core::completion::types::{CompletionScope, ShellCommandContext, ShellDialect};
+    use nyaterm_transport::SshSessionProfile;
+
+    let directory = TestConfigDir::new("nyaterm-osc133-consecutive");
+    let app = app_with_visible_ssh_session(cx, directory.path(), "bastion");
+    cx.update_entity(&app, |app, cx| {
+        let session = "bastion";
+        let metadata = app.session.metadata_mut(session).unwrap();
+        metadata.ai_execution_profile = AiExecutionProfile::Auto;
+        let SessionLaunchConfig::Ssh(ssh) = &mut metadata.launch_config else {
+            panic!("SSH fixture")
+        };
+        ssh.profile = SshSessionProfile::NetworkDevice;
+        for dialect in [ShellDialect::Bash, ShellDialect::Zsh] {
+            app.commands.set_command_context(
+                session.into(),
+                ShellCommandContext {
+                    scope: CompletionScope::new(&["fixture"]),
+                    dialect,
+                    command_events: true,
+                },
+            );
+            for split_prompt in [false, true] {
+                let prompt = "\x1b]133;A\x07custom: \x1b]133;B\x07";
+                app.terminal
+                    .seed_session_view(session.into(), prompt.into(), "UTF-8");
+                for step in 0..2 {
+                    assert_eq!(
+                        app.terminal_execution_profile(session, false),
+                        AiExecutionProfile::Posix
+                    );
+                    // Model the empty fresh-output suffix after command submission.
+                    app.terminal
+                        .seed_session_view(session.into(), String::new(), "UTF-8");
+                    let id = format!("command-{step}");
+                    let (request, _receiver) = execution_request(&id, "owner", session, false);
+                    let mut capture = AgentOutputCaptureProcessor::new();
+                    capture.register(id.clone());
+                    capture.observe_post_capture();
+                    let state = &mut app.mcp.capabilities.terminal_executions;
+                    state.invalidate_posix_marker_prompt(session);
+                    assert!(state.insert(request, Some(capture)).is_ok());
+                    state.begin_capture(session, &id).unwrap();
+                    state.tasks.get_mut(session).unwrap().observe_posix_prompt = true;
+                    let end = format!("__DF_CMD_START_{id}__\n/work\n__DF_CMD_END_{id}_{step}__\n");
+                    let chunks = if split_prompt {
+                        std::iter::once(end)
+                            .chain(prompt.chars().map(|ch| ch.to_string()))
+                            .collect::<Vec<_>>()
+                    } else {
+                        vec![format!("{end}{prompt}")]
+                    };
+                    let mut completions = 0;
+                    for chunk in chunks {
+                        let output = app.process_terminal_execution_output(session, &chunk, cx);
+                        assert!(output.visible_text.is_empty());
+                        for captured in output.completed {
+                            completions += 1;
+                            assert_eq!(captured.exit_code, Some(step));
+                            assert_eq!(captured.output, "/work");
+                            app.finish_terminal_execution(
+                                session,
+                                &id,
+                                Ok(TerminalExecuteResult {
+                                    output: captured.output,
+                                    exit_code: captured.exit_code,
+                                    ..result()
+                                }),
+                                TerminalExecutionStatus::Completed,
+                                cx,
+                            );
+                        }
+                    }
+                    assert_eq!(completions, 1);
+                    assert_eq!(
+                        app.terminal_execution_profile(session, false),
+                        AiExecutionProfile::Posix,
+                        "the same integrated shell must support the next captured command"
+                    );
+                    assert!(!app.mcp.capabilities.terminal_executions.capturing(session));
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn ctrl_c_takeover_releases_post_prompt_capture_and_preserves_new_evidence() {
+    for split_title in [false, true] {
+        let mut state = TerminalExecutionState::default();
+        let (request, _receiver) = execution_request("one", "owner", "session", false);
+        let mut capture = AgentOutputCaptureProcessor::new();
+        capture.register("one".into());
+        capture.observe_post_capture();
+        assert!(state.insert(request, Some(capture)).is_ok());
+        state.begin_capture("session", "one").unwrap();
+        state.tasks.get_mut("session").unwrap().observe_posix_prompt = true;
+        state.process_output(
+            "session",
+            None,
+            &format!(
+                "__DF_CMD_START_one__\n/work\n__DF_CMD_END_one_0__\n{}",
+                if split_title { "\x1b]0;" } else { "" }
+            ),
+        );
+        state
+            .finish(
+                "session",
+                "one",
+                Ok(result()),
+                TerminalExecutionStatus::Completed,
+            )
+            .unwrap();
+        // Ctrl+C is allowed through the input gate during post-command draining.
+        state.note_manual_takeover("session");
+        if split_title {
+            assert!(
+                state
+                    .expire_draining(Instant::now() + Duration::from_secs(2))
+                    .is_empty()
+            );
+        }
+        let prompt = "^C\r\n\x1b]133;A\x07\x1b[?2004hops@backend:~$ \x1b]133;B\x07";
+        let output = state.process_output(
+            "session",
+            None,
+            &format!(
+                "{}{prompt}",
+                if split_title {
+                    "__DF_CMD_END_one_9__\x07"
+                } else {
+                    ""
+                }
+            ),
+        );
+        assert_eq!(output.visible_text, prompt);
+        assert!(output.completed.is_empty());
+        assert!(!state.capturing("session"));
+        assert!(!state.posix_shells_after_marker.contains("session"));
+    }
 }

@@ -196,7 +196,7 @@
   "mcp": {
     "confirmShellReady": "shell recuperado; permitir comandos automáticos",
     "confirmPosixShell": "Confirmar shell POSIX",
-    "confirmPosixShellBody": "Confirme apenas quando este terminal estiver no prompt de um shell POSIX, como o Bash. Os comandos automáticos usarão a sintaxe do shell nesta sessão. Digitar no terminal, trocar de aba ou reconectar cancela a confirmação.",
+    "confirmPosixShellBody": "Confirme apenas quando este terminal estiver no prompt de um shell POSIX, como o Bash. Os comandos automáticos usarão a sintaxe do shell nesta sessão. Digitar no terminal ou reconectar cancela a confirmação.",
     "revokePosixShell": "Revogar confirmação do shell POSIX"
   },
   "tray": {
