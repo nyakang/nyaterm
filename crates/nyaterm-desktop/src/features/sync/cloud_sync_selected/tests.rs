@@ -587,3 +587,51 @@ fn macro_password_rotation_publishes_readable_history_to_the_new_destination() {
     wrong.master_password = "password".into();
     assert!(super::macros::preview(&store, &rotated, &wrong, &key, &Default::default()).is_err());
 }
+
+#[test]
+fn protocol4_macro_selected_sync_round_trip_is_not_blocked_as_legacy_writing() {
+    use nyaterm_core::terminal_macro::{MacroStep, TerminalMacro};
+    let remote = TestConfigDir::new("nyaterm-macro-protocol4-remote");
+    let a_dir = TestConfigDir::new("nyaterm-macro-protocol4-a");
+    let b_dir = TestConfigDir::new("nyaterm-macro-protocol4-b");
+    let (a, mut settings, options) = setup(&a_dir, &remote);
+    let (b, mut b_settings, b_options) = setup(&b_dir, &remote);
+    // Users who opted into the current protocol before the version selector
+    // was removed keep `protocol_version: 4` in their persisted settings.
+    // Their selected sync must not be rejected as legacy writing.
+    settings.protocol_version = 4;
+    let saved = settings.clone();
+    a.request_fn(StoreDomain::CloudSync, move |store| {
+        store.save_cloud_sync_settings(saved)
+    })
+    .unwrap();
+    b_settings.protocol_version = 4;
+    let saved = b_settings.clone();
+    b.request_fn(StoreDomain::CloudSync, move |store| {
+        store.save_cloud_sync_settings(saved)
+    })
+    .unwrap();
+    assert!(settings.selection.enabled(CloudSyncCategory::Commands));
+    a.request_fn(StoreDomain::Commands, |store| {
+        let mut document = TerminalMacro::new("macro".into(), "Original".into());
+        document.steps.push(
+            MacroStep::SendText {
+                text_mode: nyaterm_core::terminal_macro::MacroTextMode::Template,
+                text: "protocol4-fixture".into(),
+                enter: true,
+            }
+            .value(),
+        );
+        store.upsert_terminal_macro(document, None).map(|_| ())
+    })
+    .unwrap();
+    sync(&a, &settings, &options);
+    sync(&b, &b_settings, &b_options);
+    assert_eq!(
+        b.request_fn(StoreDomain::Commands, |store| store.load_terminal_macros())
+            .unwrap()
+            .macros[0]
+            .name,
+        "Original"
+    );
+}

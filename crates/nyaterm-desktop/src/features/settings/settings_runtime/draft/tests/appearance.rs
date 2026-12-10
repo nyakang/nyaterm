@@ -7,6 +7,100 @@ use gpui::AppContext as _;
 use gpui::TestAppContext;
 
 #[test]
+fn font_smoothing_draft_cancel_and_apply_preserve_committed_preferences() {
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx);
+    app.update(&mut cx, |app, cx| {
+        app.begin_settings_draft(cx);
+        app.toggle_font_smoothing(cx);
+        assert!(app.settings.summary().font_smoothing);
+        assert!(app.settings_draft_dirty());
+    });
+    assert!(!stored_settings_and_cloud(&app, &mut cx).0.font_smoothing);
+    app.update(&mut cx, |app, cx| {
+        app.cancel_settings(cx);
+        assert!(!app.settings.summary().font_smoothing);
+        app.begin_settings_draft(cx);
+        // Repeated edits must commit only the final selection.
+        app.toggle_font_smoothing(cx);
+        app.toggle_font_smoothing(cx);
+        app.toggle_font_smoothing(cx);
+        app.apply_settings_draft(false, cx);
+    });
+    finish_settings_apply(&app, &mut cx);
+    assert!(stored_settings_and_cloud(&app, &mut cx).0.font_smoothing);
+    app.update(&mut cx, |app, cx| {
+        app.toggle_font_smoothing(cx);
+        app.cancel_settings(cx);
+        assert!(app.settings.summary().font_smoothing);
+        app.begin_settings_draft(cx);
+        app.toggle_font_smoothing(cx);
+        app.apply_settings_draft(false, cx);
+    });
+    finish_settings_apply(&app, &mut cx);
+    assert!(!stored_settings_and_cloud(&app, &mut cx).0.font_smoothing);
+}
+
+#[test]
+fn invalid_draft_does_not_commit_font_smoothing() {
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx);
+    app.update(&mut cx, |app, cx| {
+        app.begin_settings_draft(cx);
+        app.toggle_font_smoothing(cx);
+        stage_invalid_cloud_draft(app, cx);
+        app.apply_settings_draft(false, cx);
+        assert!(app.settings_draft_dirty());
+    });
+    cx.run_until_parked();
+    assert!(!stored_settings_and_cloud(&app, &mut cx).0.font_smoothing);
+    app.update(&mut cx, |app, cx| app.cancel_settings(cx));
+}
+
+#[test]
+fn rejected_settings_save_does_not_commit_font_smoothing() {
+    use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
+    use crate::features::NyaTermApp;
+    use nyaterm_core::{AppRuntime, RuntimeMode};
+    use nyaterm_store::{StoreConfig, StoreRuntime};
+
+    let root = crate::test_support::TestConfigDir::new("nyaterm-font-rendering-rejected-save");
+    let runtime = AppRuntime::from_parts_for_test(
+        RuntimeMode::Portable,
+        root.path().to_path_buf(),
+        root.join("config"),
+        root.join("logs"),
+        root.join("cache"),
+        None,
+    );
+    let store_runtime = StoreRuntime::spawn(StoreConfig {
+        config_dir: runtime.config_dir().to_path_buf(),
+        portable_key_path: None,
+    })
+    .unwrap();
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let stores = UiStoreHandles {
+        startup_restore: cx.new(|_| StartupRestoreStore::default()),
+        overlays: cx.new(|_| OverlayStore::default()),
+    };
+    let app = cx.new(|cx| NyaTermApp::new_with_test_store(runtime, stores, &store_runtime, cx));
+    app.update(&mut cx, |app, cx| {
+        app.begin_settings_draft(cx);
+        app.toggle_font_smoothing(cx);
+    });
+    store_runtime.begin_shutdown();
+    app.update(&mut cx, |app, cx| app.apply_settings_draft(false, cx));
+    cx.run_until_parked();
+    app.read_with(&cx, |app, _| assert!(app.settings_draft_dirty()));
+    store_runtime.resume_after_failed_shutdown();
+    assert!(!stored_settings_and_cloud(&app, &mut cx).0.font_smoothing);
+    app.update(&mut cx, |app, cx| app.cancel_settings(cx));
+}
+
+#[test]
 fn system_theme_events_do_not_dirty_or_persist_settings_and_cancel_uses_current_appearance() {
     use nyaterm_core::themes::appearance::{SystemAppearance, ThemeMode};
     use nyaterm_store::StoreDomain;

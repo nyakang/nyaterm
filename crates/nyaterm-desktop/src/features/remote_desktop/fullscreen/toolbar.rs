@@ -10,14 +10,13 @@ use nyaterm_ui::NyaButton;
 use rust_i18n::t;
 
 use super::RemoteDesktopFullscreenWindow;
+use crate::shortcuts::{ShortcutId, format_label_with_shortcut};
 
 pub(super) const INITIAL_DISPLAY: Duration = Duration::from_secs(3);
 pub(super) const HIDE_DELAY: Duration = Duration::from_millis(800);
 const TOOLBAR_WIDTH: f32 = 280.;
 const TOOLBAR_HEIGHT: f32 = 64.;
 const REVEAL_HEIGHT: f32 = 8.;
-// The detached window captures this chord directly, independently of workspace bindings.
-const EXIT_SHORTCUT: &str = "Ctrl+Shift+Alt+F11";
 
 pub(super) struct FullscreenToolbarState {
     pub(super) visible: bool,
@@ -249,6 +248,12 @@ impl RemoteDesktopFullscreenWindow {
                 )
                 .into_any_element();
         }
+        let exit_shortcut = self
+            .app
+            .read_with(cx, |app, _| {
+                app.display_shortcut_for(ShortcutId::ToggleRdpFullscreen.as_str(), "")
+            })
+            .unwrap_or_default();
         let mut toolbar = shell
             .id("rdp-fullscreen-toolbar")
             .debug_selector(|| "rdp-fullscreen-toolbar".into())
@@ -272,9 +277,9 @@ impl RemoteDesktopFullscreenWindow {
                     .icon("icons/session/exit-fullscreen.svg")
                     .small()
                     .full_width()
-                    .tooltip(format!(
-                        "{} ({EXIT_SHORTCUT})",
-                        t!("remoteDesktop.exitFullscreen")
+                    .tooltip(format_label_with_shortcut(
+                        &t!("remoteDesktop.exitFullscreen"),
+                        &exit_shortcut,
                     ))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.toolbar_hide_task = None;
@@ -288,12 +293,14 @@ impl RemoteDesktopFullscreenWindow {
                         cx.stop_propagation();
                     })),
             )
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(rgb(palette.text_muted))
-                    .child(EXIT_SHORTCUT),
-            );
+            .when(!exit_shortcut.is_empty(), |toolbar| {
+                toolbar.child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(rgb(palette.text_muted))
+                        .child(exit_shortcut),
+                )
+            });
         toolbar
             .interactivity()
             .on_any_mouse_up(|_, _, cx| cx.stop_propagation());

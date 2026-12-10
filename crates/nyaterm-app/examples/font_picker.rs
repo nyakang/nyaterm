@@ -69,7 +69,7 @@ fn main() {
                 px(16.),
                 cx,
             );
-            cx.open_window(
+            cx.open_window_sync(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                         None,

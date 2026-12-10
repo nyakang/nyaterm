@@ -14,14 +14,14 @@ pub use output_store::{
     ProtectedOutput,
 };
 pub use policy::{
-    AgentApprovalDecision, PolicyDecision, RiskAssessment, assess_command_risk,
-    decide_native_policy, decide_policy, requires_single_approval,
+    AgentApprovalDecision, CommandShell, PolicyDecision, RiskAssessment, assess_command_risk,
+    assess_command_risk_for_shell, decide_native_policy, decide_policy, requires_single_approval,
 };
 pub use scope::{
     CapabilityScope, CapabilityScopeError, CapabilityScopeSnapshot, CapabilitySession,
 };
 pub use sftp::{SftpRiskOperation, assess_sftp_risk};
-pub use tools::assess_tool_risk;
+pub use tools::{assess_tool_risk, assess_tool_risk_for_shell};
 
 pub use nyaterm_mcp_protocol::CapabilityAccess;
 

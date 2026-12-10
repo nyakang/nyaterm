@@ -1,4 +1,7 @@
-use super::{RiskAssessment, SftpRiskOperation, assess_command_risk, assess_sftp_risk};
+use super::{
+    CommandShell, RiskAssessment, SftpRiskOperation, assess_command_risk_for_shell,
+    assess_sftp_risk,
+};
 use crate::ai::RiskLevel;
 use nyaterm_mcp_protocol::{
     PathArgs, SftpChmodArgs, SftpMkdirArgs, SftpRenameArgs, SftpWriteTextArgs, TerminalExecuteArgs,
@@ -7,6 +10,14 @@ use nyaterm_mcp_protocol::{
 use serde_json::Value;
 
 pub fn assess_tool_risk(tool_name: &str, arguments: &Value) -> Option<RiskAssessment> {
+    assess_tool_risk_for_shell(tool_name, arguments, CommandShell::Unknown)
+}
+
+pub fn assess_tool_risk_for_shell(
+    tool_name: &str,
+    arguments: &Value,
+    shell: CommandShell,
+) -> Option<RiskAssessment> {
     match tool_name {
         tool::SFTP_UPLOAD => Some(RiskAssessment {
             level: RiskLevel::High,
@@ -27,7 +38,7 @@ pub fn assess_tool_risk(tool_name: &str, arguments: &Value) -> Option<RiskAssess
         tool::TERMINAL_START => {
             serde_json::from_value::<nyaterm_mcp_protocol::TerminalStartArgs>(arguments.clone())
                 .ok()
-                .map(|args| assess_command_risk(&args.command))
+                .map(|args| assess_command_risk_for_shell(&args.command, shell))
         }
         tool::TERMINAL_STOP => Some(RiskAssessment {
             level: RiskLevel::Medium,
@@ -36,7 +47,7 @@ pub fn assess_tool_risk(tool_name: &str, arguments: &Value) -> Option<RiskAssess
         }),
         tool::TERMINAL_EXECUTE => serde_json::from_value::<TerminalExecuteArgs>(arguments.clone())
             .ok()
-            .map(|args| assess_command_risk(&args.command)),
+            .map(|args| assess_command_risk_for_shell(&args.command, shell)),
         tool::SFTP_WRITE_TEXT => serde_json::from_value::<SftpWriteTextArgs>(arguments.clone())
             .ok()
             .map(|args| {
@@ -90,11 +101,27 @@ pub fn assess_tool_risk(tool_name: &str, arguments: &Value) -> Option<RiskAssess
 
 #[cfg(test)]
 mod tests {
-    use super::assess_tool_risk;
+    use super::{assess_tool_risk, assess_tool_risk_for_shell};
     use crate::ai::AiPermissionMode;
+    use crate::capabilities::CommandShell;
     use crate::capabilities::{PolicyDecision, decide_policy};
     use nyaterm_mcp_protocol::{definition_for_tool, tool};
     use serde_json::json;
+
+    #[test]
+    fn terminal_risk_uses_executor_context_not_caller_shell_hints() {
+        for name in [tool::TERMINAL_EXECUTE, tool::TERMINAL_START] {
+            let mut arguments = json!({"command": "git 2>&1 status"});
+            assert!(!assess_tool_risk(name, &arguments).unwrap().auto_executable);
+            assert!(
+                assess_tool_risk_for_shell(name, &arguments, CommandShell::Posix)
+                    .unwrap()
+                    .auto_executable
+            );
+            arguments["shell"] = json!("sh");
+            assert!(assess_tool_risk(name, &arguments).is_none());
+        }
+    }
 
     #[test]
     fn reading_a_local_file_for_upload_requires_approval_even_for_ordinary_remote_paths() {

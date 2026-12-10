@@ -13,16 +13,15 @@
 //!
 //! `fullscreen_session` + `fullscreen_window` are the single source of truth.
 //! `fullscreen_window` is `None` for ActiveX window-level fullscreen. The session
-//! menu, window close and Ctrl+Shift+Alt+F11 all unwind the same state; Escape
-//! is never used to leave RDP fullscreen.
+//! menu, window close and configured fullscreen shortcut all unwind the same state.
 
 use std::rc::Rc;
 
 use gpui::{
-    App, AppContext, Context, Entity, FocusHandle, IntoElement, KeyDownEvent, Render, Styled,
-    Subscription, WeakEntity, Window, div, prelude::*, rgb,
+    App, AppContext, Context, Entity, FocusHandle, IntoElement, Render, Styled, Subscription,
+    WeakEntity, Window, div, prelude::*, rgb,
 };
-use nyaterm_ui::child_window::shell::ChildWindowCloseHandler;
+use nyaterm_ui::child_window::shell::{CHILD_WINDOW_KEY_CONTEXT, ChildWindowCloseHandler};
 use nyaterm_ui::{NyaWindowHandle, nya_root};
 
 mod toolbar;
@@ -36,13 +35,7 @@ use crate::features::{
     NyaTermApp,
     view_widgets::{child_window_root, focus_child_window_shell_if_idle},
 };
-
-fn is_rdp_fullscreen_shortcut(keystroke: &gpui::Keystroke) -> bool {
-    keystroke.key == "f11"
-        && keystroke.modifiers.control
-        && keystroke.modifiers.shift
-        && keystroke.modifiers.alt
-}
+use crate::shortcuts::{RDP_FULLSCREEN_KEY_CONTEXT, ToggleRdpFullscreen};
 
 #[cfg(windows)]
 fn is_native_rdp_session(app: &NyaTermApp, session_id: &str) -> bool {
@@ -55,8 +48,8 @@ fn is_native_rdp_session(app: &NyaTermApp, session_id: &str) -> bool {
 /// Root view of the IronRDP detached fullscreen window. Renders the normal
 /// remote desktop surface (canvas + pointer/keyboard bindings) and owns the
 /// window lifecycle: it closes itself when the session is no longer the
-/// fullscreen owner. Ctrl+Shift+Alt+F11 exits locally without reaching the
-/// remote; other keys, including Escape and F11, forward as usual.
+/// fullscreen owner. Its configured fullscreen action exits locally without
+/// reaching the remote; unbound keys forward as usual.
 struct RemoteDesktopFullscreenWindow {
     app: WeakEntity<NyaTermApp>,
     session_id: String,
@@ -189,24 +182,22 @@ impl Render for RemoteDesktopFullscreenWindow {
             .unwrap_or_else(|_| div().into_any_element());
 
         let toolbar = self.fullscreen_toolbar(window, cx);
+        let key_context = format!("{CHILD_WINDOW_KEY_CONTEXT} {RDP_FULLSCREEN_KEY_CONTEXT}");
         child_window_root(&self.shell_focus, false, on_close)
+            .key_context(key_context.as_str())
             .relative()
             .bg(rgb(palette.bg))
-            .capture_key_down(cx.listener({
+            .on_action(cx.listener({
                 let session_id = self.session_id.clone();
-                move |this, event: &KeyDownEvent, window, cx| {
-                    if is_rdp_fullscreen_shortcut(&event.keystroke) {
-                        if let Some(app) = this.app.upgrade() {
-                            app.update(cx, |app, cx| {
-                                app.exit_remote_desktop_fullscreen_from_window(
-                                    &session_id,
-                                    window.window_handle(),
-                                    cx,
-                                )
-                            });
-                        }
-                        cx.stop_propagation();
-                    }
+                move |this, _: &ToggleRdpFullscreen, window, cx| {
+                    let _ = this.app.update(cx, |app, cx| {
+                        app.exit_remote_desktop_fullscreen_from_window(
+                            &session_id,
+                            window.window_handle(),
+                            cx,
+                        )
+                    });
+                    cx.stop_propagation();
                 }
             }))
             .child(div().flex_1().min_h_0().relative().child(content))
@@ -453,27 +444,28 @@ fn open_fullscreen_window_now(app: Entity<NyaTermApp>, session_id: String, cx: &
     let view_session = session_id.clone();
     let close_session = session_id.clone();
     let parent = app.read(cx).shell.main_window();
-    let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
-        if let Some(parent) = parent {
-            nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
-        }
-        window.on_window_should_close(cx, move |window, cx| {
-            if let Some(app) = window_app.upgrade() {
-                app.update(cx, |app, cx| {
-                    app.exit_remote_desktop_fullscreen_from_window(
-                        &close_session,
-                        window.window_handle(),
-                        cx,
-                    )
-                });
+    let result: anyhow::Result<NyaWindowHandle> =
+        cx.open_window_sync(options, move |window, cx| {
+            if let Some(parent) = parent {
+                nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
             }
-            // Let the window close; state is already cleared.
-            true
+            window.on_window_should_close(cx, move |window, cx| {
+                if let Some(app) = window_app.upgrade() {
+                    app.update(cx, |app, cx| {
+                        app.exit_remote_desktop_fullscreen_from_window(
+                            &close_session,
+                            window.window_handle(),
+                            cx,
+                        )
+                    });
+                }
+                // Let the window close; state is already cleared.
+                true
+            });
+            let view =
+                cx.new(|cx| RemoteDesktopFullscreenWindow::new(view_app, view_session, window, cx));
+            cx.new(|cx| nya_root(view, window, cx))
         });
-        let view =
-            cx.new(|cx| RemoteDesktopFullscreenWindow::new(view_app, view_session, window, cx));
-        cx.new(|cx| nya_root(view, window, cx))
-    });
 
     app.update(cx, |app, cx| match result {
         Ok(handle) => {

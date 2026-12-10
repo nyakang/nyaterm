@@ -115,7 +115,7 @@ pub(super) fn preview(
         store,
         settings,
         options,
-        "macro_preview",
+        "selected_macro_preview",
         |remote, _| read(&control.remote(remote), settings, options, &local),
     )?;
     let plan = MacroSyncPlan::prepare(local, catalog, &remotes).map_err(|_| invalid())?;
@@ -133,7 +133,7 @@ pub(super) fn verify(
         store,
         settings,
         options,
-        "macro_verify",
+        "selected_macro_verify",
         |remote, _| {
             if read(
                 &control.remote(remote),

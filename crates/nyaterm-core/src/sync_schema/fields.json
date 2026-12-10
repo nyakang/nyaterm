@@ -371,6 +371,7 @@
       "terminal_font_weight": "conditional:preference",
       "terminal_font_weight_bold": "conditional:preference",
       "bold_default_foreground": "local",
+      "font_smoothing": "local",
       "x11_display": "local",
       "x11_mode": "local",
       "x11_clipboard": "local",
