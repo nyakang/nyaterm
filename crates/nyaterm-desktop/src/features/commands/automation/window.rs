@@ -150,31 +150,32 @@ pub(super) fn open_window(app: Entity<NyaTermApp>, cx: &mut App) {
     let options = child_window_options(&spec, parent, cx);
     let close_app = app.clone();
     let view_app = app.clone();
-    let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
-        if let Some(parent) = parent {
-            nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
-        }
-        window.on_window_should_close(cx, move |window, cx| {
-            if window.has_active_nya_dialog(cx) {
-                return false;
+    let result: anyhow::Result<NyaWindowHandle> =
+        cx.open_window_sync(options, move |window, cx| {
+            if let Some(parent) = parent {
+                nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
             }
-            close_window(&close_app, window, cx);
-            true
+            window.on_window_should_close(cx, move |window, cx| {
+                if window.has_active_nya_dialog(cx) {
+                    return false;
+                }
+                close_window(&close_app, window, cx);
+                true
+            });
+            let view = cx.new(|cx| {
+                let subscription = cx.observe(&view_app, |_, _, cx| cx.notify());
+                let focus = cx.focus_handle();
+                window.focus(&focus, cx);
+                AutomationWindow {
+                    app: view_app,
+                    focus,
+                    chrome,
+                    rendered_page: None,
+                    _subscription: subscription,
+                }
+            });
+            cx.new(|cx| nya_root(view, window, cx))
         });
-        let view = cx.new(|cx| {
-            let subscription = cx.observe(&view_app, |_, _, cx| cx.notify());
-            let focus = cx.focus_handle();
-            window.focus(&focus, cx);
-            AutomationWindow {
-                app: view_app,
-                focus,
-                chrome,
-                rendered_page: None,
-                _subscription: subscription,
-            }
-        });
-        cx.new(|cx| nya_root(view, window, cx))
-    });
     app.update(cx, |app, cx| {
         match result {
             Ok(handle) => app.commands.automation.window.finish_open(handle),

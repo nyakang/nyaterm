@@ -76,7 +76,7 @@ fn settings_layout_native_probe() {
             cx.spawn(async move |cx| {
                 let host_app = app.clone();
                 let window = cx.update(|cx| {
-                    cx.open_window(
+                    cx.open_window_sync(
                         WindowOptions {
                             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                                 None,
@@ -384,7 +384,7 @@ fn keyword_highlight_settings_native_probe() {
             cx.spawn(async move |cx| {
                 let app = app.clone();
                 let window = cx.update(|cx| {
-                    cx.open_window(
+                    cx.open_window_sync(
                         WindowOptions {
                             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                                 None,

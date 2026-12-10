@@ -327,7 +327,7 @@ fn main() {
     let running = Rc::new(Cell::new(true));
     set_trace_enabled(true);
     gpui_platform::application().run(move |cx: &mut App| {
-        let window = cx.open_window(WindowOptions {
+        let window = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(f32::from(COLS) * CELL_W), px(f32::from(ROWS) * CELL_H)), cx))),
             show: true, focus: false, inactive_frame_interval: None,
             window_background: if ime_wallpaper == Some(false) { gpui::WindowBackgroundAppearance::Transparent } else { gpui::WindowBackgroundAppearance::Opaque },

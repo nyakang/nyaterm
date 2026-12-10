@@ -279,7 +279,7 @@ version's release notes.
 Rust and Docs select jobs for PRs, branch pushes and Merge Queue revisions.
 Manual runs and the Sunday 03:00 Asia/Shanghai schedule (`0 19 * * 6` UTC) run
 full regular CI. `Rust gate` and `Docs gate` always report. Rust changes retain
-Linux x64, macOS arm64 and Windows x64 tests. Rust 1.99.1 is pinned in the root
+Linux x64, macOS arm64 and Windows x64 tests. Rust 1.100.1 is pinned in the root
 `rust-toolchain.toml`; frozen diagnostic builds keep their requested compiler.
 
 Rust CI, snapshots and formal releases call the same `rust-tests.yml` workflow

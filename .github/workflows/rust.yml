@@ -86,6 +86,9 @@ jobs:
       - name: Install Linux system dependencies
         uses: ./.github/actions/install-linux-deps
 
+      - name: Check coherent GPUI fork dependencies
+        run: python scripts/ci/check_gpui_dependencies.py
+
       - name: Run clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 

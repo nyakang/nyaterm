@@ -117,7 +117,7 @@ impl NyaTermApp {
             let view_app = app.clone();
             let close_app = app.clone();
             let result: anyhow::Result<NyaWindowHandle> =
-                cx.open_window(options, move |window, cx| {
+                cx.open_window_sync(options, move |window, cx| {
                     if let Some(parent) = parent {
                         nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
                     }

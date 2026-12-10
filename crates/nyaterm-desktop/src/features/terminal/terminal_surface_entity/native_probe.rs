@@ -107,7 +107,7 @@ fn keyword_highlight_native_probe() {
             surface
         })).collect();
         let host_surfaces = surfaces.clone();
-        let window = cx.open_window(WindowOptions {
+        let window = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(960.), px(640.)), cx))),
             show: true, focus: false, inactive_frame_interval: None, ..Default::default()
         }, move |_, cx| cx.new(|_| HighlightPanesProbe { surfaces: host_surfaces })).expect("native GPU window");
@@ -229,7 +229,7 @@ fn command_blocks_native_probe() {
             surface
         });
         let host = surface.clone();
-        let window = cx.open_window(WindowOptions {
+        let window = cx.open_window_sync(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(960.), px(540.)), cx))),
             show: true, focus: false, ..Default::default()
         }, move |_, cx| cx.new(|_| Probe { surface: host })).expect("native command fixture");
