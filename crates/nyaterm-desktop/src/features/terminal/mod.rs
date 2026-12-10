@@ -13,6 +13,7 @@ mod editing_runtime;
 mod editing_state;
 mod history_search;
 mod ime_state;
+mod input_checkpoint;
 mod input_runtime;
 pub(in crate::features) mod keyword_highlight_popup;
 mod navigation_input;

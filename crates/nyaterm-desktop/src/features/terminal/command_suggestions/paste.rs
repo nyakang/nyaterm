@@ -2,9 +2,7 @@
 
 use gpui::Context;
 use nyaterm_core::completion::types::CompletionScope;
-use nyaterm_core::terminal::editing::EditPhase;
 use nyaterm_terminal::TerminalSnapshot;
-use nyaterm_terminal::editing::resolve_input;
 use std::sync::Arc;
 
 use super::state::CommandSuggestionState;
@@ -47,27 +45,6 @@ impl NyaTermApp {
         {
             return Err("Cannot safely fill this suggestion in the current terminal state");
         }
-        // Reconcile against the latest live frame; a typing prediction or an old
-        // matching search pattern is never sufficient evidence for a write.
-        self.reconcile_shell_editing(&context.session_id, cx);
-        let snapshot = self.terminal_snapshot_for_session(Some(&context.session_id), 0);
-        let Some(state) = self.terminal.editing.state() else {
-            return Err("Wait for the terminal to confirm the input");
-        };
-        if state.awaiting_snapshot
-            || state.model.phase != EditPhase::Ready
-            || state.model.version != context.input_version
-            || state.mapping.is_none()
-            || resolve_input(
-                &snapshot,
-                &state.model.input.value,
-                state.model.input.cursor,
-            )
-            .as_ref()
-                != state.mapping.as_ref()
-        {
-            return Err("Input changed or is not confirmed; select the suggestion again");
-        }
-        Ok(snapshot)
+        self.validate_terminal_input_checkpoint(&context.session_id, context.input_version, cx)
     }
 }

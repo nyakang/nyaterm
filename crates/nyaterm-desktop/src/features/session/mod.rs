@@ -27,7 +27,7 @@ pub(in crate::features) mod serial_connect_prompt;
 mod session_state;
 mod start_tab_actions;
 mod startup_restore_runtime;
-mod state;
+pub(in crate::features) mod state;
 mod temporary_ssh_link;
 mod trzsz_runtime;
 mod xymodem_runtime;

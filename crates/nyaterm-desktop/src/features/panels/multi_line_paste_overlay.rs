@@ -26,8 +26,13 @@ impl NyaTermApp {
             lines = normalized.split('\n').count(),
             chars = draft_text.chars().count()
         );
+        let history_review = self.history_paste_review_active();
         let can_send = !draft_text.is_empty() && !self.suggestion_paste_cannot_replace_input();
-        let needs_bracketed_shell = self.suggestion_paste_needs_bracketed_shell();
+        let needs_bracketed_shell = if history_review {
+            self.history_paste_fill_unavailable(&draft_text)
+        } else {
+            self.suggestion_paste_needs_bracketed_shell()
+        };
         let preview_height = (viewport_h - 160.).clamp(128., 288.);
 
         div()
@@ -65,7 +70,11 @@ impl NyaTermApp {
                             .text_sm()
                             .font_weight(FontWeight(800.))
                             .text_color(rgb(palette.text))
-                            .child(t!("terminal.multiLinePasteTitle")),
+                            .child(if history_review {
+                                t!("panel.historyPreview")
+                            } else {
+                                t!("terminal.multiLinePasteTitle")
+                            }),
                     )
                     .child(
                         div()
@@ -80,7 +89,11 @@ impl NyaTermApp {
                                 .mt_1()
                                 .text_xs()
                                 .text_color(rgb(palette.text_muted))
-                                .child(t!("terminal.multiLineSuggestionRequiresBracketedPaste")),
+                                .child(if history_review {
+                                    t!("panel.historyInputChanged")
+                                } else {
+                                    t!("terminal.multiLineSuggestionRequiresBracketedPaste")
+                                }),
                         )
                     })
                     .child(
@@ -108,6 +121,20 @@ impl NyaTermApp {
                             .items_center()
                             .justify_end()
                             .gap_2()
+                            .when(history_review, |row| {
+                                row.child(
+                                    NyaButton::new(
+                                        "history-review-copy",
+                                        t!("common.copyToClipboard"),
+                                    )
+                                    .variant(NyaButtonVariant::Secondary)
+                                    .small()
+                                    .compact()
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.copy_paste_review(cx)),
+                                    ),
+                                )
+                            })
                             .child(
                                 NyaButton::new("multi-line-paste-cancel", t!("common.cancel"))
                                     .variant(NyaButtonVariant::Secondary)
@@ -120,7 +147,11 @@ impl NyaTermApp {
                             .child(
                                 NyaButton::new(
                                     "multi-line-paste-direct",
-                                    t!("terminal.multiLinePasteDirect"),
+                                    if history_review {
+                                        t!("panel.historyFill")
+                                    } else {
+                                        t!("terminal.multiLinePasteDirect")
+                                    },
                                 )
                                 .variant(NyaButtonVariant::Primary)
                                 .autofocus()
@@ -133,21 +164,23 @@ impl NyaTermApp {
                                     },
                                 )),
                             )
-                            .child(
-                                NyaButton::new(
-                                    "multi-line-paste-line",
-                                    t!("terminal.multiLinePasteSendLineByLine"),
+                            .when(!history_review, |row| {
+                                row.child(
+                                    NyaButton::new(
+                                        "multi-line-paste-line",
+                                        t!("terminal.multiLinePasteSendLineByLine"),
+                                    )
+                                    .variant(NyaButtonVariant::Secondary)
+                                    .small()
+                                    .compact()
+                                    .disabled(!can_send)
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| {
+                                            this.send_multi_line_paste_by_line(window, cx);
+                                        },
+                                    )),
                                 )
-                                .variant(NyaButtonVariant::Secondary)
-                                .small()
-                                .compact()
-                                .disabled(!can_send)
-                                .on_click(cx.listener(
-                                    |this, _, window, cx| {
-                                        this.send_multi_line_paste_by_line(window, cx);
-                                    },
-                                )),
-                            ),
+                            }),
                     ),
             )
     }

@@ -2,10 +2,21 @@
 use crate::terminal::input_tracker::MAX_TRACKED_INPUT_BYTES;
 
 pub fn command_may_be_learned(command: &str, sensitive: bool) -> bool {
+    command_may_be_retained(command, sensitive, false)
+}
+
+/// Session-only automatic history accepts complete scripts, never terminal controls.
+pub fn automatic_command_may_be_retained(command: &str, sensitive: bool) -> bool {
+    !command.trim().is_empty() && command_may_be_retained(command, sensitive, true)
+}
+
+fn command_may_be_retained(command: &str, sensitive: bool, multiline: bool) -> bool {
     if sensitive
         || command.is_empty()
         || command.len() > MAX_TRACKED_INPUT_BYTES
-        || command.chars().any(char::is_control)
+        || command
+            .chars()
+            .any(|ch| ch.is_control() && !(multiline && matches!(ch, '\r' | '\n' | '\t')))
     {
         return false;
     }
@@ -163,5 +174,45 @@ mod tests {
         assert!(!command_may_be_learned("echo ordinary", true));
         assert!(command_may_be_learned("docker run -d redis", false));
         assert!(command_may_be_learned("cat /home/example/config", false));
+    }
+}
+
+#[cfg(test)]
+mod automatic_history_tests {
+    use super::{automatic_command_may_be_retained, command_may_be_learned};
+    use crate::terminal::input_tracker::MAX_TRACKED_INPUT_BYTES;
+
+    #[test]
+    fn session_history_accepts_complete_scripts_without_changing_learning_policy() {
+        for script in [
+            "printf first\nprintf second",
+            "cat <<'EOF'\n\thello\nEOF",
+            "echo first\r\necho second",
+        ] {
+            assert!(automatic_command_may_be_retained(script, false));
+            assert!(!command_may_be_learned(script, false));
+            assert!(!automatic_command_may_be_retained(script, true));
+        }
+    }
+
+    #[test]
+    fn session_history_rejects_controls_secrets_and_oversize_scripts() {
+        for script in [
+            "echo first\nexport TOKEN=fixture",
+            "echo first\npassword=fixture",
+            "echo \x1b[0m",
+            "echo \0",
+            "echo \x7f",
+        ] {
+            assert!(!automatic_command_may_be_retained(script, false));
+        }
+        assert!(!automatic_command_may_be_retained(
+            &"x".repeat(MAX_TRACKED_INPUT_BYTES + 1),
+            false
+        ));
+        assert!(automatic_command_may_be_retained(
+            &"x".repeat(MAX_TRACKED_INPUT_BYTES),
+            false
+        ));
     }
 }

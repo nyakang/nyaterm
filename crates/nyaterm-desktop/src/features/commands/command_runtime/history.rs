@@ -34,49 +34,49 @@ impl NyaTermApp {
         self.ai.find_command_card(card_id)
     }
 
-    pub(in crate::features) fn run_history_command(
+    pub(in crate::features) fn activate_history_command(
         &mut self,
-        index: usize,
+        session_id: &str,
+        entry_id: &str,
+        window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) {
-        self.apply_history_command(index, true, cx);
-    }
-
-    pub(in crate::features) fn apply_history_command(
-        &mut self,
-        index: usize,
-        execute: bool,
-        cx: &mut Context<Self>,
-    ) {
-        if self.session.active_id().is_none() {
-            self.shell
-                .set_status("start a terminal session before using history".to_string());
-            cx.notify();
+        if self.session.active_id() != Some(session_id) || self.security.screen_locked() {
             return;
         }
-        let Some(command_text) = self.session.active_command_history_entry(index) else {
-            self.shell
-                .set_status("history command is no longer available".to_string());
-            cx.notify();
+        let Some(entry) = self
+            .session
+            .session_history_entry(session_id, entry_id)
+            .cloned()
+        else {
             return;
         };
-        let mut command = command_text.trim().to_string();
-        if command.is_empty() {
-            self.shell
-                .set_status("history command is empty".to_string());
-            cx.notify();
-            return;
-        }
-        if execute && !command.ends_with('\r') && !command.ends_with('\n') {
-            command.push('\r');
-        }
-        self.send_terminal_input(command.into_bytes(), cx);
-        self.shell.set_status(if execute {
-            format!("ran history command '{command_text}'")
+        if entry.source
+            != crate::features::session::state::command_history::CommandHistorySource::Manual
+        {
+            self.fill_automatic_history_command(session_id, entry_id, window, cx);
         } else {
-            format!("inserted history command '{command_text}'")
-        });
-        cx.notify();
+            let mut command = entry.command.trim().to_string();
+            if command.is_empty() {
+                return;
+            }
+            command.push('\r');
+            self.send_terminal_input(command.into_bytes(), cx);
+            self.focus_active_workspace_surface(window, cx);
+        }
+    }
+
+    pub(in crate::features) fn copy_history_command(
+        &self,
+        session_id: &str,
+        entry_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.security.screen_locked()
+            && let Some(entry) = self.session.session_history_entry(session_id, entry_id)
+        {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(entry.command.clone()));
+        }
     }
 
     pub(in crate::features) fn apply_ai_command_card(
@@ -273,6 +273,10 @@ impl NyaTermApp {
         let mut recorded = std::collections::HashSet::new();
         let mut fallback = std::collections::HashSet::new();
         for session_id in session_ids {
+            for command in &submitted {
+                self.session
+                    .note_manual_command_submission(session_id, command);
+            }
             let context = self
                 .commands
                 .command_context(session_id)

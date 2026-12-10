@@ -256,8 +256,21 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
                 app.submit_terminal_decoded_output(&id, "before>".into());
             }
             app.observe_recording_prompt_output(&id, if sensitive { "Password: " } else { "$ " });
+            let (cancelled, mut cancelled_result) =
+                execution_request("cancelled", "external", &id, false);
+            cancelled.cancellation.cancel();
+            app.start_terminal_execution(cancelled, cx);
+            assert!(cancelled_result.try_recv().unwrap().is_err());
+            assert!(app.session.session_history_snapshot(&id).is_empty());
+            app.security.activate_screen_lock("fixture lock".into());
+            let (locked, mut locked_result) = execution_request("locked", "external", &id, false);
+            app.start_terminal_execution(locked, cx);
+            assert!(locked_result.try_recv().unwrap().is_err());
+            assert!(app.session.session_history_snapshot(&id).is_empty());
+            app.security.deactivate_screen_lock();
             let (mut request, receiver) = execution_request("audit", "external", &id, false);
             request.command = "echo fixture".into();
+            request.mcp_owned = index % 2 == 0;
             request.policy.max_lines = 0;
             let cancellation = request.cancellation.clone();
             app.start_terminal_execution(request, cx);
@@ -268,6 +281,41 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
         });
         let input = build_agent_capture_command(profile, &marker, "echo fixture")
             .unwrap_or_else(|| "echo fixture\r".into());
+        cx.update_entity(&app, |app, cx| {
+            use crate::features::session::state::command_history::CommandHistorySource;
+            let history = app.session.session_history_snapshot(&id);
+            assert_eq!(history.len(), usize::from(!sensitive));
+            if let Some(entry) = history.first() {
+                assert_eq!(entry.command, "echo fixture");
+                assert_eq!(
+                    entry.source,
+                    if index % 2 == 0 {
+                        CommandHistorySource::Mcp
+                    } else {
+                        CommandHistorySource::Ai
+                    }
+                );
+            }
+            app.session
+                .extend_pending_events([SessionEvent::CommandAccepted {
+                    session_id: id.clone(),
+                    command: "echo fixture".into(),
+                }]);
+            if profile != AiExecutionProfile::SendOnly {
+                app.session
+                    .extend_pending_events([SessionEvent::CommandAccepted {
+                        session_id: id.clone(),
+                        command: input.clone(),
+                    }]);
+            }
+            app.drain_session_events(cx);
+            assert_eq!(
+                app.session.session_history_snapshot(&id).len(),
+                usize::from(!sensitive)
+            );
+            assert!(app.commands.command_history().is_empty());
+        });
+
         // The fixture uses CR Enter mode, including for Raw TCP text writes.
         let wire = format!(
             "{}\r",
@@ -1413,7 +1461,9 @@ fn sql_execution_sends_bare_query_and_collects_output_without_exit_code(
 
 #[cfg(unix)]
 #[gpui::test]
-fn mcp_local_bash_waits_through_ten_seconds_of_silence(cx: &mut gpui::TestAppContext) {
+fn mcp_local_bash_waits_through_silence_and_records_automatic_history(
+    cx: &mut gpui::TestAppContext,
+) {
     use crate::features::capability_runtime::{CapabilityCaller, CapabilityRequest};
     use crate::features::test_support::app_with_visible_local_session;
     use crate::models::SessionLaunchConfig;
@@ -1424,11 +1474,23 @@ fn mcp_local_bash_waits_through_ten_seconds_of_silence(cx: &mut gpui::TestAppCon
 
     cx.executor().allow_parking();
     let directory = TestConfigDir::new("nyaterm-mcp-bash-pty");
+    std::fs::create_dir_all(directory.path()).unwrap();
+    // Do not load or overwrite the developer's interactive Bash history.
+    // Keep the launcher named bash so it exercises normal local integration.
+    use std::os::unix::fs::PermissionsExt as _;
+    let bash = directory.path().join("bash");
+    std::fs::write(
+        &bash,
+        "#!/bin/sh\nexport HISTFILE=/dev/null\nexec /bin/bash \"$@\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&bash, std::fs::Permissions::from_mode(0o700)).unwrap();
+
     let app = app_with_visible_local_session(cx, directory.path(), "visible");
     let (manager, id, generation) = cx.update_entity(&app, |app, _| {
         let manager = app.session.manager_handle();
         let config = LocalSessionConfig {
-            shell_path: Some("/bin/bash".into()),
+            shell_path: Some(bash.to_string_lossy().into_owned()),
             shell_args: vec!["--noprofile".into(), "--norc".into(), "-i".into()],
             working_dir: Some(directory.path().to_path_buf()),
             ..LocalSessionConfig::default()
@@ -1446,7 +1508,10 @@ fn mcp_local_bash_waits_through_ten_seconds_of_silence(cx: &mut gpui::TestAppCon
             .seed_session_view(id.clone(), String::new(), "UTF-8");
         (manager, id, app.mcp.enable_public_for_test())
     });
-    for command in ["pwd", "sleep 10 && uname -s", "pwd"] {
+    for (index, command) in ["pwd", "sleep 10 && uname -s", "pwd"]
+        .into_iter()
+        .enumerate()
+    {
         let (reply, mut receiver) = tokio::sync::oneshot::channel();
         let started = Instant::now();
         cx.update_entity(&app, |app, cx| {
@@ -1485,6 +1550,28 @@ fn mcp_local_bash_waits_through_ten_seconds_of_silence(cx: &mut gpui::TestAppCon
             );
             std::thread::sleep(Duration::from_millis(10));
         };
+        cx.update_entity(&app, |app, _| {
+            let history = app.session.session_history_snapshot(&id);
+            assert_eq!(
+                history.len(),
+                index + 1,
+                "entry classifications: {:?}",
+                history
+                    .iter()
+                    .map(|entry| (
+                        entry.source,
+                        entry.command.len(),
+                        entry.command == command,
+                        entry.command.contains("__nya"),
+                        entry.command.contains("__DF_CMD_")
+                    ))
+                    .collect::<Vec<_>>()
+            );
+            assert_eq!(history[0].command, command);
+            assert!(history.iter().all(|entry| entry.source
+                == crate::features::session::state::command_history::CommandHistorySource::Mcp));
+            assert!(app.commands.command_history().is_empty());
+        });
         assert_eq!(result["exitCode"], 0, "{command}");
         assert_eq!(result["timedOut"], false, "{command}");
         if command == "pwd" {
@@ -1503,6 +1590,29 @@ fn mcp_local_bash_waits_through_ten_seconds_of_silence(cx: &mut gpui::TestAppCon
             assert_eq!(result["output"], expected);
         }
     }
+    // Background execution has a separate task surface and must not enter the
+    // interactive session's replayable history.
+    let (mut background, mut receiver) =
+        execution_request("background-history", "native", &id, true);
+    background.command = "printf background-fixture".into();
+    cx.update_entity(&app, |app, cx| app.start_terminal_execution(background, cx));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        cx.run_until_parked();
+        cx.update_entity(&app, |app, cx| app.poll_terminal_executions(cx));
+        if let Ok(result) = receiver.try_recv() {
+            assert!(result.is_ok());
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "background execution did not finish"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    cx.update_entity(&app, |app, _| {
+        assert_eq!(app.session.session_history_snapshot(&id).len(), 3)
+    });
     manager.close(&id).unwrap();
 }
 
