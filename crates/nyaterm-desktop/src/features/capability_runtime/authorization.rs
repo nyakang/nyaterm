@@ -6,8 +6,8 @@ use crate::features::mcp::server::rpc_failure;
 use gpui::Context;
 use nyaterm_core::ai::RiskLevel;
 use nyaterm_core::capabilities::{
-    CapabilityScopeSnapshot, PolicyDecision, RiskAssessment, decide_native_policy, decide_policy,
-    requires_single_approval,
+    CapabilityScopeSnapshot, CommandShell, PolicyDecision, RiskAssessment,
+    assess_tool_risk_for_shell, decide_native_policy, decide_policy, requires_single_approval,
 };
 use nyaterm_core::models::connection::AiExecutionProfile;
 use nyaterm_mcp_protocol::{definition_for_tool, tool, validate_tool_arguments};
@@ -23,6 +23,34 @@ pub(super) struct AuthorizedRequest {
 }
 
 impl NyaTermApp {
+    pub(in crate::features) fn assess_capability_request_risk(
+        &self,
+        request: &CapabilityRequest,
+    ) -> Option<RiskAssessment> {
+        // Only the legacy local background executor selects a fixed shell. SSH
+        // exec uses the remote login shell, and an interactive PTY can have entered
+        // a nested shell. Neither the configured profile nor tool arguments prove
+        // which parser will execute the command.
+        let fixed_local_shell = request.tool == tool::TERMINAL_EXECUTE
+            && request.terminal_plan.is_none()
+            && self.terminal_execution_policy(request).background
+            && request.resolved_session_id.as_deref().is_some_and(|id| {
+                self.session
+                    .session_info(id)
+                    .is_some_and(|session| session.kind == nyaterm_transport::SessionKind::LocalPty)
+            });
+        let shell = if fixed_local_shell {
+            if cfg!(windows) {
+                CommandShell::Cmd
+            } else {
+                CommandShell::Posix
+            }
+        } else {
+            CommandShell::Unknown
+        };
+        assess_tool_risk_for_shell(&request.tool, &request.arguments, shell)
+    }
+
     pub(super) fn authorize_capability_request(
         &mut self,
         mut request: CapabilityRequest,
@@ -189,8 +217,7 @@ impl NyaTermApp {
                 }
             }
         }
-        let mut assessment =
-            nyaterm_core::capabilities::assess_tool_risk(&request.tool, &request.arguments);
+        let mut assessment = self.assess_capability_request_risk(&request);
         if saved_target.is_some()
             && request
                 .terminal_plan
