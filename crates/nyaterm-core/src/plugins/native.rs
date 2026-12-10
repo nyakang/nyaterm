@@ -46,9 +46,9 @@ impl NativeComponentId {
         }
         if self == Self::Browser {
             return cfg!(all(
-                windows,
+                any(windows, all(target_os = "linux", target_env = "gnu")),
                 any(target_arch = "x86_64", target_arch = "aarch64")
-            ));
+            )) && (cfg!(windows) || RUNTIME == "glibc-2.35");
         }
         true
     }

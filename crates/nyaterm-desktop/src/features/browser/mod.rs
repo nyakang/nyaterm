@@ -91,6 +91,7 @@ pub(crate) struct BrowserTab {
     pub profile: nyaterm_browser::profile::Profile,
     pub native: Option<nyaterm_core::plugins::native::NativeLaunch>,
     pub native_pending: bool,
+    pub external_fallback_allowed: bool,
     /// Connection name, shown until the page reports a title.
     pub name: String,
     /// Address the connection opens; reload and "reset" return here.
@@ -208,6 +209,7 @@ impl BrowserTab {
             profile: nyaterm_browser::profile::Profile::new(),
             native: None,
             native_pending: false,
+            external_fallback_allowed: false,
             name,
             url: start_url.clone(),
             start_url,

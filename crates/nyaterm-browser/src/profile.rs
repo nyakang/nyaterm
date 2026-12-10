@@ -88,6 +88,8 @@ fn sweep(base: &Path) {
 }
 impl Drop for Inner {
     fn drop(&mut self) {
+        #[cfg(target_os = "macos")]
+        crate::host_macos::release_profile(self.path.clone());
         let path = self.path.clone();
         let lease = self
             .lease

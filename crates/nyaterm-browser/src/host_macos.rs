@@ -20,7 +20,9 @@
 //! application menu keeps working through the responder chain while the page
 //! is focused).
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -28,12 +30,13 @@ use block2::Block;
 use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{define_class, msg_send, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSView, NSWindow};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{
-    NSArray, NSError, NSProcessInfo, NSString, NSURL, NSURLAuthenticationChallenge, NSURLCredential,
-    NSURLCredentialPersistence, NSURLRequest, NSURLSessionAuthChallengeDisposition, NSUUID,
+    NSArray, NSError, NSProcessInfo, NSString, NSURL, NSURLAuthenticationChallenge,
+    NSURLCredential, NSURLCredentialPersistence, NSURLProtectionSpace, NSURLRequest,
+    NSURLSessionAuthChallengeDisposition,
 };
 use objc2_security::{SecCertificate, SecTrust};
 use objc2_web_kit::{
@@ -44,9 +47,7 @@ use objc2_web_kit::{
 
 use crate::error as web_error;
 use crate::process::EventQueue;
-use crate::protocol::{
-    BrowserCommand, BrowserEvent, PhysicalRect, PROTOCOL_VERSION,
-};
+use crate::protocol::{BrowserCommand, BrowserEvent, PROTOCOL_VERSION, PhysicalRect};
 
 // Network failure names the shared vocabulary spells out only inside
 // `ALL_CODES`; local aliases keep the mapping below readable.
@@ -63,8 +64,8 @@ const UNEXPECTED_ERROR: &str = "unexpected_error";
 /// before dispatching commands.
 struct Shared {
     events: Arc<EventQueue>,
-    credentials: Mutex<Option<(String, String)>>,
-    trusted: Mutex<HashSet<(String, String)>>,
+    credentials: Mutex<Option<(zeroize::Zeroizing<String>, zeroize::Zeroizing<String>)>>,
+    trusted: Mutex<nyaterm_native_protocol::browser::policy::CertificatePolicy>,
     allow_invalid_certificates: bool,
     /// The saved connection origin. A challenge from anywhere else is never
     /// answered with the stored secret — the same rule the WebView2 helper
@@ -97,7 +98,19 @@ define_class!(
             action: &WKNavigationAction,
             handler: &Block<dyn Fn(WKNavigationActionPolicy)>,
         ) {
-            if let Some(url) = request_url(action) {
+            let Some(url) = request_url(action).filter(|url| {
+                nyaterm_native_protocol::browser::policy::Origin::parse(url).is_some()
+            }) else {
+                self.ivars()
+                    .shared
+                    .events
+                    .push(BrowserEvent::ActionBlocked {
+                        action: "non-HTTP navigation".into(),
+                    });
+                handler.call((WKNavigationActionPolicy::Cancel,));
+                return;
+            };
+            if unsafe { action.targetFrame() }.is_some_and(|frame| unsafe { frame.isMainFrame() }) {
                 *self.ivars().last_action.lock().unwrap() = Some(url);
             }
             handler.call((WKNavigationActionPolicy::Allow,));
@@ -126,18 +139,11 @@ define_class!(
         }
 
         #[unsafe(method(webView:didCommitNavigation:))]
-        unsafe fn did_commit(&self, webview: &WKWebView, navigation: &WKNavigation) {
+        unsafe fn did_commit(&self, webview: &WKWebView, _navigation: &WKNavigation) {
             let shared = &self.ivars().shared;
-            let navigation_id = shared.navigation.load(Ordering::Acquire).max(1);
             if let Some(url) = webview_url(webview) {
                 shared.events.push(BrowserEvent::UrlChanged { url });
             }
-            shared.events.push(BrowserEvent::LoadingFinished {
-                navigation: navigation_id,
-                url: webview_url(webview).unwrap_or_default(),
-                success: true,
-                error: None,
-            });
             push_history(shared, webview);
             if let Some(title) = webview_title(webview) {
                 shared.events.push(BrowserEvent::TitleChanged { title });
@@ -145,12 +151,7 @@ define_class!(
         }
 
         #[unsafe(method(webView:didFailNavigation:withError:))]
-        unsafe fn did_fail(
-            &self,
-            webview: &WKWebView,
-            navigation: &WKNavigation,
-            error: &NSError,
-        ) {
+        unsafe fn did_fail(&self, webview: &WKWebView, navigation: &WKNavigation, error: &NSError) {
             let shared = &self.ivars().shared;
             shared.events.push(BrowserEvent::LoadingFinished {
                 navigation: shared.navigation.load(Ordering::Acquire).max(1),
@@ -202,9 +203,12 @@ define_class!(
 
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         unsafe fn process_did_terminate(&self, _webview: &WKWebView) {
-            self.ivars().shared.events.push(BrowserEvent::ProcessFailed {
-                reason: web_error::RENDER_PROCESS_EXITED.to_string(),
-            });
+            self.ivars()
+                .shared
+                .events
+                .push(BrowserEvent::ProcessFailed {
+                    reason: web_error::RENDER_PROCESS_EXITED.to_string(),
+                });
         }
 
         #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
@@ -222,12 +226,14 @@ define_class!(
 fn request_url(action: &WKNavigationAction) -> Option<String> {
     let request: Retained<NSURLRequest> = unsafe { msg_send![action, request] };
     let url: Option<Retained<NSURL>> = unsafe { msg_send![&request, URL] };
-    url.and_then(|url| url.absoluteString()).map(|s| s.to_string())
+    url.and_then(|url| url.absoluteString())
+        .map(|s| s.to_string())
 }
 
 fn webview_url(webview: &WKWebView) -> Option<String> {
     let url: Option<Retained<NSURL>> = unsafe { msg_send![webview, URL] };
-    url.and_then(|url| url.absoluteString()).map(|s| s.to_string())
+    url.and_then(|url| url.absoluteString())
+        .map(|s| s.to_string())
 }
 
 fn webview_title(webview: &WKWebView) -> Option<String> {
@@ -271,6 +277,29 @@ fn map_error(error: &NSError) -> String {
     }
 }
 
+/// The challenge itself is authoritative, including for frames and redirects.
+fn challenge_origin(
+    space: &NSURLProtectionSpace,
+) -> Option<nyaterm_native_protocol::browser::policy::Origin> {
+    if space.isProxy() {
+        return None;
+    }
+    let scheme = space.protocol()?.to_string();
+    let host = space.host().to_string();
+    let host = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]")
+    } else {
+        host
+    };
+    let port = space.port();
+    let target = if port == 0 {
+        format!("{scheme}://{host}")
+    } else {
+        format!("{scheme}://{host}:{port}")
+    };
+    nyaterm_native_protocol::browser::policy::Origin::parse(&target)
+}
+
 /// Answers one authentication challenge, mirroring the WebView2 helper:
 /// stored credentials go only to the saved origin, server-trust failures
 /// become a certificate decision, and schemes a password cannot answer are
@@ -285,6 +314,13 @@ unsafe fn answer_challenge(
     let shared = &state.shared;
     let space = challenge.protectionSpace();
     let method = space.authenticationMethod().to_string();
+    let Some(target) = challenge_origin(&space) else {
+        handler.call((
+            Disposition::CancelAuthenticationChallenge,
+            std::ptr::null_mut(),
+        ));
+        return;
+    };
 
     // Server trust: decide with the stored acceptance, then continue with a
     // trust credential so the page loads past the appliance certificate.
@@ -294,37 +330,51 @@ unsafe fn answer_challenge(
             handler.call((Disposition::PerformDefaultHandling, std::ptr::null_mut()));
             return;
         };
-        let evaluated = {
-            let mut error: *mut objc2_core_foundation::CFError = std::ptr::null_mut();
-            unsafe { trust.evaluate_with_error(&mut error) }
-        };
+        let evaluated = { unsafe { trust.evaluate_with_error(std::ptr::null_mut()) } };
         if evaluated {
             handler.call((Disposition::PerformDefaultHandling, std::ptr::null_mut()));
             return;
         }
-        let origin = shared.origin.lock().unwrap().clone();
+        let origin = target;
         let fingerprint = leaf_fingerprint(&trust);
-        let (Some(origin), Some(fingerprint)) = (origin, fingerprint) else {
-            handler.call((Disposition::CancelAuthenticationChallenge, std::ptr::null_mut()));
+        let Some(fingerprint) = fingerprint else {
+            handler.call((
+                Disposition::CancelAuthenticationChallenge,
+                std::ptr::null_mut(),
+            ));
             return;
         };
-        let accepted = shared.allow_invalid_certificates
+        let accepted = (shared.allow_invalid_certificates
+            && shared
+                .origin
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|saved| saved.allows(origin.as_str())))
             || shared
                 .trusted
                 .lock()
                 .unwrap()
-                .contains(&(origin.as_str().to_string(), fingerprint.clone()));
+                .allows(origin.as_str(), &fingerprint);
         if accepted {
             let credential: Retained<NSURLCredential> =
                 unsafe { msg_send![NSURLCredential::class(), credentialForTrust: &*trust] };
             let ptr = Retained::as_ptr(&credential) as *mut NSURLCredential;
             handler.call((Disposition::UseCredential, ptr));
         } else {
+            shared
+                .trusted
+                .lock()
+                .unwrap()
+                .reject(origin.as_str().to_string(), fingerprint.clone());
             shared.events.push(BrowserEvent::CertificateRejected {
                 origin: origin.as_str().to_string(),
                 fingerprint,
             });
-            handler.call((Disposition::CancelAuthenticationChallenge, std::ptr::null_mut()));
+            handler.call((
+                Disposition::CancelAuthenticationChallenge,
+                std::ptr::null_mut(),
+            ));
         }
         return;
     }
@@ -332,19 +382,19 @@ unsafe fn answer_challenge(
     // HTTP authentication: Basic and Digest answer from the stored secret when
     // the challenge comes from the saved origin. Everything else — NTLM,
     // Negotiate, client certificates — is reported, never answered blindly.
-    let target = state.last_action.lock().unwrap().clone();
     let matches_origin = shared
         .origin
         .lock()
         .unwrap()
         .as_ref()
-        .is_some_and(|origin| target.as_deref().is_some_and(|t| origin.allows(t)));
+        .is_some_and(|origin| origin.allows(target.as_str()));
     let credentials = shared.credentials.lock().unwrap().clone();
     let answerable = matches!(
         method.as_str(),
         "NSURLAuthenticationMethodHTTPBasic" | "NSURLAuthenticationMethodHTTPDigest"
     ) && matches_origin
-        && credentials.is_some();
+        && credentials.is_some()
+        && challenge.previousFailureCount() < 2;
     if answerable {
         let (user, password) = credentials.unwrap();
         let credential = NSURLCredential::credentialWithUser_password_persistence(
@@ -368,7 +418,10 @@ unsafe fn answer_challenge(
     }
     // No stored answer: cancel so the navigation fails with an authentication
     // error instead of silently hanging the load.
-    handler.call((Disposition::CancelAuthenticationChallenge, std::ptr::null_mut()));
+    handler.call((
+        Disposition::CancelAuthenticationChallenge,
+        std::ptr::null_mut(),
+    ));
 }
 
 /// SHA-256 of the leaf certificate's DER encoding — the same fingerprint the
@@ -381,7 +434,8 @@ fn leaf_fingerprint(trust: &SecTrust) -> Option<String> {
         let leaf = chain.value_at_index(0).cast::<SecCertificate>();
         let leaf: &SecCertificate = leaf.as_ref()?;
         let data = leaf.data();
-        let bytes = std::slice::from_raw_parts(data.byte_ptr().cast::<u8>(), data.length() as usize);
+        let bytes =
+            std::slice::from_raw_parts(data.byte_ptr().cast::<u8>(), data.length() as usize);
         Some(
             Sha256::digest(bytes)
                 .iter()
@@ -392,24 +446,33 @@ fn leaf_fingerprint(trust: &SecTrust) -> Option<String> {
 }
 
 pub(crate) fn os_major_version() -> i64 {
-    NSProcessInfo::processInfo().operatingSystemVersion().majorVersion as i64
+    NSProcessInfo::processInfo()
+        .operatingSystemVersion()
+        .majorVersion as i64
 }
 
-/// Per-tab persistence, keyed by the profile directory this spawn was given.
-/// Custom data stores exist from macOS 14; older systems get a non-persistent
-/// store, which still works, it only forgets cookies between restarts.
-fn data_store_for(profile: &std::path::Path, mtm: MainThreadMarker) -> Retained<WKWebsiteDataStore> {
-    use sha2::{Digest, Sha256};
-    if os_major_version() < 14 {
-        return unsafe { WKWebsiteDataStore::nonPersistentDataStore(mtm) };
-    }
-    let digest = Sha256::digest(profile.to_string_lossy().as_bytes());
-    let mut bytes = [0u8; 16];
-    bytes.copy_from_slice(&digest[..16]);
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let identifier = NSUUID::from_bytes(bytes);
-    unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&identifier, mtm) }
+thread_local! {
+    // Accessed exclusively on the main thread. Profile owns the lifetime;
+    // restarting a host reuses cookies, closing the tab releases them.
+    static DATA_STORES: RefCell<HashMap<PathBuf, Retained<WKWebsiteDataStore>>> = RefCell::new(HashMap::new());
+}
+
+fn data_store_for(profile: &Path, mtm: MainThreadMarker) -> Retained<WKWebsiteDataStore> {
+    DATA_STORES.with(|stores| {
+        stores
+            .borrow_mut()
+            .entry(profile.to_owned())
+            .or_insert_with(|| unsafe { WKWebsiteDataStore::nonPersistentDataStore(mtm) })
+            .clone()
+    })
+}
+
+pub(crate) fn release_profile(profile: PathBuf) {
+    DispatchQueue::main().exec_async(move || {
+        DATA_STORES.with(|stores| {
+            stores.borrow_mut().remove(&profile);
+        });
+    });
 }
 
 // The Network.framework C API behind `WKWebsiteDataStore.proxyConfigurations`
@@ -447,8 +510,8 @@ fn apply_webview_proxy(store: &WKWebsiteDataStore, proxy: &str) -> Result<(), St
     }
     let (host, port) = crate::process::parse_relay_endpoint(proxy)?;
     let host = std::ffi::CString::new(host).map_err(|_| "proxy host contained a NUL")?;
-    let port = std::ffi::CString::new(port.to_string())
-        .map_err(|_| "proxy port contained a NUL")?;
+    let port =
+        std::ffi::CString::new(port.to_string()).map_err(|_| "proxy port contained a NUL")?;
     unsafe {
         let endpoint = nw_endpoint_create_host(host.as_ptr(), port.as_ptr());
         if endpoint.is_null() {
@@ -480,7 +543,7 @@ struct MainHost {
     parent: Retained<NSView>,
     webview: Retained<WKWebView>,
     #[allow(dead_code)]
-    delegate: Retained<ProtocolObject<dyn WKNavigationDelegate>>,
+    delegate: Retained<NavigationDelegate>,
     shared: Arc<Shared>,
     scale_milli: core::cell::Cell<u32>,
 }
@@ -521,7 +584,7 @@ impl MainHost {
             return;
         };
         let request = NSURLRequest::requestWithURL(&url);
-        let _: () = unsafe { msg_send![&*self.webview, loadRequest: &*request] };
+        let _ = unsafe { self.webview.loadRequest(&request) };
     }
 }
 
@@ -563,63 +626,64 @@ unsafe fn create_on_main(
     events: Arc<EventQueue>,
 ) -> Result<usize, String> {
     unsafe {
-    let mtm = MainThreadMarker::new().ok_or("the main thread marker was unavailable")?;
-    let parent: Retained<NSView> = Retained::retain(options.parent as *mut NSView)
-        .ok_or("the parent view handle was not a live NSView")?;
-    if options.parent == 0 {
-        return Err("an in-process webview needs a parent view".into());
-    }
+        let mtm = MainThreadMarker::new().ok_or("the main thread marker was unavailable")?;
+        let parent: Retained<NSView> = Retained::retain(options.parent as *mut NSView)
+            .ok_or("the parent view handle was not a live NSView")?;
+        if options.parent == 0 {
+            return Err("an in-process webview needs a parent view".into());
+        }
 
-    let shared = Arc::new(Shared {
-        events,
-        credentials: Mutex::new(None),
-        trusted: Mutex::new(HashSet::new()),
-        allow_invalid_certificates: options.allow_invalid_certificates,
-        origin: Mutex::new(None),
-        navigation: AtomicU64::new(0),
-    });
+        let shared = Arc::new(Shared {
+            events,
+            credentials: Mutex::new(None),
+            trusted: Mutex::new(Default::default()),
+            allow_invalid_certificates: options.allow_invalid_certificates,
+            origin: Mutex::new(None),
+            navigation: AtomicU64::new(0),
+        });
 
-    let config = WKWebViewConfiguration::new(mtm);
-    let store = data_store_for(&options.user_data_dir, mtm);
-    if let Some(proxy) = options.proxy.as_deref().filter(|p| !p.trim().is_empty()) {
-        // Failing here reports a fatal tab error instead of loading the page
-        // without its route — a direct connection is never an acceptable
-        // answer to "this page was configured to use a proxy".
-        apply_webview_proxy(&store, proxy)?;
-    }
-    config.setWebsiteDataStore(&store);
-    let frame = CGRect {
-        origin: CGPoint::new(0.0, 0.0),
-        size: CGSize::new(0.0, 0.0),
-    };
-    let webview =
-        WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), frame, &config);
+        let config = WKWebViewConfiguration::new(mtm);
+        let store = data_store_for(&options.user_data_dir, mtm);
+        if let Some(proxy) = options.proxy.as_deref().filter(|p| !p.trim().is_empty()) {
+            // Failing here reports a fatal tab error instead of loading the page
+            // without its route — a direct connection is never an acceptable
+            // answer to "this page was configured to use a proxy".
+            apply_webview_proxy(&store, proxy)?;
+        } else if os_major_version() >= 14 {
+            // A reused ephemeral store must not retain the previous route.
+            let empty = NSArray::<AnyObject>::new();
+            let _: () = msg_send![&*store, setProxyConfigurations: &*empty];
+        }
+        config.setWebsiteDataStore(&store);
+        let frame = CGRect {
+            origin: CGPoint::new(0.0, 0.0),
+            size: CGSize::new(0.0, 0.0),
+        };
+        let webview = WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), frame, &config);
 
-    let delegate = NavigationDelegate::alloc(mtm).set_ivars(DelegateState {
-        shared: shared.clone(),
-        last_action: Mutex::new(None),
-    });
-    let delegate: Retained<NavigationDelegate> = { msg_send![super(delegate), init] };
-    let delegate: Retained<ProtocolObject<dyn WKNavigationDelegate>> =
-        Retained::cast_unchecked(delegate);
-    webview.setNavigationDelegate(Some(&delegate));
+        let delegate = NavigationDelegate::alloc(mtm).set_ivars(DelegateState {
+            shared: shared.clone(),
+            last_action: Mutex::new(None),
+        });
+        let delegate: Retained<NavigationDelegate> = { msg_send![super(delegate), init] };
+        webview.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
-    // A child webview is positioned over the owner's scene but starts hidden:
-    // the frame driver reveals it only once the tab claims visibility, and a
-    // hidden webview must not activate the application.
-    webview.setHidden(true);
-    parent.addSubview(&webview);
+        // A child webview is positioned over the owner's scene but starts hidden:
+        // the frame driver reveals it only once the tab claims visibility, and a
+        // hidden webview must not activate the application.
+        webview.setHidden(true);
+        parent.addSubview(&webview);
 
-    let host = MainHost {
-        parent,
-        webview,
-        delegate,
-        shared,
-        scale_milli: core::cell::Cell::new(1000),
-    };
-    let boxed = HostBox::alloc(mtm).set_ivars(host);
-    let boxed: Retained<HostBox> = { msg_send![super(boxed), init] };
-    Ok(Retained::into_raw(boxed) as usize)
+        let host = MainHost {
+            parent,
+            webview,
+            delegate,
+            shared,
+            scale_milli: core::cell::Cell::new(1000),
+        };
+        let boxed = HostBox::alloc(mtm).set_ivars(host);
+        let boxed: Retained<HostBox> = { msg_send![super(boxed), init] };
+        Ok(Retained::into_raw(boxed) as usize)
     }
 }
 
@@ -641,8 +705,12 @@ pub(crate) fn apply(host_pointer: usize, command: BrowserCommand) {
                 origin_url,
                 rect,
                 scale_milli,
-                ..
+                protocol,
             } => {
+                if protocol != PROTOCOL_VERSION || shared.origin.lock().unwrap().is_some() {
+                    shared.events.push(BrowserEvent::Fatal { code: "protocol".into(), message: "Invalid browser initialization".into() });
+                    return;
+                }
                 host.scale_milli.set(scale_milli);
                 host.webview.setFrame(host.frame(&rect));
                 *shared.origin.lock().unwrap() =
@@ -668,11 +736,15 @@ pub(crate) fn apply(host_pointer: usize, command: BrowserCommand) {
             }
             BrowserCommand::Navigate { url } => host.load(&url),
             BrowserCommand::TrustCertificate { origin, fingerprint } => {
-                shared.trusted.lock().unwrap().insert((origin, fingerprint));
+                let approved = shared.trusted.lock().unwrap().approve(origin, fingerprint);
+                if approved {
+                    let target = host.delegate.ivars().last_action.lock().unwrap().clone();
+                    if let Some(target) = target { host.load(&target); }
+                }
             }
-            BrowserCommand::Back => unsafe { msg_send![&*host.webview, goBack] },
-            BrowserCommand::Forward => unsafe { msg_send![&*host.webview, goForward] },
-            BrowserCommand::Reload => unsafe { msg_send![&*host.webview, reload] },
+            BrowserCommand::Back => { let _ = unsafe { host.webview.goBack() }; },
+            BrowserCommand::Forward => { let _ = unsafe { host.webview.goForward() }; },
+            BrowserCommand::Reload => { let _ = unsafe { host.webview.reload() }; },
             BrowserCommand::Stop => unsafe { msg_send![&*host.webview, stopLoading] },
             BrowserCommand::SetZoom { factor } => {
                 let _: () = unsafe { msg_send![&*host.webview, setPageZoom: factor as f64] };
@@ -680,7 +752,7 @@ pub(crate) fn apply(host_pointer: usize, command: BrowserCommand) {
             BrowserCommand::SetCredentials { username, password } => {
                 // Empty strings clear: that hands the challenge back to the
                 // engine, the same contract the WebView2 helper documents.
-                *shared.credentials.lock().unwrap() = Some((username, password))
+                *shared.credentials.lock().unwrap() = Some((zeroize::Zeroizing::new(username), zeroize::Zeroizing::new(password)))
                     .filter(|(user, secret)| !user.is_empty() || !secret.is_empty());
             }
             BrowserCommand::Find {
@@ -716,21 +788,20 @@ pub(crate) fn apply(host_pointer: usize, command: BrowserCommand) {
 unsafe fn perform_find(host: &MainHost, query: &str, forward: bool, match_case: bool) {
     let shared = &host.shared;
     if query.is_empty() || os_major_version() < 13 {
-        shared.events.push(BrowserEvent::FindResult { found: false });
+        shared
+            .events
+            .push(BrowserEvent::FindResult { found: false });
         return;
     }
     let mtm = MainThreadMarker::new().expect("find runs on the main thread");
     let config = unsafe { WKFindConfiguration::new(mtm) };
     unsafe {
         config.setCaseSensitive(match_case);
-        let _: () = msg_send![&*config, setForward: forward];
+        config.setBackwards(!forward);
     }
     let events = shared.events.clone();
     let block = block2::RcBlock::new(move |result: *mut objc2_web_kit::WKFindResult| unsafe {
-        let found = !result.is_null() && {
-            let count: i64 = msg_send![result, matchCount];
-            count > 0
-        };
+        let found = !result.is_null() && { (*result).matchFound() };
         events.push(BrowserEvent::FindResult { found });
     });
     let query = NSString::from_str(query);
@@ -760,4 +831,51 @@ pub(crate) fn dispose(host_pointer: usize) {
             drop(host);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::challenge_origin;
+    use objc2::AnyThread;
+    use objc2_foundation::{NSString, NSURLProtectionSpace};
+
+    #[test]
+    fn protection_space_binds_authentication_to_scheme_host_and_port() {
+        for (scheme, host, port, expected) in [
+            ("https", "device.test", 443, "https://device.test"),
+            ("https", "device.test", 8443, "https://device.test:8443"),
+            ("http", "device.test", 80, "http://device.test"),
+            ("https", "::1", 443, "https://[::1]"),
+        ] {
+            let space = NSURLProtectionSpace::initWithHost_port_protocol_realm_authenticationMethod(
+                NSURLProtectionSpace::alloc(),
+                &NSString::from_str(host),
+                port,
+                Some(&NSString::from_str(scheme)),
+                None,
+                None,
+            );
+            let origin = challenge_origin(&space).expect("HTTP origin");
+            assert!(origin.allows(expected));
+            assert!(!origin.allows("https://attacker.test"));
+        }
+        let proxy = NSURLProtectionSpace::initWithProxyHost_port_type_realm_authenticationMethod(
+            NSURLProtectionSpace::alloc(),
+            &NSString::from_str("device.test"),
+            443,
+            Some(&NSString::from_str("https")),
+            None,
+            None,
+        );
+        assert!(challenge_origin(&proxy).is_none());
+        let unknown = NSURLProtectionSpace::initWithHost_port_protocol_realm_authenticationMethod(
+            NSURLProtectionSpace::alloc(),
+            &NSString::from_str("device.test"),
+            443,
+            None,
+            None,
+            None,
+        );
+        assert!(challenge_origin(&unknown).is_none());
+    }
 }

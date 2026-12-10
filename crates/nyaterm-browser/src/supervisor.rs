@@ -168,6 +168,11 @@ impl BrowserHelper {
         profile: Option<Profile>,
         lease: Arc<dyn Send + Sync>,
     ) -> Result<Self, HelperError> {
+        // Even callers without a retained tab profile get a unique ephemeral
+        // store whose final reference is released after host disposal.
+        let profile = profile.unwrap_or_default();
+        let mut options = options;
+        options.user_data_dir = profile.path().to_owned();
         let (control, queue) = Self::admitted()?;
         let worker_control = control.clone();
         let worker_queue = queue.clone();
@@ -176,14 +181,12 @@ impl BrowserHelper {
             .spawn(move || {
                 // Keep component and profile leases until the host is gone.
                 let _lease = lease;
-                let _profile_runtime = profile.as_ref().map(Profile::runtime_guard);
+                let _profile_runtime = profile.runtime_guard();
                 let host_pointer = crate::host_macos::create(&options, worker_queue.clone());
                 if host_pointer != 0 {
                     let mut heartbeat = Instant::now();
                     loop {
-                        if worker_control.stop.load(Ordering::Acquire)
-                            || worker_queue.is_closed()
-                        {
+                        if worker_control.stop.load(Ordering::Acquire) || worker_queue.is_closed() {
                             break;
                         }
                         // Apply queued commands in arrival order; `exec_sync`
@@ -214,8 +217,10 @@ impl BrowserHelper {
                             worker_queue.push(BrowserEvent::Heartbeat);
                             heartbeat = Instant::now();
                         }
-                        let state =
-                            worker_control.state.lock().unwrap_or_else(|e| e.into_inner());
+                        let state = worker_control
+                            .state
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner());
                         let _ = worker_control
                             .wake
                             .wait_timeout(state, Duration::from_millis(100));
