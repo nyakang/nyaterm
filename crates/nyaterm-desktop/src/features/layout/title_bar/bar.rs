@@ -241,6 +241,7 @@ impl NyaTermApp {
             .child(
                 div()
                     .h_full()
+                    .flex_none()
                     .flex()
                     .items_center()
                     .child(self.workspace_pending_control(cx))
@@ -275,17 +276,26 @@ impl NyaTermApp {
                         )
                     })
                     .child(self.workspace_layout_control(cx))
-                    .child(div().w(px(10.)).h_full().map(|this| {
-                        let on_event = cx.listener(Self::handle_title_drag_event);
-                        title_drag_region(
-                            this,
-                            "main-title-spacer",
-                            chrome.drag,
-                            window,
-                            cx,
-                            on_event,
-                        )
-                    }))
+                    .child(
+                        div()
+                            // Keep a usable caption target even when tabs overflow.
+                            .w(px(if integrated_tabs { 48. } else { 10. }))
+                            .flex_none()
+                            .h_full()
+                            .relative()
+                            .debug_selector(|| "main-title-spacer".into())
+                            .map(|this| {
+                                let on_event = cx.listener(Self::handle_title_drag_event);
+                                title_drag_region(
+                                    this,
+                                    "main-title-spacer",
+                                    chrome.drag,
+                                    window,
+                                    cx,
+                                    on_event,
+                                )
+                            }),
+                    )
                     .when(chrome.minimize, |this| {
                         this.child(window_control_button(
                             palette,

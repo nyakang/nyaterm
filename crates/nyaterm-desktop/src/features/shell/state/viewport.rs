@@ -53,6 +53,11 @@ impl ShellViewportState {
     }
 }
 impl ShellFeatureState {
+    #[cfg(test)]
+    pub(in crate::features) fn clear_title_drag_activity_for_test(&mut self) {
+        self.viewport.title_drag_active_until = None;
+    }
+
     pub(in crate::features) fn viewport_size(&self) -> (f32, f32) {
         self.viewport.size
     }
