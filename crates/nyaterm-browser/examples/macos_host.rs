@@ -37,8 +37,10 @@ mod native {
                 false,
             )
         };
-        let parent = window.contentView().unwrap();
-        let parent = Retained::as_ptr(&parent) as u64;
+        let parent = window
+            .contentView()
+            .map(|view| Retained::as_ptr(&view) as u64)
+            .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let base = format!("http://{}/", listener.local_addr().unwrap());
@@ -106,6 +108,15 @@ mod native {
         title(&separate, "isolated");
         close(&mut separate);
         drop(isolated);
+        let transient = Profile::new();
+        let mut closing = open(parent, &transient, &format!("{base}check"));
+        // The worker has not yet created its view. Release the window before
+        // pumping its queued creation/disposal callbacks.
+        closing.shutdown();
+        window.setContentView(None);
+        drop(window);
+        close(&mut closing);
+        drop(transient);
         pump();
         stop.store(true, Ordering::Release);
         server.join().unwrap();

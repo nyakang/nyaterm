@@ -161,7 +161,9 @@ impl BrowserHelper {
     /// lives here while everything else — admission, budget, event queue,
     /// watchdog semantics — stays identical. The worker pumps commands onto
     /// the main queue and keeps a heartbeat flowing; the webview is created
-    /// and torn down on the main thread, where WebKit requires it.
+    /// and torn down on the main thread, where WebKit requires it. Call this
+    /// entry point on AppKit's main thread while the parent view is still live;
+    /// it retains the parent before scheduling any background work.
     #[cfg(target_os = "macos")]
     pub fn spawn_in_process(
         options: SpawnOptions,
@@ -173,6 +175,9 @@ impl BrowserHelper {
         let profile = profile.unwrap_or_default();
         let mut options = options;
         options.user_data_dir = profile.path().to_owned();
+        // Retain before returning to GPUI: the containing window may close
+        // before the worker's first dispatch to the main queue is serviced.
+        let parent = crate::host_macos::ParentLease::retain(options.parent)?;
         let (control, queue) = Self::admitted()?;
         let worker_control = control.clone();
         let worker_queue = queue.clone();
@@ -181,6 +186,7 @@ impl BrowserHelper {
             .spawn(move || {
                 // Keep component and profile leases until the host is gone.
                 let _lease = lease;
+                let _parent = parent;
                 let _profile_runtime = profile.runtime_guard();
                 let host_pointer = crate::host_macos::create(&options, worker_queue.clone());
                 if host_pointer != 0 {
