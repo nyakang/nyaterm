@@ -1,9 +1,9 @@
 use std::path::Path;
 
 use gpui::{
-    AppContext as _, Context, DevicePixels, Entity, IntoElement, Modifiers, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, Render, ScrollDelta, ScrollEvent,
-    TestAppContext, VisualTestContext, Window, div, point, px, size,
+    AppContext as _, Context, DevicePixels, Entity, IntoElement, Modifiers, ModifiersChangedEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, Render, ScrollDelta,
+    ScrollEvent, TestAppContext, VisualTestContext, Window, div, point, px, size,
 };
 use nyaterm_core::test_support::TestTempDir;
 use nyaterm_remote_desktop::{Framebuffer, RDP_FRAMEBUFFER_LIMITS, RemoteDesktopViewState};
@@ -14,6 +14,7 @@ use super::toolbar::{FullscreenToolbarState, HIDE_DELAY, INITIAL_DISPLAY};
 use crate::features::NyaTermApp;
 use crate::features::remote_desktop::state::frame_source::RemoteDesktopFrameSource;
 use crate::features::test_support::app_with_visible_local_session;
+use crate::shortcuts::ShortcutId;
 use crate::test_support::TestAppCleanup;
 
 #[test]
@@ -113,6 +114,16 @@ fn connect_surface(app: &Entity<NyaTermApp>, host: NyaWindowHandle, cx: &mut Tes
     })
     .unwrap();
     cx.run_until_parked();
+}
+
+fn press_shortcut(visual: &mut VisualTestContext, shortcut: &'static str) {
+    // Match the platform's modifier-before-key ordering. This fixture has no
+    // helper to acknowledge a modifier transition during the subsequent keydown.
+    visual.simulate_event(ModifiersChangedEvent {
+        modifiers: gpui::Keystroke::parse(shortcut).unwrap().modifiers,
+        capslock: Default::default(),
+    });
+    visual.simulate_keystrokes(shortcut);
 }
 
 #[test]
@@ -243,6 +254,98 @@ fn fullscreen_shortcut_exits_but_escape_and_f11_reach_remote_keys() {
 }
 
 #[test]
+fn disabled_fullscreen_shortcut_reaches_remote_and_reset_restores_exit() {
+    let root = TestTempDir::new("nyaterm-disabled-fullscreen-shortcut");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, _view, host) = fixture(&mut cx, root.path());
+    connect_surface(&app, host, &mut cx);
+    app.update(&mut cx, |app, cx| {
+        app.settings
+            .begin_keybinding_recording(ShortcutId::ToggleRdpFullscreen);
+        app.confirm_keybinding_recording(cx);
+        assert_eq!(
+            app.settings.summary().keybindings[ShortcutId::ToggleRdpFullscreen.as_str()],
+            ""
+        );
+        assert!(
+            app.display_shortcut_for(ShortcutId::ToggleRdpFullscreen.as_str(), "")
+                .is_empty()
+        );
+    });
+    let mut visual = VisualTestContext::from_window(host.into(), &cx);
+    press_shortcut(&mut visual, "ctrl-shift-alt-f11");
+    app.update(&mut cx, |app, cx| {
+        assert!(app.has_remote_desktop_fullscreen());
+        assert!(
+            app.remote_desktop
+                .sessions
+                .get_mut("remote")
+                .unwrap()
+                .keys
+                .key_down("f11", false)
+                .is_some_and(|event| matches!(
+                    event,
+                    nyaterm_remote_desktop::RdpInputEvent::KeyDown { repeat: true, .. }
+                )),
+            "the disabled shortcut must reach the remote surface"
+        );
+        app.reset_keybinding(ShortcutId::ToggleRdpFullscreen.as_str().into(), cx);
+    });
+    press_shortcut(&mut visual, "ctrl-shift-alt-f11");
+    app.read_with(&cx, |app, _| assert!(!app.has_remote_desktop_fullscreen()));
+}
+
+#[test]
+fn custom_fullscreen_shortcut_exits_without_forwarding_and_releases_default() {
+    let root = TestTempDir::new("nyaterm-custom-fullscreen-shortcut");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, _view, host) = fixture(&mut cx, root.path());
+    connect_surface(&app, host, &mut cx);
+    app.update(&mut cx, |app, cx| {
+        app.settings
+            .begin_keybinding_recording(ShortcutId::ToggleRdpFullscreen);
+        app.record_keybinding_keystroke(&gpui::Keystroke::parse("ctrl-alt-f10").unwrap(), cx);
+        app.confirm_keybinding_recording(cx);
+    });
+    let mut visual = VisualTestContext::from_window(host.into(), &cx);
+    press_shortcut(&mut visual, "ctrl-shift-alt-f11");
+    app.update(&mut cx, |app, _| {
+        assert!(app.has_remote_desktop_fullscreen());
+        assert!(
+            app.remote_desktop
+                .sessions
+                .get_mut("remote")
+                .unwrap()
+                .keys
+                .key_down("f11", false)
+                .is_some_and(|event| matches!(
+                    event,
+                    nyaterm_remote_desktop::RdpInputEvent::KeyDown { repeat: true, .. }
+                ))
+        );
+    });
+    press_shortcut(&mut visual, "ctrl-alt-f10");
+    app.update(&mut cx, |app, _| {
+        assert!(!app.has_remote_desktop_fullscreen());
+        assert!(
+            app.remote_desktop
+                .sessions
+                .get_mut("remote")
+                .unwrap()
+                .keys
+                .key_down("f10", false)
+                .is_some_and(|event| matches!(
+                    event,
+                    nyaterm_remote_desktop::RdpInputEvent::KeyDown { repeat: false, .. }
+                )),
+            "the local exit shortcut must not also reach the remote surface"
+        );
+    });
+}
+
+#[test]
 fn toolbar_clock_hides_then_pointer_reveals_and_holds_it_open() {
     let root = TestTempDir::new("nyaterm-fullscreen-toolbar-clock");
     let mut cx = TestAppContext::single();
@@ -291,7 +394,10 @@ fn exit_button_returns_disconnected_session_without_removing_it() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);
     let (app, _view, host) = fixture(&mut cx, root.path());
-    app.update(&mut cx, |app, _| {
+    app.update(&mut cx, |app, cx| {
+        app.settings
+            .begin_keybinding_recording(ShortcutId::ToggleRdpFullscreen);
+        app.confirm_keybinding_recording(cx);
         app.remote_desktop.sessions.get_mut("remote").unwrap().state =
             RemoteDesktopViewState::Disconnected;
     });
