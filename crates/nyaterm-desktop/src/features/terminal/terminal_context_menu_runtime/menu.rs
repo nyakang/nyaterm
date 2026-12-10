@@ -326,13 +326,22 @@ impl NyaTermApp {
                     this.clear_terminal(cx);
                 })),
             NyaMenuItem::separator(),
-            NyaMenuItem::action(t!("macro.record")).on_click(cx.listener(move |this, _, _, cx| {
-                this.start_macro_recording(macro_session_id.clone(), cx)
-            })),
-            NyaMenuItem::action(t!("macro.title"))
-                .on_click(cx.listener(|this, _, _, cx| this.open_terminal_macros(cx))),
+            NyaMenuItem::submenu(
+                t!("automation.title"),
+                vec![
+                    NyaMenuItem::action(t!("macro.record"))
+                        .icon("icons/record.svg")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.start_macro_recording(macro_session_id.clone(), cx)
+                        })),
+                    NyaMenuItem::action(t!("automation.library"))
+                        .icon("icons/session/folder-open.svg")
+                        .on_click(cx.listener(|this, _, _, cx| this.open_terminal_macros(cx))),
+                ],
+            )
+            .icon("icons/file/terminal.svg"),
             NyaMenuItem::submenu(t!("terminalCtx.recordingLogs"), recording_items)
-                .icon("icons/session/record.svg"),
+                .icon("icons/file/description.svg"),
             NyaMenuItem::separator(),
         ]);
 
@@ -760,9 +769,8 @@ mod tests {
                 "Clear",
                 "Clear All",
                 "",
-                "Record macro",
-                "Macros",
-                "Recording Logs",
+                "Macros & Scripts",
+                "Session Logs",
                 "",
                 "",
                 "Keyword Highlight...",
@@ -780,9 +788,8 @@ mod tests {
                 "Clear",
                 "Clear All",
                 "",
-                "Record macro",
-                "Macros",
-                "Recording Logs",
+                "Macros & Scripts",
+                "Session Logs",
                 "",
                 "Keyword Highlight...",
                 "Toggle local mode",
@@ -829,7 +836,12 @@ mod tests {
             Some("icons/brand/google.svg")
         );
 
-        let recording = item(&selected, "Recording Logs")
+        let automation = item(&selected, "Macros & Scripts")
+            .children()
+            .expect("automation submenu");
+        assert_eq!(labels(automation), ["Record macro", "Library"]);
+
+        let recording = item(&selected, "Session Logs")
             .children()
             .expect("recording submenu");
         assert_eq!(
