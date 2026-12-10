@@ -487,6 +487,8 @@ fn parent_window_handle(window: &Window) -> Option<u64> {
     match handle.as_raw() {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as u64),
         RawWindowHandle::AppKit(handle) => Some(handle.ns_view.as_ptr() as u64),
+        // Xlib uses c_ulong, which is 32-bit on Windows and 64-bit on Linux.
+        #[allow(clippy::unnecessary_cast)]
         RawWindowHandle::Xlib(handle) => Some(handle.window as u64),
         RawWindowHandle::Xcb(handle) => Some(u64::from(handle.window.get())),
         _ => None,
