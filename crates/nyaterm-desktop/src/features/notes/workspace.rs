@@ -246,30 +246,31 @@ pub(super) fn mount_editor(
         let view = editor.clone();
         let weak = editor.downgrade();
         let close_app = app.downgrade();
-        let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
-            if let Some(parent) = parent {
-                nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
-            }
-            window.on_window_should_close(cx, move |_, cx| {
-                let Some(view) = weak.upgrade() else {
-                    return true;
-                };
-                // A host migration is not a document close.
-                if view.read(cx).in_workspace {
-                    return true;
+        let result: anyhow::Result<NyaWindowHandle> =
+            cx.open_window_sync(options, move |window, cx| {
+                if let Some(parent) = parent {
+                    nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
                 }
-                let id = view.read(cx).note.id.clone();
-                if !view.update(cx, |view, cx| view.request_close(cx)) {
-                    return false;
-                }
-                let _ = close_app.update(cx, |app, cx| {
-                    app.notes.remove_editor_window(&id);
-                    cx.notify();
+                window.on_window_should_close(cx, move |_, cx| {
+                    let Some(view) = weak.upgrade() else {
+                        return true;
+                    };
+                    // A host migration is not a document close.
+                    if view.read(cx).in_workspace {
+                        return true;
+                    }
+                    let id = view.read(cx).note.id.clone();
+                    if !view.update(cx, |view, cx| view.request_close(cx)) {
+                        return false;
+                    }
+                    let _ = close_app.update(cx, |app, cx| {
+                        app.notes.remove_editor_window(&id);
+                        cx.notify();
+                    });
+                    true
                 });
-                true
+                cx.new(|cx| nya_root(view, window, cx))
             });
-            cx.new(|cx| nya_root(view, window, cx))
-        });
         match result {
             Ok(handle) => {
                 editor.update(cx, |view, cx| {

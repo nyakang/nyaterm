@@ -1809,17 +1809,16 @@ fn account_dialog_returns_to_the_same_connection_and_preserves_its_drafts() {
                 app.security.password_editor().unwrap().password_update,
                 PasswordUpdate::Keep
             ));
-            app.set_account_password_update(
-                PasswordUpdate::Replace("replacement fixture".into()),
-                cx,
-            );
-            app.set_account_password_update(PasswordUpdate::Keep, cx);
-            assert!(
-                app.existing_text_input("security.editor.pw-value")
-                    .is_none()
-            );
-            app.set_account_password_update(PasswordUpdate::Remove, cx);
-            app.set_account_password_update(PasswordUpdate::Keep, cx);
+            app.apply_security_editor_input("pw-value", "replacement fixture".into(), cx);
+            assert!(matches!(
+                app.security.password_editor().unwrap().password_update,
+                PasswordUpdate::Replace(_)
+            ));
+            app.apply_security_editor_input("pw-value", String::new(), cx);
+            assert!(matches!(
+                app.security.password_editor().unwrap().password_update,
+                PasswordUpdate::Remove
+            ));
         })
     });
     draw_editor(&app, vcx);
@@ -3211,7 +3210,7 @@ fn browser_editor_native_probe() {
                         app.settings.replace_summary(summary);
                     });
                     let app = app.clone();
-                    cx.open_window(
+                    cx.open_window_sync(
                         gpui::WindowOptions {
                             window_bounds: Some(gpui::WindowBounds::Windowed(
                                 gpui::Bounds::centered(None, gpui::size(px(width), px(height)), cx),

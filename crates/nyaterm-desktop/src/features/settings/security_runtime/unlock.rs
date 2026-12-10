@@ -301,6 +301,12 @@ impl NyaTermApp {
             SecurityUnlockAction::RevealPassword(id) => {
                 self.reveal_security_password(id, window, cx);
             }
+            SecurityUnlockAction::RevealAccountPassword {
+                editor_generation,
+                revision,
+            } => {
+                self.reveal_account_password_after_unlock((editor_generation, revision), cx);
+            }
             SecurityUnlockAction::CopyPassword(id) => {
                 self.copy_security_password(id, window, cx);
             }

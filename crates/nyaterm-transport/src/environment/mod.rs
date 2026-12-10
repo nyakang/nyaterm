@@ -1175,12 +1175,8 @@ pub(super) fn is_canonical_environment_variable_name(variable: &str) -> bool {
     let Some(first) = chars.next() else {
         return false;
     };
-    if !(first == '_' || first.is_ascii_alphabetic())
-        || !chars.all(|character| character == '_' || character.is_ascii_alphanumeric())
-    {
-        return false;
-    }
-    true
+    (first == '_' || first.is_ascii_alphabetic())
+        && chars.all(|character| character == '_' || character.is_ascii_alphanumeric())
 }
 
 /// Validate a variable name in a complete snapshot.

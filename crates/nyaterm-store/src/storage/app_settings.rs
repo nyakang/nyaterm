@@ -230,6 +230,7 @@ impl ConnectionStore {
                 &["appearance", "bold_default_foreground"],
                 false,
             ),
+            font_smoothing: json_bool(&value, &["appearance", "font_smoothing"], false),
             x11_display: json_string(&value, &["terminal", "x11_display"], ""),
             x11_mode: nyaterm_core::x11::X11Mode::parse(&json_string(
                 &value,
@@ -1511,6 +1512,11 @@ impl ConnectionStore {
             set_nested_json_bool(&mut value, &["appearance", "bold_default_foreground"], true);
         } else {
             remove_nested_json_value(&mut value, &["appearance", "bold_default_foreground"]);
+        }
+        if settings.font_smoothing {
+            set_nested_json_bool(&mut value, &["appearance", "font_smoothing"], true);
+        } else {
+            remove_nested_json_value(&mut value, &["appearance", "font_smoothing"]);
         }
         set_nested_json_string(
             &mut value,

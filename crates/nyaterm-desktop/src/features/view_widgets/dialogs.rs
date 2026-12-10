@@ -6,7 +6,7 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement as _, ParentElement as _, Render,
+    AnyElement, AnyView, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     Subscription, Window, div,
 };
 use nyaterm_ui::{
@@ -93,6 +93,16 @@ impl Render for AppDialogFooter {
 }
 
 impl NyaTermApp {
+    pub(in crate::features) fn reactive_dialog_content(
+        &self,
+        render: impl Fn(&mut NyaTermApp, &mut Window, &mut Context<NyaTermApp>) -> AnyElement + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyView {
+        let app = cx.entity();
+        cx.new(|cx| AppDialogContent::new(app, Rc::new(render), cx))
+            .into()
+    }
+
     pub(in crate::features) fn open_x11_install_dialog(
         &mut self,
         message: String,
@@ -258,12 +268,13 @@ impl NyaTermApp {
         *identity.borrow_mut() = Some(handle);
     }
 
-    pub(in crate::features) fn open_guarded_form_dialog<R, S, C, B>(
+    pub(in crate::features) fn open_guarded_form_dialog<T, R, S, C, B>(
         &mut self,
-        spec: (String, f32, String, R, S, C, B),
+        spec: (T, f32, String, R, S, C, B),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) where
+        T: IntoElement + Clone + 'static,
         R: Fn(&mut NyaTermApp, &mut Window, &mut Context<NyaTermApp>) -> AnyElement + 'static,
         S: Fn(&mut NyaTermApp, &mut Window, &mut Context<NyaTermApp>) -> bool + 'static,
         C: Fn(&mut NyaTermApp, &mut Context<NyaTermApp>) + 'static,
@@ -288,14 +299,15 @@ impl NyaTermApp {
         self.open_guarded_form_dialog_impl(spec, true, window, cx)
     }
 
-    fn open_guarded_form_dialog_impl<R, S, C, B>(
+    fn open_guarded_form_dialog_impl<T, R, S, C, B>(
         &mut self,
-        spec: (String, f32, String, R, S, C, B),
+        spec: (T, f32, String, R, S, C, B),
         cancel_while_busy: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> NyaDialogHandle
     where
+        T: IntoElement + Clone + 'static,
         R: Fn(&mut NyaTermApp, &mut Window, &mut Context<NyaTermApp>) -> AnyElement + 'static,
         S: Fn(&mut NyaTermApp, &mut Window, &mut Context<NyaTermApp>) -> bool + 'static,
         C: Fn(&mut NyaTermApp, &mut Context<NyaTermApp>) + 'static,

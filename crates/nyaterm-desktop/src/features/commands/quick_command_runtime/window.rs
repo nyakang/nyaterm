@@ -172,24 +172,25 @@ fn open_quick_command_window_now_from_app(app: Entity<NyaTermApp>, cx: &mut App)
     let options = child_window_options(&spec, parent, cx);
     let close_app = app.clone();
     let view_app = app.clone();
-    let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
-        if let Some(parent) = parent {
-            nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
-        }
-        window.on_window_should_close(cx, move |_, cx| {
-            close_app.update(cx, |app, cx| {
-                app.commands.close_quick_editor();
-                app.shell
-                    .set_status("quick command editor closed".to_string());
-                cx.notify();
+    let result: anyhow::Result<NyaWindowHandle> =
+        cx.open_window_sync(options, move |window, cx| {
+            if let Some(parent) = parent {
+                nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
+            }
+            window.on_window_should_close(cx, move |_, cx| {
+                close_app.update(cx, |app, cx| {
+                    app.commands.close_quick_editor();
+                    app.shell
+                        .set_status("quick command editor closed".to_string());
+                    cx.notify();
+                });
+                true
             });
-            true
+            let editor_focus = view_app.read(cx).commands.quick_editor_focus().clone();
+            window.focus(&editor_focus, cx);
+            let view = cx.new(|cx| QuickCommandWindow::new(view_app, chrome, cx));
+            cx.new(|cx| nya_root(view, window, cx))
         });
-        let editor_focus = view_app.read(cx).commands.quick_editor_focus().clone();
-        window.focus(&editor_focus, cx);
-        let view = cx.new(|cx| QuickCommandWindow::new(view_app, chrome, cx));
-        cx.new(|cx| nya_root(view, window, cx))
-    });
 
     app.update(cx, |app, cx| match result {
         Ok(handle) => {

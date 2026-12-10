@@ -824,6 +824,12 @@ impl NyaTermApp {
         );
     }
 
+    #[cfg(any(target_os = "macos", test))]
+    pub(in crate::features) fn toggle_font_smoothing(&mut self, cx: &mut Context<Self>) {
+        self.settings.toggle_font_smoothing();
+        self.save_appearance_settings(cx);
+    }
+
     pub(in crate::features) fn zoom_terminal_in(&mut self, cx: &mut Context<Self>) {
         self.adjust_terminal_font_size(1, cx);
     }

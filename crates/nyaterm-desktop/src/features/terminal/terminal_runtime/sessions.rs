@@ -766,7 +766,7 @@ mod tests {
         });
 
         let window = cx.update(|cx| {
-            cx.open_window(
+            cx.open_window_sync(
                 WindowOptions {
                     is_minimizable: minimizable,
                     ..Default::default()

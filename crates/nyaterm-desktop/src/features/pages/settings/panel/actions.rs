@@ -443,6 +443,9 @@ macro_rules! forward_app_action {
     };
 }
 
+#[cfg(target_os = "macos")]
+forward_app_action!(toggle_font_smoothing);
+
 forward_app_action!(
     add_search_engine,
     cancel_github_gist_auth,

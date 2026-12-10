@@ -207,7 +207,7 @@ fn automation_native_probe() {
                 app.sync_component_theme(cx);
             });
             let parent = cx
-                .open_window(
+                .open_window_sync(
                     WindowOptions {
                         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                             None,

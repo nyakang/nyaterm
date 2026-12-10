@@ -204,7 +204,7 @@ must include explicit conversion logic and tests.
   (`ironrdp-client`, `ironrdp-connector`), `russh`, `russh-sftp`, `ssh-key`
   (`RustCrypto/SSH`), `sspi-rs`,
   `picky-rs` (Picky and its ASN.1 crates),
-  `suppaftp`, `vnc-rs`, `zed` (`gpui`, `gpui_platform`), and `zmodem2`. Each branch carries
+  `suppaftp`, `vnc-rs`, `gpui` (`gpui`, `gpui_platform`), and `zmodem2`. Each branch carries
   a `NYATERM.md` recording its base revision, its patches, and how they were
   validated.
 * `temp/vendor/`: untracked, read-only copies of those sources, kept only so
@@ -214,6 +214,11 @@ must include explicit conversion logic and tests.
   the fork branch instead.
 
 ## Application Architecture
+
+Native windows use the standalone GPUI fork's explicit `App::open_window_sync`
+entry point. Workspace/session routing depends on registering a window before
+returning its workspace ID. Preserve that ordering; upstream `open_window`
+returns a cancellable task and is not a drop-in replacement for these calls.
 
 `NyaTermApp` is the central GPUI composition owner. Feature-specific state
 lives in focused structs for connections, commands, remote operations, remote

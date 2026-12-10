@@ -453,27 +453,28 @@ fn open_fullscreen_window_now(app: Entity<NyaTermApp>, session_id: String, cx: &
     let view_session = session_id.clone();
     let close_session = session_id.clone();
     let parent = app.read(cx).shell.main_window();
-    let result: anyhow::Result<NyaWindowHandle> = cx.open_window(options, move |window, cx| {
-        if let Some(parent) = parent {
-            nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
-        }
-        window.on_window_should_close(cx, move |window, cx| {
-            if let Some(app) = window_app.upgrade() {
-                app.update(cx, |app, cx| {
-                    app.exit_remote_desktop_fullscreen_from_window(
-                        &close_session,
-                        window.window_handle(),
-                        cx,
-                    )
-                });
+    let result: anyhow::Result<NyaWindowHandle> =
+        cx.open_window_sync(options, move |window, cx| {
+            if let Some(parent) = parent {
+                nyaterm_ui::sizing::inherit_window_metrics(parent.into(), window, cx);
             }
-            // Let the window close; state is already cleared.
-            true
+            window.on_window_should_close(cx, move |window, cx| {
+                if let Some(app) = window_app.upgrade() {
+                    app.update(cx, |app, cx| {
+                        app.exit_remote_desktop_fullscreen_from_window(
+                            &close_session,
+                            window.window_handle(),
+                            cx,
+                        )
+                    });
+                }
+                // Let the window close; state is already cleared.
+                true
+            });
+            let view =
+                cx.new(|cx| RemoteDesktopFullscreenWindow::new(view_app, view_session, window, cx));
+            cx.new(|cx| nya_root(view, window, cx))
         });
-        let view =
-            cx.new(|cx| RemoteDesktopFullscreenWindow::new(view_app, view_session, window, cx));
-        cx.new(|cx| nya_root(view, window, cx))
-    });
 
     app.update(cx, |app, cx| match result {
         Ok(handle) => {
