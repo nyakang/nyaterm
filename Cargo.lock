@@ -7621,6 +7621,7 @@ version = "2.1.0"
 dependencies = [
  "anyhow",
  "arboard",
+ "async-io",
  "base64 0.22.1",
  "block2 0.6.2",
  "core-foundation 0.10.1",
@@ -7696,6 +7697,7 @@ dependencies = [
  "uuid",
  "windows-sys 0.61.2",
  "x11rb",
+ "zbus 5.19.0",
  "zeroize",
  "zip",
 ]
@@ -8132,6 +8134,8 @@ dependencies = [
  "rand 0.10.3",
  "regex",
  "russh",
+ "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "serialport",
@@ -8141,6 +8145,7 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "tokio",
+ "tokio-rustls",
  "tokio-socks",
  "tokio-util",
  "tracing",
@@ -11054,6 +11059,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
 dependencies = [
  "aws-lc-rs",
+ "log",
  "once_cell",
  "ring",
  "rustls-pki-types",

@@ -7,118 +7,77 @@ use x11rb::connection::Connection;
 /// the bus. Unit tests use the empty stub below and never connect to D-Bus.
 #[cfg(not(test))]
 mod power {
-    use std::thread::JoinHandle;
-    use std::time::{Duration, Instant};
-
-    use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-
     use crate::platform::SystemPowerEvent;
-
-    const LOGIN1_SERVICE: &str = "org.freedesktop.login1";
-    const LOGIN1_PATH: &str = "/org/freedesktop/login1";
-    const LOGIN1_MANAGER: &str = "org.freedesktop.login1.Manager";
-    const PREPARE_FOR_SLEEP: &str = "PrepareForSleep";
-    const RECONNECT_DELAY: Duration = Duration::from_secs(30);
+    use futures::StreamExt;
+    use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+    use futures::future::{AbortHandle, Abortable};
+    use std::thread::JoinHandle;
+    use std::time::Duration;
 
     pub(crate) struct SystemPowerObserver {
-        // The listener is a process-lifetime service. Dropping the handle
-        // detaches it rather than blocking shutdown on a D-Bus read.
+        abort: AbortHandle,
         _thread: JoinHandle<()>,
+    }
+
+    impl Drop for SystemPowerObserver {
+        fn drop(&mut self) {
+            // Wakes setup, signal reception and retry waits alike; no blocking
+            // D-Bus read survives its owner or delays the UI's teardown.
+            self.abort.abort();
+        }
     }
 
     pub(crate) fn observe_system_power()
     -> Option<(SystemPowerObserver, UnboundedReceiver<SystemPowerEvent>)> {
-        let connection = zbus::blocking::Connection::system().ok()?;
-        if !login1_available(&connection) {
-            return None;
-        }
         let (sender, receiver) = unbounded();
-        let thread = std::thread::Builder::new()
-            .name("nya-power-linux".into())
-            .spawn(move || listen(connection, sender))
-            .ok()?;
-        Some((SystemPowerObserver { _thread: thread }, receiver))
+        let (abort, registration) = AbortHandle::new_pair();
+        let thread = crate::thread_owner::spawn_joinable("nya-power-linux", move || {
+            let _ = futures::executor::block_on(Abortable::new(listen(sender), registration));
+        })
+        .ok()?;
+        Some((
+            SystemPowerObserver {
+                abort,
+                _thread: thread,
+            },
+            receiver,
+        ))
     }
 
-    fn login1_available(connection: &zbus::blocking::Connection) -> bool {
-        let Ok(bus) = zbus::blocking::Proxy::new(
-            connection,
-            "org.freedesktop.DBus",
-            "/org/freedesktop/DBus",
-            "org.freedesktop.DBus",
-        ) else {
-            return false;
-        };
-        bus.call("NameHasOwner", &LOGIN1_SERVICE).unwrap_or(false)
-    }
-
-    fn listen(connection: zbus::blocking::Connection, sender: UnboundedSender<SystemPowerEvent>) {
-        let mut connection = Some(connection);
+    async fn listen(sender: UnboundedSender<SystemPowerEvent>) {
         loop {
-            let connection = match connection.take() {
-                Some(connection) => connection,
-                None => match zbus::blocking::Connection::system() {
-                    Ok(connection) => connection,
-                    Err(_) => {
-                        if !wait_for_retry(&sender) {
-                            return;
-                        }
-                        continue;
-                    }
-                },
-            };
-            let Ok(proxy) = zbus::blocking::Proxy::new(
-                &connection,
-                LOGIN1_SERVICE,
-                LOGIN1_PATH,
-                LOGIN1_MANAGER,
-            ) else {
-                if !wait_for_retry(&sender) {
-                    return;
-                }
-                continue;
-            };
-            let Ok(signals) = proxy.receive_signal(PREPARE_FOR_SLEEP) else {
-                if !wait_for_retry(&sender) {
-                    return;
-                }
-                continue;
-            };
-            for message in signals {
-                let Ok(sleeping) = message.body().deserialize::<bool>() else {
-                    continue;
-                };
-                if sender.unbounded_send(power_event(sleeping)).is_err() {
-                    return;
-                }
-            }
-            // The bus or logind restarted; retry quietly. The wall-clock
-            // fallback covers the gap in the meantime.
-            if !wait_for_retry(&sender) {
+            let _ = receive(&sender).await;
+            if sender.is_closed() {
                 return;
             }
+            async_io::Timer::after(Duration::from_secs(30)).await;
         }
     }
 
-    fn power_event(sleeping: bool) -> SystemPowerEvent {
-        if sleeping {
-            SystemPowerEvent::Suspended
-        } else {
-            SystemPowerEvent::Resumed
-        }
-    }
-
-    /// Wait in short slices so a closed receiver can end the listener without
-    /// waiting the whole reconnect delay.
-    fn wait_for_retry(sender: &UnboundedSender<SystemPowerEvent>) -> bool {
-        let deadline = Instant::now() + RECONNECT_DELAY;
-        while Instant::now() < deadline {
-            if sender.is_closed() {
-                return false;
+    async fn receive(sender: &UnboundedSender<SystemPowerEvent>) -> zbus::Result<()> {
+        let connection = zbus::Connection::system().await?;
+        let proxy = zbus::Proxy::new(
+            &connection,
+            "org.freedesktop.login1",
+            "/org/freedesktop/login1",
+            "org.freedesktop.login1.Manager",
+        )
+        .await?;
+        let mut signals = proxy.receive_signal("PrepareForSleep").await?;
+        while let Some(message) = signals.next().await {
+            let Ok(sleeping) = message.body().deserialize::<bool>() else {
+                continue;
+            };
+            let event = if sleeping {
+                SystemPowerEvent::Suspended
+            } else {
+                SystemPowerEvent::Resumed
+            };
+            if sender.unbounded_send(event).is_err() {
+                break;
             }
-            std::thread::sleep(Duration::from_millis(250));
         }
-        !sender.is_closed()
+        Ok(())
     }
 }
 
