@@ -1,4 +1,5 @@
 use crate::features::NyaTermApp;
+use crate::features::view_widgets::dialogs::ConfirmationOptions;
 use futures::channel::oneshot;
 use gpui::Context;
 use nyaterm_core::plugins::native::{NativeComponentId, NativeLaunch};
@@ -123,7 +124,7 @@ impl NyaTermApp {
                             )
                             .to_string(),
                             t!("plugins.nativeInstallContinue").to_string(),
-                            false,
+                            ConfirmationOptions::default_action(false),
                             move |_, _, _| {
                                 if let Some(reply) = confirm.borrow_mut().take() {
                                     let _ = reply.send(true);

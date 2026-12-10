@@ -1,3 +1,4 @@
+use crate::features::view_widgets::dialogs::ConfirmationOptions;
 use rust_i18n::t;
 
 use gpui::{Context, KeyDownEvent, MouseDownEvent, Window};
@@ -83,7 +84,7 @@ impl NyaTermApp {
                 t!("fileTransfer.deleteConfirmTitle").to_string(),
                 description,
                 t!("fileTransfer.removeRecord").to_string(),
-                false,
+                ConfirmationOptions::default_action(false),
                 move |app, _, cx| {
                     let removed = app.transfer.delete_transfer_job(&job_id);
                     app.shell.set_status(if removed {

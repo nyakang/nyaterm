@@ -146,3 +146,65 @@ fn workspace_focus_request_preserves_search_input_and_list_typing(cx: &mut TestA
     draw_file_manager(cx);
     cx.read(|cx| assert_eq!(workspace.read(cx).left.search, "z"));
 }
+
+#[gpui::test]
+fn delete_then_enter_confirms_the_selected_file_and_shift_tab_can_cancel(cx: &mut TestAppContext) {
+    use gpui::{KeyDownEvent, KeyUpEvent, Keystroke};
+    use nyaterm_ui::NyaDialogWindowExt as _;
+
+    let root = TestTempDir::new("nyaterm-delete-default-action");
+    std::fs::create_dir_all(root.path()).unwrap();
+    let file = root.join("selected.txt");
+    std::fs::write(&file, b"fixture").unwrap();
+    let (_app, workspace, cx) = fixture(cx, &root);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    let entries = nyaterm_files::file_browser::FileBrowserService::local()
+        .list_dir(root.path().to_string_lossy())
+        .unwrap();
+    let selected = entries
+        .iter()
+        .find(|entry| entry.name == "selected.txt")
+        .unwrap()
+        .identity_key();
+    workspace.update(cx, |workspace, cx| {
+        workspace.left.entries = std::sync::Arc::new(entries);
+        workspace.left.select_entry(selected);
+        workspace.active = PaneId::Left;
+        cx.notify();
+    });
+    for cancel in [true, false] {
+        cx.update(|window, cx| {
+            let focus = workspace.read(cx).left.focus.clone();
+            window.focus(&focus, cx);
+        });
+        draw_file_manager(cx);
+        cx.simulate_keystrokes("delete");
+        draw_file_manager(cx);
+        cx.update(|window, cx| assert!(window.has_active_nya_dialog(cx)));
+        assert!(
+            file.exists(),
+            "opening confirmation must not delete the target"
+        );
+        if cancel {
+            cx.simulate_keystrokes("shift-tab");
+            draw_file_manager(cx);
+        }
+        let keystroke = Keystroke::parse("enter").unwrap();
+        cx.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(KeyUpEvent { keystroke });
+        draw_file_manager(cx);
+        cx.update(|window, cx| assert!(!window.has_active_nya_dialog(cx)));
+        if cancel {
+            assert!(
+                file.exists(),
+                "the focused Cancel button must preserve the file"
+            );
+        } else {
+            super::wait_for(cx, "confirmed file deletion", |_| !file.exists());
+        }
+    }
+}

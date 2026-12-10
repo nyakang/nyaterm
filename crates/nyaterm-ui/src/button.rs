@@ -1,6 +1,7 @@
 use gpui::{
-    AnyElement, App, ClickEvent, FocusHandle, FontWeight, Hsla, IntoElement, ParentElement as _,
-    Pixels, RenderOnce, SharedString, Styled as _, Window, div, prelude::FluentBuilder as _,
+    AnyElement, App, ClickEvent, FocusHandle, FontWeight, Global, Hsla, InteractiveElement as _,
+    IntoElement, KeyBinding, ParentElement as _, Pixels, RenderOnce, SharedString, Styled as _,
+    Window, div, prelude::FluentBuilder as _,
 };
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, Icon, Selectable, Sizable};
@@ -8,6 +9,39 @@ use gpui_kit::component::{Disableable, Icon, Selectable, Sizable};
 use crate::sizing::{UiDensity, UiMetrics, form_control_size};
 
 type NyaButtonClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+struct ButtonKeybindings;
+impl Global for ButtonKeybindings {}
+
+pub(crate) fn init(cx: &mut App) {
+    if !cx.has_global::<ButtonKeybindings>() {
+        cx.set_global(ButtonKeybindings);
+        // Let GPUI's paired keydown/keyup synthesize the button click instead
+        // of letting an enclosing dialog's Enter binding submit the form.
+        cx.bind_keys([KeyBinding::new("enter", gpui::NoAction, Some("NyaButton"))]);
+    }
+}
+
+pub(crate) fn keyboard_button(button: Button) -> Button {
+    button
+        .key_context("NyaButton")
+        .on_key_down(|event, _, cx| {
+            if !event.keystroke.modifiers.modified()
+                && matches!(event.keystroke.key.as_str(), "enter" | "space")
+            {
+                // The native click listener records this press before this
+                // handler. Parent overlays must not also submit on keydown.
+                cx.stop_propagation();
+            }
+        })
+        .on_key_up(|event, _, cx| {
+            if !event.keystroke.modifiers.modified()
+                && matches!(event.keystroke.key.as_str(), "enter" | "space")
+            {
+                cx.stop_propagation();
+            }
+        })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NyaButtonVariant {
@@ -258,6 +292,7 @@ impl NyaButton {
     // deeply nested surfaces such as workspace Markdown previews.
     #[inline(never)]
     fn build(self, window: &mut Window, cx: &mut App) -> Button {
+        let owns_activation = self.on_click.is_some() || self.disabled || self.loading;
         let metrics = self
             .metrics
             .unwrap_or_else(|| crate::sizing::window_ui_metrics(window, cx));
@@ -394,7 +429,13 @@ impl NyaButton {
         {
             button = button.bg(background).border_color(border);
         }
-        button.disabled(self.disabled).tab_stop(self.tab_stop)
+        let button = button.disabled(self.disabled).tab_stop(self.tab_stop);
+        if owns_activation {
+            keyboard_button(button)
+        } else {
+            // Trigger-only buttons may delegate activation to a menu/popover.
+            button
+        }
     }
 }
 
@@ -514,6 +555,7 @@ impl NyaIconButton {
 
 impl RenderOnce for NyaIconButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let owns_activation = self.on_click.is_some() || self.disabled;
         let metrics = self
             .metrics
             .unwrap_or_else(|| crate::sizing::window_ui_metrics(window, cx));
@@ -552,7 +594,12 @@ impl RenderOnce for NyaIconButton {
         if let Some(on_click) = self.on_click {
             button = button.on_click(on_click);
         }
-        button.disabled(self.disabled).tab_stop(self.tab_stop)
+        let button = button.disabled(self.disabled).tab_stop(self.tab_stop);
+        if owns_activation {
+            keyboard_button(button)
+        } else {
+            button
+        }
     }
 }
 

@@ -8,6 +8,7 @@ use crate::features::text_inputs::TextInputSetup;
 use crate::features::transfers::file_operations::{
     FileMutation, FileMutationIntent, FileTransferOperation,
 };
+use crate::features::view_widgets::dialogs::ConfirmationOptions;
 use gpui::{Context, Window, prelude::*};
 use nyaterm_files::file_browser::{FileBrowserBackendKind, FileBrowserService};
 use nyaterm_files::sftp::RemoteFilePath;
@@ -448,7 +449,7 @@ impl NyaTermApp {
                 t!("fileExplorer.delete").to_string(),
                 t!("fileManager.deleteConfirm", count = count).to_string(),
                 t!("fileExplorer.delete").to_string(),
-                true,
+                ConfirmationOptions::default_action(true),
                 move |app, _, cx| {
                     for entry in &selection.entries {
                         app.submit_file_mutation(

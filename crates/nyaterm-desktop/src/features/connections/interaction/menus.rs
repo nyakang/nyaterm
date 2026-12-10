@@ -1,3 +1,4 @@
+use crate::features::view_widgets::dialogs::ConfirmationOptions;
 use rust_i18n::t;
 
 use gpui::{Context, Window};
@@ -89,7 +90,7 @@ impl NyaTermApp {
                     )
                     .to_string(),
                     t!("savedConnections.connectSelected").to_string(),
-                    false,
+                    ConfirmationOptions::default_action(false),
                     move |app, window, cx| {
                         // Resolve again after confirmation; never start a deleted or stale record.
                         if let Some(connections) = app.resolve_saved_connection_targets(&ids, cx) {
@@ -214,7 +215,7 @@ impl NyaTermApp {
                 t!("savedConnections.openAllConnections").to_string(),
                 description,
                 t!("savedConnections.openAllConnections").to_string(),
-                false,
+                ConfirmationOptions::default_action(false),
                 move |app, window, cx| {
                     app.start_group_connections(group_id.clone(), window, cx);
                     true
