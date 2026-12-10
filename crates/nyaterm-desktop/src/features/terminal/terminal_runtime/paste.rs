@@ -11,7 +11,10 @@ use crate::features::NyaTermApp;
 use crate::features::terminal::command_suggestions::paste::SuggestionPasteContext;
 use crate::features::terminal::editing_payload::shell_edit_payload;
 use crate::features::terminal::editing_state::SnapshotEvidence;
-use crate::models::{is_multi_line_paste, normalize_paste_newlines};
+use crate::models::{
+    BRACKETED_PASTE_END, BRACKETED_PASTE_START, normalize_paste_newlines,
+    strip_bracketed_paste_markers,
+};
 
 impl NyaTermApp {
     pub(in crate::features) fn paste_from_clipboard(
@@ -58,6 +61,12 @@ impl NyaTermApp {
             .active_id_owned()
             .filter(|session_id| self.remote_desktop.is_session(session_id))
         {
+            let text = strip_bracketed_paste_markers(&text);
+            if text.is_empty() {
+                self.shell.set_status("clipboard text is empty".to_string());
+                cx.notify();
+                return;
+            }
             let _ = self.send_remote_committed_text(&session_id, &text);
 
             cx.notify();
@@ -79,6 +88,8 @@ impl NyaTermApp {
         {
             return;
         }
+        let text = normalize_paste_newlines(&text);
+        let text = strip_bracketed_paste_markers(&text);
         if text.is_empty() {
             self.shell.set_status("clipboard text is empty".to_string());
             cx.notify();
@@ -88,12 +99,12 @@ impl NyaTermApp {
             .settings
             .summary()
             .terminal_show_multi_line_paste_dialog
-            && is_multi_line_paste(&text)
+            && text.contains('\n')
         {
-            self.open_multi_line_paste_review(text, window, cx);
+            self.open_multi_line_paste_review(text.into_owned(), window, cx);
             return;
         }
-        let payload = normalize_paste_newlines(&text);
+        let payload = text;
         // Tauri pasteText: replace smart input selection when present.
         if let Some(selected) = self.smart_cursor_selected_input_range()
             && self.replace_smart_input_selection_with_paste(selected, &payload, cx)
@@ -218,10 +229,12 @@ impl NyaTermApp {
         bracketed: bool,
     ) -> Vec<u8> {
         if bracketed {
-            let mut out = Vec::with_capacity(body.len() + 12);
-            out.extend_from_slice(b"\x1b[200~");
+            let mut out = Vec::with_capacity(
+                body.len() + BRACKETED_PASTE_START.len() + BRACKETED_PASTE_END.len(),
+            );
+            out.extend_from_slice(BRACKETED_PASTE_START.as_bytes());
             out.extend_from_slice(body);
-            out.extend_from_slice(b"\x1b[201~");
+            out.extend_from_slice(BRACKETED_PASTE_END.as_bytes());
             out
         } else {
             body.to_vec()
@@ -242,6 +255,8 @@ impl NyaTermApp {
         {
             return;
         }
+        let text = normalize_paste_newlines(text);
+        let text = strip_bracketed_paste_markers(&text);
         if text.is_empty() {
             return;
         }
@@ -277,7 +292,7 @@ impl NyaTermApp {
         };
         let mut ok_sessions = Vec::new();
         let recording_bytes = text.as_bytes();
-        let primary_bytes = match self.wrap_terminal_paste_bytes_for_session(&session_id, text) {
+        let primary_bytes = match self.wrap_terminal_paste_bytes_for_session(&session_id, &text) {
             Ok(bytes) => bytes,
             Err(error) => {
                 self.set_terminal_status_if_changed(format!("paste failed: {error}"));
@@ -288,7 +303,7 @@ impl NyaTermApp {
         let byte_count = primary_bytes.len();
         // A newline inside bracketed paste edits the shell buffer; only a
         // later Enter or OSC boundary can confirm an actual submission.
-        let navigation_candidate = if primary_bytes.starts_with(b"\x1b[200~") {
+        let navigation_candidate = if primary_bytes.starts_with(BRACKETED_PASTE_START.as_bytes()) {
             None
         } else {
             self.prepare_command_navigation_input(text.as_bytes())
@@ -310,7 +325,7 @@ impl NyaTermApp {
         let mut synced = 0usize;
         let mut failed = 0usize;
         for peer_id in peers {
-            let peer_bytes = match self.wrap_terminal_paste_bytes_for_session(&peer_id, text) {
+            let peer_bytes = match self.wrap_terminal_paste_bytes_for_session(&peer_id, &text) {
                 Ok(bytes) => bytes,
                 Err(_) => {
                     failed += 1;
@@ -598,7 +613,8 @@ fn multi_line_paste_shortcut(keystroke: &Keystroke) -> Option<MultiLinePasteShor
 
 fn normalized_review_text(text: &str) -> Option<String> {
     let text = normalize_paste_newlines(text);
-    (!text.is_empty()).then_some(text)
+    let text = strip_bracketed_paste_markers(&text);
+    (!text.is_empty()).then(|| text.into_owned())
 }
 
 fn line_by_line_paste_bytes(text: &str) -> Vec<u8> {
@@ -614,12 +630,13 @@ fn line_by_line_paste_bytes(text: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use gpui::{
-        Entity, InteractiveElement as _, IntoElement, Keystroke, ParentElement as _, Render,
-        Styled as _, TestAppContext, div,
+        AppContext as _, Entity, InteractiveElement as _, IntoElement, Keystroke,
+        ParentElement as _, Render, Styled as _, TestAppContext, div,
     };
 
     use crate::features::NyaTermApp;
     use crate::features::test_support::app_with_visible_local_session;
+    use crate::models::strip_bracketed_paste_markers;
     use crate::test_support::TestConfigDir;
 
     use super::{
@@ -666,6 +683,15 @@ mod tests {
     }
 
     #[test]
+    fn existing_bracketed_paste_markers_are_not_wrapped_twice() {
+        let text = strip_bracketed_paste_markers("\x1b[200~one\n二\x1b[201~");
+        assert_eq!(
+            NyaTermApp::wrap_terminal_paste_wire_bytes_for_bracketed(text.as_bytes(), true),
+            b"\x1b[200~one\n\xe4\xba\x8c\x1b[201~"
+        );
+    }
+
+    #[test]
     fn line_by_line_paste_keeps_each_logical_line_and_appends_enter() {
         assert_eq!(
             line_by_line_paste_bytes("first\n第二\n"),
@@ -703,7 +729,127 @@ mod tests {
             normalized_review_text("first\r\nsecond\rthird").as_deref(),
             Some("first\nsecond\nthird")
         );
+        assert_eq!(
+            normalized_review_text("\x1b[200~first\x1b[201~").as_deref(),
+            Some("first")
+        );
+        assert_eq!(normalized_review_text("\x1b[200~\x1b[201~"), None);
+        assert_eq!(normalized_review_text("\x1b[20\x1b[201~1~"), None);
+        let reviewed = normalized_review_text("前\x1b[20\x1b[201~1~后\r\nnext\n").unwrap();
+        assert_eq!(reviewed, "前后\nnext\n");
+        assert_eq!(
+            line_by_line_paste_bytes(&reviewed),
+            "前后\rnext\r\r".as_bytes()
+        );
         assert_eq!(normalized_review_text(""), None);
+    }
+
+    #[test]
+    fn paste_review_strips_existing_bracketed_paste_markers() {
+        let dir = TestConfigDir::new("nyaterm-paste-review-strip-markers");
+        let mut cx = TestAppContext::single();
+        let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, dir.path(), "session-a");
+        let host_app = app.clone();
+        let (_, cx) = cx.add_window_view(move |_, _| FocusHost { app: host_app });
+
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.paste_terminal_text(
+                    "\x1b[200~first\nsecond\x1b[201~\r\n".to_string(),
+                    window,
+                    cx,
+                );
+                assert!(app.terminal.overlay_visibility().paste_review);
+                assert_eq!(
+                    app.multi_line_paste_text(cx).as_deref(),
+                    Some("first\nsecond\n")
+                );
+            });
+        });
+    }
+
+    #[test]
+    fn clipboard_markers_do_not_reach_the_session_wire() {
+        use crate::models::SessionLaunchConfig;
+        use nyaterm_transport::TelnetSessionConfig;
+        use std::io::Read;
+        use std::net::TcpListener;
+
+        let dir = TestConfigDir::new("nyaterm-paste-marker-wire");
+        let mut cx = TestAppContext::single();
+        let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, dir.path(), "local");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (manager, id) = cx.update_entity(&app, |app, _| {
+            let manager = app.session.manager_handle();
+            let metadata = app
+                .session
+                .metadata_entries()
+                .find(|(id, _)| *id == "local")
+                .unwrap()
+                .1
+                .clone();
+            let config = TelnetSessionConfig {
+                host: "127.0.0.1".into(),
+                port,
+                raw_tcp: true,
+                ..TelnetSessionConfig::default()
+            };
+            let info = manager.create_telnet_session(config.clone()).unwrap();
+            let mut metadata = metadata.clone();
+            metadata.launch_config = SessionLaunchConfig::Telnet(config);
+            app.session.register_session_metadata(&info.id, metadata);
+            app.terminal
+                .seed_session_view(info.id.clone(), String::new(), "UTF-8");
+            app.session.select_active_session(&info.id);
+            (manager, info.id)
+        });
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(3)))
+            .unwrap();
+        let host_app = app.clone();
+        let (_, cx) = cx.add_window_view(move |_, _| FocusHost { app: host_app });
+
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.paste_terminal_text("\x1b[200~paste\x1b[201~".to_string(), window, cx);
+            });
+        });
+        let mut plain = [0u8; 5];
+        stream.read_exact(&mut plain).unwrap();
+        assert_eq!(&plain, b"paste");
+
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.terminal
+                    .view
+                    .views
+                    .get_mut(&id)
+                    .unwrap()
+                    .protocol_state
+                    .bracketed_paste = true;
+                app.paste_terminal_text("\x1b[200~paste\x1b[201~".to_string(), window, cx);
+            });
+        });
+        let expected = b"\x1b[200~paste\x1b[201~";
+        let mut bracketed = vec![0; expected.len()];
+        stream.read_exact(&mut bracketed).unwrap();
+        assert_eq!(bracketed, expected);
+
+        cx.update(|_, cx| {
+            app.update(cx, |app, cx| {
+                app.send_terminal_paste_input("前\x1b[20\x1b[201~1~后\r\nnext\n", cx);
+            });
+        });
+        // The default Telnet Enter mode maps logical line breaks to CR.
+        let expected = "\x1b[200~前后\rnext\r\x1b[201~".as_bytes();
+        let mut bracketed = vec![0; expected.len()];
+        stream.read_exact(&mut bracketed).unwrap();
+        assert_eq!(bracketed, expected);
+        manager.close(&id).unwrap();
     }
 
     #[test]

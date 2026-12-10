@@ -3,6 +3,7 @@ use nyaterm_remote_desktop::{RdpSessionConfig, VncSessionConfig};
 use nyaterm_transport::{
     LocalSessionConfig, SerialSessionConfig, SshSessionConfig, TelnetSessionConfig,
 };
+use std::borrow::Cow;
 
 #[derive(Clone)]
 pub(crate) struct SessionRuntimeMetadata {
@@ -372,18 +373,109 @@ impl QuickSwitchItem {
     }
 }
 
+pub(crate) const BRACKETED_PASTE_START: &str = "\x1b[200~";
+pub(crate) const BRACKETED_PASTE_END: &str = "\x1b[201~";
+
+/// Clipboard sources can include bracketed-paste framing as literal bytes.
+/// Remove every marker, not only an edge pair: a body end marker would
+/// otherwise terminate the wrapper early on the remote side. Newlines and
+/// ordinary text, including a trailing newline, are preserved.
+pub(crate) fn strip_bracketed_paste_markers(text: &str) -> Cow<'_, str> {
+    if !text.contains(BRACKETED_PASTE_START) && !text.contains(BRACKETED_PASTE_END) {
+        return Cow::Borrowed(text);
+    }
+    // Keep the output marker-free after every character. Deleting an inner
+    // marker can join two fragments into another marker; checking the output
+    // suffix catches it when its final character arrives. Fixed-size suffix
+    // checks keep deeply nested input linear without repeated full-text scans.
+    let mut cleaned = String::with_capacity(text.len());
+    for ch in text.chars() {
+        cleaned.push(ch);
+        if ch == '~' {
+            if cleaned.ends_with(BRACKETED_PASTE_START) {
+                cleaned.truncate(cleaned.len() - BRACKETED_PASTE_START.len());
+            } else if cleaned.ends_with(BRACKETED_PASTE_END) {
+                cleaned.truncate(cleaned.len() - BRACKETED_PASTE_END.len());
+            }
+        }
+    }
+    Cow::Owned(cleaned)
+}
+
 pub(crate) fn normalize_paste_newlines(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
-pub(crate) fn is_multi_line_paste(text: &str) -> bool {
-    normalize_paste_newlines(text).contains('\n')
-}
-
 #[cfg(test)]
 mod tests {
-    use super::SessionLaunchConfig;
+    use super::{
+        BRACKETED_PASTE_END, BRACKETED_PASTE_START, SessionLaunchConfig,
+        strip_bracketed_paste_markers,
+    };
     use nyaterm_transport::SshSessionConfig;
+
+    #[test]
+    fn bracketed_paste_markers_are_stripped_from_pasted_text() {
+        assert_eq!(
+            strip_bracketed_paste_markers("\x1b[200~one\n二\x1b[201~"),
+            "one\n二"
+        );
+        assert_eq!(
+            strip_bracketed_paste_markers("\x1b[200~ls\x1b[201~\r\n"),
+            "ls\r\n"
+        );
+        assert_eq!(
+            strip_bracketed_paste_markers("\x1b[200~only start"),
+            "only start"
+        );
+        assert_eq!(
+            strip_bracketed_paste_markers("only end\x1b[201~"),
+            "only end"
+        );
+        assert_eq!(
+            strip_bracketed_paste_markers("\x1b[200~\x1b[200~nested\x1b[201~\x1b[201~"),
+            "nested"
+        );
+        assert_eq!(strip_bracketed_paste_markers("\x1b[200~\x1b[201~"), "");
+        assert_eq!(strip_bracketed_paste_markers("plain"), "plain");
+        assert_eq!(
+            strip_bracketed_paste_markers("prefix \x1b[200~middle\x1b[201~ suffix"),
+            "prefix middle suffix"
+        );
+    }
+
+    #[test]
+    fn bracketed_paste_stripping_removes_markers_reconstructed_at_every_split() {
+        for outer in [BRACKETED_PASTE_START, BRACKETED_PASTE_END] {
+            for inner in [BRACKETED_PASTE_START, BRACKETED_PASTE_END] {
+                for split in 1..outer.len() {
+                    let text = format!("前{}{}{}后\r\n", &outer[..split], inner, &outer[split..]);
+                    let cleaned = strip_bracketed_paste_markers(&text);
+                    assert_eq!(cleaned, "前后\r\n", "split {split}, input {text:?}");
+                    assert_eq!(strip_bracketed_paste_markers(&cleaned), cleaned);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bracketed_paste_stripping_handles_deeply_embedded_markers() {
+        let text = format!(
+            "{}{}{}",
+            "\x1b[20".repeat(16_384),
+            BRACKETED_PASTE_END,
+            "1~".repeat(16_384),
+        );
+        assert!(strip_bracketed_paste_markers(&text).is_empty());
+    }
+
+    #[test]
+    fn bracketed_paste_stripping_preserves_other_escapes_and_partial_markers() {
+        let text = "前\x1b[31m红\x1b[0m\r\n\x1b[200\x1b[201\\x1b[201~后";
+        assert_eq!(strip_bracketed_paste_markers(text), text);
+        let framed = format!("{BRACKETED_PASTE_START}{text}{BRACKETED_PASTE_END}");
+        assert_eq!(strip_bracketed_paste_markers(&framed), text);
+    }
 
     #[test]
     fn reconnect_cwd_is_only_reused_for_the_same_remote_login() {
