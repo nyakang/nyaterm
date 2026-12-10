@@ -70,6 +70,7 @@ pub struct SpawnOptions {
 /// upstream proxy, its credentials and the jump host all stay inside the relay
 /// — so anything else here is a wiring bug that must fail loudly instead of
 /// sending the page straight to the network or leaking a secret.
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn parse_relay_endpoint(proxy: &str) -> Result<(String, u16), String> {
     let (scheme, rest) = proxy
         .split_once("://")

@@ -75,6 +75,12 @@ impl NyaTermApp {
                 match acquired {
                     Ok(launch) => return Ok(launch),
                     Err(error)
+                        if id == NativeComponentId::Browser
+                            && error.code == ErrorCode::InvalidManifest =>
+                    {
+                        return Err(error);
+                    }
+                    Err(error)
                         if matches!(
                             error.code,
                             ErrorCode::NotFound

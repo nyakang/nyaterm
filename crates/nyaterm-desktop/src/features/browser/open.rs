@@ -60,6 +60,17 @@ impl NyaTermApp {
             self.browser.open(&connection.id, &connection.name, url);
             if let Some(tab) = self.browser.get_mut(&connection.id) {
                 tab.allow_invalid_certificates = allow_invalid_certificates;
+                // An unavailable engine may fall back only before any protected
+                // connection has started. Never bypass a route or auth failure.
+                tab.external_fallback_allowed = !connection
+                    .network
+                    .as_ref()
+                    .is_some_and(|n| n.proxy_id.is_some() || n.proxy_jump_id.is_some())
+                    && !connection.auth.as_ref().is_some_and(|a| a.mode != "none")
+                    && !connection
+                        .config
+                        .browser_username()
+                        .is_some_and(|u| !u.is_empty());
             }
             self.install_browser_inputs(&connection.id, cx);
             // A configured proxy or jump host becomes a private loopback relay.
@@ -137,13 +148,77 @@ impl NyaTermApp {
                 };
                 tab.native_pending = false;
                 match result {
-                    Ok(launch) => tab.native = Some(launch),
+                    Ok(launch) if !cfg!(target_os = "linux") => tab.native = Some(launch),
+                    Ok(launch) => {
+                        tab.native_pending = true;
+                        let task = app.blocking_jobs.submit_task("browser-runtime-probe", move |_| {
+                            (nyaterm_browser::runtime::probe(&launch.executable), launch)
+                        });
+                        cx.spawn(async move |this, cx| {
+                            let result = crate::features::runtime_jobs::await_blocking_job(task).await;
+                            let _ = this.update(cx, |app, cx| {
+                                let Some(tab) = app.browser.get_mut(&target).filter(|tab| tab.instance == instance) else { return; };
+                                tab.native_pending = false;
+                                match result {
+                                    Ok((nyaterm_browser::runtime::Availability::Ready, launch)) => tab.native = Some(launch),
+                                    Ok((nyaterm_browser::runtime::Availability::MissingRuntime, _)) => app.browser_runtime_unavailable(&target, cx),
+                                    _ => tab.error = Some("Browser helper is incompatible or did not answer the runtime probe".into()),
+                                }
+                                cx.notify();
+                            });
+                        }).detach();
+                    }
+                    Err(error) if cfg!(target_os = "linux") && component_is_unavailable(error.code) => app.browser_runtime_unavailable(&target, cx),
                     Err(error) => tab.error = Some(error.to_string()),
                 }
                 cx.notify();
             },
             cx,
         );
+    }
+
+    fn browser_runtime_unavailable(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(tab) = self.browser.get_mut(id) else {
+            return;
+        };
+        if tab.error.is_some() {
+            return;
+        }
+        if !tab.external_fallback_allowed
+            || tab.relay_failed
+            || tab.proxy_fingerprint.is_some()
+            || tab.credentials_pending
+            || tab.credentials.is_some()
+        {
+            tab.error = Some("Embedded browser is unavailable; install a compatible Browser component and GTK3/WebKitGTK 4.1 runtime".into());
+            return;
+        }
+        let instance = tab.instance;
+        let url = tab.start_url.clone();
+        tab.native_pending = true;
+        let id = id.to_string();
+        let task = self
+            .blocking_jobs
+            .submit_task("browser-external-fallback", move |_| {
+                crate::platform::external::open_url(&url)
+            });
+        cx.spawn(async move |this, cx| {
+            let result = crate::features::runtime_jobs::await_blocking_job(task).await;
+            let _ = this.update(cx, |app, cx| {
+                let Some(tab) = app.browser.get_mut(&id).filter(|tab| tab.instance == instance) else { return; };
+                tab.native_pending = false;
+                match result {
+                    Ok(Ok(())) => {
+                        app.close_browser_tab(&id, cx);
+                        let message = "Embedded browser is unavailable on this system; opened in the system browser. NyaTerm certificate settings do not apply.".to_string();
+                        app.shell.set_status(message.clone());
+                        app.notify_operation("browser-connection", nyaterm_ui::notification::NyaNotificationKind::Warning, message, cx);
+                    }
+                    Ok(Err(error)) | Err(error) => tab.error = Some(error),
+                }
+                cx.notify();
+            });
+        }).detach();
     }
 
     /// Focuses a browser tab and hands keyboard focus to the page.
@@ -546,3 +621,36 @@ impl NyaTermApp {
 
 #[cfg(test)]
 mod tests;
+
+fn component_is_unavailable(code: nyaterm_core::plugins::ErrorCode) -> bool {
+    matches!(
+        code,
+        nyaterm_core::plugins::ErrorCode::Incompatible
+            | nyaterm_core::plugins::ErrorCode::NativeCatalogUnavailable
+    )
+}
+
+#[cfg(test)]
+mod availability_tests {
+    use super::component_is_unavailable;
+    use nyaterm_core::plugins::ErrorCode;
+
+    #[test]
+    fn verification_network_and_user_cancellation_never_allow_external_fallback() {
+        for code in [
+            ErrorCode::InvalidManifest,
+            ErrorCode::PermissionDenied,
+            ErrorCode::NativeNetwork,
+            ErrorCode::Io,
+            ErrorCode::Cancelled,
+            ErrorCode::Disabled,
+            ErrorCode::NotFound,
+        ] {
+            assert!(!component_is_unavailable(code));
+        }
+        assert!(component_is_unavailable(ErrorCode::Incompatible));
+        assert!(component_is_unavailable(
+            ErrorCode::NativeCatalogUnavailable
+        ));
+    }
+}

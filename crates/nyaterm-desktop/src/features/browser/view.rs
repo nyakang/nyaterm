@@ -871,6 +871,15 @@ impl NyaTermApp {
         id: &str,
         cx: &mut Context<Self>,
     ) {
+        if cfg!(target_os = "linux") {
+            if let Some(tab) = self.browser.get_mut(id) {
+                tab.certificate = None;
+                tab.loading = false;
+                tab.error = Some("This browser requires a certificate trusted by the system. Install the server's private CA in the system trust store.".into());
+            }
+            cx.notify();
+            return;
+        }
         if let Some(tab) = self.browser.get_mut(id)
             && let Some((origin, fingerprint)) = tab.certificate.clone()
             && let Some(helper) = tab.helper.as_ref()
@@ -937,9 +946,8 @@ impl NyaTermApp {
                             .set_status(t!("browser.addressInvalid", error = error).to_string());
                     }
                     Ok(()) if proxy_fallback => {
-                        this.shell.set_status(
-                            t!("connection.browserProxyExternalFallback").to_string(),
-                        );
+                        this.shell
+                            .set_status(t!("connection.browserProxyExternalFallback").to_string());
                     }
                     Ok(()) if limited => {
                         this.shell

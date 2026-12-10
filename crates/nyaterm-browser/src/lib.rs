@@ -8,6 +8,7 @@ mod host_macos;
 pub mod process;
 pub mod profile;
 pub mod protocol;
+pub mod runtime;
 mod supervisor;
 pub mod viewport;
 
