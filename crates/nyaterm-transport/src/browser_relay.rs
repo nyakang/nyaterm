@@ -93,8 +93,7 @@ impl BrowserRelay {
                     let mut tasks = tokio::task::JoinSet::new();
                     loop {
                         while tasks.try_join_next().is_some() {}
-                        let Ok(Ok((local, peer))) =
-                            stop.until_cancelled(listener.accept()).await
+                        let Ok(Ok((local, peer))) = stop.until_cancelled(listener.accept()).await
                         else {
                             break;
                         };
@@ -191,7 +190,7 @@ async fn serve(mut local: TcpStream, config: BrowserRelayConfig, stop: Connectio
             }
         }
         Request::Absolute { rewritten, .. } => {
-            if local.write_all(rewritten).await.is_err() {
+            if remote.write_all(rewritten).await.is_err() {
                 return;
             }
         }
@@ -278,9 +277,7 @@ fn parse_request(head: &[u8]) -> Result<Request, ()> {
     // A stray CR/LF inside a line is header injection into the origin server.
     // Horizontal tab is legal header whitespace and has to stay allowed.
     for line in lines.clone() {
-        if line.contains(['\r', '\n'])
-            || line.chars().any(|c| c.is_control() && c != '\t')
-        {
+        if line.contains(['\r', '\n']) || line.chars().any(|c| c.is_control() && c != '\t') {
             return Err(());
         }
     }
@@ -353,10 +350,11 @@ fn parse_authority(value: &str, default_port: Option<u16>) -> Option<(String, u1
     if host.is_empty() || host.len() > 253 || port == 0 {
         return None;
     }
-    if host
-        .chars()
-        .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '@' | '/' | '\\' | '?' | '#' | '"' | '\'' | ';'))
-    {
+    if host.chars().any(|c| {
+        c.is_whitespace()
+            || c.is_control()
+            || matches!(c, '@' | '/' | '\\' | '?' | '#' | '"' | '\'' | ';')
+    }) {
         return None;
     }
     // A bare IPv6 literal would be ambiguous in both CONNECT lines and URLs.
@@ -589,7 +587,11 @@ mod tests {
         })
         .err()
         .expect("a relay without an upstream route must be refused");
-        assert!(error.to_string().contains("requires a proxy or a jump host"));
+        assert!(
+            error
+                .to_string()
+                .contains("requires a proxy or a jump host")
+        );
     }
 
     #[test]
