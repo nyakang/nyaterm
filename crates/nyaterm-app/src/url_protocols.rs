@@ -1,12 +1,16 @@
-//! MSI owns files; protocol cleanup checks the current handler before removing it.
-//! These early-exit entry points never initialize the app or open user data.
+//! MSI registration and repair of this installation's legacy user associations.
+//! Protocol cleanup checks the current handler before removing it.
+mod command;
+
 use std::path::Path;
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
 use windows_sys::Win32::System::Registry::{
-    HKEY, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, KEY_WRITE, REG_OPTION_NON_VOLATILE,
-    REG_SZ, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteTreeW,
-    RegGetValueW, RegSetValueExW,
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, KEY_WRITE,
+    REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW,
+    RegDeleteKeyValueW, RegDeleteTreeW, RegGetValueW, RegSetValueExW,
 };
+
+use command::{command, icon, owns_command};
 
 fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(Some(0)).collect()
@@ -100,9 +104,6 @@ fn get_named(root: HKEY, path: &str, name: &str) -> std::io::Result<Option<Strin
         .unwrap_or(value.len());
     Ok(Some(String::from_utf16_lossy(&value[..length])))
 }
-fn command(executable: &Path) -> String {
-    format!("\"{}\" \"%1\"", executable.display())
-}
 fn register(root: HKEY, scheme: &str, executable: &Path) -> std::io::Result<()> {
     set(root, scheme, "", "URL:NyaTerm Protocol")?;
     set(root, scheme, "URL Protocol", "")?;
@@ -110,7 +111,7 @@ fn register(root: HKEY, scheme: &str, executable: &Path) -> std::io::Result<()> 
         root,
         &format!("{scheme}\\DefaultIcon"),
         "",
-        &format!("{},0", executable.display()),
+        &icon(executable),
     )?;
     set(
         root,
@@ -120,8 +121,8 @@ fn register(root: HKEY, scheme: &str, executable: &Path) -> std::io::Result<()> 
     )
 }
 fn unregister(root: HKEY, scheme: &str, executable: &Path) -> std::io::Result<()> {
-    if get(root, &format!("{scheme}\\shell\\open\\command"))?.as_deref()
-        != Some(command(executable).as_str())
+    if !get(root, &format!("{scheme}\\shell\\open\\command"))?
+        .is_some_and(|value| owns_command(&value, executable))
     {
         return Ok(());
     }
@@ -131,6 +132,59 @@ fn unregister(root: HKEY, scheme: &str, executable: &Path) -> std::io::Result<()
     }
     Ok(())
 }
+
+fn schemes() -> &'static [&'static str] {
+    if nyaterm_core::app_identity::AppFlavor::current()
+        == nyaterm_core::app_identity::AppFlavor::Stable
+    {
+        &["nyaterm", "ssh", "mosh", "et", "telnet"]
+    } else {
+        &["nyaterm-preview"]
+    }
+}
+
+fn repair_owned_command(root: HKEY, scheme: &str, executable: &Path) -> std::io::Result<bool> {
+    let path = format!("{scheme}\\shell\\open\\command");
+    let expected = command(executable);
+    let Some(existing) = get(root, &path)? else {
+        return Ok(false);
+    };
+    if existing == expected || !owns_command(&existing, executable) {
+        return Ok(false);
+    }
+    set(root, &path, "", &expected)?;
+    Ok(true)
+}
+
+/// Run before GPUI starts, including after an in-place app update. Only repair
+/// existing user handlers owned by this executable; never claim missing schemes
+/// or create per-user overrides for machine-wide/other-installation handlers.
+pub(crate) fn repair_user_protocols() -> std::io::Result<()> {
+    let executable = std::env::current_exe()?;
+    for scheme in schemes() {
+        if repair_owned_command(
+            HKEY_CURRENT_USER,
+            &format!("Software\\Classes\\{scheme}"),
+            &executable,
+        )? {
+            notify_associations_changed();
+            tracing::info!(scheme, "Repaired legacy URL protocol executable path");
+        }
+    }
+    Ok(())
+}
+
+fn notify_associations_changed() {
+    unsafe {
+        windows_sys::Win32::UI::Shell::SHChangeNotify(
+            windows_sys::Win32::UI::Shell::SHCNE_ASSOCCHANGED as i32,
+            windows_sys::Win32::UI::Shell::SHCNF_IDLIST,
+            std::ptr::null(),
+            std::ptr::null(),
+        );
+    }
+}
+
 pub(crate) fn run_if_requested() -> Option<anyhow::Result<()>> {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     if args.len() != 1 {
@@ -146,13 +200,7 @@ pub(crate) fn run_if_requested() -> Option<anyhow::Result<()>> {
     Some((|| {
         let executable = std::env::current_exe()?;
         let root = create(HKEY_LOCAL_MACHINE, r"Software\Classes")?;
-        let schemes: &[&str] = if nyaterm_core::app_identity::AppFlavor::current()
-            == nyaterm_core::app_identity::AppFlavor::Stable
-        {
-            &["nyaterm", "ssh", "mosh", "et", "telnet"]
-        } else {
-            &["nyaterm-preview"]
-        };
+        let schemes = schemes();
         for scheme in schemes {
             if install {
                 register(root.0, scheme, &executable)?;
@@ -170,14 +218,7 @@ pub(crate) fn run_if_requested() -> Option<anyhow::Result<()>> {
         } else {
             unregister_document(root.0, document, &executable)?;
         }
-        unsafe {
-            windows_sys::Win32::UI::Shell::SHChangeNotify(
-                windows_sys::Win32::UI::Shell::SHCNE_ASSOCCHANGED as i32,
-                windows_sys::Win32::UI::Shell::SHCNF_IDLIST,
-                std::ptr::null(),
-                std::ptr::null(),
-            );
-        }
+        notify_associations_changed();
         Ok(())
     })())
 }
@@ -188,7 +229,7 @@ fn register_document(root: HKEY, document: &str, executable: &Path) -> std::io::
         root,
         &format!("{document}\\DefaultIcon"),
         "",
-        &format!("{},0", executable.display()),
+        &icon(executable),
     )?;
     set(
         root,
@@ -201,8 +242,8 @@ fn register_document(root: HKEY, document: &str, executable: &Path) -> std::io::
 }
 
 fn unregister_document(root: HKEY, document: &str, executable: &Path) -> std::io::Result<()> {
-    if get(root, &format!("{document}\\shell\\open\\command"))?.as_deref()
-        != Some(command(executable).as_str())
+    if !get(root, &format!("{document}\\shell\\open\\command"))?
+        .is_some_and(|value| owns_command(&value, executable))
     {
         return Ok(());
     }
@@ -222,11 +263,100 @@ fn unregister_document(root: HKEY, document: &str, executable: &Path) -> std::io
 #[cfg(test)]
 mod tests {
     use super::{
-        command, create, get, get_named, register, register_document, set, unregister,
-        unregister_document,
+        command, create, get, get_named, register, register_document, repair_owned_command, set,
+        unregister, unregister_document,
     };
     use std::path::Path;
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteTreeW};
+
+    #[test]
+    fn startup_repairs_only_existing_handlers_for_this_installation() {
+        let path = format!("Software\\NyaTermProtocolTests\\{}", uuid::Uuid::new_v4());
+        {
+            let root = create(HKEY_CURRENT_USER, &path).unwrap();
+            let executable = Path::new(r"C:\NyaTerm\NyaTerm.exe");
+            assert!(!repair_owned_command(root.0, "telnet", executable).unwrap());
+            assert!(get(root.0, r"telnet\shell\open\command").unwrap().is_none());
+            for value in [
+                r#""C:\Other\NyaTerm.exe" "%1""#,
+                r#""\\?\C:\NyaTerm\NyaTerm.exe" "%1" --local"#,
+            ] {
+                set(root.0, r"telnet\shell\open\command", "", value).unwrap();
+                assert!(!repair_owned_command(root.0, "telnet", executable).unwrap());
+                assert_eq!(
+                    get(root.0, r"telnet\shell\open\command")
+                        .unwrap()
+                        .as_deref(),
+                    Some(value)
+                );
+            }
+            set(
+                root.0,
+                r"telnet\shell\open\command",
+                "",
+                r#""\\?\C:\NyaTerm\NyaTerm.exe" "%1""#,
+            )
+            .unwrap();
+            assert!(repair_owned_command(root.0, "telnet", executable).unwrap());
+            assert_eq!(
+                get(root.0, r"telnet\shell\open\command").unwrap(),
+                Some(command(executable))
+            );
+            assert!(!repair_owned_command(root.0, "telnet", executable).unwrap());
+        }
+        unsafe {
+            RegDeleteTreeW(HKEY_CURRENT_USER, super::wide(&path).as_ptr());
+        }
+    }
+
+    #[test]
+    fn registration_repairs_verbatim_paths_and_cleanup_accepts_legacy_commands() {
+        let path = format!("Software\\NyaTermProtocolTests\\{}", uuid::Uuid::new_v4());
+        {
+            let root = create(HKEY_CURRENT_USER, &path).unwrap();
+            let executable = Path::new(r"\\?\C:\Program Files\NyaTerm\NyaTerm.exe");
+            let normal = Path::new(r"C:\Program Files\NyaTerm\NyaTerm.exe");
+            let legacy = format!("\"{}\" \"%1\"", executable.display());
+            set(root.0, r"telnet\shell\open\command", "", &legacy).unwrap();
+            register(root.0, "telnet", executable).unwrap();
+            assert_eq!(
+                get(root.0, r"telnet\shell\open\command").unwrap(),
+                Some(command(normal)),
+            );
+            assert_eq!(
+                get(root.0, r"telnet\DefaultIcon").unwrap().as_deref(),
+                Some(r#""C:\Program Files\NyaTerm\NyaTerm.exe",0"#),
+            );
+            set(root.0, r"telnet\shell\open\command", "", &legacy).unwrap();
+            unregister(root.0, "telnet", normal).unwrap();
+            assert!(get(root.0, r"telnet\shell\open\command").unwrap().is_none());
+
+            let document = "NyaTerm.SpiceConnection";
+            register_document(root.0, document, executable).unwrap();
+            set(
+                root.0,
+                &format!("{document}\\shell\\open\\command"),
+                "",
+                &legacy,
+            )
+            .unwrap();
+            unregister_document(root.0, document, normal).unwrap();
+            assert!(
+                get_named(root.0, r".vv\OpenWithProgids", document)
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(
+                get(root.0, &format!("{document}\\shell\\open\\command"))
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        unsafe {
+            RegDeleteTreeW(HKEY_CURRENT_USER, super::wide(&path).as_ptr());
+        }
+    }
+
     #[test]
     fn uninstall_removes_only_handlers_still_owned_by_this_executable() {
         let path = format!("Software\\NyaTermProtocolTests\\{}", uuid::Uuid::new_v4());
