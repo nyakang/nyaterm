@@ -5043,7 +5043,7 @@
     "openLink": "リンクを開く",
     "paste": "貼り付け",
     "pasteSelectedText": "選択したテキストを貼り付け",
-    "recordingLogs": "記録ログ",
+    "recordingLogs": "セッションログ",
     "recordingSettings": "設定...",
     "searchCaseSensitive": "大文字と小文字を区別",
     "searchCurrentBuffer": "現在のバッファ",
