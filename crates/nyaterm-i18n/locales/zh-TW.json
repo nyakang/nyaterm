@@ -5005,6 +5005,13 @@
     "tabDockSplitTop": "向上拆分"
   },
   "terminalCtx": {
+    "encoding": "字元編碼",
+    "encodingRestore": "還原連線編碼",
+    "encodingChanged": "已切換至 %{encoding}，對後續輸入和輸出生效，已顯示內容保持原樣。",
+    "encodingPendingInput": "請先提交待傳送的 Telnet 輸入，再切換編碼。",
+    "encodingAutoLogin": "請等待 Telnet 自動登入結束後再切換編碼。",
+    "encodingUnavailable": "此終端目前無法切換編碼。",
+    "encodingSwitching": "正在切換終端編碼，請稍候。",
     "ruleSearch": "搜尋規則",
     "ruleBack": "返回規則清單",
     "readHistoryChanged": "歷史內容已變更，閱讀位置已調整；輸入仍暫停。",

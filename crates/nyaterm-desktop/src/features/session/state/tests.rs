@@ -31,6 +31,7 @@ use std::path::Path;
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
+mod encoding;
 mod failure_page;
 
 #[test]
@@ -952,6 +953,7 @@ fn session_metadata(name: &str, multiplex_key: Option<&str>) -> SessionRuntimeMe
         ..LocalSessionConfig::default()
     };
     SessionRuntimeMetadata {
+        temporary_encoding: None,
         confirmed_ssh_runtime_mode: None,
         pending_ssh_startup_command: None,
         ssh_config: None,
@@ -986,6 +988,7 @@ fn rdp_session_config(name: &str) -> nyaterm_remote_desktop::RdpSessionConfig {
 
 fn remote_desktop_metadata(connection_id: &str) -> SessionRuntimeMetadata {
     SessionRuntimeMetadata {
+        temporary_encoding: None,
         confirmed_ssh_runtime_mode: None,
         pending_ssh_startup_command: None,
         ssh_config: None,
@@ -1005,6 +1008,7 @@ fn ssh_metadata(name: &str) -> SessionRuntimeMetadata {
         ..SshSessionConfig::default()
     };
     SessionRuntimeMetadata {
+        temporary_encoding: None,
         confirmed_ssh_runtime_mode: None,
         pending_ssh_startup_command: None,
         ssh_config: Some(config.clone()),

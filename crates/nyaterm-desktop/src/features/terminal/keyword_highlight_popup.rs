@@ -2838,6 +2838,7 @@ mod native_probe {
                     app.session.register_session_metadata(
                         "local",
                         crate::models::SessionRuntimeMetadata {
+                            temporary_encoding: None,
                             confirmed_ssh_runtime_mode: None,
                             pending_ssh_startup_command: None,
                             ssh_config: None,

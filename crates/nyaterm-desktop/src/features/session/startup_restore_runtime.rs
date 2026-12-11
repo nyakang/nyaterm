@@ -708,6 +708,7 @@ impl NyaTermApp {
                 self.register_session(
                     &session_id,
                     crate::models::SessionRuntimeMetadata {
+                        temporary_encoding: None,
                         confirmed_ssh_runtime_mode: None,
                         pending_ssh_startup_command: None,
                         ssh_config: None,
@@ -775,6 +776,7 @@ impl NyaTermApp {
                 self.register_session(
                     &session_id,
                     crate::models::SessionRuntimeMetadata {
+                        temporary_encoding: None,
                         confirmed_ssh_runtime_mode: None,
                         pending_ssh_startup_command: None,
                         ssh_config: None,
@@ -816,6 +818,7 @@ impl NyaTermApp {
                 self.register_session(
                     &session_id,
                     crate::models::SessionRuntimeMetadata {
+                        temporary_encoding: None,
                         confirmed_ssh_runtime_mode: None,
                         pending_ssh_startup_command: None,
                         ssh_config: None,
@@ -971,6 +974,7 @@ mod tests {
             app.register_session(
                 "temporary-spice",
                 SessionRuntimeMetadata {
+                    temporary_encoding: None,
                     confirmed_ssh_runtime_mode: None,
                     pending_ssh_startup_command: None,
                     ssh_config: None,
@@ -1064,6 +1068,7 @@ mod tests {
         app.register_session(
             id,
             SessionRuntimeMetadata {
+                temporary_encoding: None,
                 confirmed_ssh_runtime_mode: None,
                 pending_ssh_startup_command: None,
                 ssh_config: Some(config.clone()),

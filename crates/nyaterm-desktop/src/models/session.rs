@@ -7,6 +7,8 @@ use std::borrow::Cow;
 
 #[derive(Clone)]
 pub(crate) struct SessionRuntimeMetadata {
+    /// Memory-only charset override; launch configuration remains the restart baseline.
+    pub(crate) temporary_encoding: Option<nyaterm_core::character_encoding::CharacterEncoding>,
     /// Set once by the worker confirmation event; never inferred from shared capabilities.
     pub(crate) confirmed_ssh_runtime_mode:
         Option<nyaterm_core::models::ssh_runtime::SshRuntimeMode>,
@@ -22,6 +24,12 @@ pub(crate) struct SessionRuntimeMetadata {
 }
 
 impl SessionRuntimeMetadata {
+    pub(crate) fn effective_encoding(&self) -> Option<&str> {
+        self.temporary_encoding
+            .map(|encoding| encoding.label())
+            .or_else(|| self.launch_config.encoding())
+    }
+
     pub(crate) fn ssh_runtime_mode(
         &self,
     ) -> Option<nyaterm_core::models::ssh_runtime::SshRuntimeMode> {

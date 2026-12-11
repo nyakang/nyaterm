@@ -874,6 +874,12 @@ pub(crate) fn spawn_tcp_reader_thread(
 }
 
 impl TelnetAutoLoginState {
+    pub(crate) fn allows_encoding_change(&self, config: &TelnetSessionConfig) -> bool {
+        self.disabled
+            || self.completed
+            || self.started_at.elapsed() > Duration::from_millis(config.auto_login.timeout_ms)
+    }
+
     pub(crate) fn new(config: &TelnetSessionConfig) -> Option<Self> {
         if !config.auto_login.enabled {
             return None;

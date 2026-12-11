@@ -5005,6 +5005,13 @@
     "tabDockSplitTop": "Fractionner en haut"
   },
   "terminalCtx": {
+    "encoding": "Encodage des caractères",
+    "encodingRestore": "Rétablir l’encodage de la connexion",
+    "encodingChanged": "Encodage changé en %{encoding} pour les prochaines entrées et sorties. Le texte déjà affiché reste inchangé.",
+    "encodingPendingInput": "Envoyez la saisie Telnet en attente avant de changer l’encodage.",
+    "encodingAutoLogin": "Attendez la fin de la connexion automatique Telnet avant de changer l’encodage.",
+    "encodingUnavailable": "L’encodage de ce terminal ne peut plus être modifié.",
+    "encodingSwitching": "Changement de l’encodage du terminal en cours, veuillez patienter.",
     "ruleSearch": "Rechercher des règles",
     "ruleBack": "Retour aux règles",
     "readHistoryChanged": "Historique modifié. Position de lecture ajustée ; saisie toujours suspendue.",

@@ -307,6 +307,16 @@ impl SessionManager {
         });
     }
 
+    pub fn enqueue_output_boundary_cancellable(
+        &self,
+        session_id: &str,
+        token: &str,
+        cancelled: &AtomicBool,
+    ) -> bool {
+        self.event_queue
+            .push_output_boundary_cancellable(session_id, token, cancelled)
+    }
+
     pub fn register_event_consumer(&self) -> SessionEventConsumerId {
         SessionEventConsumerId(self.next_event_consumer_id.fetch_add(1, Ordering::Relaxed))
     }

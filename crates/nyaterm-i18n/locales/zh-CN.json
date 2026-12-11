@@ -5005,6 +5005,13 @@
     "tabDockSplitTop": "向上拆分"
   },
   "terminalCtx": {
+    "encoding": "字符编码",
+    "encodingRestore": "恢复连接编码",
+    "encodingChanged": "已切换至 %{encoding}，对后续输入和输出生效，已显示内容保持原样。",
+    "encodingPendingInput": "请先提交待发送的 Telnet 输入，再切换编码。",
+    "encodingAutoLogin": "请等待 Telnet 自动登录结束后再切换编码。",
+    "encodingUnavailable": "此终端当前无法切换编码。",
+    "encodingSwitching": "正在切换终端编码，请稍候。",
     "ruleSearch": "搜索规则",
     "ruleBack": "返回规则列表",
     "readHistoryChanged": "历史内容已变化，阅读位置已调整；输入仍暂停。",

@@ -179,6 +179,7 @@ pub(super) const ACTIVE_HISTORY_LIMIT: usize = 64;
 
 impl SessionFeatureState {
     fn renew_input_instance(&mut self, id: &str) {
+        self.clear_encoding_change(id);
         self.next_input_instance = self
             .next_input_instance
             .checked_add(1)
@@ -194,6 +195,12 @@ impl SessionFeatureState {
     }
 
     pub(crate) fn can_transfer_sessions(&self, session_ids: &[String]) -> Result<(), &'static str> {
+        if session_ids
+            .iter()
+            .any(|id| self.encoding_change_is_pending(id))
+        {
+            return Err("wait for the terminal encoding change to finish");
+        }
         if self.start.has_pending() {
             return Err("wait for the session connection attempt to finish");
         }
@@ -430,7 +437,9 @@ impl SessionFeatureState {
         self.busy_actions.contains_key(session_id)
     }
     pub(super) fn begin_busy_action(&mut self, session_id: String, action: &'static str) -> bool {
-        if self.busy_actions.contains_key(&session_id) {
+        if self.busy_actions.contains_key(&session_id)
+            || self.encoding_change_is_pending(&session_id)
+        {
             return false;
         }
         self.busy_actions.insert(session_id, action.to_string());
@@ -732,9 +741,10 @@ impl SessionFeatureState {
     pub(in crate::features) fn prepare_provisional_reconnect(
         &mut self,
         session_id: &str,
-        metadata: SessionRuntimeMetadata,
+        mut metadata: SessionRuntimeMetadata,
     ) {
         self.renew_input_instance(session_id);
+        metadata.temporary_encoding = None;
         self.metadata.insert(session_id.to_string(), metadata);
     }
     pub(in crate::features) fn replace_session_order_id(&mut self, old_id: &str, new_id: &str) {
@@ -1052,6 +1062,7 @@ impl SessionFeatureState {
         let was_disconnected = metadata.disconnected;
         metadata.disconnected = false;
         if was_disconnected {
+            metadata.temporary_encoding = None;
             self.renew_input_instance(session_id);
             self.notices.clear(session_id);
         }

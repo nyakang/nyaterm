@@ -349,6 +349,7 @@ impl SessionFeatureState {
         &mut self,
         session_id: &str,
     ) -> Option<SessionDisconnectUpdate> {
+        self.clear_encoding_change(session_id);
         let metadata = self.metadata.get_mut(session_id)?;
         self.input_instances.remove(session_id);
         let already_disconnected = metadata.disconnected;
@@ -378,6 +379,7 @@ impl SessionFeatureState {
         &mut self,
         session_id: &str,
     ) -> Option<String> {
+        self.clear_encoding_change(session_id);
         self.notices.clear(session_id);
         self.event_bridge.release_session(session_id);
         self.remove_xymodem_session_runtime(session_id);

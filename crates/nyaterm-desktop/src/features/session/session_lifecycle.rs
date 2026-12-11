@@ -446,7 +446,7 @@ impl NyaTermApp {
         let encoding = self
             .session
             .metadata(session_id)
-            .and_then(|metadata| metadata.launch_config.encoding())
+            .and_then(|metadata| metadata.effective_encoding())
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| self.settings.summary().interaction_default_encoding.clone());
         let scrollback_limit = self.terminal_scrollback_line_limit();
@@ -860,7 +860,7 @@ impl NyaTermApp {
         let encoding = self
             .session
             .metadata(new_id)
-            .and_then(|metadata| metadata.launch_config.encoding())
+            .and_then(|metadata| metadata.effective_encoding())
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| self.settings.summary().interaction_default_encoding.clone());
         self.terminal.rekey_session_view(old_id, new_id, &encoding);

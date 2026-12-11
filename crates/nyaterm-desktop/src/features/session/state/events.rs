@@ -22,8 +22,7 @@ impl SessionFeatureState {
             .metadata_entries()
             .filter_map(|(id, metadata)| {
                 metadata
-                    .launch_config
-                    .encoding()
+                    .effective_encoding()
                     .map(|encoding| (id.to_string(), encoding.to_string()))
             })
             .collect();
@@ -41,7 +40,11 @@ impl SessionFeatureState {
         self.event_bridge.route_session_to_ui(session_id);
     }
     pub(in crate::features) fn resume_session_direct_output(&self, session_id: &str) {
-        self.event_bridge.resume_session_direct_output(session_id);
+        // Script/macro completion may independently release its UI routing.
+        // An encoding fence still owns the handoff until its projection commits.
+        if !self.encoding_change_is_pending(session_id) {
+            self.event_bridge.resume_session_direct_output(session_id);
+        }
     }
     /// Release UI handoffs only after the caller has submitted its output batch.
     pub(in crate::features) fn complete_event_bridge_ui_drain(&self) {
@@ -67,7 +70,8 @@ impl SessionFeatureState {
             .collect();
         self.event_bridge.complete_ui_drain(&pending_sessions);
     }
-    pub(in crate::features) fn clear_event_bridge_session(&self, session_id: &str) {
+    pub(in crate::features) fn clear_event_bridge_session(&mut self, session_id: &str) {
+        self.clear_encoding_change(session_id);
         self.event_bridge.clear_session(session_id);
     }
     pub(in crate::features) fn drain_event_bridge(

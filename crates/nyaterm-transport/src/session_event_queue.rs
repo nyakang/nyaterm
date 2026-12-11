@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -298,6 +299,41 @@ impl SessionEventQueue {
             }
             let Ok(waited) = self.shared.producer_order.wait(inner) else {
                 return None;
+            };
+            inner = waited;
+        }
+    }
+
+    /// A UI-owned fence must be cancellable even when another session's
+    /// producer is parked on output capacity and this consumer is shutting down.
+    pub(super) fn push_output_boundary_cancellable(
+        &self,
+        session_id: &str,
+        token: &str,
+        cancelled: &AtomicBool,
+    ) -> bool {
+        let Ok(mut inner) = self.shared.inner.lock() else {
+            return false;
+        };
+        loop {
+            if !inner.accepts(session_id) || cancelled.load(Ordering::Acquire) {
+                return false;
+            }
+            if !inner.producer_active {
+                inner.events.push_back(SessionEvent::OutputBoundary {
+                    session_id: session_id.to_owned(),
+                    token: token.to_owned(),
+                });
+                drop(inner);
+                self.shared.ready.notify_all();
+                return true;
+            }
+            let Ok((waited, _)) = self
+                .shared
+                .producer_order
+                .wait_timeout(inner, Duration::from_millis(10))
+            else {
+                return false;
             };
             inner = waited;
         }
@@ -838,6 +874,43 @@ fn mosh_frame_exceeds_budget(
     matches!(event, Some(SessionEvent::MoshFrame { frame, .. })
         if budget == 0 || (stats.drained_output_bytes > 0
             && frame.byte_len() > budget.saturating_sub(stats.drained_output_bytes)))
+}
+
+#[cfg(test)]
+mod encoding_boundary_tests {
+    use super::SessionEventQueue;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    };
+    use std::time::Duration;
+
+    #[test]
+    fn cancelling_an_encoding_boundary_releases_it_behind_a_blocked_producer() {
+        let queue = SessionEventQueue::new();
+        let producer = queue.begin_push("other").unwrap();
+        let pending = queue.clone();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let worker_cancel = cancelled.clone();
+        let (done, result) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            done.send(pending.push_output_boundary_cancellable(
+                "terminal",
+                "encoding:test",
+                &worker_cancel,
+            ))
+            .unwrap();
+        });
+        assert!(result.recv_timeout(Duration::from_millis(20)).is_err());
+        cancelled.store(true, Ordering::Release);
+        let completed = result.recv_timeout(Duration::from_secs(2));
+        // Unblock even on failure so the worker cannot hang the test process.
+        drop(producer);
+        worker.join().unwrap();
+        assert!(!completed.expect("cancellation must not wait for source drain"));
+        assert!(queue.drain(10).events.is_empty());
+    }
 }
 
 #[cfg(test)]

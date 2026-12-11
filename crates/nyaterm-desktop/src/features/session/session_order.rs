@@ -19,7 +19,7 @@ impl NyaTermApp {
                 },
             );
         }
-        let encoding = metadata.launch_config.encoding().map(ToOwned::to_owned);
+        let encoding = metadata.effective_encoding().map(ToOwned::to_owned);
         let is_terminal = encoding.is_some();
         self.session.register_session_metadata(session_id, metadata);
         self.finish_session_registration(session_id, encoding, is_terminal);
@@ -61,7 +61,7 @@ impl NyaTermApp {
                 },
             );
         }
-        let encoding = metadata.launch_config.encoding().map(ToOwned::to_owned);
+        let encoding = metadata.effective_encoding().map(ToOwned::to_owned);
         let is_terminal = encoding.is_some();
         self.session.prepare_session_metadata_for_start(
             session_id,
@@ -91,8 +91,9 @@ impl NyaTermApp {
     pub(in crate::features) fn register_session_for_reconnect(
         &mut self,
         session_id: &str,
-        metadata: SessionRuntimeMetadata,
+        mut metadata: SessionRuntimeMetadata,
     ) {
+        metadata.temporary_encoding = None;
         if let crate::models::SessionLaunchConfig::AdbShell(config) = &metadata.launch_config {
             self.android.views.insert(
                 session_id.to_string(),
@@ -102,7 +103,7 @@ impl NyaTermApp {
                 },
             );
         }
-        let encoding = metadata.launch_config.encoding().map(ToOwned::to_owned);
+        let encoding = metadata.effective_encoding().map(ToOwned::to_owned);
         self.session
             .prepare_provisional_reconnect(session_id, metadata);
         self.queue_auto_recording(session_id);

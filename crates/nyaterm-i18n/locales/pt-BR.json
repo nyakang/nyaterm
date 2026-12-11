@@ -5005,6 +5005,13 @@
     "tabDockSplitTop": "Parte superior dividida"
   },
   "terminalCtx": {
+    "encoding": "Codificação de caracteres",
+    "encodingRestore": "Restaurar codificação da conexão",
+    "encodingChanged": "Codificação alterada para %{encoding} para as próximas entradas e saídas. O texto já exibido permanece igual.",
+    "encodingPendingInput": "Envie a entrada Telnet pendente antes de alterar a codificação.",
+    "encodingAutoLogin": "Aguarde o fim do login automático do Telnet antes de alterar a codificação.",
+    "encodingUnavailable": "Não é possível alterar a codificação deste terminal no momento.",
+    "encodingSwitching": "Alterando a codificação do terminal; aguarde.",
     "ruleSearch": "Regras de pesquisa",
     "ruleBack": "Voltar às regras",
     "readHistoryChanged": "A histórico mudou. Posição de leitura ajustada; a entrada permanece pausada.",

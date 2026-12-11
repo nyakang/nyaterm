@@ -80,6 +80,7 @@ fn session_lists_scroll_to_last_row_without_moving_search_or_footer(cx: &mut Tes
             app.session.register_session_metadata(
                 &format!("session-{index}"),
                 SessionRuntimeMetadata {
+                    temporary_encoding: None,
                     confirmed_ssh_runtime_mode: None,
                     pending_ssh_startup_command: None,
                     ssh_config: None,
