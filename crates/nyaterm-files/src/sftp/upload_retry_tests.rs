@@ -923,7 +923,74 @@ fn link_retries_verify_the_link_and_referent_but_ignore_access_time() -> anyhow:
 }
 
 #[test]
-fn an_unacknowledged_write_timeout_cannot_be_cleared_by_a_later_flush() -> anyhow::Result<()> {
+fn uploads_finish_without_fsync_even_when_server_sync_would_timeout() -> anyhow::Result<()> {
+    for (directory, retry) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (mut service, files) = service_with_config(
+            "UTF-8",
+            russh_sftp::client::Config {
+                request_timeout_secs: 1,
+                ..Default::default()
+            },
+            None,
+        );
+        // Exercise directory workers as well as the single-file upload path.
+        service.config.sftp.compatibility_mode = false;
+        {
+            let mut peer = files.lock().unwrap();
+            // This peer advertises fsync; its reply would exceed the deadline.
+            peer.request_delay
+                .insert(200, std::time::Duration::from_secs(2));
+            peer.fail_write_once_at = retry.then_some(32768);
+        }
+        let root = tempfile::tempdir()?;
+        let local = root.path().join("source");
+        let payload = vec![83; 2 * 1024 * 1024];
+        let remote_file = if directory {
+            std::fs::create_dir_all(local.join("sub"))?;
+            std::fs::write(local.join("sub/file"), &payload)?;
+            std::fs::write(local.join("empty"), b"")?;
+            "/upload/sub/file"
+        } else {
+            std::fs::write(&local, &payload)?;
+            "/upload"
+        };
+        let (options, _) = options(SftpDuplicateDecision::Overwrite, 1);
+        let options = options.with_transfer_options(
+            options
+                .transfer_options()
+                .clone()
+                .with_preserve_timestamps(true),
+        );
+        let retained = options.with_transfer_options(options.transfer_options().clone());
+        service.upload_path_with_progress_and_path_options(
+            &local,
+            "/upload",
+            SftpTransferControl::new(),
+            options,
+            |_| {},
+        )?;
+        assert!(retained.upload_runtime().retry_ready());
+        let peer = files.lock().unwrap();
+        assert_eq!(peer.contents[remote_file.as_bytes()], payload);
+        assert_eq!(
+            peer.attributes[remote_file.as_bytes()].permissions,
+            Some(0o100644)
+        );
+        assert!(
+            !peer.request_kinds.contains(&200),
+            "upload must not request fsync"
+        );
+        assert_eq!(peer.active_writes, 0);
+        assert_eq!(peer.open_handles, 0);
+        if directory {
+            assert!(peer.contents[b"/upload/empty".as_slice()].is_empty());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_unacknowledged_write_timeout_cannot_be_cleared_by_a_later_drain() -> anyhow::Result<()> {
     let (service, files) = service("UTF-8");
     service
         .compatibility

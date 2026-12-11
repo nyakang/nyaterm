@@ -1230,14 +1230,14 @@ fn uploads_use_full_write_packets_and_wait_for_the_configured_ack_window() -> an
                 parameters.payload
             }
         );
-        // Flush drains the ACK window before handle-based metadata/checkpoint
-        // reads and issues one fsync on servers advertising that extension.
+        // Draining confirms writes without fsync, even when the server advertises
+        // it. The only possible extension request here is the limits query.
         assert_eq!(
             peer.request_kinds
                 .iter()
                 .filter(|kind| **kind == 200)
                 .count(),
-            1 + usize::from(limits.is_some())
+            usize::from(limits.is_some())
         );
         assert_eq!(peer.active_writes, 0);
         assert_eq!(peer.open_handles, 0);
