@@ -3,7 +3,15 @@ use gpui::{
     prelude::*, px, rgb,
 };
 use nyaterm_ui::sizing::UiMetrics;
-use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaScrollable, NyaTooltip, ThemePalette};
+use nyaterm_ui::{
+    NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaMenuItem, NyaScrollable, ThemePalette,
+};
+
+mod row;
+#[cfg(test)]
+mod tests;
+
+use self::row::queue_row;
 use rust_i18n::t;
 use std::rc::Rc;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,12 +41,16 @@ pub struct QueueRow {
     pub tooltip: String,
     pub labels: String,
     pub progress: String,
+    pub progress_fraction: Option<f32>,
+    pub source_type: Option<nyaterm_files::sftp::SftpFileType>,
     pub speed: String,
     pub can_pause: bool,
     pub can_retry: bool,
 }
 pub struct QueueSnapshot {
     pub row_count: usize,
+    pub total_count: usize,
+    pub completed_count: usize,
     pub active_count: usize,
     pub failed_count: usize,
     pub scroll: gpui::ListState,
@@ -51,7 +63,7 @@ pub struct QueueSnapshot {
 pub enum QueueAction {
     Toggle,
     Filter(FileManagerQueueFilter),
-    ToggleAll,
+    ShowAll(bool),
     Resize(f32),
     Pause(String, bool),
     Cancel(String),
@@ -83,72 +95,145 @@ pub fn queue_view_with_metrics(
     handler: QueueActionHandler,
     row: QueueRowProvider,
 ) -> AnyElement {
-    let active = snapshot.active_count;
-    let failed = snapshot.failed_count;
     let mut header = div()
-        .h(px(metrics.choose(30., 28.)))
+        .w_full()
         .min_w_0()
         .flex_none()
         .flex()
+        .flex_wrap()
         .items_center()
         .gap_1()
-        .px_2()
-        .border_t_1()
-        .border_color(rgb(palette.border))
+        .px_3()
+        .py_1()
+        .bg(rgb(palette.surface))
         .child(
-            NyaButton::new(
-                "fm-queue-toggle",
-                format!(
-                    "{} · {active} {} · {failed} {}",
-                    t!("panel.fileTransfer"),
-                    t!("fileManager.filterActive"),
-                    t!("fileManager.filterFailed")
-                ),
-            )
-            .small()
-            .metrics(metrics)
-            .on_click(on_action(&handler, QueueAction::Toggle)),
+            NyaButton::new("fm-queue-toggle", t!("panel.fileTransfer").to_string())
+                .icon(if snapshot.expanded {
+                    "icons/chevron-down.svg"
+                } else {
+                    "icons/menu/chevron-right.svg"
+                })
+                .small()
+                .metrics(metrics)
+                .variant(NyaButtonVariant::Ghost)
+                .tooltip(
+                    t!(if snapshot.expanded {
+                        "fileManager.hideQueue"
+                    } else {
+                        "fileManager.showQueue"
+                    })
+                    .to_string(),
+                )
+                .on_click(on_action(&handler, QueueAction::Toggle)),
         );
     if snapshot.expanded {
-        for (filter, key) in [
-            (FileManagerQueueFilter::All, "fileManager.filterAll"),
-            (FileManagerQueueFilter::Active, "fileManager.filterActive"),
+        for (filter, key, count) in [
+            (
+                FileManagerQueueFilter::All,
+                "fileManager.filterAll",
+                snapshot.total_count,
+            ),
+            (
+                FileManagerQueueFilter::Active,
+                "fileManager.filterActive",
+                snapshot.active_count,
+            ),
+            (
+                FileManagerQueueFilter::Failed,
+                "fileManager.filterFailed",
+                snapshot.failed_count,
+            ),
             (
                 FileManagerQueueFilter::Completed,
                 "fileManager.filterCompleted",
+                snapshot.completed_count,
             ),
-            (FileManagerQueueFilter::Failed, "fileManager.filterFailed"),
         ] {
             header = header.child(
-                NyaButton::new(format!("fm-filter-{filter:?}"), t!(key).to_string())
-                    .small()
-                    .metrics(metrics)
-                    .variant(if snapshot.filter == filter {
-                        NyaButtonVariant::Primary
-                    } else {
-                        NyaButtonVariant::Ghost
-                    })
-                    .on_click(on_action(&handler, QueueAction::Filter(filter))),
-            );
-        }
-        header = header.child(
-            NyaButton::new("fm-all-jobs", t!("fileManager.allJobs").to_string())
+                NyaButton::new(
+                    format!("fm-filter-{filter:?}"),
+                    format!("{} {count}", t!(key)),
+                )
                 .small()
                 .metrics(metrics)
-                .variant(if snapshot.show_all {
-                    NyaButtonVariant::Primary
-                } else {
-                    NyaButtonVariant::Ghost
-                })
-                .on_click(on_action(&handler, QueueAction::ToggleAll)),
+                .variant(NyaButtonVariant::Ghost)
+                .selected(snapshot.filter == filter)
+                .selected_colors(rgb(palette.hover), rgb(palette.hover))
+                .on_click(on_action(&handler, QueueAction::Filter(filter))),
+            );
+        }
+        let scope_handler = handler.clone();
+        header = header.child(div().flex_1()).child(
+            NyaDropdownMenu::new("fm-queue-scope")
+                .label(
+                    t!(if snapshot.show_all {
+                        "fileManager.allTransfers"
+                    } else {
+                        "fileManager.managerJobs"
+                    })
+                    .to_string(),
+                )
+                .tooltip(t!("fileManager.queueScope").to_string())
+                .items_dynamic(move |_, _| {
+                    [
+                        (false, "fileManager.managerJobs"),
+                        (true, "fileManager.allTransfers"),
+                    ]
+                    .into_iter()
+                    .map(|(all, key)| {
+                        NyaMenuItem::action(t!(key).to_string())
+                            .checked(snapshot.show_all == all)
+                            .on_click(on_action(&scope_handler, QueueAction::ShowAll(all)))
+                    })
+                    .collect()
+                }),
         );
+    } else {
+        if snapshot.active_count > 0 {
+            header = header.child(div().text_xs().text_color(rgb(palette.text_muted)).child(
+                format!(
+                    "{} {}",
+                    snapshot.active_count,
+                    t!("fileManager.filterActive")
+                ),
+            ));
+        }
+        header = header.child(div().flex_1());
+        if snapshot.failed_count > 0 {
+            let handler = handler.clone();
+            header = header.child(
+                NyaButton::new(
+                    "fm-queue-failures",
+                    format!(
+                        "{} {}",
+                        snapshot.failed_count,
+                        t!("fileManager.filterFailed")
+                    ),
+                )
+                .small()
+                .metrics(metrics)
+                .variant(NyaButtonVariant::Ghost)
+                .text_color(rgb(palette.danger))
+                .on_click(move |_, window, cx| {
+                    handler(
+                        QueueAction::Filter(FileManagerQueueFilter::Failed),
+                        window,
+                        cx,
+                    );
+                    handler(QueueAction::Toggle, window, cx);
+                }),
+            );
+        }
     }
     let mut surface = div()
+        .w_full()
         .flex_none()
         .min_w_0()
         .flex()
         .flex_col()
-        .child(header.overflow_x_scrollbar());
+        .bg(rgb(palette.bg))
+        .border_t_1()
+        .border_color(rgb(palette.border));
     if snapshot.expanded {
         surface = surface.child(
             div()
@@ -156,6 +241,7 @@ pub fn queue_view_with_metrics(
                 .h(px(4.))
                 .w_full()
                 .cursor(CursorStyle::ResizeUpDown)
+                .hover(|style| style.bg(rgb(palette.hover)))
                 .on_mouse_down(MouseButton::Left, {
                     let handler = handler.clone();
                     move |event: &MouseDownEvent, window: &mut Window, cx: &mut App| {
@@ -164,12 +250,26 @@ pub fn queue_view_with_metrics(
                     }
                 }),
         );
+    }
+    surface = surface.child(header);
+    if snapshot.expanded {
         let scroll = snapshot.scroll.clone();
         let content = if snapshot.row_count == 0 {
             div()
-                .py_3()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
                 .text_xs()
-                .child(t!("fileTransfer.noTransfers").to_string())
+                .text_color(rgb(palette.text_muted))
+                .child(
+                    t!(if snapshot.total_count == 0 {
+                        "fileTransfer.noTransfers"
+                    } else {
+                        "fileManager.queueEmptyFilter"
+                    })
+                    .to_string(),
+                )
                 .into_any_element()
         } else {
             gpui::list(scroll.clone(), move |index, _, cx| {
@@ -185,269 +285,15 @@ pub fn queue_view_with_metrics(
             div()
                 .id("fm-queue-rows")
                 .debug_selector(|| "fm-queue-rows".to_string())
+                .w_full()
                 .h(px(snapshot.height))
                 .min_w_0()
                 .relative()
                 .overflow_hidden()
-                .px_2()
+                .px_3()
                 .child(content)
                 .vertical_scrollbar(&scroll),
         );
     }
     surface.into_any_element()
-}
-
-fn queue_row(
-    job: QueueRow,
-    palette: ThemePalette,
-    metrics: UiMetrics,
-    handler: &QueueActionHandler,
-) -> AnyElement {
-    let QueueRow {
-        tooltip,
-        labels,
-        progress,
-        speed,
-        name,
-        ..
-    } = job.clone();
-    let mut actions = div().flex().items_center().gap_1();
-    let can_pause = job.can_pause;
-    if can_pause
-        && matches!(
-            job.status,
-            QueueStatus::Queued | QueueStatus::Running | QueueStatus::Paused
-        )
-    {
-        let id = job.id.clone();
-        let paused = job.status == QueueStatus::Paused;
-        actions = actions.child(
-            NyaButton::new(
-                format!("fm-pause-{id}"),
-                t!(if paused {
-                    "fileTransfer.resume"
-                } else {
-                    "fileTransfer.pause"
-                })
-                .to_string(),
-            )
-            .small()
-            .metrics(metrics)
-            .on_click(on_action(handler, QueueAction::Pause(id, paused))),
-        );
-    }
-    if matches!(
-        job.status,
-        QueueStatus::Queued | QueueStatus::Running | QueueStatus::Paused
-    ) {
-        let id = job.id.clone();
-        actions = actions.child(
-            NyaButton::new(
-                format!("fm-cancel-{id}"),
-                t!("fileTransfer.cancel").to_string(),
-            )
-            .small()
-            .metrics(metrics)
-            .on_click(on_action(handler, QueueAction::Cancel(id))),
-        );
-    }
-    if matches!(job.status, QueueStatus::Failed | QueueStatus::Cancelled) && job.can_retry {
-        let id = job.id.clone();
-        actions = actions.child(
-            NyaButton::new(
-                format!("fm-retry-{id}"),
-                t!("fileTransfer.retry").to_string(),
-            )
-            .small()
-            .metrics(metrics)
-            .on_click(on_action(handler, QueueAction::Retry(id))),
-        );
-    }
-    div()
-        .id(gpui::SharedString::from(format!("fm-job-{}", job.id)))
-        .debug_selector({
-            let id = job.id.clone();
-            move || format!("fm-job-{id}")
-        })
-        .h(px(metrics.choose(54., 48.)))
-        .flex_none()
-        .min_w_0()
-        .flex()
-        .items_center()
-        .gap_2()
-        .border_b_1()
-        .border_color(rgb(palette.border))
-        .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .text_xs()
-                .child(div().truncate().child(name))
-                .child(
-                    div()
-                        .truncate()
-                        .text_color(rgb(palette.text_muted))
-                        .child(format!("{labels} · {progress} · {speed}")),
-                ),
-        )
-        .child(
-            div()
-                .max_w(px(240.))
-                .truncate()
-                .text_xs()
-                .text_color(rgb(if job.status == QueueStatus::Failed {
-                    palette.warning
-                } else {
-                    palette.text_muted
-                }))
-                .child(job.detail),
-        )
-        .child(actions)
-        .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use std::cell::Cell;
-    use std::rc::Rc;
-
-    use gpui::{
-        Context, IntoElement, ListAlignment, ListOffset, ListState, Render, TestAppContext, Window,
-        div, prelude::*, px,
-    };
-
-    use super::{
-        FileManagerQueueFilter, QueueRow, QueueSnapshot, QueueStatus, queue_view_with_metrics,
-    };
-    use nyaterm_ui::sizing::{UiDensity, UiMetrics};
-
-    struct QueueHost {
-        metrics: UiMetrics,
-        scroll: ListState,
-        built: Rc<Cell<usize>>,
-    }
-
-    impl Render for QueueHost {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let built = self.built.clone();
-            div()
-                .w(px(1000.))
-                .h(px(400.))
-                .child(queue_view_with_metrics(
-                    QueueSnapshot {
-                        row_count: 10_000,
-                        active_count: 10_000,
-                        failed_count: 0,
-                        scroll: self.scroll.clone(),
-                        expanded: true,
-                        filter: FileManagerQueueFilter::All,
-                        show_all: true,
-                        height: 240.,
-                    },
-                    nyaterm_ui::theme_palette("github-dark"),
-                    self.metrics,
-                    Rc::new(|_, _, _| {}),
-                    Rc::new(move |index, _| {
-                        built.set(built.get() + 1);
-                        Some(QueueRow {
-                            id: index.to_string(),
-                            status: QueueStatus::Running,
-                            name: format!("file-{index}"),
-                            detail: String::new(),
-                            tooltip: String::new(),
-                            labels: String::new(),
-                            progress: "1 / 100 · 1%".into(),
-                            speed: "1 KiB/s".into(),
-                            can_pause: true,
-                            can_retry: false,
-                        })
-                    }),
-                ))
-        }
-    }
-
-    #[test]
-    fn queue_density_changes_preserve_scroll_anchor_and_viewport_virtualization() {
-        let mut cx = TestAppContext::single();
-        cx.update(|cx| {
-            nyaterm_ui::init_components(cx);
-            nyaterm_ui::apply_component_theme(
-                nyaterm_ui::theme_palette("github-dark"),
-                gpui::font("Inter"),
-                px(14.),
-                cx,
-            );
-        });
-        let built = Rc::new(Cell::new(0));
-        let counter = built.clone();
-        let (host, vcx) = cx.add_window_view(move |_, _| QueueHost {
-            metrics: UiMetrics::default(),
-            scroll: ListState::new(10_000, ListAlignment::Top, px(100.)),
-            built: counter,
-        });
-        for index in [0, 5000, 9990] {
-            built.set(0);
-            host.update(vcx, |host, cx| {
-                host.scroll.scroll_to(ListOffset {
-                    item_ix: index,
-                    offset_in_item: px(0.),
-                });
-                cx.notify();
-            });
-            vcx.update(|window, cx| {
-                window.draw(cx).clear(cx);
-            });
-            assert!(
-                (1..100).contains(&built.get()),
-                "built {} rows",
-                built.get()
-            );
-        }
-        host.update(vcx, |host, cx| {
-            host.scroll.scroll_to(ListOffset {
-                item_ix: 5000,
-                offset_in_item: px(0.),
-            });
-            cx.notify();
-        });
-        vcx.update(|window, cx| {
-            window.draw(cx).clear(cx);
-        });
-        let standard = vcx
-            .debug_bounds("fm-job-5000")
-            .expect("anchored row is visible");
-        let standard_viewport = vcx
-            .debug_bounds("fm-queue-rows")
-            .expect("queue viewport is visible");
-        built.set(0);
-        host.update(vcx, |host, cx| {
-            host.metrics = UiMetrics::new(UiDensity::Compact);
-            host.scroll.remeasure();
-            cx.notify();
-        });
-        vcx.update(|window, cx| {
-            window.draw(cx).clear(cx);
-        });
-        let compact = vcx
-            .debug_bounds("fm-job-5000")
-            .expect("anchor survives density change");
-        let compact_viewport = vcx
-            .debug_bounds("fm-queue-rows")
-            .expect("queue viewport remains visible");
-        assert!(compact.size.height < standard.size.height);
-        // The header also becomes shorter, moving the whole viewport upward.
-        // Preserve the row's position within that viewport, not on the window.
-        assert_eq!(
-            compact.top() - compact_viewport.top(),
-            standard.top() - standard_viewport.top()
-        );
-        assert_eq!(
-            host.read_with(vcx, |host, _| host.scroll.logical_scroll_top().item_ix),
-            5000
-        );
-        assert!((1..100).contains(&built.get()));
-    }
 }

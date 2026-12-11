@@ -2046,6 +2046,11 @@
     "uploadPrompt": "远程文件已修改，是否上传更改？"
   },
   "fileManager": {
+    "queueDetails": "传输详情",
+    "queueScope": "任务范围",
+    "managerJobs": "文件管理器任务",
+    "allTransfers": "所有传输",
+    "queueEmptyFilter": "没有符合此筛选的任务",
     "leftSide": "左侧",
     "rightSide": "右侧",
     "copyToPane": "复制到%{side}（%{target}）",

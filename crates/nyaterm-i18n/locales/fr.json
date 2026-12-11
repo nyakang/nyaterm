@@ -2046,6 +2046,11 @@
     "uploadPrompt": "Fichier distant modifié. Téléverser les modifications ?"
   },
   "fileManager": {
+    "queueDetails": "Détails du transfert",
+    "queueScope": "Portée des tâches",
+    "managerJobs": "Tâches du gestionnaire de fichiers",
+    "allTransfers": "Tous les transferts",
+    "queueEmptyFilter": "Aucune tâche ne correspond à ce filtre",
     "leftSide": "la gauche",
     "rightSide": "la droite",
     "copyToPane": "Copier vers %{side} (%{target})",

@@ -2046,6 +2046,11 @@
     "uploadPrompt": "Remote file changed. Upload changes?"
   },
   "fileManager": {
+    "queueDetails": "Transfer details",
+    "queueScope": "Task scope",
+    "managerJobs": "File manager tasks",
+    "allTransfers": "All transfers",
+    "queueEmptyFilter": "No tasks match this filter",
     "leftSide": "left",
     "rightSide": "right",
     "copyToPane": "Copy to %{side} (%{target})",

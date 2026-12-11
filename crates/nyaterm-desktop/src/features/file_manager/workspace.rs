@@ -21,6 +21,7 @@ pub(super) struct FileManagerQueuePresentation {
     pub dirty: bool,
     pub active_count: usize,
     pub failed_count: usize,
+    pub completed_count: usize,
 }
 
 impl Default for FileManagerQueuePresentation {
@@ -33,6 +34,7 @@ impl Default for FileManagerQueuePresentation {
             dirty: true,
             active_count: 0,
             failed_count: 0,
+            completed_count: 0,
         }
     }
 }

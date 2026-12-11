@@ -2046,6 +2046,11 @@
     "uploadPrompt": "원격 파일이 변경되었습니다. 변경 사항을 업로드할까요?"
   },
   "fileManager": {
+    "queueDetails": "전송 세부 정보",
+    "queueScope": "작업 범위",
+    "managerJobs": "파일 관리자 작업",
+    "allTransfers": "모든 전송",
+    "queueEmptyFilter": "이 필터와 일치하는 작업이 없습니다",
     "leftSide": "왼쪽",
     "rightSide": "오른쪽",
     "copyToPane": "%{side}(으)로 복사 (%{target})",
