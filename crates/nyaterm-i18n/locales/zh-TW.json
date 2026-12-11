@@ -2046,6 +2046,11 @@
     "uploadPrompt": "遠端檔案已修改，是否上傳變更？"
   },
   "fileManager": {
+    "queueDetails": "傳輸詳情",
+    "queueScope": "工作範圍",
+    "managerJobs": "檔案管理員工作",
+    "allTransfers": "所有傳輸",
+    "queueEmptyFilter": "沒有符合此篩選的工作",
     "leftSide": "左側",
     "rightSide": "右側",
     "copyToPane": "複製到%{side}（%{target}）",

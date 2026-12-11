@@ -2046,6 +2046,11 @@
     "uploadPrompt": "リモートファイルが変更されました。変更をアップロードしますか？"
   },
   "fileManager": {
+    "queueDetails": "転送の詳細",
+    "queueScope": "タスクの範囲",
+    "managerJobs": "ファイルマネージャーのタスク",
+    "allTransfers": "すべての転送",
+    "queueEmptyFilter": "この条件に一致するタスクはありません",
     "leftSide": "左側",
     "rightSide": "右側",
     "copyToPane": "%{side}にコピー（%{target}）",

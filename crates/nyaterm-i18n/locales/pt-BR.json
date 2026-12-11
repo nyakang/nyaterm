@@ -2046,6 +2046,11 @@
     "uploadPrompt": "Arquivo remoto alterado. Carregar alterações?"
   },
   "fileManager": {
+    "queueDetails": "Detalhes da transferência",
+    "queueScope": "Escopo das tarefas",
+    "managerJobs": "Tarefas do gerenciador de arquivos",
+    "allTransfers": "Todas as transferências",
+    "queueEmptyFilter": "Nenhuma tarefa corresponde a este filtro",
     "leftSide": "esquerda",
     "rightSide": "certo",
     "copyToPane": "Copiar para %{side} (%{target})",
