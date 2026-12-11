@@ -2375,14 +2375,6 @@
   "networktools": {
     "common": {
       "panel": {
-    "historyAll": "All",
-    "historyAutomatic": "AI / MCP",
-    "historyFill": "Fill terminal",
-    "historyFilled": "Command filled; press Enter to execute",
-    "historyInputChanged": "The terminal or input changed, or safe paste is unavailable. Reopen the command or copy it.",
-    "historyManual": "Manual",
-    "historyPreview": "Review command",
-    "historySent": "Sent",
         "listening": "Listening on %{addr}",
         "notRunning": "Not running",
         "configure": "Configure",
@@ -2621,6 +2613,14 @@
     "unsaved": "Unsaved"
   },
   "panel": {
+    "historyAll": "All",
+    "historyAutomatic": "AI / MCP",
+    "historyFill": "Fill terminal",
+    "historyFilled": "Command filled; press Enter to execute",
+    "historyInputChanged": "The terminal or input changed, or safe paste is unavailable. Reopen the command or copy it.",
+    "historyManual": "Manual",
+    "historyPreview": "Review command",
+    "historySent": "Sent",
     "activeSessions": "Sessions",
     "notes": "Notes",
     "floatingMode": "Floating Panels",
