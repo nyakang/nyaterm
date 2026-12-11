@@ -740,6 +740,11 @@ impl ConnectionStore {
             ),
             minimize_to_tray: json_bool(&value, &["general", "minimize_to_tray"], false),
             confirm_on_close: json_bool(&value, &["general", "confirm_on_close"], true),
+            action_layouts: json_path(&value, &["general", "action_layouts"])
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()?
+                .unwrap_or_default(),
             connection_type_layout: json_path(&value, &["general", "connection_type_layout"])
                 .cloned()
                 .map(serde_json::from_value)
@@ -1920,6 +1925,16 @@ impl ConnectionStore {
             &mut value,
             &["general", "open_new_connection_after_save"],
             serde_json::Value::Bool(settings.open_new_connection_after_save),
+        );
+        if let Some(layouts) = json_path(&value, &["general", "action_layouts"]) {
+            serde_json::from_value::<nyaterm_core::models::settings::action_layout::ActionLayouts>(
+                layouts.clone(),
+            )?;
+        }
+        set_nested_json_value(
+            &mut value,
+            &["general", "action_layouts"],
+            serde_json::to_value(&settings.action_layouts)?,
         );
         // Validate the existing layout before replacing any user preferences.
         if let Some(layout) = json_path(&value, &["general", "connection_type_layout"]) {

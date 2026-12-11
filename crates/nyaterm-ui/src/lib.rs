@@ -1,5 +1,7 @@
 //! Shared GPUI theme tokens and reusable presentation widgets for NyaTerm.
 
+pub mod action_layout;
+
 mod app_menu_bar;
 mod button;
 pub mod chat;
@@ -54,6 +56,7 @@ pub use dialog::{
     NyaConfirmDialog, NyaDialog, NyaDialogFooter, NyaDialogHandle, NyaDialogWindowExt,
 };
 pub use document_editor::{NyaDocumentEditor, NyaDocumentEditorEvent, NyaDocumentEditorState};
+pub use gpui_kit::component::FocusTrapElement as NyaFocusTrap;
 pub use gpui_kit::component::Icon as NyaIcon;
 pub use gpui_kit::component::collapsible::Collapsible as NyaCollapsible;
 pub use gpui_kit::component::color_picker::{

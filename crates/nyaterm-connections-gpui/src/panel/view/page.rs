@@ -654,6 +654,61 @@ fn connections_search_bar(
             (Some(compact.into_any_element()), None)
         };
 
+    let mut buttons = std::collections::BTreeMap::new();
+    buttons.insert(
+        "sort",
+        icon_action_button_styled(
+            palette,
+            "connections-sort",
+            sort_label,
+            sort_tooltip,
+            sort_tint,
+            sort_flipped,
+            cx.listener(|panel, _, _, cx| {
+                panel.dispatch(A::CycleSort, None, cx);
+            }),
+        )
+        .into_any_element(),
+    );
+    buttons.insert(
+        "temporary_ssh",
+        icon_action_button(
+            palette,
+            "connections-temp-ssh",
+            "icons/conn/flash.svg",
+            t!("temporarySsh.title"),
+            cx.listener(|panel, _, window, cx| {
+                panel.dispatch(A::TemporarySsh, Some(window), cx);
+            }),
+        )
+        .into_any_element(),
+    );
+    buttons.insert(
+        "new_folder",
+        icon_action_button(
+            palette,
+            "connections-new-group",
+            "icons/fe/new-folder.svg",
+            t!("savedConnections.newFolder"),
+            cx.listener(|panel, _, window, cx| {
+                panel.dispatch(A::NewGroup, Some(window), cx);
+            }),
+        )
+        .into_any_element(),
+    );
+    buttons.insert(
+        "new_connection",
+        icon_action_button(
+            palette,
+            "connections-new",
+            "icons/conn/add.svg",
+            t!("savedConnections.newConnection"),
+            cx.listener(|panel, _, window, cx| {
+                panel.dispatch(A::NewConnection, Some(window), cx);
+            }),
+        )
+        .into_any_element(),
+    );
     // Tauri search strip: px-2 py-1.5, input h-7.
     div()
         .relative()
@@ -667,44 +722,7 @@ fn connections_search_bar(
         .bg(chrome.transparent_section_header)
         .child(div().flex_1().min_w_0().children(compact_search))
         // Count lives in PanelHeader (Tauri).
-        .child(icon_action_button_styled(
-            palette,
-            "connections-sort",
-            sort_label,
-            sort_tooltip,
-            sort_tint,
-            sort_flipped,
-            cx.listener(|panel, _, _, cx| {
-                panel.dispatch(A::CycleSort, None, cx);
-            }),
-        ))
-        .child(icon_action_button(
-            palette,
-            "connections-temp-ssh",
-            "icons/conn/flash.svg",
-            t!("temporarySsh.title"),
-            cx.listener(|panel, _, window, cx| {
-                panel.dispatch(A::TemporarySsh, Some(window), cx);
-            }),
-        ))
-        .child(icon_action_button(
-            palette,
-            "connections-new-group",
-            "icons/fe/new-folder.svg",
-            t!("savedConnections.newFolder"),
-            cx.listener(|panel, _, window, cx| {
-                panel.dispatch(A::NewGroup, Some(window), cx);
-            }),
-        ))
-        .child(icon_action_button(
-            palette,
-            "connections-new",
-            "icons/conn/add.svg",
-            t!("savedConnections.newConnection"),
-            cx.listener(|panel, _, window, cx| {
-                panel.dispatch(A::NewConnection, Some(window), cx);
-            }),
-        ))
+        .children(snapshot.key.toolbar_layout().visible(nyaterm_core::models::settings::action_layout::ActionSurface::ConnectionsToolbar.catalog()).into_iter().filter_map(|id| buttons.remove(id)))
         .child(more_menu)
         .children(expanded_search)
 }

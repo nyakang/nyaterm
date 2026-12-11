@@ -27,7 +27,7 @@ pub(in crate::features) fn panel_handlers(
 }
 
 impl NyaTermApp {
-    fn handle_connection_panel_action(
+    pub(super) fn handle_connection_panel_action(
         &mut self,
         action: A,
         window: Option<&mut Window>,

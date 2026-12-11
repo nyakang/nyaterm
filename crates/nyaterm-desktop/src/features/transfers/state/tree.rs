@@ -758,6 +758,16 @@ impl super::TransferFeatureState {
     pub(in crate::features) fn selected_tree_row(&self, session: &str) -> Option<TransferTreeRow> {
         self.tree.selected_row(session)
     }
+    pub(in crate::features) fn tree_selection_matches(
+        &self,
+        session: &str,
+        selection: &HashSet<String>,
+    ) -> bool {
+        self.tree
+            .sessions
+            .get(session)
+            .map_or(selection.is_empty(), |state| &state.selected == selection)
+    }
     pub(in crate::features) fn selected_tree_entries(&self, session: &str) -> Vec<SftpFileEntry> {
         self.tree.selected_entries(session)
     }

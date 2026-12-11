@@ -112,8 +112,58 @@ impl NyaTermApp {
     ) -> Vec<NyaMenuItem> {
         let ids = self.selected_connection_menu_ids();
         let has_connections = !self.connection_state.connections().is_empty();
+        use nyaterm_connections_gpui::panel::actions::ConnectionPanelAction as A;
+        use nyaterm_core::models::settings::action_layout::ActionSurface;
+        let surface = ActionSurface::ConnectionsToolbar;
+        let (_, overflow) = self
+            .settings
+            .summary()
+            .action_layouts
+            .connections_toolbar
+            .toolbar(surface.catalog(), usize::MAX);
+        let toolbar = overflow
+            .into_iter()
+            .map(|id| {
+                let (label, icon) = match id {
+                    "sort" => (
+                        match self.connection_state.list_sort_mode() {
+                            nyaterm_core::connection_list::ConnectionSortMode::Default => {
+                                "savedConnections.sortDefault"
+                            }
+                            nyaterm_core::connection_list::ConnectionSortMode::NameAsc => {
+                                "savedConnections.sortNameAsc"
+                            }
+                            nyaterm_core::connection_list::ConnectionSortMode::NameDesc => {
+                                "savedConnections.sortNameDesc"
+                            }
+                        },
+                        "icons/conn/sort.svg",
+                    ),
+                    "temporary_ssh" => ("temporarySsh.title", "icons/conn/flash.svg"),
+                    "new_folder" => ("savedConnections.newFolder", "icons/fe/new-folder.svg"),
+                    _ => ("savedConnections.newConnection", "icons/conn/add.svg"),
+                };
+                NyaMenuItem::action(rust_i18n::t!(label))
+                    .icon(icon)
+                    .on_click(cx.listener(move |app, _, window, cx| {
+                        let action = match id {
+                            "sort" => A::CycleSort,
+                            "temporary_ssh" => A::TemporarySsh,
+                            "new_folder" => A::NewGroup,
+                            _ => A::NewConnection,
+                        };
+                        app.handle_connection_panel_action(action, Some(window), cx);
+                        app.defer_connection_panel_snapshot_flush(cx);
+                    }))
+            })
+            .collect();
+        let customize = NyaMenuItem::action(rust_i18n::t!("settings.customizeActions"))
+            .icon("icons/settings.svg")
+            .on_click(
+                cx.listener(move |app, _, _, cx| app.open_action_layout_settings(surface, cx)),
+            );
         self.connection_menu_builder(cx)
-            .connection_more_menu_items(ids, has_connections)
+            .connection_more_menu_items_with_toolbar(ids, has_connections, toolbar, Some(customize))
     }
     pub(in crate::features::pages::connections) fn connection_context_menu_items(
         &mut self,
@@ -175,6 +225,62 @@ mod tests {
     use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
     use crate::features::NyaTermApp;
     use crate::features::test_support::app_with_visible_local_session;
+
+    #[test]
+    fn action_layouts_move_unpinned_connection_buttons_to_more_and_keep_clear_last() {
+        use nyaterm_core::models::settings::action_layout::{ActionSurface, LayoutEdit};
+        let root = TestTempDir::new("nyaterm-connection-toolbar-menu");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, root.path(), "local");
+        app.update(&mut cx, |app, cx| {
+            let connection: SavedConnection = serde_json::from_value(
+                serde_json::json!({"id":"saved", "name":"saved", "type":"ssh", "host":"localhost"}),
+            )
+            .unwrap();
+            app.connection_state
+                .replace_loaded(vec![connection], Vec::new());
+            for id in ActionSurface::ConnectionsToolbar.catalog() {
+                app.settings.edit_action_layout(
+                    ActionSurface::ConnectionsToolbar,
+                    LayoutEdit::Visibility {
+                        id: (*id).into(),
+                        visible: false,
+                    },
+                );
+            }
+            app.settings.edit_action_layout(
+                ActionSurface::ConnectionsToolbar,
+                LayoutEdit::Move {
+                    id: "new_connection".into(),
+                    index: 0,
+                },
+            );
+            let items = app.connection_more_menu_items(cx);
+            let labels: Vec<_> = items.iter().map(NyaMenuItem::test_label).collect();
+            assert_eq!(labels[0], rust_i18n::t!("savedConnections.newConnection"));
+            for key in [
+                "savedConnections.newConnection",
+                "savedConnections.newFolder",
+                "temporarySsh.title",
+                "savedConnections.sortDefault",
+                "settings.customizeActions",
+            ] {
+                assert_eq!(
+                    labels
+                        .iter()
+                        .filter(|label| **label == rust_i18n::t!(key))
+                        .count(),
+                    1
+                );
+            }
+            assert_eq!(
+                *labels.last().unwrap(),
+                rust_i18n::t!("savedConnections.clearAll")
+            );
+            assert!(items.last().unwrap().test_presentation().5);
+        });
+    }
 
     #[test]
     fn file_manager_menu_targets_only_single_ssh_connections_and_respects_sftp_policy() {

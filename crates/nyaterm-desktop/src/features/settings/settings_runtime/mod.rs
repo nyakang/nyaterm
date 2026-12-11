@@ -2,6 +2,7 @@ use gpui::Context;
 
 use crate::features::NyaTermApp;
 
+mod action_layouts;
 mod helpers;
 
 pub(super) mod draft;

@@ -54,6 +54,7 @@ pub struct ConnectionChrome {
 /// boundaries rather than trusting this.
 #[derive(Clone, Debug)]
 pub struct ConnectionListKey {
+    toolbar_layout: nyaterm_core::models::settings::action_layout::ActionLayout,
     rows: ConnectionListRowsKey,
     selection: Arc<HashSet<String>>,
     keyboard_active: Option<String>,
@@ -65,6 +66,17 @@ pub struct ConnectionListKey {
 }
 
 impl ConnectionListKey {
+    pub fn with_toolbar_layout(
+        mut self,
+        layout: nyaterm_core::models::settings::action_layout::ActionLayout,
+    ) -> Self {
+        self.toolbar_layout = layout;
+        self
+    }
+    pub fn toolbar_layout(&self) -> &nyaterm_core::models::settings::action_layout::ActionLayout {
+        &self.toolbar_layout
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         rows: ConnectionListRowsKey,
@@ -77,6 +89,7 @@ impl ConnectionListKey {
         chrome: ConnectionChrome,
     ) -> Self {
         Self {
+            toolbar_layout: Default::default(),
             rows,
             selection,
             keyboard_active,
@@ -103,6 +116,7 @@ impl PartialEq for ConnectionListKey {
         // contents changing costs one redundant rebuild, which is the safe direction
         // to be wrong in.
         Arc::ptr_eq(&self.selection, &other.selection)
+            && self.toolbar_layout == other.toolbar_layout
             && self.rows == other.rows
             && self.keyboard_active == other.keyboard_active
             && self.hovered_group == other.hovered_group

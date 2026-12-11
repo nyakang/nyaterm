@@ -161,6 +161,21 @@ impl NyaTermApp {
                     || clipboard.source == crate::features::transfers::file_operations::FileOperationEndpoint::Local && self.session.active_file_browser_backend() == Some(nyaterm_files::file_browser::FileBrowserBackendKind::Local))
         }).map(|clipboard| clipboard.entries.iter().map(|entry| entry.identity_key()).collect()).unwrap_or_default();
         let browser = TransferBrowserPresentation {
+            toolbar_layout: self
+                .settings
+                .summary()
+                .action_layouts
+                .file_browser_toolbar
+                .clone(),
+            toolbar_target: Arc::new(super::browser::toolbar::ToolbarTarget {
+                session: active_session_id.clone(),
+                view_mode,
+                tree_selection: tree.selected.clone(),
+                path: browser.path.clone(),
+                raw_path: browser.raw_path_token.clone(),
+                selected: browser.selected_remote_path.clone(),
+                selection: browser.selected_remote_paths.clone(),
+            }),
             upload_shortcut: self.display_shortcut_for("fileExplorer.upload", "F3"),
             download_shortcut: self.display_shortcut_for("fileExplorer.downloadSelected", "F4"),
             cut_paths,

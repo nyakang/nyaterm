@@ -84,6 +84,13 @@ impl NyaTermApp {
             self.connection_state.list_search_is_expanded(),
             self.connection_state.import_report().cloned(),
             self.connection_chrome(),
+        )
+        .with_toolbar_layout(
+            self.settings
+                .summary()
+                .action_layouts
+                .connections_toolbar
+                .clone(),
         );
 
         let panel = self.connection_panel.clone();

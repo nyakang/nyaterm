@@ -7,6 +7,14 @@ use nyaterm_core::{
 };
 
 impl SettingsFeatureState {
+    pub(in crate::features) fn edit_action_layout(
+        &mut self,
+        surface: nyaterm_core::models::settings::action_layout::ActionSurface,
+        edit: nyaterm_core::models::settings::action_layout::LayoutEdit,
+    ) -> bool {
+        self.summary.action_layouts.edit(surface, edit)
+    }
+
     pub(in crate::features) fn mark_draft_domain_dirty(
         &mut self,
         domain: SettingsPersistenceDomain,

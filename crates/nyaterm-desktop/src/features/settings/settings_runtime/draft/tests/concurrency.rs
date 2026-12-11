@@ -676,3 +676,100 @@ fn cancelling_settings_restores_real_edits_and_preserves_live_navigation() {
         );
     });
 }
+
+#[test]
+fn action_layouts_apply_cancel_and_reset_update_live_panels_and_persistence() {
+    use nyaterm_core::models::settings::action_layout::{ActionSurface, LayoutEdit};
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx);
+    let stored = |cx: &mut TestAppContext| {
+        app.update(cx, |app, _| {
+            app.store_blocking_client()
+                .request_fn(nyaterm_store::StoreDomain::Settings, |store| {
+                    store.load_app_settings_summary()
+                })
+                .unwrap()
+                .action_layouts
+        })
+    };
+    let baseline = stored(&mut cx);
+    app.update(&mut cx, |app, cx| {
+        app.begin_settings_draft(cx);
+        for surface in ActionSurface::ALL {
+            app.edit_action_layout(
+                surface,
+                LayoutEdit::Visibility {
+                    id: surface.catalog()[0].into(),
+                    visible: false,
+                },
+                cx,
+            );
+            app.edit_action_layout(
+                surface,
+                LayoutEdit::Move {
+                    id: surface.catalog().last().unwrap().to_string(),
+                    index: 0,
+                },
+                cx,
+            );
+        }
+        assert!(app.settings_draft_dirty());
+    });
+    cx.run_until_parked();
+    assert_eq!(stored(&mut cx), baseline);
+    app.update(&mut cx, |app, cx| {
+        let expected = &app.settings.summary().action_layouts;
+        assert_eq!(
+            app.connection_panel
+                .read(cx)
+                .snapshot_key()
+                .unwrap()
+                .toolbar_layout(),
+            &expected.connections_toolbar
+        );
+        assert_eq!(
+            app.transfer_panel.read(cx).toolbar_layout_for_test(),
+            &expected.file_browser_toolbar
+        );
+        app.cancel_settings(cx);
+        assert_eq!(app.settings.summary().action_layouts, baseline);
+        assert_eq!(
+            app.connection_panel
+                .read(cx)
+                .snapshot_key()
+                .unwrap()
+                .toolbar_layout(),
+            &baseline.connections_toolbar
+        );
+        assert_eq!(
+            app.transfer_panel.read(cx).toolbar_layout_for_test(),
+            &baseline.file_browser_toolbar
+        );
+        app.begin_settings_draft(cx);
+        for surface in ActionSurface::ALL {
+            app.edit_action_layout(
+                surface,
+                LayoutEdit::Visibility {
+                    id: surface.catalog()[0].into(),
+                    visible: false,
+                },
+                cx,
+            );
+        }
+        app.apply_settings_draft(false, cx);
+    });
+    finish_settings_apply(&app, &mut cx);
+    let saved = stored(&mut cx);
+    for surface in ActionSurface::ALL {
+        assert!(!saved.get(surface).is_visible(surface.catalog()[0]));
+    }
+    app.update(&mut cx, |app, cx| {
+        for surface in ActionSurface::ALL {
+            app.edit_action_layout(surface, LayoutEdit::Reset, cx);
+        }
+        app.cancel_settings(cx);
+        assert_eq!(app.settings.summary().action_layouts, saved);
+    });
+    assert_eq!(stored(&mut cx), saved);
+}

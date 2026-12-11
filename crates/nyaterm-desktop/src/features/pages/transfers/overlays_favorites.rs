@@ -5,7 +5,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
     rgb,
 };
-use nyaterm_ui::{NyaCompactMenuRow, NyaScrollable};
+use nyaterm_ui::{NyaCompactMenuRow, NyaFocusTrap, NyaScrollable};
 
 use crate::features::NyaTermApp;
 use crate::models::TransferBrowserFavoritesMenuState;
@@ -172,10 +172,11 @@ impl NyaTermApp {
                                     );
                                 }
                             }
-                            _ => {}
+                            _ => return,
                         }
                         cx.stop_propagation();
                     }))
+                    .on_key_down(|_, _, cx| cx.stop_propagation())
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .on_aux_click(|_, _, cx| cx.stop_propagation())
                     .child(NyaCompactMenuRow::new(
@@ -217,7 +218,10 @@ impl NyaTermApp {
                                     ),
                             )
                             .vertical_scrollbar(&state.scroll),
-                    ),
+                    )
+                    // Root's Tab actions run before raw key handlers. Keep them in the
+                    // menu even when a toolbar dropdown adds an outside tab stop.
+                    .focus_trap("transfer-browser-favorites-focus", &state.focus),
             )
             .into_any_element()
     }

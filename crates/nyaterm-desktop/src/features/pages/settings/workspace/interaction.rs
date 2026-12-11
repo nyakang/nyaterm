@@ -55,10 +55,12 @@ impl SettingsPanel {
             .summary()
             .interaction_command_suggestions_enabled;
 
+        let action_layouts = self.action_layouts_settings_section(cx);
         div()
             .flex()
             .flex_col()
             .gap_6()
+            .child(action_layouts)
             .child(settings_search_item(
                 "settings.interactionClipboardMouse",
                 settings_preference_section(
