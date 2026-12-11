@@ -1,7 +1,9 @@
 //! One application-owned clipboard connection outlives individual RDP helpers.
 //! All OS clipboard and cache operations run on this worker, never in GPUI.
 use std::collections::HashMap;
+use std::fs::OpenOptions;
 use std::hash::{Hash, Hasher};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -190,8 +192,15 @@ impl ClipboardPort for arboard::Clipboard {
             Ok(paths) if !paths.is_empty() => {
                 return Ok(system_snapshot(ClipboardContent::Files(paths)));
             }
-            Ok(_) | Err(arboard::Error::ContentNotAvailable) => {}
-            Err(_) => return Err("Cannot read the system file clipboard; retrying".into()),
+            // On non-Windows platforms (X11/Wayland), arboard's file-list
+            // read uses CF_HDROP / text/uri-list clipboard formats that are
+            // rarely present. When the clipboard contains only plain text,
+            // file_list() can return any arboard error (XCB connection,
+            // missing format, etc.), not just ContentNotAvailable. Treat
+            // *any* file-list failure as "no files" and fall through to the
+            // text branch. Returning Err here would pin the worker in a
+            // permanent retry loop and break all clipboard propagation.
+            Ok(_) | Err(_) => {}
         }
         match self.get_text() {
             Ok(text) => Ok(system_snapshot(ClipboardContent::Text(text))),
@@ -454,7 +463,21 @@ fn run(
         if let Some((id, _)) = &current.owner
             && clipboard.is_none()
         {
-            clipboard = arboard::Clipboard::new().ok();
+            let clip_res = arboard::Clipboard::new();
+            {
+                let _ = (|| -> std::io::Result<()> {
+                    let mut f = OpenOptions::new()
+                        .create(true).append(true)
+                        .open("/tmp/nyaterm-clip.log")?;
+                    writeln!(f,
+                        "[WORKER] Clipboard::new() => is_ok={}, DISPLAY={:?}, WAYLAND={:?}",
+                        clip_res.is_ok(),
+                        std::env::var("DISPLAY").ok(),
+                        std::env::var("WAYLAND_DISPLAY").ok(),
+                    )
+                })();
+            }
+            clipboard = clip_res.ok();
             if clipboard.is_none() {
                 let error = "System clipboard unavailable; retrying".to_string();
                 if last_read_error.as_ref() != Some(&error) {
@@ -473,6 +496,12 @@ fn run(
                 Err(error) => {
                     if last_read_error.as_ref() != Some(&error) {
                         report(id, None, error.clone());
+                        let _ = (|| -> std::io::Result<()> {
+                            let mut f = OpenOptions::new()
+                                .create(true).append(true)
+                                .open("/tmp/nyaterm-clip.log")?;
+                            writeln!(f, "[WORKER] clipboard read error: {}", error)
+                        })();
                     }
                     last_read_error = Some(error);
                     false
@@ -498,7 +527,6 @@ fn run(
                 } if event_epoch == current.epoch => {
                     if observed.in_flight.is_some_and(|(r, _)| r == revision) && accepted {
                         observed.sent = revision;
-                        observed.reported = revision;
                         observed.in_flight = None;
                         last_error = None;
                     }
@@ -564,6 +592,19 @@ fn run(
         {
             observed.reported = observed.revision;
         }
+        // [WORKER-DEBUG] Log observation state
+        {
+            let _ = (|| -> std::io::Result<()> {
+                let mut f = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open("/tmp/nyaterm-clip.log")?;
+                writeln!(f,
+                    "[WORKER] obs: sent={} rev={} reported={} in_flight={:?} active={} read_ok={}",
+                    observed.sent, observed.revision, observed.reported, observed.in_flight, current.active, read_ok
+                )
+            })();
+        }
         if current.active
             && read_ok
             && observed.sent != observed.revision
@@ -574,6 +615,15 @@ fn run(
             && let Some((id, _)) = &current.owner
             && let Some(content) = &observed.content
         {
+            {
+                let _ = (|| -> std::io::Result<()> {
+                    let mut f = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open("/tmp/nyaterm-clip.log")?;
+                    writeln!(f, "[WORKER] >>> sending Snapshot rev={}", observed.revision)
+                })();
+            }
             match manager.send_managed_clipboard(
                 id,
                 ClipboardCommand::Snapshot {
@@ -582,9 +632,25 @@ fn run(
                     content: content.clone(),
                 },
             ) {
-                Ok(()) => observed.in_flight = Some((observed.revision, Instant::now())),
+                Ok(()) => {
+                    observed.in_flight = Some((observed.revision, Instant::now()));
+                    let _ = (|| -> std::io::Result<()> {
+                        let mut f = std::fs::OpenOptions::new()
+                            .create(true)
+                            .append(true)
+                            .open("/tmp/nyaterm-clip.log")?;
+                        writeln!(f, "[WORKER] Snapshot sent OK")
+                    })();
+                }
                 Err(error) => {
                     observed.in_flight = Some((observed.revision, Instant::now()));
+                    let _ = (|| -> std::io::Result<()> {
+                        let mut f = std::fs::OpenOptions::new()
+                            .create(true)
+                            .append(true)
+                            .open("/tmp/nyaterm-clip.log")?;
+                        writeln!(f, "[WORKER] Snapshot sent FAIL: {}", error.message)
+                    })();
                     if last_error.as_ref() != Some(&error.message) {
                         report(id, None, error.message.clone());
                     }
