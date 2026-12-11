@@ -1,4 +1,152 @@
 //! Real WKWebView regression probe; the harness runs on AppKit's main thread.
+#[cfg(any(target_os = "macos", test))]
+mod fixture {
+    use std::io::{self, BufRead, BufReader, Read, Write};
+    use std::net::TcpStream;
+
+    pub(super) fn serve(mut stream: TcpStream) -> io::Result<()> {
+        // Darwin can inherit O_NONBLOCK from the listener. Every accepted
+        // connection must finish reading its headers before we choose a page.
+        stream.set_nonblocking(false)?;
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(2)))?;
+        stream.set_write_timeout(Some(std::time::Duration::from_secs(2)))?;
+        let response = response(&mut stream)?;
+        stream.write_all(response.as_bytes())
+    }
+
+    fn response(reader: impl Read) -> io::Result<String> {
+        let mut reader = BufReader::new(reader.take(8192));
+        let mut request = String::new();
+        loop {
+            let start = request.len();
+            if reader.read_line(&mut request)? == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "incomplete fixture request",
+                ));
+            }
+            if &request[start..] == "\r\n" {
+                break;
+            }
+        }
+        let path = request
+            .lines()
+            .next()
+            .and_then(|line| line.split_whitespace().nth(1));
+        let seed = path == Some("/seed");
+        let late_title = path == Some("/late-title");
+        let retained = request.lines().skip(1).any(|line| {
+            line.split_once(':').is_some_and(|(name, value)| {
+                name.eq_ignore_ascii_case("cookie")
+                    && value
+                        .split(';')
+                        .any(|cookie| cookie.trim() == "marker=retained")
+            })
+        });
+        let title = if seed {
+            "seed"
+        } else if late_title {
+            "waiting"
+        } else if retained {
+            "retained"
+        } else {
+            "isolated"
+        };
+        let cookie = if seed {
+            "Set-Cookie: marker=retained; Path=/\r\n"
+        } else {
+            ""
+        };
+        let script = if late_title {
+            "<script>window.addEventListener('load', () => setTimeout(() => { document.title = 'updated'; }, 100));</script>"
+        } else {
+            ""
+        };
+        let body = format!(
+            "<!doctype html><html><head><meta charset=\"utf-8\"><title>{title}</title></head><body>find this phrase{script}</body></html>"
+        );
+        Ok(format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n{cookie}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        ))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::io::{self, Cursor, Read, Write};
+        use std::net::{TcpListener, TcpStream};
+
+        use super::{response, serve};
+
+        struct Fragmented<'a>(Cursor<&'a [u8]>);
+
+        impl Read for Fragmented<'_> {
+            fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+                let count = output.len().min(1);
+                self.0.read(&mut output[..count])
+            }
+        }
+
+        #[test]
+        fn fragmented_requests_preserve_seed_and_cookie_checks() {
+            for (request, title) in [
+                ("GET /seed HTTP/1.1\r\nHost: localhost\r\n\r\n", "seed"),
+                (
+                    "GET /check HTTP/1.1\r\ncookie: other=1; marker=retained\r\n\r\n",
+                    "retained",
+                ),
+                ("GET /check HTTP/1.1\r\nHost: localhost\r\n\r\n", "isolated"),
+                (
+                    "GET /late-title HTTP/1.1\r\nHost: localhost\r\n\r\n",
+                    "waiting",
+                ),
+            ] {
+                let response = response(Fragmented(Cursor::new(request.as_bytes()))).unwrap();
+                assert!(response.contains(&format!("<title>{title}</title>")));
+                assert_eq!(response.contains("Set-Cookie:"), title == "seed");
+                assert_eq!(
+                    response.contains("document.title = 'updated'"),
+                    title == "waiting"
+                );
+                let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+                assert!(headers.contains(&format!("Content-Length: {}", body.len())));
+            }
+        }
+
+        #[test]
+        fn accepted_nonblocking_connections_are_served_to_completion() {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            client
+                .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                .unwrap();
+            let (stream, _) = listener.accept().unwrap();
+            // Model Darwin's inherited listener flags on every platform.
+            stream.set_nonblocking(true).unwrap();
+            let worker = std::thread::spawn(move || serve(stream));
+            client
+                .write_all(b"GET /seed HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                .unwrap();
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            worker.join().unwrap().unwrap();
+            assert!(response.contains("<title>seed</title>"));
+            assert!(response.contains("Set-Cookie: marker=retained;"));
+        }
+
+        #[test]
+        fn incomplete_or_oversized_headers_never_produce_a_fixture_page() {
+            for request in ["GET /seed HTTP/1.1\r\n".to_string(), "x".repeat(8193)] {
+                assert_eq!(
+                    response(request.as_bytes()).unwrap_err().kind(),
+                    io::ErrorKind::UnexpectedEof
+                );
+            }
+        }
+    }
+}
+
 #[cfg(not(target_os = "macos"))]
 fn main() {}
 
@@ -9,7 +157,6 @@ fn main() {
 
 #[cfg(target_os = "macos")]
 mod native {
-    use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -50,39 +197,11 @@ mod native {
         let stopping = stop.clone();
         let server = std::thread::spawn(move || {
             while !stopping.load(Ordering::Acquire) {
-                let Ok((mut stream, _)) = listener.accept() else {
+                let Ok((stream, _)) = listener.accept() else {
                     std::thread::sleep(Duration::from_millis(5));
                     continue;
                 };
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(2)))
-                    .unwrap();
-                let mut request = [0; 8192];
-                let Ok(count) = stream.read(&mut request) else {
-                    continue;
-                };
-                let request = String::from_utf8_lossy(&request[..count]);
-                let seed = request.starts_with("GET /seed ");
-                let title = if seed {
-                    "seed"
-                } else if request.contains("marker=retained") {
-                    "retained"
-                } else {
-                    "isolated"
-                };
-                let cookie = if seed {
-                    "Set-Cookie: marker=retained; Path=/\r\n"
-                } else {
-                    ""
-                };
-                let body = format!(
-                    "<html><head><title>{title}</title></head><body>find this phrase</body></html>"
-                );
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n{cookie}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
+                let _ = super::fixture::serve(stream);
             }
         });
         let profile = Profile::new();
@@ -100,6 +219,14 @@ mod native {
                 matches!(event, BrowserEvent::FindResult { found: true })
             });
         }
+        // Navigation callbacks alone miss titles updated after the load. This
+        // page changes its title on a timer and must reach the same event sink.
+        first
+            .send(BrowserCommand::Navigate {
+                url: format!("{base}late-title"),
+            })
+            .unwrap();
+        title(&first, "updated");
         close(&mut first);
         let mut restarted = open(parent, &profile, &format!("{base}check"));
         title(&restarted, "retained");
@@ -152,13 +279,16 @@ mod native {
         helper
     }
     fn title(helper: &BrowserHelper, expected: &str) {
-        wait(
-            helper,
-            expected,
-            |event| matches!(event, BrowserEvent::TitleChanged { title } if title == expected),
-        );
+        let mut title_seen = false;
+        let mut loaded = false;
+        wait(helper, expected, |event| {
+            title_seen |=
+                matches!(event, BrowserEvent::TitleChanged { title } if title == expected);
+            loaded |= matches!(event, BrowserEvent::LoadingFinished { success: true, .. });
+            title_seen && loaded
+        });
     }
-    fn wait(helper: &BrowserHelper, stage: &str, predicate: impl Fn(&BrowserEvent) -> bool) {
+    fn wait(helper: &BrowserHelper, stage: &str, mut predicate: impl FnMut(&BrowserEvent) -> bool) {
         eprintln!("WKWebView probe: waiting for {stage}");
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
