@@ -543,7 +543,7 @@ async fn read_snapshot(
 
 /// The high-level client preserves transport errors inside io::Error, but turns
 /// received WRITE status failures into plain Other errors. Only the latter have
-/// a definite response; a timeout must never be forgotten by a later flush.
+/// a definite response; a timeout must never be forgotten by a later drain.
 pub(super) fn confirmed_failure(error: &anyhow::Error) -> bool {
     if let Some(error) = error.downcast_ref::<russh_sftp::client::error::Error>() {
         return matches!(error, russh_sftp::client::error::Error::Status(_));

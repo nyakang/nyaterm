@@ -184,12 +184,15 @@ where
                 item_count_total: None,
             });
         }
-        let flushed = await_sftp_request(control, remote.flush()).await;
-        uncertain = flushed
+        // Confirm every WRITE before inspecting or restoring attributes. Ordinary
+        // uploads leave durable flushing to the server: File::flush also sends
+        // fsync, which can time out on slow storage after all bytes were accepted.
+        let acknowledged = await_sftp_request(control, remote.drain_writes()).await;
+        uncertain = acknowledged
             .as_ref()
             .err()
             .is_some_and(|error| !confirmed_failure(error));
-        flushed?;
+        acknowledged?;
         drained = true;
         let metadata = finish_upload_metadata(
             &remote,
@@ -240,7 +243,7 @@ where
     // timeout is permanently unsafe even if a later request could succeed.
     if !drained {
         for _ in 0..=64 {
-            match await_sftp_request(control, remote.flush()).await {
+            match await_sftp_request(control, remote.drain_writes()).await {
                 Ok(()) => {
                     drained = true;
                     break;
