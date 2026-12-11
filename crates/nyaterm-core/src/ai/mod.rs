@@ -1406,7 +1406,7 @@ pub fn truncate_preview(s: &str, max_len: usize) -> String {
             .take_while(|&i| i <= max_len)
             .last()
             .unwrap_or(0);
-        format!("{}...", &trimmed[..boundary])
+        format!("{}…", &trimmed[..boundary])
     }
 }
 

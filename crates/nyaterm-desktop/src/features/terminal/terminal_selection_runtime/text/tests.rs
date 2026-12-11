@@ -97,7 +97,7 @@ fn pending_menu_keeps_copy_enabled_and_copies_the_complete_selection_once() {
                 .3
         };
         assert!(!disabled("Copy"));
-        assert!(disabled("Find..."));
+        assert!(disabled("Find…"));
         assert!(disabled("Save as Quick Command"));
         assert!(!disabled("Paste"));
         assert!(matches!(
@@ -139,7 +139,7 @@ fn pending_menu_keeps_copy_enabled_and_copies_the_complete_selection_once() {
         assert!(
             !items
                 .iter()
-                .find(|item| item.test_label() == "Find...")
+                .find(|item| item.test_label() == "Find…")
                 .unwrap()
                 .test_presentation()
                 .3

@@ -1466,7 +1466,7 @@ fn chat_start_stream_and_finish_are_reduced_by_the_owner() {
     assert!(state.apply_chat_delta(job_id, &text_delta, reasoning_delta.as_deref()));
     assert_eq!(
         state.chat_response_preview(),
-        "Running AI Agent step...working"
+        "Running AI Agent step…working"
     );
     assert_eq!(
         state.chat_messages()[1].reasoning_content.as_deref(),
