@@ -5005,6 +5005,13 @@
     "tabDockSplitTop": "Split Top"
   },
   "terminalCtx": {
+    "encoding": "Character Encoding",
+    "encodingRestore": "Restore Connection Encoding",
+    "encodingChanged": "Encoding changed to %{encoding} for subsequent input and output. Existing text is unchanged.",
+    "encodingPendingInput": "Submit the pending Telnet input before changing encoding.",
+    "encodingAutoLogin": "Wait for Telnet automatic login to finish before changing encoding.",
+    "encodingUnavailable": "This terminal is no longer available for an encoding change.",
+    "encodingSwitching": "Changing terminal encoding; please wait.",
     "ruleSearch": "Search rules",
     "ruleBack": "Back to rules",
     "readHistoryChanged": "History changed. Reading position adjusted; input remains paused.",

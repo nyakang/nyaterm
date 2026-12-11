@@ -87,6 +87,7 @@ fn render_groups_and_invoke_menu() {
                 app.session.register_session_metadata(
                     &id,
                     SessionRuntimeMetadata {
+                        temporary_encoding: None,
                         confirmed_ssh_runtime_mode: None,
                         pending_ssh_startup_command: None,
                         ssh_config: None,

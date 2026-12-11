@@ -892,6 +892,99 @@ fn telnet_input_loopback(
 }
 
 #[test]
+fn telnet_encoding_change_preserves_pending_input_and_updates_character_backspace() {
+    use crate::terminal_encoding::TerminalEncodingChangeError;
+    use nyaterm_core::character_encoding::CharacterEncoding;
+
+    for raw_tcp in [false, true] {
+        let (manager, info, mut peer) = telnet_input_loopback(TelnetSessionConfig {
+            raw_tcp,
+            encoding: "UTF-8".into(),
+            local_line_edit: true,
+            local_echo: true,
+            enter_mode: crate::TelnetEnterMode::Cr,
+            ..Default::default()
+        });
+        manager.write(&info.id, "旧".as_bytes()).unwrap();
+        assert_eq!(
+            manager.set_terminal_encoding(&info.id, CharacterEncoding::Gbk),
+            Err(TerminalEncodingChangeError::PendingInput)
+        );
+        manager.write(&info.id, b"\r").unwrap();
+        let mut old = [0; 4];
+        peer.read_exact(&mut old).unwrap();
+        assert_eq!(old, "旧\r".as_bytes());
+        manager
+            .set_terminal_encoding(&info.id, CharacterEncoding::Gbk)
+            .unwrap();
+        manager.write(&info.id, &[0xb2, 0xe2, 0xca, 0xd4]).unwrap();
+        manager.write(&info.id, b"\x08\r").unwrap();
+        let mut edited = [0; 3];
+        peer.read_exact(&mut edited).unwrap();
+        assert_eq!(edited, [0xb2, 0xe2, b'\r']);
+        manager
+            .set_terminal_encoding(&info.id, CharacterEncoding::Utf8)
+            .unwrap();
+        manager.write(&info.id, "新\r".as_bytes()).unwrap();
+        let mut new = [0; 4];
+        peer.read_exact(&mut new).unwrap();
+        assert_eq!(new, "新\r".as_bytes());
+        manager.close(&info.id).unwrap();
+    }
+}
+
+#[test]
+fn telnet_encoding_change_waits_for_auto_login_without_mutating_configuration() {
+    use crate::session::ManagedSession;
+    use crate::terminal_encoding::TerminalEncodingChangeError;
+    use crate::transport_io::TelnetAutoLoginState;
+    use nyaterm_core::character_encoding::CharacterEncoding;
+
+    let (manager, info, _peer) = telnet_input_loopback(TelnetSessionConfig::default());
+    {
+        let mut sessions = manager.sessions.lock().unwrap();
+        let ManagedSession::Tcp(tcp) = sessions.get_mut(&info.id).unwrap() else {
+            panic!("telnet")
+        };
+        tcp.config.auto_login.enabled = true;
+        tcp.config.username = "fixture".into();
+        tcp.auto_login = Some(Arc::new(Mutex::new(
+            TelnetAutoLoginState::new(&tcp.config).unwrap(),
+        )));
+    }
+    assert_eq!(
+        manager.set_terminal_encoding(&info.id, CharacterEncoding::Gbk),
+        Err(TerminalEncodingChangeError::AutoLogin)
+    );
+    {
+        let sessions = manager.sessions.lock().unwrap();
+        let ManagedSession::Tcp(tcp) = &sessions[&info.id] else {
+            panic!("telnet")
+        };
+        assert_eq!(tcp.config.encoding, "UTF-8");
+    }
+    // Manual input ends automatic login and makes a subsequent change safe.
+    manager.write(&info.id, b"\r").unwrap();
+    manager
+        .set_terminal_encoding(&info.id, CharacterEncoding::Gbk)
+        .unwrap();
+    manager.close(&info.id).unwrap();
+}
+
+#[test]
+fn encoding_change_rejects_contended_transports_without_waiting_for_source_drain() {
+    use crate::terminal_encoding::TerminalEncodingChangeError;
+    use nyaterm_core::character_encoding::CharacterEncoding;
+
+    let manager = SessionManager::new();
+    let _writer = manager.sessions.lock().unwrap();
+    assert_eq!(
+        manager.set_terminal_encoding("busy", CharacterEncoding::Gbk),
+        Err(TerminalEncodingChangeError::Unavailable)
+    );
+}
+
+#[test]
 fn telnet_text_input_sends_configured_newlines_and_echoes_independently_in_both_transports() {
     for raw_tcp in [false, true] {
         for local_line_edit in [false, true] {

@@ -212,6 +212,7 @@ impl ActionSurface {
                 "recording",
                 "highlight",
                 "local_mode",
+                "encoding",
                 "extensions",
             ],
             Self::FileBrowserToolbar => &[
@@ -308,6 +309,22 @@ mod tests {
         layout.set_visible(&catalog, "refresh", false);
         assert!(layout.visible(&catalog).is_empty());
         assert_eq!(layout.toolbar(&catalog, 10), (vec![], catalog.to_vec()));
+    }
+
+    #[test]
+    fn saved_terminal_layouts_gain_encoding_without_rewriting_unknown_preferences() {
+        let raw = json!({"terminal_menu":{"order":["local_mode","future"],"hidden":["ai","future"],"future_option":true}});
+        let layouts: ActionLayouts = serde_json::from_value(raw.clone()).unwrap();
+        let visible = layouts
+            .terminal_menu
+            .visible(ActionSurface::TerminalMenu.catalog());
+        assert_eq!(visible.iter().filter(|id| **id == "encoding").count(), 1);
+        assert_eq!(visible[0], "local_mode");
+        assert!(!visible.contains(&"ai"));
+        assert_eq!(
+            serde_json::to_value(layouts).unwrap()["terminal_menu"],
+            raw["terminal_menu"]
+        );
     }
 }
 

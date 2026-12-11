@@ -100,6 +100,7 @@ mod tcp_keepalive;
 mod telnet_codec;
 mod telnet_input;
 mod telnet_prompts;
+pub mod terminal_encoding;
 pub mod tmux;
 #[cfg(all(test, windows))]
 mod windows_command_input_tests;

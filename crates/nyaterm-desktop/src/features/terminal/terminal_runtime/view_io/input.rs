@@ -27,6 +27,7 @@ pub(in crate::features) enum StagedQuickCommandWriteError {
 pub(in crate::features) enum TerminalInputBlockReason {
     ReadingMode,
     ProtocolTransfer,
+    EncodingChange,
 }
 
 impl From<TerminalInputBlockReason> for String {
@@ -38,6 +39,9 @@ impl From<TerminalInputBlockReason> for String {
             TerminalInputBlockReason::ProtocolTransfer => {
                 rust_i18n::t!("zmodem.inputBlocked").to_string()
             }
+            TerminalInputBlockReason::EncodingChange => {
+                rust_i18n::t!("terminalCtx.encodingSwitching").to_string()
+            }
         }
     }
 }
@@ -45,7 +49,8 @@ impl From<TerminalInputBlockReason> for StagedQuickCommandWriteError {
     fn from(reason: TerminalInputBlockReason) -> Self {
         match reason {
             TerminalInputBlockReason::ReadingMode => Self::ReadingMode,
-            TerminalInputBlockReason::ProtocolTransfer => Self::Failed(String::from(reason)),
+            TerminalInputBlockReason::ProtocolTransfer
+            | TerminalInputBlockReason::EncodingChange => Self::Failed(String::from(reason)),
         }
     }
 }
@@ -153,6 +158,9 @@ impl NyaTermApp {
         &self,
         session_id: &str,
     ) -> Result<(), TerminalInputBlockReason> {
+        if self.session.encoding_change_is_pending(session_id) {
+            return Err(TerminalInputBlockReason::EncodingChange);
+        }
         if self.terminal.local_mode.is_active_for(Some(session_id)) {
             return Err(TerminalInputBlockReason::ReadingMode);
         }
@@ -163,6 +171,13 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn active_terminal_input_blocked(&self) -> bool {
+        if self
+            .session
+            .active_id()
+            .is_some_and(|id| self.session.encoding_change_is_pending(id))
+        {
+            return true;
+        }
         if self.commands.automation.window.is_open_or_pending()
             || self.commands.macros.pending_run.is_some()
             || self
@@ -1789,7 +1804,7 @@ impl NyaTermApp {
         self.session
             .metadata_entries()
             .find(|(id, _)| *id == session_id)
-            .and_then(|(_, metadata)| metadata.launch_config.encoding())
+            .and_then(|(_, metadata)| metadata.effective_encoding())
             .map(ToString::to_string)
             .or_else(|| {
                 self.terminal
@@ -1801,7 +1816,7 @@ impl NyaTermApp {
             .unwrap_or_else(|| self.settings.summary().interaction_default_encoding.clone())
     }
 
-    /// Reapply launch encodings; the global default only affects future sessions.
+    /// Reapply effective encodings; the global default only affects future sessions.
     pub(in crate::features) fn sync_terminal_encodings_from_settings(&mut self) {
         let label = self.settings.summary().interaction_default_encoding.clone();
         if let Err(error) = self.terminal.view.screen.set_encoding(&label) {
@@ -1815,8 +1830,7 @@ impl NyaTermApp {
             .metadata_entries()
             .filter_map(|(session_id, metadata)| {
                 metadata
-                    .launch_config
-                    .encoding()
+                    .effective_encoding()
                     .map(|encoding| (session_id.to_string(), encoding.to_string()))
             })
             .collect::<std::collections::HashMap<_, _>>();

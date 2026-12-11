@@ -5005,6 +5005,13 @@
     "tabDockSplitTop": "上に分割"
   },
   "terminalCtx": {
+    "encoding": "文字エンコーディング",
+    "encodingRestore": "接続のエンコーディングに戻す",
+    "encodingChanged": "以降の入出力を %{encoding} に切り替えました。表示済みの内容は変わりません。",
+    "encodingPendingInput": "エンコーディングを変更する前に、保留中の Telnet 入力を送信してください。",
+    "encodingAutoLogin": "Telnet の自動ログインが完了してからエンコーディングを変更してください。",
+    "encodingUnavailable": "この端末のエンコーディングは現在変更できません。",
+    "encodingSwitching": "端末のエンコーディングを変更しています。お待ちください。",
     "ruleSearch": "ルールを検索",
     "ruleBack": "ルール一覧に戻る",
     "readHistoryChanged": "履歴が変更されたため、閲覧位置を調整しました。入力は引き続き停止中です。",

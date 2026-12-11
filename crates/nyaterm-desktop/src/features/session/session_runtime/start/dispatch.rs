@@ -815,6 +815,7 @@ impl NyaTermApp {
                 self.register_session_for_start(
                     &session_id,
                     crate::models::SessionRuntimeMetadata {
+                        temporary_encoding: None,
                         confirmed_ssh_runtime_mode: None,
                         pending_ssh_startup_command: None,
                         ssh_config: None,

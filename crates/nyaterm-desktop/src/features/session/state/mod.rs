@@ -21,6 +21,7 @@ use std::sync::Arc;
 mod catalog;
 pub(in crate::features) mod command_history;
 mod dialogs;
+mod encoding;
 mod events;
 mod prompts;
 mod protocols;
@@ -65,6 +66,7 @@ pub(in crate::features) struct SessionFeatureState {
     active: ActiveSessionState,
     order: Vec<String>,
     metadata: HashMap<String, SessionRuntimeMetadata>,
+    encoding: encoding::SessionEncodingState,
     input_instances: HashMap<String, u64>,
     next_input_instance: u64,
     start_tab_placements: HashMap<String, SessionStartTabPlacement>,
@@ -111,6 +113,7 @@ impl SessionFeatureState {
     }
 
     pub(in crate::features) fn take_shutdown(&mut self) -> impl FnOnce() + Send + 'static {
+        self.encoding = encoding::SessionEncodingState::default();
         // Reject late worker results so their pending-session guards clean up
         // before the background shutdown barrier, even if the window is gone.
         self.start.tx.close_channel();
@@ -187,6 +190,7 @@ impl SessionFeatureState {
             active: ActiveSessionState::default(),
             order: Vec::new(),
             metadata: HashMap::new(),
+            encoding: encoding::SessionEncodingState::default(),
             start_tab_placements: HashMap::new(),
             custom_names: HashMap::new(),
             dynamic_titles: HashMap::new(),

@@ -11,6 +11,7 @@ mod directory_inheritance;
 mod editing_payload;
 mod editing_runtime;
 mod editing_state;
+mod encoding_runtime;
 mod history_search;
 mod ime_state;
 mod input_checkpoint;

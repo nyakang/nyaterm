@@ -483,6 +483,7 @@ impl NyaTermApp {
             "extensions",
             self.extension_context_menu(&session_id, &selected, false, cx),
         );
+        groups.insert("encoding", self.terminal_encoding_menu(&session_id, cx));
         let layout = &self.settings.summary().action_layouts.terminal_menu;
         let mut previous_group = None;
         for id in layout.visible(
@@ -495,7 +496,7 @@ impl NyaTermApp {
                         "quick_command" | "online_search" | "ai" | "translate" => 0,
                         "serial_upload" | "clear" => 1,
                         "automation" | "recording" => 2,
-                        "highlight" | "local_mode" => 3,
+                        "highlight" | "local_mode" | "encoding" => 3,
                         _ => 4,
                     };
                     if previous_group != Some(category) {

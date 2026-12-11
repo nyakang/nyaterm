@@ -1061,6 +1061,7 @@ impl NyaTermApp {
                     pending.startup_command = None;
                 }
                 let metadata = SessionRuntimeMetadata {
+                    temporary_encoding: None,
                     confirmed_ssh_runtime_mode: None,
                     pending_ssh_startup_command: None,
                     ssh_config,

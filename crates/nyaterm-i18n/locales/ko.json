@@ -5005,6 +5005,13 @@
     "tabDockSplitTop": "위로 분할"
   },
   "terminalCtx": {
+    "encoding": "문자 인코딩",
+    "encodingRestore": "연결 인코딩으로 복원",
+    "encodingChanged": "이후 입력과 출력의 인코딩을 %{encoding}(으)로 변경했습니다. 이미 표시된 내용은 유지됩니다.",
+    "encodingPendingInput": "인코딩을 변경하기 전에 대기 중인 Telnet 입력을 전송하세요.",
+    "encodingAutoLogin": "Telnet 자동 로그인이 끝난 후 인코딩을 변경하세요.",
+    "encodingUnavailable": "현재 이 터미널의 인코딩을 변경할 수 없습니다.",
+    "encodingSwitching": "터미널 인코딩을 변경하고 있습니다. 잠시 기다려 주세요.",
     "ruleSearch": "규칙 검색",
     "ruleBack": "규칙 목록으로",
     "readHistoryChanged": "기록이 변경되어 읽기 위치를 조정했습니다. 입력은 계속 일시 중지됩니다.",

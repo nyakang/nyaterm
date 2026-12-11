@@ -68,6 +68,10 @@ impl EscapeState {
 }
 
 impl TelnetInputState {
+    pub(super) fn is_idle(&self) -> bool {
+        self.line.is_empty() && self.escape == EscapeState::Ground
+    }
+
     pub(super) fn prepare(
         &mut self,
         data: &[u8],

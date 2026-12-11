@@ -16,6 +16,18 @@ use crate::frame::{TerminalFrameOutputSubmission, TerminalFramePipeline};
 use nyaterm_core::runtime::wake::{ANY_INTEREST, EventWake};
 use nyaterm_recording::pipeline::RecordingWriteHandle;
 
+mod encoding_change;
+
+/// Owned work item: run off the UI thread while logical input is suspended.
+pub struct SessionEncodingChange {
+    state: Arc<SessionEventBridgeState>,
+    session_manager: Arc<SessionManager>,
+    session_id: String,
+    token: String,
+    encoding: nyaterm_core::character_encoding::CharacterEncoding,
+    cancelled: Arc<AtomicBool>,
+}
+
 const SESSION_EVENT_BRIDGE_DRAIN_BATCH: usize = 512;
 const SESSION_EVENT_BRIDGE_OUTPUT_BUDGET: usize = 128 * 1024;
 const SESSION_EVENT_BRIDGE_IDLE_SLEEP: Duration = Duration::from_millis(4);
@@ -85,7 +97,7 @@ struct SessionEventBridgeControl {
     /// to the frame worker, including events already removed from `ui_queue`.
     pending_ui_sessions: HashSet<String>,
     encoding: String,
-    // Read-only projection of launch metadata; default changes cannot alter live streams.
+    // Read-only projection of effective session metadata, including temporary overrides.
     session_encodings: HashMap<String, String>,
     scrollback_limit: usize,
     source_queued_events: usize,
@@ -112,6 +124,23 @@ struct SessionEventBridgeQueueInner {
 }
 
 impl SessionEventBridge {
+    pub fn prepare_encoding_change(
+        &self,
+        session_id: String,
+        token: String,
+        encoding: nyaterm_core::character_encoding::CharacterEncoding,
+        cancelled: Arc<AtomicBool>,
+    ) -> SessionEncodingChange {
+        SessionEncodingChange {
+            state: self.state.clone(),
+            session_manager: self.session_manager.clone(),
+            session_id,
+            token,
+            encoding,
+            cancelled,
+        }
+    }
+
     pub fn spawn(
         session_manager: Arc<SessionManager>,
         frame_pipeline: TerminalFramePipeline,

@@ -364,6 +364,7 @@ mod tests {
             app.register_session_for_start(
                 "new",
                 SessionRuntimeMetadata {
+                    temporary_encoding: None,
                     confirmed_ssh_runtime_mode: None,
                     pending_ssh_startup_command: None,
                     ssh_config: None,
@@ -422,6 +423,7 @@ mod tests {
             app.register_session_for_start(
                 "new",
                 SessionRuntimeMetadata {
+                    temporary_encoding: None,
                     confirmed_ssh_runtime_mode: None,
                     pending_ssh_startup_command: None,
                     ssh_config: None,
@@ -477,6 +479,7 @@ mod tests {
         app.session.register_session_metadata(
             id,
             SessionRuntimeMetadata {
+                temporary_encoding: None,
                 confirmed_ssh_runtime_mode: None,
                 pending_ssh_startup_command: None,
                 ssh_config: None,
@@ -502,6 +505,7 @@ mod tests {
             app.register_session_for_start(
                 "new",
                 SessionRuntimeMetadata {
+                    temporary_encoding: None,
                     confirmed_ssh_runtime_mode: None,
                     pending_ssh_startup_command: None,
                     ssh_config: None,

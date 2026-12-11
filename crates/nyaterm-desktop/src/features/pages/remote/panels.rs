@@ -1293,6 +1293,7 @@ mod tests {
             app.session.register_session_metadata(
                 "remote-panel-test",
                 crate::models::SessionRuntimeMetadata {
+                    temporary_encoding: None,
                     confirmed_ssh_runtime_mode: None,
                     pending_ssh_startup_command: None,
                     ssh_config: Some(nyaterm_transport::SshSessionConfig::default()),
@@ -1786,6 +1787,7 @@ mod isolation_tests {
             app.session.register_session_metadata(
                 "ssh-a",
                 SessionRuntimeMetadata {
+                    temporary_encoding: None,
                     confirmed_ssh_runtime_mode: None,
                     pending_ssh_startup_command: None,
                     ssh_config: Some(SshSessionConfig::default()),
@@ -2108,6 +2110,7 @@ mod isolation_tests {
             app.session.register_session_metadata(
                 "ssh-a",
                 SessionRuntimeMetadata {
+                    temporary_encoding: None,
                     confirmed_ssh_runtime_mode: None,
                     pending_ssh_startup_command: None,
                     ssh_config: Some(SshSessionConfig::default()),
@@ -2520,6 +2523,7 @@ mod isolation_tests {
             app.session.register_session_metadata(
                 "ssh-a",
                 SessionRuntimeMetadata {
+                    temporary_encoding: None,
                     confirmed_ssh_runtime_mode: None,
                     pending_ssh_startup_command: None,
                     ssh_config: Some(SshSessionConfig::default()),

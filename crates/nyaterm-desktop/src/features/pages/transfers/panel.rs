@@ -471,6 +471,7 @@ mod tests {
                 app.session.register_session_metadata(
                     "path-test",
                     crate::models::SessionRuntimeMetadata {
+                        temporary_encoding: None,
                         confirmed_ssh_runtime_mode: None,
                         pending_ssh_startup_command: None,
                         ssh_config: None,
@@ -524,6 +525,7 @@ mod tests {
                             app.session.register_session_metadata(
                                 "path-test",
                                 crate::models::SessionRuntimeMetadata {
+                                    temporary_encoding: None,
                                     confirmed_ssh_runtime_mode: None,
                                     pending_ssh_startup_command: None,
                                     ssh_config: Some(config.clone()),
@@ -712,6 +714,7 @@ mod tests {
                         app.session.register_session_metadata(
                             "path-test",
                             crate::models::SessionRuntimeMetadata {
+                                temporary_encoding: None,
                                 confirmed_ssh_runtime_mode: None,
                                 pending_ssh_startup_command: None,
                                 ssh_config: Some(config.clone()),

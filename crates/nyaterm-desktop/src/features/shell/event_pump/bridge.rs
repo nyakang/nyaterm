@@ -30,7 +30,8 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn sync_session_event_bridge_session_policy(&self, session_id: &str) {
-        if self.session_has_active_ai_capture(session_id)
+        if self.session.encoding_change_is_pending(session_id)
+            || self.session_has_active_ai_capture(session_id)
             || !self.session_sideband_detectors_idle(session_id)
         {
             self.session.route_session_events_to_ui(session_id);
