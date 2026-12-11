@@ -811,7 +811,7 @@ mod tests {
                     "Copy",
                     "Paste",
                     "Paste Selected Text",
-                    "Find...",
+                    "Find…",
                     "Select All",
                     "",
                     "Customize…"
@@ -849,7 +849,7 @@ mod tests {
                 .iter()
                 .position(|item| item.test_color_swatch_items().is_some())
                 .unwrap();
-            assert_eq!(selected[color + 1].test_label(), "Keyword Highlight...");
+            assert_eq!(selected[color + 1].test_label(), "Keyword Highlight…");
             let clear = selected
                 .iter()
                 .position(|item| item.test_label() == "Clear")
@@ -902,7 +902,7 @@ mod tests {
                 "Copy",
                 "Paste",
                 "Paste Selected Text",
-                "Find...",
+                "Find…",
                 "Select All",
                 "",
                 "Save as Quick Command",
@@ -916,7 +916,7 @@ mod tests {
                 "Session Logs",
                 "",
                 "",
-                "Keyword Highlight...",
+                "Keyword Highlight…",
                 "Toggle local mode",
                 "",
                 "Customize…",
@@ -926,7 +926,7 @@ mod tests {
             labels(&empty),
             [
                 "Paste",
-                "Find...",
+                "Find…",
                 "Select All",
                 "",
                 "Clear",
@@ -935,14 +935,14 @@ mod tests {
                 "Macros & Scripts",
                 "Session Logs",
                 "",
-                "Keyword Highlight...",
+                "Keyword Highlight…",
                 "Toggle local mode",
                 "",
                 "Customize…",
             ]
         );
         assert!(!labels(&selected).contains(&"Open Link"));
-        assert!(!labels(&selected).contains(&"More Actions..."));
+        assert!(!labels(&selected).contains(&"More Actions…"));
 
         // The selection menu carries the nine paintable quick colors; the
         // reserved custom indicator stays hidden until a custom rule matches.
@@ -995,7 +995,7 @@ mod tests {
                 "Start Raw Log",
                 "",
                 "Save Text",
-                "Settings...",
+                "Settings…",
             ]
         );
         assert_eq!(
@@ -1546,7 +1546,7 @@ mod tests {
                 "Show in Folder",
                 "",
                 "Save Text",
-                "Settings...",
+                "Settings…",
             ]
         );
         assert_eq!(
@@ -1556,7 +1556,7 @@ mod tests {
                 "Start Raw Log",
                 "",
                 "Save Text",
-                "Settings...",
+                "Settings…",
             ]
         );
         assert_eq!(
@@ -1605,7 +1605,7 @@ mod tests {
                 "Show in Folder",
                 "",
                 "Save Text",
-                "Settings...",
+                "Settings…",
             ]
         );
     }

@@ -150,7 +150,7 @@ impl AiFeatureState {
         self.chat.streaming_assistant_id = Some(assistant_id);
         self.chat.pending = true;
         self.chat.response_preview = format!(
-            "Running AI Agent continuation step {}/{}...",
+            "Running AI Agent continuation step {}/{}…",
             state.step_index + 2,
             state.max_steps
         );

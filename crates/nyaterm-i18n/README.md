@@ -35,7 +35,12 @@ component labels and owns language-setting persistence.
 
 Add copy to the existing feature namespace in all seven catalogs. Keep keys
 stable and use `%{name}` interpolation with identical placeholder names in every
-language. `{{name}}` is literal text only in `quickCommands.syntaxHelp`, which
+language. UI catalogs use exactly one typographic ellipsis `…` (U+2026), at the
+end of the value except for the small inline allowlist in `src/tests.rs`; do not
+use two `……` or ASCII dots. AI prompt packages and long-form prose may follow
+their locale's punctuation and are outside this UI rule. Literal code or CLI
+examples should live outside the catalogs.
+`{{name}}` is literal text only in `quickCommands.syntaxHelp`, which
 documents command variables. Catalog leaves must be nonblank strings; duplicate
 JSON keys, flattened-key collisions and non-string leaves fail validation.
 
