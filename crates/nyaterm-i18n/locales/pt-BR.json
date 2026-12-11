@@ -2375,14 +2375,6 @@
   "networktools": {
     "common": {
       "panel": {
-    "historyAll": "Todos",
-    "historyAutomatic": "AI / MCP",
-    "historyFill": "Inserir no terminal",
-    "historyFilled": "Comando inserido; pressione Enter para executar",
-    "historyInputChanged": "O terminal ou a entrada mudou, ou a colagem segura está indisponível. Reabra o comando ou copie-o.",
-    "historyManual": "Manual",
-    "historyPreview": "Revisar comando",
-    "historySent": "Enviado",
         "listening": "Ouvindo em %{addr}",
         "notRunning": "Não está em execução",
         "configure": "Configurar",
@@ -2621,6 +2613,14 @@
     "unsaved": "Não salvo"
   },
   "panel": {
+    "historyAll": "Todos",
+    "historyAutomatic": "AI / MCP",
+    "historyFill": "Inserir no terminal",
+    "historyFilled": "Comando inserido; pressione Enter para executar",
+    "historyInputChanged": "O terminal ou a entrada mudou, ou a colagem segura está indisponível. Reabra o comando ou copie-o.",
+    "historyManual": "Manual",
+    "historyPreview": "Revisar comando",
+    "historySent": "Enviado",
     "activeSessions": "Sessões",
     "notes": "Notas",
     "floatingMode": "Painéis Flutuantes",

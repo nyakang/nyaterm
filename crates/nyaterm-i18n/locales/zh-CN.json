@@ -2375,14 +2375,6 @@
   "networktools": {
     "common": {
       "panel": {
-    "historyAll": "全部",
-    "historyAutomatic": "AI / MCP",
-    "historyFill": "填入终端",
-    "historyFilled": "命令已填入，按回车执行",
-    "historyInputChanged": "终端或输入已变化，或当前不支持安全填入。请重新打开命令或复制内容。",
-    "historyManual": "人工",
-    "historyPreview": "查看命令",
-    "historySent": "已发送",
         "listening": "正在监听 %{addr}",
         "notRunning": "未运行",
         "configure": "配置",
@@ -2621,6 +2613,14 @@
     "unsaved": "未保存"
   },
   "panel": {
+    "historyAll": "全部",
+    "historyAutomatic": "AI / MCP",
+    "historyFill": "填入终端",
+    "historyFilled": "命令已填入，按回车执行",
+    "historyInputChanged": "终端或输入已变化，或当前不支持安全填入。请重新打开命令或复制内容。",
+    "historyManual": "人工",
+    "historyPreview": "查看命令",
+    "historySent": "已发送",
     "activeSessions": "活动会话",
     "notes": "笔记",
     "floatingMode": "悬浮面板",

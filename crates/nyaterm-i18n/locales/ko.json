@@ -2375,14 +2375,6 @@
   "networktools": {
     "common": {
       "panel": {
-    "historyAll": "전체",
-    "historyAutomatic": "AI / MCP",
-    "historyFill": "터미널에 입력",
-    "historyFilled": "명령이 입력되었습니다. Enter 키를 눌러 실행하세요",
-    "historyInputChanged": "터미널 또는 입력이 변경되었거나 안전한 붙여넣기를 사용할 수 없습니다. 명령을 다시 열거나 복사하세요.",
-    "historyManual": "수동",
-    "historyPreview": "명령 검토",
-    "historySent": "전송됨",
         "listening": "%{addr}에서 수신 중",
         "notRunning": "실행 중 아님",
         "configure": "설정",
@@ -2621,6 +2613,14 @@
     "unsaved": "저장되지 않음"
   },
   "panel": {
+    "historyAll": "전체",
+    "historyAutomatic": "AI / MCP",
+    "historyFill": "터미널에 입력",
+    "historyFilled": "명령이 입력되었습니다. Enter 키를 눌러 실행하세요",
+    "historyInputChanged": "터미널 또는 입력이 변경되었거나 안전한 붙여넣기를 사용할 수 없습니다. 명령을 다시 열거나 복사하세요.",
+    "historyManual": "수동",
+    "historyPreview": "명령 검토",
+    "historySent": "전송됨",
     "activeSessions": "세션",
     "notes": "노트",
     "floatingMode": "플로팅 패널",
