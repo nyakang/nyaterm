@@ -24,6 +24,7 @@ impl NyaTermApp {
                     t!("terminalCtx.encoding"),
                     vec![NyaMenuItem::action("UTF-8").checked(true).disabled(true)],
                 )
+                .icon("icons/settings/translate.svg")
                 .disabled(true),
             ];
         }
@@ -54,7 +55,11 @@ impl NyaTermApp {
                     this.request_terminal_encoding_change(&restore_id, instance, None, cx);
                 })),
         );
-        vec![NyaMenuItem::submenu(t!("terminalCtx.encoding"), items).disabled(!available)]
+        vec![
+            NyaMenuItem::submenu(t!("terminalCtx.encoding"), items)
+                .icon("icons/settings/translate.svg")
+                .disabled(!available),
+        ]
     }
 }
 
