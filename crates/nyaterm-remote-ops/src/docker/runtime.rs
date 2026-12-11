@@ -293,17 +293,16 @@ impl DockerService {
         if runtime.engine != ContainerEngine::Podman || !runtime.sudo {
             return Ok(());
         }
-        if password.is_none() {
-            if let Some(cached) = self
+        if password.is_none()
+            && let Some(cached) = self
                 .elevation
                 .podman_root
                 .lock()
                 .map_err(|_| anyhow::anyhow!("Container authorization unavailable"))?
                 .clone()
-            {
-                self.runtime_elevation = Some(cached);
-                return Ok(());
-            }
+        {
+            self.runtime_elevation = Some(cached);
+            return Ok(());
         }
         let (command, elevation) = if let Some(password) = password {
             ("sudo -S -p '' -- true", DockerElevation::Password(password))

@@ -133,7 +133,11 @@ fn account_password_reveal_is_not_an_edit_and_normal_input_deletion_removes_it()
     cx.update(|window, cx| {
         input.update(cx, |input, cx| input.focus_with_cursor_at_end(window, cx));
     });
-    cx.simulate_keystrokes("ctrl-a backspace");
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-a backspace"
+    } else {
+        "ctrl-a backspace"
+    });
     draw(&mut cx);
     app.read_with(&cx, |app, _| {
         assert!(matches!(

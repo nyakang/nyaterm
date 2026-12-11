@@ -87,6 +87,7 @@ impl Drop for Permit {
 mod tests {
     use super::{Admission, Permit};
     use crate::features::transfers::file_operations::FileOperationEndpoint;
+    use crate::thread_owner::spawn_joinable;
     use nyaterm_files::sftp::SftpTransferControl;
     use std::sync::{Arc, mpsc};
     use std::time::{Duration, Instant};
@@ -111,10 +112,11 @@ mod tests {
     ) {
         let admission = admission.clone();
         let (tx, rx) = mpsc::channel();
-        let thread = std::thread::spawn(move || {
+        let thread = spawn_joinable("directory-admission-test", move || {
             tx.send(admission.acquire(&endpoint, limit, priority, &control))
                 .ok();
-        });
+        })
+        .unwrap();
         (thread, rx)
     }
 

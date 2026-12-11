@@ -122,17 +122,20 @@ fn eof_oversized_frames_refusals_and_closed_consumer_revoke_before_cleanup() {
 }
 #[test]
 fn cancellation_notifies_agent_and_setup_timeout_reaps_owned_process() {
-    let (_directory, profile) = fixture("hang");
+    let (directory, profile) = fixture("hang");
     let cancel = AtomicBool::new(false);
     let mut revoked = false;
-    let started = Instant::now();
+    let mut cancelled_at = None;
     let result = execute(
         &profile,
         prompt(None),
         Duration::from_secs(10),
         &cancel,
         &mut |event| {
-            if matches!(event, AgentEvent::Session(_)) {
+            if matches!(event, AgentEvent::Delta { ref text, .. } if text == "READY") {
+                // Measure cancellation after the fixture has received the prompt;
+                // PowerShell startup is unrelated to the cancellation budget.
+                cancelled_at = Some(Instant::now());
                 cancel.store(true, Ordering::Release);
             }
             Ok(())
@@ -141,7 +144,8 @@ fn cancellation_notifies_agent_and_setup_timeout_reaps_owned_process() {
     );
     assert!(matches!(result, Err(AgentError::Cancelled)));
     assert!(revoked);
-    assert!(started.elapsed() < Duration::from_secs(8));
+    assert!(cancelled_at.expect("fixture received prompt").elapsed() < Duration::from_secs(8));
+    assert!(directory.join("cancel-received").exists());
     let (_directory, profile) = fixture("hang-init");
     let result = execute(
         &profile,

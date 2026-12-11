@@ -24,7 +24,7 @@ while ($null -ne ($line = [Console]::ReadLine())) {
             $promptId = $request.id
             if ($scenario -eq 'eof') { exit 0 }
             if ($scenario -eq 'oversized') { [Console]::Out.WriteLine(('x' * 8388609)); continue }
-            if ($scenario -eq 'hang') { continue }
+            if ($scenario -eq 'hang') { Update $session 'READY'; continue }
             if ($scenario -eq 'permission' -or $scenario -eq 'foreign-permission') {
                 $sid = if ($scenario -eq 'foreign-permission') { 'other-session' } else { $session }
                 [Console]::Out.WriteLine((@{jsonrpc='2.0';id='permission';method='session/request_permission';params=@{sessionId=$sid;toolCall=@{toolCallId='tool';title='mcp__nyaterm__misleading';_meta=@{claudeCode=@{toolName='Bash'}}};options=@(@{optionId='allow';name='Allow';kind='allow_once'},@{optionId='deny';name='Deny';kind='reject_once'})}} | ConvertTo-Json -Depth 20 -Compress))
@@ -34,7 +34,10 @@ while ($null -ne ($line = [Console]::ReadLine())) {
             Update $session 'OK'
             Reply $request.id @{stopReason=$(if ($scenario -eq 'refusal') {'refusal'} else {'end_turn'})}
         }
-        'session/cancel' { Reply $promptId @{stopReason='cancelled'} }
+        'session/cancel' {
+            [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'cancel-received'), '')
+            Reply $promptId @{stopReason='cancelled'}
+        }
         default {
             if ($request.id -eq 'permission') {
                 if ($request.result.outcome.optionId -eq 'deny') { Update $session 'DENIED' } else {Update $session 'UNSAFE'}

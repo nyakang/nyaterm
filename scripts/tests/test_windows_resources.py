@@ -25,6 +25,10 @@ class WindowsResourcesTests(unittest.TestCase):
         ).splitlines() if line.startswith("host: "))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            # Keep the application's resolved dependency graph, including cached
+            # versions that have since been yanked. A fresh offline resolution
+            # cannot select those versions even though the workspace builds.
+            shutil.copy2(ROOT / "Cargo.lock", root / "Cargo.lock")
             shutil.copy2(ROOT / "crates/nyaterm-app/build.rs", root / "build.rs")
             icons = root / "resources/icons"
             icons.mkdir(parents=True)
