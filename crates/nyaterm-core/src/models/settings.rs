@@ -1,3 +1,4 @@
+pub mod action_layout;
 pub mod connection_type_layout;
 pub mod panel_visibility;
 
@@ -732,6 +733,8 @@ pub struct AppSettingsSummary {
     pub open_new_connection_after_save: bool,
     #[serde(default)]
     pub connection_type_layout: connection_type_layout::ConnectionTypeLayout,
+    #[serde(default)]
+    pub action_layouts: action_layout::ActionLayouts,
     pub enable_screen_lock: bool,
     #[serde(default)]
     pub enable_startup_lock: bool,
@@ -987,6 +990,7 @@ impl Default for AppSettingsSummary {
             confirm_on_close: true,
             open_new_connection_after_save: false,
             connection_type_layout: Default::default(),
+            action_layouts: Default::default(),
             enable_screen_lock: false,
             enable_startup_lock: false,
             enable_idle_lock: false,
@@ -1441,6 +1445,14 @@ mod tests {
         let restored: AppSettingsSummary =
             serde_json::from_value(serde_json::to_value(settings).unwrap()).unwrap();
         assert!(!restored.terminal_bell_enabled);
+    }
+
+    #[test]
+    fn action_layouts_defaults_for_legacy_summaries() {
+        let mut value = serde_json::to_value(AppSettingsSummary::default()).unwrap();
+        value.as_object_mut().unwrap().remove("action_layouts");
+        let legacy: AppSettingsSummary = serde_json::from_value(value).unwrap();
+        assert_eq!(legacy.action_layouts, Default::default());
     }
 
     #[test]

@@ -276,7 +276,20 @@ impl ConnectionMenus {
         selected: Vec<String>,
         has_connections: bool,
     ) -> Vec<NyaMenuItem> {
-        let mut items = Vec::new();
+        self.connection_more_menu_items_with_toolbar(selected, has_connections, Vec::new(), None)
+    }
+
+    pub fn connection_more_menu_items_with_toolbar(
+        &mut self,
+        selected: Vec<String>,
+        has_connections: bool,
+        toolbar: Vec<NyaMenuItem>,
+        customize: Option<NyaMenuItem>,
+    ) -> Vec<NyaMenuItem> {
+        let mut items = toolbar;
+        if !items.is_empty() {
+            items.push(NyaMenuItem::separator());
+        }
         if !&self.groups.is_empty() {
             items.extend([
                 NyaMenuItem::action(t!("savedConnections.expandAllFolders"))
@@ -299,6 +312,10 @@ impl ConnectionMenus {
         if !selected.is_empty() {
             items.push(NyaMenuItem::separator());
             items.extend(self.connection_selected_menu_items(selected));
+        }
+        if let Some(customize) = customize {
+            items.push(NyaMenuItem::separator());
+            items.push(customize);
         }
         if has_connections {
             items.extend([

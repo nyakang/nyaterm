@@ -10768,3 +10768,67 @@ fn duplicate_directory_settings_default_off_round_trip_and_preserve_future_value
         assert_eq!(raw["terminal"]["other"], 42);
     }
 }
+
+#[test]
+fn action_layouts_roundtrip_preserves_legacy_defaults_and_future_preferences() {
+    use nyaterm_core::models::settings::action_layout::{ActionSurface, LayoutEdit};
+    let dir = unique_temp_dir("settings-action-layouts");
+    let store = ConnectionStore::open(&dir).unwrap();
+    let baseline = store.load_app_settings_summary().unwrap();
+    assert_eq!(baseline.action_layouts, Default::default());
+    let mut raw = store.load_settings_value().unwrap();
+    set_nested_json_value(
+        &mut raw,
+        &["general", "action_layouts"],
+        serde_json::json!({
+            "terminal_menu": {"order": ["recording", "future"], "hidden": ["ai", "future"], "future_option": {"style": 3}},
+            "future_surface": {"order": ["new_action"]}
+        }),
+    );
+    store.save_settings_value(&raw).unwrap();
+    let mut summary = store.load_app_settings_summary().unwrap();
+    for surface in ActionSurface::ALL {
+        summary.action_layouts.edit(
+            surface,
+            LayoutEdit::Move {
+                id: surface.catalog().last().unwrap().to_string(),
+                index: 0,
+            },
+        );
+        summary.action_layouts.edit(
+            surface,
+            LayoutEdit::Visibility {
+                id: surface.catalog()[0].into(),
+                visible: false,
+            },
+        );
+    }
+    let saved = store.save_general_settings(&summary).unwrap();
+    assert_eq!(saved.action_layouts, summary.action_layouts);
+    assert_eq!(
+        saved.action_layouts.extensions["future_surface"],
+        serde_json::json!({"order": ["new_action"]})
+    );
+    summary
+        .action_layouts
+        .edit(ActionSurface::TerminalMenu, LayoutEdit::Reset);
+    let saved = store.save_general_settings(&summary).unwrap();
+    assert_eq!(saved.action_layouts.terminal_menu.order, ["future"]);
+    assert_eq!(saved.action_layouts.terminal_menu.hidden, ["future"]);
+    assert_eq!(
+        saved.action_layouts.terminal_menu.extensions["future_option"],
+        serde_json::json!({"style": 3})
+    );
+
+    set_nested_json_value(
+        &mut raw,
+        &["general", "action_layouts"],
+        serde_json::json!({"file_browser_toolbar": {"hidden": 42}}),
+    );
+    store.save_settings_value(&raw).unwrap();
+    assert!(store.load_app_settings_summary().is_err());
+    assert!(store.save_general_settings(&summary).is_err());
+    assert_eq!(store.load_settings_value().unwrap(), raw);
+    drop(store);
+    std::fs::remove_dir_all(dir).ok();
+}

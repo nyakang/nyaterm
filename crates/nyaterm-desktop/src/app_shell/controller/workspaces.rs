@@ -433,6 +433,38 @@ impl DesktopController {
         }
     }
 
+    pub(crate) fn reveal_action_layout_settings(
+        &self,
+        surface: nyaterm_core::models::settings::action_layout::ActionSurface,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(owner) = self.settings_owner else {
+            return;
+        };
+        let controller = cx.weak_entity();
+        cx.defer(move |cx| {
+            let Some(controller) = controller.upgrade() else {
+                return;
+            };
+            let controller = controller.read(cx);
+            if controller.settings_owner != Some(owner)
+                || controller.closing_workspaces.contains(&owner)
+            {
+                return;
+            }
+            let app = controller
+                .windows
+                .get(&owner)
+                .and_then(|entry| entry.shell.upgrade())
+                .and_then(|shell| shell.read(cx).app.clone());
+            if let Some(app) = app {
+                app.update(cx, |app, cx| {
+                    app.reveal_action_layout_in_settings(surface, cx)
+                });
+            }
+        });
+    }
+
     pub fn release_settings_owner(&mut self, workspace_id: WorkspaceId, cx: &mut Context<Self>) {
         if self.settings_owner == Some(workspace_id) {
             self.settings_owner = None;

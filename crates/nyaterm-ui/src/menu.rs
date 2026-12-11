@@ -187,6 +187,35 @@ pub struct NyaMenuItem {
 }
 
 impl NyaMenuItem {
+    /// Clean group boundaries after capability and preference filtering.
+    pub fn normalize(items: Vec<Self>) -> Vec<Self> {
+        let mut result: Vec<Self> = Vec::new();
+        for mut item in items {
+            if let NyaMenuItemKind::Submenu(children) = &mut item.kind {
+                *children = Self::normalize(std::mem::take(children));
+                if children.is_empty() {
+                    continue;
+                }
+            }
+            if matches!(item.kind, NyaMenuItemKind::Separator)
+                && (result.is_empty()
+                    || result
+                        .last()
+                        .is_some_and(|last| matches!(last.kind, NyaMenuItemKind::Separator)))
+            {
+                continue;
+            }
+            result.push(item);
+        }
+        if result
+            .last()
+            .is_some_and(|last| matches!(last.kind, NyaMenuItemKind::Separator))
+        {
+            result.pop();
+        }
+        result
+    }
+
     pub fn action(label: impl Into<SharedString>) -> Self {
         Self {
             kind: NyaMenuItemKind::Action,
@@ -1316,6 +1345,34 @@ mod tests {
                 },
             )
         }
+    }
+
+    #[test]
+    fn normalized_menu_removes_empty_groups_without_losing_actions() {
+        let items = NyaMenuItem::normalize(vec![
+            NyaMenuItem::separator(),
+            NyaMenuItem::submenu("empty", vec![NyaMenuItem::separator()]),
+            NyaMenuItem::action("first"),
+            NyaMenuItem::separator(),
+            NyaMenuItem::separator(),
+            NyaMenuItem::submenu(
+                "group",
+                vec![
+                    NyaMenuItem::separator(),
+                    NyaMenuItem::action("child"),
+                    NyaMenuItem::separator(),
+                ],
+            ),
+            NyaMenuItem::separator(),
+        ]);
+        assert_eq!(
+            items
+                .iter()
+                .map(NyaMenuItem::test_label)
+                .collect::<Vec<_>>(),
+            ["first", "", "group"]
+        );
+        assert_eq!(items[2].children().unwrap().len(), 1);
     }
 
     #[test]

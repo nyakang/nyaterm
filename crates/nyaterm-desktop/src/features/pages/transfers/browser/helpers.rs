@@ -189,16 +189,6 @@ pub(super) fn compact_transfer_toolbar_button_active(
     .on_click(on_click)
 }
 
-pub(super) fn transfer_toolbar_divider(palette: ThemePalette) -> impl IntoElement {
-    div()
-        .h(px(16.))
-        .w(px(1.))
-        .flex_none()
-        .mx_1()
-        .rounded_sm()
-        .bg(rgb(palette.border))
-}
-
 #[cfg(test)]
 mod tests {
     use super::{

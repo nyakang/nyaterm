@@ -144,6 +144,7 @@ impl NyaTermApp {
         let local_mode_sc = shortcut("terminal.localMode", "Ctrl+Enter");
         let recording_sc = shortcut("terminal.recording.toggle", "Ctrl+Shift+R");
         let mut items = Vec::new();
+        let mut groups = std::collections::BTreeMap::new();
 
         if has_selection {
             let selected_for_copy = selected.clone();
@@ -178,6 +179,7 @@ impl NyaTermApp {
                         this.open_terminal_search(window, cx);
                     })),
             );
+            let group_start = items.len();
             let selected_for_quick_command = selected.clone();
             items.push(
                 NyaMenuItem::action(t!("terminalCtx.saveAsQuickCommand"))
@@ -191,17 +193,26 @@ impl NyaTermApp {
                     })),
             );
 
+            groups.insert("quick_command", items.split_off(group_start));
+
+            let group_start = items.len();
             let search_items = self.terminal_online_search_menu_items(&selected, cx);
             items.push(
                 NyaMenuItem::submenu(t!("terminalCtx.searchOnline"), search_items)
                     .icon("icons/menu/travel-explore.svg"),
             );
 
+            groups.insert("online_search", items.split_off(group_start));
+
+            let group_start = items.len();
             let ai_items = self.terminal_ai_context_menu_items(&session_id, &selected, cx);
             if !ai_items.is_empty() {
                 items.push(NyaMenuItem::submenu(t!("ai.title"), ai_items).icon("icons/ai.svg"));
             }
 
+            groups.insert("ai", items.split_off(group_start));
+
+            let group_start = items.len();
             let translation_items = self.terminal_translation_menu_items(&selected, cx);
             if !translation_items.is_empty() {
                 items.push(
@@ -210,9 +221,15 @@ impl NyaTermApp {
                 );
             }
 
+            groups.insert("translate", items.split_off(group_start));
+
             if text_unavailable {
                 // Keep Copy enabled while pending; it binds to this request.
-                for item in items.iter_mut().skip(1) {
+                for item in items
+                    .iter_mut()
+                    .skip(1)
+                    .chain(groups.values_mut().flatten())
+                {
                     *item = item.clone().disabled(true);
                 }
             }
@@ -221,7 +238,6 @@ impl NyaTermApp {
             let paste_session_id = session_id.clone();
             let paste_selected_session_id = session_id.clone();
             items.extend([
-                NyaMenuItem::separator(),
                 NyaMenuItem::action(t!("terminalCtx.paste"))
                     .icon("icons/menu/paste.svg")
                     .shortcut(paste_sc)
@@ -259,6 +275,10 @@ impl NyaTermApp {
             ]);
         }
 
+        if has_selection {
+            // Fixed basic actions: Copy, Paste, Paste selection, Find.
+            items[1..].rotate_left(1);
+        }
         let recording_items = self.terminal_recording_menu_items(&session_id, recording_sc, cx);
         let serial_upload = self
             .session
@@ -266,6 +286,7 @@ impl NyaTermApp {
             .into_iter()
             .find(|session| session.id == session_id)
             .is_some_and(|session| session.kind == SessionKind::Serial);
+        let group_start = items.len();
         if serial_upload {
             let x_session = session_id.clone();
             let y_session = session_id.clone();
@@ -307,44 +328,56 @@ impl NyaTermApp {
                 .icon("icons/fe/upload.svg"),
             ]);
         }
+        groups.insert("serial_upload", items.split_off(group_start));
         let clear_screen_session_id = session_id.clone();
         let clear_all_session_id = session_id.clone();
         let select_all_session_id = session_id.clone();
-        items.extend([
-            NyaMenuItem::separator(),
-            NyaMenuItem::action(t!("terminalCtx.clearScreen"))
-                .icon("icons/menu/clear-all.svg")
-                .shortcut(clear_sc)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.activate_workspace_pane(clear_screen_session_id.clone(), cx);
-                    this.send_terminal_clear_screen(cx);
-                })),
-            NyaMenuItem::action(t!("terminalCtx.clearAll"))
-                .icon("icons/menu/delete-sweep.svg")
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.activate_workspace_pane(clear_all_session_id.clone(), cx);
-                    this.clear_terminal(cx);
-                })),
-            NyaMenuItem::separator(),
-            NyaMenuItem::submenu(
-                t!("automation.title"),
-                vec![
-                    NyaMenuItem::action(t!("macro.record"))
-                        .icon("icons/record.svg")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.start_macro_recording(macro_session_id.clone(), cx)
-                        })),
-                    NyaMenuItem::action(t!("automation.library"))
-                        .icon("icons/session/folder-open.svg")
-                        .on_click(cx.listener(|this, _, _, cx| this.open_terminal_macros(cx))),
-                ],
-            )
-            .icon("icons/file/terminal.svg"),
-            NyaMenuItem::submenu(t!("terminalCtx.recordingLogs"), recording_items)
-                .icon("icons/file/description.svg"),
-            NyaMenuItem::separator(),
-        ]);
+        groups.insert(
+            "clear",
+            vec![
+                NyaMenuItem::action(t!("terminalCtx.clearScreen"))
+                    .icon("icons/menu/clear-all.svg")
+                    .shortcut(clear_sc)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.activate_workspace_pane(clear_screen_session_id.clone(), cx);
+                        this.send_terminal_clear_screen(cx);
+                    })),
+                NyaMenuItem::action(t!("terminalCtx.clearAll"))
+                    .icon("icons/menu/delete-sweep.svg")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.activate_workspace_pane(clear_all_session_id.clone(), cx);
+                        this.clear_terminal(cx);
+                    })),
+            ],
+        );
+        groups.insert(
+            "automation",
+            vec![
+                NyaMenuItem::submenu(
+                    t!("automation.title"),
+                    vec![
+                        NyaMenuItem::action(t!("macro.record"))
+                            .icon("icons/record.svg")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.start_macro_recording(macro_session_id.clone(), cx)
+                            })),
+                        NyaMenuItem::action(t!("automation.library"))
+                            .icon("icons/session/folder-open.svg")
+                            .on_click(cx.listener(|this, _, _, cx| this.open_terminal_macros(cx))),
+                    ],
+                )
+                .icon("icons/file/terminal.svg"),
+            ],
+        );
+        groups.insert(
+            "recording",
+            vec![
+                NyaMenuItem::submenu(t!("terminalCtx.recordingLogs"), recording_items)
+                    .icon("icons/file/description.svg"),
+            ],
+        );
 
+        let group_start = items.len();
         // Quick session colors work on the highlight text: a real selection,
         // or the word resolved from the right-click position when no selection
         // exists. The bar sits directly above the full highlight editor action.
@@ -410,44 +443,80 @@ impl NyaTermApp {
             items.push(NyaMenuItem::color_swatch_bar(swatches));
         }
 
-        items.extend([
-            NyaMenuItem::action(t!("terminalCtx.keywordHighlight"))
-                .icon("icons/menu/palette.svg")
-                .on_click(cx.listener({
-                    let popup_session_id = select_all_session_id.clone();
-                    let popup_selected = highlight_text.clone();
-                    move |this, _, _, cx| {
-                        this.open_keyword_highlight_popup(
-                            popup_session_id.clone(),
-                            popup_selected.clone(),
-                            cx,
-                        );
+        items.extend([NyaMenuItem::action(t!("terminalCtx.keywordHighlight"))
+            .icon("icons/menu/palette.svg")
+            .on_click(cx.listener({
+                let popup_session_id = select_all_session_id.clone();
+                let popup_selected = highlight_text.clone();
+                move |this, _, _, cx| {
+                    this.open_keyword_highlight_popup(
+                        popup_session_id.clone(),
+                        popup_selected.clone(),
+                        cx,
+                    );
+                }
+            }))]);
+        groups.insert("highlight", items.split_off(group_start));
+        groups.insert(
+            "local_mode",
+            vec![
+                NyaMenuItem::action(t!("settings.shortcutLabels.localMode"))
+                    .icon("icons/mouse.svg")
+                    .shortcut(local_mode_sc)
+                    .on_click(cx.listener({
+                        let local_mode_session_id = select_all_session_id.clone();
+                        move |this, _, _, cx| {
+                            this.activate_workspace_pane(local_mode_session_id.clone(), cx);
+                            this.toggle_terminal_local_mode(cx);
+                        }
+                    })),
+            ],
+        );
+        items.extend([NyaMenuItem::action(t!("terminalCtx.selectAll"))
+            .icon("icons/menu/select-all.svg")
+            .shortcut(select_all_sc)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.activate_workspace_pane(select_all_session_id.clone(), cx);
+                this.select_all_terminal(cx);
+            }))]);
+        groups.insert(
+            "extensions",
+            self.extension_context_menu(&session_id, &selected, false, cx),
+        );
+        let layout = &self.settings.summary().action_layouts.terminal_menu;
+        let mut previous_group = None;
+        for id in layout.visible(
+            nyaterm_core::models::settings::action_layout::ActionSurface::TerminalMenu.catalog(),
+        ) {
+            if let Some(group) = groups.remove(id) {
+                let group = NyaMenuItem::normalize(group);
+                if !group.is_empty() {
+                    let category = match id {
+                        "quick_command" | "online_search" | "ai" | "translate" => 0,
+                        "serial_upload" | "clear" => 1,
+                        "automation" | "recording" => 2,
+                        "highlight" | "local_mode" => 3,
+                        _ => 4,
+                    };
+                    if previous_group != Some(category) {
+                        items.push(NyaMenuItem::separator());
                     }
-                })),
-            NyaMenuItem::action(t!("settings.shortcutLabels.localMode"))
-                .icon("icons/mouse.svg")
-                .shortcut(local_mode_sc)
-                .on_click(cx.listener({
-                    let local_mode_session_id = select_all_session_id.clone();
-                    move |this, _, _, cx| {
-                        this.activate_workspace_pane(local_mode_session_id.clone(), cx);
-                        this.toggle_terminal_local_mode(cx);
-                    }
-                })),
-            NyaMenuItem::separator(),
-            NyaMenuItem::action(t!("terminalCtx.selectAll"))
-                .icon("icons/menu/select-all.svg")
-                .shortcut(select_all_sc)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.activate_workspace_pane(select_all_session_id.clone(), cx);
-                    this.select_all_terminal(cx);
-                })),
-        ]);
-        let extensions = self.extension_context_menu(&session_id, &selected, false, cx);
-        if !extensions.is_empty() {
-            items.push(NyaMenuItem::separator());
-            items.extend(extensions);
+                    previous_group = Some(category);
+                    items.extend(group);
+                }
+            }
         }
+        items.push(NyaMenuItem::separator());
+        items.push(
+            NyaMenuItem::action(t!("settings.customizeActions"))
+                .icon("icons/settings.svg")
+                .on_click(cx.listener(|app, _, _, cx| {
+                    app.open_action_layout_settings(
+                        nyaterm_core::models::settings::action_layout::ActionSurface::TerminalMenu,
+                        cx,
+                    )
+                })),
+        );
         items
     }
 
@@ -718,6 +787,78 @@ mod tests {
     }
 
     #[test]
+    fn action_layouts_hide_optional_groups_without_losing_basics_or_customize() {
+        use nyaterm_core::models::settings::action_layout::{ActionSurface, LayoutEdit};
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = menu_app(&mut cx);
+        app.update(&mut cx, |app, cx| {
+            for id in ActionSurface::TerminalMenu.catalog() {
+                app.settings.edit_action_layout(
+                    ActionSurface::TerminalMenu,
+                    LayoutEdit::Visibility {
+                        id: (*id).into(),
+                        visible: false,
+                    },
+                );
+            }
+            let selected =
+                app.terminal_context_menu_items("clicked-pane".into(), "selection".into(), cx);
+            assert_eq!(
+                labels(&selected),
+                [
+                    "Copy",
+                    "Paste",
+                    "Paste Selected Text",
+                    "Find...",
+                    "Select All",
+                    "",
+                    "Customize…"
+                ]
+            );
+            assert!(
+                selected
+                    .iter()
+                    .all(|item| item.test_color_swatch_items().is_none())
+            );
+            app.settings.edit_action_layout(
+                ActionSurface::TerminalMenu,
+                LayoutEdit::Visibility {
+                    id: "highlight".into(),
+                    visible: true,
+                },
+            );
+            app.settings.edit_action_layout(
+                ActionSurface::TerminalMenu,
+                LayoutEdit::Visibility {
+                    id: "clear".into(),
+                    visible: true,
+                },
+            );
+            app.settings.edit_action_layout(
+                ActionSurface::TerminalMenu,
+                LayoutEdit::Move {
+                    id: "highlight".into(),
+                    index: 0,
+                },
+            );
+            let selected =
+                app.terminal_context_menu_items("clicked-pane".into(), "selection".into(), cx);
+            let color = selected
+                .iter()
+                .position(|item| item.test_color_swatch_items().is_some())
+                .unwrap();
+            assert_eq!(selected[color + 1].test_label(), "Keyword Highlight...");
+            let clear = selected
+                .iter()
+                .position(|item| item.test_label() == "Clear")
+                .unwrap();
+            assert!(color < clear);
+            assert_eq!(selected[clear + 1].test_label(), "Clear All");
+        });
+    }
+
+    #[test]
     fn menu_tree_preserves_selection_actions_and_includes_terminal_macros() {
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
@@ -758,13 +899,14 @@ mod tests {
             labels(&selected),
             [
                 "Copy",
+                "Paste",
+                "Paste Selected Text",
                 "Find...",
+                "Select All",
+                "",
                 "Save as Quick Command",
                 "Search Web",
                 "Translate",
-                "",
-                "Paste",
-                "Paste Selected Text",
                 "",
                 "Clear",
                 "Clear All",
@@ -776,7 +918,7 @@ mod tests {
                 "Keyword Highlight...",
                 "Toggle local mode",
                 "",
-                "Select All",
+                "Customize…",
             ]
         );
         assert_eq!(
@@ -784,6 +926,7 @@ mod tests {
             [
                 "Paste",
                 "Find...",
+                "Select All",
                 "",
                 "Clear",
                 "Clear All",
@@ -794,7 +937,7 @@ mod tests {
                 "Keyword Highlight...",
                 "Toggle local mode",
                 "",
-                "Select All",
+                "Customize…",
             ]
         );
         assert!(!labels(&selected).contains(&"Open Link"));

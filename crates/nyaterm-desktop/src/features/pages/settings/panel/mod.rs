@@ -83,6 +83,8 @@ pub(in crate::features) struct SettingsPanel {
         super::terminal::keywords::KeywordColorPickerControls,
     /// Presentation only: retained for this window across category and tab changes.
     pub(in crate::features::pages::settings) connection_types_collapsed: bool,
+    pub(in crate::features::pages::settings) action_layout_expanded:
+        Option<nyaterm_core::models::settings::action_layout::ActionSurface>,
     pub(in crate::features::pages::settings) connection_type_drop_target:
         Option<super::workspace::connection_types::ConnectionTypeDropTarget>,
     pub(in crate::features::pages::settings) connection_type_drop_clock_armed: bool,
@@ -176,6 +178,7 @@ impl SettingsPanel {
             theme_picker_controls: Default::default(),
             keyword_color_pickers: Default::default(),
             connection_types_collapsed: false,
+            action_layout_expanded: None,
             connection_type_drop_target: None,
             connection_type_drop_clock_armed: false,
             appearance_font_drag: None,

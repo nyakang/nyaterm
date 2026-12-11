@@ -38,6 +38,8 @@ pub(in crate::features) struct TransferChrome {
 /// it. The costly field -- the listing -- is shared rather than copied; the rest are
 /// short paths and small sets.
 pub(in crate::features) struct TransferBrowserPresentation {
+    pub toolbar_layout: nyaterm_core::models::settings::action_layout::ActionLayout,
+    pub toolbar_target: Arc<super::browser::toolbar::ToolbarTarget>,
     pub cut_paths: HashSet<String>,
     pub view_mode: TransferBrowserViewMode,
     pub tree: crate::features::transfers::TransferTreePresentation,
@@ -140,6 +142,18 @@ impl TransferPanel {
             #[cfg(test)]
             rows_built: std::cell::Cell::new(0),
         }
+    }
+
+    #[cfg(test)]
+    pub(in crate::features) fn toolbar_layout_for_test(
+        &self,
+    ) -> &nyaterm_core::models::settings::action_layout::ActionLayout {
+        &self
+            .snapshot
+            .as_ref()
+            .expect("transfer snapshot")
+            .browser
+            .toolbar_layout
     }
 
     pub(in crate::features::pages::transfers) fn snapshot(&self) -> Option<&TransferSnapshot> {
@@ -1670,7 +1684,8 @@ mod tests {
                             .as_ref()
                             .unwrap()
                             .focus
-                            .contains_focused(window, cx)
+                            .contains_focused(window, cx),
+                        "favorites navigation must retain focus for {key}"
                     );
                 });
             }
