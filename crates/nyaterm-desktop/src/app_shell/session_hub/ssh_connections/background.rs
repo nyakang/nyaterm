@@ -376,30 +376,40 @@ mod tests {
         let pool = SshConnectionPool::default();
         let count = Arc::new(AtomicUsize::new(0));
         let closed = Arc::new(AtomicUsize::new(0));
-        let original = acquire(
-            &pool,
-            "one",
-            SshSessionConfig::default(),
-            "revision-1",
-            &count,
-            &closed,
-        );
-        let other = acquire(
-            &pool,
-            "two",
-            SshSessionConfig::default(),
-            "revision-1",
-            &count,
-            &closed,
-        );
+        let (cleanup, cleaned) = mpsc::channel();
+        let acquire = |id, config, policy: &str| {
+            let connector = pool.clone();
+            let count = count.clone();
+            let closed = closed.clone();
+            let cleanup = cleanup.clone();
+            pool.acquire_with(
+                id,
+                config,
+                policy.into(),
+                &CancellationToken::new(),
+                Instant::now() + Duration::from_secs(5),
+                move |_| {
+                    let number = count.fetch_add(1, Ordering::SeqCst);
+                    Ok(
+                        connector.register_for_test(&format!("fixture-{number}"), move || {
+                            closed.fetch_add(1, Ordering::SeqCst);
+                            cleanup.send(()).unwrap();
+                        }),
+                    )
+                },
+            )
+            .unwrap()
+        };
+        let original = acquire("one", SshSessionConfig::default(), "revision-1");
+        let other = acquire("two", SshSessionConfig::default(), "revision-1");
         assert!(!original.connection.same_connection(&other.connection));
         let changed = SshSessionConfig {
             password: Some("fixture".into()),
             ..Default::default()
         };
-        let replacement = acquire(&pool, "one", changed.clone(), "revision-1", &count, &closed);
+        let replacement = acquire("one", changed.clone(), "revision-1");
         assert!(!original.connection.same_connection(&replacement.connection));
-        let policy = acquire(&pool, "one", changed, "revision-2", &count, &closed);
+        let policy = acquire("one", changed, "revision-2");
         assert!(!replacement.connection.same_connection(&policy.connection));
         let jump = SshSessionConfig {
             proxy_jump: Some(Box::new(SshSessionConfig {
@@ -416,6 +426,11 @@ mod tests {
         pool.finish_disconnects();
         assert_eq!(closed.load(Ordering::SeqCst), 0);
         drop((original, other, replacement, policy));
+        // A notified dial worker may still own its Entry. A queue barrier
+        // cannot wait for cleanup that this final owner has not submitted yet.
+        for _ in 0..4 {
+            cleaned.recv_timeout(Duration::from_secs(5)).unwrap();
+        }
         pool.finish_disconnects();
         assert_eq!(closed.load(Ordering::SeqCst), 4);
     }
