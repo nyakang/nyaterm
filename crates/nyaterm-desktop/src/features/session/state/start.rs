@@ -342,6 +342,25 @@ impl SessionStartFeatureState {
             // function, so this arm only keeps the match total.
             ConnectionType::Browser { .. } => (SessionKind::LocalPty, AiExecutionProfile::Disabled),
         };
+        self.prepare_target(
+            connection.name.clone(),
+            Some(connection.id.clone()),
+            None,
+            kind,
+            ai_execution_profile,
+            options,
+        )
+    }
+
+    fn prepare_target(
+        &mut self,
+        connection_name: String,
+        source_connection_id: Option<String>,
+        launch_config: Option<SessionLaunchConfig>,
+        kind: SessionKind,
+        ai_execution_profile: AiExecutionProfile,
+        options: &SavedConnectionStartOptions,
+    ) -> String {
         let id = uuid();
         self.begin_preparation(
             id.clone(),
@@ -351,8 +370,8 @@ impl SessionStartFeatureState {
                 mcp_open_operation_id: options.mcp_open_operation_id.clone(),
                 requested_ssh_runtime_mode: options.ssh_runtime_mode,
                 attempt: Default::default(),
-                connection_name: connection.name.clone(),
-                launch_config: None,
+                connection_name,
+                launch_config,
                 requested_at: options
                     .tab_placement
                     .map(|p| p.requested_at)
@@ -367,7 +386,7 @@ impl SessionStartFeatureState {
                 seed_output: options.seed_output.clone(),
                 startup_command: options.startup_command.clone(),
                 multiplex_key: None,
-                source_connection_id: Some(connection.id.clone()),
+                source_connection_id,
                 workspace_split: options.workspace_split.clone(),
                 tab_placement: options.tab_placement,
                 reconnect_session_id: options.reconnect_session_id.clone(),
@@ -863,6 +882,39 @@ impl SessionFeatureState {
         options: &SavedConnectionStartOptions,
     ) -> String {
         self.start.begin_saved_preparation(connection, options)
+    }
+
+    pub(in crate::features) fn begin_adb_preparation(
+        &mut self,
+        config: &crate::models::session::AndroidSessionConfig,
+        kind: AndroidViewKind,
+        options: &SavedConnectionStartOptions,
+    ) -> String {
+        let (launch, session_kind, profile) = match kind {
+            AndroidViewKind::Shell => (
+                SessionLaunchConfig::AdbShell(config.clone()),
+                SessionKind::AdbShell,
+                AiExecutionProfile::SendOnly,
+            ),
+            AndroidViewKind::Files => (
+                SessionLaunchConfig::AdbFiles(config.clone()),
+                SessionKind::AdbFiles,
+                AiExecutionProfile::Disabled,
+            ),
+            AndroidViewKind::Screen => (
+                SessionLaunchConfig::AdbScreen(config.clone()),
+                SessionKind::AdbScreen,
+                AiExecutionProfile::Disabled,
+            ),
+        };
+        self.start.prepare_target(
+            config.name.clone(),
+            config.source_connection_id(),
+            config.temporary.then_some(launch),
+            session_kind,
+            profile,
+            options,
+        )
     }
 
     pub(in crate::features) fn start_attempt(

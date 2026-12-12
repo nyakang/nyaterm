@@ -63,6 +63,7 @@ pub(crate) fn android_session_config_for_test(
     directory: &str,
 ) -> crate::models::session::AndroidSessionConfig {
     crate::models::session::AndroidSessionConfig {
+        temporary: false,
         access: crate::models::session::AndroidSessionAccess::Adb(Box::new(
             crate::models::session::AdbSessionAccess {
                 binding: nyaterm_android::adb::client::DeviceBinding {

@@ -541,6 +541,7 @@ impl NyaTermApp {
                 let protocol = match value {
                     "telnet" => TemporaryLinkProtocol::Telnet,
                     "serial" => TemporaryLinkProtocol::Serial,
+                    "adb" => TemporaryLinkProtocol::Adb,
                     "et" => TemporaryLinkProtocol::Et,
                     "mosh" => TemporaryLinkProtocol::Mosh,
                     _ => TemporaryLinkProtocol::Ssh,
@@ -549,6 +550,10 @@ impl NyaTermApp {
             }
             "temporary-link-serial-port" => {
                 self.apply_temporary_serial_port_name(value.to_string(), cx);
+            }
+            "temporary-link-adb-device" => {
+                self.forget_text_inputs("temporary-ssh.link");
+                self.apply_temporary_ssh_link(value.to_string(), cx);
             }
             "serial-prompt.port" => {
                 self.select_serial_prompt_port(value.to_string(), cx);

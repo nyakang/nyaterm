@@ -202,6 +202,15 @@ impl NyaTermApp {
             tab_placement: None,
             reconnect_session_id: None,
         };
+        if let Some(
+            SessionLaunchConfig::AdbShell(config)
+            | SessionLaunchConfig::AdbFiles(config)
+            | SessionLaunchConfig::AdbScreen(config),
+        ) = &mut pending.launch_config
+            && config.temporary
+        {
+            config.device_key = uuid();
+        }
         let placement = self.session.start.allocate_tab_placement(index);
         pending.tab_placement = Some(placement);
         if let Some(group) = group.clone() {
@@ -234,6 +243,12 @@ impl NyaTermApp {
             self.start_saved_connection_with_options(connection, options, window, cx);
         } else if let Some(config) = launch_config {
             match config {
+                SessionLaunchConfig::AdbShell(config)
+                | SessionLaunchConfig::AdbFiles(config)
+                | SessionLaunchConfig::AdbScreen(config) => {
+                    let kind = options.android_view.expect("ADB view");
+                    self.start_adb_target(config, options, kind, cx);
+                }
                 SessionLaunchConfig::Ssh(config) => {
                     self.begin_background_ssh_start(name, *config, source_id, profile, options, cx)
                 }

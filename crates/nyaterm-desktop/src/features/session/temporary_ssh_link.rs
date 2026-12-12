@@ -4,6 +4,8 @@ use std::sync::Arc;
 
 use gpui::{Context, Window};
 use nyaterm_core::AiExecutionProfile;
+use nyaterm_core::models::android::{AndroidViewKind, default_android_directory};
+use nyaterm_core::temporary_connection::parse_temporary_adb_link;
 use nyaterm_transport::{
     SerialSessionConfig, SshSessionConfig, SshSessionProfile, TelnetSessionConfig,
 };
@@ -12,6 +14,7 @@ use super::NativeHostKeyVerifier;
 use super::session_runtime::SessionStartFocusTarget;
 use crate::features::{NyaTermApp, session::SavedConnectionStartOptions};
 use crate::models::SessionLaunchConfig;
+use crate::models::session::{AndroidSessionAccess, AndroidSessionConfig};
 use crate::temporary_ssh_link::{
     TemporaryLinkProtocol, TemporarySerialLinkConfig, TemporarySshLinkConfig,
     TemporaryTelnetLinkConfig, build_temporary_serial_link, parse_temporary_ssh_link,
@@ -43,8 +46,11 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn close_temporary_ssh_link_dialog(&mut self, cx: &mut Context<Self>) {
-        self.session.dialogs.close_temporary_ssh_link();
-        self.forget_text_inputs("temporary-ssh.");
+        let adb = self.session.dialogs.temporary_link_protocol() == TemporaryLinkProtocol::Adb;
+        self.close_temporary_link_draft();
+        if adb {
+            self.sync_android_discovery();
+        }
         self.shell
             .set_status("temporary link cancelled".to_string());
         cx.notify();
@@ -61,6 +67,7 @@ impl NyaTermApp {
             TemporaryLinkProtocol::Mosh => self.submit_temporary_mosh_link(cx),
             TemporaryLinkProtocol::Telnet => self.submit_temporary_telnet_link(cx),
             TemporaryLinkProtocol::Serial => self.submit_temporary_serial_link(cx),
+            TemporaryLinkProtocol::Adb => self.submit_temporary_adb_link(cx),
         };
         if submitted && self.session.start_has_active_pending() {
             self.focus_user_started_session_surface(SessionStartFocusTarget::Terminal, window, cx);
@@ -100,13 +107,19 @@ impl NyaTermApp {
         protocol: TemporaryLinkProtocol,
         cx: &mut Context<Self>,
     ) {
-        if self.session.dialogs.temporary_link_protocol() != protocol {
+        let previous = self.session.dialogs.temporary_link_protocol();
+        if previous != protocol {
             self.forget_text_inputs("temporary-ssh.link");
         }
         if protocol == TemporaryLinkProtocol::Serial {
             self.request_connection_serial_ports_refresh(cx);
         }
         self.session.dialogs.set_temporary_link_protocol(protocol);
+        if protocol == TemporaryLinkProtocol::Adb {
+            self.prepare_adb_tracker(cx);
+        } else if previous == TemporaryLinkProtocol::Adb {
+            self.sync_android_discovery();
+        }
         cx.notify();
     }
 
@@ -308,6 +321,34 @@ impl NyaTermApp {
         true
     }
 
+    fn submit_temporary_adb_link(&mut self, cx: &mut Context<Self>) -> bool {
+        let device = match parse_temporary_adb_link(self.session.dialogs.temporary_ssh_link_draft())
+        {
+            Ok(device) => device,
+            Err(error) => {
+                self.session
+                    .dialogs
+                    .reject_temporary_ssh_link(error.locale_key());
+                cx.notify();
+                return false;
+            }
+        };
+        let config = AndroidSessionConfig {
+            name: format!("ADB · {}", device.serial()),
+            temporary: true,
+            device_key: nyaterm_core::uuid(),
+            device,
+            directory: default_android_directory(),
+            screen: Default::default(),
+            access: AndroidSessionAccess::UnboundAdb,
+            cols: 80,
+            rows: 24,
+        };
+        self.close_temporary_link_draft();
+        self.start_adb_target(config, Default::default(), AndroidViewKind::Shell, cx);
+        true
+    }
+
     fn submit_temporary_serial_link(&mut self, cx: &mut Context<Self>) -> bool {
         let parsed = match build_temporary_serial_link(
             self.session.dialogs.temporary_serial_port_name(),
@@ -458,6 +499,10 @@ mod tests {
                     app.session.dialogs.open_temporary_ssh_link();
                     app.session.dialogs.set_temporary_link_protocol(protocol);
                     match protocol {
+                        TemporaryLinkProtocol::Adb => app
+                            .session
+                            .dialogs
+                            .apply_temporary_ssh_link("emulator-5554".into()),
                         TemporaryLinkProtocol::Et => app
                             .session
                             .dialogs
@@ -496,6 +541,7 @@ mod tests {
     #[test]
     fn invalid_temporary_connection_preserves_dialog_focus() {
         for protocol in [
+            TemporaryLinkProtocol::Adb,
             TemporaryLinkProtocol::Ssh,
             TemporaryLinkProtocol::Telnet,
             TemporaryLinkProtocol::Serial,

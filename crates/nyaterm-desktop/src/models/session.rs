@@ -185,6 +185,7 @@ pub(crate) struct FtpSessionConfig {
 #[derive(Clone)]
 pub(crate) struct AndroidSessionConfig {
     pub name: String,
+    pub temporary: bool,
     pub device_key: String,
     pub device: nyaterm_core::models::android::AdbDeviceSelector,
     pub directory: String,
@@ -201,11 +202,16 @@ pub(crate) struct AdbSessionAccess {
 }
 #[derive(Clone)]
 pub(crate) enum AndroidSessionAccess {
+    UnboundAdb,
     Adb(Box<AdbSessionAccess>),
     Mtp(std::sync::Arc<nyaterm_files::mtp::MtpFileService>),
     DetachedMtp { generation: u64 },
 }
 impl AndroidSessionConfig {
+    pub fn source_connection_id(&self) -> Option<String> {
+        (!self.temporary).then(|| self.device_key.clone())
+    }
+
     pub fn detach_mtp(&mut self) {
         if self.is_mtp() {
             self.access = AndroidSessionAccess::DetachedMtp {
@@ -229,6 +235,7 @@ impl AndroidSessionConfig {
     }
     pub fn generation(&self) -> u64 {
         match &self.access {
+            AndroidSessionAccess::UnboundAdb => 0,
             AndroidSessionAccess::Adb(adb) => adb.binding.generation,
             AndroidSessionAccess::Mtp(service) => service.client.generation(),
             AndroidSessionAccess::DetachedMtp { generation } => *generation,
