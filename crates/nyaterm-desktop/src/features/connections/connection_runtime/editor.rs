@@ -642,7 +642,7 @@ impl NyaTermApp {
         };
         let saved_status = t!("dialog.defaultSessionSettingsSaved").to_string();
         self.shell
-            .set_status("saving default session settings…".to_string());
+            .set_status(t!("dialog.savingDefaultSessionSettings").to_string());
         let submitted = self.submit_store_request(
             0,
             nyaterm_store::store_mutation(StoreDomain::Settings, move |store| {
@@ -1746,7 +1746,8 @@ impl NyaTermApp {
         let invalid_password = t!("authForm.accountPasswordUnreadable").to_string();
         let missing_username = t!("dialog.usernameRequired").to_string();
         let connect_after_save = editor.connect_after_save;
-        self.shell.set_status("saving connection…".to_string());
+        self.shell
+            .set_status(t!("dialog.savingConnection").to_string());
         let submitted = self.submit_store_request(
             0,
             nyaterm_store::store_mutation(StoreDomain::Connections, move |store| {

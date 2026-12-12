@@ -236,10 +236,13 @@ impl NyaTermApp {
                         if let Err(error) = &started.result {
                             this.remote_desktop.routes.remove(&id);
                             this.remote_desktop.spice_routes.remove(&id);
-                            this.shell.set_status(format!(
-                                "remote desktop connection failed: {}",
-                                error.message
-                            ));
+                            this.shell.set_status(
+                                rust_i18n::t!(
+                                    "remoteDesktop.connectionFailedDetail",
+                                    error = error.message.clone()
+                                )
+                                .to_string(),
+                            );
                             if let Some(session) = this.remote_desktop.sessions.get_mut(&id) {
                                 session.start_attempt.cancel();
                                 super::events::set_remote_view_error(session, error.clone());
@@ -262,8 +265,13 @@ impl NyaTermApp {
                     Err(error) => {
                         this.remote_desktop.routes.remove(&id);
                         this.remote_desktop.spice_routes.remove(&id);
-                        this.shell
-                            .set_status(format!("remote desktop connection failed: {error}"));
+                        this.shell.set_status(
+                            rust_i18n::t!(
+                                "remoteDesktop.connectionFailedDetail",
+                                error = error.to_string()
+                            )
+                            .to_string(),
+                        );
                         this.remote_desktop.insert_failed_session(
                             id,
                             nyaterm_remote_desktop::RdpErrorKind::Transport,

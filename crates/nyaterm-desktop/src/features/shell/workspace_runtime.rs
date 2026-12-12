@@ -588,7 +588,7 @@ impl NyaTermApp {
             if self.apply_restored_workspace_pane_layout(restored, active.as_deref(), cx) {
                 self.shell.navigation.selected_nav = NavItem::Workspace;
                 self.shell
-                    .set_status("restored workspace pane layout".to_string());
+                    .set_status(rust_i18n::t!("settings.restoredWorkspacePaneLayout").to_string());
                 cx.notify();
             }
             return;
@@ -610,8 +610,13 @@ impl NyaTermApp {
                     Ok(None) => return,
                     Err(error) => {
                         this.shell.preserve_unread_terminal_layout();
-                        this.shell
-                            .set_status(format!("failed to restore pane layout: {error}"));
+                        this.shell.set_status(
+                            rust_i18n::t!(
+                                "settings.restorePaneLayoutFailed",
+                                error = error.to_string()
+                            )
+                            .to_string(),
+                        );
                         cx.notify();
                         return;
                     }
@@ -625,7 +630,7 @@ impl NyaTermApp {
                 }
                 this.shell.navigation.selected_nav = NavItem::Workspace;
                 this.shell
-                    .set_status("restored workspace pane layout".to_string());
+                    .set_status(rust_i18n::t!("settings.restoredWorkspacePaneLayout").to_string());
                 cx.notify();
             },
             cx,

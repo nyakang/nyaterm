@@ -5,6 +5,7 @@ use nyaterm_core::{
     AiSessionScopeType, AiTargetContext, AiTerminalTarget,
 };
 use nyaterm_transport::SessionInfo;
+use rust_i18n::t;
 
 use crate::features::{
     NyaTermApp, formatting::compact_id, formatting::recent_terminal_output,
@@ -49,13 +50,13 @@ impl NyaTermApp {
         self.sync_ai_active_scope(cx);
         if self.ai.chat_or_agent_is_running() {
             self.ai
-                .reject_chat_start("AI request already running", false);
+                .reject_chat_start(t!("ai.status.requestAlreadyRunning").to_string(), false);
             self.defer_ai_panel_snapshot_flush(cx);
             return;
         }
         if self.ai.agent_loop_snapshot().is_some() {
             self.ai
-                .reject_chat_start("AI Agent step already running", true);
+                .reject_chat_start(t!("ai.status.agentStepAlreadyRunning").to_string(), true);
             self.defer_ai_panel_snapshot_flush(cx);
             return;
         }

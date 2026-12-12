@@ -347,7 +347,7 @@ impl BrowserPaneState {
         self.path = path;
         self.loading = true;
         self.error = None;
-        self.status = "Loading directory…".to_string();
+        self.status.clear();
         self.list_scroll = UniformListScrollHandle::new();
         self.horizontal_scroll = ScrollHandle::new();
         self.generation
@@ -383,7 +383,7 @@ impl BrowserPaneState {
         self.loading = false;
         self.error = None;
         self.disconnected = false;
-        self.status = format!("{} item(s)", self.entries.len());
+        self.status.clear();
         self.last_successful_path = Some(self.path.clone());
         self.recent_paths.retain(|path| path != &self.path);
         self.recent_paths.push_front(self.path.clone());
@@ -439,7 +439,7 @@ impl BrowserPaneState {
         self.status = if matches!(endpoint, PaneEndpoint::Adb(_)) {
             rust_i18n::t!("android.directoryLoadFailed", error = error).into_owned()
         } else {
-            format!("directory load failed: {error}")
+            rust_i18n::t!("fileManager.directoryLoadFailed", error = error).into_owned()
         };
         self.error = Some(error);
         true

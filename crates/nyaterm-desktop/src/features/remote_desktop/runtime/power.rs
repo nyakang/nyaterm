@@ -231,7 +231,7 @@ impl NyaTermApp {
         self.remote_desktop.last_power_check = Some(SystemTime::now());
         if resumed {
             self.shell
-                .set_status("Reconnecting remote sessions after sleep".to_string());
+                .set_status(rust_i18n::t!("remoteDesktop.reconnectingAfterSleep").to_string());
             self.ensure_presentation_clock(cx);
             cx.notify();
         }
