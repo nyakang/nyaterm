@@ -1,6 +1,6 @@
 use super::super::settings_switch;
 use super::{ai_card, ai_provider_row, ai_section};
-use crate::features::ai::ConnectionStatus;
+use crate::features::ai::{ConnectionStatus, ProviderMessage};
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::theme::ThemePalette;
@@ -731,10 +731,28 @@ impl SettingsPanel {
             cx,
         ));
         if let Some(message) = view.message {
+            let (message, color) = match message {
+                ProviderMessage::Discovering => (
+                    t!("ai.status.discoveringModels").into_owned(),
+                    palette.text_muted,
+                ),
+                ProviderMessage::Discovered(0) => {
+                    (t!("ai.status.discoveryEmpty").into_owned(), palette.warning)
+                }
+                ProviderMessage::Discovered(count) => (
+                    t!("ai.status.discoveryCount", count = count).into_owned(),
+                    palette.success,
+                ),
+                ProviderMessage::DiscoveryFailed(error) => (
+                    t!("ai.status.discoveryFailed", error = error).into_owned(),
+                    palette.warning,
+                ),
+                ProviderMessage::Diagnostic(error) => (error, palette.warning),
+            };
             page = page.child(
                 div()
                     .text_size(px(12.))
-                    .text_color(rgb(palette.warning))
+                    .text_color(rgb(color))
                     .child(message),
             );
         }

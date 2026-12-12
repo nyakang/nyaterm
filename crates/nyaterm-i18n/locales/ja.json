@@ -222,9 +222,18 @@
     "local": "ローカル"
   },
   "appShell": {
+    "openConfigDirectory": "設定ディレクトリを開く",
+    "sessionReady": "セッション準備完了",
+    "sessionRunning": "セッション実行中",
+    "sessionAttention": "セッション要確認",
     "savingBeforeClose": "終了前に変更を保存しています…",
     "preparingUpdate": "データを保存し、更新を準備しています…",
-    "restartingForDataDirectory": "データディレクトリの変更を適用するために再起動しています…"
+    "restartingForDataDirectory": "データディレクトリの変更を適用するために再起動しています…",
+    "exportingDiagnostics": "診断情報をエクスポート中…",
+    "diagnosticsExported": "診断情報を %{path} にエクスポートしました",
+    "diagnosticsExportFailed": "診断情報のエクスポートに失敗しました: %{error}",
+    "loadingData": "NyaTerm のデータを読み込み中…",
+    "dataLoadFailed": "NyaTerm はデータを読み込めませんでした"
   },
   "documentEditor": {
     "fold": "カーソル位置を折りたたむ",
@@ -1023,7 +1032,32 @@
     "historyToday": "今日",
     "historyYesterday": "昨日",
     "historyLast7Days": "過去7日間",
-    "historyEarlier": "それ以前"
+    "historyEarlier": "それ以前",
+    "status": {
+      "runningRequest": "AI リクエストを実行中…",
+      "runningAgentStep": "AI Agent ステップを実行中…",
+      "agentStepStarted": "AI Agent ステップを開始しました",
+      "agentStepAlreadyRunning": "AI Agent ステップはすでに実行中です",
+      "agentContinuing": "Agent が続行中",
+      "agentContinuationStep": "AI Agent の継続ステップ %{step}/%{total} を実行中…",
+      "agentStepLimit": "AI Agent がステップ上限に達しました",
+      "discoveringModels": "AI モデルを検出中…",
+      "discoveryRunning": "AI モデルの検出はすでに実行中です",
+      "discoveryEmpty": "AI の検出でモデルが見つかりませんでした",
+      "discoveryCount": "%{count} 個の AI モデルを検出しました",
+      "discoveryFailed": "AI モデルの検出に失敗しました: %{error}",
+      "requestAlreadyRunning": "AI リクエストはすでに実行中です",
+      "requestCancelled": "AI リクエストをキャンセルしました",
+      "askRequestStarted": "AI Ask リクエストを開始しました",
+      "fileActionStarted": "AI ファイル操作を開始しました: %{source}",
+      "agentModeAuto": "Agent 実行モード: 自動",
+      "planning": "計画中",
+      "continuingFromObservation": "最新のコマンド結果から続行します",
+      "agentModeConfirmEach": "Agent 実行モード: 毎回確認",
+      "agentModeSmart": "Agent 実行モード: スマート",
+      "executionIncomplete": "ターミナルでの実行が完了していないため、自動実行を停止しました。ターミナルを確認してください。",
+      "agentMaxStepLimit": "AI Agent が最大ステップ数（%{max}）に達しました。ターミナル出力を確認してください"
+    }
   },
   "app": {
     "newConnection": "新規接続",
@@ -1665,7 +1699,9 @@
     "browserAllowInvalidCertificates": "信頼されていない証明書を許可",
     "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
     "browserAddressSchemeHint": "ホスト名だけの場合は https で開きます（例: esxi.lan:8443）。80 番ポートだけの機器は http:// を明記してください。",
-    "browserAuthenticationLimits": "保存したアカウントは初期 URL と同一オリジンの HTTP 認証にのみ応答します。フォーム自動入力は未対応ですが、既存の自動入力設定は保持されます。認証付きプロキシと SSH ジャンプホストはページのローカルプロキシ中継で利用できます。"
+    "browserAuthenticationLimits": "保存したアカウントは初期 URL と同一オリジンの HTTP 認証にのみ応答します。フォーム自動入力は未対応ですが、既存の自動入力設定は保持されます。認証付きプロキシと SSH ジャンプホストはページのローカルプロキシ中継で利用できます。",
+    "savingConnection": "接続を保存中…",
+    "savingDefaultSessionSettings": "既定のセッション設定を保存中…"
   },
   "dockerManager": {
     "actionRunning": "Docker / Podman アクションを実行中…",
@@ -2110,7 +2146,8 @@
     "openWorkspace": "ワークスペースでファイルマネージャーを開く",
     "goHome": "ホーム",
     "goBack": "戻る",
-    "goForward": "進む"
+    "goForward": "進む",
+    "directoryLoadFailed": "ディレクトリの読み込みに失敗しました: %{error}"
   },
   "fileTransfer": {
     "removeRecord": "履歴を削除",
@@ -4571,7 +4608,16 @@
     "keywordHighlightMatchWholeWord": "単語単位で一致",
     "keywordHighlightMatchRegex": "正規表現を使用",
     "keywordHighlightMatchOptions": "匹配オプション",
-    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded."
+    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded.",
+    "restoringWorkspaceTabs": "%{count} 個のワークスペースタブを復元中…",
+    "restoredWindowLayout": "ワークスペースタブとウィンドウレイアウトを復元しました",
+    "restoredPaneLayout": "ワークスペースタブとペインレイアウトを復元しました",
+    "restoredTabs": "ワークスペースタブを復元しました",
+    "restoredPaneLayoutFromOpenTabs": "open_tabs ルートからペインレイアウトを復元しました",
+    "restoredWorkspacePaneLayout": "ワークスペースのペインレイアウトを復元しました",
+    "restoreSkippedMissingConnection": "復元時に接続 %{id} が見つからないためスキップしました",
+    "restoreSkippedUnsupportedTab": "復元時に未対応のタブ %{title}（%{kind}）をスキップしました",
+    "restorePaneLayoutFailed": "ペインレイアウトを復元できませんでした: %{error}"
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "選択した SSH Agent のログイン用の鍵が利用できないか無効です",
@@ -5191,7 +5237,15 @@
     "rdpSwitchToBuiltinBackend": "内蔵バックエンドを使用",
     "rdpReenterPassword": "パスワードを再入力",
     "rdpTechnicalDetails": "技術的な詳細",
-    "rdpCopyError": "エラーをコピー"
+    "rdpCopyError": "エラーをコピー",
+    "rdpReconnecting": "RDP を再接続中",
+    "vncReconnecting": "VNC を再接続中",
+    "rdpReconnectingIn": "RDP は %{seconds} 秒後に再接続します（試行 %{attempt}/%{max}）",
+    "connectionFailedDetail": "リモートデスクトップの接続に失敗しました: %{error}",
+    "reconnectPasswordFailed": "リモートデスクトップの再接続時に保存済みパスワードを読み込めませんでした: %{error}",
+    "viewOnlyNoInput": "VNC の表示専用モードでは入力を受け付けません",
+    "rdpRouteUnavailable": "元の RDP ルートは利用できなくなりました。保存済みの接続から再接続して、プロキシまたは SSH ルートを再構築してください",
+    "reconnectingAfterSleep": "スリープ復帰後にリモートセッションを再接続中"
   },
   "updater": {
     "packageAuthorizing": "システムの認証を待機中、または更新をインストール中…",

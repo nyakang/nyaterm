@@ -222,9 +222,18 @@
     "local": "本地终端"
   },
   "appShell": {
+    "openConfigDirectory": "打开配置目录",
+    "sessionReady": "会话就绪",
+    "sessionRunning": "会话运行中",
+    "sessionAttention": "会话需关注",
     "savingBeforeClose": "正在保存数据…",
     "preparingUpdate": "正在保存数据并准备更新…",
-    "restartingForDataDirectory": "正在重启以应用数据目录变更…"
+    "restartingForDataDirectory": "正在重启以应用数据目录变更…",
+    "exportingDiagnostics": "正在导出诊断信息…",
+    "diagnosticsExported": "诊断信息已导出到 %{path}",
+    "diagnosticsExportFailed": "诊断信息导出失败：%{error}",
+    "loadingData": "正在加载 NyaTerm 数据…",
+    "dataLoadFailed": "NyaTerm 无法加载数据"
   },
   "documentEditor": {
     "fold": "折叠光标处代码",
@@ -1023,7 +1032,32 @@
     "historyToday": "今天",
     "historyYesterday": "昨天",
     "historyLast7Days": "最近 7 天",
-    "historyEarlier": "更早"
+    "historyEarlier": "更早",
+    "status": {
+      "runningRequest": "正在运行 AI 请求…",
+      "runningAgentStep": "正在运行 AI Agent 步骤…",
+      "agentStepStarted": "AI Agent 步骤已开始",
+      "agentStepAlreadyRunning": "AI Agent 步骤已在运行",
+      "agentContinuing": "Agent 继续执行",
+      "agentContinuationStep": "正在运行 AI Agent 继续步骤 %{step}/%{total}…",
+      "agentStepLimit": "AI Agent 已达到步骤上限",
+      "discoveringModels": "正在发现 AI 模型…",
+      "discoveryRunning": "AI 模型发现已在运行",
+      "discoveryEmpty": "AI 发现未返回模型",
+      "discoveryCount": "发现 %{count} 个 AI 模型",
+      "discoveryFailed": "AI 模型发现失败：%{error}",
+      "requestAlreadyRunning": "AI 请求已在运行",
+      "requestCancelled": "AI 请求已取消",
+      "askRequestStarted": "AI 问答请求已开始",
+      "fileActionStarted": "AI 文件操作已开始：%{source}",
+      "agentModeAuto": "Agent 执行模式：自动",
+      "planning": "规划中",
+      "continuingFromObservation": "根据最新命令观察结果继续执行",
+      "agentModeConfirmEach": "Agent 执行模式：逐条确认",
+      "agentModeSmart": "Agent 执行模式：智能",
+      "executionIncomplete": "终端执行未完成，已停止自动执行。请检查终端。",
+      "agentMaxStepLimit": "AI Agent 已达到最大步骤数（%{max}），请检查终端输出"
+    }
   },
   "app": {
     "newConnection": "新建连接",
@@ -1665,7 +1699,9 @@
     "browserAllowInvalidCertificates": "信任不受信任的证书",
     "browserAllowInvalidCertificatesHint": "仅对初始网址的 origin（协议、主机和端口）放宽证书检查，不适用于跳转后的其他站点。此设置不会同步。",
     "browserAddressSchemeHint": "只输入主机名时按 https 打开（例如 esxi.lan:8443）。设备只开放 80 端口时请写全 http://。",
-    "browserAuthenticationLimits": "保存的账户仅用于初始网址同源的 HTTP 认证。网页表单自动填写暂不支持，现有自动填写设置仍会保留；带认证的代理与 SSH 跳板可通过页面的本地代理中继使用。"
+    "browserAuthenticationLimits": "保存的账户仅用于初始网址同源的 HTTP 认证。网页表单自动填写暂不支持，现有自动填写设置仍会保留；带认证的代理与 SSH 跳板可通过页面的本地代理中继使用。",
+    "savingConnection": "正在保存连接…",
+    "savingDefaultSessionSettings": "正在保存默认会话设置…"
   },
   "dockerManager": {
     "actionRunning": "正在执行容器操作…",
@@ -2110,7 +2146,8 @@
     "openWorkspace": "在工作区打开文件管理器",
     "goHome": "主目录",
     "goBack": "后退",
-    "goForward": "前进"
+    "goForward": "前进",
+    "directoryLoadFailed": "目录加载失败：%{error}"
   },
   "fileTransfer": {
     "removeRecord": "移除记录",
@@ -4571,7 +4608,16 @@
     "keywordHighlightMatchWholeWord": "全词匹配",
     "keywordHighlightMatchRegex": "使用正则表达式",
     "keywordHighlightMatchOptions": "匹配选项",
-    "syncBrowserUpgradeNotice": "首次同步浏览器连接将升级此同步目标的数据格式，并先验证安全备份。所有设备须升级 NyaTerm；删除浏览器连接后也不会降级。密码、Cookie、浏览器配置目录和本地证书例外不会同步。"
+    "syncBrowserUpgradeNotice": "首次同步浏览器连接将升级此同步目标的数据格式，并先验证安全备份。所有设备须升级 NyaTerm；删除浏览器连接后也不会降级。密码、Cookie、浏览器配置目录和本地证书例外不会同步。",
+    "restoringWorkspaceTabs": "正在恢复 %{count} 个工作区标签页…",
+    "restoredWindowLayout": "已恢复工作区标签页和窗口布局",
+    "restoredPaneLayout": "已恢复工作区标签页和窗格布局",
+    "restoredTabs": "已恢复工作区标签页",
+    "restoredPaneLayoutFromOpenTabs": "已从 open_tabs 根节点恢复窗格布局",
+    "restoredWorkspacePaneLayout": "已恢复工作区窗格布局",
+    "restoreSkippedMissingConnection": "恢复时跳过缺失的连接 %{id}",
+    "restoreSkippedUnsupportedTab": "恢复时跳过不支持的标签页 %{title}（%{kind}）",
+    "restorePaneLayoutFailed": "无法恢复窗格布局：%{error}"
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "所选 SSH Agent 登录身份不可用或无效",
@@ -5191,7 +5237,15 @@
     "rdpSwitchToBuiltinBackend": "使用内置后端连接",
     "rdpReenterPassword": "重新输入密码",
     "rdpTechnicalDetails": "技术详情",
-    "rdpCopyError": "复制错误信息"
+    "rdpCopyError": "复制错误信息",
+    "rdpReconnecting": "RDP 正在重新连接",
+    "vncReconnecting": "VNC 正在重新连接",
+    "rdpReconnectingIn": "RDP 将在 %{seconds} 秒后重新连接（第 %{attempt}/%{max} 次尝试）",
+    "connectionFailedDetail": "远程桌面连接失败：%{error}",
+    "reconnectPasswordFailed": "远程桌面重新连接时无法加载已保存的密码：%{error}",
+    "viewOnlyNoInput": "VNC 仅查看模式不接受输入",
+    "rdpRouteUnavailable": "原始 RDP 路由已不可用；请通过已保存的连接重新连接，以重建代理或 SSH 路由",
+    "reconnectingAfterSleep": "系统唤醒后正在重新连接远程会话"
   },
   "updater": {
     "packageAuthorizing": "正在等待系统授权或安装更新…",

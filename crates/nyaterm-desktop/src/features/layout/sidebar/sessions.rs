@@ -11,7 +11,7 @@ use nyaterm_core::RuntimeMode;
 use nyaterm_transport::SessionInfo;
 use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem, NyaScrollable};
 
-use crate::features::formatting::{session_kind_label, status_label};
+use crate::features::formatting::session_kind_label;
 use crate::features::perf::record_gpui_perf_sample;
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
 use crate::widgets::{capability_line, empty_panel, small_button, status_pill};
@@ -330,7 +330,7 @@ impl NyaTermApp {
                                     .child("START"),
                             )
                             .child(status_pill(
-                                status_label(self.shell.status()),
+                                self.shell.status_label(),
                                 rgb(palette.link),
                                 rgb(palette.hover),
                             )),

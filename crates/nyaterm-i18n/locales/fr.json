@@ -222,9 +222,18 @@
     "local": "Local"
   },
   "appShell": {
+    "openConfigDirectory": "Ouvrir le dossier de configuration",
+    "sessionReady": "Session prête",
+    "sessionRunning": "Session en cours",
+    "sessionAttention": "Session à vérifier",
     "savingBeforeClose": "Enregistrement des modifications avant la fermeture…",
     "preparingUpdate": "Enregistrement des données et préparation de la mise à jour…",
-    "restartingForDataDirectory": "Redémarrage pour appliquer le changement de dossier de données…"
+    "restartingForDataDirectory": "Redémarrage pour appliquer le changement de dossier de données…",
+    "exportingDiagnostics": "Exportation des diagnostics…",
+    "diagnosticsExported": "Diagnostics exportés vers %{path}",
+    "diagnosticsExportFailed": "Échec de l'exportation des diagnostics : %{error}",
+    "loadingData": "Chargement des données de NyaTerm…",
+    "dataLoadFailed": "NyaTerm n'a pas pu charger ses données"
   },
   "documentEditor": {
     "fold": "Replier au curseur",
@@ -1023,7 +1032,32 @@
     "historyToday": "Aujourd’hui",
     "historyYesterday": "Hier",
     "historyLast7Days": "7 derniers jours",
-    "historyEarlier": "Plus ancien"
+    "historyEarlier": "Plus ancien",
+    "status": {
+      "runningRequest": "Exécution de la requête IA…",
+      "runningAgentStep": "Exécution de l'étape de l'Agent IA…",
+      "agentStepStarted": "Étape de l'Agent IA démarrée",
+      "agentStepAlreadyRunning": "Une étape de l'Agent IA est déjà en cours",
+      "agentContinuing": "L'Agent continue",
+      "agentContinuationStep": "Exécution de l'étape de continuation %{step}/%{total} de l'Agent IA…",
+      "agentStepLimit": "L'Agent IA a atteint sa limite d'étapes",
+      "discoveringModels": "Détection des modèles IA…",
+      "discoveryRunning": "La détection des modèles IA est déjà en cours",
+      "discoveryEmpty": "La détection IA n'a renvoyé aucun modèle",
+      "discoveryCount": "%{count} modèle(s) IA détecté(s)",
+      "discoveryFailed": "Échec de la détection des modèles IA : %{error}",
+      "requestAlreadyRunning": "Une requête IA est déjà en cours",
+      "requestCancelled": "Requête IA annulée",
+      "askRequestStarted": "Requête IA Ask démarrée",
+      "fileActionStarted": "Action de fichier IA démarrée : %{source}",
+      "agentModeAuto": "Mode d'exécution de l'Agent : auto",
+      "planning": "Planification",
+      "continuingFromObservation": "Reprise à partir de la dernière observation de commande",
+      "agentModeConfirmEach": "Mode d'exécution de l'Agent : confirmer chaque commande",
+      "agentModeSmart": "Mode d'exécution de l'Agent : intelligent",
+      "executionIncomplete": "L'exécution dans le terminal est incomplète ; l'exécution automatique a été arrêtée. Vérifiez le terminal.",
+      "agentMaxStepLimit": "L'Agent IA a atteint le nombre maximal d'étapes (%{max}) ; vérifiez la sortie du terminal"
+    }
   },
   "app": {
     "newConnection": "Nouv. conn.",
@@ -1665,7 +1699,9 @@
     "browserAllowInvalidCertificates": "Accepter les certificats non fiables",
     "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
     "browserAddressSchemeHint": "Un hôte seul s'ouvre en https (par exemple esxi.lan:8443). Écrivez http:// pour un équipement qui n'écoute que le port 80.",
-    "browserAuthenticationLimits": "Les comptes enregistres ne repondent a l'authentification HTTP que pour l'origine initiale. Le remplissage automatique des formulaires n'est pas pris en charge ; les reglages de saisie automatique existants sont conserves. Les proxies authentifies et les hotes de rebond SSH sont pris en charge via le relais local de la page."
+    "browserAuthenticationLimits": "Les comptes enregistres ne repondent a l'authentification HTTP que pour l'origine initiale. Le remplissage automatique des formulaires n'est pas pris en charge ; les reglages de saisie automatique existants sont conserves. Les proxies authentifies et les hotes de rebond SSH sont pris en charge via le relais local de la page.",
+    "savingConnection": "Enregistrement de la connexion…",
+    "savingDefaultSessionSettings": "Enregistrement des paramètres de session par défaut…"
   },
   "dockerManager": {
     "actionRunning": "Action Docker / Podman en cours…",
@@ -2110,7 +2146,8 @@
     "openWorkspace": "Ouvrir le gestionnaire de fichiers dans l’espace de travail",
     "goHome": "Accueil",
     "goBack": "Précédent",
-    "goForward": "Suivant"
+    "goForward": "Suivant",
+    "directoryLoadFailed": "Échec du chargement du dossier : %{error}"
   },
   "fileTransfer": {
     "removeRecord": "Retirer",
@@ -4571,7 +4608,16 @@
     "keywordHighlightMatchWholeWord": "Mot entier",
     "keywordHighlightMatchRegex": "Expression régulière",
     "keywordHighlightMatchOptions": "Options de correspondance",
-    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded."
+    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded.",
+    "restoringWorkspaceTabs": "Restauration de %{count} onglet(s) d'espace de travail…",
+    "restoredWindowLayout": "Onglets d'espace de travail et disposition des fenêtres restaurés",
+    "restoredPaneLayout": "Onglets d'espace de travail et disposition des volets restaurés",
+    "restoredTabs": "Onglets d'espace de travail restaurés",
+    "restoredPaneLayoutFromOpenTabs": "Disposition des volets restaurée depuis la racine open_tabs",
+    "restoredWorkspacePaneLayout": "Disposition des volets de l'espace de travail restaurée",
+    "restoreSkippedMissingConnection": "Connexion manquante %{id} ignorée lors de la restauration",
+    "restoreSkippedUnsupportedTab": "Onglet non pris en charge %{title} (%{kind}) ignoré lors de la restauration",
+    "restorePaneLayoutFailed": "Impossible de restaurer la disposition des volets : %{error}"
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "Les identités de connexion SSH Agent sélectionnées sont indisponibles ou invalides",
@@ -5191,7 +5237,15 @@
     "rdpSwitchToBuiltinBackend": "Utiliser le moteur intégré",
     "rdpReenterPassword": "Saisir à nouveau le mot de passe",
     "rdpTechnicalDetails": "Détails techniques",
-    "rdpCopyError": "Copier l'erreur"
+    "rdpCopyError": "Copier l'erreur",
+    "rdpReconnecting": "Reconnexion RDP",
+    "vncReconnecting": "Reconnexion VNC",
+    "rdpReconnectingIn": "Reconnexion RDP dans %{seconds} s (tentative %{attempt}/%{max})",
+    "connectionFailedDetail": "Échec de la connexion au bureau à distance : %{error}",
+    "reconnectPasswordFailed": "La reconnexion au bureau à distance n'a pas pu charger le mot de passe enregistré : %{error}",
+    "viewOnlyNoInput": "Le mode affichage seul de VNC n'accepte pas les saisies",
+    "rdpRouteUnavailable": "L'itinéraire RDP d'origine n'est plus disponible ; reconnectez-vous via la connexion enregistrée pour reconstruire son proxy ou sa route SSH",
+    "reconnectingAfterSleep": "Reconnexion des sessions distantes après la mise en veille"
   },
   "updater": {
     "packageAuthorizing": "En attente de l’authentification système ou installation de la mise à jour…",

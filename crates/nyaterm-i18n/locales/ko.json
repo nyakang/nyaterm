@@ -222,9 +222,18 @@
     "local": "로컬"
   },
   "appShell": {
+    "openConfigDirectory": "설정 디렉터리 열기",
+    "sessionReady": "세션 준비됨",
+    "sessionRunning": "세션 실행 중",
+    "sessionAttention": "세션 확인 필요",
     "savingBeforeClose": "종료하기 전에 변경 사항을 저장하는 중…",
     "preparingUpdate": "데이터를 저장하고 업데이트를 준비하는 중…",
-    "restartingForDataDirectory": "데이터 디렉터리 변경을 적용하기 위해 다시 시작하는 중…"
+    "restartingForDataDirectory": "데이터 디렉터리 변경을 적용하기 위해 다시 시작하는 중…",
+    "exportingDiagnostics": "진단 정보 내보내는 중…",
+    "diagnosticsExported": "진단 정보를 %{path}에 내보냈습니다",
+    "diagnosticsExportFailed": "진단 정보 내보내기 실패: %{error}",
+    "loadingData": "NyaTerm 데이터 불러오는 중…",
+    "dataLoadFailed": "NyaTerm이 데이터를 불러오지 못했습니다"
   },
   "documentEditor": {
     "fold": "커서 위치 접기",
@@ -1023,7 +1032,32 @@
     "historyToday": "오늘",
     "historyYesterday": "어제",
     "historyLast7Days": "최근 7일",
-    "historyEarlier": "이전"
+    "historyEarlier": "이전",
+    "status": {
+      "runningRequest": "AI 요청 실행 중…",
+      "runningAgentStep": "AI 에이전트 단계 실행 중…",
+      "agentStepStarted": "AI 에이전트 단계가 시작되었습니다",
+      "agentStepAlreadyRunning": "AI 에이전트 단계가 이미 실행 중입니다",
+      "agentContinuing": "에이전트 계속 실행 중",
+      "agentContinuationStep": "AI 에이전트 연속 단계 %{step}/%{total} 실행 중…",
+      "agentStepLimit": "AI 에이전트가 단계 한도에 도달했습니다",
+      "discoveringModels": "AI 모델 검색 중…",
+      "discoveryRunning": "AI 모델 검색이 이미 실행 중입니다",
+      "discoveryEmpty": "AI 검색에서 모델을 찾지 못했습니다",
+      "discoveryCount": "AI 모델 %{count}개를 찾았습니다",
+      "discoveryFailed": "AI 모델 검색 실패: %{error}",
+      "requestAlreadyRunning": "AI 요청이 이미 실행 중입니다",
+      "requestCancelled": "AI 요청이 취소되었습니다",
+      "askRequestStarted": "AI 질문 요청이 시작되었습니다",
+      "fileActionStarted": "AI 파일 작업이 시작되었습니다: %{source}",
+      "agentModeAuto": "에이전트 실행 모드: 자동",
+      "planning": "계획 중",
+      "continuingFromObservation": "최신 명령 관찰 결과에서 계속합니다",
+      "agentModeConfirmEach": "에이전트 실행 모드: 매번 확인",
+      "agentModeSmart": "에이전트 실행 모드: 스마트",
+      "executionIncomplete": "터미널 실행이 완료되지 않아 자동 실행을 중지했습니다. 터미널을 확인하세요.",
+      "agentMaxStepLimit": "AI 에이전트가 최대 단계 수(%{max})에 도달했습니다. 터미널 출력을 확인하세요"
+    }
   },
   "app": {
     "newConnection": "새 연결",
@@ -1665,7 +1699,9 @@
     "browserAllowInvalidCertificates": "신뢰할 수 없는 인증서 허용",
     "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
     "browserAddressSchemeHint": "호스트 이름만 입력하면 https로 엽니다(예: esxi.lan:8443). 80번 포트만 여는 장비는 http://를 명시하세요.",
-    "browserAuthenticationLimits": "저장된 계정은 초기 사이트 출처의 HTTP 인증에만 응답합니다. 양식 자동 로그인은 지원되지 않으며 기존 자동 입력 설정은 유지됩니다. 인증 프록시와 SSH 점프 호스트는 페이지의 로컬 프록시 릴레이를 통해 지원됩니다."
+    "browserAuthenticationLimits": "저장된 계정은 초기 사이트 출처의 HTTP 인증에만 응답합니다. 양식 자동 로그인은 지원되지 않으며 기존 자동 입력 설정은 유지됩니다. 인증 프록시와 SSH 점프 호스트는 페이지의 로컬 프록시 릴레이를 통해 지원됩니다.",
+    "savingConnection": "연결 저장 중…",
+    "savingDefaultSessionSettings": "기본 세션 설정 저장 중…"
   },
   "dockerManager": {
     "actionRunning": "Docker / Podman 작업 실행 중…",
@@ -2110,7 +2146,8 @@
     "openWorkspace": "작업 영역에서 파일 관리자 열기",
     "goHome": "홈",
     "goBack": "뒤로",
-    "goForward": "앞으로"
+    "goForward": "앞으로",
+    "directoryLoadFailed": "디렉터리를 불러오지 못했습니다: %{error}"
   },
   "fileTransfer": {
     "removeRecord": "기록 제거",
@@ -4571,7 +4608,16 @@
     "keywordHighlightMatchWholeWord": "단어 단위 일치",
     "keywordHighlightMatchRegex": "정규 표현식 사용",
     "keywordHighlightMatchOptions": "일치 옵션",
-    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded."
+    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded.",
+    "restoringWorkspaceTabs": "작업 공간 탭 %{count}개 복원 중…",
+    "restoredWindowLayout": "작업 공간 탭과 창 레이아웃을 복원했습니다",
+    "restoredPaneLayout": "작업 공간 탭과 창 분할 레이아웃을 복원했습니다",
+    "restoredTabs": "작업 공간 탭을 복원했습니다",
+    "restoredPaneLayoutFromOpenTabs": "open_tabs 루트에서 창 분할 레이아웃을 복원했습니다",
+    "restoredWorkspacePaneLayout": "작업 공간 창 분할 레이아웃을 복원했습니다",
+    "restoreSkippedMissingConnection": "복원 중 연결 %{id}을(를) 찾지 못해 건너뛰었습니다",
+    "restoreSkippedUnsupportedTab": "복원 중 지원되지 않는 탭 %{title}(%{kind})을(를) 건너뛰었습니다",
+    "restorePaneLayoutFailed": "창 분할 레이아웃을 복원하지 못했습니다: %{error}"
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "선택한 SSH Agent 로그인 ID를 사용할 수 없거나 유효하지 않습니다",
@@ -5191,7 +5237,15 @@
     "rdpSwitchToBuiltinBackend": "내장 백엔드 사용",
     "rdpReenterPassword": "비밀번호 다시 입력",
     "rdpTechnicalDetails": "기술 세부 정보",
-    "rdpCopyError": "오류 복사"
+    "rdpCopyError": "오류 복사",
+    "rdpReconnecting": "RDP 다시 연결 중",
+    "vncReconnecting": "VNC 다시 연결 중",
+    "rdpReconnectingIn": "RDP가 %{seconds}초 후 다시 연결합니다(시도 %{attempt}/%{max})",
+    "connectionFailedDetail": "원격 데스크톱 연결 실패: %{error}",
+    "reconnectPasswordFailed": "원격 데스크톱 다시 연결 시 저장된 비밀번호를 불러오지 못했습니다: %{error}",
+    "viewOnlyNoInput": "VNC 보기 전용 모드에서는 입력을 받지 않습니다",
+    "rdpRouteUnavailable": "원래 RDP 경로를 더 이상 사용할 수 없습니다. 저장된 연결로 다시 연결하여 프록시 또는 SSH 경로를 재구성하세요",
+    "reconnectingAfterSleep": "절전 모드 해제 후 원격 세션 다시 연결 중"
   },
   "updater": {
     "packageAuthorizing": "시스템 인증 대기 또는 업데이트 설치 중…",

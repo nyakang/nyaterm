@@ -1,3 +1,4 @@
+use crate::features::shell::status::ShellStatus;
 use std::sync::Arc;
 
 use gpui::Context;
@@ -236,10 +237,8 @@ impl NyaTermApp {
                         if let Err(error) = &started.result {
                             this.remote_desktop.routes.remove(&id);
                             this.remote_desktop.spice_routes.remove(&id);
-                            this.shell.set_status(format!(
-                                "remote desktop connection failed: {}",
-                                error.message
-                            ));
+                            this.shell
+                                .set_operation(ShellStatus::RemoteFailed(error.message.clone()));
                             if let Some(session) = this.remote_desktop.sessions.get_mut(&id) {
                                 session.start_attempt.cancel();
                                 super::events::set_remote_view_error(session, error.clone());
@@ -263,7 +262,7 @@ impl NyaTermApp {
                         this.remote_desktop.routes.remove(&id);
                         this.remote_desktop.spice_routes.remove(&id);
                         this.shell
-                            .set_status(format!("remote desktop connection failed: {error}"));
+                            .set_operation(ShellStatus::RemoteFailed(error.to_string()));
                         this.remote_desktop.insert_failed_session(
                             id,
                             nyaterm_remote_desktop::RdpErrorKind::Transport,

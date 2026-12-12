@@ -5,7 +5,6 @@ use crate::features::transfers::directory_browser::DirectoryKey;
 use gpui::{Context, Entity};
 use nyaterm_files::file_browser::FileBrowserService;
 use nyaterm_files::sftp::RemoteFilePath;
-use rust_i18n::t;
 
 pub(super) struct PaneBrowseRequest {
     pub pane: PaneId,
@@ -106,17 +105,6 @@ impl NyaTermApp {
                                 pane.loading =
                                     !snapshot.complete && !finished || snapshot.cached && !finished;
                                 pane.error = snapshot.error.clone();
-                                pane.status = if let Some(error) = &snapshot.error {
-                                    error.clone()
-                                } else if pane.loading {
-                                    format!(
-                                        "{} · {}",
-                                        t!("fileManager.loading"),
-                                        pane.entries.len()
-                                    )
-                                } else {
-                                    format!("{} item(s)", pane.entries.len())
-                                };
                             }
                             cx.notify();
                             true

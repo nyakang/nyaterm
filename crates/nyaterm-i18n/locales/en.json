@@ -222,9 +222,18 @@
     "local": "Local"
   },
   "appShell": {
+    "openConfigDirectory": "Open Config Directory",
+    "sessionReady": "Session ready",
+    "sessionRunning": "Session running",
+    "sessionAttention": "Session needs attention",
     "savingBeforeClose": "Saving changes before closing…",
     "preparingUpdate": "Saving data and preparing the update…",
-    "restartingForDataDirectory": "Restarting to apply the data directory change…"
+    "restartingForDataDirectory": "Restarting to apply the data directory change…",
+    "exportingDiagnostics": "Exporting diagnostics…",
+    "diagnosticsExported": "Diagnostics exported to %{path}",
+    "diagnosticsExportFailed": "Diagnostics export failed: %{error}",
+    "loadingData": "Loading NyaTerm data…",
+    "dataLoadFailed": "NyaTerm could not load its data"
   },
   "documentEditor": {
     "fold": "Fold at cursor",
@@ -1023,7 +1032,32 @@
     "historyToday": "Today",
     "historyYesterday": "Yesterday",
     "historyLast7Days": "Last 7 days",
-    "historyEarlier": "Earlier"
+    "historyEarlier": "Earlier",
+    "status": {
+      "runningRequest": "Running AI request…",
+      "runningAgentStep": "Running AI Agent step…",
+      "agentStepStarted": "AI Agent step started",
+      "agentStepAlreadyRunning": "AI Agent step already running",
+      "agentContinuing": "Agent continuing",
+      "agentContinuationStep": "Running AI Agent continuation step %{step}/%{total}…",
+      "agentStepLimit": "AI Agent reached its step limit",
+      "discoveringModels": "Discovering AI models…",
+      "discoveryRunning": "AI model discovery already running",
+      "discoveryEmpty": "AI discovery returned no models",
+      "discoveryCount": "Discovered %{count} AI model(s)",
+      "discoveryFailed": "AI model discovery failed: %{error}",
+      "requestAlreadyRunning": "AI request already running",
+      "requestCancelled": "AI request cancelled",
+      "askRequestStarted": "AI Ask request started",
+      "fileActionStarted": "AI file action started: %{source}",
+      "agentModeAuto": "Agent execution mode: auto",
+      "planning": "Planning",
+      "continuingFromObservation": "Continuing from the latest command observation",
+      "agentModeConfirmEach": "Agent execution mode: confirm each",
+      "agentModeSmart": "Agent execution mode: smart",
+      "executionIncomplete": "Terminal execution is incomplete; automatic execution stopped. Review the terminal.",
+      "agentMaxStepLimit": "AI Agent reached max step limit (%{max}); review terminal output"
+    }
   },
   "app": {
     "newConnection": "New Conn.",
@@ -1665,7 +1699,9 @@
     "browserAllowInvalidCertificates": "Trust untrusted certificates",
     "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
     "browserAddressSchemeHint": "A bare host opens over https (for example esxi.lan:8443). Write http:// explicitly for a device that only serves port 80.",
-    "browserAuthenticationLimits": "Saved accounts answer HTTP authentication only for the initial site origin. Form auto-login is not supported; existing auto-type settings are retained. Authenticated proxies and SSH jump hosts are supported through the page's local proxy relay."
+    "browserAuthenticationLimits": "Saved accounts answer HTTP authentication only for the initial site origin. Form auto-login is not supported; existing auto-type settings are retained. Authenticated proxies and SSH jump hosts are supported through the page's local proxy relay.",
+    "savingConnection": "Saving connection…",
+    "savingDefaultSessionSettings": "Saving default session settings…"
   },
   "dockerManager": {
     "actionRunning": "Running container action…",
@@ -2110,7 +2146,8 @@
     "openWorkspace": "Open File Manager in workspace",
     "goHome": "Home",
     "goBack": "Back",
-    "goForward": "Forward"
+    "goForward": "Forward",
+    "directoryLoadFailed": "Directory load failed: %{error}"
   },
   "fileTransfer": {
     "removeRecord": "Remove record",
@@ -4571,7 +4608,16 @@
     "keywordHighlightMatchWholeWord": "Whole word",
     "keywordHighlightMatchRegex": "Regular expression",
     "keywordHighlightMatchOptions": "Match options",
-    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded."
+    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded.",
+    "restoringWorkspaceTabs": "Restoring %{count} workspace tab(s)…",
+    "restoredWindowLayout": "Restored workspace tabs and window layout",
+    "restoredPaneLayout": "Restored workspace tabs and pane layout",
+    "restoredTabs": "Restored workspace tabs",
+    "restoredPaneLayoutFromOpenTabs": "Restored pane layout from open_tabs root",
+    "restoredWorkspacePaneLayout": "Restored workspace pane layout",
+    "restoreSkippedMissingConnection": "Restore skipped missing connection %{id}",
+    "restoreSkippedUnsupportedTab": "Restore skipped unsupported tab %{title} (%{kind})",
+    "restorePaneLayoutFailed": "Could not restore pane layout: %{error}"
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "Selected SSH Agent login identities are unavailable or invalid",
@@ -5191,7 +5237,15 @@
     "rdpSwitchToBuiltinBackend": "Use Builtin backend",
     "rdpReenterPassword": "Re-enter password",
     "rdpTechnicalDetails": "Technical details",
-    "rdpCopyError": "Copy error"
+    "rdpCopyError": "Copy error",
+    "rdpReconnecting": "RDP reconnecting",
+    "vncReconnecting": "VNC reconnecting",
+    "rdpReconnectingIn": "RDP reconnecting in %{seconds}s (attempt %{attempt}/%{max})",
+    "connectionFailedDetail": "Remote Desktop connection failed: %{error}",
+    "reconnectPasswordFailed": "Remote Desktop reconnect could not load the saved password: %{error}",
+    "viewOnlyNoInput": "VNC view-only mode does not accept input",
+    "rdpRouteUnavailable": "The original RDP route is no longer available; reconnect using the saved connection to rebuild its proxy or SSH route",
+    "reconnectingAfterSleep": "Reconnecting remote sessions after sleep"
   },
   "updater": {
     "packageAuthorizing": "Waiting for system authorization or installing the update…",

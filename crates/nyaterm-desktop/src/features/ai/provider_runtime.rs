@@ -1,4 +1,4 @@
-use super::ConnectionStatus;
+use super::{ConnectionStatus, ProviderMessage};
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job};
 use crate::image_presentation::render_image_from_bgra;
 use gpui::{AppContext as _, Context, PathPromptOptions, Window};
@@ -194,6 +194,9 @@ impl NyaTermApp {
             return;
         }
         self.ai.invalidate_provider_jobs();
+        if refresh {
+            self.ai.provider_view_mut().message = Some(ProviderMessage::Discovering);
+        }
         let generation = self.ai.provider_view().generation;
         for id in &ids {
             self.ai
@@ -259,7 +262,8 @@ impl NyaTermApp {
                             .values_mut()
                             .filter(|status| **status == ConnectionStatus::Testing)
                             .for_each(|status| *status = ConnectionStatus::Error);
-                        app.ai.provider_view_mut().message = Some(error);
+                        app.ai.provider_view_mut().message =
+                            Some(ProviderMessage::failure(&error, refresh));
                     }
                 }
                 if refresh {
@@ -331,7 +335,7 @@ impl NyaTermApp {
                 app.ai.provider_view_mut().model_statuses.insert(id, status);
                 app.ai.provider_view_mut().message = result
                     .err()
-                    .map(|error| nyaterm_core::sanitize_ai_diagnostic(&error, 500));
+                    .map(|error| ProviderMessage::failure(&error, false));
                 app.request_settings_panel_refresh(cx);
             });
         })
@@ -627,7 +631,8 @@ impl NyaTermApp {
                         app.persist_ai_settings_now(cx);
                     }
                     Err(error) => {
-                        app.ai.provider_view_mut().message = Some(error);
+                        app.ai.provider_view_mut().message =
+                            Some(ProviderMessage::Diagnostic(error));
                         app.request_settings_panel_refresh(cx);
                     }
                 }

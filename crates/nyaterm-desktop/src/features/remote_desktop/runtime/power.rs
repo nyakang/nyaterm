@@ -12,6 +12,7 @@
 //! previous attempt (start token, certificate prompts, clipboard, pressed keys,
 //! frames and reconnect deadlines).
 
+use crate::features::shell::status::ShellStatus;
 use std::time::{Duration, Instant, SystemTime};
 
 use gpui::Context;
@@ -230,8 +231,7 @@ impl NyaTermApp {
         }
         self.remote_desktop.last_power_check = Some(SystemTime::now());
         if resumed {
-            self.shell
-                .set_status("Reconnecting remote sessions after sleep".to_string());
+            self.shell.set_operation(ShellStatus::Resuming);
             self.ensure_presentation_clock(cx);
             cx.notify();
         }

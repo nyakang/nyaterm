@@ -1281,7 +1281,10 @@ fn history_and_auto_execution_confirmations_transition_on_the_owner() {
 
     state.request_agent_auto_confirm();
     assert!(state.confirm_agent_auto_execution());
-    assert_eq!(state.panel_status(), "Agent execution mode: auto");
+    assert_eq!(
+        state.panel_status(),
+        rust_i18n::t!("ai.status.agentModeAuto")
+    );
 }
 
 #[test]
@@ -1466,7 +1469,7 @@ fn chat_start_stream_and_finish_are_reduced_by_the_owner() {
     assert!(state.apply_chat_delta(job_id, &text_delta, reasoning_delta.as_deref()));
     assert_eq!(
         state.chat_response_preview(),
-        "Running AI Agent step…working"
+        format!("{}working", rust_i18n::t!("ai.status.runningAgentStep"))
     );
     assert_eq!(
         state.chat_messages()[1].reasoning_content.as_deref(),
@@ -1497,6 +1500,21 @@ fn chat_start_stream_and_finish_are_reduced_by_the_owner() {
     assert_eq!(state.chat_response_preview(), "done");
     assert_eq!(state.agent_steps()[0].title, "Final Answer");
     assert!(state.agent_loop_snapshot().is_none());
+}
+
+#[test]
+fn localized_request_preview_is_replaced_by_the_first_delta() {
+    let cx = TestAppContext::single();
+    let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+
+    let launch = state.begin_chat_request("inspect".into(), AiMode::Ask, None);
+    assert!(state.chat.response_preview_placeholder);
+    state.chat.response_preview =
+        rust_i18n::t!("ai.status.runningRequest", locale = "zh-CN").into_owned();
+    assert!(state.apply_chat_delta(launch.job_id, "answer", None));
+    assert_eq!(state.chat_response_preview(), "answer");
+    assert!(!state.chat.response_preview_placeholder);
 }
 
 #[test]
@@ -1540,7 +1558,10 @@ fn chat_cancel_invalidates_the_job_and_clears_agent_lifecycle() {
 
     assert!(launch.cancel.load(Ordering::Relaxed));
     assert!(!state.chat_is_pending());
-    assert_eq!(state.chat_response_preview(), "AI request cancelled");
+    assert_eq!(
+        state.chat_response_preview(),
+        rust_i18n::t!("ai.status.requestCancelled")
+    );
     assert_eq!(state.agent_steps()[0].status, AiAgentStepStatus::Cancelled);
     assert!(
         state
@@ -2037,7 +2058,7 @@ fn provider_changes_and_cancel_invalidate_background_results_and_secret_drafts()
 
 #[test]
 fn provider_batch_keeps_successes_when_an_account_fails_and_ignores_stale_results() {
-    use crate::features::ai::ConnectionStatus;
+    use crate::features::ai::{ConnectionStatus, ProviderMessage};
     use nyaterm_core::ai::AiModelDiscovery;
     let cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
@@ -2069,12 +2090,25 @@ fn provider_batch_keeps_successes_when_an_account_fails_and_ignores_stale_result
     );
     assert!(state.provider_view().statuses[&id] == ConnectionStatus::Success);
     assert!(state.provider_view().statuses["failed-account"] == ConnectionStatus::Error);
+    assert!(
+        matches!(state.provider_view().message.as_ref(), Some(ProviderMessage::DiscoveryFailed(detail)) if detail == "fixture failure")
+    );
+    assert!(state.complete_provider_discoveries(
+        generation,
+        vec![(id.clone(), Ok(vec![discovery.clone()]))],
+        true
+    ));
+    assert!(matches!(
+        state.provider_view().message,
+        Some(ProviderMessage::Discovered(1))
+    ));
     state.remove_settings_model(&discovery.id);
     assert!(!state.complete_provider_discoveries(
         generation,
         vec![(id, Ok(vec![discovery.clone()]))],
         true
     ));
+    assert!(state.provider_view().message.is_none());
     assert!(
         !state
             .settings

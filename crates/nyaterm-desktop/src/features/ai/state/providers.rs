@@ -20,6 +20,25 @@ pub(in crate::features) enum ConnectionStatus {
     Error,
 }
 
+#[derive(Clone)]
+pub(in crate::features) enum ProviderMessage {
+    Discovering,
+    Discovered(usize),
+    DiscoveryFailed(String),
+    Diagnostic(String),
+}
+
+impl ProviderMessage {
+    pub(in crate::features) fn failure(error: &str, refresh: bool) -> Self {
+        let detail = nyaterm_core::sanitize_ai_diagnostic(error, 500);
+        if refresh {
+            Self::DiscoveryFailed(detail)
+        } else {
+            Self::Diagnostic(detail)
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub(in crate::features) struct ProviderSettingsView {
     pub tasks: Vec<std::sync::Arc<crate::ai_runtime::AiTask>>,
@@ -32,7 +51,7 @@ pub(in crate::features) struct ProviderSettingsView {
     pub reveal_generation: u64,
     pub revealed_id: Option<String>,
     pub revealed_header_id: Option<(String, String)>,
-    pub message: Option<String>,
+    pub message: Option<ProviderMessage>,
     pub generation: u64,
     pub revision: u64,
     pub icons: Arc<HashMap<String, Arc<RenderImage>>>,
@@ -323,10 +342,13 @@ impl AiFeatureState {
         if generation != self.provider_view().generation {
             return false;
         }
+        let mut count = 0;
+        let mut failure = None;
         for (id, result) in results {
             match result {
                 Ok(models) => {
                     if refresh {
+                        count += models.len();
                         self.reconcile_provider_models(&id, models);
                     }
                     self.provider_view_mut()
@@ -337,11 +359,12 @@ impl AiFeatureState {
                     self.provider_view_mut()
                         .statuses
                         .insert(id, ConnectionStatus::Error);
-                    self.provider_view_mut().message =
-                        Some(nyaterm_core::sanitize_ai_diagnostic(&error, 500));
+                    failure = Some(ProviderMessage::failure(&error, refresh));
                 }
             }
         }
+        self.provider_view_mut().message =
+            failure.or(refresh.then_some(ProviderMessage::Discovered(count)));
         true
     }
     pub(in crate::features) fn settings_config_mut(&mut self) -> &mut nyaterm_core::AiSettings {

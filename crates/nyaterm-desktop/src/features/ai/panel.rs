@@ -1448,14 +1448,17 @@ impl AiPanel {
                     app.set_ai_command_mode(mode.clone(), cx);
                     app.ai.close_execution_menu();
                     app.focus_text_input_if_present("ai.chat.prompt", window, cx);
-                    app.ai.set_panel_status(format!(
-                        "Agent execution mode: {}",
-                        match mode {
-                            AgentCommandExecutionMode::ConfirmEach => "confirm each",
-                            AgentCommandExecutionMode::Smart => "smart",
-                            AgentCommandExecutionMode::Auto => "auto",
+                    app.ai.set_panel_status(match mode {
+                        AgentCommandExecutionMode::ConfirmEach => {
+                            t!("ai.status.agentModeConfirmEach").to_string()
                         }
-                    ));
+                        AgentCommandExecutionMode::Smart => {
+                            t!("ai.status.agentModeSmart").to_string()
+                        }
+                        AgentCommandExecutionMode::Auto => {
+                            t!("ai.status.agentModeAuto").to_string()
+                        }
+                    });
                 });
             }))
             .child(

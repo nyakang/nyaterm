@@ -42,6 +42,8 @@ pub use app_shell::{
 };
 
 pub fn init(cx: &mut gpui::App) {
+    // Loading and recovery can render before the saved language is available.
+    i18n::apply_locale(&i18n::detect_system_locale());
     app_shell::init(cx);
     features::init(cx);
     app_shell::android_shutdown::init(cx);

@@ -10,6 +10,7 @@ use nyaterm_core::ai::harness::{
 };
 use nyaterm_core::ai::{AiChatRequest, AiCommandCard, AiMessage, AiMessageRole};
 use nyaterm_core::capabilities::CapabilityScope;
+use rust_i18n::t;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -465,7 +466,7 @@ impl AiFeatureState {
         }));
         self.chat.streaming_assistant_id = Some(id);
         self.chat.command_cards.clear();
-        self.panel.status = "Agent continuing".into();
+        self.panel.status = t!("ai.status.agentContinuing").to_string();
         Some((launch, request))
     }
 

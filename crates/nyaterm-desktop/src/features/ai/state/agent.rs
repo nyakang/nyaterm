@@ -5,6 +5,7 @@ use crate::features::ai::presentation::AiAgentStepKind;
 use crate::features::runtime_jobs::{AiAgentLoopState, AiAgentStepStatus, AiAgentStepView};
 use futures::channel::mpsc::UnboundedReceiver;
 use nyaterm_core::{AgentCommandExecutionMode, AiMessage, AiMessageRole, uuid};
+use rust_i18n::t;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -79,9 +80,7 @@ impl AiFeatureState {
             self.agent.task_prompt = None;
             self.agent.conversation.clear();
             self.chat.command_cards.clear();
-            return Err(format!(
-                "AI Agent reached max step limit ({max_steps}); review terminal output"
-            ));
+            return Err(t!("ai.status.agentMaxStepLimit", max = max_steps).to_string());
         }
         self.agent.step_index = self.agent.step_index.saturating_add(1);
         Ok((self.agent_task_prompt_or_preview(), step_index))
@@ -149,19 +148,21 @@ impl AiFeatureState {
         }));
         self.chat.streaming_assistant_id = Some(assistant_id);
         self.chat.pending = true;
-        self.chat.response_preview = format!(
-            "Running AI Agent continuation step {}/{}…",
-            state.step_index + 2,
-            state.max_steps
-        );
+        self.chat.response_preview = t!(
+            "ai.status.agentContinuationStep",
+            step = state.step_index + 2,
+            total = state.max_steps
+        )
+        .to_string();
+        self.chat.response_preview_placeholder = false;
         self.chat.command_cards.clear();
         self.panel.status = self.chat.response_preview.clone();
         self.upsert_agent_step(
             state.step_index.saturating_add(1),
             AiAgentStepStatus::Planning,
             AiAgentStepKind::Planning,
-            "Planning",
-            "Continuing from the latest command observation",
+            t!("ai.status.planning").to_string(),
+            t!("ai.status.continuingFromObservation").to_string(),
         );
         Some(launch)
     }
@@ -197,7 +198,7 @@ impl AiFeatureState {
 
     pub(in crate::features) fn confirm_agent_auto_execution(&mut self) -> bool {
         self.settings.config.agent_command_execution_mode = AgentCommandExecutionMode::Auto;
-        self.panel.status = "Agent execution mode: auto".to_string();
+        self.panel.status = t!("ai.status.agentModeAuto").to_string();
         true
     }
 

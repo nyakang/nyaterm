@@ -222,9 +222,18 @@
     "local": "Local"
   },
   "appShell": {
+    "openConfigDirectory": "Abrir pasta de configuração",
+    "sessionReady": "Sessão pronta",
+    "sessionRunning": "Sessão em execução",
+    "sessionAttention": "Verificar sessão",
     "savingBeforeClose": "Salvando as alterações antes de fechar…",
     "preparingUpdate": "Salvando dados e preparando a atualização…",
-    "restartingForDataDirectory": "Reiniciando para aplicar a alteração do diretório de dados…"
+    "restartingForDataDirectory": "Reiniciando para aplicar a alteração do diretório de dados…",
+    "exportingDiagnostics": "Exportando diagnósticos…",
+    "diagnosticsExported": "Diagnósticos exportados para %{path}",
+    "diagnosticsExportFailed": "Falha ao exportar diagnósticos: %{error}",
+    "loadingData": "Carregando dados do NyaTerm…",
+    "dataLoadFailed": "O NyaTerm não conseguiu carregar seus dados"
   },
   "documentEditor": {
     "fold": "Dobre no cursor",
@@ -1023,7 +1032,32 @@
     "historyToday": "Hoje",
     "historyYesterday": "Ontem",
     "historyLast7Days": "Últimos 7 dias",
-    "historyEarlier": "Anteriormente"
+    "historyEarlier": "Anteriormente",
+    "status": {
+      "runningRequest": "Executando solicitação de IA…",
+      "runningAgentStep": "Executando etapa do Agente de IA…",
+      "agentStepStarted": "Etapa do Agente de IA iniciada",
+      "agentStepAlreadyRunning": "Uma etapa do Agente de IA já está em execução",
+      "agentContinuing": "O Agente está continuando",
+      "agentContinuationStep": "Executando etapa de continuação %{step}/%{total} do Agente de IA…",
+      "agentStepLimit": "O Agente de IA atingiu o limite de etapas",
+      "discoveringModels": "Descobrindo modelos de IA…",
+      "discoveryRunning": "A descoberta de modelos de IA já está em execução",
+      "discoveryEmpty": "A descoberta de IA não retornou modelos",
+      "discoveryCount": "%{count} modelo(s) de IA descoberto(s)",
+      "discoveryFailed": "Falha na descoberta de modelos de IA: %{error}",
+      "requestAlreadyRunning": "Já existe uma solicitação de IA em execução",
+      "requestCancelled": "Solicitação de IA cancelada",
+      "askRequestStarted": "Solicitação de IA Ask iniciada",
+      "fileActionStarted": "Ação de arquivo de IA iniciada: %{source}",
+      "agentModeAuto": "Modo de execução do Agente: automático",
+      "planning": "Planejando",
+      "continuingFromObservation": "Continuando a partir da observação de comando mais recente",
+      "agentModeConfirmEach": "Modo de execução do Agente: confirmar cada",
+      "agentModeSmart": "Modo de execução do Agente: inteligente",
+      "executionIncomplete": "A execução no terminal está incompleta; a execução automática foi interrompida. Verifique o terminal.",
+      "agentMaxStepLimit": "O Agente de IA atingiu o limite máximo de etapas (%{max}); verifique a saída do terminal"
+    }
   },
   "app": {
     "newConnection": "Nova conexão.",
@@ -1665,7 +1699,9 @@
     "browserAllowInvalidCertificates": "Confiar em certificados não confiáveis",
     "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
     "browserAddressSchemeHint": "Um host sozinho abre em https (por exemplo esxi.lan:8443). Escreva http:// para um equipamento que só atende na porta 80.",
-    "browserAuthenticationLimits": "As contas salvas respondem apenas a autenticacao HTTP da origem inicial. O preenchimento automatico de formularios nao e suportado; as configuracoes de digitacao automatica existentes sao mantidas. Proxies autenticados e hosts de salto SSH sao suportados pelo relay de proxy local da pagina."
+    "browserAuthenticationLimits": "As contas salvas respondem apenas a autenticacao HTTP da origem inicial. O preenchimento automatico de formularios nao e suportado; as configuracoes de digitacao automatica existentes sao mantidas. Proxies autenticados e hosts de salto SSH sao suportados pelo relay de proxy local da pagina.",
+    "savingConnection": "Salvando conexão…",
+    "savingDefaultSessionSettings": "Salvando configurações padrão da sessão…"
   },
   "dockerManager": {
     "actionRunning": "Executando ação do Docker / Podman…",
@@ -2110,7 +2146,8 @@
     "openWorkspace": "Abra o Gerenciador de Arquivos na área de trabalho",
     "goHome": "Página inicial",
     "goBack": "Voltar",
-    "goForward": "Avançar"
+    "goForward": "Avançar",
+    "directoryLoadFailed": "Falha ao carregar o diretório: %{error}"
   },
   "fileTransfer": {
     "removeRecord": "Remover registro",
@@ -4571,7 +4608,16 @@
     "keywordHighlightMatchWholeWord": "Palavra inteira",
     "keywordHighlightMatchRegex": "Expressão regular",
     "keywordHighlightMatchOptions": "Opções de correspondência",
-    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded."
+    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded.",
+    "restoringWorkspaceTabs": "Restaurando %{count} aba(s) do espaço de trabalho…",
+    "restoredWindowLayout": "Abas do espaço de trabalho e layout das janelas restaurados",
+    "restoredPaneLayout": "Abas do espaço de trabalho e layout dos painéis restaurados",
+    "restoredTabs": "Abas do espaço de trabalho restauradas",
+    "restoredPaneLayoutFromOpenTabs": "Layout dos painéis restaurado a partir da raiz open_tabs",
+    "restoredWorkspacePaneLayout": "Layout dos painéis do espaço de trabalho restaurado",
+    "restoreSkippedMissingConnection": "Conexão ausente %{id} ignorada na restauração",
+    "restoreSkippedUnsupportedTab": "Aba não suportada %{title} (%{kind}) ignorada na restauração",
+    "restorePaneLayoutFailed": "Não foi possível restaurar o layout dos painéis: %{error}"
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "As identidades de login do SSH Agent selecionadas estão indisponíveis ou são inválidas",
@@ -5191,7 +5237,15 @@
     "rdpSwitchToBuiltinBackend": "Usar o backend integrado",
     "rdpReenterPassword": "Inserir a senha novamente",
     "rdpTechnicalDetails": "Detalhes técnicos",
-    "rdpCopyError": "Copiar erro"
+    "rdpCopyError": "Copiar erro",
+    "rdpReconnecting": "Reconectando RDP",
+    "vncReconnecting": "Reconectando VNC",
+    "rdpReconnectingIn": "Reconectando RDP em %{seconds}s (tentativa %{attempt}/%{max})",
+    "connectionFailedDetail": "Falha na conexão da área de trabalho remota: %{error}",
+    "reconnectPasswordFailed": "A reconexão da área de trabalho remota não pôde carregar a senha salva: %{error}",
+    "viewOnlyNoInput": "O modo somente visualização do VNC não aceita entrada",
+    "rdpRouteUnavailable": "A rota RDP original não está mais disponível; reconecte usando a conexão salva para recriar seu proxy ou rota SSH",
+    "reconnectingAfterSleep": "Reconectando sessões remotas após a suspensão"
   },
   "updater": {
     "packageAuthorizing": "Aguardando autorização do sistema ou instalando a atualização…",

@@ -222,9 +222,18 @@
     "local": "本機終端"
   },
   "appShell": {
+    "openConfigDirectory": "開啟設定目錄",
+    "sessionReady": "工作階段就緒",
+    "sessionRunning": "工作階段執行中",
+    "sessionAttention": "工作階段需要注意",
     "savingBeforeClose": "正在儲存資料…",
     "preparingUpdate": "正在儲存資料並準備更新…",
-    "restartingForDataDirectory": "正在重新啟動以套用資料目錄變更…"
+    "restartingForDataDirectory": "正在重新啟動以套用資料目錄變更…",
+    "exportingDiagnostics": "正在匯出診斷資訊…",
+    "diagnosticsExported": "診斷資訊已匯出至 %{path}",
+    "diagnosticsExportFailed": "診斷資訊匯出失敗：%{error}",
+    "loadingData": "正在載入 NyaTerm 資料…",
+    "dataLoadFailed": "NyaTerm 無法載入資料"
   },
   "documentEditor": {
     "fold": "摺疊游標處程式碼",
@@ -1023,7 +1032,32 @@
     "historyToday": "今天",
     "historyYesterday": "昨天",
     "historyLast7Days": "最近 7 天",
-    "historyEarlier": "更早"
+    "historyEarlier": "更早",
+    "status": {
+      "runningRequest": "正在執行 AI 請求…",
+      "runningAgentStep": "正在執行 AI Agent 步驟…",
+      "agentStepStarted": "AI Agent 步驟已開始",
+      "agentStepAlreadyRunning": "AI Agent 步驟已在執行",
+      "agentContinuing": "Agent 繼續執行",
+      "agentContinuationStep": "正在執行 AI Agent 接續步驟 %{step}/%{total}…",
+      "agentStepLimit": "AI Agent 已達到步驟上限",
+      "discoveringModels": "正在探索 AI 模型…",
+      "discoveryRunning": "AI 模型探索已在執行",
+      "discoveryEmpty": "AI 探索未傳回模型",
+      "discoveryCount": "探索到 %{count} 個 AI 模型",
+      "discoveryFailed": "AI 模型探索失敗：%{error}",
+      "requestAlreadyRunning": "AI 請求已在執行",
+      "requestCancelled": "AI 請求已取消",
+      "askRequestStarted": "AI 問答請求已開始",
+      "fileActionStarted": "AI 檔案操作已開始：%{source}",
+      "agentModeAuto": "Agent 執行模式：自動",
+      "planning": "規劃中",
+      "continuingFromObservation": "根據最新命令觀察結果繼續執行",
+      "agentModeConfirmEach": "Agent 執行模式：逐條確認",
+      "agentModeSmart": "Agent 執行模式：智慧",
+      "executionIncomplete": "終端執行未完成，已停止自動執行。請檢查終端。",
+      "agentMaxStepLimit": "AI Agent 已達到最大步驟數（%{max}），請檢查終端輸出"
+    }
   },
   "app": {
     "newConnection": "新增連線",
@@ -1665,7 +1699,9 @@
     "browserAllowInvalidCertificates": "信任不受信任的憑證",
     "browserAllowInvalidCertificatesHint": "Relaxes certificate checks only for the initial URL origin (scheme, host and port), not other sites reached by redirects. This setting is not synchronized.",
     "browserAddressSchemeHint": "只輸入主機名稱時按 https 開啟（例如 esxi.lan:8443）。設備只開放 80 埠時請寫完整的 http://。",
-    "browserAuthenticationLimits": "儲存的帳號僅用於初始網址同源的 HTTP 驗證。網頁表單自動填入暫不支援，現有自動輸入設定仍會保留；需驗證的代理與 SSH 跳板可透過頁面的本機代理中繼使用。"
+    "browserAuthenticationLimits": "儲存的帳號僅用於初始網址同源的 HTTP 驗證。網頁表單自動填入暫不支援，現有自動輸入設定仍會保留；需驗證的代理與 SSH 跳板可透過頁面的本機代理中繼使用。",
+    "savingConnection": "正在儲存連線…",
+    "savingDefaultSessionSettings": "正在儲存預設工作階段設定…"
   },
   "dockerManager": {
     "actionRunning": "正在執行容器操作…",
@@ -2110,7 +2146,8 @@
     "openWorkspace": "在工作區開啟檔案管理器",
     "goHome": "主目錄",
     "goBack": "上一頁",
-    "goForward": "下一頁"
+    "goForward": "下一頁",
+    "directoryLoadFailed": "目錄載入失敗：%{error}"
   },
   "fileTransfer": {
     "removeRecord": "移除記錄",
@@ -4571,7 +4608,16 @@
     "keywordHighlightMatchWholeWord": "全詞匹配",
     "keywordHighlightMatchRegex": "使用正規表示式",
     "keywordHighlightMatchOptions": "匹配選項",
-    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded."
+    "syncBrowserUpgradeNotice": "Syncing browser connections upgrades this destination after verifying a safety backup. Upgrade NyaTerm on every device. Deleting browser connections does not downgrade it. Passwords, cookies, browser profiles and local certificate exceptions are excluded.",
+    "restoringWorkspaceTabs": "正在還原 %{count} 個工作區分頁…",
+    "restoredWindowLayout": "已還原工作區分頁與視窗版面",
+    "restoredPaneLayout": "已還原工作區分頁與窗格版面",
+    "restoredTabs": "已還原工作區分頁",
+    "restoredPaneLayoutFromOpenTabs": "已從 open_tabs 根節點還原窗格版面",
+    "restoredWorkspacePaneLayout": "已還原工作區窗格版面",
+    "restoreSkippedMissingConnection": "還原時略過缺少的連線 %{id}",
+    "restoreSkippedUnsupportedTab": "還原時略過不支援的分頁 %{title}（%{kind}）",
+    "restorePaneLayoutFailed": "無法還原窗格版面：%{error}"
   },
   "sshAuth": {
     "agentSelectedIdentitiesUnavailable": "所選 SSH Agent 登入身分無法使用或無效",
@@ -5191,7 +5237,15 @@
     "rdpSwitchToBuiltinBackend": "使用內建後端連線",
     "rdpReenterPassword": "重新輸入密碼",
     "rdpTechnicalDetails": "技術詳情",
-    "rdpCopyError": "複製錯誤訊息"
+    "rdpCopyError": "複製錯誤訊息",
+    "rdpReconnecting": "RDP 正在重新連線",
+    "vncReconnecting": "VNC 正在重新連線",
+    "rdpReconnectingIn": "RDP 將在 %{seconds} 秒後重新連線（第 %{attempt}/%{max} 次嘗試）",
+    "connectionFailedDetail": "遠端桌面連線失敗：%{error}",
+    "reconnectPasswordFailed": "遠端桌面重新連線時無法載入已儲存的密碼：%{error}",
+    "viewOnlyNoInput": "VNC 僅檢視模式不接受輸入",
+    "rdpRouteUnavailable": "原始 RDP 路由已無法使用；請透過已儲存的連線重新連線，以重建代理或 SSH 路由",
+    "reconnectingAfterSleep": "系統喚醒後正在重新連線遠端工作階段"
   },
   "updater": {
     "packageAuthorizing": "正在等待系統授權或安裝更新…",

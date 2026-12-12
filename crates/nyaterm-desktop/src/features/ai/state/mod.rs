@@ -18,7 +18,7 @@ mod providers;
 mod settings;
 
 pub(in crate::features) use chat::AiChatLaunch;
-pub(in crate::features) use providers::{ConnectionStatus, ProviderSettingsView};
+pub(in crate::features) use providers::{ConnectionStatus, ProviderMessage, ProviderSettingsView};
 pub(in crate::features) use settings::{AiFullAccessSetting, AiSettingsMutation};
 
 use crate::features::ai::agent_management::AgentManagementState;
@@ -124,6 +124,7 @@ impl AiFeatureState {
                 mention_index: 0,
                 prepared_request: None,
                 response_preview: "Ask mode ready".to_string(),
+                response_preview_placeholder: false,
                 messages: Vec::new(),
                 streaming_assistant_id: None,
                 response_phase: AiResponsePhase::Ended,

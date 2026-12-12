@@ -184,16 +184,6 @@ pub(in crate::features) fn short_id(id: &str) -> &str {
     id.get(..8).unwrap_or(id)
 }
 
-pub(in crate::features) fn status_label(status: &str) -> &'static str {
-    if status.starts_with("running") {
-        "session running"
-    } else if status.contains("failed") || status.contains("error") {
-        "session attention"
-    } else {
-        "session ready"
-    }
-}
-
 pub(in crate::features) fn non_empty_string(value: String) -> Option<String> {
     let trimmed = value.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_string())
