@@ -33,8 +33,11 @@ impl PathMetrics {
         self.control_height + 5.
     }
     pub fn segment_width(self, label: &str) -> f32 {
-        (truncate_preview(label, 18).chars().count() as f32 * self.font_size * 0.6 + 8.)
-            .min(self.max_label_width)
+        let truncated = truncate_preview(label, 18);
+        // The ellipsis glyph occupies roughly the space of three periods; keep
+        // the previous conservative width estimate after switching to U+2026.
+        let width_chars = truncated.chars().count() + usize::from(truncated.ends_with('…')) * 2;
+        (width_chars as f32 * self.font_size * 0.6 + 8.).min(self.max_label_width)
             + self.children_width
     }
 }
@@ -337,4 +340,17 @@ pub fn path_icon(
                     palette.text_muted
                 })),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PathMetrics;
+
+    #[test]
+    fn truncated_segment_reserves_room_for_the_ellipsis() {
+        let metrics = PathMetrics::new(10.);
+        let long = "a".repeat(64);
+        assert_eq!(metrics.segment_width(&long), 144.);
+        assert!(metrics.segment_width(&long) > metrics.segment_width("short"));
+    }
 }

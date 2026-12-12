@@ -347,7 +347,7 @@ impl BrowserPaneState {
         self.path = path;
         self.loading = true;
         self.error = None;
-        self.status = "Loading directory...".to_string();
+        self.status = "Loading directory…".to_string();
         self.list_scroll = UniformListScrollHandle::new();
         self.horizontal_scroll = ScrollHandle::new();
         self.generation
