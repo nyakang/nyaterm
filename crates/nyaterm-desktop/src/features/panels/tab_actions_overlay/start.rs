@@ -1,10 +1,12 @@
-use gpui::{Context, IntoElement, KeyDownEvent, MouseButton, div, prelude::*, px, rgb, rgba};
-use nyaterm_ui::NyaScrollable;
+use gpui::{
+    Context, IntoElement, KeyDownEvent, MouseButton, Window, div, prelude::*, px, rgb, rgba,
+};
+use nyaterm_ui::{NyaScrollable, presentation::FittedMenuRows};
 use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::shell::tab_mouse::TabActionTarget;
-use crate::features::view_widgets::tab_menu_item_enabled;
+use crate::features::view_widgets::tab_menu_icon;
 
 use super::{TAB_ACTIONS_MENU_WIDTH, clamp_tab_actions_position};
 
@@ -12,6 +14,7 @@ impl NyaTermApp {
     pub(super) fn start_tab_actions_menu(
         &mut self,
         target: TabActionTarget,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let snapshot = self.start_tab_action_snapshot(&target);
@@ -28,18 +31,17 @@ impl NyaTermApp {
             .session
             .dialog_tab_actions_anchor()
             .unwrap_or((8., 74.));
-        let (x, y) = clamp_tab_actions_position(
-            x,
-            y,
-            TAB_ACTIONS_MENU_WIDTH,
-            height,
-            viewport_w,
-            viewport_h,
+        let mut rows = FittedMenuRows::new(
+            window,
+            self.gpui_ui_font().font(),
+            palette,
+            px(TAB_ACTIONS_MENU_WIDTH),
+            px(viewport_w - 16.),
         );
         let mut items = div()
             .max_h(px(height))
             .overflow_y_scrollbar()
-            .p_1()
+            .p(FittedMenuRows::PADDING)
             .flex()
             .flex_col();
         for (action, id, label) in [
@@ -71,23 +73,27 @@ impl NyaTermApp {
             let enabled = self.tab_target_action_enabled(&target, action);
             let target = target.clone();
             let snapshot = snapshot.clone();
-            items = items.child(div().debug_selector(move || id.to_string()).child(
-                tab_menu_item_enabled(
-                    palette,
-                    id,
-                    label,
-                    enabled,
-                    cx.listener(move |app, _, window, cx| {
-                        cx.stop_propagation();
-                        let current = app.start_tab_action_snapshot(&target);
-                        app.close_tab_actions(cx);
-                        if current.is_some() && current == snapshot {
-                            app.run_tab_target_action(target.clone(), action, window, cx);
-                        }
-                    }),
-                ),
-            ));
+            items = items.child(
+                div()
+                    .debug_selector(move || id.to_string())
+                    .child(rows.item(
+                        id,
+                        label,
+                        tab_menu_icon(id),
+                        enabled,
+                        cx.listener(move |app, _, window, cx| {
+                            cx.stop_propagation();
+                            let current = app.start_tab_action_snapshot(&target);
+                            app.close_tab_actions(cx);
+                            if current.is_some() && current == snapshot {
+                                app.run_tab_target_action(target.clone(), action, window, cx);
+                            }
+                        }),
+                    )),
+            );
         }
+        let width = rows.width();
+        let (x, y) = clamp_tab_actions_position(x, y, width.into(), height, viewport_w, viewport_h);
         div()
             .id("start-tab-actions-overlay")
             .debug_selector(|| "start-tab-actions-overlay".into())
@@ -123,9 +129,9 @@ impl NyaTermApp {
                     .absolute()
                     .left(px(x))
                     .top(px(y))
-                    .w(px(TAB_ACTIONS_MENU_WIDTH))
+                    .w(width)
                     .rounded_md()
-                    .border_1()
+                    .border(FittedMenuRows::BORDER)
                     .border_color(rgb(palette.border))
                     .bg(self.shell_surface_color(palette.surface))
                     .shadow_lg()

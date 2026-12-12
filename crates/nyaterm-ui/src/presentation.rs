@@ -1,6 +1,9 @@
 //! Stateless presentation helpers. Applications supply labels and actions.
 pub mod actions;
+mod fitted_menu;
 pub mod forms;
+pub use fitted_menu::FittedMenuRows;
+use fitted_menu::{ICON_SLOT, ITEM_GAP, ITEM_ICON, ITEM_TEXT};
 use gpui::{
     AnyElement, App, ClickEvent, FontWeight, IntoElement, SharedString, TextOverflow, Window, div,
     prelude::*, px, rgb, svg,
@@ -219,7 +222,7 @@ pub fn menu_item_single_line(
     menu_item_body(
         palette,
         id.into(),
-        label.into(),
+        label.into().into(),
         None,
         icon_path,
         enabled,
@@ -260,7 +263,7 @@ fn menu_item_with_shortcut_inner(
     menu_item_body(
         palette,
         id.into(),
-        label.into(),
+        label.into().into(),
         shortcut,
         icon_path,
         enabled,
@@ -274,7 +277,7 @@ fn menu_item_with_shortcut_inner(
 fn menu_item_body(
     palette: ThemePalette,
     id: String,
-    label: String,
+    label: SharedString,
     shortcut: Option<String>,
     icon_path: Option<&'static str>,
     enabled: bool,
@@ -287,12 +290,12 @@ fn menu_item_body(
         .debug_selector(move || id.clone())
         .h(px(28.))
         .flex_none()
-        .px_2()
+        .px(ITEM_GAP)
         .flex()
         .items_center()
-        .gap_2()
+        .gap(ITEM_GAP)
         .rounded_sm()
-        .text_size(px(12.))
+        .text_size(ITEM_TEXT)
         .text_color(text_color)
         .opacity(if enabled { 1. } else { 0.5 })
         .when(enabled, |this| {
@@ -302,12 +305,12 @@ fn menu_item_body(
         .when_some(icon_path, |this, icon_path| {
             this.child(
                 div()
-                    .w(px(24.))
+                    .w(ICON_SLOT)
                     .h_full()
                     .flex_none()
                     .flex()
                     .items_center()
-                    .child(svg().size(px(16.)).path(icon_path).text_color(icon_color)),
+                    .child(svg().size(ITEM_ICON).path(icon_path).text_color(icon_color)),
             )
         })
         .child(
