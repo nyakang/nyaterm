@@ -28,7 +28,7 @@ pub(in crate::features) use panel::{AI_COMPOSER_RESIZE_HANDLE_ID, AiPanel};
 pub(in crate::features) use state::pending::AiPendingScope;
 pub(in crate::features) use state::{
     AiFeatureFocus, AiFeatureInit, AiFeatureState, AiFullAccessSetting, AiSettingsMutation,
-    ConnectionStatus, ProviderSettingsView,
+    ConnectionStatus, ProviderMessage, ProviderSettingsView,
 };
 
 pub(in crate::features) fn reasoning_effort_label(

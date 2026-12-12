@@ -319,7 +319,6 @@ impl FileManagerWorkspace {
                 pane.disconnected = disconnected;
                 if disconnected {
                     pane.loading = false;
-                    pane.status = rust_i18n::t!("fileManager.disconnected").into_owned();
                 }
             }
         }

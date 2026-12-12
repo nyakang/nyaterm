@@ -1,5 +1,6 @@
 use super::errors::format_rdp_error;
 use crate::features::NyaTermApp;
+use crate::features::shell::status::ShellStatus;
 use gpui::Bounds;
 use gpui::Context;
 use gpui::Modifiers;
@@ -258,8 +259,7 @@ impl NyaTermApp {
         }
         let result = if is_vnc {
             if !self.vnc_input_enabled(session_id) {
-                self.shell
-                    .set_status(rust_i18n::t!("remoteDesktop.viewOnlyNoInput").to_string());
+                self.shell.set_operation(ShellStatus::ViewOnly);
                 return false;
             }
             self.remote_desktop

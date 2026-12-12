@@ -22,6 +22,7 @@ mod runtime_state;
 pub(in crate::features) mod session_tabs;
 mod shortcut_action_runtime;
 mod state;
+pub(in crate::features) mod status;
 mod status_clocks;
 pub(in crate::features) mod system_theme;
 mod tab_drag;

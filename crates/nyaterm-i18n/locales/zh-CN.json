@@ -222,6 +222,10 @@
     "local": "本地终端"
   },
   "appShell": {
+    "openConfigDirectory": "打开配置目录",
+    "sessionReady": "会话就绪",
+    "sessionRunning": "会话运行中",
+    "sessionAttention": "会话需关注",
     "savingBeforeClose": "正在保存数据…",
     "preparingUpdate": "正在保存数据并准备更新…",
     "restartingForDataDirectory": "正在重启以应用数据目录变更…",

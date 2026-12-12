@@ -222,6 +222,10 @@
     "local": "Local"
   },
   "appShell": {
+    "openConfigDirectory": "Open Config Directory",
+    "sessionReady": "Session ready",
+    "sessionRunning": "Session running",
+    "sessionAttention": "Session needs attention",
     "savingBeforeClose": "Saving changes before closing…",
     "preparingUpdate": "Saving data and preparing the update…",
     "restartingForDataDirectory": "Restarting to apply the data directory change…",

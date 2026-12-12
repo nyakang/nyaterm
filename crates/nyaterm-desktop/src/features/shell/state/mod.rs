@@ -18,6 +18,7 @@ pub(in crate::features) use hover::{RESIZE_HANDLE_HOVER_DELAY, ResizeHandleHover
 pub(super) use panels::{FloatingPressSource, PANEL_STACK_MIN_HEIGHT};
 
 use crate::features::shell::runtime_state::ShellRuntimeState;
+use crate::features::shell::status::ShellStatus;
 use crate::models::{
     ActivityBarLayoutState, BottomPanelMode, HeaderStatusState, NavItem, PanelOpenMode, RightFocus,
     SettingsTab,
@@ -37,7 +38,7 @@ use workspace::ShellWorkspaceState;
 
 pub(in crate::features) struct ShellFeatureState {
     /// Application-wide transient status shown by shell chrome and terminal overlays.
-    status: String,
+    status: ShellStatus,
     /// GPUI event-pump, repaint, and shell-persistence scheduling bookkeeping.
     pub(super) runtime: ShellRuntimeState,
     pub(super) bottom_panel: ShellBottomPanelState,
@@ -86,7 +87,7 @@ impl ShellFeatureState {
             layout: Default::default(),
             tab_strip_motion: HashMap::new(),
             tab_strip_views: HashMap::new(),
-            status: init.status,
+            status: ShellStatus::Text(init.status),
             runtime: ShellRuntimeState::default(),
             bottom_panel: ShellBottomPanelState {
                 mode: init.bottom_panel_mode,
@@ -171,12 +172,20 @@ impl ShellFeatureState {
         }
     }
 
-    pub(in crate::features) fn status(&self) -> &str {
-        &self.status
+    pub(in crate::features) fn status(&self) -> std::borrow::Cow<'_, str> {
+        self.status.message(&rust_i18n::locale())
+    }
+
+    pub(in crate::features) fn status_label(&self) -> String {
+        self.status.kind().label()
+    }
+
+    pub(in crate::features) fn set_operation(&mut self, status: ShellStatus) {
+        self.status = status;
     }
 
     pub(in crate::features) fn set_status(&mut self, status: impl Into<String>) {
-        self.status = status.into();
+        self.status = ShellStatus::Text(status.into());
     }
 
     /// The window `NyaTermApp` renders in, once the first frame has run.

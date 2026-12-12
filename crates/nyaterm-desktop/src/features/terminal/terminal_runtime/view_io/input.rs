@@ -1968,7 +1968,7 @@ impl NyaTermApp {
         status: impl Into<String>,
     ) -> bool {
         let status = status.into();
-        if !terminal_status_changed(self.shell.status(), status.as_str()) {
+        if !terminal_status_changed(&self.shell.status(), status.as_str()) {
             return false;
         }
         self.shell.set_status(status);

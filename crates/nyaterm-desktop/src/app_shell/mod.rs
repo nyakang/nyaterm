@@ -1105,16 +1105,21 @@ impl AppShell {
                                     .flex_wrap()
                                     .gap_2()
                                     .child(
-                                        NyaButton::new("recovery-retry", "Retry")
-                                            .variant(NyaButtonVariant::Primary)
-                                            .on_click(cx.listener(|this, _, window, cx| {
+                                        NyaButton::new(
+                                            "recovery-retry",
+                                            t!("common.retry").into_owned(),
+                                        )
+                                        .variant(NyaButtonVariant::Primary)
+                                        .on_click(
+                                            cx.listener(|this, _, window, cx| {
                                                 this.retry_bootstrap(window, cx);
-                                            })),
+                                            }),
+                                        ),
                                     )
                                     .child(
                                         NyaButton::new(
                                             "recovery-open-config",
-                                            "Open Config Directory",
+                                            t!("appShell.openConfigDirectory").into_owned(),
                                         )
                                         .on_click(
                                             cx.listener(|this, _, _, cx| {
@@ -1125,7 +1130,7 @@ impl AppShell {
                                     .child(
                                         NyaButton::new(
                                             "recovery-export-diagnostics",
-                                            "Export Diagnostics",
+                                            t!("settings.exportDiagnostics").into_owned(),
                                         )
                                         .on_click(
                                             cx.listener(|this, _, _, cx| {
@@ -1134,13 +1139,18 @@ impl AppShell {
                                         ),
                                     )
                                     .child(
-                                        NyaButton::new("recovery-quit", "Quit")
-                                            .variant(NyaButtonVariant::Danger)
-                                            .on_click(cx.listener(|this, _, _, cx| {
+                                        NyaButton::new(
+                                            "recovery-quit",
+                                            t!("settings.dataDirectoryRecoveryQuit").into_owned(),
+                                        )
+                                        .variant(NyaButtonVariant::Danger)
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| {
                                                 this.controller.update(cx, |controller, cx| {
                                                     controller.request_quit(cx)
                                                 });
-                                            })),
+                                            }),
+                                        ),
                                     ),
                             ),
                     )

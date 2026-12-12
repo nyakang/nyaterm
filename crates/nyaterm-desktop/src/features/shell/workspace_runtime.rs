@@ -1,3 +1,4 @@
+use crate::features::shell::status::ShellStatus;
 use crate::features::{
     NyaTermApp, formatting::short_id, view_widgets::horizontal_resize_handle_visual,
     view_widgets::vertical_resize_handle_visual,
@@ -587,8 +588,7 @@ impl NyaTermApp {
             };
             if self.apply_restored_workspace_pane_layout(restored, active.as_deref(), cx) {
                 self.shell.navigation.selected_nav = NavItem::Workspace;
-                self.shell
-                    .set_status(rust_i18n::t!("settings.restoredWorkspacePaneLayout").to_string());
+                self.shell.set_operation(ShellStatus::RestoredWorkspace);
                 cx.notify();
             }
             return;
@@ -610,13 +610,8 @@ impl NyaTermApp {
                     Ok(None) => return,
                     Err(error) => {
                         this.shell.preserve_unread_terminal_layout();
-                        this.shell.set_status(
-                            rust_i18n::t!(
-                                "settings.restorePaneLayoutFailed",
-                                error = error.to_string()
-                            )
-                            .to_string(),
-                        );
+                        this.shell
+                            .set_operation(ShellStatus::RestoreFailed(error.to_string()));
                         cx.notify();
                         return;
                     }
@@ -629,8 +624,7 @@ impl NyaTermApp {
                     return;
                 }
                 this.shell.navigation.selected_nav = NavItem::Workspace;
-                this.shell
-                    .set_status(rust_i18n::t!("settings.restoredWorkspacePaneLayout").to_string());
+                this.shell.set_operation(ShellStatus::RestoredWorkspace);
                 cx.notify();
             },
             cx,

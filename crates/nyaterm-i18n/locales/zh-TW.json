@@ -222,6 +222,10 @@
     "local": "本機終端"
   },
   "appShell": {
+    "openConfigDirectory": "開啟設定目錄",
+    "sessionReady": "工作階段就緒",
+    "sessionRunning": "工作階段執行中",
+    "sessionAttention": "工作階段需要注意",
     "savingBeforeClose": "正在儲存資料…",
     "preparingUpdate": "正在儲存資料並準備更新…",
     "restartingForDataDirectory": "正在重新啟動以套用資料目錄變更…",

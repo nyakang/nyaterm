@@ -18,7 +18,7 @@ mod providers;
 mod settings;
 
 pub(in crate::features) use chat::AiChatLaunch;
-pub(in crate::features) use providers::{ConnectionStatus, ProviderSettingsView};
+pub(in crate::features) use providers::{ConnectionStatus, ProviderMessage, ProviderSettingsView};
 pub(in crate::features) use settings::{AiFullAccessSetting, AiSettingsMutation};
 
 use crate::features::ai::agent_management::AgentManagementState;

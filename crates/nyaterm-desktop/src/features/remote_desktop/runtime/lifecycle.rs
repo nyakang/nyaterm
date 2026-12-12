@@ -1,5 +1,6 @@
 use super::errors::rdp_error_should_retry_with_nla;
 use crate::features::NyaTermApp;
+use crate::features::shell::status::ShellStatus;
 use gpui::AppContext as _;
 use gpui::Context;
 use gpui::IntoElement as _;
@@ -654,8 +655,7 @@ impl NyaTermApp {
                 session.viewport_scale_factor = viewport_scale_factor;
             }
         }
-        self.shell
-            .set_status(rust_i18n::t!("remoteDesktop.rdpReconnecting").to_string());
+        self.shell.set_operation(ShellStatus::RdpReconnecting);
         self.begin_rdp_runtime(session_id, config, cx);
     }
 
@@ -746,8 +746,7 @@ impl NyaTermApp {
             crate::models::SessionLaunchConfig::Vnc(config),
             cx,
         );
-        self.shell
-            .set_status(rust_i18n::t!("remoteDesktop.vncReconnecting").to_string());
+        self.shell.set_operation(ShellStatus::VncReconnecting);
     }
 
     pub(super) fn request_remote_desktop_restart_password(
@@ -784,13 +783,8 @@ impl NyaTermApp {
                         .filter(|password| !password.trim().is_empty()),
                     Ok(None) => None,
                     Err(error) => {
-                        this.shell.set_status(
-                            rust_i18n::t!(
-                                "remoteDesktop.reconnectPasswordFailed",
-                                error = error.to_string()
-                            )
-                            .to_string(),
-                        );
+                        this.shell
+                            .set_operation(ShellStatus::PasswordFailed(error.to_string()));
                         if let Some(session) =
                             this.remote_desktop.sessions.get_mut(&response_session_id)
                         {
@@ -981,15 +975,11 @@ impl NyaTermApp {
         let delay = rdp_reconnect_delay(session.reconnect_attempts, rand::random_range(0..250));
         session.reconnect_at = Some(Instant::now() + delay);
         session.state = RemoteDesktopViewState::Reconnecting;
-        self.shell.set_status(
-            rust_i18n::t!(
-                "remoteDesktop.rdpReconnectingIn",
-                seconds = format!("{:.1}", delay.as_secs_f32()),
-                attempt = session.reconnect_attempts,
-                max = config.max_attempts
-            )
-            .to_string(),
-        );
+        self.shell.set_operation(ShellStatus::RdpRetry {
+            delay,
+            attempt: session.reconnect_attempts,
+            max: config.max_attempts,
+        });
         true
     }
 

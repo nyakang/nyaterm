@@ -222,6 +222,10 @@
     "local": "Local"
   },
   "appShell": {
+    "openConfigDirectory": "Abrir pasta de configuração",
+    "sessionReady": "Sessão pronta",
+    "sessionRunning": "Sessão em execução",
+    "sessionAttention": "Verificar sessão",
     "savingBeforeClose": "Salvando as alterações antes de fechar…",
     "preparingUpdate": "Salvando dados e preparando a atualização…",
     "restartingForDataDirectory": "Reiniciando para aplicar a alteração do diretório de dados…",
