@@ -23,6 +23,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::ptr::NonNull;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -41,7 +42,7 @@ use objc2_foundation::{
 };
 use objc2_security::{SecCertificate, SecTrust};
 use objc2_web_kit::{
-    WKFindConfiguration, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
+    WKFindConfiguration, WKFindResult, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
     WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKWebView,
     WKWebViewConfiguration, WKWebsiteDataStore,
 };
@@ -856,19 +857,17 @@ unsafe fn perform_find(host: &MainHost, query: &str, forward: bool, match_case: 
         config.setBackwards(!forward);
     }
     let events = shared.events.clone();
-    let block = block2::RcBlock::new(move |result: *mut objc2_web_kit::WKFindResult| unsafe {
-        let found = !result.is_null() && { (*result).matchFound() };
+    let block = block2::RcBlock::new(move |result: NonNull<WKFindResult>| unsafe {
+        let found = result.as_ref().matchFound();
         events.push(BrowserEvent::FindResult { found });
     });
     let query = NSString::from_str(query);
-    let _: () = unsafe {
-        msg_send![
-            &*host.webview,
-            find: &*query,
-            configuration: &*config,
-            completionHandler: &*block
-        ]
-    };
+    // Use the SDK binding so the selector and callback signature are checked
+    // at compile time rather than first failing on a user's page search.
+    unsafe {
+        host.webview
+            .findString_withConfiguration_completionHandler(&query, Some(&config), &block);
+    }
 }
 
 /// Tears the webview down on the main thread. Called with `exec_sync` while
