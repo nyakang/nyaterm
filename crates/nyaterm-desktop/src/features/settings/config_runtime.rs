@@ -1,4 +1,8 @@
-use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job, text_inputs::TextInputSetup};
+use crate::features::{
+    NyaTermApp,
+    runtime_jobs::{await_blocking_job, await_blocking_result},
+    text_inputs::TextInputSetup,
+};
 use crate::models::{
     ConfigPathPromptKind, ConfigPathPromptResult, SnapshotPasswordPromptKind,
     TranslationSecretDraft,
@@ -8,9 +12,12 @@ use gpui::{
     prelude::*, rgb,
 };
 use nyaterm_files::sftp_transfer_types::SftpDuplicatePolicy;
-use nyaterm_store::{BootstrapSnapshot, LoadBootstrap, StoreDomain};
+use nyaterm_store::{
+    BootstrapSnapshot, LoadBootstrap, StoreDomain, decode_encrypted_raw_portable_snapshot,
+};
 use nyaterm_ui::NyaDialogWindowExt;
 use rust_i18n::t;
+use std::path::PathBuf;
 
 fn snapshot_password_prompt_title_key(kind: SnapshotPasswordPromptKind) -> &'static str {
     match kind {
@@ -25,6 +32,13 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.settings.pending_portable_import_path().is_some()
+            || window.has_active_nya_dialog(cx)
+        {
+            self.shell.set_status(t!("settings.backupOrSyncPromptOpen"));
+            cx.notify();
+            return;
+        }
         self.open_snapshot_password_dialog(SnapshotPasswordPromptKind::Export, window, cx);
     }
 
@@ -33,6 +47,13 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.settings.pending_portable_import_path().is_some()
+            || window.has_active_nya_dialog(cx)
+        {
+            self.shell.set_status(t!("settings.backupOrSyncPromptOpen"));
+            cx.notify();
+            return;
+        }
         if self.block_import_for_settings_draft(cx) {
             return;
         }
@@ -44,32 +65,7 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
-        self.open_confirm_dialog(
-            (
-                t!("savedConnections.restoreBackupConfirmTitle").to_string(),
-                t!("savedConnections.restoreBackupConfirmDesc").to_string(),
-                t!("savedConnections.restoreBackupConfirmAction").to_string(),
-                true,
-                |_app: &mut NyaTermApp, window: &mut Window, cx: &mut Context<NyaTermApp>| {
-                    let app = cx.weak_entity();
-                    let window = window.window_handle();
-                    cx.defer(move |cx| {
-                        let _ = window.update(cx, |_, window, cx| {
-                            let _ = app.update(cx, |app, cx| {
-                                app.open_snapshot_password_dialog(
-                                    SnapshotPasswordPromptKind::Import,
-                                    window,
-                                    cx,
-                                );
-                            });
-                        });
-                    });
-                    true
-                },
-            ),
-            window,
-            cx,
-        );
+        self.prompt_encrypted_portable_snapshot_import_file(window, cx);
     }
 
     fn open_snapshot_password_dialog(
@@ -100,7 +96,7 @@ impl NyaTermApp {
                 448.,
                 t!("runtimePrompt.submit").to_string(),
                 |app, _, cx| app.snapshot_password_dialog_content(cx),
-                |app, _, cx| app.submit_snapshot_password_prompt(cx),
+                |app, window, cx| app.submit_snapshot_password_prompt(window, cx),
                 |app, cx| app.cancel_snapshot_password_prompt(cx),
             ),
             window,
@@ -113,6 +109,7 @@ impl NyaTermApp {
     fn clear_stale_local_snapshot_password_prompt(&mut self, cx: &mut Context<Self>) {
         if self.settings.take_snapshot_password_prompt().is_some() {
             self.forget_text_inputs("snapshot-password.");
+            self.settings.clear_pending_portable_import_path();
             self.settings.set_store_message("config picker cancelled");
             cx.notify();
         }
@@ -152,7 +149,11 @@ impl NyaTermApp {
             .into_any_element()
     }
 
-    fn submit_snapshot_password_prompt(&mut self, cx: &mut Context<Self>) -> bool {
+    fn submit_snapshot_password_prompt(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(state) = self.settings.take_snapshot_password_prompt() else {
             return true;
         };
@@ -172,10 +173,93 @@ impl NyaTermApp {
                 self.prompt_encrypted_portable_snapshot_export_path(password, cx);
             }
             SnapshotPasswordPromptKind::Import => {
-                self.prompt_encrypted_portable_snapshot_import_path(password, cx);
+                let Some(path) = self.settings.pending_portable_import_path() else {
+                    self.shell.set_status(t!("settings.configPathPickerClosed"));
+                    cx.notify();
+                    return true;
+                };
+                let scheduler = self.blocking_jobs.clone();
+                let validation_path = path.clone();
+                let validation_password = password.clone();
+                let task = scheduler.submit_task("portable-snapshot-validate", move |_| {
+                    std::fs::read(&validation_path)
+                        .map_err(|error| error.to_string())
+                        .and_then(|bytes| {
+                            decode_encrypted_raw_portable_snapshot(
+                                &bytes,
+                                validation_password.expose_secret(),
+                            )
+                            .map(|_| ())
+                            .map_err(|error| error.to_string())
+                        })
+                });
+                let window = window.window_handle();
+                cx.spawn(async move |this, cx| {
+                    let result = await_blocking_result(task).await;
+                    let _ = window.update(cx, |_, window, cx| {
+                        let _ = this.update(cx, |app, cx| match result {
+                            Ok(()) => {
+                                app.open_portable_import_confirm(path, password, window, cx);
+                            }
+                            Err(error) => {
+                                tracing::warn!(
+                                    operation = "portable_snapshot_validate",
+                                    error = %error,
+                                    "password validation failed"
+                                );
+                                app.open_snapshot_password_dialog(
+                                    SnapshotPasswordPromptKind::Import,
+                                    window,
+                                    cx,
+                                );
+                                if app.settings.snapshot_password_prompt_active() {
+                                    app.settings.set_pending_portable_import_path(path);
+                                }
+                                app.shell.set_status(format!(
+                                    "{}: {error}",
+                                    t!("settings.nyaImportFailed")
+                                ));
+                                cx.notify();
+                            }
+                        });
+                    });
+                })
+                .detach();
             }
         }
         true
+    }
+
+    fn open_portable_import_confirm(
+        &mut self,
+        path: PathBuf,
+        master_password: nyaterm_core::SecretString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.clear_pending_portable_import_path();
+        self.open_confirm_dialog_with_cancel(
+            (
+                t!("savedConnections.restoreBackupConfirmTitle").to_string(),
+                t!("savedConnections.restoreBackupConfirmDesc").to_string(),
+                t!("savedConnections.restoreBackupConfirmAction").to_string(),
+                true,
+                move |app, _, cx| {
+                    app.start_encrypted_portable_snapshot_import(
+                        path.clone(),
+                        master_password.clone(),
+                        cx,
+                    )
+                },
+                move |app, cx| {
+                    app.settings.clear_pending_portable_import_path();
+                    app.shell.set_status(t!("settings.nyaImportCancelled"));
+                    cx.notify();
+                },
+            ),
+            window,
+            cx,
+        );
     }
 
     pub(in crate::features) fn cancel_snapshot_password_prompt(&mut self, cx: &mut Context<Self>) {
@@ -183,6 +267,9 @@ impl NyaTermApp {
             return;
         };
         self.forget_text_inputs("snapshot-password.");
+        if state.kind == SnapshotPasswordPromptKind::Import {
+            self.settings.clear_pending_portable_import_path();
+        }
         self.shell.set_status(match state.kind {
             SnapshotPasswordPromptKind::Export => t!("settings.nyaExportCancelled"),
             SnapshotPasswordPromptKind::Import => t!("settings.nyaImportCancelled"),
@@ -208,7 +295,7 @@ impl NyaTermApp {
 
         match keystroke.key.as_str() {
             "enter" => {
-                if self.submit_snapshot_password_prompt(cx) {
+                if self.submit_snapshot_password_prompt(window, cx) {
                     window.close_nya_dialog(cx);
                 }
             }
@@ -298,9 +385,9 @@ impl NyaTermApp {
         cx.notify();
     }
 
-    fn prompt_encrypted_portable_snapshot_import_path(
+    fn prompt_encrypted_portable_snapshot_import_file(
         &mut self,
-        master_password: nyaterm_core::SecretString,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if !self
@@ -318,80 +405,35 @@ impl NyaTermApp {
             prompt: Some(SharedString::from("Select encrypted .nya snapshot")),
         };
         let receiver = cx.prompt_for_paths(options);
-        let store = self.store_blocking_client();
-        let scheduler = self.blocking_jobs.clone();
+        let window = window.window_handle();
         self.shell.set_status(t!("settings.nyaSelectingSnapshot"));
         self.settings
             .set_store_message(t!("settings.nyaSelectingSnapshot"));
         self.request_settings_panel_refresh(cx);
-        let replacement_controller = self.desktop_controller.clone();
         cx.spawn(async move |this, cx| {
-            let mut replacement = None;
-            let mut registration = None;
             let result = match receiver.await {
                 Ok(Ok(Some(paths))) => match paths.into_iter().next() {
                     Some(path) => {
-                        replacement = this
-                            .update(cx, |this, cx| {
-                                if this.block_import_for_settings_draft(cx) {
-                                    return None;
-                                }
-                                let lease = this.begin_configuration_replacement(
-                                    "settings.closeActiveSessionBeforeImport",
-                                    cx,
-                                )?;
-                                registration = this.cloud_sync.operations.register(
-                                    "portable-snapshot-import",
-                                    vec![],
-                                    None,
-                                );
-                                registration.as_ref()?;
-                                lease.begin_backup_layout_restore(this.workspace_id);
-                                Some(lease)
-                            })
-                            .ok()
-                            .flatten();
-                        let Some(worker_replacement) = replacement.clone() else {
-                            let _ = this.update(cx, |this, cx| {
-                                this.settings.finish_config_path_prompt(
-                                    ConfigPathPromptKind::EncryptedPortableImport,
-                                );
-                                this.request_settings_panel_refresh(cx);
-                            });
-                            return;
-                        };
                         let _ = this.update(cx, |this, cx| {
-                            this.settings.update_store_status(
-                                t!("settings.nyaImporting").to_string(),
-                                false,
+                            this.settings.finish_config_path_prompt(
+                                ConfigPathPromptKind::EncryptedPortableImport,
                             );
                             this.request_settings_panel_refresh(cx);
                         });
-                        tracing::info!(operation = "portable_snapshot_import", "started");
-                        let task = scheduler.submit_task("portable-snapshot-import", move |_| {
-                            worker_replacement.require_refresh();
-                            match store.request_mutation_fn(
-                                StoreDomain::Settings,
-                                move |database| {
-                                    let info = database
-                                        .import_encrypted_portable_snapshot_into_open_store(
-                                            &path,
-                                            master_password.expose_secret(),
-                                        )?;
-                                    worker_replacement.backup_layout_imported(
-                                        database.load_app_settings_summary()?,
-                                        database.load_workspace_restore_manifest()?,
-                                    );
-                                    Ok(info)
-                                },
-                            ) {
-                                Ok(info) => ConfigPathPromptResult::Imported(info),
-                                Err(error) => ConfigPathPromptResult::Failed(error.to_string()),
-                            }
+                        let app = this.clone();
+                        let _ = window.update(cx, |_, window, cx| {
+                            let _ = app.update(cx, |app, cx| {
+                                app.open_snapshot_password_dialog(
+                                    SnapshotPasswordPromptKind::Import,
+                                    window,
+                                    cx,
+                                );
+                                if app.settings.snapshot_password_prompt_active() {
+                                    app.settings.set_pending_portable_import_path(path);
+                                }
+                            });
                         });
-                        await_blocking_job(task)
-                            .await
-                            .unwrap_or_else(ConfigPathPromptResult::Failed)
+                        return;
                     }
                     None => ConfigPathPromptResult::Cancelled,
                 },
@@ -407,13 +449,79 @@ impl NyaTermApp {
                 );
                 cx.notify();
             });
-            if let Some(lease) = replacement {
-                Self::finish_configuration_replacement(lease, replacement_controller, &this, cx);
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn start_encrypted_portable_snapshot_import(
+        &mut self,
+        path: PathBuf,
+        master_password: nyaterm_core::SecretString,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.block_import_for_settings_draft(cx) {
+            return false;
+        }
+        let Some(replacement) =
+            self.begin_configuration_replacement("settings.closeActiveSessionBeforeImport", cx)
+        else {
+            return false;
+        };
+        let Some(registration) =
+            self.cloud_sync
+                .operations
+                .register("portable-snapshot-import", vec![], None)
+        else {
+            self.shell
+                .set_status(t!("settings.configurationReplacementInProgress"));
+            cx.notify();
+            return false;
+        };
+        replacement.begin_backup_layout_restore(self.workspace_id);
+        let worker_replacement = replacement.clone();
+        let replacement_controller = self.desktop_controller.clone();
+        let store = self.store_blocking_client();
+        let scheduler = self.blocking_jobs.clone();
+        self.settings
+            .update_store_status(t!("settings.nyaImporting").to_string(), false);
+        self.request_settings_panel_refresh(cx);
+        tracing::info!(operation = "portable_snapshot_import", "started");
+        let task = scheduler.submit_task("portable-snapshot-import", move |_| {
+            worker_replacement.require_refresh();
+            match store.request_mutation_fn(StoreDomain::Settings, move |database| {
+                let info = database.import_encrypted_portable_snapshot_into_open_store(
+                    &path,
+                    master_password.expose_secret(),
+                )?;
+                worker_replacement.backup_layout_imported(
+                    database.load_app_settings_summary()?,
+                    database.load_workspace_restore_manifest()?,
+                );
+                Ok(info)
+            }) {
+                Ok(info) => ConfigPathPromptResult::Imported(info),
+                Err(error) => ConfigPathPromptResult::Failed(error.to_string()),
             }
+        });
+        cx.spawn(async move |this, cx| {
+            let result = await_blocking_job(task)
+                .await
+                .unwrap_or_else(ConfigPathPromptResult::Failed);
+            let _ = this.update(cx, |this, cx| {
+                this.apply_config_path_result(
+                    ConfigPathPromptKind::EncryptedPortableImport,
+                    result,
+                    cx,
+                );
+                cx.notify();
+            });
+            Self::finish_configuration_replacement(replacement, replacement_controller, &this, cx);
             drop(registration);
         })
         .detach();
         cx.notify();
+        true
     }
 
     fn apply_config_path_prompt_result(
@@ -425,6 +533,15 @@ impl NyaTermApp {
         if !self.settings.finish_config_path_prompt(kind) {
             return;
         }
+        self.apply_config_path_result(kind, result, cx);
+    }
+
+    fn apply_config_path_result(
+        &mut self,
+        kind: ConfigPathPromptKind,
+        result: ConfigPathPromptResult,
+        cx: &mut Context<Self>,
+    ) {
         match result {
             ConfigPathPromptResult::Exported(info) => {
                 tracing::info!(
@@ -839,5 +956,69 @@ impl NyaTermApp {
         self.flush_connection_panel_snapshot(cx);
         self.request_settings_panel_refresh(cx);
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::test_support::TestConfigDir;
+    use gpui::{AppContext as _, IntoElement, Render, Styled as _, TestAppContext, div};
+    use std::path::PathBuf;
+
+    struct Host;
+
+    impl Render for Host {
+        fn render(
+            &mut self,
+            _window: &mut gpui::Window,
+            _cx: &mut gpui::Context<Self>,
+        ) -> impl IntoElement {
+            div().size_full()
+        }
+    }
+
+    #[test]
+    fn portable_import_selects_the_file_before_asking_for_a_password() {
+        let dir = TestConfigDir::new("nyaterm-portable-import-order");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, dir.path(), "local");
+        cx.update(nyaterm_ui::init_components);
+        let fixture = cx.new(|_| Host);
+        let (_, cx) =
+            cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture.clone(), window, cx));
+
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.prompt_encrypted_portable_snapshot_import(window, cx);
+                assert!(app.settings.config_path_prompt_active());
+                assert!(!app.settings.snapshot_password_prompt_active());
+                assert!(app.settings.pending_portable_import_path().is_none());
+            });
+        });
+
+        let path = PathBuf::from("C:/backups/config.nya");
+        cx.simulate_path_prompt_response(|options| {
+            assert!(options.files);
+            assert!(!options.directories);
+            assert!(!options.multiple);
+            Some(vec![path.clone()])
+        });
+        cx.run_until_parked();
+
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                assert!(!app.settings.config_path_prompt_active());
+                assert!(app.settings.snapshot_password_prompt_active());
+                assert_eq!(app.settings.pending_portable_import_path(), Some(path));
+                app.prompt_encrypted_portable_snapshot_import(window, cx);
+                assert!(!app.settings.config_path_prompt_active());
+                assert!(app.settings.snapshot_password_prompt_active());
+                app.cancel_snapshot_password_prompt(cx);
+                assert!(!app.settings.snapshot_password_prompt_active());
+                assert!(app.settings.pending_portable_import_path().is_none());
+            });
+        });
     }
 }

@@ -5,6 +5,7 @@ use crate::models::{
     ConfigPathPromptKind, DiagnosticsPathPromptKind, KeywordHighlightPathPromptKind,
     SnapshotPasswordPromptState,
 };
+use std::path::PathBuf;
 
 #[derive(Default)]
 pub(super) struct SettingsPromptState {
@@ -12,6 +13,7 @@ pub(super) struct SettingsPromptState {
     pub(super) diagnostics_path: Option<DiagnosticsPathPromptKind>,
     pub(super) keyword_highlight_path: Option<KeywordHighlightPathPromptKind>,
     pub(super) snapshot_password: Option<SnapshotPasswordPromptState>,
+    pub(super) pending_portable_import: Option<PathBuf>,
     pub(super) quit_session_count: Option<usize>,
 }
 
@@ -118,5 +120,14 @@ impl SettingsFeatureState {
         };
         state.value = text.into();
         true
+    }
+    pub(in crate::features) fn set_pending_portable_import_path(&mut self, path: PathBuf) {
+        self.prompts.pending_portable_import = Some(path);
+    }
+    pub(in crate::features) fn pending_portable_import_path(&self) -> Option<PathBuf> {
+        self.prompts.pending_portable_import.clone()
+    }
+    pub(in crate::features) fn clear_pending_portable_import_path(&mut self) {
+        self.prompts.pending_portable_import = None;
     }
 }

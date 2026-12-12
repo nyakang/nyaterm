@@ -495,9 +495,8 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use gpui::{
-        AppContext as _, Context, Entity, IntoElement, KeyUpEvent, Keystroke, Modifiers,
-        ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext, Window, div,
-        px,
+        AppContext as _, Context, Entity, IntoElement, Modifiers, ParentElement as _, Render,
+        Styled as _, TestAppContext, VisualTestContext, Window, div, px,
     };
     use nyaterm_core::cloud_sync::{CloudSyncSettings, SYNC_CURRENT_FILE};
     use nyaterm_core::{AppRuntime, RuntimeMode};
@@ -682,8 +681,8 @@ mod tests {
     }
 
     #[test]
-    fn local_backup_restore_requires_confirmation_before_password() {
-        let test_dir = TestConfigDir::new("nyaterm-backup-restore-confirm");
+    fn local_backup_restore_selects_file_before_password() {
+        let test_dir = TestConfigDir::new("nyaterm-backup-restore-file-first");
         let mut cx = TestAppContext::single();
         cx.update(|cx| cx.set_reduce_motion(true));
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
@@ -701,15 +700,21 @@ mod tests {
             });
         });
         draw(cx);
-        assert!(cx.debug_bounds("nya-dialog-action-button").is_some());
-        assert!(
-            cx.debug_bounds("snapshot-password-dialog-content")
-                .is_none()
-        );
-        cx.simulate_keystrokes("escape");
+        cx.update(|window, cx| {
+            assert!(!window.has_active_nya_dialog(cx));
+            assert!(app.read(cx).settings.config_path_prompt_active());
+            assert!(!app.read(cx).settings.snapshot_password_prompt_active());
+        });
+        cx.simulate_path_prompt_response(|options| {
+            assert!(options.files);
+            assert!(!options.directories);
+            assert!(!options.multiple);
+            None
+        });
         draw(cx);
         cx.update(|window, cx| {
             assert!(!window.has_active_nya_dialog(cx));
+            assert!(!app.read(cx).settings.config_path_prompt_active());
             assert!(!app.read(cx).settings.snapshot_password_prompt_active());
         });
 
@@ -719,16 +724,20 @@ mod tests {
             });
         });
         draw(cx);
-        // Confirmation prompts initially focus Cancel; Tab selects Restore.
-        cx.simulate_keystrokes("tab enter");
-        cx.simulate_event(KeyUpEvent {
-            keystroke: Keystroke::parse("enter").unwrap(),
-        });
+        let path = std::path::PathBuf::from("C:/backups/config.nya");
+        cx.simulate_path_prompt_response(move |_| Some(vec![path.clone()]));
         draw(cx);
         assert!(
             cx.debug_bounds("snapshot-password-dialog-content")
                 .is_some()
         );
+        cx.update(|_, cx| {
+            assert!(app.read(cx).settings.snapshot_password_prompt_active());
+            assert_eq!(
+                app.read(cx).settings.pending_portable_import_path(),
+                Some(std::path::PathBuf::from("C:/backups/config.nya"))
+            );
+        });
     }
 
     #[test]
