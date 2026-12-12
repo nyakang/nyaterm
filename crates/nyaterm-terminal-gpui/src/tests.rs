@@ -166,12 +166,12 @@ fn bold_default_foreground_only_brightens_implicit_foreground() {
 #[test]
 fn terminal_font_features_disable_all_ligature_tags() {
     assert_eq!(
-        terminal_font_features().tag_value_list(),
-        &[
-            ("calt".to_string(), 0),
-            ("clig".to_string(), 0),
-            ("liga".to_string(), 0),
-        ]
+        terminal_font_features()
+            .tag_value_list()
+            .iter()
+            .map(|(tag, value)| (tag.as_ref(), *value))
+            .collect::<Vec<_>>(),
+        [("calt", 0), ("clig", 0), ("liga", 0)]
     );
 }
 

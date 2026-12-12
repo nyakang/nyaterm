@@ -119,6 +119,7 @@ impl NyaDocumentEditorState {
     ) -> Self {
         let editor = cx.new(|cx| {
             let state = EditorState::new(window, cx)
+                .retain_readonly_history()
                 .default_value(content)
                 .placeholder(placeholder)
                 .soft_wrap(true);

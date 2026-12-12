@@ -136,7 +136,7 @@ fn both_algorithms_verify_device_signatures_and_preserve_openssh_references() {
         let encoded = signature.encode_vec().unwrap();
         let decoded =
             <russh::keys::ssh_key::Signature as russh::keys::ssh_encoding::Decode>::decode(
-                &mut encoded.as_slice(),
+                &mut russh::keys::ssh_encoding::Decoder::new(encoded.as_slice()).unwrap(),
             )
             .unwrap();
         assert_eq!(decoded, signature);
