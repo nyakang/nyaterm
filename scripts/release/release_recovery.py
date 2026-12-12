@@ -34,6 +34,18 @@ RAW_ARTIFACTS = {f"{prefix}-{platform}" for prefix in ("NyaTerm", "provenance")
                  for platform in PLATFORMS}
 
 
+def repair_focal_gate(path: Path) -> None:
+    # Only the original v2.1.1 packager needs this backport. The builder and
+    # verifier apply the same change before computing the build config digest.
+    original = path.read_bytes()
+    if hashlib.sha256(original).hexdigest() == "b7bc38051efa672fc9be01faa32a677d64ab7440c869c29fe8c8fb667233f283":
+        path.write_bytes(original.replace(
+            b'    "libgdk_pixbuf-2.0.so.0",',
+            b"    # Focal's libgtk-3-0 requires these; arm64 also links them directly.\n"
+            b'    "libcairo-gobject.so.2", "libcairo.so.2", "libpango-1.0.so.0",\n'
+            b'    "libgdk_pixbuf-2.0.so.0",', 1))
+
+
 def api(path: str):
     return json.loads(subprocess.check_output(["gh", "api", path], text=True))
 
@@ -50,7 +62,18 @@ def pages(path: str, key: str) -> list[dict]:
         page += 1
 
 
-def select(run: dict, workflow_id: int, artifacts: list[dict], jobs: list[dict]) -> tuple[str, list[dict]]:
+def missing_platforms(artifacts: list[dict]) -> list[str]:
+    names = {item["name"] for item in artifacts}
+    return [label for label in PLATFORMS if f"NyaTerm-{label}" not in names]
+
+
+def matrices(missing: list[str]) -> dict[str, list[str]]:
+    return {"native": [p for p in missing if not p.endswith("-glibc231")],
+            "focal": [p.split("-")[1] for p in missing if p.endswith("-glibc231")]}
+
+
+def select(run: dict, workflow_id: int, artifacts: list[dict], jobs: list[dict],
+           *, repair_sha: str = "") -> tuple[str, list[dict]]:
     if run["workflow_id"] != workflow_id:
         raise ValueError("source run was not produced by release.yml")
     if run["status"] != "completed":
@@ -71,7 +94,22 @@ def select(run: dict, workflow_id: int, artifacts: list[dict], jobs: list[dict])
         raise ValueError("raw recovery requires all six source Rust test jobs to succeed")
     selected = [item for item in artifacts
                 if item["name"].startswith(("NyaTerm-", "provenance-"))]
-    if {item["name"] for item in selected} != RAW_ARTIFACTS or len(selected) != len(RAW_ARTIFACTS):
+    missing = missing_platforms(selected)
+    if repair_sha and missing:
+        if run["head_sha"] != repair_sha or run.get("event") != "push":
+            raise ValueError("partial recovery requires the original tag push SHA")
+        if not selected:
+            raise ValueError("no packages available for partial recovery")
+        # Never discard partial uploads, expired packages or duplicate records.
+        absent = {f"{prefix}-{label}" for label in missing for prefix in ("NyaTerm", "provenance")}
+        validate_archives(run, selected, RAW_ARTIFACTS - absent)
+        return "repair", selected
+    validate_archives(run, selected, RAW_ARTIFACTS)
+    return "raw", selected
+
+
+def validate_archives(run: dict, selected: list[dict], expected: set[str]) -> None:
+    if {item["name"] for item in selected} != expected or len(selected) != len(expected):
         raise ValueError("raw package/provenance artifact inventory is incomplete or ambiguous")
     for item in selected:
         if item["expired"] or item["size_in_bytes"] <= 0:
@@ -81,13 +119,9 @@ def select(run: dict, workflow_id: int, artifacts: list[dict], jobs: list[dict])
         origin = item.get("workflow_run") or {}
         if origin.get("id") != run["id"] or origin.get("head_sha") != run["head_sha"]:
             raise ValueError(f"artifact belongs to another source run: {item['name']}")
-    # source_ref can differ from the run's head_sha on a manual build. The
-    # original checkout, version, configuration and each file hash are checked
-    # by release_provenance.py in the frozen tree before any signing occurs.
-    return "raw", selected
 
 
-def resolve(repository: str, run_id: str) -> tuple[str, list[dict]]:
+def resolve(repository: str, run_id: str, *, repair_sha: str = "") -> tuple[str, list[dict]]:
     if not re.fullmatch(r"[1-9][0-9]*", run_id):
         raise ValueError("source_run_id must be a positive numeric run ID")
     base = f"repos/{repository}/actions"
@@ -97,7 +131,7 @@ def resolve(repository: str, run_id: str) -> tuple[str, list[dict]]:
     # The latest view includes successful jobs retained by a partial re-run.
     jobs = [] if any(item["name"] == "release-candidate" for item in artifacts) else pages(
         f"{base}/runs/{run_id}/jobs?filter=latest", "jobs")
-    return select(run, workflow["id"], artifacts, jobs)
+    return select(run, workflow["id"], artifacts, jobs, repair_sha=repair_sha)
 
 
 def extract_verified(archive: Path, digest: str, destination: Path) -> None:
@@ -144,14 +178,34 @@ def main() -> None:
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--directory", type=Path, default=Path.cwd())
     args = parser.parse_args()
-    mode, artifacts = resolve(args.repository, args.run_id)
+    mode, artifacts = resolve(args.repository, args.run_id, repair_sha=os.environ.get("REPAIR_SHA", ""))
     if args.operation == "resolve":
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
             stream.write(f"recovery_mode={mode}\n")
+            if mode == "repair":
+                missing = missing_platforms(artifacts)
+                stream.write(f"missing={json.dumps(missing)}\n")
+                for group, labels in matrices(missing).items():
+                    if labels:
+                        stream.write(f"{group}={json.dumps(labels)}\n")
+                print("Rebuild only: " + ", ".join(missing))
         print(f"Source run {args.run_id}: {mode} recovery ({len(artifacts)} artifacts)")
     else:
-        if mode != "raw":
-            raise ValueError("source artifacts changed after preflight; expected raw recovery")
+        if mode == "repair":
+            missing = missing_platforms(artifacts)
+            if missing != json.loads(os.environ["MISSING"]):
+                raise ValueError("source inventory changed after preflight")
+            current = {"id": int(os.environ["GITHUB_RUN_ID"]), "head_sha": os.environ["GITHUB_SHA"]}
+            path = f"repos/{args.repository}/actions/runs/{current['id']}/artifacts"
+            rebuilt = [item for item in pages(path, "artifacts")
+                       if item["name"].startswith(("NyaTerm-", "provenance-"))]
+            validate_archives(current, rebuilt, RAW_ARTIFACTS - {item["name"] for item in artifacts})
+            artifacts.extend(rebuilt)
+            (args.directory / "repair.json").write_text(json.dumps({
+                "source_run_id": args.run_id, "repair_run_id": str(current["id"]), "rebuilt": missing,
+            }) + "\n", encoding="utf-8")
+        elif mode != "raw" or os.environ.get("MISSING"):
+            raise ValueError("source artifacts changed after preflight")
         download(args.repository, artifacts, args.directory)
 
 

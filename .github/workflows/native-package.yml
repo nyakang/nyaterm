@@ -3,6 +3,9 @@ name: Native packages
 on:
   workflow_call:
     inputs:
+      labels:
+        description: JSON list of native platforms to rebuild during recovery
+        type: string
       source_sha:
         required: true
         type: string
@@ -35,23 +38,20 @@ env:
 jobs:
   package:
     name: Package ${{ matrix.label }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    runs-on: >-
+      ${{ inputs.self_hosted_linux && matrix.label == 'linux-x64' && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') ||
+          inputs.self_hosted_linux && matrix.label == 'linux-arm64' && fromJSON('["self-hosted", "Linux", "ARM64", "nyaterm-arm64"]') ||
+          fromJSON('{"macos-arm64":"macos-15","macos-x64":"macos-15-intel","linux-x64":"ubuntu-22.04","linux-arm64":"ubuntu-22.04-arm","windows-x64":"windows-2025","windows-arm64":"windows-2025"}')[matrix.label] }}
+    timeout-minutes: ${{ matrix.label == 'macos-x64' && 120 || 90 }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { label: macos-arm64, os: macos-15, target: aarch64-apple-darwin }
-          - { label: macos-x64, os: macos-15-intel, target: x86_64-apple-darwin }
-          # Keep the x64 glibc floor at 2.35 while ubuntu-22.04 is supported.
-          - label: linux-x64
-            os: ${{ inputs.self_hosted_linux && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') || 'ubuntu-22.04' }}
-            target: x86_64-unknown-linux-gnu
-          - label: linux-arm64
-            os: ${{ inputs.self_hosted_linux && fromJSON('["self-hosted", "Linux", "ARM64", "nyaterm-arm64"]') || 'ubuntu-22.04-arm' }}
-            target: aarch64-unknown-linux-gnu
-          - { label: windows-x64, os: windows-2025, target: x86_64-pc-windows-msvc }
-          - { label: windows-arm64, os: windows-2025, target: aarch64-pc-windows-msvc }
+        label: ${{ fromJSON(inputs.labels || '["macos-arm64","macos-x64","linux-x64","linux-arm64","windows-x64","windows-arm64"]') }}
+    env:
+      TARGET: >-
+        ${{ fromJSON('{"macos-arm64":"aarch64-apple-darwin","macos-x64":"x86_64-apple-darwin",
+        "linux-x64":"x86_64-unknown-linux-gnu","linux-arm64":"aarch64-unknown-linux-gnu",
+        "windows-x64":"x86_64-pc-windows-msvc","windows-arm64":"aarch64-pc-windows-msvc"}')[matrix.label] }}
     steps:
       - name: Verify self-hosted Linux build environment
         if: inputs.self_hosted_linux && runner.os == 'Linux'
@@ -96,8 +96,8 @@ jobs:
       - name: Set up Rust
         uses: ./.github/actions/setup-rust
         with:
-          targets: ${{ matrix.target }}
-          cache-key: package-${{ inputs.release_type }}-${{ matrix.target }}
+          targets: ${{ env.TARGET }}
+          cache-key: package-${{ inputs.release_type }}-${{ env.TARGET }}
           cache-on-failure: 'true'
           save-cache: always
       - name: Install Linux system dependencies
@@ -108,8 +108,6 @@ jobs:
       - name: Install AppImage tooling
         if: runner.os == 'Linux'
         shell: bash
-        env:
-          TARGET: ${{ matrix.target }}
         run: bash scripts/ci/install-appimagetool.sh "${TARGET}"
       - name: Test AppImage runtime bundling
         if: runner.os == 'Linux'
@@ -141,7 +139,6 @@ jobs:
           NYATERM_ARTIFACT_VERSION: ${{ inputs.artifact_version }}
           NYATERM_GITHUB_GIST_CLIENT_ID: ${{ vars.NYATERM_GITHUB_GIST_CLIENT_ID }}
           NYATERM_VERSION: ${{ inputs.version }}
-          TARGET: ${{ matrix.target }}
         run: python scripts/release/package_native.py "${TARGET}"
       - name: Package native application (Windows MSVC)
         if: runner.os == 'Windows'
@@ -150,7 +147,6 @@ jobs:
           NYATERM_ARTIFACT_VERSION: ${{ inputs.artifact_version }}
           NYATERM_GITHUB_GIST_CLIENT_ID: ${{ vars.NYATERM_GITHUB_GIST_CLIENT_ID }}
           NYATERM_VERSION: ${{ inputs.version }}
-          TARGET: ${{ matrix.target }}
         run: |
           # Git Bash prepends Git's /usr/bin/link.exe, shadowing MSVC's linker.
           # Preserve the PATH configured by ilammy/msvc-dev-cmd for Rust builds.
@@ -164,7 +160,6 @@ jobs:
       - name: Verify native package
         shell: bash
         env:
-          TARGET: ${{ matrix.target }}
           VERSION: ${{ inputs.version }}
           ARTIFACT_VERSION: ${{ inputs.artifact_version }}
         run: >-
@@ -175,7 +170,6 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         env:
-          TARGET: ${{ matrix.target }}
           ARTIFACT_VERSION: ${{ inputs.artifact_version }}
         run: |
           arch=x64
@@ -192,7 +186,6 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         env:
-          TARGET: ${{ matrix.target }}
           VERSION: ${{ inputs.version }}
           ARTIFACT_VERSION: ${{ inputs.artifact_version }}
         run: |
@@ -206,7 +199,6 @@ jobs:
           SOURCE_SHA: ${{ inputs.source_sha }}
           VERSION: ${{ inputs.version }}
           ARTIFACT_VERSION: ${{ inputs.artifact_version }}
-          TARGET: ${{ matrix.target }}
         run: >-
           python scripts/release/release_provenance.py record
           --dist dist --records provenance --source-sha "${SOURCE_SHA}"

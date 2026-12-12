@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import json
 import re
 import subprocess
@@ -66,19 +67,48 @@ def record_v2(dist: Path, target: str, source_sha: str, version: str, run_id: st
     return result
 
 
+@contextmanager
+def focal_gate(root: Path, patched: bool):
+    if not patched:
+        yield
+        return
+    from release_recovery import repair_focal_gate
+    path = root / "scripts/compat/linux-focal/package.py"
+    original = path.read_bytes()
+    try:
+        repair_focal_gate(path)
+        yield
+    finally:
+        path.write_bytes(original)
+
+
 def verify_v2(dist: Path, records: Path, source_sha: str, version: str, run_id: str,
               *, include_focal: bool = True, artifact_version: str | None = None,
-              root: Path = artifact_catalog.ROOT) -> None:
+              root: Path = artifact_catalog.ROOT, repair: dict | None = None) -> None:
     label = artifact_version or version
     packages = artifact_catalog.packages(label, include_focal=include_focal)
     expected = {f"{target}-{variant}.json" for target, variant in packages}
     if {path.name for path in records.iterdir()} != expected:
         raise ValueError("incomplete v2 provenance; rebuild all packages including required variants")
+    rebuilt = set()
+    source_run = run_id
+    if repair is not None:
+        from release_recovery import PLATFORMS
+        source_run = repair["source_run_id"]
+        rebuilt = set(repair["rebuilt"])
+        if (repair["repair_run_id"] != run_id or source_run == run_id or not include_focal
+                or not rebuilt or not rebuilt < set(PLATFORMS) or len(rebuilt) != len(repair["rebuilt"])):
+            raise ValueError("invalid repair provenance")
     for target, variant in packages:
         actual = json.loads((records / f"{target}-{variant}.json").read_text(encoding="utf-8"))
-        expected_record = record_v2(dist, target, source_sha, version, run_id,
-                                    variant=variant, artifact_version=label,
-                                    compiler=actual.get("compiler", ""), root=root)
+        platform = package_native.TARGETS[target].label.replace("_", "-")
+        if variant == "glibc231":
+            platform += "-glibc231"
+        repaired = platform in rebuilt
+        with focal_gate(root, repaired and variant == "glibc231"):
+            expected_record = record_v2(dist, target, source_sha, version, run_id if repaired else source_run,
+                                        variant=variant, artifact_version=label,
+                                        compiler=actual.get("compiler", ""), root=root)
         if actual != expected_record:
             raise ValueError(f"package provenance mismatch for {target}/{variant}; rebuild packages")
 
@@ -95,6 +125,7 @@ def main() -> None:
     parser.add_argument("--variant", choices=("native", "glibc231"), default="native")
     parser.add_argument("--artifact-version")
     parser.add_argument("--include-focal", action="store_true")
+    parser.add_argument("--repair", type=Path)
     parser.add_argument("--legacy", action="store_true", help="validate supported v1 records without permitting new publication")
     parser.add_argument("--compiler-file", type=Path, help="rustc -Vv captured inside an isolated builder")
     args = parser.parse_args()
@@ -115,7 +146,8 @@ def main() -> None:
             verify(args.dist, args.records, args.source_sha, args.version, args.run_id)
         else:
             verify_v2(args.dist, args.records, args.source_sha, args.version, args.run_id,
-                      include_focal=args.include_focal, artifact_version=args.artifact_version)
+                      include_focal=args.include_focal, artifact_version=args.artifact_version,
+                      repair=json.loads(args.repair.read_text()) if args.repair else None)
 
 
 if __name__ == "__main__":
