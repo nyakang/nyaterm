@@ -17,6 +17,9 @@ on:
       source_run_id:
         required: false
         type: string
+      repair_missing:
+        type: boolean
+        default: false
       self_hosted_linux:
         description: Use the Ubuntu 22.04 release runners for a manual rehearsal
         required: false
@@ -42,9 +45,13 @@ on:
         default: false
         type: boolean
       source_run_id:
-        description: Completed Release run ID with a signed candidate or all raw packages and passing tests
+        description: Completed Release run ID with a signed candidate or raw packages and passing tests
         required: false
         type: string
+      repair_missing:
+        description: Rebuild missing platforms only (set source_run_id and source_ref to the original tag)
+        type: boolean
+        default: false
       self_hosted_linux:
         description: Use the Ubuntu 22.04 release runners for a manual rehearsal
         required: false
@@ -79,6 +86,9 @@ jobs:
       prerelease: ${{ steps.release.outputs.prerelease }}
       source_sha: ${{ steps.source.outputs.sha }}
       recovery_mode: ${{ steps.source.outputs.recovery_mode }}
+      missing: ${{ steps.source.outputs.missing }}
+      native: ${{ steps.source.outputs.native }}
+      focal: ${{ steps.source.outputs.focal }}
     permissions:
       actions: read
       contents: write
@@ -170,9 +180,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
           WORKFLOW_SHA: ${{ github.workflow_sha }}
+          REPAIR: ${{ inputs.repair_missing }}
         run: |
           set -euo pipefail
           source_sha="$(git rev-parse HEAD)"
+          if [[ "$REPAIR" == true ]]; then
+            [[ -n "$SOURCE_RUN_ID" ]] || { echo 'repair_missing requires source_run_id' >&2; exit 1; }
+            export REPAIR_SHA="$source_sha"
+          fi
           if [[ -z "${SOURCE_RUN_ID:-}" ]]; then
             echo "sha=${source_sha}" >> "${GITHUB_OUTPUT}"
             exit 0
@@ -250,6 +265,9 @@ jobs:
           # A recovery dispatch may build a frozen source_ref with an updated workflow.
           # Lint the workflow revision that actually triggered this run, not the frozen source tree.
           git show "${GITHUB_SHA}:.github/workflows/release.yml" > .github/workflows/release.yml
+          for workflow in native-package linux-focal; do
+            git show "${GITHUB_SHA}:.github/workflows/$workflow.yml" > ".github/workflows/$workflow.yml"
+          done
           sudo -n docker run --rm -v "${PWD}:/repo:ro" -w /repo rhysd/actionlint:1.7.7
 
   test:
@@ -262,9 +280,13 @@ jobs:
 
   package:
     needs: [preflight, test]
-    if: inputs.source_run_id == ''
+    if: >-
+      always() && needs.preflight.result == 'success' &&
+      ((inputs.source_run_id == '' && needs.test.result == 'success') ||
+      (needs.test.result == 'skipped' && needs.preflight.outputs.native != ''))
     uses: ./.github/workflows/native-package.yml
     with:
+      labels: ${{ needs.preflight.outputs.native }}
       source_sha: ${{ needs.preflight.outputs.source_sha }}
       version: ${{ needs.preflight.outputs.version }}
       artifact_version: ${{ needs.preflight.outputs.version }}
@@ -274,9 +296,13 @@ jobs:
 
   focal:
     needs: [preflight, test]
-    if: inputs.source_run_id == ''
+    if: >-
+      always() && needs.preflight.result == 'success' &&
+      ((inputs.source_run_id == '' && needs.test.result == 'success') ||
+      (needs.test.result == 'skipped' && needs.preflight.outputs.focal != ''))
     uses: ./.github/workflows/linux-focal.yml
     with:
+      arches: ${{ needs.preflight.outputs.focal }}
       source_ref: ${{ needs.preflight.outputs.source_sha }}
       self_hosted_linux: ${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.self_hosted_linux)) }}
 
@@ -289,7 +315,11 @@ jobs:
       (needs.preflight.outputs.publish == 'true' || inputs.verify_release == true) &&
       ((needs.test.result == 'success' && needs.package.result == 'success' && needs.focal.result == 'success') ||
       (inputs.source_run_id != '' &&
-      needs.test.result == 'skipped' && needs.package.result == 'skipped' && needs.focal.result == 'skipped'))
+      needs.test.result == 'skipped' &&
+      ((needs.preflight.outputs.native == '' && needs.package.result == 'skipped') ||
+       (needs.preflight.outputs.native != '' && needs.package.result == 'success')) &&
+      ((needs.preflight.outputs.focal == '' && needs.focal.result == 'skipped') ||
+       (needs.preflight.outputs.focal != '' && needs.focal.result == 'success'))))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -331,9 +361,11 @@ jobs:
           path: provenance
           merge-multiple: true
       - name: Download and verify raw recovery archives
-        if: needs.preflight.outputs.recovery_mode == 'raw'
+        if: needs.preflight.outputs.recovery_mode == 'raw' || needs.preflight.outputs.recovery_mode == 'repair'
         shell: bash
         env:
+          REPAIR_SHA: ${{ needs.preflight.outputs.missing && needs.preflight.outputs.source_sha || '' }}
+          MISSING: ${{ needs.preflight.outputs.missing }}
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
           WORKFLOW_SHA: ${{ github.workflow_sha }}
@@ -349,25 +381,48 @@ jobs:
           name: release-candidate
           github-token: ${{ github.token }}
           run-id: ${{ inputs.source_run_id }}
+      - name: Load mixed-run verifier outside the frozen checkout
+        if: needs.preflight.outputs.recovery_mode == 'repair' || needs.preflight.outputs.recovery_mode == 'signed'
+        env:
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          MODE: ${{ needs.preflight.outputs.recovery_mode }}
+        run: |
+          if [[ "$MODE" == repair || -f repair.json ]]; then
+            test -f repair.json
+            for script in release_recovery release_provenance verify_candidate; do
+              git show "${WORKFLOW_SHA}:scripts/release/$script.py" > "$RUNNER_TEMP/$script.py"
+            done
+          fi
       - name: Verify reused signed candidate
         if: needs.preflight.outputs.recovery_mode == 'signed'
         env:
           VERSION: ${{ needs.preflight.outputs.version }}
           SOURCE_SHA: ${{ needs.preflight.outputs.source_sha }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
-        run: >-
-          python scripts/release/verify_candidate.py --version "$VERSION"
-          --source-sha "$SOURCE_SHA" --run-id "$SOURCE_RUN_ID"
+        run: |
+          verifier=(scripts/release/verify_candidate.py)
+          if [[ -f repair.json ]]; then
+            verifier=("$RUNNER_TEMP/verify_candidate.py" --repair repair.json)
+            export PYTHONPATH="$PWD/scripts/release"
+          fi
+          python "${verifier[@]}" --version "$VERSION" --source-sha "$SOURCE_SHA" --run-id "$SOURCE_RUN_ID"
       - name: Verify package provenance
+        if: needs.preflight.outputs.recovery_mode != 'signed'
         shell: bash
         env:
           SOURCE_SHA: ${{ needs.preflight.outputs.source_sha }}
           VERSION: ${{ needs.preflight.outputs.version }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id || github.run_id }}
-        run: >-
-          python scripts/release/release_provenance.py verify
-          --dist dist-release --records provenance --source-sha "${SOURCE_SHA}"
-          --version "${VERSION}" --run-id "${SOURCE_RUN_ID}" --include-focal
+          MODE: ${{ needs.preflight.outputs.recovery_mode }}
+        run: |
+          verifier=(scripts/release/release_provenance.py verify)
+          if [[ "$MODE" == repair ]]; then
+            verifier=("$RUNNER_TEMP/release_provenance.py" verify --repair repair.json)
+            export PYTHONPATH="$PWD/scripts/release"
+            SOURCE_RUN_ID="$GITHUB_RUN_ID"
+          fi
+          python "${verifier[@]}" --dist dist-release --records provenance --source-sha "$SOURCE_SHA" \
+            --version "$VERSION" --run-id "$SOURCE_RUN_ID" --include-focal
       - name: Validate release assets
         if: needs.preflight.outputs.recovery_mode != 'signed'
         env:
@@ -382,11 +437,12 @@ jobs:
         env:
           VERSION: ${{ needs.preflight.outputs.version }}
           PUBLISH: ${{ needs.preflight.outputs.publish }}
+          RECOVERY_MODE: ${{ needs.preflight.outputs.recovery_mode }}
           TAG: ${{ needs.preflight.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ "${PUBLISH}" == 'true' ]]; then
+          if [[ "${PUBLISH}" == 'true' || "${RECOVERY_MODE}" == 'repair' ]]; then
             gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json body --jq '.body' > release-notes.md
             [[ -s release-notes.md ]] || { echo 'Draft release body is empty' >&2; exit 1; }
           elif [[ -f "scripts/release/notes/${VERSION}.md" ]]; then
@@ -476,6 +532,7 @@ jobs:
           path: |
             dist-release/*
             provenance/*.json
+            repair.json
             release-notes.md
           if-no-files-found: error
           retention-days: 30

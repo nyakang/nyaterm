@@ -78,6 +78,26 @@ class ReleaseRecoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "inventory"):
                 release_recovery.select(self.run, 45, artifacts, self.jobs)
 
+    def test_repair_requires_original_tested_push_and_complete_pairs(self):
+        run = self.run | {"event": "push"}
+        missing = ["macos-x64", "linux-arm64-glibc231"]
+        keep = [a for a in self.artifacts if a["name"].split("-", 1)[1] not in missing]
+        def select(items, origin=run, jobs=self.jobs):
+            return release_recovery.select(origin, 45, items, jobs, repair_sha=run["head_sha"])
+
+        self.assertEqual(select(keep), ("repair", keep))
+        self.assertEqual(select(self.artifacts)[0], "raw")
+        self.assertEqual(release_recovery.missing_platforms(keep), missing)
+        self.assertEqual(release_recovery.matrices(missing), {"native": ["macos-x64"], "focal": ["arm64"]})
+        for items in ([], keep[1:], keep[:-1], keep + keep[:1], keep[:-1] + [keep[-1] | {"expired": True}]):
+            with self.assertRaises(ValueError):
+                select(items)
+        for change in ({"event": "workflow_dispatch"}, {"head_sha": "b" * 40}):
+            with self.assertRaisesRegex(ValueError, "original tag"):
+                select(keep, run | change)
+        with self.assertRaisesRegex(ValueError, "test jobs"):
+            select(keep, jobs=self.jobs[:-1])
+
     def test_rejects_expired_empty_unhashed_and_foreign_artifacts(self):
         for changes in (
             {"expired": True}, {"size_in_bytes": 0}, {"digest": None}, {"digest": "sha256:invalid"},

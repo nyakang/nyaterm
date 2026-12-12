@@ -36,6 +36,8 @@ SYSTEM_LIBRARIES = {
     "libc.so.6", "libm.so.6", "libgcc_s.so.1", "libstdc++.so.6",
     "libpthread.so.0", "libdl.so.2", "librt.so.1", "libutil.so.1",
     "libdbus-1.so.3", "libgtk-3.so.0", "libgdk-3.so.0",
+    # Focal's libgtk-3-0 requires these; arm64 also links them directly.
+    "libcairo-gobject.so.2", "libcairo.so.2", "libpango-1.0.so.0",
     "libgdk_pixbuf-2.0.so.0", "libgio-2.0.so.0", "libgobject-2.0.so.0",
     "libglib-2.0.so.0", "libxcb.so.1", "libxkbcommon.so.0", "libxkbcommon-x11.so.0",
     "libudev.so.1", "libssl.so.1.1", "libcrypto.so.1.1", "libz.so.1", "libasound.so.2",
