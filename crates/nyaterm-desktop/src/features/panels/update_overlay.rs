@@ -381,7 +381,7 @@ fn download_progress(
                     format_download_bytes(received),
                     total
                         .map(format_download_bytes)
-                        .unwrap_or_else(|| "...".to_string())
+                        .unwrap_or_else(|| "…".to_string())
                 ))
                 .child(format!("{percent}%")),
         )

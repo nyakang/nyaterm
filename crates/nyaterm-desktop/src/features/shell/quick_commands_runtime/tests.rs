@@ -341,6 +341,55 @@ fn quick_commands_hide_restores_settings_workspace_focus_and_allows_reopening() 
 }
 
 #[test]
+fn quick_command_save_completion_preserves_newer_command_send_visibility() {
+    use crate::features::settings::SettingsPersistenceDomain;
+
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let root = TestTempDir::new("nyaterm-command-bar-save-completion");
+    let app = app_with_visible_local_session(&mut cx, root.path(), "local");
+    app.update(&mut cx, |app, cx| {
+        app.set_bottom_panel_mode(BottomPanelMode::Hidden);
+        app.set_quick_command_view_mode(QuickCommandViewMode::CommandBar, cx);
+        // Finish the store write while its UI callback is still queued, then
+        // change layout before that older full settings summary is delivered.
+        app.store_blocking_client()
+            .request(0, nyaterm_store::FlushBarrier)
+            .unwrap()
+            .outcome
+            .unwrap();
+        app.set_bottom_panel_mode(BottomPanelMode::CommandSend);
+        app.shell.set_command_bar_visible(true);
+        app.persist_ui_layout();
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        cx.run_until_parked();
+        if app.read_with(&cx, |app, _| {
+            !app.settings
+                .dirty_persistence_domains()
+                .contains(&SettingsPersistenceDomain::QuickCommands)
+        }) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "quick command save completed"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    app.read_with(&cx, |app, _| {
+        assert_eq!(app.shell.bottom_panel_mode(), BottomPanelMode::CommandSend);
+        assert!(app.settings.summary().ui_serial_send_visible);
+        assert!(app.settings.summary().ui_quick_cmd_visible);
+        assert_eq!(
+            app.commands.quick_view_mode(),
+            QuickCommandViewMode::CommandBar
+        );
+    });
+}
+
+#[test]
 fn command_bar_coexists_below_command_send_and_keeps_terminal_focus() {
     let mut cx = TestAppContext::single();
     let _cleanup = TestAppCleanup::new(&cx);

@@ -7,6 +7,10 @@ license.workspace = true
 repository.workspace = true
 description = "Browser connection contract: helper IPC, viewport sync and helper supervision"
 
+[[example]]
+name = "macos_host"
+test = true
+
 [dependencies]
 nyaterm-native-protocol.workspace = true
 uuid.workspace = true
@@ -34,6 +38,7 @@ objc2-core-foundation = { version = "0.3", features = ["CFArray", "CFData"] }
 objc2-foundation = { version = "0.3", features = [
     "NSArray",
     "NSError",
+    "NSKeyValueObserving",
     "NSProcessInfo",
     "NSURL",
     "NSURLAuthenticationChallenge",
