@@ -223,6 +223,41 @@ class DeliveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incomplete v2"):
             release_provenance.verify_v2(self.dist, records, self.sha, self.version, "123")
 
+    def test_repaired_packages_require_the_correct_run_and_focal_config(self):
+        records = self.root / "records"
+        records.mkdir()
+        checkout = self.root / "checkout"
+        gate = checkout / "scripts/compat/linux-focal/package.py"
+        gate.parent.mkdir(parents=True)
+        for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/compat/linux-focal/Dockerfile"):
+            shutil.copyfile(artifact_catalog.ROOT / name, checkout / name)
+        gate.write_text("original")
+        plan = {"source_run_id": "123", "repair_run_id": "456",
+                "rebuilt": ["macos-x64", "linux-arm64-glibc231"]}
+        for target, variant in artifact_catalog.packages(self.version, include_focal=True):
+            focal = (target, variant) == ("aarch64-unknown-linux-gnu", "glibc231")
+            rebuilt = focal or target == "x86_64-apple-darwin"
+            gate.write_text("patched" if focal else "original")
+            value = release_provenance.record_v2(
+                self.dist, target, self.sha, self.version, "456" if rebuilt else "123",
+                variant=variant, compiler=f"rustc {artifact_catalog.toolchain()} (fixture)", root=checkout)
+            (records / f"{target}-{variant}.json").write_text(json.dumps(value))
+        gate.write_text("original")
+
+        def verify(repair):
+            release_provenance.verify_v2(self.dist, records, self.sha, self.version, "456",
+                                         root=checkout, repair=repair)
+
+        with self.assertRaisesRegex(ValueError, "mismatch"):
+            verify(plan)
+        with patch("release_recovery.repair_focal_gate", side_effect=lambda path: path.write_text("patched")):
+            verify(plan)
+            for changes in ({"source_run_id": "124"}, {"repair_run_id": "457"},
+                            {"rebuilt": ["linux-arm64-glibc231"]}, {"rebuilt": ["linux-arm64"]}):
+                with self.subTest(changes=changes), self.assertRaises(ValueError):
+                    verify(plan | changes)
+            self.assertEqual(gate.read_text(), "original")
+
     def test_contract_hash_is_independent_of_checkout_line_endings(self):
         path = self.root / "contract"
         path.write_bytes(b"first\r\nsecond\r\n")

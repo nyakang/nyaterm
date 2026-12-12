@@ -118,6 +118,8 @@ class ReleaseWorkflowTests(unittest.TestCase):
                     "needs.preflight.result": "success",
                     "needs.test.result": "skipped" if reuse else "success",
                     "needs.preflight.outputs.publish": str(publish).lower(),
+                    "needs.preflight.outputs.native": "",
+                    "needs.preflight.outputs.focal": "",
                     "inputs.verify_release": verify,
                     "needs.package.result": package,
                     "needs.focal.result": package,
@@ -168,11 +170,10 @@ class ReleaseWorkflowTests(unittest.TestCase):
 
     def test_focal_builds_and_signs_both_native_architectures(self):
         focal = WORKFLOW.with_name("linux-focal.yml").read_text()
-        self.assertIn("target: x86_64-unknown-linux-gnu", focal)
-        self.assertIn("target: aarch64-unknown-linux-gnu", focal)
+        self.assertIn("matrix.arch == 'arm64' && 'aarch64-unknown-linux-gnu' || 'x86_64-unknown-linux-gnu'", focal)
         self.assertIn("ubuntu-24.04-arm", focal)
         self.assertIn('"ARM64", "nyaterm-arm64"', focal)
-        self.assertIn("--target ${{ matrix.target }} --variant glibc231", focal)
+        self.assertIn('--target "$TARGET" --variant glibc231', focal)
         for prefix in ("NyaTerm-linux-", "provenance-linux-"):
             self.assertIn(prefix + "${{ matrix.arch }}-glibc231", focal)
         for arch in ("x64", "arm64"):
@@ -238,17 +239,37 @@ class ReleaseWorkflowTests(unittest.TestCase):
                      "Sign and verify legacy updater artifacts", "Generate checksums and manifests"):
             step = re.search(r"      - name: " + re.escape(name) + r"\n(.*?)(?=      - name:)",
                              preparation, re.S).group(1)
-            for mode in ("", "raw", "signed"):
-                expected = ((mode == "raw") if name == "Download and verify raw recovery archives" else
+            for mode in ("", "raw", "repair", "signed"):
+                expected = ((mode in ("raw", "repair")) if name == "Download and verify raw recovery archives" else
                             (mode == "signed") if "reused signed candidate" in name else mode != "signed")
                 condition = re.search(r"^        if: (.+)$", step, re.M).group(1)
                 self.assertEqual(gate(f"    if: {condition}",
                                       {"needs.preflight.outputs.recovery_mode": mode}), expected)
-        for name in ("test", "package", "focal"):
-            self.assertIn("if: inputs.source_run_id == ''", blocks[name])
+        self.assertIn("if: inputs.source_run_id == ''", blocks["test"])
         self.assertLess(preparation.index("Verify package provenance"),
                         preparation.index("Sign and verify legacy updater artifacts"))
         self.assertIn("SOURCE_RUN_ID: ${{ inputs.source_run_id || github.run_id }}", preparation)
+
+    def test_only_missing_groups_build_and_each_must_succeed_before_signing(self):
+        blocks = jobs()
+        for native, focal in (("", ""), ("mac", ""), ("", "arm"), ("mac", "arm")):
+            values = {
+                "needs.preflight.result": "success", "needs.test.result": "skipped",
+                "inputs.source_run_id": "123", "inputs.verify_release": True,
+                "needs.preflight.outputs.publish": "false",
+                "needs.preflight.outputs.native": native, "needs.preflight.outputs.focal": focal,
+                "needs.package.result": "success" if native else "skipped",
+                "needs.focal.result": "success" if focal else "skipped",
+            }
+            self.assertTrue(gate(blocks["prepare_release"], values))
+            for group, requested in (("package", native), ("focal", focal)):
+                self.assertEqual(gate(blocks[group], values), bool(requested))
+                for bad in ("failure", "cancelled", "skipped" if requested else "success"):
+                    self.assertFalse(gate(blocks["prepare_release"], values | {f"needs.{group}.result": bad}))
+                for result in ("failure", "cancelled", "skipped", "success"):
+                    normal = values | {"inputs.source_run_id": "", "needs.test.result": result,
+                                       "needs.preflight.outputs.native": "", "needs.preflight.outputs.focal": ""}
+                    self.assertEqual(gate(blocks[group], normal), result == "success")
 
     def test_recovery_helper_uses_workflow_revision_outside_frozen_source_tree(self):
         blocks = jobs()

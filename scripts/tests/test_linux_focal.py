@@ -166,6 +166,7 @@ print(count.value)
             interpreter = "[Requesting program interpreter: /lib64/ld-linux-x86-64.so.2]"
             for dynamic, linkage in (
                 ("(NEEDED) Shared library: [libssl.so.3]", ""),
+                ("(NEEDED) Shared library: [libcairo.so.3]", ""),
                 ("(RUNPATH) Library runpath: [/workspace/build]", ""),
                 ("(NEEDED) Shared library: [libc.so.6]", "undefined symbol: g_memdup2"),
                 ("(NEEDED) Shared library: [libc.so.6]", "libffi.so.8 => not found"),
@@ -184,6 +185,9 @@ print(count.value)
                 focal.audit(binary)
 
     def test_each_architecture_requires_its_own_elf_and_system_loader(self):
+        needed = ["libc.so.6", "libgtk-3.so.0", "libcairo-gobject.so.2", "libcairo.so.2", "libpango-1.0.so.0"]
+        dynamic = "\n".join(f"(NEEDED) Shared library: [{name}]" for name in needed)
+        linkage = "\n".join(f"{name} => /lib/{name}" for name in needed)
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "nyaterm"
             for machine, arch in focal.focal_arch.ARCHITECTURES.items():
@@ -193,9 +197,11 @@ print(count.value)
                 binary.write_bytes(header)
                 with self.subTest(machine=machine), mock.patch.object(focal, "command", side_effect=[
                     "Name: GLIBC_2.31", "[Requesting program interpreter: {}]".format(arch.interpreter),
-                    "(NEEDED) Shared library: [libc.so.6]", "libc.so.6 => /lib/libc.so.6",
+                    dynamic, linkage,
                 ]):
-                    self.assertEqual(focal.audit(binary, machine=machine)["versions"], ["GLIBC_2.31"])
+                    report = focal.audit(binary, machine=machine)
+                    self.assertEqual(report["versions"], ["GLIBC_2.31"])
+                    self.assertEqual(report["needed"], needed)
                 other = "aarch64" if machine == "x86_64" else "x86_64"
                 with self.assertRaisesRegex(ValueError, "ELF64"):
                     focal.audit(binary, machine=other)
