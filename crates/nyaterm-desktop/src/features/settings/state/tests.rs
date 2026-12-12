@@ -510,7 +510,7 @@ fn settings_owner_tracks_pending_portable_import_path() {
         Some(PathBuf::from("C:/backups/config.nya"))
     );
 
-    state.clear_pending_portable_import_path();
+    state.end_snapshot_dialog();
     assert!(state.pending_portable_import_path().is_none());
 }
 
