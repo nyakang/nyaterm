@@ -140,6 +140,7 @@ impl NyaTermApp {
         self.forget_text_inputs("security.editor.");
         self.connection_state.clear_editor_secrets(cx);
         self.forget_text_inputs("security.unlock.password");
+        self.dismiss_snapshot_prompts(cx);
         window.close_all_nya_dialogs(cx);
         cx.notify();
     }
@@ -345,6 +346,7 @@ impl NyaTermApp {
         self.security.close_master_required_prompt();
         self.forget_text_inputs("security.unlock.password");
         self.security.set_auth_tab(tab);
+        self.dismiss_snapshot_prompts(cx);
         window.close_all_nya_dialogs(cx);
         if tab == SecurityAuthTab::KnownHosts {
             self.refresh_security_known_hosts(cx);

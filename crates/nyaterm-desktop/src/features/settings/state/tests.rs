@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use gpui::TestAppContext;
 use nyaterm_core::{
@@ -496,6 +497,21 @@ fn settings_owner_admits_and_finishes_prompts_by_identity() {
     assert_eq!(prompt.kind, SnapshotPasswordPromptKind::Import);
     assert_eq!(prompt.value.expose_secret(), "secret");
     assert!(!state.snapshot_password_prompt_active());
+}
+
+#[test]
+fn settings_owner_tracks_pending_portable_import_path() {
+    let mut state = settings_state();
+    assert!(state.pending_portable_import_path().is_none());
+
+    state.set_pending_portable_import_path(PathBuf::from("C:/backups/config.nya"));
+    assert_eq!(
+        state.pending_portable_import_path(),
+        Some(PathBuf::from("C:/backups/config.nya"))
+    );
+
+    state.end_snapshot_dialog();
+    assert!(state.pending_portable_import_path().is_none());
 }
 
 #[test]

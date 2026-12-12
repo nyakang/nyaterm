@@ -40,6 +40,7 @@ pub mod maintenance;
 mod notes;
 mod notes_editor;
 mod portable;
+pub use portable::PreparedPortableImport;
 mod remote_file_backend;
 mod session_import;
 mod terminal_macros;
@@ -198,6 +199,8 @@ pub enum StorageError {
     ConfigBackupMissing { path: PathBuf },
     #[error("configuration backup path is not a file: {path}")]
     ConfigBackupNotFile { path: PathBuf },
+    #[error("failed to read configuration backup: {0}")]
+    ConfigBackupRead(std::io::Error),
     #[error("configuration backup source and destination are the same path: {path}")]
     ConfigBackupSamePath { path: PathBuf },
     #[error("failed to copy configuration database from {from} to {to}: {source}")]

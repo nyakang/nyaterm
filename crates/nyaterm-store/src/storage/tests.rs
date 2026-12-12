@@ -1241,6 +1241,36 @@ fn sync_snapshot_preserves_local_secrets_history_device_settings_and_unknown_fie
 }
 
 #[test]
+fn prepared_import_rejects_non_files_oversize_cancelled_and_corrupt_sources() {
+    let dir = TestTempDir::new("nyaterm-import-read");
+    std::fs::create_dir_all(dir.path()).unwrap();
+    let path = dir.path().join("backup.nya");
+    let read = |path, cancelled| {
+        crate::PreparedPortableImport::read(path, "fixture".to_string().into(), || cancelled)
+    };
+    assert!(matches!(
+        read(dir.path().to_path_buf(), false),
+        Err(StorageError::ConfigBackupNotFile { .. })
+    ));
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_len(66 * 1024 * 1024).unwrap();
+    assert!(matches!(
+        read(path.clone(), false),
+        Err(StorageError::InvalidData(_))
+    ));
+    drop(file);
+    std::fs::write(&path, b"not a backup").unwrap();
+    assert!(matches!(
+        read(path.clone(), true),
+        Err(StorageError::ConfigBackupRead(_))
+    ));
+    assert!(matches!(
+        read(path, false),
+        Err(StorageError::PortableSnapshot(_))
+    ));
+}
+
+#[test]
 fn encrypted_portable_snapshot_requires_master_password() {
     let source_dir = unique_temp_dir("portable-encrypted-source");
     let target_dir = unique_temp_dir("portable-encrypted-target");
@@ -1363,8 +1393,17 @@ fn encrypted_portable_snapshot_requires_master_password() {
     assert_eq!(preserved.connections[0].name, "Keep");
 
     let target_store = ConnectionStore::open(&target_dir).expect("open target store");
+    let prepared = crate::PreparedPortableImport::read(
+        snapshot_path.clone(),
+        "secret".to_owned().into(),
+        || false,
+    )
+    .expect("prepare encrypted snapshot");
+    target_store
+        .export_encrypted_portable_snapshot_from_open_store(&snapshot_path, "other", "1", "secret")
+        .expect("replace source with a different valid snapshot");
     let import = target_store
-        .import_encrypted_portable_snapshot_into_open_store(&snapshot_path, "secret")
+        .apply_prepared_portable_import(&prepared)
         .expect("import encrypted snapshot into open store");
     let imported = target_store.load_sessions().expect("load imported");
     assert_eq!(imported.connections[0].name, "Encrypted Snapshot");
