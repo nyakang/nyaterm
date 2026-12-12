@@ -7,18 +7,15 @@ use super::{
     tab_actions_menu_visible_height,
 };
 use crate::features::NyaTermApp;
-use crate::features::view_widgets::{
-    tab_menu_icon, tab_menu_item, tab_menu_item_enabled, tab_menu_item_with_icon,
-    tab_menu_separator,
-};
+use crate::features::view_widgets::{tab_menu_icon, tab_menu_separator};
 use crate::models::{StartupCommandAction, TabActionsSubmenu, WorkspaceSplitDirection};
 use crate::theme::ThemePalette;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Font, IntoElement, KeyDownEvent, MouseButton, Pixels,
-    SharedString, Window, div, prelude::*, px, rgb, rgba, svg,
+    AnyElement, App, ClickEvent, Context, IntoElement, KeyDownEvent, MouseButton, SharedString,
+    Window, div, prelude::*, px, rgb, rgba,
 };
 use nyaterm_core::WorkspaceId;
-use nyaterm_ui::presentation::menu_item_single_line;
+use nyaterm_ui::presentation::FittedMenuRows;
 use nyaterm_ui::{NyaPopover, NyaPopoverAlign, NyaPopoverPlacement, NyaScrollable};
 
 use super::super::TAB_PRESET_COLORS;
@@ -47,10 +44,7 @@ struct TabActionsSubmenuHandlers<OnHover, OnClick> {
 }
 
 struct SessionMenuRows<'a> {
-    window: &'a Window,
-    font: Font,
-    palette: ThemePalette,
-    widest_row: Pixels,
+    fitted: FittedMenuRows<'a>,
 }
 
 impl SessionMenuRows<'_> {
@@ -70,41 +64,9 @@ impl SessionMenuRows<'_> {
         enabled: bool,
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> AnyElement {
-        let icon = tab_menu_icon(id);
-        self.measure(&label, icon.is_some(), false);
-        menu_item_single_line(self.palette, id, label, icon, enabled, on_click).into_any_element()
-    }
-
-    fn submenu_label(&mut self, label: Cow<'static, str>) -> Cow<'static, str> {
-        self.measure(&label, true, true);
-        label
-    }
-
-    fn measure(&mut self, label: &str, has_icon: bool, has_arrow: bool) {
-        let mut run = self.window.text_style().to_run(label.len());
-        run.font = self.font.clone();
-        let text = self
-            .window
-            .text_system()
-            .shape_line(label.into(), px(12.), &[run], None);
-        // Rows use px_2 on both sides and a gap_2 between the label and each icon.
-        let gap = self.window.rem_size() * 0.5;
-        let mut width = text.width + gap * 2.;
-        if has_icon {
-            width += px(24.) + gap;
-        }
-        if has_arrow {
-            width += px(16.) + gap;
-        }
-        self.widest_row = self.widest_row.max(width);
-    }
-
-    fn menu_width(&self, viewport_width: f32) -> f32 {
-        // Include the menu shell's p_1 and border_1 on both sides.
-        let width = self.widest_row + self.window.rem_size() * 0.5 + px(2.);
-        f32::from(width.ceil())
-            .max(TAB_ACTIONS_MENU_WIDTH)
-            .min((viewport_width - 16.).max(1.))
+        self.fitted
+            .item(id, label, tab_menu_icon(id), enabled, on_click)
+            .into_any_element()
     }
 }
 
@@ -188,12 +150,17 @@ impl NyaTermApp {
                 .map(|target| (target.workspace_id, target.ordinal)),
         );
         let menu_visible_height = tab_actions_menu_visible_height(policy, viewport_h);
-        let mut rows = SessionMenuRows {
-            window,
-            font: self.gpui_ui_font().font(),
-            palette,
-            widest_row: px(0.),
+        let font = self.gpui_ui_font().font();
+        let menu_rows = |min_width| SessionMenuRows {
+            fitted: FittedMenuRows::new(
+                window,
+                font.clone(),
+                palette,
+                px(min_width),
+                px(viewport_w - 16.),
+            ),
         };
+        let mut rows = menu_rows(TAB_ACTIONS_MENU_WIDTH);
         let active_submenu = self.session.dialog_tab_actions_submenu();
 
         let mut color_row = div().flex_none().p_2().grid().grid_cols(6).gap_1();
@@ -279,11 +246,11 @@ impl NyaTermApp {
         let submenu_panel = active_submenu
             .filter(|submenu| policy.supports_submenu(*submenu))
             .map(|submenu| {
-            let submenu_width = if submenu == TabActionsSubmenu::Color { 160. } else { 240. };
+            let mut submenu_rows = menu_rows(if submenu == TabActionsSubmenu::Color { 160. } else { 240. });
             let mut panel = div()
                 .max_h(px((viewport_h - 16.).max(80.)))
                 .overflow_y_scrollbar()
-                .p_1()
+                .p(FittedMenuRows::PADDING)
                 .flex()
                 .flex_col();
 
@@ -292,8 +259,7 @@ impl NyaTermApp {
                     panel = panel.child(color_row);
                     if active_color.is_some() {
                         let reset_color_session_id = tab_root_id.clone();
-                        panel = panel.child(tab_menu_separator(palette)).child(tab_menu_item(
-                            palette,
+                        panel = panel.child(tab_menu_separator(palette)).child(submenu_rows.item(
                             "tab-ctx-color-reset",
                             t!("tabCtx.resetColor"),
                             cx.listener(move |this, _, _, cx| {
@@ -319,11 +285,11 @@ impl NyaTermApp {
                             }
                         };
                         let destination = item.destination;
-                        panel = panel.child(tab_menu_item_with_icon(
-                            palette,
+                        panel = panel.child(submenu_rows.fitted.item(
                             item.id.clone(),
                             label,
-                            item.icon_path,
+                            Some(item.icon_path),
+                            true,
                             cx.listener(move |this, _, _, cx| {
                                 this.close_tab_actions(cx);
                                 match destination {
@@ -347,8 +313,7 @@ impl NyaTermApp {
                 }
                 TabActionsSubmenu::SshAdvanced => {
                     panel = panel
-                        .child(tab_menu_item_enabled(
-                            palette,
+                        .child(submenu_rows.enabled_item(
                             "tab-ctx-multiplex",
                             t!("tabCtx.multiplexSsh"),
                             availability.multiplex,
@@ -365,8 +330,7 @@ impl NyaTermApp {
                                 this.multiplex_active_ssh_session(window, cx);
                             }),
                         ))
-                        .child(tab_menu_item_enabled(
-                            palette,
+                        .child(submenu_rows.enabled_item(
                             "tab-ctx-multiplex-run",
                             t!("tabCtx.multiplexSshWithCommand"),
                             availability.multiplex,
@@ -392,8 +356,7 @@ impl NyaTermApp {
                 }
                 TabActionsSubmenu::Ai => {
                     panel = panel
-                        .child(tab_menu_item_enabled(
-                            palette,
+                        .child(submenu_rows.enabled_item(
                             "tab-ctx-ai-explain",
                             t!("ai.explainRecent"),
                             availability.use_ai,
@@ -423,8 +386,7 @@ impl NyaTermApp {
                                 cx.notify();
                             }),
                         ))
-                        .child(tab_menu_item_enabled(
-                            palette,
+                        .child(submenu_rows.enabled_item(
                             "tab-ctx-ai-analyze",
                             t!("ai.analyzeError"),
                             availability.use_ai,
@@ -458,9 +420,9 @@ impl NyaTermApp {
             div()
                 .id(SharedString::from("tab-actions-submenu"))
                 .debug_selector(|| "tab-actions-submenu".into())
-                .w(px(submenu_width))
+                .w(submenu_rows.fitted.width())
                 .rounded_md()
-                .border_1()
+                .border(FittedMenuRows::BORDER)
                 .border_color(rgb(palette.border))
                 .bg(self.shell_surface_color(palette.surface))
                 .shadow_lg()
@@ -517,9 +479,9 @@ impl NyaTermApp {
                 div()
                     .id(SharedString::from("tab-actions-menu"))
                     .absolute()
-                    .p_1()
+                    .p(FittedMenuRows::PADDING)
                     .rounded_md()
-                    .border_1()
+                    .border(FittedMenuRows::BORDER)
                     .border_color(rgb(palette.border))
                     .bg(self.shell_surface_color(palette.surface))
                     .shadow_lg()
@@ -542,11 +504,11 @@ impl NyaTermApp {
                             .child(tab_actions_submenu_host(
                                 "tab-actions-color-submenu",
                                 tab_actions_submenu_item(
-                                    palette,
+                                    &mut rows.fitted,
                                     TabActionsSubmenuItem {
                                         id: "tab-ctx-set-color",
                                         icon_path: "icons/menu/palette.svg",
-                                        label: rows.submenu_label(t!("tabCtx.setColor")),
+                                        label: t!("tabCtx.setColor"),
                                         enabled: true,
                                         active: active_submenu == Some(TabActionsSubmenu::Color),
                                     },
@@ -645,11 +607,11 @@ impl NyaTermApp {
                                 this.child(tab_actions_submenu_host(
                                     "tab-actions-ssh-submenu",
                                     tab_actions_submenu_item(
-                                        palette,
+                                        &mut rows.fitted,
                                         TabActionsSubmenuItem {
                                             id: "tab-ctx-ssh-advanced",
                                             icon_path: "icons/menu/call-split.svg",
-                                            label: rows.submenu_label(t!("tabCtx.sshAdvanced")),
+                                            label: t!("tabCtx.sshAdvanced"),
                                             enabled: availability.multiplex,
                                             active: active_submenu
                                                 == Some(TabActionsSubmenu::SshAdvanced),
@@ -802,11 +764,11 @@ impl NyaTermApp {
                                 this.child(tab_actions_submenu_host(
                                     "tab-actions-ai-submenu",
                                     tab_actions_submenu_item(
-                                        palette,
+                                        &mut rows.fitted,
                                         TabActionsSubmenuItem {
                                             id: "tab-ctx-ai",
                                             icon_path: "icons/ai.svg",
-                                            label: rows.submenu_label(t!("ai.title")),
+                                            label: t!("ai.title"),
                                             enabled: true,
                                             active: active_submenu == Some(TabActionsSubmenu::Ai),
                                         },
@@ -836,11 +798,11 @@ impl NyaTermApp {
                             .child(tab_actions_submenu_host(
                                 "tab-actions-move-window-submenu",
                                 tab_actions_submenu_item(
-                                    palette,
+                                    &mut rows.fitted,
                                     TabActionsSubmenuItem {
                                         id: "tab-ctx-move-window",
                                         icon_path: "icons/net/move.svg",
-                                        label: rows.submenu_label(t!("tabCtx.moveToWindow")),
+                                        label: t!("tabCtx.moveToWindow"),
                                         enabled: true,
                                         active: active_submenu
                                             == Some(TabActionsSubmenu::MoveWindow),
@@ -1008,7 +970,7 @@ impl NyaTermApp {
                             }),
                     )
                     .map(|menu| {
-                        let width = rows.menu_width(viewport_w);
+                        let width = f32::from(rows.fitted.width());
                         let (x, y) = if let Some((x, y)) = self.session.dialog_tab_actions_anchor()
                         {
                             clamp_tab_actions_position(
@@ -1063,70 +1025,27 @@ fn tab_actions_submenu_host(
 }
 
 fn tab_actions_submenu_item<OnHover, OnClick>(
-    palette: ThemePalette,
+    rows: &mut FittedMenuRows<'_>,
     item: TabActionsSubmenuItem,
     handlers: TabActionsSubmenuHandlers<OnHover, OnClick>,
-) -> impl IntoElement
+) -> AnyElement
 where
     OnHover: Fn(&bool, &mut Window, &mut App) + 'static,
     OnClick: Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 {
-    let enabled = item.enabled;
-    let TabActionsSubmenuHandlers { on_hover, on_click } = handlers;
-    tab_actions_submenu_item_body(palette, item)
-        .when(enabled, |this| this.on_hover(on_hover).on_click(on_click))
-}
-
-#[inline(never)]
-fn tab_actions_submenu_item_body(
-    palette: ThemePalette,
-    item: TabActionsSubmenuItem,
-) -> gpui::Stateful<gpui::Div> {
-    let TabActionsSubmenuItem {
-        id,
-        icon_path,
-        label,
-        enabled,
-        active,
-    } = item;
-    let text_color = rgb(palette.text);
-    let icon_color = rgb(palette.text_muted);
-    div()
-        .id(SharedString::from(id))
-        .debug_selector(move || id.to_string())
-        .h(px(28.))
-        .flex_none()
-        .px_2()
-        .flex()
-        .items_center()
-        .gap_2()
-        .rounded_sm()
-        .text_size(px(12.))
-        .text_color(text_color)
-        .opacity(if enabled { 1. } else { 0.5 })
-        .when(active, |this| this.bg(rgb(palette.hover)))
-        .when(enabled, |this| {
-            this.cursor_pointer()
-                .hover(|this| this.bg(rgb(palette.hover)))
-                .on_mouse_move(|_, _, cx| cx.stop_propagation())
-        })
-        .child(
-            div()
-                .w(px(24.))
-                .h_full()
-                .flex_none()
-                .flex()
-                .items_center()
-                .child(svg().size(px(16.)).path(icon_path).text_color(icon_color)),
-        )
-        .child(div().min_w_0().flex_1().truncate().child(label))
-        .child(
-            svg()
-                .size(px(16.))
-                .flex_none()
-                .path("icons/fe/forward.svg")
-                .text_color(icon_color),
-        )
+    rows.submenu_trigger(
+        item.id,
+        item.label,
+        item.icon_path,
+        item.enabled,
+        item.active,
+    )
+    .when(item.enabled, |row| {
+        row.on_mouse_move(|_, _, cx| cx.stop_propagation())
+            .on_hover(handlers.on_hover)
+            .on_click(handlers.on_click)
+    })
+    .into_any_element()
 }
 
 #[cfg(test)]
@@ -1186,13 +1105,20 @@ mod shared_row_tests {
         hovers: Rc<Cell<usize>>,
     }
     impl Render for SubmenuFixture {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let mut rows = nyaterm_ui::presentation::FittedMenuRows::new(
+                window,
+                window.text_style().font(),
+                nyaterm_ui::theme_palette("github-dark"),
+                px(200.),
+                px(200.),
+            );
             let mut menu = div().w(px(200.)).flex().flex_col();
             for (id, enabled) in [("submenu-enabled", true), ("submenu-disabled", false)] {
                 let clicks = self.clicks.clone();
                 let hovers = self.hovers.clone();
                 menu = menu.child(tab_actions_submenu_item(
-                    nyaterm_ui::theme_palette("github-dark"),
+                    &mut rows,
                     TabActionsSubmenuItem {
                         id,
                         icon_path: "icons/copy.svg",
