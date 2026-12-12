@@ -230,7 +230,7 @@ impl UpdateStore {
         }
         self.check_generation = self.check_generation.wrapping_add(1);
         self.assign_phase(UpdatePhase::Checking);
-        self.status = "checking for updates...".to_string();
+        self.status = "checking for updates…".to_string();
         self.info = None;
         self.download = DownloadState::Idle;
         self.install_requested = false;
@@ -265,7 +265,7 @@ impl UpdateStore {
             received: 0,
             total: None,
         });
-        self.status = "downloading update...".to_string();
+        self.status = "downloading update…".to_string();
         Some((info, self.download_generation, self.tx.clone()))
     }
 
@@ -286,7 +286,7 @@ impl UpdateStore {
 
     pub(crate) fn mark_applying(&mut self) {
         self.assign_phase(UpdatePhase::Applying);
-        self.status = "installing update...".to_string();
+        self.status = "installing update…".to_string();
     }
 
     pub(crate) fn clear_install_request(&mut self) {
@@ -372,7 +372,7 @@ impl UpdateStore {
                 });
                 self.status = match &state {
                     DownloadState::Idle => "update available".to_string(),
-                    DownloadState::Downloading { .. } => "downloading update...".to_string(),
+                    DownloadState::Downloading { .. } => "downloading update…".to_string(),
                     DownloadState::Ready(_) => "update ready to install".to_string(),
                     DownloadState::Failed(error) => format!("update download failed: {error}"),
                 };

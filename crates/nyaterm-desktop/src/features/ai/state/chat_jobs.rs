@@ -82,9 +82,9 @@ impl AiFeatureState {
         }
         self.chat.pending = true;
         self.chat.response_preview = if mode == AiMode::Agent {
-            "Running AI Agent step...".to_string()
+            "Running AI Agent step…".to_string()
         } else {
-            "Running AI request...".to_string()
+            "Running AI request…".to_string()
         };
         self.chat.command_cards.clear();
         let now = nyaterm_core::now_rfc3339();
@@ -246,7 +246,7 @@ impl AiFeatureState {
         if job_id != self.chat.job_id || !self.chat.pending {
             return false;
         }
-        if self.chat.response_preview == "Running AI request..." {
+        if self.chat.response_preview == "Running AI request…" {
             self.chat.response_preview.clear();
         }
         self.chat.response_preview.push_str(text_delta);

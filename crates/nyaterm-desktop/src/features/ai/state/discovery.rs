@@ -76,7 +76,7 @@ impl AiFeatureState {
             return None;
         }
         self.discovery.pending = true;
-        self.panel.status = "Discovering AI models...".to_string();
+        self.panel.status = "Discovering AI models…".to_string();
         Some(self.discovery.tx.clone())
     }
 

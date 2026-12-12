@@ -525,7 +525,7 @@ fn conversation_panel_header_with_actions_body(
         .flex_1()
         .overflow_hidden()
         .whitespace_nowrap()
-        .text_overflow(TextOverflow::Truncate("...".into()))
+        .text_overflow(TextOverflow::Truncate("…".into()))
         .text_size(px(11.))
         .text_color(rgb(palette.text_muted))
         .child(title);

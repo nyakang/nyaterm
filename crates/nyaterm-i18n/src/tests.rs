@@ -28,6 +28,39 @@ fn flatten(json: &str) -> HashMap<String, String> {
     catalog::parse(json).expect("catalog must contain unique string translations")
 }
 
+const INLINE_ELLIPSIS_KEYS: &[&str] = &[
+    "ai.placeholder",
+    "serialSend.shellPlaceholder",
+    "settings.syncConflictGroupMoreFields",
+];
+
+#[test]
+fn shipped_ui_catalogs_use_single_typographic_ellipsis() {
+    for (locale, json) in CATALOGS {
+        for (key, value) in flatten(json) {
+            assert!(
+                !value.contains(".."),
+                "{locale}: {key} contains consecutive ASCII dots: {value}"
+            );
+            assert!(
+                !value.contains(".…") && !value.contains("…."),
+                "{locale}: {key} mixes ASCII and typographic ellipsis: {value}"
+            );
+            let ellipsis_count = value.matches('…').count();
+            assert!(
+                ellipsis_count <= 1,
+                "{locale}: {key} contains more than one ellipsis: {value}"
+            );
+            if ellipsis_count == 1 && !INLINE_ELLIPSIS_KEYS.contains(&key.as_str()) {
+                assert!(
+                    value.ends_with('…'),
+                    "{locale}: {key} places the ellipsis before the end: {value}"
+                );
+            }
+        }
+    }
+}
+
 /// The set of `%{name}` placeholders a translation references.
 fn placeholder_names(value: &str) -> BTreeSet<String> {
     static PLACEHOLDER: std::sync::LazyLock<Regex> =

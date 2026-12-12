@@ -517,7 +517,7 @@ impl NyaTermApp {
             store.request_focus_handoff();
         });
         self.shell
-            .set_status(format!("restoring {} workspace tab(s)...", queue_len));
+            .set_status(format!("restoring {} workspace tab(s)…", queue_len));
         self.pump_startup_restore_queue(window, cx);
     }
 
