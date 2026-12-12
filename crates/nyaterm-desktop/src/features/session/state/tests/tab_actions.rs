@@ -331,7 +331,7 @@ struct StartTabActionsHost {
 impl gpui::Render for StartTabActionsHost {
     fn render(
         &mut self,
-        _: &mut gpui::Window,
+        window: &mut gpui::Window,
         cx: &mut gpui::Context<Self>,
     ) -> impl gpui::IntoElement {
         use gpui::{ParentElement as _, Styled as _};
@@ -342,7 +342,7 @@ impl gpui::Render for StartTabActionsHost {
                 .flex()
                 .flex_col()
                 .child(app.session_tab_strip(cx))
-                .child(app.tab_actions_overlay(cx))
+                .child(app.tab_actions_overlay(window, cx))
         })
     }
 }

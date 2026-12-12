@@ -8,15 +8,17 @@ use super::{
 };
 use crate::features::NyaTermApp;
 use crate::features::view_widgets::{
-    tab_menu_item, tab_menu_item_enabled, tab_menu_item_with_icon, tab_menu_separator,
+    tab_menu_icon, tab_menu_item, tab_menu_item_enabled, tab_menu_item_with_icon,
+    tab_menu_separator,
 };
 use crate::models::{StartupCommandAction, TabActionsSubmenu, WorkspaceSplitDirection};
 use crate::theme::ThemePalette;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, IntoElement, KeyDownEvent, MouseButton, SharedString,
-    Window, div, prelude::*, px, rgb, rgba, svg,
+    AnyElement, App, ClickEvent, Context, Font, IntoElement, KeyDownEvent, MouseButton, Pixels,
+    SharedString, Window, div, prelude::*, px, rgb, rgba, svg,
 };
 use nyaterm_core::WorkspaceId;
+use nyaterm_ui::presentation::menu_item_single_line;
 use nyaterm_ui::{NyaPopover, NyaPopoverAlign, NyaPopoverPlacement, NyaScrollable};
 
 use super::super::TAB_PRESET_COLORS;
@@ -42,6 +44,68 @@ struct TabActionsSubmenuItem {
 struct TabActionsSubmenuHandlers<OnHover, OnClick> {
     on_hover: OnHover,
     on_click: OnClick,
+}
+
+struct SessionMenuRows<'a> {
+    window: &'a Window,
+    font: Font,
+    palette: ThemePalette,
+    widest_row: Pixels,
+}
+
+impl SessionMenuRows<'_> {
+    fn item(
+        &mut self,
+        id: &'static str,
+        label: Cow<'static, str>,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> AnyElement {
+        self.enabled_item(id, label, true, on_click)
+    }
+
+    fn enabled_item(
+        &mut self,
+        id: &'static str,
+        label: Cow<'static, str>,
+        enabled: bool,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> AnyElement {
+        let icon = tab_menu_icon(id);
+        self.measure(&label, icon.is_some(), false);
+        menu_item_single_line(self.palette, id, label, icon, enabled, on_click).into_any_element()
+    }
+
+    fn submenu_label(&mut self, label: Cow<'static, str>) -> Cow<'static, str> {
+        self.measure(&label, true, true);
+        label
+    }
+
+    fn measure(&mut self, label: &str, has_icon: bool, has_arrow: bool) {
+        let mut run = self.window.text_style().to_run(label.len());
+        run.font = self.font.clone();
+        let text = self
+            .window
+            .text_system()
+            .shape_line(label.into(), px(12.), &[run], None);
+        // Rows use px_2 on both sides and a gap_2 between the label and each icon.
+        let gap = self.window.rem_size() * 0.5;
+        let mut width = text.width + gap * 2.;
+        if has_icon {
+            width += px(24.) + gap;
+        }
+        if has_arrow {
+            width += px(16.) + gap;
+        }
+        self.widest_row = self.widest_row.max(width);
+    }
+
+    fn menu_width(&self, viewport_width: f32) -> f32 {
+        // Include the menu shell's p_1 and border_1 on both sides.
+        let width = self.widest_row + self.window.rem_size() * 0.5 + px(2.);
+        f32::from(width.ceil())
+            .max(TAB_ACTIONS_MENU_WIDTH)
+            .min((viewport_width - 16.).max(1.))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +158,7 @@ impl NyaTermApp {
         &mut self,
         palette: ThemePalette,
         state: CompactTabActionsMenuState,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let CompactTabActionsMenuState {
@@ -123,20 +188,11 @@ impl NyaTermApp {
                 .map(|target| (target.workspace_id, target.ordinal)),
         );
         let menu_visible_height = tab_actions_menu_visible_height(policy, viewport_h);
-        let (menu_x, menu_y) = if let Some((x, y)) = self.session.dialog_tab_actions_anchor() {
-            clamp_tab_actions_position(
-                x,
-                y,
-                TAB_ACTIONS_MENU_WIDTH,
-                menu_visible_height,
-                viewport_w,
-                viewport_h,
-            )
-        } else {
-            (
-                ((viewport_w - TAB_ACTIONS_MENU_WIDTH).max(16.) * 0.5).max(8.),
-                74.0,
-            )
+        let mut rows = SessionMenuRows {
+            window,
+            font: self.gpui_ui_font().font(),
+            palette,
+            widest_row: px(0.),
         };
         let active_submenu = self.session.dialog_tab_actions_submenu();
 
@@ -461,9 +517,6 @@ impl NyaTermApp {
                 div()
                     .id(SharedString::from("tab-actions-menu"))
                     .absolute()
-                    .left(px(menu_x))
-                    .top(px(menu_y))
-                    .w(px(TAB_ACTIONS_MENU_WIDTH))
                     .p_1()
                     .rounded_md()
                     .border_1()
@@ -493,7 +546,7 @@ impl NyaTermApp {
                                     TabActionsSubmenuItem {
                                         id: "tab-ctx-set-color",
                                         icon_path: "icons/menu/palette.svg",
-                                        label: t!("tabCtx.setColor"),
+                                        label: rows.submenu_label(t!("tabCtx.setColor")),
                                         enabled: true,
                                         active: active_submenu == Some(TabActionsSubmenu::Color),
                                     },
@@ -516,8 +569,7 @@ impl NyaTermApp {
                                 ),
                                 color_submenu,
                             ))
-                            .child(tab_menu_item(
-                                palette,
+                            .child(rows.item(
                                 "tab-ctx-rename",
                                 t!("tabCtx.rename"),
                                 cx.listener(move |this, _, window, cx| {
@@ -525,8 +577,7 @@ impl NyaTermApp {
                                     this.open_rename_session(rename_session_id.clone(), window, cx);
                                 }),
                             ))
-                            .child(tab_menu_item(
-                                palette,
+                            .child(rows.item(
                                 if locked {
                                     "tab-ctx-unlock"
                                 } else {
@@ -542,8 +593,7 @@ impl NyaTermApp {
                                     this.toggle_tab_tree_locked(&lock_session_id, cx);
                                 }),
                             ))
-                            .child(tab_menu_item(
-                                palette,
+                            .child(rows.item(
                                 "tab-ctx-copy-name",
                                 t!("tabCtx.copyName"),
                                 cx.listener(move |this, _, _, cx| {
@@ -553,8 +603,7 @@ impl NyaTermApp {
                             ))
                             .child(tab_menu_separator(palette))
                             .when(support.session_spawn, |this| {
-                                this.child(tab_menu_item_enabled(
-                                    palette,
+                                this.child(rows.enabled_item(
                                     "tab-ctx-duplicate",
                                     t!("tabCtx.duplicate"),
                                     availability.spawn_session,
@@ -574,8 +623,7 @@ impl NyaTermApp {
                                 ))
                             })
                             .when(support.session_spawn, |this| {
-                                this.child(tab_menu_item_enabled(
-                                    palette,
+                                this.child(rows.enabled_item(
                                     "tab-ctx-duplicate-run",
                                     t!("tabCtx.duplicateWithCommand"),
                                     availability.spawn_session,
@@ -601,7 +649,7 @@ impl NyaTermApp {
                                         TabActionsSubmenuItem {
                                             id: "tab-ctx-ssh-advanced",
                                             icon_path: "icons/menu/call-split.svg",
-                                            label: t!("tabCtx.sshAdvanced"),
+                                            label: rows.submenu_label(t!("tabCtx.sshAdvanced")),
                                             enabled: availability.multiplex,
                                             active: active_submenu
                                                 == Some(TabActionsSubmenu::SshAdvanced),
@@ -631,8 +679,7 @@ impl NyaTermApp {
                                 ))
                             })
                             .when(support.reconnect, |this| {
-                                this.child(tab_menu_item_enabled(
-                                    palette,
+                                this.child(rows.enabled_item(
                                     "tab-ctx-reconnect",
                                     t!("tabCtx.reconnect"),
                                     availability.reconnect,
@@ -652,8 +699,7 @@ impl NyaTermApp {
                                 ))
                             })
                             .when(support.disconnect, |this| {
-                                this.child(tab_menu_item_enabled(
-                                    palette,
+                                this.child(rows.enabled_item(
                                     "tab-ctx-disconnect",
                                     t!("tabCtx.disconnect"),
                                     availability.disconnect,
@@ -676,8 +722,7 @@ impl NyaTermApp {
                                     .recovery_required(&session_id),
                                 |menu| {
                                     let recovery_id = session_id.clone();
-                                    menu.child(tab_menu_item(
-                                        palette,
+                                    menu.child(rows.item(
                                         "tab-actions-confirm-shell-ready",
                                         t!("mcp.confirmShellReady"),
                                         cx.listener(move |this, _, _window, cx| {
@@ -701,8 +746,7 @@ impl NyaTermApp {
                             )
                             .when(self.current_posix_shell_is_confirmed(&session_id), |menu| {
                                 let id = session_id.clone();
-                                menu.child(tab_menu_item(
-                                    palette,
+                                menu.child(rows.item(
                                     "tab-actions-revoke-posix-shell",
                                     t!("mcp.revokePosixShell"),
                                     cx.listener(move |this, _, _, cx| {
@@ -720,8 +764,7 @@ impl NyaTermApp {
                                     && !self.current_posix_shell_is_confirmed(&session_id),
                                 |menu| {
                                     let id = session_id.clone();
-                                    menu.child(tab_menu_item(
-                                        palette,
+                                    menu.child(rows.item(
                                         "tab-actions-confirm-posix-shell",
                                         t!("mcp.confirmPosixShell"),
                                         cx.listener(move |this, _, window, cx| {
@@ -763,7 +806,7 @@ impl NyaTermApp {
                                         TabActionsSubmenuItem {
                                             id: "tab-ctx-ai",
                                             icon_path: "icons/ai.svg",
-                                            label: t!("ai.title"),
+                                            label: rows.submenu_label(t!("ai.title")),
                                             enabled: true,
                                             active: active_submenu == Some(TabActionsSubmenu::Ai),
                                         },
@@ -797,7 +840,7 @@ impl NyaTermApp {
                                     TabActionsSubmenuItem {
                                         id: "tab-ctx-move-window",
                                         icon_path: "icons/net/move.svg",
-                                        label: t!("tabCtx.moveToWindow"),
+                                        label: rows.submenu_label(t!("tabCtx.moveToWindow")),
                                         enabled: true,
                                         active: active_submenu
                                             == Some(TabActionsSubmenu::MoveWindow),
@@ -822,8 +865,7 @@ impl NyaTermApp {
                                 move_window_submenu,
                             ))
                             .when(support.copy_ssh_host, |this| {
-                                this.child(tab_menu_item(
-                                    palette,
+                                this.child(rows.item(
                                     "tab-ctx-copy-ip",
                                     t!("tabCtx.copyIp"),
                                     cx.listener(move |this, _, _, cx| {
@@ -837,8 +879,7 @@ impl NyaTermApp {
                                 this.child(tab_menu_separator(palette))
                             })
                             .when(support.split, |this| {
-                                this.child(tab_menu_item_enabled(
-                                    palette,
+                                this.child(rows.enabled_item(
                                     "tab-ctx-split-h",
                                     t!("tabCtx.splitHorizontal"),
                                     availability.split,
@@ -867,8 +908,7 @@ impl NyaTermApp {
                                 ))
                             })
                             .when(support.split, |this| {
-                                this.child(tab_menu_item_enabled(
-                                    palette,
+                                this.child(rows.enabled_item(
                                     "tab-ctx-split-v",
                                     t!("tabCtx.splitVertical"),
                                     availability.split,
@@ -894,8 +934,7 @@ impl NyaTermApp {
                                 ))
                             })
                             .when(support.split, |this| {
-                                this.child(tab_menu_item(
-                                    palette,
+                                this.child(rows.item(
                                     "tab-ctx-unsplit",
                                     t!("tabCtx.unsplit"),
                                     cx.listener(|this, _, _, cx| {
@@ -905,8 +944,7 @@ impl NyaTermApp {
                                 ))
                             })
                             .child(tab_menu_separator(palette))
-                            .child(tab_menu_item_enabled(
-                                palette,
+                            .child(rows.enabled_item(
                                 "tab-ctx-close",
                                 t!("tabCtx.close"),
                                 availability.close_tab,
@@ -915,8 +953,7 @@ impl NyaTermApp {
                                     this.close_tab_active_pane(&tab_root_id, cx);
                                 }),
                             ))
-                            .child(tab_menu_item(
-                                palette,
+                            .child(rows.item(
                                 "tab-ctx-close-all",
                                 t!("tabCtx.closeAll"),
                                 cx.listener(|this, _, window, cx| {
@@ -924,8 +961,7 @@ impl NyaTermApp {
                                     this.open_close_all_sessions_confirm(window, cx);
                                 }),
                             ))
-                            .child(tab_menu_item_enabled(
-                                palette,
+                            .child(rows.enabled_item(
                                 "tab-ctx-close-others",
                                 t!("tabCtx.closeInactive"),
                                 availability.close_inactive,
@@ -934,8 +970,7 @@ impl NyaTermApp {
                                     this.close_inactive_sessions(inactive_anchor.clone(), cx);
                                 }),
                             ))
-                            .child(tab_menu_item_enabled(
-                                palette,
+                            .child(rows.enabled_item(
                                 "tab-ctx-close-right",
                                 t!("tabCtx.closeRight"),
                                 availability.close_right,
@@ -945,8 +980,7 @@ impl NyaTermApp {
                                 }),
                             ))
                             .when(support.session_info, |this| {
-                                this.child(tab_menu_item(
-                                    palette,
+                                this.child(rows.item(
                                     "tab-ctx-info",
                                     t!("tabCtx.sessionInfo"),
                                     cx.listener(move |this, _, window, cx| {
@@ -972,7 +1006,24 @@ impl NyaTermApp {
                                     }),
                                 ))
                             }),
-                    ),
+                    )
+                    .map(|menu| {
+                        let width = rows.menu_width(viewport_w);
+                        let (x, y) = if let Some((x, y)) = self.session.dialog_tab_actions_anchor()
+                        {
+                            clamp_tab_actions_position(
+                                x,
+                                y,
+                                width,
+                                menu_visible_height,
+                                viewport_w,
+                                viewport_h,
+                            )
+                        } else {
+                            (((viewport_w - width) * 0.5).max(8.), 74.)
+                        };
+                        menu.left(px(x)).top(px(y)).w(px(width))
+                    }),
             )
             .into_any_element()
     }
@@ -1068,7 +1119,7 @@ fn tab_actions_submenu_item_body(
                 .items_center()
                 .child(svg().size(px(16.)).path(icon_path).text_color(icon_color)),
         )
-        .child(div().min_w_0().flex_1().child(label))
+        .child(div().min_w_0().flex_1().truncate().child(label))
         .child(
             svg()
                 .size(px(16.))
