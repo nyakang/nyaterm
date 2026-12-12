@@ -7,7 +7,7 @@ pub(in crate::features) use nyaterm_ui::presentation::{
     menu_separator as tab_menu_separator, shortcut_action as empty_workspace_action,
 };
 
-fn tab_menu_icon(id: &str) -> Option<&'static str> {
+pub(in crate::features) fn tab_menu_icon(id: &str) -> Option<&'static str> {
     match id {
         "tab-ctx-rename" => Some("icons/session/rename.svg"),
         "tab-ctx-lock" => Some("icons/lock.svg"),

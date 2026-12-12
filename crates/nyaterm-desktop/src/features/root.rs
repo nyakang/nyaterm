@@ -1026,7 +1026,7 @@ impl NyaTermApp {
             .when(overlay.tab_actions_open, |this| {
                 this.child(regional_overlay_layer(
                     "tab-actions-input-layer",
-                    self.tab_actions_overlay(cx),
+                    self.tab_actions_overlay(window, cx),
                 ))
             })
             .when(overlay.color_picker_open, |this| {
