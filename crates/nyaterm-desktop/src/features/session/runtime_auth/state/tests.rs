@@ -6,27 +6,44 @@ use nyaterm_transport::{SshCredentialPrompt, SshCredentialPromptKind, SshCredent
 
 use super::{AuthMethod, RuntimeAuthenticationContext, RuntimeAuthenticationForm};
 
+fn request_with_reason(
+    methods: Vec<SshAuthenticationMethod>,
+    reason: SshCredentialPromptReason,
+) -> SshAuthenticationRequest {
+    SshAuthenticationRequest {
+        prompt: SshCredentialPrompt {
+            host: "localhost".into(),
+            port: 22,
+            username: "test".into(),
+            connection_name: "test".into(),
+            kind: SshCredentialPromptKind::Password,
+            reason,
+            attempt: 1,
+            prompt_text: None,
+            echo: false,
+        },
+        available_methods: methods,
+        stage: Default::default(),
+        accepted_response_ids: Vec::new(),
+        key_response_id: None,
+    }
+}
+
 fn form(methods: Vec<SshAuthenticationMethod>) -> RuntimeAuthenticationForm {
     RuntimeAuthenticationForm::new(
-        SshAuthenticationRequest {
-            prompt: SshCredentialPrompt {
-                host: "localhost".into(),
-                port: 22,
-                username: "test".into(),
-                connection_name: "test".into(),
-                kind: SshCredentialPromptKind::Password,
-                reason: SshCredentialPromptReason::MissingPassword,
-                attempt: 1,
-                prompt_text: None,
-                echo: false,
-            },
-            available_methods: methods,
-            stage: Default::default(),
-            accepted_response_ids: Vec::new(),
-            key_response_id: None,
-        },
+        request_with_reason(methods, SshCredentialPromptReason::MissingPassword),
         Arc::new(RuntimeAuthenticationContext::default()),
     )
+}
+
+fn context_with_account(account_id: &str) -> Arc<RuntimeAuthenticationContext> {
+    Arc::new(RuntimeAuthenticationContext::new(
+        None,
+        Some(account_id.into()),
+        None,
+        None,
+        ConnectionAttempt::default(),
+    ))
 }
 
 #[test]
@@ -71,6 +88,76 @@ fn publickey_only_request_defaults_to_key() {
     let form = form(vec![SshAuthenticationMethod::Publickey]);
     assert_eq!(form.method, AuthMethod::Key);
     assert!(!form.uses_secret_input());
+}
+
+#[test]
+fn missing_password_prompt_with_known_account_preselects_the_saved_password() {
+    let form = RuntimeAuthenticationForm::new(
+        request_with_reason(
+            vec![SshAuthenticationMethod::Password],
+            SshCredentialPromptReason::MissingPassword,
+        ),
+        context_with_account("account-1"),
+    );
+    assert_eq!(form.method, AuthMethod::Password);
+    assert!(form.saved_password);
+    assert_eq!(form.password_id.as_deref(), Some("account-1"));
+    assert!(!form.uses_secret_input());
+    // Enter alone can submit: no secret needs to be typed.
+    assert!(form.can_submit(""));
+}
+
+#[test]
+fn missing_password_prompt_without_a_known_account_requires_typing() {
+    let form = RuntimeAuthenticationForm::new(
+        request_with_reason(
+            vec![SshAuthenticationMethod::Password],
+            SshCredentialPromptReason::MissingPassword,
+        ),
+        Arc::new(RuntimeAuthenticationContext::default()),
+    );
+    assert!(!form.saved_password);
+    assert!(form.password_id.is_none());
+    assert!(form.uses_secret_input());
+    assert!(!form.can_submit(""));
+}
+
+#[test]
+fn reprompt_reasons_never_preselect_a_previously_rejected_saved_password() {
+    for reason in [
+        SshCredentialPromptReason::PasswordRejected,
+        SshCredentialPromptReason::AdditionalPasswordRequired,
+        SshCredentialPromptReason::KeyRejectedPasswordFallback,
+    ] {
+        let form = RuntimeAuthenticationForm::new(
+            request_with_reason(vec![SshAuthenticationMethod::Password], reason),
+            context_with_account("account-1"),
+        );
+        assert!(
+            !form.saved_password,
+            "{reason:?} must not reuse a saved password automatically"
+        );
+        assert!(
+            form.password_id.is_none(),
+            "{reason:?} must clear password_id"
+        );
+        assert!(form.uses_secret_input(), "{reason:?} must require typing");
+        assert!(!form.can_submit(""), "{reason:?} must not allow bare Enter");
+    }
+}
+
+#[test]
+fn key_only_request_never_preselects_a_saved_password_even_with_a_known_account() {
+    let form = RuntimeAuthenticationForm::new(
+        request_with_reason(
+            vec![SshAuthenticationMethod::Publickey],
+            SshCredentialPromptReason::MissingPassword,
+        ),
+        context_with_account("account-1"),
+    );
+    assert_eq!(form.method, AuthMethod::Key);
+    assert!(!form.saved_password);
+    assert!(form.password_id.is_none());
 }
 
 #[test]

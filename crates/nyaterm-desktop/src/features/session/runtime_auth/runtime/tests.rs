@@ -160,6 +160,66 @@ fn unavailable_selection_keeps_the_form_and_does_not_prepare_a_save() {
 }
 
 #[test]
+fn missing_password_prompt_preselects_known_account_and_submits_on_enter_alone() {
+    let (_dir, store) = store();
+    let id = store
+        .save_password(SavedPassword {
+            id: String::new(),
+            name: "account".into(),
+            username: "actual-user".into(),
+            password: Some("saved secret".into()),
+            sort_order: 0,
+            has_password: false,
+        })
+        .unwrap();
+    let context = Arc::new(RuntimeAuthenticationContext::new(
+        Some(store.runtime_connection_snapshot("fixture").unwrap()),
+        Some(id.clone()),
+        None,
+        None,
+        ConnectionAttempt::default(),
+    ));
+    let form = RuntimeAuthenticationForm::new(request(), context);
+    assert!(form.saved_password);
+    assert_eq!(form.password_id.as_deref(), Some(id.as_str()));
+    // Enter alone submits: no secret was typed and none is required.
+    assert!(form.can_submit(""));
+    let (response, key, _save) = prepare_response(&store, &form, "".into()).unwrap();
+    assert!(
+        matches!(response.material, SshAuthenticationMaterial::Password(ref p) if p == "saved secret")
+    );
+    assert!(key.is_none());
+}
+
+#[test]
+fn reprompt_after_rejection_does_not_preselect_the_now_untrusted_saved_password() {
+    let (_dir, store) = store();
+    let id = store
+        .save_password(SavedPassword {
+            id: String::new(),
+            name: "account".into(),
+            username: "actual-user".into(),
+            password: Some("saved secret".into()),
+            sort_order: 0,
+            has_password: false,
+        })
+        .unwrap();
+    let context = Arc::new(RuntimeAuthenticationContext::new(
+        Some(store.runtime_connection_snapshot("fixture").unwrap()),
+        Some(id),
+        None,
+        None,
+        ConnectionAttempt::default(),
+    ));
+    let mut rejected = request();
+    rejected.prompt.reason = SshCredentialPromptReason::PasswordRejected;
+    let form = RuntimeAuthenticationForm::new(rejected, context);
+    assert!(!form.saved_password);
+    assert!(form.password_id.is_none());
+    assert!(!form.can_submit(""));
+}
+
+#[test]
 fn additional_password_never_prepares_a_save_or_changes_key_or_agent_mode() {
     for mode in ["key", "agent"] {
         for saved_password in [false, true] {

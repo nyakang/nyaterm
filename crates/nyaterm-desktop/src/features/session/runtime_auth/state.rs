@@ -2,12 +2,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, mpsc};
 
 use nyaterm_store::runtime_auth::{PreparedCredentialSave, RuntimeConnectionSnapshot};
-use nyaterm_transport::SshCredentialPromptKind;
 use nyaterm_transport::connection_attempt::ConnectionAttempt;
 use nyaterm_transport::ssh_authentication::{
     SshAuthenticationMethod, SshAuthenticationRequest, SshAuthenticationResponse,
     SshAuthenticationStage,
 };
+use nyaterm_transport::{SshCredentialPromptKind, SshCredentialPromptReason};
 
 #[derive(Debug, Default)]
 pub(in crate::features) struct RuntimeAuthenticationContext {
@@ -218,12 +218,25 @@ impl RuntimeAuthenticationForm {
         } else {
             AuthMethod::Key
         };
+        // A rejected or additionally required password means the previously
+        // saved secret is no longer trustworthy, so only the first-attempt
+        // prompt pre-selects it. `prepare_response` still validates the saved
+        // password exists at submission time regardless of this pre-selection.
+        let reuse_saved_password = method == AuthMethod::Password
+            && matches!(
+                request.prompt.reason,
+                SshCredentialPromptReason::MissingPassword
+            )
+            && context.account_id.is_some();
+        let password_id = reuse_saved_password
+            .then(|| context.account_id.clone())
+            .flatten();
         Self {
             request,
             context,
             method,
-            saved_password: false,
-            password_id: None,
+            saved_password: reuse_saved_password,
+            password_id,
             key_id: None,
             remember: false,
             destination: SaveDestination::Connection,
