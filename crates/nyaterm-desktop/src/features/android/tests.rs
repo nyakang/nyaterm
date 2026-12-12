@@ -60,6 +60,7 @@ fn closing_android_views_keeps_other_channels_and_submitted_file_service_alive()
         };
         let files = Arc::new(AdbFileService::new(binding.clone()));
         let config = AndroidSessionConfig {
+            temporary: false,
             access: crate::models::session::AndroidSessionAccess::Adb(Box::new(
                 crate::models::session::AdbSessionAccess {
                     binding,
@@ -619,6 +620,52 @@ fn wait_for_android_bind(
 }
 
 #[test]
+fn temporary_adb_retries_the_same_device_without_a_saved_connection() {
+    use crate::features::test_support::session_focus_test_window;
+    use crate::models::SessionLaunchConfig;
+    use crate::temporary_ssh_link::TemporaryLinkProtocol;
+
+    let root = TestConfigDir::new("nyaterm-temporary-adb");
+    let mut cx = gpui::TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "existing");
+    let window = session_focus_test_window(&mut cx, &app);
+    let key = window.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.set_temporary_link_protocol(TemporaryLinkProtocol::Adb, cx);
+            assert!(app.android_discovery_needed());
+            app.apply_temporary_ssh_link("missing-device".into(), cx);
+            assert!(app.submit_temporary_ssh_link_dialog(window, cx));
+            let (_, pending) = app.session.start_pending_entries().next().unwrap();
+            assert!(pending.source_connection_id.is_none());
+            let Some(SessionLaunchConfig::AdbShell(config)) = &pending.launch_config else {
+                panic!("expected temporary ADB shell");
+            };
+            assert_eq!(config.device.serial(), "missing-device");
+            assert!(config.temporary);
+            config.device_key.clone()
+        })
+    });
+    wait_for_android_bind(&app, &mut cx);
+    let window = session_focus_test_window(&mut cx, &app);
+    window.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            assert!(!app.android_discovery_needed());
+            let request = app.session.active_failed_request_id().unwrap().to_owned();
+            app.retry_failed_session_start(request, window, cx);
+            let (_, pending) = app.session.start_pending_entries().next().unwrap();
+            assert!(pending.source_connection_id.is_none());
+            let Some(SessionLaunchConfig::AdbShell(config)) = &pending.launch_config else {
+                panic!("expected temporary ADB retry");
+            };
+            assert_eq!(config.device_key, key);
+            assert!(app.connection_state.connections().is_empty());
+        });
+    });
+    wait_for_android_bind(&app, &mut cx);
+}
+
+#[test]
 fn android_bind_failure_stays_in_its_workspace_tab_and_retries_the_same_view() {
     use crate::features::session::SavedConnectionStartOptions;
     use crate::features::test_support::session_focus_test_window;
@@ -1115,6 +1162,7 @@ fn mtp_reuses_android_files_without_starting_adb_or_enabling_screen_actions() {
     ));
     let weak = Arc::downgrade(&service);
     let config = AndroidSessionConfig {
+        temporary: false,
         name: "Android MTP".into(),
         device_key: "mtp-device".into(),
         device: AdbDeviceSelector::Mtp {

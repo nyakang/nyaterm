@@ -1,3 +1,5 @@
+use crate::models::android::AdbDeviceSelector;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TemporaryLinkProtocol {
     Ssh,
@@ -5,6 +7,7 @@ pub enum TemporaryLinkProtocol {
     Et,
     Telnet,
     Serial,
+    Adb,
 }
 
 impl TemporaryLinkProtocol {
@@ -15,6 +18,7 @@ impl TemporaryLinkProtocol {
             Self::Et => "et",
             Self::Telnet => "telnet",
             Self::Serial => "serial",
+            Self::Adb => "adb",
         }
     }
 }
@@ -87,6 +91,68 @@ const UNSUPPORTED_LONG_OPTIONS: [&str; 7] = [
     "identityfile",
     "controlpath",
 ];
+
+pub fn parse_temporary_adb_link(input: &str) -> Result<AdbDeviceSelector, TemporaryLinkError> {
+    let input = input.trim();
+    let connect = input.strip_prefix("adb connect ");
+    let target = connect
+        .or_else(|| input.strip_prefix("adb://"))
+        .unwrap_or(input)
+        .trim();
+    if target.is_empty() {
+        return Err(TemporaryLinkError::Empty);
+    }
+    if target.starts_with('-')
+        || target.contains(['/', '\\', '@', '?', '#'])
+        || target.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(TemporaryLinkError::InvalidInput);
+    }
+    // A bare device serial selects an existing transport, never a DNS lookup.
+    if connect.is_none()
+        && !target.contains([':', '[', ']'])
+        && target.parse::<std::net::Ipv4Addr>().is_err()
+    {
+        return Ok(AdbDeviceSelector::Usb {
+            serial: target.into(),
+        });
+    }
+    let (host, port) = if let Some(rest) = target.strip_prefix('[') {
+        let (host, tail) = rest
+            .split_once(']')
+            .ok_or(TemporaryLinkError::InvalidInput)?;
+        if host.parse::<std::net::Ipv6Addr>().is_err() {
+            return Err(TemporaryLinkError::InvalidInput);
+        }
+        (
+            host,
+            if tail.is_empty() {
+                None
+            } else {
+                Some(
+                    tail.strip_prefix(':')
+                        .ok_or(TemporaryLinkError::InvalidInput)?,
+                )
+            },
+        )
+    } else if target.parse::<std::net::Ipv6Addr>().is_ok() {
+        (target, None)
+    } else {
+        if target.contains(['[', ']']) {
+            return Err(TemporaryLinkError::InvalidInput);
+        }
+        target
+            .split_once(':')
+            .map_or((target, None), |(host, port)| (host, Some(port)))
+    };
+    if host.is_empty() {
+        return Err(TemporaryLinkError::MissingHost);
+    }
+    Ok(AdbDeviceSelector::Tcp {
+        host: host.into(),
+        port: port.map(parse_port_token).transpose()?.unwrap_or(5555),
+    })
+}
 
 pub fn parse_temporary_et_link(input: &str) -> Result<TemporarySshLinkConfig, TemporaryLinkError> {
     let input = input.trim();
@@ -601,9 +667,52 @@ fn percent_decode_basic(value: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        TemporaryLinkError, build_temporary_serial_link, parse_temporary_ssh_link,
-        parse_temporary_telnet_link,
+        AdbDeviceSelector, TemporaryLinkError, build_temporary_serial_link,
+        parse_temporary_adb_link, parse_temporary_ssh_link, parse_temporary_telnet_link,
     };
+
+    #[test]
+    fn adb_distinguishes_device_serials_from_network_targets() {
+        assert_eq!(
+            parse_temporary_adb_link(" emulator-5554 ").unwrap(),
+            AdbDeviceSelector::Usb {
+                serial: "emulator-5554".into()
+            }
+        );
+        for (input, host, port) in [
+            ("192.0.2.1", "192.0.2.1", 5555),
+            ("adb connect phone", "phone", 5555),
+            ("phone:37123", "phone", 37123),
+            ("adb://[::1]:5556", "::1", 5556),
+        ] {
+            assert_eq!(
+                parse_temporary_adb_link(input).unwrap(),
+                AdbDeviceSelector::Tcp {
+                    host: host.into(),
+                    port
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn adb_rejects_malformed_or_credential_bearing_targets() {
+        for input in [
+            "",
+            "adb://",
+            "adb shell",
+            "adb://user:pw@host",
+            "host:",
+            ":5555",
+            "host:0",
+            "host:65536",
+            "[::1]extra",
+            "ssh://host",
+            "host/path",
+        ] {
+            assert!(parse_temporary_adb_link(input).is_err());
+        }
+    }
 
     #[test]
     fn parses_ssh_url() {
