@@ -2,6 +2,7 @@ use futures::StreamExt as _;
 use gpui::Context;
 
 use nyaterm_core::AiModelDiscovery;
+use rust_i18n::t;
 
 use crate::features::{NyaTermApp, runtime_jobs::AiDiscoveryJobResult};
 
@@ -35,19 +36,20 @@ impl NyaTermApp {
         match event.result {
             Ok(discoveries) if discoveries.is_empty() => {
                 self.ai
-                    .set_panel_status("AI discovery returned no models".to_string());
+                    .set_panel_status(t!("ai.status.discoveryEmpty").to_string());
             }
             Ok(discoveries) => {
                 let count = self.apply_ai_model_discoveries(&event.profile_id, discoveries);
                 self.ai
-                    .set_panel_status(format!("Discovered {count} AI model(s)"));
+                    .set_panel_status(t!("ai.status.discoveryCount", count = count).to_string());
                 self.settings
                     .update_store_status(self.ai.panel_status().to_string(), true);
                 self.persist_ai_settings_now(cx);
             }
             Err(error) => {
-                self.ai
-                    .set_panel_status(format!("AI model discovery failed: {error}"));
+                self.ai.set_panel_status(
+                    t!("ai.status.discoveryFailed", error = error.to_string()).to_string(),
+                );
                 self.settings
                     .update_store_status(self.ai.panel_status().to_string(), false);
             }

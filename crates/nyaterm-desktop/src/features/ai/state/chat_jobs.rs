@@ -4,6 +4,7 @@ use crate::features::ai::presentation::{AiAgentStepKind, AiResponsePhase};
 use crate::features::runtime_jobs::{AiAgentStepStatus, AiChatJobOutput, AiChatWorkerEvent};
 use futures::channel::mpsc::UnboundedReceiver;
 use nyaterm_core::{AiMessage, AiMessageRole, AiMode, truncate_preview, uuid};
+use rust_i18n::t;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -82,10 +83,11 @@ impl AiFeatureState {
         }
         self.chat.pending = true;
         self.chat.response_preview = if mode == AiMode::Agent {
-            "Running AI Agent step…".to_string()
+            t!("ai.status.runningAgentStep").to_string()
         } else {
-            "Running AI request…".to_string()
+            t!("ai.status.runningRequest").to_string()
         };
+        self.chat.response_preview_placeholder = mode != AiMode::Agent;
         self.chat.command_cards.clear();
         let now = nyaterm_core::now_rfc3339();
         let user_id = self
@@ -128,11 +130,11 @@ impl AiFeatureState {
         self.chat.close_mention();
         self.chat.streaming_assistant_id = Some(assistant_id);
         self.panel.status = if mode == AiMode::Agent {
-            "AI Agent step started".to_string()
+            t!("ai.status.agentStepStarted").to_string()
         } else if let Some(source_label) = source_label {
-            format!("AI file action started: {source_label}")
+            t!("ai.status.fileActionStarted", source = source_label).to_string()
         } else {
-            "AI Ask request started".to_string()
+            t!("ai.status.askRequestStarted").to_string()
         };
         self.chat.prepared_request = None;
         launch
@@ -197,7 +199,9 @@ impl AiFeatureState {
         self.agent.conversation.clear();
         self.agent.json_protocol = false;
         self.chat.command_cards.clear();
-        self.chat.response_preview = "AI request cancelled".to_string();
+        let cancelled = t!("ai.status.requestCancelled").to_string();
+        self.chat.response_preview = cancelled.clone();
+        self.chat.response_preview_placeholder = false;
         if let Some(assistant_id) = self.chat.streaming_assistant_id.take()
             && let Some(message) = self
                 .chat
@@ -208,9 +212,9 @@ impl AiFeatureState {
             && message.content.trim().is_empty()
         {
             let message = Arc::make_mut(message);
-            message.content = "AI request cancelled".to_string();
+            message.content = cancelled.clone();
         }
-        self.panel.status = "AI request cancelled".to_string();
+        self.panel.status = cancelled;
         if let Some(step_index) = cancelled_step {
             self.upsert_agent_step(
                 step_index,
@@ -246,8 +250,9 @@ impl AiFeatureState {
         if job_id != self.chat.job_id || !self.chat.pending {
             return false;
         }
-        if self.chat.response_preview == "Running AI request…" {
+        if self.chat.response_preview_placeholder {
             self.chat.response_preview.clear();
+            self.chat.response_preview_placeholder = false;
         }
         self.chat.response_preview.push_str(text_delta);
         self.chat.response_preview = truncate_preview(&self.chat.response_preview, 320);

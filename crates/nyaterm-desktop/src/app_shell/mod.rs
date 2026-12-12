@@ -530,16 +530,26 @@ impl AppShell {
             },
         };
         if let AppShellLifecycle::Recovery(state) = &mut self.lifecycle {
-            state.diagnostics_status = Some("Exporting diagnostics…".to_string());
+            state.diagnostics_status = Some(t!("appShell.exportingDiagnostics").to_string());
         }
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
                     export_diagnostics_archive(&runtime, &options, &output_path)
                         .map(|info| {
-                            format!("Diagnostics exported to {}", info.output_path.display())
+                            t!(
+                                "appShell.diagnosticsExported",
+                                path = info.output_path.display().to_string()
+                            )
+                            .to_string()
                         })
-                        .unwrap_or_else(|error| format!("Diagnostics export failed: {error}"))
+                        .unwrap_or_else(|error| {
+                            t!(
+                                "appShell.diagnosticsExportFailed",
+                                error = error.to_string()
+                            )
+                            .to_string()
+                        })
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -1053,7 +1063,7 @@ impl AppShell {
                 .justify_center()
                 .bg(rgb(0x101214))
                 .text_color(rgb(0xe7e9ea))
-                .child("Loading NyaTerm data…")
+                .child(t!("appShell.loadingData").to_string())
                 .into_any_element(),
             AppShellLifecycle::Recovery(state) => {
                 if state.data_directory.is_some() {
@@ -1075,7 +1085,11 @@ impl AppShell {
                             .flex()
                             .flex_col()
                             .gap_3()
-                            .child(div().text_xl().child("NyaTerm could not load its data"))
+                            .child(
+                                div()
+                                    .text_xl()
+                                    .child(t!("appShell.dataLoadFailed").to_string()),
+                            )
                             .child(
                                 div()
                                     .text_sm()

@@ -124,6 +124,7 @@ impl AiFeatureState {
                 mention_index: 0,
                 prepared_request: None,
                 response_preview: "Ask mode ready".to_string(),
+                response_preview_placeholder: false,
                 messages: Vec::new(),
                 streaming_assistant_id: None,
                 response_phase: AiResponsePhase::Ended,

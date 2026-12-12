@@ -32,9 +32,9 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if self.ai.chat_or_agent_is_running() {
-            self.ai
-                .set_chat_response_preview("AI request already running");
-            self.ai.set_panel_status("AI request already running");
+            let message = t!("ai.status.requestAlreadyRunning").to_string();
+            self.ai.set_chat_response_preview(message.clone());
+            self.ai.set_panel_status(message);
             self.defer_ai_panel_snapshot_flush(cx);
             return;
         }
