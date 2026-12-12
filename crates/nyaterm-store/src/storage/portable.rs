@@ -5,6 +5,7 @@
 //! unchanged; this only moves the code.
 
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use redb::{ReadableDatabase, ReadableTable, TableDefinition};
@@ -46,6 +47,67 @@ use nyaterm_core::{
     validate_ssh_agent_forwarding_config,
 };
 use semver::Version;
+
+// Allow the full 64 MiB legacy redb payload plus its encrypted envelope.
+const MAX_BACKUP_BYTES: u64 = 65 * 1024 * 1024;
+
+/// The authenticated snapshot and its password travel together. The path is
+/// only for reporting; applying a confirmed backup never reopens it.
+pub struct PreparedPortableImport {
+    path: PathBuf,
+    bytes: u64,
+    snapshot: RawPortableSnapshot,
+    password: nyaterm_core::SecretString,
+}
+
+impl PreparedPortableImport {
+    pub fn read(
+        path: PathBuf,
+        password: nyaterm_core::SecretString,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Self, StorageError> {
+        validate_config_backup_source(&path)?;
+        let mut file = std::fs::File::open(&path).map_err(StorageError::ConfigBackupRead)?;
+        let metadata = file.metadata().map_err(StorageError::ConfigBackupRead)?;
+        if !metadata.is_file() {
+            return Err(StorageError::ConfigBackupNotFile { path });
+        }
+        let too_large = || StorageError::InvalidData("encrypted backup exceeds 65 MiB".into());
+        if metadata.len() > MAX_BACKUP_BYTES {
+            return Err(too_large());
+        }
+        let mut bytes = Vec::with_capacity(metadata.len() as usize);
+        let mut chunk = [0; 64 * 1024];
+        loop {
+            if cancelled() {
+                return Err(StorageError::ConfigBackupRead(
+                    std::io::ErrorKind::Interrupted.into(),
+                ));
+            }
+            let n = file
+                .read(&mut chunk)
+                .map_err(StorageError::ConfigBackupRead)?;
+            if n == 0 {
+                break;
+            }
+            if bytes.len() + n > MAX_BACKUP_BYTES as usize {
+                return Err(too_large());
+            }
+            bytes.extend_from_slice(&chunk[..n]);
+        }
+        let snapshot = decode_encrypted_raw_portable_snapshot(&bytes, password.expose_secret())?;
+        Ok(Self {
+            path,
+            bytes: bytes.len() as u64,
+            snapshot,
+            password,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
 
 impl ConnectionStore {
     pub(crate) fn apply_cloud_sync_snapshot(
@@ -342,15 +404,19 @@ impl ConnectionStore {
         input_path: impl AsRef<Path>,
         master_password: &str,
     ) -> Result<ConfigBackupInfo, StorageError> {
-        let input_path = input_path.as_ref().to_path_buf();
-        validate_config_backup_source(&input_path)?;
-        let bytes =
-            std::fs::read(&input_path).map_err(|source| StorageError::ConfigBackupCopy {
-                from: input_path.clone(),
-                to: self.db_path().to_path_buf(),
-                source,
-            })?;
-        let snapshot = decode_encrypted_raw_portable_snapshot(&bytes, master_password)?;
+        let prepared = PreparedPortableImport::read(
+            input_path.as_ref().to_path_buf(),
+            master_password.to_owned().into(),
+            || false,
+        )?;
+        self.apply_prepared_portable_import(&prepared)
+    }
+
+    pub fn apply_prepared_portable_import(
+        &self,
+        prepared: &PreparedPortableImport,
+    ) -> Result<ConfigBackupInfo, StorageError> {
+        let master_password = prepared.password.expose_secret();
 
         let mut current = self.build_raw_portable_snapshot(
             PortableSnapshotKind::Backup,
@@ -376,15 +442,15 @@ impl ConnectionStore {
             }
         })?;
 
-        self.apply_raw_portable_snapshot_with_password(&snapshot, Some(master_password))?;
+        self.apply_raw_portable_snapshot_with_password(&prepared.snapshot, Some(master_password))?;
         self.load_sessions()?;
         self.load_app_settings_summary()?;
         self.list_tunnels()?;
 
         Ok(ConfigBackupInfo {
             database_path: self.db_path().to_path_buf(),
-            backup_path: input_path,
-            bytes: bytes.len().try_into().unwrap_or(u64::MAX),
+            backup_path: prepared.path.clone(),
+            bytes: prepared.bytes,
             safety_backup_path: Some(safety_backup_path),
         })
     }

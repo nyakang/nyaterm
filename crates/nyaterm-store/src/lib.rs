@@ -22,8 +22,8 @@ pub use runtime::{
 };
 
 pub use storage::{
-    ConfigBackupInfo, ConnectionStore, KnownHostCheck, KnownHostEntry, RdpCertificateMetadata,
-    RdpKnownHostCheck, RemoteFileBackendCache, RemoteFileBackendCacheEntry,
+    ConfigBackupInfo, ConnectionStore, KnownHostCheck, KnownHostEntry, PreparedPortableImport,
+    RdpCertificateMetadata, RdpKnownHostCheck, RemoteFileBackendCache, RemoteFileBackendCacheEntry,
     SkippedConnectionRecord, StorageError, ThemeCommitOutcome, WorkspaceStartupRestore,
 };
 
