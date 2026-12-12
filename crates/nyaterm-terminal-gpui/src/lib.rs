@@ -1,8 +1,8 @@
 //! GPUI terminal painting helpers (element + line rendering).
 
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
-use gpui::FontFeatures;
+use gpui::{FontFeatureTag, FontFeatures};
 
 pub mod command_blocks;
 pub mod decorations;
@@ -38,12 +38,11 @@ static TERMINAL_FONT_FEATURES: OnceLock<FontFeatures> = OnceLock::new();
 pub fn terminal_font_features() -> FontFeatures {
     TERMINAL_FONT_FEATURES
         .get_or_init(|| {
-            FontFeatures(Arc::new(
-                [("calt", 0), ("clig", 0), ("liga", 0)]
-                    .into_iter()
-                    .map(|(tag, value)| (tag.to_string(), value))
-                    .collect(),
-            ))
+            FontFeatures::new([
+                (FontFeatureTag::CALT, 0),
+                (FontFeatureTag::expect_valid(*b"clig"), 0),
+                (FontFeatureTag::expect_valid(*b"liga"), 0),
+            ])
         })
         .clone()
 }
