@@ -259,7 +259,7 @@ impl NyaTermApp {
         let result = if is_vnc {
             if !self.vnc_input_enabled(session_id) {
                 self.shell
-                    .set_status("VNC view-only mode does not accept input".to_string());
+                    .set_status(rust_i18n::t!("remoteDesktop.viewOnlyNoInput").to_string());
                 return false;
             }
             self.remote_desktop

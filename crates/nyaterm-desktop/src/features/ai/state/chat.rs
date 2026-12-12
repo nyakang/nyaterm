@@ -33,6 +33,9 @@ pub(super) struct AiChatState {
     pub(super) mention_index: usize,
     pub(super) prepared_request: Option<AiPreparedRequest>,
     pub(super) response_preview: String,
+    /// True while `response_preview` holds the localized "Running AI request…"
+    /// placeholder rather than streamed text. Prevents comparing translated copy.
+    pub(super) response_preview_placeholder: bool,
     pub(super) messages: Vec<Arc<AiMessage>>,
     pub(super) streaming_assistant_id: Option<String>,
     pub(super) response_phase: AiResponsePhase,
@@ -75,6 +78,7 @@ impl AiChatState {
             mention_index: 0,
             prepared_request: None,
             response_preview: "Ask mode ready".to_string(),
+            response_preview_placeholder: false,
             messages: Vec::new(),
             streaming_assistant_id: None,
             response_phase: AiResponsePhase::Ended,
@@ -304,6 +308,7 @@ impl AiFeatureState {
         update_panel: bool,
     ) {
         self.chat.response_preview = message.into();
+        self.chat.response_preview_placeholder = false;
         if update_panel {
             self.panel.status = self.chat.response_preview.clone();
         }
@@ -431,6 +436,7 @@ impl AiFeatureState {
 
     pub(in crate::features) fn set_chat_response_preview(&mut self, preview: impl Into<String>) {
         self.chat.response_preview = preview.into();
+        self.chat.response_preview_placeholder = false;
     }
 
     pub(in crate::features) fn chat_messages(&self) -> &[Arc<AiMessage>] {
@@ -509,6 +515,7 @@ impl AiFeatureState {
     ) {
         self.chat.prepared_request = Some(request);
         self.chat.response_preview = response_preview.into();
+        self.chat.response_preview_placeholder = false;
         self.panel.status = status.into();
         self.chat.focus_pending = focus;
         self.close_transient_menus();

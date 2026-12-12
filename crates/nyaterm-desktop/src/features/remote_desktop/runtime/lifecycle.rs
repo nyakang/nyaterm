@@ -518,7 +518,7 @@ impl NyaTermApp {
             self.remote_desktop.insert_failed_session(
                 session_id.to_string(),
                 RdpErrorKind::Transport,
-                "The original RDP route is no longer available; reconnect using the saved connection to rebuild its proxy or SSH route".to_string(),
+                rust_i18n::t!("remoteDesktop.rdpRouteUnavailable").to_string(),
             );
             self.settle_remote_desktop_restore(cx);
             cx.notify();
@@ -654,7 +654,8 @@ impl NyaTermApp {
                 session.viewport_scale_factor = viewport_scale_factor;
             }
         }
-        self.shell.set_status("RDP reconnecting".to_string());
+        self.shell
+            .set_status(rust_i18n::t!("remoteDesktop.rdpReconnecting").to_string());
         self.begin_rdp_runtime(session_id, config, cx);
     }
 
@@ -745,7 +746,8 @@ impl NyaTermApp {
             crate::models::SessionLaunchConfig::Vnc(config),
             cx,
         );
-        self.shell.set_status("VNC reconnecting".to_string());
+        self.shell
+            .set_status(rust_i18n::t!("remoteDesktop.vncReconnecting").to_string());
     }
 
     pub(super) fn request_remote_desktop_restart_password(
@@ -782,9 +784,13 @@ impl NyaTermApp {
                         .filter(|password| !password.trim().is_empty()),
                     Ok(None) => None,
                     Err(error) => {
-                        this.shell.set_status(format!(
-                            "remote desktop reconnect could not load saved password: {error}"
-                        ));
+                        this.shell.set_status(
+                            rust_i18n::t!(
+                                "remoteDesktop.reconnectPasswordFailed",
+                                error = error.to_string()
+                            )
+                            .to_string(),
+                        );
                         if let Some(session) =
                             this.remote_desktop.sessions.get_mut(&response_session_id)
                         {
@@ -975,12 +981,15 @@ impl NyaTermApp {
         let delay = rdp_reconnect_delay(session.reconnect_attempts, rand::random_range(0..250));
         session.reconnect_at = Some(Instant::now() + delay);
         session.state = RemoteDesktopViewState::Reconnecting;
-        self.shell.set_status(format!(
-            "RDP reconnecting in {:.1}s (attempt {}/{})",
-            delay.as_secs_f32(),
-            session.reconnect_attempts,
-            config.max_attempts
-        ));
+        self.shell.set_status(
+            rust_i18n::t!(
+                "remoteDesktop.rdpReconnectingIn",
+                seconds = format!("{:.1}", delay.as_secs_f32()),
+                attempt = session.reconnect_attempts,
+                max = config.max_attempts
+            )
+            .to_string(),
+        );
         true
     }
 

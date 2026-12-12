@@ -1281,7 +1281,10 @@ fn history_and_auto_execution_confirmations_transition_on_the_owner() {
 
     state.request_agent_auto_confirm();
     assert!(state.confirm_agent_auto_execution());
-    assert_eq!(state.panel_status(), "Agent execution mode: auto");
+    assert_eq!(
+        state.panel_status(),
+        rust_i18n::t!("ai.status.agentModeAuto")
+    );
 }
 
 #[test]
@@ -1466,7 +1469,7 @@ fn chat_start_stream_and_finish_are_reduced_by_the_owner() {
     assert!(state.apply_chat_delta(job_id, &text_delta, reasoning_delta.as_deref()));
     assert_eq!(
         state.chat_response_preview(),
-        "Running AI Agent step…working"
+        format!("{}working", rust_i18n::t!("ai.status.runningAgentStep"))
     );
     assert_eq!(
         state.chat_messages()[1].reasoning_content.as_deref(),
@@ -1497,6 +1500,23 @@ fn chat_start_stream_and_finish_are_reduced_by_the_owner() {
     assert_eq!(state.chat_response_preview(), "done");
     assert_eq!(state.agent_steps()[0].title, "Final Answer");
     assert!(state.agent_loop_snapshot().is_none());
+}
+
+#[test]
+fn localized_request_preview_is_replaced_by_the_first_delta() {
+    let cx = TestAppContext::single();
+    let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+
+    // Stand in for a non-English catalog: the marker must not compare copy.
+    state.chat.pending = true;
+    state.chat.job_id = 7;
+    state.chat.response_preview = "正在运行 AI 请求…".to_string();
+    state.chat.response_preview_placeholder = true;
+
+    assert!(state.apply_chat_delta(7, "answer", None));
+    assert_eq!(state.chat_response_preview(), "answer");
+    assert!(!state.chat.response_preview_placeholder);
 }
 
 #[test]
@@ -1540,7 +1560,10 @@ fn chat_cancel_invalidates_the_job_and_clears_agent_lifecycle() {
 
     assert!(launch.cancel.load(Ordering::Relaxed));
     assert!(!state.chat_is_pending());
-    assert_eq!(state.chat_response_preview(), "AI request cancelled");
+    assert_eq!(
+        state.chat_response_preview(),
+        rust_i18n::t!("ai.status.requestCancelled")
+    );
     assert_eq!(state.agent_steps()[0].status, AiAgentStepStatus::Cancelled);
     assert!(
         state

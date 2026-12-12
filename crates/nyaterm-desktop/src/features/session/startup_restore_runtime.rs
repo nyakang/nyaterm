@@ -516,8 +516,9 @@ impl NyaTermApp {
             store.set_queue(expanded);
             store.request_focus_handoff();
         });
-        self.shell
-            .set_status(format!("restoring {} workspace tab(s)…", queue_len));
+        self.shell.set_status(
+            rust_i18n::t!("settings.restoringWorkspaceTabs", count = queue_len).to_string(),
+        );
         self.pump_startup_restore_queue(window, cx);
     }
 
@@ -641,7 +642,7 @@ impl NyaTermApp {
         self.normalize_legacy_terminal_groups();
         if self.terminal_windows_is_multi_leaf() {
             self.shell
-                .set_status("restored workspace tabs and window layout".to_string());
+                .set_status(rust_i18n::t!("settings.restoredWindowLayout").to_string());
         } else if !self.shell.workspace_pane_roots().is_empty()
             || self
                 .shell
@@ -649,9 +650,10 @@ impl NyaTermApp {
                 .is_some_and(|root| root.is_split())
         {
             self.shell
-                .set_status("restored workspace tabs and pane layout".to_string());
+                .set_status(rust_i18n::t!("settings.restoredPaneLayout").to_string());
         } else if !self.session.ordered_sessions().is_empty() {
-            self.shell.set_status("restored workspace tabs".to_string());
+            self.shell
+                .set_status(rust_i18n::t!("settings.restoredTabs").to_string());
         }
         if !self.session.ordered_sessions().is_empty() {
             self.persist_open_tabs();
@@ -681,9 +683,13 @@ impl NyaTermApp {
                 .find(|connection| &connection.id == connection_id)
                 .cloned();
             let Some(connection) = connection else {
-                self.shell.set_status(format!(
-                    "restore skipped missing connection {connection_id}"
-                ));
+                self.shell.set_status(
+                    rust_i18n::t!(
+                        "settings.restoreSkippedMissingConnection",
+                        id = connection_id.as_str()
+                    )
+                    .to_string(),
+                );
                 return false;
             };
             // A saved tab may predate a switch to an independent system client.
@@ -890,10 +896,14 @@ impl NyaTermApp {
             return true;
         }
 
-        self.shell.set_status(format!(
-            "restore skipped unsupported tab {} ({})",
-            tab.title, tab.session_type
-        ));
+        self.shell.set_status(
+            rust_i18n::t!(
+                "settings.restoreSkippedUnsupportedTab",
+                title = tab.title.as_str(),
+                kind = tab.session_type.as_str()
+            )
+            .to_string(),
+        );
         self.shell.preserve_unread_terminal_layout();
         false
     }
@@ -932,7 +942,7 @@ impl NyaTermApp {
         self.shell.set_workspace_pane_layout_restored(true);
         self.shell.show_workspace();
         self.shell
-            .set_status("restored pane layout from open_tabs root".to_string());
+            .set_status(rust_i18n::t!("settings.restoredPaneLayoutFromOpenTabs").to_string());
     }
 }
 

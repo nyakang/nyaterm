@@ -115,7 +115,7 @@ impl NyaTermApp {
                                         pane.entries.len()
                                     )
                                 } else {
-                                    format!("{} item(s)", pane.entries.len())
+                                    String::new()
                                 };
                             }
                             cx.notify();

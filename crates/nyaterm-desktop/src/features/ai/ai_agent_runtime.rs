@@ -189,7 +189,9 @@ impl NyaTermApp {
                         _ => {
                             this.ai.upsert_agent_step(state.step_index, AiAgentStepStatus::Failed,
                                 AiAgentStepKind::Diagnostic, "Execution stopped", "Terminal execution is incomplete; review the terminal before starting another command.");
-                            this.ai.set_panel_status("Terminal execution is incomplete; automatic execution stopped. Review the terminal.");
+                            this.ai.set_panel_status(
+                                rust_i18n::t!("ai.status.executionIncomplete").to_string(),
+                            );
                         }
                     }
                 }
@@ -446,7 +448,7 @@ impl NyaTermApp {
         let max_steps = self.ai.run_settings().max_agent_steps.unwrap_or(10).max(1);
         let Ok((_, step_index)) = self.ai.begin_agent_step(max_steps) else {
             self.ai
-                .set_panel_status("AI Agent reached its step limit".to_string());
+                .set_panel_status(rust_i18n::t!("ai.status.agentStepLimit").to_string());
             self.defer_ai_panel_snapshot_flush(cx);
             return;
         };

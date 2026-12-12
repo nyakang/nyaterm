@@ -3,6 +3,8 @@ use crate::features::runtime_jobs::AiDiscoveryJobResult;
 use futures::channel::mpsc::UnboundedReceiver;
 #[cfg(test)]
 use futures::channel::mpsc::UnboundedSender;
+#[cfg(test)]
+use rust_i18n::t;
 
 /// Model discovery job and the model picker it feeds.
 pub(super) struct AiDiscoveryState {
@@ -72,11 +74,11 @@ impl AiFeatureState {
         &mut self,
     ) -> Option<UnboundedSender<AiDiscoveryJobResult>> {
         if self.discovery.pending {
-            self.panel.status = "AI model discovery already running".to_string();
+            self.panel.status = t!("ai.status.discoveryRunning").to_string();
             return None;
         }
         self.discovery.pending = true;
-        self.panel.status = "Discovering AI models…".to_string();
+        self.panel.status = t!("ai.status.discoveringModels").to_string();
         Some(self.discovery.tx.clone())
     }
 
