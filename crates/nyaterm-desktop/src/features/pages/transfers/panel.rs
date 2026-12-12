@@ -3305,36 +3305,49 @@ mod tests {
     }
 
     #[test]
-    fn inline_rename_is_compact_focused_selected_and_places_the_cursor_at_the_end() {
+    fn rename_shortcut_shows_and_focuses_inline_input_without_pointer_motion() {
+        use crate::shortcuts::{ShortcutId, ShortcutInvocation};
+
         let test_dir = TestConfigDir::new("nyaterm-transfer-panel");
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
-        let (app, vcx) = hosted(&mut cx, test_dir.path());
+        let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
         let entry = super::super::tests_support::browser_entry(7);
-        let old_path = entry.path.clone();
+        let key = entry.identity_key();
         let initial_name = entry.name.clone();
         let input_id = "transfer.rename./remote/entry-0007";
 
-        vcx.update(|window, cx| {
+        vcx.update(|_, cx| {
             app.update(cx, |app, cx| {
                 app.transfer.replace_browser_entries_for_test(vec![entry]);
-                app.open_transfer_rename_for_path_and_focus(old_path, cx);
+                app.transfer
+                    .replace_browser_selection([key.clone()].into(), Some(key));
+                app.flush_transfer_panel_snapshot(cx);
+            });
+        });
+        draw_path_fixture(vcx);
+        let row = vcx
+            .debug_bounds("transfer-browser-entry-/remote/entry-0007")
+            .expect("selected file row");
+        vcx.simulate_mouse_move(row.center(), None, Modifiers::none());
+        draw_path_fixture(vcx);
+
+        vcx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                assert!(app.execute_shortcut_invocation(
+                    ShortcutInvocation {
+                        id: ShortcutId::RenameFile,
+                        tab_index: None,
+                    },
+                    window,
+                    cx,
+                ));
                 assert!(app.transfer.rename_dialog_is_open());
                 assert!(app.transfer.rename_focus_is_pending());
                 assert!(app.shell.pending_focus_clock_is_armed());
-                app.flush_transfer_panel_snapshot(cx);
-                app.transfer_panel.update(cx, |panel, cx| {
-                    panel
-                        .snapshot
-                        .as_mut()
-                        .expect("transfer snapshot should exist")
-                        .availability = super::super::TransferBrowserAvailability::Browsable;
-                    cx.notify();
-                });
             });
-            _ = window.draw(cx);
         });
-        vcx.run_until_parked();
+        draw_path_fixture(vcx);
 
         vcx.update(|window, cx| {
             assert!(!app.read(cx).transfer.rename_focus_is_pending());

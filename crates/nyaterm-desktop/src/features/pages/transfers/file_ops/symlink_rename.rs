@@ -194,6 +194,7 @@ impl NyaTermApp {
         if !self.open_transfer_rename_for_entry(entry.clone(), cx) {
             return;
         }
+        self.defer_transfer_panel_snapshot_flush(cx);
         self.transfer.schedule_rename_focus();
         self.ensure_pending_focus_clock(cx);
         cx.notify();
