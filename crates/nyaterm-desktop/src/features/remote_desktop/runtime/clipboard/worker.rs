@@ -1,9 +1,7 @@
 //! One application-owned clipboard connection outlives individual RDP helpers.
 //! All OS clipboard and cache operations run on this worker, never in GPUI.
 use std::collections::HashMap;
-use std::fs::OpenOptions;
 use std::hash::{Hash, Hasher};
-use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -186,39 +184,48 @@ trait ClipboardPort {
     fn read(&mut self) -> Result<Snapshot, String>;
     fn write(&mut self, content: &ClipboardContent) -> Result<(), String>;
 }
+
+fn read_files_or_text(
+    files: Result<Vec<PathBuf>, arboard::Error>,
+    read_text: impl FnOnce() -> Result<String, arboard::Error>,
+) -> Result<ClipboardContent, String> {
+    match files {
+        Ok(paths) if !paths.is_empty() => return Ok(ClipboardContent::Files(paths)),
+        Ok(_) | Err(arboard::Error::ContentNotAvailable) => {}
+        Err(_) => {
+            // Linux can still serve text after a failed URI-list request. Never
+            // publish Empty when the file list could not be checked.
+            if cfg!(target_os = "linux")
+                && let Ok(text) = read_text()
+            {
+                return Ok(ClipboardContent::Text(text));
+            }
+            return Err("Cannot read the system file clipboard; retrying".into());
+        }
+    }
+    match read_text() {
+        Ok(text) => Ok(ClipboardContent::Text(text)),
+        Err(arboard::Error::ContentNotAvailable) => Ok(ClipboardContent::Empty),
+        Err(_) => Err("Cannot read the system text clipboard; retrying".into()),
+    }
+}
+
 impl ClipboardPort for arboard::Clipboard {
     fn read(&mut self) -> Result<Snapshot, String> {
-        match self.get().file_list() {
-            Ok(paths) if !paths.is_empty() => {
-                return Ok(system_snapshot(ClipboardContent::Files(paths)));
-            }
-            // On non-Windows platforms (X11/Wayland), arboard's file-list
-            // read uses CF_HDROP / text/uri-list clipboard formats that are
-            // rarely present. When the clipboard contains only plain text,
-            // file_list() can return any arboard error (XCB connection,
-            // missing format, etc.), not just ContentNotAvailable. Treat
-            // *any* file-list failure as "no files" and fall through to the
-            // text branch. Returning Err here would pin the worker in a
-            // permanent retry loop and break all clipboard propagation.
-            Ok(_) | Err(_) => {}
+        let content = read_files_or_text(self.get().file_list(), || self.get_text())?;
+        let mut snapshot = system_snapshot(content);
+        // Images are not transferred, but copying one must invalidate a
+        // pending remote publication just like copying text or files.
+        if snapshot.content == ClipboardContent::Empty
+            && let Ok(image) = self.get_image()
+        {
+            let mut hash = std::collections::hash_map::DefaultHasher::new();
+            image.bytes.hash(&mut hash);
+            image.width.hash(&mut hash);
+            image.height.hash(&mut hash);
+            snapshot.fingerprint ^= hash.finish();
         }
-        match self.get_text() {
-            Ok(text) => Ok(system_snapshot(ClipboardContent::Text(text))),
-            Err(arboard::Error::ContentNotAvailable) => {
-                let mut snapshot = system_snapshot(ClipboardContent::Empty);
-                // Images are not transferred, but copying one must invalidate a
-                // pending remote publication just like copying text or files.
-                if let Ok(image) = self.get_image() {
-                    let mut hash = std::collections::hash_map::DefaultHasher::new();
-                    image.bytes.hash(&mut hash);
-                    image.width.hash(&mut hash);
-                    image.height.hash(&mut hash);
-                    snapshot.fingerprint ^= hash.finish();
-                }
-                Ok(snapshot)
-            }
-            Err(_) => Err("Cannot read the system text clipboard; retrying".into()),
-        }
+        Ok(snapshot)
     }
     fn write(&mut self, content: &ClipboardContent) -> Result<(), String> {
         let result = match content {
@@ -463,21 +470,7 @@ fn run(
         if let Some((id, _)) = &current.owner
             && clipboard.is_none()
         {
-            let clip_res = arboard::Clipboard::new();
-            {
-                let _ = (|| -> std::io::Result<()> {
-                    let mut f = OpenOptions::new()
-                        .create(true).append(true)
-                        .open("/tmp/nyaterm-clip.log")?;
-                    writeln!(f,
-                        "[WORKER] Clipboard::new() => is_ok={}, DISPLAY={:?}, WAYLAND={:?}",
-                        clip_res.is_ok(),
-                        std::env::var("DISPLAY").ok(),
-                        std::env::var("WAYLAND_DISPLAY").ok(),
-                    )
-                })();
-            }
-            clipboard = clip_res.ok();
+            clipboard = arboard::Clipboard::new().ok();
             if clipboard.is_none() {
                 let error = "System clipboard unavailable; retrying".to_string();
                 if last_read_error.as_ref() != Some(&error) {
@@ -496,12 +489,6 @@ fn run(
                 Err(error) => {
                     if last_read_error.as_ref() != Some(&error) {
                         report(id, None, error.clone());
-                        let _ = (|| -> std::io::Result<()> {
-                            let mut f = OpenOptions::new()
-                                .create(true).append(true)
-                                .open("/tmp/nyaterm-clip.log")?;
-                            writeln!(f, "[WORKER] clipboard read error: {}", error)
-                        })();
                     }
                     last_read_error = Some(error);
                     false
@@ -527,6 +514,7 @@ fn run(
                 } if event_epoch == current.epoch => {
                     if observed.in_flight.is_some_and(|(r, _)| r == revision) && accepted {
                         observed.sent = revision;
+                        observed.reported = revision;
                         observed.in_flight = None;
                         last_error = None;
                     }
@@ -592,19 +580,6 @@ fn run(
         {
             observed.reported = observed.revision;
         }
-        // [WORKER-DEBUG] Log observation state
-        {
-            let _ = (|| -> std::io::Result<()> {
-                let mut f = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open("/tmp/nyaterm-clip.log")?;
-                writeln!(f,
-                    "[WORKER] obs: sent={} rev={} reported={} in_flight={:?} active={} read_ok={}",
-                    observed.sent, observed.revision, observed.reported, observed.in_flight, current.active, read_ok
-                )
-            })();
-        }
         if current.active
             && read_ok
             && observed.sent != observed.revision
@@ -615,15 +590,6 @@ fn run(
             && let Some((id, _)) = &current.owner
             && let Some(content) = &observed.content
         {
-            {
-                let _ = (|| -> std::io::Result<()> {
-                    let mut f = std::fs::OpenOptions::new()
-                        .create(true)
-                        .append(true)
-                        .open("/tmp/nyaterm-clip.log")?;
-                    writeln!(f, "[WORKER] >>> sending Snapshot rev={}", observed.revision)
-                })();
-            }
             match manager.send_managed_clipboard(
                 id,
                 ClipboardCommand::Snapshot {
@@ -632,25 +598,9 @@ fn run(
                     content: content.clone(),
                 },
             ) {
-                Ok(()) => {
-                    observed.in_flight = Some((observed.revision, Instant::now()));
-                    let _ = (|| -> std::io::Result<()> {
-                        let mut f = std::fs::OpenOptions::new()
-                            .create(true)
-                            .append(true)
-                            .open("/tmp/nyaterm-clip.log")?;
-                        writeln!(f, "[WORKER] Snapshot sent OK")
-                    })();
-                }
+                Ok(()) => observed.in_flight = Some((observed.revision, Instant::now())),
                 Err(error) => {
                     observed.in_flight = Some((observed.revision, Instant::now()));
-                    let _ = (|| -> std::io::Result<()> {
-                        let mut f = std::fs::OpenOptions::new()
-                            .create(true)
-                            .append(true)
-                            .open("/tmp/nyaterm-clip.log")?;
-                        writeln!(f, "[WORKER] Snapshot sent FAIL: {}", error.message)
-                    })();
                     if last_error.as_ref() != Some(&error.message) {
                         report(id, None, error.message.clone());
                     }
@@ -674,8 +624,53 @@ fn run(
 
 #[cfg(test)]
 mod tests {
-    use super::{ClipboardPort, Observation, resolve_files};
+    use super::{ClipboardPort, Observation, read_files_or_text, resolve_files};
+    use arboard::Error::{ClipboardOccupied, ContentNotAvailable};
     use nyaterm_remote_desktop::clipboard::ClipboardContent;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_file_probe_failure_does_not_block_a_local_copy_after_remote_text() {
+        let mut state = Observation::default();
+        state.published(ClipboardContent::Text("remote".into()).into());
+        let content = read_files_or_text(Err(ClipboardOccupied), || Ok("local".into())).unwrap();
+        assert_eq!(content, ClipboardContent::Text("local".into()));
+        state.observe(content.into());
+        assert_ne!(state.sent, state.revision);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn file_probe_failures_outside_linux_retry_without_reading_text() {
+        assert!(
+            read_files_or_text(Err(ClipboardOccupied), || panic!("unexpected text read")).is_err()
+        );
+    }
+
+    #[test]
+    fn ambiguous_clipboard_reads_never_publish_empty() {
+        assert!(read_files_or_text(Err(ClipboardOccupied), || Err(ContentNotAvailable)).is_err());
+        assert!(read_files_or_text(Err(ClipboardOccupied), || Err(ClipboardOccupied)).is_err());
+        assert!(read_files_or_text(Err(ContentNotAvailable), || Err(ClipboardOccupied)).is_err());
+        assert_eq!(
+            read_files_or_text(Err(ContentNotAvailable), || Err(ContentNotAvailable)).unwrap(),
+            ClipboardContent::Empty
+        );
+    }
+
+    #[test]
+    fn file_lists_take_priority_over_text_unless_empty() {
+        let files = vec![std::path::PathBuf::from("example.txt")];
+        assert_eq!(
+            read_files_or_text(Ok(files.clone()), || panic!("unexpected text read")).unwrap(),
+            ClipboardContent::Files(files)
+        );
+        assert_eq!(
+            read_files_or_text(Ok(Vec::new()), || Ok("local".into())).unwrap(),
+            ClipboardContent::Text("local".into())
+        );
+    }
+
     #[test]
     fn consecutive_remote_copies_bridge_only_our_own_unacknowledged_publications() {
         let mut state = Observation::default();
