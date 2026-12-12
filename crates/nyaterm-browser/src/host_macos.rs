@@ -23,6 +23,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::ptr::NonNull;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -34,13 +35,14 @@ use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_cl
 use objc2_app_kit::{NSView, NSWindow};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{
-    NSArray, NSError, NSProcessInfo, NSString, NSURL, NSURLAuthenticationChallenge,
-    NSURLCredential, NSURLCredentialPersistence, NSURLProtectionSpace, NSURLRequest,
+    NSArray, NSError, NSKeyValueObservingOptions, NSObjectNSKeyValueObserverRegistration,
+    NSProcessInfo, NSString, NSURL, NSURLAuthenticationChallenge, NSURLCredential,
+    NSURLCredentialPersistence, NSURLProtectionSpace, NSURLRequest,
     NSURLSessionAuthChallengeDisposition,
 };
 use objc2_security::{SecCertificate, SecTrust};
 use objc2_web_kit::{
-    WKFindConfiguration, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
+    WKFindConfiguration, WKFindResult, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
     WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKWebView,
     WKWebViewConfiguration, WKWebsiteDataStore,
 };
@@ -89,6 +91,23 @@ define_class!(
     struct NavigationDelegate;
 
     unsafe impl NSObjectProtocol for NavigationDelegate {}
+
+    impl NavigationDelegate {
+        // Registered only for this host's WKWebView.title. WebKit can update
+        // the title after didFinishNavigation, including via page scripts.
+        #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
+        fn title_changed(
+            &self,
+            _key_path: Option<&NSString>,
+            webview: Option<&WKWebView>,
+            _change: Option<&AnyObject>,
+            _context: *mut std::ffi::c_void,
+        ) {
+            if let Some(title) = webview.and_then(webview_title) {
+                self.ivars().shared.events.push(BrowserEvent::TitleChanged { title });
+            }
+        }
+    }
 
     unsafe impl WKNavigationDelegate for NavigationDelegate {
         #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
@@ -145,9 +164,6 @@ define_class!(
                 shared.events.push(BrowserEvent::UrlChanged { url });
             }
             push_history(shared, webview);
-            if let Some(title) = webview_title(webview) {
-                shared.events.push(BrowserEvent::TitleChanged { title });
-            }
         }
 
         #[unsafe(method(webView:didFailNavigation:withError:))]
@@ -195,9 +211,6 @@ define_class!(
                 success: true,
                 error: None,
             });
-            if let Some(title) = webview_title(webview) {
-                shared.events.push(BrowserEvent::TitleChanged { title });
-            }
             push_history(shared, webview);
         }
 
@@ -542,10 +555,20 @@ fn apply_webview_proxy(store: &WKWebsiteDataStore, proxy: &str) -> Result<(), St
 struct MainHost {
     parent: Retained<NSView>,
     webview: Retained<WKWebView>,
-    #[allow(dead_code)]
     delegate: Retained<NavigationDelegate>,
     shared: Arc<Shared>,
     scale_milli: core::cell::Cell<u32>,
+}
+
+impl Drop for MainHost {
+    fn drop(&mut self) {
+        // KVO does not own the observer. Unregister while both objects are
+        // still retained, including when a host is closed during navigation.
+        unsafe {
+            self.webview
+                .removeObserver_forKeyPath(&self.delegate, &NSString::from_str("title"));
+        }
+    }
 }
 
 impl MainHost {
@@ -695,6 +718,12 @@ unsafe fn create_on_main(
         });
         let delegate: Retained<NavigationDelegate> = { msg_send![super(delegate), init] };
         webview.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        webview.addObserver_forKeyPath_options_context(
+            &delegate,
+            &NSString::from_str("title"),
+            NSKeyValueObservingOptions::New,
+            std::ptr::null_mut(),
+        );
 
         // A child webview is positioned over the owner's scene but starts hidden:
         // the frame driver reveals it only once the tab claims visibility, and a
@@ -828,19 +857,17 @@ unsafe fn perform_find(host: &MainHost, query: &str, forward: bool, match_case: 
         config.setBackwards(!forward);
     }
     let events = shared.events.clone();
-    let block = block2::RcBlock::new(move |result: *mut objc2_web_kit::WKFindResult| unsafe {
-        let found = !result.is_null() && { (*result).matchFound() };
+    let block = block2::RcBlock::new(move |result: NonNull<WKFindResult>| unsafe {
+        let found = result.as_ref().matchFound();
         events.push(BrowserEvent::FindResult { found });
     });
     let query = NSString::from_str(query);
-    let _: () = unsafe {
-        msg_send![
-            &*host.webview,
-            find: &*query,
-            configuration: &*config,
-            completionHandler: &*block
-        ]
-    };
+    // Use the SDK binding so the selector and callback signature are checked
+    // at compile time rather than first failing on a user's page search.
+    unsafe {
+        host.webview
+            .findString_withConfiguration_completionHandler(&query, Some(&config), &block);
+    }
 }
 
 /// Tears the webview down on the main thread. Called with `exec_sync` while

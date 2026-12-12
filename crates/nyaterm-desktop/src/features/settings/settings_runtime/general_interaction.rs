@@ -577,7 +577,11 @@ impl NyaTermApp {
                     // The header setter already applied its values. Its completion
                     // may arrive after a draft opens, so never reapply its snapshot.
                     if !matches!(kind, SettingsSaveKind::HeaderStatus) {
-                        this.apply_gpui_settings(settings.clone(), cx);
+                        // A store reply contains every settings domain, including
+                        // layout from before a newer panel change was debounced.
+                        let mut settings = settings.clone();
+                        super::draft::copy_workspace_state(&mut settings, this.settings.summary());
+                        this.apply_gpui_settings(settings, cx);
                     }
                     this.publish_shared_settings(settings.clone(), cx);
                 }

@@ -1682,19 +1682,23 @@ fn mcp_consecutive_commands_keep_the_marked_shell_on_the_same_session(
             app.terminal_session_output_tail(&id).unwrap().len()
         });
         // Replay transport splits that can bisect ESC sequences and OSC titles.
-        for chunk in output.as_bytes().chunks(7) {
-            cx.update_entity(&app, |app, cx| {
-                app.session.extend_pending_events([SessionEvent::Output {
-                    session_id: id.clone(),
-                    data: chunk.to_vec(),
-                }]);
-                app.drain_session_events(cx);
-            });
-        }
+        cx.update_entity(&app, |app, _| {
+            app.session
+                .extend_pending_events(output.as_bytes().chunks(7).map(|chunk| {
+                    SessionEvent::Output {
+                        session_id: id.clone(),
+                        data: chunk.to_vec(),
+                    }
+                }));
+        });
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         loop {
             cx.run_until_parked();
             let received = cx.update_entity(&app, |app, cx| {
+                // A session drain may yield at its wall-clock budget. Keep
+                // pumping ingress as well as parsed frames until every split
+                // reaches the view, including on slower native test runners.
+                app.drain_session_events(cx);
                 app.drain_terminal_frame_events(cx);
                 app.terminal_session_output_tail(&id)
                     .unwrap()
@@ -1706,7 +1710,7 @@ fn mcp_consecutive_commands_keep_the_marked_shell_on_the_same_session(
             }
             assert!(
                 std::time::Instant::now() < deadline,
-                "missing Bash PTY output: {output:?}"
+                "Bash PTY fixture output did not finish draining"
             );
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -1889,8 +1893,27 @@ fn mcp_consecutive_commands_keep_the_marked_shell_on_the_same_session(
                 status.is_none()
             );
         });
-        cx.run_until_parked();
-        let reply = receiver.try_recv().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let reply = loop {
+            cx.run_until_parked();
+            cx.update_entity(&app, |app, cx| {
+                app.drain_session_events(cx);
+                app.drain_terminal_frame_events(cx);
+                app.poll_terminal_executions(cx);
+            });
+            match receiver.try_recv() {
+                Ok(reply) => break reply,
+                Err(oneshot::error::TryRecvError::Empty) => {}
+                Err(oneshot::error::TryRecvError::Closed) => {
+                    panic!("fixture execution reply closed")
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "fixture execution did not complete"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        };
         if let Some(status) = status {
             let reply = reply.unwrap();
             assert_eq!(reply["exitCode"], status);

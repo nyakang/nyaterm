@@ -637,7 +637,7 @@ impl TransferFeatureState {
         self.browser.selected_remote_paths.clear();
         self.browser.context_target = TransferBrowserContextTarget::CurrentDirectory;
         self.browser.cancel_pending_rename();
-        self.browser.status = "Loading remote directory...".to_string();
+        self.browser.status = "Loading remote directory…".to_string();
         self.browser.loading = true;
         self.browser.error = None;
     }
@@ -653,7 +653,7 @@ impl TransferFeatureState {
         self.browser.selected_remote_paths.clear();
         self.browser.context_target = TransferBrowserContextTarget::CurrentDirectory;
         self.browser.cancel_pending_rename();
-        self.browser.status = "Loading parent directory...".to_string();
+        self.browser.status = "Loading parent directory…".to_string();
         self.browser.loading = true;
         self.browser.error = None;
     }

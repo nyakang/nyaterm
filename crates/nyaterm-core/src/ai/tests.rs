@@ -8,7 +8,21 @@ use super::{
     agent_system_prompt, build_agent_prompt, build_prompt, effective_ai_request_user_agent,
     extract_text_from_assistant, genai_model_name, normalize_ai_settings, parse_model_output,
     redact_context, resolve_request_model, system_prompt, trim_ai_audit, trim_ai_history,
+    truncate_preview,
 };
+#[test]
+fn truncate_preview_keeps_short_text_and_uses_typographic_ellipsis() {
+    assert_eq!(truncate_preview("short", 10), "short");
+    assert_eq!(truncate_preview("abcdef", 3), "abc…");
+}
+
+#[test]
+fn truncate_preview_respects_utf8_boundaries() {
+    let preview = truncate_preview("测试测试", 4);
+    assert_eq!(preview, "测…");
+    assert!(preview.ends_with('…'));
+}
+
 #[test]
 fn external_mcp_system_notification_defaults_on_and_deserializes_missing_field() {
     assert!(ExternalMcpSettings::default().system_notification);
