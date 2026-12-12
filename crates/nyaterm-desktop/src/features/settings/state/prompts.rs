@@ -88,6 +88,7 @@ impl SettingsFeatureState {
     pub(in crate::features) fn begin_snapshot_password_prompt(
         &mut self,
         kind: crate::models::SnapshotPasswordPromptKind,
+        export_group_id: Option<String>,
     ) -> bool {
         if self.prompts.config_path.is_some() || self.prompts.snapshot_password.is_some() {
             return false;
@@ -95,6 +96,7 @@ impl SettingsFeatureState {
         self.prompts.snapshot_password = Some(SnapshotPasswordPromptState {
             kind,
             value: nyaterm_core::SecretString::default(),
+            export_group_id,
         });
         true
     }
@@ -105,12 +107,9 @@ impl SettingsFeatureState {
     }
     pub(in crate::features) fn restore_snapshot_password_prompt(
         &mut self,
-        kind: crate::models::SnapshotPasswordPromptKind,
+        state: SnapshotPasswordPromptState,
     ) {
-        self.prompts.snapshot_password = Some(SnapshotPasswordPromptState {
-            kind,
-            value: nyaterm_core::SecretString::default(),
-        });
+        self.prompts.snapshot_password = Some(state);
     }
     pub(in crate::features) fn apply_snapshot_password_input(&mut self, text: String) -> bool {
         let Some(state) = self.prompts.snapshot_password.as_mut() else {

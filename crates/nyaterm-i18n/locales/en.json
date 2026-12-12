@@ -3155,6 +3155,7 @@
     "deleteFolderConfirm": "Delete folder '%{name}' and all contents?",
     "description": "Description",
     "edit": "Edit",
+    "exportFolder": "Export Folder...",
     "expandAllFolders": "Expand All Folders",
     "filter": "Filter...",
     "folderName": "Folder",

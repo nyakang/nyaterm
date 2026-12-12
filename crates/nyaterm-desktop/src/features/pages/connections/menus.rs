@@ -53,6 +53,10 @@ impl NyaTermApp {
                 window.close_nya_dialog(cx);
                 self.prompt_encrypted_portable_snapshot_export(window, cx);
             }
+            A::ExportGroup(id) => {
+                window.close_nya_dialog(cx);
+                self.prompt_encrypted_portable_snapshot_export_for_group(id, window, cx);
+            }
             A::Import => {
                 window.close_nya_dialog(cx);
                 self.open_connection_import_dialog(window, cx);
