@@ -246,7 +246,16 @@ class GitSelectionTests(unittest.TestCase):
     def test_non_pr_events_run_full_suite_without_a_diff(self):
         for name in ("workflow_dispatch", "schedule"):
             with self.subTest(name=name), patch.object(selector, "changed_paths", side_effect=AssertionError("unexpected diff")):
-                self.assertEqual(selector.select_event(name, {}, "tested", self.root).enabled, ALL)
+                selection = selector.select_event(name, {}, "tested", self.root)
+                self.assertEqual(selection.enabled, ALL)
+                self.assertEqual(selection.test_tier, "full")
+
+    def test_run_full_tests_label_upgrades_pull_request_to_full_tier(self):
+        base = self.commit({})
+        head = self.commit({"README.md": b"docs"}, base)
+        selection = selector.select_event("pull_request", self.event(base, labels=("run-full-tests",)), head, self.root)
+        self.assertEqual(selection.test_tier, "full")
+        self.assertIn("run_rust", selection.enabled)
 
     def test_push_and_merge_queue_compare_actual_tested_revisions(self):
         base = self.commit({"README.md": b"base"})
@@ -254,10 +263,14 @@ class GitSelectionTests(unittest.TestCase):
         for name, event in (("push", {"before": base, "after": head}),
                             ("merge_group", {"merge_group": {"base_sha": base, "head_sha": head}})):
             with self.subTest(event=name):
-                self.assertEqual(selector.select_event(name, event, head, self.root).enabled, {"run_rust"})
+                selected = selector.select_event(name, event, head, self.root)
+                self.assertEqual(selected.enabled, {"run_rust"})
+                self.assertEqual(selected.test_tier, "fast")
                 self.assertEqual(selector.select_event(name, event, base, self.root).enabled, ALL)
                 self.assertEqual(selector.select_event(name, {}, head, self.root).enabled, ALL)
-        self.assertEqual(selector.select_event("push", {"before": "0" * 40, "after": head}, head, self.root).enabled, ALL)
+        first_push = selector.select_event("push", {"before": "0" * 40, "after": head}, head, self.root)
+        self.assertEqual(first_push.enabled, ALL)
+        self.assertEqual(first_push.test_tier, "fast")
 
     def test_main_writes_outputs_and_explains_selection(self):
         base = self.commit({})
@@ -274,6 +287,7 @@ class GitSelectionTests(unittest.TestCase):
         self.assertEqual(dict(line.split("=") for line in output.read_text(encoding="utf-8").splitlines()), {
             "run_rust": "false", "run_tmux": "true", "run_plugin_sdk": "false",
             "run_python": "false", "run_workflows": "false", "run_docs": "true",
+            "test_tier": "fast",
         })
         self.assertIn("run-tmux", summary.read_text(encoding="utf-8"))
         self.assertIn("README.md", summary.read_text(encoding="utf-8"))
@@ -448,14 +462,18 @@ class WorkflowWiringTests(unittest.TestCase):
     def test_all_test_suites_use_shared_workflow_and_keep_platform_regressions(self):
         jobs = workflow_jobs("rust.yml")
         shared = workflow_jobs("rust-tests.yml")["test"]
+        self.assertIn("      test_tier: ${{ steps.select.outputs.test_tier }}", jobs["orchestrate"])
         self.assertIn("uses: ./.github/workflows/rust-tests.yml", jobs["test"])
         self.assertIn("source_sha: ${{ github.sha }}", jobs["test"])
+        self.assertIn("tier: ${{ needs.orchestrate.outputs.test_tier }}", jobs["test"])
         self.assertIn("ref: ${{ inputs.source_sha }}", shared)
-        self.assertIn("python scripts/ci/test_rust.py --suite ${{ matrix.suite }}", shared)
+        self.assertIn("python scripts/ci/test_rust.py --suite", shared)
+        self.assertIn("'platform' || 'rest'", shared)
         self.assertIn("nextest@0.9.152", shared)
         self.assertIn("cargo clippy --workspace --all-targets --locked -- -D warnings", jobs["lint"])
+        self.assertIn('["linux-x64","linux-desktop","macos-arm64","windows-x64"]', shared)
         for label in ("linux-x64", "linux-desktop", "macos-arm64", "macos-desktop", "windows-x64", "windows-desktop"):
-            self.assertIn(f"label: {label}", shared)
+            self.assertIn(f'"{label}"', shared)
         for case in ("local_shell_integration::lifecycle_tests", "local_shell_integration::windows_directory_tests",
                      "windows_command_input_tests", "shared_entry_routes_native_codex_claude_and_external_calls_on_a_hidden_terminal",
                      "repeated_detached_close_releases_shared_and_independent_ssh_owners"):

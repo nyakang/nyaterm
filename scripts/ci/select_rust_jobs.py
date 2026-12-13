@@ -56,6 +56,7 @@ GLOBAL_CONFIG_NAMES = frozenset({
 class Selection:
     enabled: set[str] = field(default_factory=set)
     reasons: list[str] = field(default_factory=list)
+    test_tier: str = "fast"
 
     def enable(self, jobs: Iterable[str], reason: str) -> None:
         self.enabled.update(jobs)
@@ -64,16 +65,19 @@ class Selection:
     def outputs(self) -> dict[str, str]:
         return {name: str(name in self.enabled).lower() for name in OUTPUTS}
 
+    def workflow_outputs(self) -> dict[str, str]:
+        return {**self.outputs(), "test_tier": self.test_tier}
+
     def summary(self) -> str:
-        rows = "\n".join(f"| `{name}` | {value} |" for name, value in self.outputs().items())
+        rows = "\n".join(f"| `{name}` | {value} |" for name, value in self.workflow_outputs().items())
         # Paths are untrusted Git data; escape markup and control characters rather
         # than letting a filename create headings, links, or workflow commands.
         reasons = "\n".join(f"- <code>{html.escape(reason)}</code>" for reason in self.reasons)
-        return f"## Rust CI selection\n\n| Output | Enabled |\n| --- | --- |\n{rows}\n\n{reasons}\n"
+        return f"## Rust CI selection\n\n| Output | Value |\n| --- | --- |\n{rows}\n\n{reasons}\n"
 
 
-def full_selection(reason: str) -> Selection:
-    selection = Selection()
+def full_selection(reason: str, *, test_tier: str = "full") -> Selection:
+    selection = Selection(test_tier=test_tier)
     selection.enable(OUTPUTS, reason)
     return selection
 
@@ -149,7 +153,7 @@ def changed_paths(root: Path, base_sha: str, tested_sha: str) -> list[str]:
 
 def select_event(event_name: str, event: dict, tested_sha: str, root: Path = ROOT) -> Selection:
     if event_name not in {"pull_request", "push", "merge_group"}:
-        return full_selection(f"Full suite for event: {json.dumps(event_name)}")
+        return full_selection(f"Full suite for event: {json.dumps(event_name)}", test_tier="full")
     pull_request = event.get("pull_request", {})
     if event_name == "pull_request":
         base, head = pull_request.get("base", {}).get("sha", ""), tested_sha
@@ -160,15 +164,20 @@ def select_event(event_name: str, event: dict, tested_sha: str, root: Path = ROO
         base, head = group.get("base_sha", ""), group.get("head_sha", "")
     # A selector must describe the exact checkout tested by subsequent jobs.
     if head != tested_sha:
-        return full_selection("Event revision does not match tested checkout")
-    try:
-        paths = changed_paths(root, base, head)
-    except ComparisonUnavailable as error:
-        selection = full_selection(str(error))
+        selection = full_selection("Event revision does not match tested checkout", test_tier="fast")
     else:
-        selection = select_paths(paths)
-    if any(label["name"] == "run-tmux" for label in pull_request.get("labels", [])):
+        try:
+            paths = changed_paths(root, base, head)
+        except ComparisonUnavailable as error:
+            selection = full_selection(str(error), test_tier="fast")
+        else:
+            selection = select_paths(paths)
+    labels = {label["name"] for label in pull_request.get("labels", [])}
+    if "run-tmux" in labels:
         selection.enable({"run_tmux"}, "PR has run-tmux label")
+    if "run-full-tests" in labels:
+        selection.test_tier = "full"
+        selection.enable({"run_rust"}, "PR has run-full-tests label")
     return selection
 
 
@@ -177,7 +186,7 @@ def main(environment: Mapping[str, str] | None = None, root: Path = ROOT) -> int
     event = json.loads(Path(environment["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     selection = select_event(environment["GITHUB_EVENT_NAME"], event, environment["GITHUB_SHA"], root)
     with Path(environment["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-        output.writelines(f"{name}={value}\n" for name, value in selection.outputs().items())
+        output.writelines(f"{name}={value}\n" for name, value in selection.workflow_outputs().items())
     with Path(environment["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
         summary.write(selection.summary())
     return 0

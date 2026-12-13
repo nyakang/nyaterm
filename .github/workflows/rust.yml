@@ -40,6 +40,7 @@ jobs:
       run_plugin_sdk: ${{ steps.select.outputs.run_plugin_sdk }}
       run_python: ${{ steps.select.outputs.run_python }}
       run_workflows: ${{ steps.select.outputs.run_workflows }}
+      test_tier: ${{ steps.select.outputs.test_tier }}
     steps:
       - name: Checkout tested revision and comparison history
         uses: actions/checkout@v4
@@ -98,6 +99,7 @@ jobs:
     uses: ./.github/workflows/rust-tests.yml
     with:
       source_sha: ${{ github.sha }}
+      tier: ${{ needs.orchestrate.outputs.test_tier }}
 
   tmux-compatibility:
     name: tmux (${{ matrix.tmux }}, ${{ matrix.os }})
