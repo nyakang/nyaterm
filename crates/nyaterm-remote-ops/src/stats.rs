@@ -522,27 +522,39 @@ fi;
 [ -n "$uptime_sec" ] || uptime_sec=0;
 
 os=unknown;
+# TrueNAS SCALE and CORE both use /etc/version. CORE prefixes it with
+# TrueNAS-, while SCALE writes a bare version and keeps the Debian os-release.
+truenas_os=;
+if [ -f /etc/version ] && [ -r /etc/version ]; then
+  truenas_version=;
+  IFS= read -r truenas_version </etc/version || :;
+  truenas_version=${truenas_version%% *};
+  case $truenas_version in
+    SCALE-*|TrueNAS-SCALE-*)
+      truenas_version=${truenas_version#TrueNAS-SCALE-};
+      truenas_version=${truenas_version#SCALE-};
+      truenas_os="TrueNAS SCALE${truenas_version:+ $truenas_version}";
+      ;;
+    TrueNAS-*)
+      truenas_version=${truenas_version#TrueNAS-};
+      truenas_os="TrueNAS CORE${truenas_version:+ $truenas_version}";
+      ;;
+    [0-9]*)
+      # pfSense and OPNsense also keep /etc/version, but have no os-release.
+      if [ -r /etc/os-release ]; then
+        truenas_os="TrueNAS SCALE${truenas_version:+ $truenas_version}";
+      fi;
+      ;;
+  esac;
+fi;
 # NAS appliances often keep a vendor marker beside, or instead of, the Debian
 # os-release they are based on. Check the most specific markers first.
 if [ -r /etc/zimaos-release ]; then
-  zimaos_version=;
-  IFS= read -r zimaos_version </etc/zimaos-release || :;
-  zimaos_version=${zimaos_version#ZimaOS };
-  zimaos_version=${zimaos_version#ZimaOS};
-  os="ZimaOS${zimaos_version:+ $zimaos_version}";
-elif [ -r /etc/truenas_version ]; then
-  truenas_version=;
-  IFS= read -r truenas_version </etc/truenas_version || :;
-  truenas_version=${truenas_version#TrueNAS-SCALE-};
-  truenas_version=${truenas_version#TrueNAS-};
-  truenas_version=${truenas_version#TrueNAS };
-  os="TrueNAS SCALE${truenas_version:+ $truenas_version}";
-elif [ -r /etc/version.freenas ]; then
-  truenas_version=;
-  IFS= read -r truenas_version </etc/version.freenas || :;
-  truenas_version=${truenas_version#TrueNAS-};
-  truenas_version=${truenas_version#TrueNAS };
-  os="TrueNAS CORE${truenas_version:+ $truenas_version}";
+  PRETTY_NAME=;
+  . /etc/zimaos-release;
+  os=${PRETTY_NAME:-ZimaOS};
+elif [ -n "$truenas_os" ]; then
+  os=$truenas_os;
 elif [ -r /etc/casaos/casaos.conf ] || [ -r /etc/casaos.conf ]; then
   os="CasaOS";
 # fnOS is Debian-based and keeps the Debian os-release PRETTY_NAME.
@@ -1233,14 +1245,7 @@ mod tests {
                 "/etc/zimaos-release",
                 "\"$NYATERM_TEST_ROOT/etc/zimaos-release\"",
             )
-            .replace(
-                "/etc/truenas_version",
-                "\"$NYATERM_TEST_ROOT/etc/truenas_version\"",
-            )
-            .replace(
-                "/etc/version.freenas",
-                "\"$NYATERM_TEST_ROOT/etc/version.freenas\"",
-            )
+            .replace("/etc/version", "\"$NYATERM_TEST_ROOT/etc/version\"")
             .replace(
                 "/etc/casaos/casaos.conf",
                 "\"$NYATERM_TEST_ROOT/etc/casaos/casaos.conf\"",
@@ -1417,115 +1422,124 @@ mod tests {
             );
             String::from_utf8(output.stdout).unwrap().trim().to_string()
         };
-        for (label, zimaos, scale, core, casaos, legacy, expected) in [
+        let zimaos_real = "NAME=\"ZimaOS\"\nVERSION_ID=1.4.2\nPRETTY_NAME=\"ZimaOS v1.4.2\"\n";
+        for (label, zimaos, version, casaos, legacy, debian_release, expected) in [
             (
                 "zimaos",
-                Some("v1.4.2\n"),
-                None,
+                Some(zimaos_real),
                 None,
                 false,
                 false,
+                true,
                 "ZimaOS v1.4.2",
             ),
             (
-                "zimaos-branded",
-                Some("ZimaOS v1.4.2\n"),
-                None,
+                "zimaos-no-pretty",
+                Some("NAME=\"ZimaOS\"\nVERSION_ID=1.4.2\n"),
                 None,
                 false,
                 false,
-                "ZimaOS v1.4.2",
+                true,
+                "ZimaOS",
             ),
+            ("zimaos-empty", Some(""), None, false, false, true, "ZimaOS"),
             (
                 "zimaos-beats-casaos",
-                Some("1.4.2\n"),
-                None,
+                Some(zimaos_real),
                 None,
                 true,
                 false,
-                "ZimaOS 1.4.2",
+                true,
+                "ZimaOS v1.4.2",
             ),
             (
                 "truenas-scale",
                 None,
-                Some("TrueNAS-SCALE-25.04.2.6\n"),
+                Some("24.10.2\n"),
+                false,
+                false,
+                true,
+                "TrueNAS SCALE 24.10.2",
+            ),
+            (
+                "truenas-scale-no-newline",
                 None,
+                Some("25.04.0-RC.1"),
                 false,
                 false,
-                "TrueNAS SCALE 25.04.2.6",
+                true,
+                "TrueNAS SCALE 25.04.0-RC.1",
+            ),
+            (
+                "truenas-scale-master",
+                None,
+                Some("24.10-MASTER-20241018-123456\n"),
+                false,
+                false,
+                true,
+                "TrueNAS SCALE 24.10-MASTER-20241018-123456",
+            ),
+            (
+                "truenas-scale-prefixed",
+                None,
+                Some("TrueNAS-SCALE-24.04.2\n"),
+                false,
+                false,
+                true,
+                "TrueNAS SCALE 24.04.2",
             ),
             (
                 "truenas-scale-beats-casaos",
                 None,
                 Some("25.04\n"),
-                None,
                 true,
                 false,
+                true,
                 "TrueNAS SCALE 25.04",
             ),
             (
                 "truenas-core",
                 None,
-                None,
-                Some("TrueNAS-13.0-U6.1"),
+                Some("TrueNAS-13.0-U6.1 (4f588b9e5)\n"),
+                false,
                 false,
                 false,
                 "TrueNAS CORE 13.0-U6.1",
             ),
-            ("zimaos-empty", Some(""), None, None, false, false, "ZimaOS"),
             (
-                "zimaos-no-newline",
-                Some("v1.4.2"),
+                "truenas-core-no-newline",
                 None,
-                None,
+                Some("TrueNAS-13.0-U6.1"),
                 false,
                 false,
-                "ZimaOS v1.4.2",
+                false,
+                "TrueNAS CORE 13.0-U6.1",
             ),
+            ("casaos-modern", None, None, true, false, true, "CasaOS"),
+            ("casaos-legacy", None, None, false, true, true, "CasaOS"),
             (
-                "truenas-scale-empty",
-                None,
-                Some(""),
-                None,
-                false,
-                false,
-                "TrueNAS SCALE",
-            ),
-            (
-                "truenas-scale-no-newline",
-                None,
-                Some("25.04.2.6"),
-                None,
-                false,
-                false,
-                "TrueNAS SCALE 25.04.2.6",
-            ),
-            (
-                "truenas-core-empty",
-                None,
+                "empty-version-debian",
                 None,
                 Some(""),
                 false,
                 false,
-                "TrueNAS CORE",
+                true,
+                "Debian GNU/Linux 12 (bookworm)",
             ),
-            ("casaos-modern", None, None, None, true, false, "CasaOS"),
-            ("casaos-legacy", None, None, None, false, true, "CasaOS"),
         ] {
             let dir = tempfile::Builder::new()
                 .prefix("nyaterm nas probe ")
                 .tempdir()
                 .unwrap();
             let root = dir.path();
-            write(root, "etc/os-release", debian);
+            if debian_release {
+                write(root, "etc/os-release", debian);
+            }
             if let Some(value) = zimaos {
                 write(root, "etc/zimaos-release", value);
             }
-            if let Some(value) = scale {
-                write(root, "etc/truenas_version", value);
-            }
-            if let Some(value) = core {
-                write(root, "etc/version.freenas", value);
+            if let Some(value) = version {
+                write(root, "etc/version", value);
             }
             if casaos {
                 write(root, "etc/casaos/casaos.conf", "");
@@ -1556,7 +1570,7 @@ mod tests {
             .find("/usr/trim/BUILD_VERSION")
             .expect("fnOS marker must be probed");
         let os_release = SYSINFO_SCRIPT
-            .find("/etc/os-release")
+            .find("elif [ -r /etc/os-release ]; then")
             .expect("os-release fallback must remain available");
         assert!(marker < os_release);
     }
@@ -1564,12 +1578,11 @@ mod tests {
     #[test]
     fn nas_markers_are_checked_before_debian_os_release() {
         let os_release = SYSINFO_SCRIPT
-            .find("/etc/os-release")
+            .find("elif [ -r /etc/os-release ]; then")
             .expect("os-release fallback must remain available");
         for marker in [
             "/etc/zimaos-release",
-            "/etc/truenas_version",
-            "/etc/version.freenas",
+            "/etc/version",
             "/etc/casaos/casaos.conf",
             "/etc/casaos.conf",
         ] {
@@ -1586,7 +1599,7 @@ mod tests {
             .find("/etc/rpi-issue")
             .expect("Raspberry Pi OS marker must be probed");
         let os_release = SYSINFO_SCRIPT
-            .find("/etc/os-release")
+            .find("elif [ -r /etc/os-release ]; then")
             .expect("os-release fallback must remain available");
         assert!(marker < os_release);
     }
