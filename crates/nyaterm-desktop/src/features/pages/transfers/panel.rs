@@ -177,12 +177,6 @@ impl TransferPanel {
             scroll.0.borrow_mut().last_item_size = None;
             self.queue_scroll.remeasure();
         }
-        let offset = self.queue_scroll.logical_scroll_top();
-        let anchor = self
-            .snapshot
-            .as_ref()
-            .and_then(|old| old.queue.rows.get(offset.item_ix))
-            .map(|row| row.id.clone());
         self.queue_positions = snapshot
             .queue
             .rows
@@ -191,13 +185,10 @@ impl TransferPanel {
             .map(|(index, row)| (row.id.clone(), index))
             .collect();
         self.queue_updates.clear();
-        self.queue_scroll.reset(snapshot.queue.rows.len());
-        if let Some(index) = anchor.and_then(|id| self.queue_positions.get(&id).copied()) {
-            self.queue_scroll.scroll_to(gpui::ListOffset {
-                item_ix: index,
-                offset_in_item: offset.offset_in_item,
-            });
-        }
+        reset_queue_scroll(&self.queue_scroll, snapshot.queue.rows.len(), |index| {
+            let row = self.snapshot.as_ref()?.queue.rows.get(index)?;
+            self.queue_positions.get(&row.id).copied()
+        });
         self.snapshot = Some(snapshot);
         cx.notify();
     }
@@ -291,6 +282,27 @@ impl Render for TransferPanel {
         // read during a draw, so one app read here would put this panel back on the
         // app's invalidation path and undo the isolation.
         super::transfer_panel(self, window, cx)
+    }
+}
+
+/// A top-aligned reset follows new submissions. Elsewhere keep the same task
+/// in view, falling back to a neighbor if filtering removed the anchor.
+pub(in crate::features) fn reset_queue_scroll(
+    scroll: &gpui::ListState,
+    count: usize,
+    remap: impl Fn(usize) -> Option<usize>,
+) {
+    let offset = scroll.logical_scroll_top();
+    scroll.reset(count);
+    if count == 0 || (offset.item_ix == 0 && offset.offset_in_item <= gpui::px(1.)) {
+        return;
+    }
+    let index = offset.item_ix;
+    if let Some(item_ix) = remap(index)
+        .or_else(|| remap(index + 1))
+        .or_else(|| index.checked_sub(1).and_then(remap))
+    {
+        scroll.scroll_to(gpui::ListOffset { item_ix, ..offset });
     }
 }
 
@@ -2767,6 +2779,33 @@ mod tests {
             });
             div().w(px(self.width)).h(px(240.)).child(queue)
         }
+    }
+
+    #[test]
+    fn queue_follows_submissions_only_at_the_top() {
+        use gpui::{ListAlignment, ListOffset, ListState};
+
+        let scroll = ListState::new(10, ListAlignment::Top, px(100.));
+        super::reset_queue_scroll(&scroll, 15, |i| Some(i + 5));
+        assert_eq!(scroll.logical_scroll_top().item_ix, 0);
+
+        scroll.scroll_to(ListOffset {
+            item_ix: 0,
+            offset_in_item: px(7.),
+        });
+        super::reset_queue_scroll(&scroll, 20, |i| Some(i + 5));
+        assert_eq!(scroll.logical_scroll_top().item_ix, 5);
+        assert_eq!(scroll.logical_scroll_top().offset_in_item, px(7.));
+
+        super::reset_queue_scroll(&scroll, 19, |i| (i != 5).then(|| i - 1));
+        assert_eq!(scroll.logical_scroll_top().item_ix, 5);
+
+        scroll.scroll_to(ListOffset {
+            item_ix: 0,
+            offset_in_item: px(0.),
+        });
+        super::reset_queue_scroll(&scroll, 25, |i| Some(i + 6));
+        assert_eq!(scroll.logical_scroll_top().item_ix, 0);
     }
 
     #[test]

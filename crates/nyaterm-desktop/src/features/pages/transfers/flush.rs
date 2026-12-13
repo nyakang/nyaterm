@@ -303,10 +303,10 @@ impl NyaTermApp {
             )
         });
 
-        let mut ordered = visible
-            .iter()
-            .enumerate()
-            .map(|(index, job)| {
+        let rows: Arc<[TransferJobRowSnapshot]> = visible
+            .into_iter()
+            .rev()
+            .map(|job| {
                 let mut row = job.row_snapshot();
                 if let Some(operation) = self.transfer.file_operation(&job.id) {
                     row.operation_label = Some(format!(
@@ -316,15 +316,9 @@ impl NyaTermApp {
                         operation.target_label
                     ));
                 }
-                (index, row)
+                row
             })
-            .collect::<Vec<_>>();
-        ordered.sort_by(|(left_index, left), (right_index, right)| {
-            transfer_job_display_rank(left.status)
-                .cmp(&transfer_job_display_rank(right.status))
-                .then_with(|| right_index.cmp(left_index))
-        });
-        let rows: Arc<[TransferJobRowSnapshot]> = ordered.into_iter().map(|(_, job)| job).collect();
+            .collect();
 
         TransferQueuePresentation {
             rows,
@@ -336,16 +330,6 @@ impl NyaTermApp {
             selected_job_id: self.transfer.selected_transfer_job_id().map(str::to_string),
             download_path: String::new(),
             focus: self.transfer.queue_focus().clone(),
-        }
-    }
-}
-
-fn transfer_job_display_rank(status: TransferJobStatus) -> u8 {
-    match status {
-        TransferJobStatus::Running | TransferJobStatus::Cancelling => 0,
-        TransferJobStatus::Queued | TransferJobStatus::Paused => 1,
-        TransferJobStatus::Cancelled | TransferJobStatus::Completed | TransferJobStatus::Failed => {
-            2
         }
     }
 }

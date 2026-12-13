@@ -6,6 +6,7 @@ use rust_i18n::t;
 
 use crate::features::file_manager::workspace::{FileManagerQueueFilter, FileManagerWorkspace};
 use crate::features::pages::transfers::format_browser_file_size;
+use crate::features::pages::transfers::panel::reset_queue_scroll;
 use crate::models::{TransferJobKind, TransferJobStatus};
 use crate::theme::ThemePalette;
 
@@ -20,6 +21,7 @@ impl FileManagerWorkspace {
             app.transfer
                 .transfer_jobs()
                 .iter()
+                .rev()
                 .filter_map(|job| {
                     let context = app.transfer.file_operation(&job.id).cloned();
                     (context.is_some() || self.show_all_jobs && job.is_user_transfer())
@@ -36,12 +38,7 @@ impl FileManagerWorkspace {
             .enumerate()
             .map(|(index, row)| (row.id.clone(), index))
             .collect();
-        let old_anchor = self
-            .queue_presentation
-            .rows
-            .get(self.queue_visible_anchor())
-            .map(|row| row.id.clone());
-        self.queue_presentation.visible = rows
+        let visible = rows
             .iter()
             .enumerate()
             .filter(|(_, job)| match self.queue_filter {
@@ -57,22 +54,14 @@ impl FileManagerWorkspace {
                 FileManagerQueueFilter::Failed => job.status == QueueStatus::Failed,
             })
             .map(|(index, _)| index)
-            .collect();
-        let offset = self.queue_presentation.scroll.logical_scroll_top();
-        self.queue_presentation
-            .scroll
-            .reset(self.queue_presentation.visible.len());
-        if let Some(index) = old_anchor.and_then(|id| {
-            self.queue_presentation
-                .visible
-                .iter()
-                .position(|&index| rows[index].id == id)
-        }) {
-            self.queue_presentation.scroll.scroll_to(gpui::ListOffset {
-                item_ix: index,
-                offset_in_item: offset.offset_in_item,
-            });
-        }
+            .collect::<Vec<_>>();
+        let queue = &self.queue_presentation;
+        reset_queue_scroll(&queue.scroll, visible.len(), |index| {
+            let row = queue.rows.get(*queue.visible.get(index)?)?;
+            let position = queue.positions.get(&row.id)?;
+            visible.binary_search(position).ok()
+        });
+        self.queue_presentation.visible = visible;
         self.queue_presentation.active_count = rows
             .iter()
             .filter(|row| {
@@ -95,14 +84,6 @@ impl FileManagerWorkspace {
             .count();
         self.queue_presentation.rows = rows;
         self.queue_presentation.dirty = false;
-    }
-
-    fn queue_visible_anchor(&self) -> usize {
-        self.queue_presentation
-            .visible
-            .get(self.queue_presentation.scroll.logical_scroll_top().item_ix)
-            .copied()
-            .unwrap_or(usize::MAX)
     }
 
     pub(in crate::features) fn update_queue_progress(
