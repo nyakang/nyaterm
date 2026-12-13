@@ -73,12 +73,20 @@ def stage(store, directory: Path, version: str) -> None:
         store.put(f"releases/v{version}/{path.name}", path, immutable=True)
 
 
+def verify_notes(directory: Path, body: str) -> None:
+    for name in ("latest.json", "downloads.json"):
+        notes = json.loads((directory / name).read_text(encoding="utf-8")).get("notes")
+        if not isinstance(notes, str) or notes.strip().splitlines() != body.strip().splitlines():
+            raise ValueError(f"{name} release notes differ from GitHub; rebuild the candidate")
+
+
 def stage_github(directory: Path, version: str) -> None:
     validate_candidate(directory, version)
     tag = f"v{version}"
     info = release(tag)
     if info["tagName"] != tag or info["isPrerelease"] != bool(package_native.parse_version(version)["pre"]) or not info["body"].strip():
         raise ValueError("expected a populated matching release")
+    verify_notes(directory, info["body"])
     expected = {path.name for path in directory.iterdir()}
     existing_names = {item["name"] for item in info["assets"]}
     if existing_names - expected:
@@ -155,6 +163,7 @@ def commit(store, directory: Path, recovery: Path, version: str, *, source_sha: 
     info = view(tag)
     if info["tagName"] != tag or info["isPrerelease"] != bool(package_native.parse_version(version)["pre"]) or not info["body"].strip():
         raise ValueError("release metadata does not match candidate")
+    verify_notes(directory, info["body"])
     with tempfile.TemporaryDirectory() as folder:
         for name, item in state["objects"].items():
             existing = Path(folder) / name

@@ -109,6 +109,20 @@ class DeliveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             release_channel.stage(self.store, self.dist, self.version)
 
+    def test_candidate_notes_must_match_both_manifests_before_upload(self):
+        for name in ("latest.json", "downloads.json"):
+            path = self.dist / name
+            original = path.read_bytes()
+            data = json.loads(original)
+            data["notes"] = "旧说明"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            with patch.object(release_channel, "release", return_value=self.info), \
+                    patch.object(release_channel, "gh") as gh:
+                with self.assertRaisesRegex(ValueError, "release notes differ"):
+                    release_channel.stage_github(self.dist, self.version)
+                gh.assert_not_called()
+            path.write_bytes(original)
+
     def test_github_staging_reads_back_new_assets_and_rejects_different_existing_bytes(self):
         assets = {}
         def gh(*args):

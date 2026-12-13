@@ -461,20 +461,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ "${PUBLISH}" == 'true' || "${RECOVERY_MODE}" == 'repair' ]]; then
+          # A rehearsal may run before a draft exists. API failures must not
+          # silently replace an existing draft with generated commit subjects.
+          tags="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[].tag_name')"
+          if [[ "${PUBLISH}" == 'true' || "${RECOVERY_MODE}" == 'repair' ]] || grep -Fxq "$TAG" <<< "$tags"; then
             gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json body --jq '.body' > release-notes.md
-            [[ -s release-notes.md ]] || { echo 'Draft release body is empty' >&2; exit 1; }
           elif [[ -f "scripts/release/notes/${VERSION}.md" ]]; then
             cp "scripts/release/notes/${VERSION}.md" release-notes.md
           else
-            printf 'NyaTerm %s\n\n' "${VERSION}" > release-notes.md
-            previous_tag="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
-            if [[ -n "${previous_tag}" ]]; then
-              git log --no-merges --format='- %s' "${previous_tag}..HEAD" >> release-notes.md
-            else
-              git log -20 --no-merges --format='- %s' >> release-notes.md
-            fi
+            echo "Create a release draft or provide versioned release notes before signing." >&2
+            exit 1
           fi
+          grep -q '[^[:space:]]' release-notes.md || { echo 'Release notes are empty' >&2; exit 1; }
           echo "published_at=$(git show -s --format=%cI HEAD)" >> "${GITHUB_OUTPUT}"
       - name: Sign and verify legacy updater artifacts
         if: needs.preflight.outputs.recovery_mode != 'signed'
