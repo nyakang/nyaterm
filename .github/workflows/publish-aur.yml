@@ -146,7 +146,7 @@ jobs:
           options=(!debug)
           depends=('dbus' 'fontconfig' 'freetype2' 'gdk-pixbuf2' 'glib2' 'gtk3' 'hicolor-icon-theme' 'libx11' 'libxcb' 'libxkbcommon' 'libxkbcommon-x11' 'openssl' 'systemd-libs' 'wayland' 'zstd')
           optdepends=('vulkan-icd-loader: Vulkan loader required by GPUI' 'vulkan-driver: hardware-specific Vulkan implementation')
-          source=("LICENSE::$url/raw/v$pkgver/LICENSE")
+          source=("nyaterm-$pkgver-LICENSE::https://raw.githubusercontent.com/nyakang/nyaterm/v$pkgver/LICENSE")
           source_x86_64=("$pkgname-$pkgver-x86_64.deb::$url/releases/download/v$pkgver/NyaTerm_{shell_version}_linux_x64.deb")
           source_aarch64=("$pkgname-$pkgver-aarch64.deb::$url/releases/download/v$pkgver/NyaTerm_{shell_version}_linux_arm64.deb")
           sha256sums=('{os.environ["LICENSE_SHA"]}')
@@ -163,7 +163,7 @@ jobs:
             bsdtar -xf data.tar.* -C "$pkgdir"
             install -d "$pkgdir/usr/bin" "$pkgdir/usr/share/licenses/$pkgname"
             ln -s /opt/nyaterm/nyaterm "$pkgdir/usr/bin/nyaterm"
-            install -m644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+            install -m644 "$srcdir/nyaterm-$pkgver-LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
           }}
           '''
           Path("aur/PKGBUILD").write_text("\n".join(line[10:] if line.startswith("          ") else line for line in text.splitlines()) + "\n")
