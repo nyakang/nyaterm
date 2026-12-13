@@ -1,0 +1,47 @@
+name: Restore stable v2.1.2 notes
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  restore:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    concurrency: release-channel-stable
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore only the two stable channel notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          gh release download v2.1.2 -p '*.json' -D fixed
+          PYTHONPATH=scripts/release python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from release_io import R2, release
+          from artifact_catalog import sha256
+          store = R2()
+          notes = release("v2.1.2")["body"]
+          files = {
+            "latest.json": ("e54cc7a24e963f2c20b91297d936e46238acf5e0f9a0128803f50b2bd0d7d9be", "f9a242bc5ca0b25b5c923dfacd2130088c2c82fab52854f78a20141b53d3eace"),
+            "downloads.json": ("a060a66ed31250254eeaf63c454d0426b12ad965bc849165dd6322000da34134", "33a97759624db37f527869ff89dbd1bee7f543e41516e072113ee39587606bac")
+          }
+          for key, (old, new) in files.items():
+              path = Path(key)
+              fixed = Path("fixed") / key
+              if not store.fetch(key, path) or sha256(path) not in (old, new) or sha256(fixed) != new:
+                  raise ValueError("unexpected channel contents")
+              expected = json.loads(path.read_bytes())
+              expected["notes"] = notes
+              if expected != json.loads(fixed.read_bytes()):
+                  raise ValueError("unexpected change beyond notes")
+          for key in files:
+              store.put(key, Path("fixed") / key)
+          PY
