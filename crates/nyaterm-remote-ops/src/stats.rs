@@ -522,8 +522,31 @@ fi;
 [ -n "$uptime_sec" ] || uptime_sec=0;
 
 os=unknown;
+# NAS appliances often keep a vendor marker beside, or instead of, the Debian
+# os-release they are based on. Check the most specific markers first.
+if [ -r /etc/zimaos-release ]; then
+  zimaos_version=;
+  IFS= read -r zimaos_version </etc/zimaos-release || :;
+  zimaos_version=${zimaos_version#ZimaOS };
+  zimaos_version=${zimaos_version#ZimaOS};
+  os="ZimaOS${zimaos_version:+ $zimaos_version}";
+elif [ -r /etc/truenas_version ]; then
+  truenas_version=;
+  IFS= read -r truenas_version </etc/truenas_version || :;
+  truenas_version=${truenas_version#TrueNAS-SCALE-};
+  truenas_version=${truenas_version#TrueNAS-};
+  truenas_version=${truenas_version#TrueNAS };
+  os="TrueNAS SCALE${truenas_version:+ $truenas_version}";
+elif [ -r /etc/version.freenas ]; then
+  truenas_version=;
+  IFS= read -r truenas_version </etc/version.freenas || :;
+  truenas_version=${truenas_version#TrueNAS-};
+  truenas_version=${truenas_version#TrueNAS };
+  os="TrueNAS CORE${truenas_version:+ $truenas_version}";
+elif [ -r /etc/casaos/casaos.conf ] || [ -r /etc/casaos.conf ]; then
+  os="CasaOS";
 # fnOS is Debian-based and keeps the Debian os-release PRETTY_NAME.
-if [ -r /usr/trim/BUILD_VERSION ]; then
+elif [ -r /usr/trim/BUILD_VERSION ]; then
   fnos_version=;
   IFS= read -r fnos_version </usr/trim/BUILD_VERSION || :;
   os="fnOS${fnos_version:+ $fnos_version}";
@@ -1193,10 +1216,7 @@ mod tests {
             })
     }
 
-    #[test]
-    fn os_probe_preserves_versions_and_prefers_platform_markers() {
-        use std::process::Command;
-
+    fn os_probe_command() -> String {
         // Run the production OS probe against isolated marker files, including
         // a path with spaces, without reading or changing the host OS identity.
         let probe = SYSINFO_SCRIPT
@@ -1209,8 +1229,32 @@ mod tests {
         let probe = probe
             .replace("/usr/trim", "\"$NYATERM_TEST_ROOT/usr/trim\"")
             .replace("/etc/rpi-issue", "\"$NYATERM_TEST_ROOT/etc/rpi-issue\"")
+            .replace(
+                "/etc/zimaos-release",
+                "\"$NYATERM_TEST_ROOT/etc/zimaos-release\"",
+            )
+            .replace(
+                "/etc/truenas_version",
+                "\"$NYATERM_TEST_ROOT/etc/truenas_version\"",
+            )
+            .replace(
+                "/etc/version.freenas",
+                "\"$NYATERM_TEST_ROOT/etc/version.freenas\"",
+            )
+            .replace(
+                "/etc/casaos/casaos.conf",
+                "\"$NYATERM_TEST_ROOT/etc/casaos/casaos.conf\"",
+            )
+            .replace("/etc/casaos.conf", "\"$NYATERM_TEST_ROOT/etc/casaos.conf\"")
             .replace("/etc/os-release", "\"$NYATERM_TEST_ROOT/etc/os-release\"");
-        let command = format!("os=unknown;\n{probe}\nprintf \"%s\\n\" \"$os\"\n");
+        format!("os=unknown;\n{probe}\nprintf \"%s\\n\" \"$os\"\n")
+    }
+
+    #[test]
+    fn os_probe_preserves_versions_and_prefers_platform_markers() {
+        use std::process::Command;
+
+        let command = os_probe_command();
         let debian = "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nVERSION=\"12 (bookworm)\"\nVERSION_ID=12\n";
         let shell = test_shell();
         for (label, fnos, build, rpi, release, expected) in [
@@ -1334,6 +1378,130 @@ mod tests {
     }
 
     #[test]
+    fn nas_markers_project_vendor_names_and_versions() {
+        use std::process::Command;
+
+        let command = os_probe_command();
+        let shell = test_shell();
+        let debian = "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\n";
+        let write = |root: &std::path::Path, path: &str, value: &str| {
+            let full = root.join(path);
+            if let Some(parent) = full.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(full, value).unwrap();
+        };
+        for (label, zimaos, scale, core, casaos, legacy, expected) in [
+            (
+                "zimaos",
+                Some("v1.4.2\n"),
+                None,
+                None,
+                false,
+                false,
+                "ZimaOS v1.4.2",
+            ),
+            (
+                "zimaos-branded",
+                Some("ZimaOS v1.4.2\n"),
+                None,
+                None,
+                false,
+                false,
+                "ZimaOS v1.4.2",
+            ),
+            (
+                "zimaos-beats-casaos",
+                Some("1.4.2\n"),
+                None,
+                None,
+                true,
+                false,
+                "ZimaOS 1.4.2",
+            ),
+            (
+                "truenas-scale",
+                None,
+                Some("TrueNAS-SCALE-25.04.2.6\n"),
+                None,
+                false,
+                false,
+                "TrueNAS SCALE 25.04.2.6",
+            ),
+            (
+                "truenas-scale-beats-casaos",
+                None,
+                Some("25.04\n"),
+                None,
+                true,
+                false,
+                "TrueNAS SCALE 25.04",
+            ),
+            (
+                "truenas-core",
+                None,
+                None,
+                Some("TrueNAS-13.0-U6.1"),
+                false,
+                false,
+                "TrueNAS CORE 13.0-U6.1",
+            ),
+            ("casaos-modern", None, None, None, true, false, "CasaOS"),
+            ("casaos-legacy", None, None, None, false, true, "CasaOS"),
+        ] {
+            let dir = tempfile::Builder::new()
+                .prefix("nyaterm nas probe ")
+                .tempdir()
+                .unwrap();
+            let root = dir.path();
+            write(root, "etc/os-release", debian);
+            if let Some(value) = zimaos {
+                write(root, "etc/zimaos-release", value);
+            }
+            if let Some(value) = scale {
+                write(root, "etc/truenas_version", value);
+            }
+            if let Some(value) = core {
+                write(root, "etc/version.freenas", value);
+            }
+            if casaos {
+                write(root, "etc/casaos/casaos.conf", "");
+            }
+            if legacy {
+                write(root, "etc/casaos.conf", "");
+            }
+            let output = Command::new(&shell)
+                .args(["-c", &command])
+                .env(
+                    "NYATERM_TEST_ROOT",
+                    root.to_string_lossy().replace('\\', "/"),
+                )
+                .env("VERSION", "stale")
+                .env("VERSION_ID", "stale")
+                .env(
+                    "PATH",
+                    if cfg!(windows) {
+                        shell.parent().unwrap().as_os_str().to_os_string()
+                    } else {
+                        std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into())
+                    },
+                )
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{label}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(
+                String::from_utf8(output.stdout).unwrap().trim(),
+                expected,
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
     fn fnos_marker_is_checked_before_debian_os_release() {
         let marker = SYSINFO_SCRIPT
             .find("/usr/trim/BUILD_VERSION")
@@ -1342,6 +1510,25 @@ mod tests {
             .find("/etc/os-release")
             .expect("os-release fallback must remain available");
         assert!(marker < os_release);
+    }
+
+    #[test]
+    fn nas_markers_are_checked_before_debian_os_release() {
+        let os_release = SYSINFO_SCRIPT
+            .find("/etc/os-release")
+            .expect("os-release fallback must remain available");
+        for marker in [
+            "/etc/zimaos-release",
+            "/etc/truenas_version",
+            "/etc/version.freenas",
+            "/etc/casaos/casaos.conf",
+            "/etc/casaos.conf",
+        ] {
+            let index = SYSINFO_SCRIPT
+                .find(marker)
+                .unwrap_or_else(|| panic!("{marker} marker must be probed"));
+            assert!(index < os_release, "{marker} must precede os-release");
+        }
     }
 
     #[test]

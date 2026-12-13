@@ -122,6 +122,16 @@ const SYSTEM_ICONS: &[(&str, IconDef)] = &[
     ("android", IconDef::full_color("color/os/android.svg")),
     ("linux", IconDef::full_color("color/os/linux.svg")),
     ("fnos", IconDef::full_color("color/os/fnos.svg")),
+    ("zimaos", IconDef::full_color("color/os/zimaos.svg")),
+    (
+        "truenas-scale",
+        IconDef::full_color("color/os/truenas-scale.svg"),
+    ),
+    (
+        "truenas-core",
+        IconDef::full_color("color/os/truenas-core.svg"),
+    ),
+    ("casaos", IconDef::full_color("color/os/casaos.svg")),
     ("ubuntu", IconDef::full_color("color/os/ubuntu.svg")),
     ("debian", IconDef::full_color("color/os/debian.svg")),
     ("centos", IconDef::full_color("color/os/centos.svg")),
@@ -391,6 +401,10 @@ mod tests {
             "gentoo",
             "raspberrypi",
             "fnos",
+            "zimaos",
+            "truenas-scale",
+            "truenas-core",
+            "casaos",
         ];
         let mut paths: Vec<_> = distros
             .iter()
