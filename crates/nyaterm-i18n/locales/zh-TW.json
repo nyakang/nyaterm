@@ -5176,6 +5176,7 @@
     "searchReachedLast": "已到最後一個相符項目（%{current}/%{total}）",
     "searchMatchStatus": "相符項目 %{current}/%{total}",
     "searchWrapAround": "循環尋找",
+    "searchInSelection": "在選取範圍中尋找",
     "searchWholeWord": "整詞符合",
     "selectAll": "全選",
     "translate": "翻譯",

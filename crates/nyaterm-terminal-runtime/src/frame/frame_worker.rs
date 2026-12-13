@@ -366,10 +366,11 @@ impl TerminalFrameSession {
             };
             let occurrences = self
                 .screen
-                .search_grid_occurrences_in_absolute_range(
+                .search_grid_occurrences_in_selection(
                     &visible_query,
                     absolute_start..absolute_end,
                     TerminalSearchRangeMode::Intersects,
+                    key.scope,
                 )
                 .map_err(|error| error.to_string());
             let overflow = occurrences

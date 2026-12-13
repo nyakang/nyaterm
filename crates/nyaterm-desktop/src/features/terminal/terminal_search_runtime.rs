@@ -9,6 +9,7 @@ use crate::models::{
 use crate::terminal::TerminalBufferMatch;
 use futures::StreamExt as _;
 use gpui::{Context, KeyDownEvent, Window};
+use nyaterm_terminal::search::TerminalSearchSelection;
 use rust_i18n::t;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -108,6 +109,7 @@ impl NyaTermApp {
         next: &str,
         cx: &mut Context<Self>,
     ) {
+        self.terminal.search.scope = None;
         let query = std::mem::take(&mut self.terminal.search.query);
         if let Some(previous) = previous {
             if !query.is_empty() {
@@ -150,6 +152,7 @@ impl NyaTermApp {
             }
         }
         self.terminal.search.open = false;
+        self.terminal.search.scope = None;
         self.terminal.search.active_index = 0;
         self.forget_text_inputs("terminal.search.");
         self.terminal.search.refresh_task = None;
@@ -158,8 +161,41 @@ impl NyaTermApp {
         cx.notify();
     }
 
+    pub(super) fn available_search_selection(&self) -> Option<TerminalSearchSelection> {
+        let id = self.session.active_id()?;
+        let state = &self.terminal.selection;
+        if state.session_id.as_deref() != Some(id) {
+            return None;
+        }
+        let history = self.terminal.view.views.get(id)?.history_state();
+        let scope = TerminalSearchSelection::capture(
+            state.selection?,
+            state.source_history.unwrap_or(history),
+        )?;
+        scope.resolve(history)?;
+        Some(scope)
+    }
+
+    pub(super) fn toggle_terminal_search_selection(&mut self, cx: &mut Context<Self>) {
+        if self.terminal.search.scope.is_none() {
+            let Some(scope) = self.available_search_selection() else {
+                return;
+            };
+            self.terminal.search.scope = self.session.active_id_owned().map(|id| (id, scope));
+        } else {
+            self.terminal.search.scope = None;
+        }
+        self.terminal.search.active_index = 0;
+        self.refresh_terminal_search_state(cx);
+    }
+
     pub(in crate::features) fn refresh_terminal_search_state(&mut self, cx: &mut Context<Self>) {
         self.terminal.search.initial_anchor = self.session.active_id().and_then(|id| {
+            if let Some((_, scope)) = self.terminal.search.scope.as_ref() {
+                let history = self.terminal.view.views.get(id)?.history_state();
+                let start = scope.resolve(history)?.ordered().0;
+                return Some((start.line, start.col));
+            }
             if self.terminal.selection.session_id.as_deref() == Some(id)
                 && let Some(selection) = self.terminal.selection.selection
             {
@@ -214,7 +250,13 @@ impl NyaTermApp {
         if query.is_empty() {
             return None;
         }
+        let scope = match &self.terminal.search.scope {
+            Some((id, scope)) if self.session.active_id()? == id => Some(*scope),
+            Some(_) => return None,
+            None => None,
+        };
         Some(TerminalFrameSearchKey {
+            scope,
             query: query.to_string(),
             case_sensitive: self.terminal.search.case_sensitive,
             regex: self.terminal.search.regex,
@@ -383,6 +425,7 @@ impl NyaTermApp {
             return Ok(TerminalSelectedOccurrenceMatches::default());
         };
         let key = TerminalFrameSearchKey {
+            scope: None,
             query: query.clone(),
             case_sensitive: true,
             regex: false,
@@ -901,6 +944,23 @@ mod tests {
                 assert!(search_focus.is_focused(window));
             });
         }
+        window.update(|_, cx| {
+            app.update(cx, |app, cx| {
+                app.toggle_terminal_search_selection(cx);
+                assert!(app.terminal.search.scope.is_none());
+                app.terminal.selection.session_id = Some("s1".into());
+                app.terminal.selection.selection = Some(TerminalSelection::from_range(
+                    TerminalBufferCellPos::new(0, 2),
+                    TerminalBufferCellPos::new(0, 4),
+                ));
+                app.toggle_terminal_search_selection(cx);
+                let locked = app.terminal_search_key().unwrap().scope.unwrap();
+                app.terminal.selection.selection = None;
+                assert_eq!(app.terminal_search_key().unwrap().scope, Some(locked));
+                app.toggle_terminal_search_selection(cx);
+                assert!(app.terminal.search.scope.is_none());
+            });
+        });
         window.simulate_keystrokes("tab");
         window.update(|_, cx| assert!(app.read(cx).terminal.search.open));
         window.simulate_keystrokes("escape");
@@ -997,6 +1057,7 @@ mod tests {
     #[test]
     fn selected_occurrence_promotes_visible_result_to_full_buffer_result() {
         let key = TerminalFrameSearchKey {
+            scope: None,
             query: "address".to_string(),
             case_sensitive: true,
             regex: false,
