@@ -184,6 +184,18 @@ fn approval_rechecks_live_scope_and_execution_disabled_before_dispatch(
 }
 
 #[test]
+fn inline_image_exceeding_text_limit_stays_in_one_response() {
+    let mut state = CapabilityRuntimeState::default();
+    let value =
+        json!({"mimeType":"image/png","data":"AAAA".repeat(MAX_INLINE_OUTPUT_BYTES / 4 + 1)});
+    let result = state
+        .protect_output("mcp", tool::SFTP_READ_IMAGE, value.clone())
+        .unwrap();
+    assert_eq!(result, value);
+    assert!(state.outputs.is_empty());
+}
+
+#[test]
 fn runtime_pages_utf8_output_per_owner_and_revokes_only_expired_credentials() {
     let mut state = CapabilityRuntimeState::default();
     let value = json!({"output":"猫".repeat(MAX_INLINE_OUTPUT_BYTES),"exitCode":null,"durationMs":1,"timedOut":false,"sourceTruncated":false});

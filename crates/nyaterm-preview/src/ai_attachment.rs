@@ -16,42 +16,8 @@ pub fn prepare(
 ) -> Result<(AiAttachment, Option<RasterImage>), AttachmentError> {
     let format = image::guess_format(&bytes).ok();
     if let Some(format) = format {
-        if bytes.len() > attachments::MAX_IMAGE_BYTES {
-            return Err(AttachmentError::ImageSize);
-        }
-        let mime = match format {
-            ImageFormat::Png => "image/png",
-            ImageFormat::Jpeg => "image/jpeg",
-            ImageFormat::WebP => "image/webp",
-            _ => return Err(AttachmentError::Unsupported),
-        };
-        let (width, height) = ImageReader::with_format(Cursor::new(&bytes), format)
-            .into_dimensions()
-            .map_err(|_| AttachmentError::InvalidImage)?;
-        if width == 0
-            || height == 0
-            || u64::from(width) * u64::from(height) > attachments::MAX_IMAGE_PIXELS
-        {
-            return Err(AttachmentError::InvalidImage);
-        }
-        let animated = match format {
-            ImageFormat::WebP => image::codecs::webp::WebPDecoder::new(Cursor::new(&bytes))
-                .map_err(|_| AttachmentError::InvalidImage)?
-                .has_animation(),
-            ImageFormat::Png => image::codecs::png::PngDecoder::new(Cursor::new(&bytes))
-                .map_err(|_| AttachmentError::InvalidImage)?
-                .is_apng()
-                .map_err(|_| AttachmentError::InvalidImage)?,
-            _ => false,
-        };
-        if animated {
-            return Err(AttachmentError::InvalidImage);
-        }
-        let mut reader = ImageReader::with_format(Cursor::new(&bytes), format);
-        let mut limits = image::Limits::default();
-        limits.max_alloc = Some(128 * 1024 * 1024);
-        reader.limits(limits);
-        let decoded = reader.decode().map_err(|_| AttachmentError::InvalidImage)?;
+        let (mime, decoded) = decode_static_image(&bytes, format)?;
+        let (width, height) = (decoded.width(), decoded.height());
         let thumbnail = decoded
             .thumbnail(width.min(1024), height.min(768))
             .into_rgba8();
@@ -90,9 +56,75 @@ pub fn prepare(
     }
 }
 
+/// Validate the actual image data without allocating a thumbnail.
+pub fn static_image_mime(bytes: &[u8]) -> Result<&'static str, AttachmentError> {
+    let format = image::guess_format(bytes).map_err(|_| AttachmentError::Unsupported)?;
+    decode_static_image(bytes, format).map(|(mime, _)| mime)
+}
+
+fn decode_static_image(
+    bytes: &[u8],
+    format: ImageFormat,
+) -> Result<(&'static str, image::DynamicImage), AttachmentError> {
+    if bytes.len() > attachments::MAX_IMAGE_BYTES {
+        return Err(AttachmentError::ImageSize);
+    }
+    let mime = match format {
+        ImageFormat::Png => "image/png",
+        ImageFormat::Jpeg => "image/jpeg",
+        ImageFormat::WebP => "image/webp",
+        _ => return Err(AttachmentError::Unsupported),
+    };
+    let (width, height) = ImageReader::with_format(Cursor::new(bytes), format)
+        .into_dimensions()
+        .map_err(|_| AttachmentError::InvalidImage)?;
+    if width == 0
+        || height == 0
+        || u64::from(width) * u64::from(height) > attachments::MAX_IMAGE_PIXELS
+    {
+        return Err(AttachmentError::InvalidImage);
+    }
+    let animated = match format {
+        ImageFormat::WebP => image::codecs::webp::WebPDecoder::new(Cursor::new(bytes))
+            .map_err(|_| AttachmentError::InvalidImage)?
+            .has_animation(),
+        ImageFormat::Png => image::codecs::png::PngDecoder::new(Cursor::new(bytes))
+            .map_err(|_| AttachmentError::InvalidImage)?
+            .is_apng()
+            .map_err(|_| AttachmentError::InvalidImage)?,
+        _ => false,
+    };
+    if animated {
+        return Err(AttachmentError::InvalidImage);
+    }
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    let decoded = reader.decode().map_err(|_| AttachmentError::InvalidImage)?;
+    Ok((mime, decoded))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::prepare;
+    use super::{prepare, static_image_mime};
+
+    #[test]
+    fn inline_images_require_decodable_static_bytes() {
+        for (format, mime) in [
+            (image::ImageFormat::Png, "image/png"),
+            (image::ImageFormat::Jpeg, "image/jpeg"),
+            (image::ImageFormat::WebP, "image/webp"),
+        ] {
+            let mut buffer = std::io::Cursor::new(Vec::new());
+            image::DynamicImage::new_rgb8(2, 2)
+                .write_to(&mut buffer, format)
+                .unwrap();
+            assert_eq!(static_image_mime(buffer.get_ref()).unwrap(), mime);
+            assert!(static_image_mime(&buffer.get_ref()[..12]).is_err());
+        }
+        assert!(static_image_mime(b"plain text").is_err());
+    }
     use image::{DynamicImage, ImageFormat};
     use nyaterm_core::ai::attachments::AttachmentError;
     use std::io::Cursor;

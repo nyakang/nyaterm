@@ -163,7 +163,11 @@ impl NyaTermApp {
                     self.mcp_recent_output(&scope, &args.session_id, args.lines.unwrap_or(100)),
                 );
             }
-            tool::SFTP_HOME | tool::SFTP_LIST | tool::SFTP_STAT | tool::SFTP_READ_TEXT => {
+            tool::SFTP_HOME
+            | tool::SFTP_LIST
+            | tool::SFTP_STAT
+            | tool::SFTP_READ_TEXT
+            | tool::SFTP_READ_IMAGE => {
                 self.dispatch_mcp_sftp_read(request, &scope, cx);
             }
             tool::SFTP_UPLOAD | tool::SFTP_DOWNLOAD => self.dispatch_mcp_transfer(request, cx),

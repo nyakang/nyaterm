@@ -400,7 +400,13 @@ mod tests {
         // advertise tools/list_changed) a permanently degraded tool set. A
         // feature-advertising host must therefore be reflected in the FIRST
         // tools/list response, before any tool call.
-        for (upload, download) in [(false, false), (true, false), (false, true), (true, true)] {
+        for (upload, download, image) in [
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (true, true, true),
+            (false, false, true),
+        ] {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
             let bridge_task = tokio::spawn(async move {
@@ -412,7 +418,7 @@ mod tests {
                     let result = match request.method.as_str() {
                         "auth" => json!({
                             "authenticated": true,
-                            "features": ([Some("client_resume"), Some("mcp_lifecycle"), Some("connection_targets"), upload.then_some("file_upload"), download.then_some("file_download")].into_iter().flatten().collect::<Vec<_>>())
+                            "features": ([Some("client_resume"), Some("mcp_lifecycle"), Some("connection_targets"), upload.then_some("file_upload"), download.then_some("file_download"), image.then_some("sftp_read_image")].into_iter().flatten().collect::<Vec<_>>())
                         }),
                         "client.attach" => {
                             assert!(request.params["resumeToken"].is_null());
@@ -420,13 +426,18 @@ mod tests {
                         }
                         "client.identify" => json!({ "identified": true }),
                         "capability.execute" => {
-                            assert!(download);
-                            assert_eq!(request.params["tool"], tool::SFTP_DOWNLOAD);
-                            assert_eq!(
-                                request.params["arguments"]["remotePath"],
-                                "/srv/report.zip"
-                            );
-                            json!({"jobId":"download-1", "target":{"type":"connection","connectionId":"host"}, "status":"queued", "bytesTransferred":0, "totalBytes":null})
+                            if request.params["tool"] == tool::SFTP_READ_IMAGE {
+                                assert!(image);
+                                json!({"mimeType":"image/png","data":"iVBORw0KGgo="})
+                            } else {
+                                assert!(download);
+                                assert_eq!(request.params["tool"], tool::SFTP_DOWNLOAD);
+                                assert_eq!(
+                                    request.params["arguments"]["remotePath"],
+                                    "/srv/report.zip"
+                                );
+                                json!({"jobId":"download-1", "target":{"type":"connection","connectionId":"host"}, "status":"queued", "bytesTransferred":0, "totalBytes":null})
+                            }
                         }
                         other => panic!("unexpected bridge method: {other}"),
                     };
@@ -486,14 +497,38 @@ mod tests {
             let expected = MCP_TOOL_REGISTRY
                 .iter()
                 .filter(|definition| {
-                    nyaterm_mcp_protocol::transfers::transfer_tool_supported(
-                        definition.tool,
-                        upload,
-                        download,
-                    )
+                    (image || definition.tool != tool::SFTP_READ_IMAGE)
+                        && nyaterm_mcp_protocol::transfers::transfer_tool_supported(
+                            definition.tool,
+                            upload,
+                            download,
+                        )
                 })
                 .count();
             assert_eq!(tools.len(), expected);
+            assert_eq!(
+                tools
+                    .iter()
+                    .any(|item| item["name"] == tool::SFTP_READ_IMAGE),
+                image
+            );
+            send_client_message(&mut client_writer, &json!({
+                "jsonrpc":"2.0", "id":5, "method":"tools/call",
+                "params":{"name":"sftp_read_image", "arguments":{"sessionId":"s","path":"/tmp/image.png"}}
+            }).to_string()).await;
+            let called = receive_response(&mut client_lines, 5).await;
+            if image {
+                assert_eq!(
+                    called["result"]["content"],
+                    json!([{"type":"image","mimeType":"image/png","data":"iVBORw0KGgo="}])
+                );
+                assert!(called["result"]["structuredContent"].is_null());
+            } else {
+                assert_eq!(
+                    called["result"]["structuredContent"]["code"],
+                    "unsupported_capability"
+                );
+            }
             assert_eq!(
                 tools.iter().any(|item| item["name"] == tool::SFTP_UPLOAD),
                 upload

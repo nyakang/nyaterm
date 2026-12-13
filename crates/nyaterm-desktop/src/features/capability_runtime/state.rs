@@ -66,7 +66,10 @@ impl CapabilityRuntimeState {
     ) -> Result<Value, RpcError> {
         validate_tool_result(tool_name, &value)
             .map_err(|_| rpc_failure("internal_error", "Invalid capability result."))?;
-        if matches!(tool_name, tool::OUTPUT_READ | tool::TERMINAL_POLL) {
+        if matches!(
+            tool_name,
+            tool::OUTPUT_READ | tool::TERMINAL_POLL | tool::SFTP_READ_IMAGE
+        ) {
             return Ok(value);
         }
         let text = serde_json::to_string(&value)

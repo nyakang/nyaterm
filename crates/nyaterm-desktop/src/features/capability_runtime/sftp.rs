@@ -3,13 +3,14 @@ use super::rpc::to_value_string;
 use crate::features::NyaTermApp;
 use crate::features::mcp::server::rpc_failure;
 use crate::features::runtime_jobs::await_blocking_result;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use gpui::Context;
 use nyaterm_core::capabilities::CapabilityScopeSnapshot;
 use nyaterm_files::sftp::SftpFileEntry as TransportFileEntry;
 use nyaterm_mcp_protocol::{
-    MutationResult, PathArgs, SftpChmodArgs, SftpFileEntry, SftpHomeResult, SftpMkdirArgs,
-    SftpReadTextArgs, SftpReadTextResult, SftpRenameArgs, SftpStatResult, SftpWriteTextArgs,
-    SftpWriteTextResult, tool,
+    MAX_IMAGE_READ_BYTES, MutationResult, PathArgs, SftpChmodArgs, SftpFileEntry, SftpHomeResult,
+    SftpMkdirArgs, SftpReadImageResult, SftpReadTextArgs, SftpReadTextResult, SftpRenameArgs,
+    SftpStatResult, SftpWriteTextArgs, SftpWriteTextResult, tool,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -78,6 +79,40 @@ impl NyaTermApp {
                             .map_or_else(String::new, |value| value.to_string()),
                         mtime: value.modified_at.map_or(0, u64::from),
                         atime: value.accessed_at.map_or(0, u64::from),
+                    })
+                }
+                tool::SFTP_READ_IMAGE => {
+                    let args = serde_json::from_value::<PathArgs>(arguments)
+                        .map_err(|error| error.to_string())?;
+                    let properties = service
+                        .file_properties(&args.path)
+                        .map_err(|error| error.to_string())?;
+                    if properties.file_type != nyaterm_files::sftp::SftpFileType::File {
+                        return Err("Expected a regular image file.".into());
+                    }
+                    let size = properties
+                        .size
+                        .filter(|size| (1..=u64::from(MAX_IMAGE_READ_BYTES)).contains(size))
+                        .ok_or("Expected a nonempty image of known size up to 1 MiB.")?;
+                    // Bound the read even if the file grows after stat.
+                    let token = cancellation.clone();
+                    let bytes = service
+                        .read_chunk(
+                            &args.path,
+                            0,
+                            (size as u32 + 1).min(MAX_IMAGE_READ_BYTES),
+                            std::sync::Arc::new(move || token.is_cancelled()),
+                        )
+                        .map_err(|error| error.to_string())?;
+                    if bytes.len() as u64 != size {
+                        return Err("Image size changed during read.".into());
+                    }
+                    let mime = nyaterm_preview::ai_attachment::static_image_mime(&bytes).map_err(
+                        |_| "Expected a valid static PNG, JPEG or WebP image up to 16 megapixels.",
+                    )?;
+                    to_value_string(SftpReadImageResult {
+                        mime_type: mime.into(),
+                        data: STANDARD.encode(bytes),
                     })
                 }
                 tool::SFTP_READ_TEXT => {
