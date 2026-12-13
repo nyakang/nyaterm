@@ -268,11 +268,13 @@ impl Render for FileManagerWorkspace {
                     cx.notify();
                 }
                 if let Some((pane, column, x, width)) = this.column_resize {
-                    this.pane_mut(pane).column_widths.set(
-                        column,
-                        px((f32::from(width) + f32::from(event.position.x) - x).clamp(72., 2000.)),
-                    );
-                    cx.notify();
+                    let delta = f32::from(event.position.x) - x;
+                    let viewport = this.pane_width(pane) - 2.;
+                    if delta != 0. || this.pane(pane).fixed_column_widths {
+                        this.pane_mut(pane)
+                            .resize_column(column, width + px(delta), viewport);
+                        cx.notify();
+                    }
                 }
                 if let Some((y, height)) = this.queue_resize {
                     this.queue_height = (height + y - f32::from(event.position.y)).clamp(80., 600.);

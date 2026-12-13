@@ -8,8 +8,8 @@ use crate::features::transfers::file_open::FileOpenMode;
 use crate::features::transfers::file_operations::FileTransferOperation;
 use crate::theme::ThemePalette;
 use gpui::{
-    AnyElement, Context, CursorStyle, DragMoveEvent, IntoElement, MouseButton, MouseDownEvent,
-    SharedString, div, prelude::*, px, rgb, uniform_list,
+    AnyElement, Context, DragMoveEvent, IntoElement, MouseButton, MouseDownEvent, SharedString,
+    div, prelude::*, px, rgb, uniform_list,
 };
 use nyaterm_files::file_browser::listing::{FileBrowserSortColumn, FileBrowserSortDirection};
 use nyaterm_files::sftp::SftpFileEntry;
@@ -64,7 +64,11 @@ impl FileManagerWorkspace {
         let entries = self.current_visible(pane, cx);
         let state = self.pane(pane);
         let columns = state.table_columns(self.pane_width(pane) - 2.);
-        let width: f32 = columns.iter().map(|(_, width)| f32::from(*width)).sum();
+        let width = columns
+            .iter()
+            .map(|(_, width)| f32::from(*width))
+            .sum::<f32>()
+            .max(self.pane_width(pane) - 2.);
         let row_height = self.ui_metrics.file_row_height()
             + self.ui_metrics.choose(state.row_height as f32 - 30., 0.);
         let scroll = state.list_scroll.clone();
@@ -339,24 +343,44 @@ impl FileManagerWorkspace {
                     this.save_layout(window, cx);
                     cx.notify();
                 }));
+            let resize_id = SharedString::from(format!(
+                "fm-resize-{}-{}",
+                pane.as_str(),
+                column_key(column)
+            ));
+            let resizing = self
+                .column_resize
+                .is_some_and(|(side, active, _, _)| side == pane && active == column);
             label = label.child(
                 div()
-                    .id(SharedString::from(format!(
-                        "fm-resize-{}-{}",
-                        pane.as_str(),
-                        column_key(column)
-                    )))
+                    .id(resize_id.clone())
+                    .group(resize_id.clone())
                     .absolute()
                     .right_0()
                     .top_0()
                     .bottom_0()
-                    .w(px(5.))
-                    .cursor(CursorStyle::ResizeLeftRight)
+                    .w(px(7.))
+                    .cursor_col_resize()
+                    .child(
+                        div()
+                            .absolute()
+                            .right_0()
+                            .top(px(4.))
+                            .bottom(px(4.))
+                            .w(px(1.))
+                            .bg(rgb(if resizing {
+                                palette.primary
+                            } else {
+                                palette.border
+                            }))
+                            .group_hover(resize_id, |line| line.bg(rgb(palette.primary))),
+                    )
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                             this.column_resize =
                                 Some((pane, column, f32::from(event.position.x), width));
+                            cx.notify();
                             cx.stop_propagation();
                         }),
                     )
@@ -433,7 +457,7 @@ impl FileManagerWorkspace {
         let click_entry = entry.clone();
         let press_identity = identity.clone();
         let visible = visible.clone();
-        let width: f32 = columns.iter().map(|(_, width)| f32::from(*width)).sum();
+
         let row_selector = format!("file-manager-row-{}-{}", pane.as_str(), entry.name);
         let row_group = SharedString::from(format!("fm-row-{}-{identity}", pane.as_str()));
         let cut = self.read_app(cx, |app| {
@@ -457,7 +481,7 @@ impl FileManagerWorkspace {
                 "fm-row-{}-{identity}",
                 pane.as_str()
             )))
-            .w(px(width))
+            .w_full()
             .h(px(self.ui_metrics.file_row_height()
                 + self
                     .ui_metrics

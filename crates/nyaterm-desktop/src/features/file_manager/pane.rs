@@ -80,6 +80,7 @@ pub(in crate::features) struct BrowserPaneState {
     pub(super) menu_scroll: ScrollHandle,
     pub sort_column: FileBrowserSortColumn,
     pub sort_direction: FileBrowserSortDirection,
+    pub(super) fixed_column_widths: bool,
     pub column_widths: TransferBrowserColumnWidths,
     pub history: VecDeque<RemoteFilePath>,
     pub history_index: usize,
@@ -134,6 +135,7 @@ impl BrowserPaneState {
             menu_scroll: ScrollHandle::new(),
             sort_column: FileBrowserSortColumn::Name,
             sort_direction: FileBrowserSortDirection::Ascending,
+            fixed_column_widths: false,
             column_widths: TransferBrowserColumnWidths {
                 name: gpui::px(140.),
                 size: gpui::px(88.),
