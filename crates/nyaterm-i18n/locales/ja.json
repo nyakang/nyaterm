@@ -5176,6 +5176,7 @@
     "searchReachedLast": "最後の一致です（%{current}/%{total}）",
     "searchMatchStatus": "一致 %{current}/%{total}",
     "searchWrapAround": "末尾から先頭へ循環",
+    "searchInSelection": "選択範囲内を検索",
     "searchWholeWord": "単語単位",
     "selectAll": "すべて選択",
     "translate": "翻訳",

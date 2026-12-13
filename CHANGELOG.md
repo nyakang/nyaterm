@@ -1,7 +1,7 @@
 # Changelog
 
 Notable changes are grouped by release tag. Unreleased entries, when present,
-cover changes after the latest tag, v2.0.9. Dates follow tagged commits;
+cover changes after the latest tag, v2.1.1. Dates follow tagged commits;
 a tag may exist before its GitHub Release is published.
 
 Version 2.x is the native GPUI desktop application. Version 1.x entries describe
@@ -12,17 +12,103 @@ are preserved from the original changelog and may retain historical release date
 The documentation site publishes the same releases in English and Simplified Chinese
 in `docs-site/src/data/changelogData.ts`; update both locations when preparing a release.
 
-## [Unreleased]
+## [2.1.1] - 2026-12-12
 
 ### Added
 
-- **credentials:** Select multiple saved accounts in one credential group to share prompt rules and enabled state. Terminal suggestions and protected password actions remain bound to each selected account.
-- **credentials:** Reference a saved account's current username and password from an explicitly configured terminal credential, or create a linked credential from an account's context menu. Prompt rules and enabled state remain independent; accounts are never automatically offered as credentials.
+- **browser:** Add native embedded tabs on macOS (WKWebView) and Linux X11 (WebKitGTK), alongside Windows WebView2. Support connection proxies, including authenticated proxies and ProxyCommand, or SSH jump hosts through a local relay.
+- **containers:** Extend Docker management to Podman on SSH and local sessions, with automatic engine selection, current-user and sudo modes, and container, image, network and volume operations.
+- **terminal:** Temporarily switch the current session encoding without changing the saved connection, optionally inherit the source working directory when duplicating or reusing SSH sessions, and fold command output from any output row.
+- **ai/mcp:** Record AI and MCP session commands in command history with source filters and safe insertion for manual execution; add background single-file SFTP downloads with status, cancellation and destination/overwrite options.
+- **notes:** Support RouterOS Shell execution for Runbook scripts.
+- **settings:** Customize terminal context menus, file-browser and saved-connection toolbars, including ordering and visibility or pinning; disable individual shortcuts and restore defaults.
+- **macos:** Add a thin-font rendering preference that takes effect after restart.
+- **linux:** Provide ARM64 glibc 2.31 compatibility packages alongside existing x64 compatibility builds.
+
+### Changed
+
+- **browser:** Refine automatic, embedded-tab and system-browser opening modes and fallback feedback.
+- **files:** Add file-manager-only and all-transfer queue scopes, and refine transfer details and filtering.
+- **ui:** Refine automation and session-log menus, distribution icons and version information (including fnOS), and account-password dialog focus and confirmation.
+- **architecture:** Migrate desktop dependencies to standalone GPUI and Kit 0.13 without changing the GPUI desktop architecture.
+
+### Fixed
+
+- **terminal:** Restore SSH authentication-dialog focus, strip pasted bracketed-paste control markers, allow custom highlighting to override ANSI colors, and preserve completion after inserting paths.
+- **connections:** Reduce false credential prompts caused by SSH login banners and accept connection URLs with a root slash, including Windows protocol associations.
+- **commands:** Keep repeated quick-command variables consistent between preview and actual sending.
+- **ai/mcp:** Recognize completed inline commands in confirmed POSIX business shells behind bastion hosts, handle file-descriptor duplication such as 2>&1, recover uploads after cancellation, and correct Agent state labels.
+- **browser:** Avoid unnecessary connection-setting dependencies when opening the system browser, improve native authentication and host-view lifecycle, and correct HTTP relay forwarding.
+- **remote-desktop:** Improve sleep/wake recovery across Windows, macOS and Linux, avoid reconnecting logged-off sessions, and respect custom fullscreen shortcuts in detached windows.
+- **files:** Fix downloads of growing remote log files.
+- **sync:** Correct selective macro-sync preview and validation labels and restore workspace layouts after backup import.
+- **ui:** Avoid blocking other tabs when deleting notes, correct integrated-tab window dragging and apply font rendering settings at startup.
+- **updates:** Correct macOS updater bundle validation for embedded native components.
+
+### Performance
+
+- **files:** Share remote-directory caches, coalesce duplicate requests, progressively display results and revalidate in the background; avoid an extra forced fsync after uploads.
+- **release:** Improve artifact validation and recovery from verified original build artifacts.
 
 ### Compatibility
 
-- Multi-account credentials use an explicit group source. Existing single-account credentials keep their original format; earlier account-reference versions treat groups as unsupported rather than choosing a member.
-- Existing independent credentials and encrypted backups remain readable. Linked credentials require a version that supports account references; older applications must not be used to edit them. References survive backups and missing accounts remain repairable. The fixed cloud-sync scope continues to exclude accounts and credentials.
+- Linux embedded browsing requires X11; Wayland falls back to the system browser. Embedded proxies on macOS require macOS 14 or later. Connection-specific proxy, authentication and certificate settings do not carry over to the system browser.
+- Podman Compose is not supported; temporary encoding changes affect subsequent input and output only.
+
+## [2.1.0] - 2026-12-05
+
+### Added
+
+- **automation:** Introduce native NyaScript for SSH, Telnet, serial and local terminals, with saved-connection and existing-session bindings, text/regex waits, control flow, concurrent tasks and explicitly bound credentials via secret().
+- **automation:** Add script editing with completion, highlighting and diagnostics, batch execution for up to 256 targets with 1–16 concurrent runs, pause/resume/stop, task logs and exported reports; pin execution targets and stop scripts on manual takeover.
+- **macros:** Record, edit and replay terminal macros with optional per-step variable expansion, shared script/macro categories, import/export, backup and encrypted sync.
+- **workspace:** Add standard, compact and focus layouts, independently persisted standard/compact panel settings, configurable title/activity bars and Alt+Enter focus switching.
+- **notes:** Open notes as workspace tabs, edit Markdown with preview or split view, and execute Runbook commands individually against selected sessions.
+- **et:** Add native Eternal Terminal sessions with SSH bootstrap, configurable ET endpoint and server executable, saved connections, batch editing, sync and et:// quick connections.
+- **android:** Browse and transfer Android files over USB MTP without requiring ADB for file access.
+- **browser:** Add Windows WebView2 embedded browser tabs with a separate helper process and system-browser fallback.
+- **connections:** Test unsaved connection configurations with normal trust checks and isolated session state, search serial-device selectors and copy tunnel configurations.
+- **credentials:** Link terminal credentials to saved accounts and group multiple accounts under shared prompt rules and enabled state; bind connection authentication to a specific account and send saved passwords to a validated target session.
+- **ai:** Add custom instructions, local text/image attachments, questionnaire interactions and an Antigravity CLI ACP preset.
+- **mcp:** Add persistent HTTP access tokens with regeneration, system approval notifications and background SFTP uploads bound to validated source files.
+- **cloud-sync:** Select sync categories and include terminal macros and NyaScript in backups and encrypted synchronization.
+- **settings:** Add global settings search and session, global and system keyword-highlight rule levels, with editing, ordering and light/dark previews.
+
+### Changed
+
+- **ui:** Reorganize settings groups, title bars, activity bars and session menus; show saved-connection tags in lists, hover details and shared summaries.
+- **terminal:** Position completion below the caret when possible, show ZMODEM progress inline, and refine multi-session command targeting and automation menus.
+- **files:** Add inline directional copy actions in dual-pane file management and distinguish permanent deletion from removing transfer records, with Cancel focused by default.
+- **settings:** Restore animated font drag ordering, deduplicate fallback fonts and detect the system language on first launch.
+- **architecture:** Separate connection, terminal, AI, notes, settings and transfer responsibilities into focused desktop modules.
+
+### Fixed
+
+- **input:** Correct Windows AltGr and macOS Option input, IME composition and selection loss, and input conflicts when note tabs or sidebars are present.
+- **terminal:** Fix Kitty image positioning and synchronized output, zoom reset, completion popup bounds, reconnect history, environment-assignment history and Windows CMD UTF-16LE environment decoding.
+- **ssh/telnet:** Correct shell-integration external command invocation, improve long-banner proxy and browser-login compatibility, and use TCP keepalive for Telnet instead of NOP.
+- **transfer:** Correct fragmented ZMODEM startup text, completion cleanup and missing peer acknowledgments.
+- **rdp:** Refine NLA/CredSSP/TLS negotiation, preserve saved NLA settings, retry with temporary NLA when required and permitted, and improve password retry and error feedback.
+- **remote-desktop:** Add RDP fit-to-window action and fix resize black screens, stale ActiveX connecting overlays, failed-session closure, tab restoration and macOS Metal frame lifecycle.
+- **sftp:** Fix Windows OpenSSH uploads and symbolic-link downloads/listing, file rename focus and destination probing, cross-session transfer visibility and local drag-selection loss.
+- **ftp:** Allow empty passwords for password authentication, preserve whitespace-only passwords and align credential selection between connection tests and actual sessions.
+- **ai/mcp:** Avoid timing out active external Agent runs after request establishment; fix custom-instruction persistence, approval notification lifecycle, HTTP listener shutdown and upload retry validation.
+- **sync:** Avoid redundant delayed pulls after a no-change sync result and improve compatibility of sync data parsing.
+- **ui:** Fix mixed-DPI window restoration crashes, note-preview stack overflow, lost close requests, duplicate settings editors and unintended draft clearing.
+
+### Performance
+
+- **ssh/terminal:** Optimize legacy SSH key exchange while retaining host verification, ZMODEM transfer processing, layered keyword matching and terminal output updates.
+- **files:** Resolve SFTP symbolic-link targets concurrently, probe rename destinations with stat and optimize transfer-queue updates.
+- **desktop:** Refine Android, embedded-browser and SPICE frame scheduling and reduce unnecessary UI construction and presentation work.
+- **release:** Unify cross-platform test gates for release packaging, improve build caching and Linux linking, and retain glibc 2.35 standard and glibc 2.31 compatibility packages.
+
+### Compatibility
+
+- Native RDP NLA fixes require component v1.2.4 or later; update it manually in Plugins if needed.
+- ET requires an Eternal Terminal server; Android terminal and screen mirroring still require ADB, and Windows embedded browsing requires WebView2.
+- Existing independent credentials and backups remain readable. Older versions without account-reference or group support must not edit unsupported linked credentials; missing accounts remain repairable.
+- Upgrade syncing devices before using new sync categories, macros or scripts. Older versions can preserve NyaScript documents and new literal-mode macros but cannot execute them. Stopping a script does not undo commands already sent or automatically send Ctrl+C.
 
 ## [2.0.9] - 2026-11-29
 

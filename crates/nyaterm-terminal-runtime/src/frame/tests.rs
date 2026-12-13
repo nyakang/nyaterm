@@ -288,6 +288,7 @@ fn selected_occurrence_test_key(
     generation: u64,
 ) -> TerminalFrameSearchKey {
     TerminalFrameSearchKey {
+        scope: None,
         query: query.to_string(),
         case_sensitive: true,
         regex: false,
@@ -1077,6 +1078,7 @@ fn terminal_frame_visible_text_event_keeps_only_tail_for_ui() {
 #[test]
 fn terminal_frame_search_result_current_requires_matching_revision() {
     let key = TerminalFrameSearchKey {
+        scope: None,
         query: "alpha".to_string(),
         case_sensitive: false,
         regex: false,
@@ -1112,6 +1114,7 @@ fn terminal_frame_search_event_carries_current_session_revision() {
     session.screen.advance_decoded_text("alpha\nbeta");
     session.revision = 3;
     let key = TerminalFrameSearchKey {
+        scope: None,
         query: "alpha".to_string(),
         case_sensitive: false,
         regex: false,
@@ -1433,6 +1436,7 @@ fn terminal_frame_event_queue_wakes_search_results_when_terminal_is_quiet() {
         purpose: TerminalFrameSearchPurpose::SelectedOccurrence,
         result: TerminalFrameSearchResult::new(
             TerminalFrameSearchKey {
+                scope: None,
                 query: "term".to_string(),
                 case_sensitive: true,
                 regex: false,
@@ -2021,6 +2025,7 @@ fn terminal_frame_command_queue_keeps_latest_search_per_session() {
         session_id: "s1".to_string(),
         purpose: TerminalFrameSearchPurpose::Find,
         key: TerminalFrameSearchKey {
+            scope: None,
             query: "old".to_string(),
             case_sensitive: false,
             regex: false,
@@ -2033,6 +2038,7 @@ fn terminal_frame_command_queue_keeps_latest_search_per_session() {
         session_id: "s1".to_string(),
         purpose: TerminalFrameSearchPurpose::SelectedOccurrence,
         key: TerminalFrameSearchKey {
+            scope: None,
             query: "selected".to_string(),
             case_sensitive: true,
             regex: false,
@@ -2045,6 +2051,7 @@ fn terminal_frame_command_queue_keeps_latest_search_per_session() {
         session_id: "s1".to_string(),
         purpose: TerminalFrameSearchPurpose::Find,
         key: TerminalFrameSearchKey {
+            scope: None,
             query: "new".to_string(),
             case_sensitive: false,
             regex: false,
@@ -2612,6 +2619,7 @@ fn terminal_frame_command_queue_prioritizes_user_scroll_snapshot() {
         session_id: "s1".to_string(),
         purpose: TerminalFrameSearchPurpose::Find,
         key: TerminalFrameSearchKey {
+            scope: None,
             query: "needle".to_string(),
             case_sensitive: false,
             regex: false,
@@ -3441,4 +3449,46 @@ fn output_accounting_preserves_newer_metadata_and_bounds_unicode_tail() {
     assert!(newer.effects.bell);
     assert!(newer.command_running);
     assert_eq!(newer.snapshot_duration, Duration::from_millis(7));
+}
+
+#[test]
+fn selection_search_filters_before_visible_and_chunked_limits() {
+    use nyaterm_terminal::search::TerminalSearchSelection;
+    use nyaterm_terminal::selection::{TerminalBufferCellPos as Pos, TerminalSelection};
+    let mut session = selected_occurrence_test_session(20, 1010, "needle");
+    let mut key = selected_occurrence_test_key("needle", 1000, 0);
+    key.scope = TerminalSearchSelection::capture(
+        TerminalSelection::from_range(Pos::new(1003, 0), Pos::new(1006, 4)),
+        session.screen.history_state(),
+    );
+    let visible = session
+        .search_event(
+            "s1".into(),
+            TerminalFrameSearchPurpose::FindVisible {
+                absolute_start: 1000,
+                absolute_end: 1010,
+            },
+            key.clone(),
+        )
+        .result;
+    let mut jobs = VecDeque::from([FindSearchJob::new("s1".into(), key, &session)]);
+    let sessions = HashMap::from([("s1".to_string(), session)]);
+    let full = loop {
+        if let Some(event) = process_next_find_search_chunk(&mut jobs, &sessions) {
+            break event.result;
+        }
+    };
+    for result in [visible, full] {
+        assert!(!result.truncated);
+        assert_eq!(result.occurrences.len(), 3);
+        assert_eq!(
+            result
+                .matches
+                .unwrap()
+                .iter()
+                .map(|hit| hit.line_index)
+                .collect::<Vec<_>>(),
+            vec![1003, 1004, 1005]
+        );
+    }
 }

@@ -4635,3 +4635,70 @@ fn alternate_screen_policy_changes_during_partial_csi_apply_at_dispatch() {
     screen.advance(b"\x1b[?1049l");
     assert!(!screen.alternate_screen());
 }
+
+#[test]
+fn selection_search_requires_every_wrapped_segment_and_respects_block_columns() {
+    use crate::search::TerminalSearchSelection;
+    use crate::selection::{
+        TerminalBufferCellPos as Pos, TerminalSelection, TerminalSelectionMode,
+    };
+
+    let mut screen = TerminalScreen::new(5, 3);
+    screen.advance(b"abcde12345");
+    let hits = |selection| {
+        screen
+            .search_grid_occurrences_in_selection(
+                &search_query("de12"),
+                1..2,
+                TerminalSearchRangeMode::Intersects,
+                TerminalSearchSelection::capture(selection, screen.history_state()),
+            )
+            .unwrap()
+            .len()
+    };
+    let reverse = TerminalSelection::from_range(Pos::new(1, 1), Pos::new(0, 3));
+    assert_eq!(hits(reverse), 1);
+    assert_eq!(
+        hits(TerminalSelection::from_range(
+            Pos::new(0, 3),
+            Pos::new(1, 0)
+        )),
+        0
+    );
+    assert_eq!(
+        hits(TerminalSelection {
+            mode: TerminalSelectionMode::Block,
+            ..reverse
+        }),
+        0
+    );
+}
+
+#[test]
+fn selection_search_expands_wide_edges_and_excludes_evicted_rows() {
+    use crate::search::TerminalSearchSelection;
+    use crate::selection::{TerminalBufferCellPos as Pos, TerminalSelection};
+    let mut screen = TerminalScreen::new(10, 2);
+    screen.set_scrollback_limit(1);
+    screen.advance("中中\r\n中中".as_bytes());
+    let scope = TerminalSearchSelection::capture(
+        TerminalSelection::from_range(Pos::new(0, 3), Pos::new(0, 3)),
+        screen.history_state(),
+    )
+    .unwrap();
+    let find = |screen: &TerminalScreen| {
+        screen
+            .search_grid_occurrences_in_selection(
+                &search_query("中"),
+                0..3,
+                TerminalSearchRangeMode::StartsWithin,
+                Some(scope),
+            )
+            .unwrap()
+    };
+    let hits = find(&screen);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].segments[0].start_col, 2);
+    screen.advance("\r\n中中\r\n中中".as_bytes());
+    assert!(find(&screen).is_empty());
+}

@@ -183,6 +183,8 @@ impl NyaTermApp {
         );
         let search_app = cx.entity();
         let search_focus = search_input.read(cx).focus_handle();
+        let toggle_focus = search_focus.clone();
+        let scoped = self.terminal.search.scope.is_some();
         let search_focused = search_input.read(cx).has_focus();
         let buffer_matches = self.terminal_buffer_matches();
         let buffer_occurrence_count = self.terminal_buffer_occurrence_ranges().len();
@@ -223,7 +225,7 @@ impl NyaTermApp {
             .absolute()
             .top(px(4.))
             .right(px(4.))
-            .w(px(420.))
+            .w(px(448.))
             .max_w_full()
             .rounded_sm()
             .border_1()
@@ -341,6 +343,32 @@ impl NyaTermApp {
                     .disabled(disabled)
                     .tooltip(t!("terminalCtx.findNext"))
                     .on_click(cx.listener(|this, _, _, cx| this.navigate_terminal_search(1, cx))),
+            )
+            .child(
+                div()
+                    .rounded_sm()
+                    .border_1()
+                    .border_color(if scoped {
+                        rgb(palette.primary)
+                    } else {
+                        rgba(0)
+                    })
+                    .child(
+                        NyaIconButton::new(
+                            "terminal-search-selection",
+                            "icons/find-in-selection.svg",
+                        )
+                        .size(px(22.))
+                        .toggled(scoped)
+                        .disabled(!scoped && self.available_search_selection().is_none())
+                        .tooltip(t!("terminalCtx.searchInSelection"))
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.toggle_terminal_search_selection(cx);
+                                window.focus(&toggle_focus, cx);
+                            },
+                        )),
+                    ),
             )
             .child(
                 NyaIconButton::new("terminal-search-close", "icons/window/close.svg")

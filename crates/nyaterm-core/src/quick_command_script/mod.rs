@@ -2,12 +2,9 @@ pub mod variables;
 
 use std::time::Duration;
 
-/// One `\p` in a quick command script waits this long.
-///
-/// The escape exists for devices whose prompts cannot keep up: send a login
-/// name, wait, then send the password. One second matches the pause the issue
-/// asked for, and stacking `\p\p` waits twice as long.
-const QUICK_COMMAND_PAUSE: Duration = Duration::from_secs(1);
+use crate::send_command::{
+    SendCommandLineEnding, SendCommandMode, SendCommandPlan, TextInterpretation,
+};
 
 /// One write of a quick command script.
 ///
@@ -42,65 +39,22 @@ pub struct QuickCommandChunk {
 /// add a second Enter. This keeps SecureCRT-style scripts, where each input
 /// sits on its own `command\r\p` line, working unchanged. A line break after a
 /// pause that did not follow `\r` is still sent, so multi-line command scripts
-/// keep their existing behaviour.
+/// use the same CR as pressing Enter. Explicit escapes keep their exact bytes.
 ///
-/// `execute` only decides whether the last chunk gets a carriage return: a
-/// script that already ends in `\r` (escape or literal) is left alone, exactly
-/// like the pre-escape behaviour.
+/// Execution adds a final CR only when the script has no trailing CR or LF.
 pub fn plan_quick_command(text: &str, execute: bool) -> Vec<QuickCommandChunk> {
-    let mut chunks: Vec<QuickCommandChunk> = Vec::new();
-    let mut pending = String::new();
-    let mut delay = Duration::ZERO;
-    let mut chars = text.chars().peekable();
-
-    while let Some(ch) = chars.next() {
-        if ch != '\\' {
-            if matches!(ch, '\r' | '\n')
-                && pending.is_empty()
-                && !delay.is_zero()
-                && chunks
-                    .last()
-                    .is_some_and(|chunk| chunk.bytes.ends_with(b"\r"))
-            {
-                // Drop the whole editor line ending; Windows editors may
-                // store the layout break as CRLF.
-                if ch == '\r' && chars.peek() == Some(&'\n') {
-                    chars.next();
-                }
-                continue;
-            }
-            pending.push(ch);
-            continue;
-        }
-        match chars.next() {
-            Some('r') => pending.push('\r'),
-            Some('n') => pending.push('\n'),
-            Some('t') => pending.push('\t'),
-            Some('\\') => pending.push('\\'),
-            Some('p') => {
-                // The pause belongs to the text after it, so it is banked here
-                // and handed to the next chunk that is actually flushed.
-                flush(&mut chunks, &mut pending, &mut delay);
-                delay += QUICK_COMMAND_PAUSE;
-            }
-            Some(other) => {
-                pending.push('\\');
-                pending.push(other);
-            }
-            // A lone trailing backslash stays literal.
-            None => pending.push('\\'),
-        }
+    if text.is_empty() {
+        return plan_literal_quick_command(text, execute);
     }
-    flush(&mut chunks, &mut pending, &mut delay);
-
-    if chunks.is_empty() {
-        // A script that is nothing but pauses has nothing to send, so keep the
-        // literal text: sends exactly what older versions sent.
-        chunks.push(QuickCommandChunk {
-            delay: Duration::ZERO,
-            bytes: text.as_bytes().to_vec(),
-        });
-    }
+    // Packet mode shares the segmented script parser but splits only at pauses.
+    let mut chunks = SendCommandPlan::text(
+        text,
+        SendCommandMode::Packet,
+        SendCommandLineEnding::Cr,
+        TextInterpretation::Script,
+        Duration::ZERO,
+    )
+    .collect();
     if execute {
         append_execution_return(&mut chunks);
     }
@@ -128,17 +82,6 @@ pub fn plan_literal_quick_command(text: &str, execute: bool) -> Vec<QuickCommand
         append_execution_return(&mut chunks);
     }
     chunks
-}
-
-fn flush(chunks: &mut Vec<QuickCommandChunk>, pending: &mut String, delay: &mut Duration) {
-    if pending.is_empty() {
-        // Nothing to send yet, so the banked pause carries over.
-        return;
-    }
-    chunks.push(QuickCommandChunk {
-        delay: std::mem::take(delay),
-        bytes: std::mem::take(pending).into_bytes(),
-    });
 }
 
 fn append_execution_return(chunks: &mut Vec<QuickCommandChunk>) {
@@ -283,10 +226,26 @@ mod tests {
     }
 
     #[test]
-    fn real_newlines_are_sent_as_typed() {
-        // Writing a real newline is what the editor already does for Enter.
-        assert_eq!(single("pwd\n", true), b"pwd\n".to_vec());
-        assert_eq!(single("pwd\n", false), b"pwd\n".to_vec());
+    fn multiline_commands_send_one_enter_per_editor_break_in_one_write() {
+        for ending in ["\n", "\r\n", "\r"] {
+            let script = ["echo 1", "echo 2", "echo 3"].join(ending);
+            assert_eq!(single(&script, true), b"echo 1\recho 2\recho 3\r");
+            assert_eq!(single(&script, false), b"echo 1\recho 2\recho 3");
+            for execute in [false, true] {
+                assert_eq!(
+                    single(&format!("{script}{ending}"), execute),
+                    b"echo 1\recho 2\recho 3\r"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn mixed_editor_breaks_preserve_blank_lines_and_explicit_escapes() {
+        assert_eq!(
+            single("a\n\r\nb\\n c\\r\\n\rd", true),
+            b"a\r\rb\n c\r\n\rd\r"
+        );
     }
 
     #[test]
@@ -343,8 +302,8 @@ mod tests {
             chunks("conf t\\p\ninterface gi0/1\\p\nshutdown", true),
             vec![
                 (Duration::ZERO, b"conf t".to_vec()),
-                (Duration::from_secs(1), b"\ninterface gi0/1".to_vec()),
-                (Duration::from_secs(1), b"\nshutdown\r".to_vec()),
+                (Duration::from_secs(1), b"\rinterface gi0/1".to_vec()),
+                (Duration::from_secs(1), b"\rshutdown\r".to_vec()),
             ]
         );
     }

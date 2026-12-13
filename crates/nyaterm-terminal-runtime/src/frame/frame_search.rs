@@ -15,6 +15,7 @@ use std::time::Instant;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TerminalFrameSearchKey {
+    pub scope: Option<nyaterm_terminal::search::TerminalSearchSelection>,
     pub query: String,
     pub case_sensitive: bool,
     pub regex: bool,
@@ -284,10 +285,11 @@ impl FindSearchJob {
             .next_absolute_row
             .saturating_add(SELECTED_OCCURRENCE_SEARCH_CHUNK_ROWS)
             .min(stop);
-        let mut found = session.screen.search_grid_occurrences_in_absolute_range(
+        let mut found = session.screen.search_grid_occurrences_in_selection(
             &self.query,
             self.next_absolute_row.saturating_sub(evicted)..end.saturating_sub(evicted),
             TerminalSearchRangeMode::StartsWithin,
+            self.key.scope,
         )?;
         for hit in &mut found {
             for segment in &mut hit.segments {
@@ -323,10 +325,11 @@ impl FindSearchJob {
         let split = anchor.clamp(tail.start, tail.end);
         for range in [split..tail.end, tail.start..split] {
             self.occurrences
-                .extend(session.screen.search_grid_occurrences_in_absolute_range(
+                .extend(session.screen.search_grid_occurrences_in_selection(
                     &self.query,
                     range,
                     TerminalSearchRangeMode::StartsWithin,
+                    self.key.scope,
                 )?);
         }
         self.occurrences.sort_unstable_by_key(|hit| {

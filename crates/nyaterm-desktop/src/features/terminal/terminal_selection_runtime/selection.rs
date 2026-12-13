@@ -815,6 +815,7 @@ impl NyaTermApp {
             })
             .unwrap_or((0, 0));
         let visible_key = TerminalFrameSearchKey {
+            scope: None,
             query: query.clone(),
             case_sensitive: true,
             regex: false,
@@ -849,6 +850,7 @@ impl NyaTermApp {
                     return;
                 }
                 let key = TerminalFrameSearchKey {
+                    scope: None,
                     query: query.clone(),
                     case_sensitive: true,
                     regex: false,
