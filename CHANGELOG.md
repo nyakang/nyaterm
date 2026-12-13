@@ -1,7 +1,7 @@
 # Changelog
 
 Notable changes are grouped by release tag. Unreleased entries, when present,
-cover changes after the latest tag, v2.1.1. Dates follow tagged commits;
+cover changes after the latest tag, v2.1.2. Dates follow tagged commits;
 a tag may exist before its GitHub Release is published.
 
 Version 2.x is the native GPUI desktop application. Version 1.x entries describe
@@ -11,6 +11,42 @@ are preserved from the original changelog and may retain historical release date
 
 The documentation site publishes the same releases in English and Simplified Chinese
 in `docs-site/src/data/changelogData.ts`; update both locations when preparing a release.
+
+## [2.1.2] - 2026-12-13
+
+### Added
+
+- **terminal:** Search within a captured text selection; keep the scope even after the visual selection is cleared, and switch back to full-buffer search.
+- **terminal:** Indicate background tab output and BEL events, with independent settings for tab activity, bell indicators and Windows taskbar flashing.
+- **ADB:** Open temporary Android sessions directly from Quick Connect using a connected device serial or a network target, including IPv6 and custom ports.
+- **MCP:** Return remote SFTP images as inline MCP image content when the connected host supports the capability.
+
+### Fixed
+
+- **terminal:** Normalize multiline quick commands sent as a single write, improving consistency of line breaks.
+- **RDP:** Restore the selected RDP backend from default session settings.
+- **remote desktop:** Treat clipboard file-list errors as no files on non-Windows systems and require readable text for Linux clipboard fallback.
+- **files:** Show inline rename immediately on F2 without requiring pointer movement; preserve dragged column widths and highlight file-manager dividers.
+- **backup:** Select the .nya file before prompting for its password, cancel stale restore prompts, and restore the authenticated snapshot without reopening its original path.
+
+### Changed
+
+- **transfers:** Show newer tasks first and auto-follow new tasks only when already at the top of either transfer queue, preserving the user's browsing position.
+- **UI:** Adapt session and start-tab menu sizing to localized labels and show tooltips for truncated labels.
+
+### Internationalization
+
+- Localize live operation statuses at display time while preserving severity; standardize ellipsis in user-facing text.
+
+### Release engineering
+
+- Support rebuilding only missing platform artifacts from a tested tag; refine Linux Focal GTK dependency auditing and Rust CI test selection.
+
+### Contributors
+
+- @GGGODLIN: Adapt session-tab menus to localized labels (PR #1531).
+- @cpf23333: Improve backup import order, localize operation statuses and standardize ellipsis (PR #1517, PR #1528, PR #1524).
+- @fonaix: Fix non-Windows remote-desktop clipboard file-list error handling (PR #1525).
 
 ## [2.1.1] - 2026-12-12
 
