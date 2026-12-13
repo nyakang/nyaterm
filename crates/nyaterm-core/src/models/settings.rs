@@ -127,6 +127,10 @@ impl FileManagerUiSettings {
             let Some(view) = value.get(key) else {
                 continue;
             };
+            target.fixed_column_widths = view
+                .get("fixed_column_widths")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or_default();
             if let Some(widths) = view
                 .get("column_widths")
                 .and_then(serde_json::Value::as_object)
@@ -210,6 +214,7 @@ pub struct FileManagerPaneRestore {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct FileManagerPaneUiSettings {
+    pub fixed_column_widths: bool,
     pub column_widths: HashMap<String, u32>,
     pub visible_columns: Vec<String>,
     pub sort_column: String,
@@ -221,6 +226,7 @@ pub struct FileManagerPaneUiSettings {
 impl Default for FileManagerPaneUiSettings {
     fn default() -> Self {
         Self {
+            fixed_column_widths: false,
             column_widths: HashMap::new(),
             visible_columns: ["name", "size", "modified", "permissions"]
                 .map(str::to_string)
@@ -1663,6 +1669,7 @@ mod file_manager_tests {
     #[test]
     fn file_manager_raw_directory_and_column_preferences_round_trip() {
         let mut settings = FileManagerUiSettings::default();
+        settings.left_view.fixed_column_widths = true;
         settings.left_view.column_widths.insert("name".into(), 400);
         settings.left_view.row_height = 28;
         settings.left_view.directories.push(FileManagerPaneRestore {
