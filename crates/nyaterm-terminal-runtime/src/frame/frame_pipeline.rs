@@ -425,7 +425,7 @@ impl TerminalFramePipeline {
         }
         self.command_tx
             .send_owned(TerminalFrameCommand::InsertSessions { sessions })
-            .map_err(|command| match command {
+            .map_err(|command| match *command {
                 TerminalFrameCommand::InsertSessions { sessions } => sessions,
                 _ => unreachable!("failed command must be the insertion batch"),
             })
