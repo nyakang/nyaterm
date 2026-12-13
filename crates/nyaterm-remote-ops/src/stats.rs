@@ -1515,6 +1515,15 @@ mod tests {
                 false,
                 "TrueNAS CORE 13.0-U6.1",
             ),
+            (
+                "truenas-core-over-debian",
+                None,
+                Some("TrueNAS-13.0-U6.1 (4f588b9e5)\\n"),
+                false,
+                false,
+                true,
+                "TrueNAS CORE 13.0-U6.1",
+            ),
             ("casaos-modern", None, None, true, false, true, "CasaOS"),
             ("casaos-legacy", None, None, false, true, true, "CasaOS"),
             (
