@@ -22,3 +22,6 @@ path = "junit.xml"
 
 [profile.ci-rest.junit]
 path = "junit.xml"
+
+[profile.ci-platform.junit]
+path = "junit.xml"

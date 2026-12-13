@@ -12,6 +12,11 @@ on:
         required: false
         default: false
         type: boolean
+      tier:
+        description: Test tier ('full' runs all 6 matrix jobs; 'fast' runs full Linux plus OS-sensitive crates on Windows/macOS)
+        required: false
+        default: full
+        type: string
 
 permissions:
   contents: read
@@ -24,7 +29,10 @@ env:
 jobs:
   test:
     name: Test (${{ matrix.label }})
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ inputs.self_hosted_linux && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) && matrix.label == 'linux-x64' && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') ||
+          inputs.self_hosted_linux && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) && matrix.label == 'linux-desktop' && fromJSON('["self-hosted", "Linux", "ARM64", "nyaterm-arm64"]') ||
+          fromJSON('{"linux-x64":"ubuntu-22.04","linux-desktop":"ubuntu-22.04","macos-arm64":"macos-15","macos-desktop":"macos-15","windows-x64":"windows-2025","windows-desktop":"windows-2025"}')[matrix.label] }}
     timeout-minutes: 90
     env:
       # CI test binaries do not need source line tables; disabling debug info
@@ -35,28 +43,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Run desktop tests separately on every platform so the remaining crates
-        # can proceed in parallel when runners are available.
-        include:
-          - label: linux-x64
-            os: ${{ inputs.self_hosted_linux && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["self-hosted", "Linux", "X64", "nyaterm-x64"]') || 'ubuntu-22.04' }}
-            suite: rest
-          - label: linux-desktop
-            # Use the second native build host instead of queuing behind rest.
-            os: ${{ inputs.self_hosted_linux && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["self-hosted", "Linux", "ARM64", "nyaterm-arm64"]') || 'ubuntu-22.04' }}
-            suite: desktop
-          - label: macos-arm64
-            os: macos-15
-            suite: rest
-          - label: macos-desktop
-            os: macos-15
-            suite: desktop
-          - label: windows-x64
-            os: windows-2025
-            suite: rest
-          - label: windows-desktop
-            os: windows-2025
-            suite: desktop
+        # Run desktop tests separately on Linux and in full multi-OS runs. Fast
+        # PR/push runs execute full Linux coverage plus OS-sensitive platform
+        # crates on Windows and macOS without spinning up desktop runners there.
+        label: >-
+          ${{ inputs.tier == 'fast' &&
+              fromJSON('["linux-x64","linux-desktop","macos-arm64","windows-x64"]') ||
+              fromJSON('["linux-x64","linux-desktop","macos-arm64","macos-desktop","windows-x64","windows-desktop"]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -80,7 +73,7 @@ jobs:
       - name: Set up Rust
         uses: ./.github/actions/setup-rust
         with:
-          cache-key: test-v2-${{ matrix.label }}-${{ runner.environment }}
+          cache-key: test-v2-${{ matrix.label }}-${{ (inputs.tier == 'fast' && (matrix.label == 'macos-arm64' || matrix.label == 'windows-x64')) && 'platform-' || '' }}${{ runner.environment }}
           save-cache: ${{ startsWith(github.ref, 'refs/tags/v') && 'always' || 'auto' }}
           # sccache is only effective on the Windows MSVC jobs; Linux and
           # macOS compile through the ordinary rust-cache path.
@@ -104,7 +97,7 @@ jobs:
       - name: Test Windows local shell lifecycle
         id: platform_0
         continue-on-error: true
-        if: runner.os == 'Windows' && matrix.suite == 'rest'
+        if: runner.os == 'Windows' && !endsWith(matrix.label, '-desktop')
         shell: pwsh
         run: |
           $gitRoot = Split-Path (Split-Path (Get-Command git.exe).Source)
@@ -119,7 +112,7 @@ jobs:
       - name: Test Windows native directory integration
         id: platform_1
         continue-on-error: true
-        if: runner.os == 'Windows' && matrix.suite == 'rest'
+        if: runner.os == 'Windows' && !endsWith(matrix.label, '-desktop')
         shell: pwsh
         run: |
           $nuVersion = '0.117.0'
@@ -140,7 +133,7 @@ jobs:
       - name: Test Windows command replacement and submission
         id: platform_2
         continue-on-error: true
-        if: runner.os == 'Windows' && matrix.suite == 'rest'
+        if: runner.os == 'Windows' && !endsWith(matrix.label, '-desktop')
         run: >-
           cargo test -p nyaterm-transport --lib windows_command_input_tests
           --locked -- --ignored --test-threads=1
@@ -148,7 +141,7 @@ jobs:
       - name: Test Windows shared terminal execution
         id: platform_3
         continue-on-error: true
-        if: runner.os == 'Windows' && matrix.suite == 'desktop'
+        if: runner.os == 'Windows' && endsWith(matrix.label, '-desktop')
         run: >-
           cargo test -p nyaterm-desktop --lib
           shared_entry_routes_native_codex_claude_and_external_calls_on_a_hidden_terminal
@@ -159,7 +152,7 @@ jobs:
       - name: Test SSH detached close lifecycle
         id: platform_4
         continue-on-error: true
-        if: matrix.suite != 'desktop'
+        if: ${{ !endsWith(matrix.label, '-desktop') }}
         run: >-
           cargo test -p nyaterm-transport --lib
           repeated_detached_close_releases_shared_and_independent_ssh_owners
@@ -167,15 +160,17 @@ jobs:
 
       - name: Run shared Rust test suite
         id: suite
-        run: python scripts/ci/test_rust.py --suite ${{ matrix.suite }}
+        run: >-
+          python scripts/ci/test_rust.py --suite
+          ${{ endsWith(matrix.label, '-desktop') && 'desktop' || (inputs.tier == 'fast' && matrix.label != 'linux-x64' && 'platform' || 'rest') }}
 
       - name: Exercise native WKWebView find and ephemeral profiles
-        if: runner.os == 'macOS' && matrix.suite == 'rest'
+        if: runner.os == 'macOS' && !endsWith(matrix.label, '-desktop')
         run: cargo run -p nyaterm-browser --example macos_host --locked
 
 
       - name: Test Windows executable resources
-        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.suite == 'rest' }}
+        if: ${{ !cancelled() && runner.os == 'Windows' && !endsWith(matrix.label, '-desktop') }}
         run: python scripts/ci/test_scripts.py --suite windows-resources
 
       - name: Retain test reports

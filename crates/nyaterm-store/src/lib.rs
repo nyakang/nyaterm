@@ -195,6 +195,25 @@ mod tests {
             pointer
         );
     }
+
+    #[test]
+    fn in_memory_connection_store_round_trips_without_touching_disk() {
+        let dir = nyaterm_core::test_support::TestTempDir::new("nyaterm-in-memory-store");
+        let config_dir = dir.join("config");
+        let store = crate::ConnectionStore::open_in_memory(&config_dir).unwrap();
+        assert!(
+            !config_dir.exists(),
+            "in-memory store must not materialize config_dir"
+        );
+        let mut settings = store.load_app_settings_summary().unwrap();
+        settings.ui_font_size += 2;
+        let saved = store.save_appearance_settings(&settings).unwrap();
+        assert_eq!(saved.ui_font_size, settings.ui_font_size);
+        assert!(
+            !store.db_path().exists(),
+            "in-memory store must not create nyaterm.redb"
+        );
+    }
 }
 pub mod extension_authorizations;
 pub mod sync_selection;

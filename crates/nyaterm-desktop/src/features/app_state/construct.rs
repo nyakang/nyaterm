@@ -330,7 +330,11 @@ impl NyaTermApp {
         // first point at which the persisted shortcut map can replace the defaults.
         crate::shortcuts::rebuild_keymap(&settings.keybindings, cx);
 
+        #[cfg(not(test))]
         let blocking_jobs = crate::blocking_jobs::BlockingJobScheduler::new();
+        #[cfg(test)]
+        let blocking_jobs = crate::blocking_jobs::BlockingJobScheduler::with_limits(2, 256)
+            .expect("start test blocking job scheduler");
         let host_tool_panels = crate::features::remote::HostToolPanels::new(
             app_entity.downgrade(),
             blocking_jobs.clone(),
@@ -584,11 +588,26 @@ impl NyaTermApp {
         stores: crate::entities::UiStoreHandles,
         cx: &mut Context<Self>,
     ) -> Self {
-        let store_runtime = StoreRuntime::spawn(StoreConfig {
-            config_dir: runtime.config_dir().to_path_buf(),
-            portable_key_path: runtime.portable_key_path().map(ToOwned::to_owned),
-        })
-        .expect("spawn test store runtime");
+        let config_dir = runtime.config_dir();
+        let has_preseeded_disk_state = runtime.portable_key_path().is_some()
+            || config_dir.join("nyaterm.redb").exists()
+            || config_dir.join("known_hosts").exists()
+            || config_dir.join("master.key").exists();
+        let store_runtime = if has_preseeded_disk_state {
+            StoreRuntime::spawn(StoreConfig {
+                config_dir: config_dir.to_path_buf(),
+                portable_key_path: runtime.portable_key_path().map(ToOwned::to_owned),
+            })
+            .expect("spawn test store runtime")
+        } else {
+            // Several desktop tests write fixture files under `runtime.data_dir()`
+            // after constructing the app; materialize the empty root directory
+            // while keeping the redb database itself completely in memory.
+            std::fs::create_dir_all(runtime.data_dir()).expect("create test data directory");
+            let store = nyaterm_store::ConnectionStore::open_in_memory(config_dir)
+                .expect("open in-memory test store");
+            StoreRuntime::spawn_opened(store).expect("spawn in-memory test store runtime")
+        };
         Self::new_with_test_store(runtime, stores, &store_runtime, cx)
     }
 

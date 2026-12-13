@@ -270,6 +270,21 @@ impl ConnectionStore {
         Self::open_with_portable_key_path(config_dir, None)
     }
 
+    /// Opens an ephemeral in-memory redb database without creating files on disk.
+    ///
+    /// Retains the nominal `config_dir/nyaterm.redb` path for diagnostics and
+    /// optional sidecar operations while keeping table reads and writes in RAM.
+    pub fn open_in_memory(config_dir: impl AsRef<Path>) -> Result<Self, StorageError> {
+        let db_path = config_dir.as_ref().join(DATABASE_FILE);
+        let db = Database::builder()
+            .create_with_backend(redb::backends::InMemoryBackend::new())
+            .map_err(|source| StorageError::Open {
+                path: db_path.clone(),
+                source,
+            })?;
+        Self::from_database(db, db_path, None)
+    }
+
     pub fn open_with_portable_key_path(
         config_dir: impl AsRef<Path>,
         portable_key_path: Option<PathBuf>,

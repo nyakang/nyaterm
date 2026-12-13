@@ -23,10 +23,53 @@ TEST_ENV = {
     "CARGO_PROFILE_DEV_DEBUG": "0",
     "CARGO_PROFILE_TEST_DEBUG": "0",
     "RUST_MIN_STACK": "16777216",
-    "RUST_TEST_THREADS": "2",
+    "RUST_TEST_THREADS": "4",
     "RUST_BACKTRACE": "1",
 }
 ACP_FEATURE = "nyaterm-agent-client/test-support"
+
+# Pure in-memory crates without process-global state mutations, sockets, child
+# daemons, GPUI windows, or nextest test-group overrides. Running them inside
+# Cargo's single-process test binaries avoids thousands of process spawns.
+FAST_CARGO_CRATES = (
+    "nyaterm-ai-gpui",
+    "nyaterm-automation-runtime",
+    "nyaterm-completion-runtime",
+    "nyaterm-core",
+    "nyaterm-executor",
+    "nyaterm-file-browser-gpui",
+    "nyaterm-mcp-protocol",
+    "nyaterm-mosh",
+    "nyaterm-otp",
+    "nyaterm-plugin-api",
+    "nyaterm-preview",
+    "nyaterm-recording",
+    "nyaterm-remote-monitor-gpui",
+    "nyaterm-terminal",
+    "nyaterm-terminal-gpui",
+)
+
+# OS-sensitive crates exercised on Windows and macOS during fast PR/push runs
+# (PTY/ConPTY, local FS, native keyrings, ActiveX/COM, WKWebView/WebView2, X11,
+# ADB, Wasmtime host, process trees, updater replacement, and system locale).
+PLATFORM_CRATES = (
+    "nyaterm-agent-client",
+    "nyaterm-android",
+    "nyaterm-browser",
+    "nyaterm-files",
+    "nyaterm-i18n",
+    "nyaterm-mcp-host",
+    "nyaterm-plugin-host",
+    "nyaterm-store",
+    "nyaterm-transport",
+    "nyaterm-updater",
+    "nyaterm-windows-rdp",
+    "nyaterm-x11",
+)
+
+
+def _package_args(flag: str, crates: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(item for crate in crates for item in (flag, crate))
 
 
 @dataclass(frozen=True)
@@ -59,13 +102,28 @@ def stages(suite: str) -> list[Stage]:
             Stage("desktop-doc", ("test", "-p", "nyaterm-desktop", "--doc", "--locked", "--no-fail-fast")),
         ])
     if suite in {"rest", "full"}:
-        selection = ("--workspace", "--exclude", "nyaterm-desktop", "--exclude", "nyaterm-app",
-                     "--features", ACP_FEATURE, "--locked")
+        fast_packages = _package_args("-p", FAST_CARGO_CRATES)
+        isolated_selection = (
+            "--workspace", "--exclude", "nyaterm-desktop", "--exclude", "nyaterm-app",
+            *_package_args("--exclude", FAST_CARGO_CRATES), "--features", ACP_FEATURE, "--locked",
+        )
+        doc_selection = (
+            "--workspace", "--exclude", "nyaterm-desktop", "--exclude", "nyaterm-app",
+            "--features", ACP_FEATURE, "--locked",
+        )
         result.extend([
-            Stage("rest", ("nextest", "run", *selection, "--profile", "ci-rest",
+            Stage("rest-fast", ("test", *fast_packages, "--lib", "--bins", "--tests",
+                                "--locked", "--no-fail-fast"), require_tests=True),
+            Stage("rest", ("nextest", "run", *isolated_selection, "--profile", "ci-rest",
                            "--retries", "0", "--no-fail-fast", "--no-tests", "fail"), "ci-rest", True),
-            Stage("rest-doc", ("test", *selection, "--doc", "--no-fail-fast")),
+            Stage("rest-doc", ("test", *doc_selection, "--doc", "--no-fail-fast")),
         ])
+    if suite == "platform":
+        platform_selection = (*_package_args("-p", PLATFORM_CRATES), "--features", ACP_FEATURE, "--locked")
+        result.append(
+            Stage("platform", ("nextest", "run", *platform_selection, "--profile", "ci-platform",
+                               "--retries", "0", "--no-fail-fast", "--no-tests", "fail"), "ci-platform", True),
+        )
     if not result:
         raise ValueError(f"unknown test suite: {suite}")
     return result
@@ -199,7 +257,7 @@ def run_suite(suite: str, *, root: Path = ROOT, output: Path | None = None,
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--suite", choices=("full", "desktop", "rest"), default="full")
+    parser.add_argument("--suite", choices=("full", "desktop", "rest", "platform"), default="full")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     return run_suite(args.suite, output=args.output)

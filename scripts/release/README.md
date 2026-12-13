@@ -311,23 +311,31 @@ Linux x64, macOS arm64 and Windows x64 tests. Rust 1.100.1 is pinned in the root
 `rust-toolchain.toml`; frozen diagnostic builds keep their requested compiler.
 
 Rust CI, snapshots and formal releases call the same `rust-tests.yml` workflow
-at a frozen full source SHA. Its six jobs cover desktop/rest separately on
-Linux, macOS and Windows. New release packages wait for every job to pass;
-verified candidate recovery retains its existing provenance and signature gates.
+at a frozen full source SHA. Snapshots, formal releases, manual dispatches, the
+weekly schedule and PRs carrying `run-full-tests` run the `full` tier: six jobs
+covering desktop/rest separately on Linux, macOS and Windows. Ordinary PRs,
+branch pushes and Merge Queue checks select the `fast` tier, which runs full
+`rest` + `desktop` on Linux while exercising the OS-sensitive `platform` crate
+suite (and native shell/WKWebView/resource probes) on macOS and Windows without
+spinning up separate Windows/macOS desktop runners. New release packages wait
+for every job in the full six-job matrix to pass; verified candidate recovery
+retains its existing provenance and signature gates.
 Linux tests use Ubuntu 22.04. Pull requests stay on hosted x64 runners; version
 tags and self-hosted rehearsals run rest tests on `nyaterm-x64` and desktop tests
 natively on `nyaterm-arm64`, allowing both suites to run on separate machines.
 Each test job allows 90 minutes, with separate caches and reports per matrix label.
 
 `python scripts/ci/test_rust.py --suite full` is the local and CI test entry point.
-`desktop` and `rest` select the same disjoint stages used by the matrix. Install
+`desktop` and `rest` select the disjoint full-coverage stages; `platform` selects
+the non-GPUI OS-sensitive crate subset for fast Windows/macOS runs. Install
 cargo-nextest 0.9.152 first. The script sets the CI compilation flags (no dev/test
-debug info or incremental builds) and a 16 MiB test stack. Desktop tests run in
-separate processes with two concurrent tests; other crates allow four. Process
-lifecycle fixtures have an additional single-test group. There are no automatic
-failure retries. Ordinary tests have a five-minute deadline; encrypted sync and
-store tests allow fifteen minutes. Application custom harnesses and all doctests
-remain on Cargo, and ACP fixtures retain their explicit test-support feature.
+debug info or incremental builds) and a 16 MiB test stack. Pure in-memory crates
+run inside Cargo's single-process test binaries (`rest-fast`), while stateful,
+UI, network and subprocess crates run under nextest (`desktop`, `rest`, `platform`).
+Process lifecycle fixtures have an additional single-test group. There are no
+automatic failure retries. Ordinary tests have a five-minute deadline; encrypted
+sync and store tests allow fifteen minutes. Application custom harnesses and all
+doctests remain on Cargo, and ACP fixtures retain their explicit test-support feature.
 Run as an ordinary user so permission tests exercise the actual OS restrictions.
 Do not rebuild into the same target directory while tests are executing.
 
