@@ -8,6 +8,8 @@ pub mod transfers;
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const MAX_RPC_LINE_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_INLINE_OUTPUT_BYTES: usize = 64 * 1024;
+// Leave room for Base64 expansion and RPC framing.
+pub const MAX_IMAGE_READ_BYTES: u32 = 1024 * 1024;
 pub const MAX_TEXT_READ_BYTES: u64 = 64 * 1024;
 pub const MAX_TEXT_WRITE_BYTES: usize = 1024 * 1024;
 
@@ -24,6 +26,7 @@ pub mod capability {
     pub const SFTP_HOME: &str = "sftp.home";
     pub const SFTP_LIST: &str = "sftp.list";
     pub const SFTP_STAT: &str = "sftp.stat";
+    pub const SFTP_READ_IMAGE: &str = "sftp.read_image";
     pub const SFTP_READ: &str = "sftp.read";
     pub const SFTP_WRITE: &str = "sftp.write";
     pub const SFTP_UPLOAD: &str = "sftp.upload";
@@ -50,6 +53,7 @@ pub mod tool {
     pub const SFTP_HOME: &str = "sftp_home";
     pub const SFTP_LIST: &str = "sftp_list";
     pub const SFTP_STAT: &str = "sftp_stat";
+    pub const SFTP_READ_IMAGE: &str = "sftp_read_image";
     pub const SFTP_READ_TEXT: &str = "sftp_read_text";
     pub const SFTP_WRITE_TEXT: &str = "sftp_write_text";
     pub const SFTP_UPLOAD: &str = "sftp_upload";
@@ -208,6 +212,16 @@ pub const MCP_TOOL_REGISTRY: &[McpToolDefinition] = &[
         tool: tool::SFTP_READ_TEXT,
         capability: capability::SFTP_READ,
         description: "Read up to 64 KiB of a remote UTF-8 text file.",
+        access: CapabilityAccess::SensitiveRead,
+        requires_session: true,
+        read_only_hint: true,
+        destructive_hint: false,
+        open_world_hint: true,
+    },
+    McpToolDefinition {
+        tool: tool::SFTP_READ_IMAGE,
+        capability: capability::SFTP_READ_IMAGE,
+        description: "Return a remote static PNG, JPEG or WebP as inline image content (SFTP only, up to 1 MiB and 16 megapixels).",
         access: CapabilityAccess::SensitiveRead,
         requires_session: true,
         read_only_hint: true,
@@ -1089,7 +1103,7 @@ pub fn validate_tool_arguments(name: &str, value: &Value) -> Result<(), ToolCont
                 return contract_error(name, "lines must be between 1 and 500");
             }
         }
-        tool::SFTP_LIST | tool::SFTP_STAT | tool::SFTP_DELETE => {
+        tool::SFTP_LIST | tool::SFTP_STAT | tool::SFTP_READ_IMAGE | tool::SFTP_DELETE => {
             let args = parse_contract::<PathArgs>(name, value)?;
             validate_target(name, args.target.as_ref(), Some(&args.session_id), true)?;
             require_path(name, "path", &args.path)?;
@@ -1182,7 +1196,9 @@ pub fn tool_input_schema(name: &str) -> Result<Value, ToolContractError> {
         tool::TERMINAL_POLL => input_schema::<TerminalPollArgs>(),
         tool::TERMINAL_STOP => input_schema::<TerminalStopArgs>(),
         tool::TERMINAL_RECENT_OUTPUT => input_schema::<TerminalRecentOutputArgs>(),
-        tool::SFTP_LIST | tool::SFTP_STAT | tool::SFTP_DELETE => input_schema::<PathArgs>(),
+        tool::SFTP_LIST | tool::SFTP_STAT | tool::SFTP_READ_IMAGE | tool::SFTP_DELETE => {
+            input_schema::<PathArgs>()
+        }
         tool::SFTP_READ_TEXT => input_schema::<SftpReadTextArgs>(),
         tool::SFTP_WRITE_TEXT => input_schema::<SftpWriteTextArgs>(),
         tool::SFTP_UPLOAD => input_schema::<transfers::SftpUploadArgs>(),
@@ -1287,8 +1303,32 @@ pub fn terminal_job_result_schema(name: &str) -> Option<Value> {
     }
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SftpReadImageResult {
+    pub mime_type: String,
+    pub data: String,
+}
+
+pub fn parse_image_result(value: &Value) -> Result<SftpReadImageResult, ToolContractError> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let image: SftpReadImageResult = parse_contract(tool::SFTP_READ_IMAGE, value)?;
+    if !matches!(
+        image.mime_type.as_str(),
+        "image/png" | "image/jpeg" | "image/webp"
+    ) || image.data.is_empty()
+        || image.data.len() > (MAX_IMAGE_READ_BYTES as usize).div_ceil(3) * 4
+        || !STANDARD
+            .decode(&image.data)
+            .is_ok_and(|bytes| bytes.len() <= MAX_IMAGE_READ_BYTES as usize)
+    {
+        return contract_error(tool::SFTP_READ_IMAGE, "Invalid inline image result");
+    }
+    Ok(image)
+}
+
 pub fn validate_tool_result(name: &str, value: &Value) -> Result<(), ToolContractError> {
-    if name != tool::OUTPUT_READ
+    if !matches!(name, tool::OUTPUT_READ | tool::SFTP_READ_IMAGE)
         && value.get("preview").is_some()
         && parse_contract::<ProtectedOutputResult>(name, value).is_ok()
     {
@@ -1357,6 +1397,7 @@ pub fn validate_tool_result(name: &str, value: &Value) -> Result<(), ToolContrac
             }
             Ok(())
         }
+        tool::SFTP_READ_IMAGE => parse_image_result(value).map(drop),
         tool::SFTP_READ_TEXT => parse_contract::<SftpReadTextResult>(name, value).map(drop),
         tool::SFTP_WRITE_TEXT => {
             let result = parse_contract::<SftpWriteTextResult>(name, value)?;
@@ -1448,6 +1489,7 @@ pub fn supports_connection_target(name: &str) -> bool {
             tool::SFTP_HOME
                 | tool::SFTP_LIST
                 | tool::SFTP_STAT
+                | tool::SFTP_READ_IMAGE
                 | tool::SFTP_READ_TEXT
                 | tool::SFTP_WRITE_TEXT
                 | tool::SFTP_UPLOAD
@@ -1497,11 +1539,29 @@ mod connection_target_tests {
     }
 
     #[test]
+    fn image_results_enforce_mime_base64_and_decoded_limit() {
+        use super::{MAX_IMAGE_READ_BYTES, validate_tool_result};
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let valid = |mime: &str, data: &str| {
+            validate_tool_result(tool::SFTP_READ_IMAGE, &json!({"mimeType":mime,"data":data}))
+                .is_ok()
+        };
+        assert!(!valid("image/svg+xml", "AAAA"));
+        assert!(!valid("image/png", ""));
+        assert!(!valid("image/png", "!!!!"));
+        let mut bytes = vec![0; MAX_IMAGE_READ_BYTES as usize];
+        assert!(valid("image/png", &STANDARD.encode(&bytes)));
+        bytes.push(0);
+        assert!(!valid("image/png", &STANDARD.encode(&bytes)));
+    }
+
+    #[test]
     fn every_file_tool_accepts_both_targets_and_keeps_legacy_validation() {
         for (name, extra) in [
             (tool::SFTP_HOME, json!({})),
             (tool::SFTP_LIST, json!({"path":"/tmp"})),
             (tool::SFTP_STAT, json!({"path":"/tmp"})),
+            (tool::SFTP_READ_IMAGE, json!({"path":"/tmp/a.png"})),
             (tool::SFTP_READ_TEXT, json!({"path":"/tmp/a"})),
             (
                 tool::SFTP_WRITE_TEXT,
@@ -1712,7 +1772,7 @@ mod contract_tests {
 
     #[test]
     fn registry_contains_legacy_terminal_and_file_job_tools_with_limits() {
-        assert_eq!(MCP_TOOL_REGISTRY.len(), 23);
+        assert_eq!(MCP_TOOL_REGISTRY.len(), 24);
         assert_eq!(
             MCP_TOOL_REGISTRY.first().unwrap().tool,
             tool::GET_ENVIRONMENT

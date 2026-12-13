@@ -70,6 +70,7 @@ struct Connection {
     connection_targets: bool,
     file_upload: bool,
     file_download: bool,
+    read_image: bool,
     reader: BufReader<tokio::net::tcp::OwnedReadHalf>,
     writer: tokio::net::tcp::OwnedWriteHalf,
     next_id: u64,
@@ -91,6 +92,7 @@ pub struct BridgeClient {
     connection_targets: Arc<AtomicBool>,
     file_upload: Arc<AtomicBool>,
     file_download: Arc<AtomicBool>,
+    read_image: Arc<AtomicBool>,
 }
 
 impl BridgeClient {
@@ -108,6 +110,7 @@ impl BridgeClient {
             connection_targets: Arc::new(AtomicBool::new(false)),
             file_upload: Arc::new(AtomicBool::new(false)),
             file_download: Arc::new(AtomicBool::new(false)),
+            read_image: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -143,6 +146,9 @@ impl BridgeClient {
 
     pub fn supports_file_download(&self) -> bool {
         self.file_download.load(Ordering::Acquire)
+    }
+    pub fn supports_read_image(&self) -> bool {
+        self.read_image.load(Ordering::Acquire)
     }
 
     /// Ensure the bridge connection exists so negotiated features are reflected
@@ -321,6 +327,8 @@ impl BridgeClient {
             .store(connection.file_upload, Ordering::Release);
         self.file_download
             .store(connection.file_download, Ordering::Release);
+        self.read_image
+            .store(connection.read_image, Ordering::Release);
         guard.connection = Some(connection);
         self.negotiated.store(true, Ordering::Release);
         Ok(())
@@ -415,6 +423,7 @@ async fn connect(endpoint: &BridgeEndpoint) -> std::io::Result<Connection> {
         connection_targets: false,
         file_upload: false,
         file_download: false,
+        read_image: false,
         reader: BufReader::new(read),
         writer: write,
         next_id: 1,
@@ -444,6 +453,10 @@ async fn connect(endpoint: &BridgeEndpoint) -> std::io::Result<Connection> {
     connection.file_download = authenticated["features"].as_array().is_some_and(|f| {
         f.iter()
             .any(|v| v == nyaterm_mcp_protocol::transfers::DOWNLOAD_FEATURE)
+    });
+    connection.read_image = authenticated["features"].as_array().is_some_and(|f| {
+        f.iter()
+            .any(|v| v == nyaterm_mcp_protocol::tool::SFTP_READ_IMAGE)
     });
     connection.connection_targets = authenticated["features"]
         .as_array()

@@ -6,8 +6,9 @@ use nyaterm_mcp_protocol::{
     MCP_TOOL_REGISTRY, tool, validate_tool_arguments, validate_tool_result,
 };
 use rmcp::model::{
-    CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, Implementation,
-    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerInfo, Tool, ToolAnnotations,
+    CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
+    Implementation, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerInfo, Tool,
+    ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
@@ -56,6 +57,9 @@ impl ServerHandler for NyaTermMcp {
         // await the bounded negotiation first. Inside bridge.call this is a
         // no-op once connected.
         self.bridge.ensure_connected().await;
+        if request.name == tool::SFTP_READ_IMAGE && !self.bridge.supports_read_image() {
+            return Ok(CallToolResult::structured_error(json!({"code":"unsupported_capability","message":"The connected NyaTerm Host does not support inline images."})).into());
+        }
         if !nyaterm_mcp_protocol::transfers::transfer_tool_supported(
             &request.name,
             self.bridge.supports_file_upload(),
@@ -83,6 +87,17 @@ impl ServerHandler for NyaTermMcp {
             .call(&request.name, arguments, context.ct.clone())
             .await
         {
+            Ok(value) if request.name == tool::SFTP_READ_IMAGE => {
+                match nyaterm_mcp_protocol::parse_image_result(&value) {
+                    Ok(image) => CallToolResult::success(vec![ContentBlock::image(
+                        image.data,
+                        image.mime_type,
+                    )]),
+                    Err(error) => CallToolResult::structured_error(
+                        json!({"code":"bridge_protocol_error","message":error.to_string()}),
+                    ),
+                }
+            }
             Ok(value) => match validate_tool_result(&request.name, &value) {
                 Ok(()) => {
                     // Start and poll have different wire contracts. Validate each
@@ -135,6 +150,9 @@ impl ServerHandler for NyaTermMcp {
             self.bridge.supports_file_upload(),
             self.bridge.supports_file_download(),
         ) {
+            return None;
+        }
+        if name == tool::SFTP_READ_IMAGE && !self.bridge.supports_read_image() {
             return None;
         }
         let mut item = self.tools.iter().find(|item| item.name == name)?.clone();

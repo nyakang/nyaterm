@@ -49,6 +49,16 @@ The same `target` works with `sftp_home`, `sftp_list`, `sftp_stat`,
 and `sftp_chmod`. Existing text limits and write conflict checks still apply.
 Failed writes are never automatically replayed.
 
+## Reading remote images
+
+When the Host advertises `sftp_read_image`, call it with a session or connection
+target and a remote path, for example `{"sessionId":"s","path":"/tmp/screen.png"}`.
+The tool follows sensitive-read approval rules and requires the SFTP backend.
+It validates static PNG, JPEG and WebP files up to 1 MiB and 16 megapixels by
+decoding the bytes. A successful call returns one MCP image block containing
+the original Base64-encoded bytes and detected MIME type. No local copy is saved.
+Use `sftp_download` for larger files or other formats.
+
 ## Uploading local files
 
 Hosts advertising `file_upload` expose `sftp_upload`, `sftp_transfer_status`,
