@@ -684,7 +684,8 @@ mod tests {
             value["commands"][0]["command"].as_str().unwrap(),
             false,
         );
-        assert_eq!(legacy[0].bytes, b"first\nsecond");
+        assert_eq!(value["commands"][0]["command"], "first\nsecond");
+        assert_eq!(legacy[0].bytes, b"first\rsecond");
     }
 
     #[test]
