@@ -1391,6 +1391,32 @@ mod tests {
             }
             std::fs::write(full, value).unwrap();
         };
+        let run_probe = |root: &std::path::Path| -> String {
+            let output = Command::new(&shell)
+                .args(["-c", &command])
+                .env(
+                    "NYATERM_TEST_ROOT",
+                    root.to_string_lossy().replace('\\', "/"),
+                )
+                .env("VERSION", "stale")
+                .env("VERSION_ID", "stale")
+                .env(
+                    "PATH",
+                    if cfg!(windows) {
+                        shell.parent().unwrap().as_os_str().to_os_string()
+                    } else {
+                        std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into())
+                    },
+                )
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8(output.stdout).unwrap().trim().to_string()
+        };
         for (label, zimaos, scale, core, casaos, legacy, expected) in [
             (
                 "zimaos",
@@ -1470,35 +1496,21 @@ mod tests {
             if legacy {
                 write(root, "etc/casaos.conf", "");
             }
-            let output = Command::new(&shell)
-                .args(["-c", &command])
-                .env(
-                    "NYATERM_TEST_ROOT",
-                    root.to_string_lossy().replace('\\', "/"),
-                )
-                .env("VERSION", "stale")
-                .env("VERSION_ID", "stale")
-                .env(
-                    "PATH",
-                    if cfg!(windows) {
-                        shell.parent().unwrap().as_os_str().to_os_string()
-                    } else {
-                        std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into())
-                    },
-                )
-                .output()
-                .unwrap();
-            assert!(
-                output.status.success(),
-                "{label}: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            assert_eq!(
-                String::from_utf8(output.stdout).unwrap().trim(),
-                expected,
-                "{label}"
-            );
+            let output = run_probe(root);
+            assert_eq!(output, expected, "{label}");
         }
+
+        let dir = tempfile::Builder::new()
+            .prefix("nyaterm ubuntu probe ")
+            .tempdir()
+            .unwrap();
+        let root = dir.path();
+        write(
+            root,
+            "etc/os-release",
+            "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\n",
+        );
+        assert_eq!(run_probe(root), "Ubuntu 24.04.1 LTS");
     }
 
     #[test]
