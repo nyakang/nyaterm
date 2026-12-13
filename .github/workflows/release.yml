@@ -239,7 +239,10 @@ jobs:
           if [[ -z "$EXPECTED" ]]; then
             test "$(git rev-parse "${TAG}^{commit}")" = "$SOURCE_SHA"
           else
-            [[ "$GITHUB_REF" == refs/heads/main && "$MODE" == signed && "$GITHUB_SHA" == "$SOURCE_SHA" ]]
+            [[ "$GITHUB_REF" == refs/heads/main && "$MODE" == signed ]]
+            # Main may advance while the signed candidate is built. Only promote
+            # an ancestor, keeping the candidate run and tag bound to SOURCE_SHA.
+            git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"
             [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ ]]
             test "$(git rev-parse "refs/tags/$TAG")" = "$EXPECTED"
             git merge-base --is-ancestor "$EXPECTED" "$SOURCE_SHA"
