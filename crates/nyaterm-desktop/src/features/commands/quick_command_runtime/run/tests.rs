@@ -293,6 +293,25 @@ impl WireFixture {
         });
     }
 
+    // Drive continuation timers before queueing END. A blocking socket read
+    // cannot advance GPUI's clock when a broadcast yields between targets.
+    fn wait_for_send_completion(&mut self, phase: &str) {
+        for _ in 0..100 {
+            self.cx.run_until_parked();
+            if !self
+                .app
+                .read_with(&self.cx, |app, _| app.send_command.is_sending())
+            {
+                return;
+            }
+            self.cx.executor().advance_clock(Duration::from_millis(5));
+        }
+        let completed = self.cx.update_entity(&self.app, |app, cx| {
+            app.send_command.presentation(cx).completed
+        });
+        panic!("{phase} send did not finish after {completed} units");
+    }
+
     fn read_wire(&mut self, index: usize, actual: &mut [u8]) {
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         let mut filled = 0;
@@ -310,7 +329,8 @@ impl WireFixture {
                 {
                     assert!(
                         std::time::Instant::now() < deadline,
-                        "wire read did not complete before the test deadline: {error}"
+                        "wire read timeout for target {index}: {filled}/{} bytes: {error}",
+                        actual.len()
                     );
                     std::thread::sleep(Duration::from_millis(10));
                 }
@@ -1419,8 +1439,7 @@ fn command_send_mixed_targets_keep_per_target_encoding_line_endings_and_hex() {
         assert_eq!((stats.units, stats.bytes), (2, 9));
         app.send_bottom_command(false, cx);
     });
-    fixture.cx.run_until_parked();
-    fixture.advance();
+    fixture.wait_for_send_completion("mixed text");
     fixture.assert_wire(0, "中\r中\r".as_bytes());
     fixture.assert_wire(1, &[0xd6, 0xd0, 13, 10, 0xd6, 0xd0, 13, 10]);
     fixture.cx.update_entity(&fixture.app, |app, cx| {
@@ -1436,9 +1455,30 @@ fn command_send_mixed_targets_keep_per_target_encoding_line_endings_and_hex() {
             .update(cx, |hex, cx| hex.set_bytes(vec![0xff, 0x00, 0x0a], cx));
         app.send_bottom_command(false, cx);
     });
-    fixture.cx.run_until_parked();
+    fixture.wait_for_send_completion("mixed hex");
     for index in 0..2 {
         fixture.assert_wire(index, &[0xff, 0x00, 0x0a]);
+    }
+}
+
+#[test]
+fn command_send_finishes_zero_interval_broadcast_after_exhausting_poll_budget() {
+    use crate::send_command::{SendCommandControlFocus, SendCommandTarget};
+
+    let mut fixture = WireFixture::new(2);
+    // One line including CR fills the entire poll budget.
+    let line = "x".repeat(16 * 1024 - 1);
+    fixture.cx.update_entity(&fixture.app, |app, cx| {
+        app.set_send_command_target(SendCommandTarget::AllSessions, cx);
+        app.send_command.apply_draft(line.clone());
+        app.send_command
+            .apply_control_input(SendCommandControlFocus::Interval, "0".into());
+        app.send_bottom_command(false, cx);
+    });
+    fixture.wait_for_send_command_progress(1);
+    fixture.wait_for_send_completion("split broadcast");
+    for index in 0..2 {
+        fixture.assert_wire(index, format!("{line}\r").as_bytes());
     }
 }
 
@@ -1474,26 +1514,7 @@ fn command_send_all_and_group_targets_include_serial_without_active_protocol_fil
                 .apply_control_input(SendCommandControlFocus::Interval, "0".into());
             app.send_bottom_command(false, cx);
         });
-        // A broadcast can exhaust the UI time slice between targets and yield
-        // to a timer. Drive that timer before enqueueing the wire end markers.
-        for _ in 0..100 {
-            fixture.cx.run_until_parked();
-            if !fixture
-                .app
-                .read_with(&fixture.cx, |app, _| app.send_command.is_sending())
-            {
-                break;
-            }
-            fixture
-                .cx
-                .executor()
-                .advance_clock(Duration::from_millis(5));
-        }
-        assert!(
-            !fixture
-                .app
-                .read_with(&fixture.cx, |app, _| app.send_command.is_sending())
-        );
+        fixture.wait_for_send_completion("broadcast");
         fixture.assert_wire(0, b"AT\r");
         fixture.assert_wire(1, b"AT\r\n");
         fixture.assert_wire(2, if grouped { b"" } else { b"AT\r" });
