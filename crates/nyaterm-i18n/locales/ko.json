@@ -5712,6 +5712,7 @@
   "ftpErrors": {
     "connection": "FTP 연결에 실패했습니다.",
     "authentication": "FTP 인증에 실패했습니다.",
+    "anonymousDisabled": "FTP 서버에서 익명 로그인을 허용하지 않습니다.",
     "timeout": "FTP 작업 시간이 초과되었습니다. 다시 연결하세요.",
     "unavailable": "FTP 세션을 사용할 수 없습니다. 다시 연결하세요.",
     "unsupportedSettings": "FTP는 이 전송 설정을 지원하지 않습니다.",

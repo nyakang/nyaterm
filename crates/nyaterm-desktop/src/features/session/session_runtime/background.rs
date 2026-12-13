@@ -404,7 +404,7 @@ impl NyaTermApp {
             suppress_serial_prompt: _,
             request_id,
         } = options;
-        let kind = session_kind_for_launch_config(&launch_config);
+        let kind = launch_config.session_kind();
         let ftp_session_id = matches!(launch_config, SessionLaunchConfig::Ftp(_))
             .then(|| reconnect_session_id.clone().unwrap_or_else(uuid));
         let multiplex_key = matches!(
@@ -1424,25 +1424,6 @@ impl NyaTermApp {
         self.shell.select_nav(NavItem::Workspace);
         cx.notify();
         true
-    }
-}
-
-fn session_kind_for_launch_config(config: &SessionLaunchConfig) -> SessionKind {
-    match config {
-        SessionLaunchConfig::AdbShell(_) => SessionKind::AdbShell,
-        SessionLaunchConfig::AdbFiles(_) => SessionKind::AdbFiles,
-        SessionLaunchConfig::AdbScreen(_) => SessionKind::AdbScreen,
-        SessionLaunchConfig::Local(_) => SessionKind::LocalPty,
-        SessionLaunchConfig::Et(_) => SessionKind::Et,
-        SessionLaunchConfig::Mosh(_) => SessionKind::Mosh,
-        SessionLaunchConfig::Ssh(_) => SessionKind::Ssh,
-        SessionLaunchConfig::Telnet(config) if config.raw_tcp => SessionKind::RawTcp,
-        SessionLaunchConfig::Telnet(_) => SessionKind::Telnet,
-        SessionLaunchConfig::Serial(_) => SessionKind::Serial,
-        SessionLaunchConfig::Rdp(_) => SessionKind::Rdp,
-        SessionLaunchConfig::Vnc(_) => SessionKind::Vnc,
-        SessionLaunchConfig::Spice(_) => SessionKind::Spice,
-        SessionLaunchConfig::Ftp(_) => SessionKind::Ftp,
     }
 }
 

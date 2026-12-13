@@ -5712,6 +5712,7 @@
   "ftpErrors": {
     "connection": "FTP connection failed.",
     "authentication": "FTP authentication failed.",
+    "anonymousDisabled": "The FTP server does not allow anonymous login.",
     "timeout": "FTP operation timed out. Reconnect to continue.",
     "unavailable": "The FTP session is unavailable. Reconnect to continue.",
     "unsupportedSettings": "These transfer settings are unavailable for FTP.",

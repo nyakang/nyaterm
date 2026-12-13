@@ -164,6 +164,14 @@ fn cancelled_and_timed_out_backends_have_distinct_results() {
         errors::ftp_test_error(&FtpError::AuthenticationFailed),
         rust_i18n::t!("ftpErrors.authentication").to_string().into()
     );
+    // A server without anonymous access must say so instead of reporting a
+    // wrong password, which sent users looking for credentials they never had.
+    assert_eq!(
+        errors::ftp_test_error(&FtpError::AnonymousLoginRejected),
+        rust_i18n::t!("ftpErrors.anonymousDisabled")
+            .to_string()
+            .into()
+    );
 }
 
 #[test]

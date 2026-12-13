@@ -5,9 +5,8 @@ pub(in crate::features) fn error_message(error: &FtpError) -> String {
     match error {
         FtpError::Tls => t!("fileTransfer.ftpTlsError"),
         FtpError::Connection | FtpError::Protocol(_) => t!("ftpErrors.connection"),
-        FtpError::AuthenticationFailed | FtpError::AnonymousLoginRejected => {
-            t!("ftpErrors.authentication")
-        }
+        FtpError::AuthenticationFailed => t!("ftpErrors.authentication"),
+        FtpError::AnonymousLoginRejected => t!("ftpErrors.anonymousDisabled"),
         FtpError::Timeout => t!("ftpErrors.timeout"),
         FtpError::Unavailable => t!("ftpErrors.unavailable"),
         FtpError::RestartUnsupported | FtpError::UnsupportedSettings => {
