@@ -117,6 +117,7 @@ pub(in crate::features::connections::connection_runtime) fn apply_session_defaul
     editor.parity = defaults.parity.clone();
     editor.flow_control = defaults.flow_control;
     editor.stop_bits = defaults.stop_bits.clone();
+    editor.rdp_backend = defaults.rdp_backend.clone();
     editor.rdp_security = defaults.rdp_security.clone();
     editor.rdp_display = defaults.rdp_display.clone();
     editor.rdp_clipboard = defaults.rdp_clipboard.clone();

@@ -678,6 +678,36 @@ fn default_editor_loads_each_protocol_and_keeps_its_unsaved_draft() {
 }
 
 #[test]
+fn rdp_backend_round_trips_into_reopened_defaults_and_new_connections() {
+    use crate::features::connections::connection_runtime::helpers::{
+        apply_session_defaults, build_default_session_settings,
+    };
+
+    let original: SavedConnection = serde_json::from_value(json!({
+        "id": "rdp", "name": "RDP", "type": "rdp", "host": "example.test",
+        "username": "root", "auth": {"mode": "password"}
+    }))
+    .unwrap();
+    let fresh = connection_editor_from_saved(original, false);
+    assert_eq!(fresh.rdp_backend, "builtin");
+    for backend in ["windows", "mstsc", "builtin"] {
+        let mut draft = fresh.clone();
+        draft.defaults_mode = true;
+        draft.rdp_backend = backend.into();
+        draft.normalize_rdp_backend_settings();
+        let saved = build_default_session_settings(&draft).unwrap();
+        let value = serde_json::to_value(saved).unwrap();
+        let defaults = connection_editor_from_saved(serde_json::from_value(value).unwrap(), false);
+        for defaults_mode in [true, false] {
+            let mut editor = fresh.clone();
+            editor.defaults_mode = defaults_mode;
+            apply_session_defaults(&defaults, &mut editor);
+            assert_eq!(editor.rdp_backend, backend, "defaults_mode={defaults_mode}");
+        }
+    }
+}
+
+#[test]
 fn inherited_agent_all_policy_requires_fresh_consent_for_defaults_and_connections() {
     use crate::features::connections::connection_runtime::helpers::apply_session_defaults;
     use nyaterm_core::SshAgentForwardingPolicy;
