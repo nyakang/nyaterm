@@ -149,7 +149,7 @@ impl NyaTermApp {
 
     fn probe_networktools_config(&mut self, kind: NetworkToolKind, cx: &mut Context<Self>) {
         let revision = self.networktools.config_revision(kind);
-        let root = self.networktools.tftp_draft().root_dir;
+        let root = self.networktools.draft_root_dir(kind);
         let probe = cx.background_executor().spawn(async move {
             let usable = std::fs::read_dir(&root).is_ok();
             let interfaces = nyaterm_remote_ops::local_network::local_interface_addresses();
@@ -163,7 +163,7 @@ impl NyaTermApp {
                 }
                 let options = super::common::form::bind_options(
                     &interfaces,
-                    &this.networktools.tftp_draft().bind_address,
+                    &this.networktools.draft_bind_address(kind),
                 );
                 this.networktools.set_bind_options(kind, options);
                 this.networktools.set_root_dir_probe(kind, root, usable);

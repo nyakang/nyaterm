@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, sync_channel};
 
 use gpui::Task;
-use nyaterm_core::models::networktools::{NetworkToolsSettings, TftpSettings};
+use nyaterm_core::models::networktools::{FtpSettings, NetworkToolsSettings, TftpSettings};
 use nyaterm_transport::networktools::{
     NetworkToolEvent, NetworkToolKind, NetworkToolStatus, TransferSnapshot,
 };
@@ -30,6 +30,39 @@ const EVENT_CHANNEL_CAPACITY: usize = 4096;
 #[derive(Clone)]
 pub(in crate::features) enum NetworkToolDraft {
     Tftp(TftpSettings),
+    Ftp(FtpSettings),
+}
+
+impl NetworkToolDraft {
+    /// The directory this draft serves. Every card renders the same field, so
+    /// the window's probe does not need a per-service branch.
+    fn root_dir(&self) -> &str {
+        match self {
+            Self::Tftp(draft) => &draft.root_dir,
+            Self::Ftp(draft) => &draft.root_dir,
+        }
+    }
+
+    fn bind_address(&self) -> &str {
+        match self {
+            Self::Tftp(draft) => &draft.bind_address,
+            Self::Ftp(draft) => &draft.bind_address,
+        }
+    }
+
+    fn set_root_dir(&mut self, value: String) {
+        match self {
+            Self::Tftp(draft) => draft.root_dir = value,
+            Self::Ftp(draft) => draft.root_dir = value,
+        }
+    }
+
+    fn set_bind_address(&mut self, value: String) {
+        match self {
+            Self::Tftp(draft) => draft.bind_address = value,
+            Self::Ftp(draft) => draft.bind_address = value,
+        }
+    }
 }
 
 /// One service's configuration window plus whether an unlock must reopen it.
@@ -336,27 +369,24 @@ impl NetworkToolsFeatureState {
     /// Snapshot the saved settings into the draft before the window edits them.
     pub(in crate::features) fn begin_config_edit(&mut self, kind: NetworkToolKind) {
         *self.config_revisions.entry(kind).or_default() += 1;
-        match kind {
-            NetworkToolKind::Tftp => {
-                let mut draft = self.settings.tftp.clone();
-                self.draft_backups
-                    .insert(kind, NetworkToolDraft::Tftp(self.settings.tftp.clone()));
-                // An unset directory shows the platform default so the field is
-                // never blank; Cancel still restores the saved (possibly empty)
-                // value.
-                if draft.root_dir.trim().is_empty()
-                    && let Some(directory) = super::default_networktools_share_dir()
-                {
-                    draft.root_dir = directory.display().to_string();
-                }
-                self.root_dir_probes.remove(&kind);
-                self.bind_options.insert(
-                    kind,
-                    super::common::form::bind_options(&[], &draft.bind_address),
-                );
-                self.drafts.insert(kind, NetworkToolDraft::Tftp(draft));
-            }
+        let mut draft = match kind {
+            NetworkToolKind::Tftp => NetworkToolDraft::Tftp(self.settings.tftp.clone()),
+            NetworkToolKind::Ftp => NetworkToolDraft::Ftp(self.settings.ftp.clone()),
+        };
+        // The backup keeps the saved value (possibly an empty directory) so
+        // Cancel restores exactly what is persisted.
+        self.draft_backups.insert(kind, draft.clone());
+        // An unset directory shows the platform default so the field is never
+        // blank while the window is open.
+        if draft.root_dir().trim().is_empty()
+            && let Some(directory) = super::default_networktools_share_dir()
+        {
+            draft.set_root_dir(directory.display().to_string());
         }
+        self.root_dir_probes.remove(&kind);
+        let options = super::common::form::bind_options(&[], draft.bind_address());
+        self.bind_options.insert(kind, options);
+        self.drafts.insert(kind, draft);
     }
 
     pub(in crate::features) fn discard_config_edits(&mut self, kind: NetworkToolKind) {
@@ -366,10 +396,62 @@ impl NetworkToolsFeatureState {
     }
 
     pub(in crate::features) fn commit_config_edits(&mut self, kind: NetworkToolKind) {
-        if let Some(NetworkToolDraft::Tftp(draft)) = self.drafts.get(&kind) {
-            self.settings.tftp = draft.clone();
+        match self.drafts.get(&kind) {
+            Some(NetworkToolDraft::Tftp(draft)) => self.settings.tftp = draft.clone(),
+            Some(NetworkToolDraft::Ftp(draft)) => self.settings.ftp = draft.clone(),
+            None => {}
         }
         self.draft_backups.remove(&kind);
+    }
+
+    /// Replace one service's saved settings while keeping every other service
+    /// exactly as it was, so a save on one form never clears another service.
+    pub(in crate::features) fn settings_with_draft(
+        &self,
+        draft: NetworkToolDraft,
+    ) -> NetworkToolsSettings {
+        let mut settings = self.settings.clone();
+        match draft {
+            NetworkToolDraft::Tftp(draft) => settings.tftp = draft,
+            NetworkToolDraft::Ftp(draft) => settings.ftp = draft,
+        }
+        settings
+    }
+
+    /// The service's draft directory. Falls back to the saved settings when no
+    /// window has opened yet, so a caller never sees a fabricated default.
+    pub(in crate::features) fn draft_root_dir(&self, kind: NetworkToolKind) -> String {
+        self.drafts
+            .get(&kind)
+            .map(|draft| draft.root_dir().to_string())
+            .unwrap_or_else(|| match kind {
+                NetworkToolKind::Tftp => self.settings.tftp.root_dir.clone(),
+                NetworkToolKind::Ftp => self.settings.ftp.root_dir.clone(),
+            })
+    }
+
+    pub(in crate::features) fn draft_bind_address(&self, kind: NetworkToolKind) -> String {
+        self.drafts
+            .get(&kind)
+            .map(|draft| draft.bind_address().to_string())
+            .unwrap_or_else(|| match kind {
+                NetworkToolKind::Tftp => self.settings.tftp.bind_address.clone(),
+                NetworkToolKind::Ftp => self.settings.ftp.bind_address.clone(),
+            })
+    }
+
+    /// Update one service's draft bind address from the shared selector.
+    pub(in crate::features) fn set_draft_bind_address(
+        &mut self,
+        kind: NetworkToolKind,
+        value: String,
+    ) {
+        if self.drafts.contains_key(&kind) {
+            self.drafts
+                .get_mut(&kind)
+                .expect("checked above")
+                .set_bind_address(value);
+        }
     }
 
     /// The TFTP draft. Falls back to the saved settings when no window has
@@ -377,7 +459,7 @@ impl NetworkToolsFeatureState {
     pub(in crate::features) fn tftp_draft(&self) -> TftpSettings {
         match self.drafts.get(&NetworkToolKind::Tftp) {
             Some(NetworkToolDraft::Tftp(draft)) => draft.clone(),
-            None => self.settings.tftp.clone(),
+            _ => self.settings.tftp.clone(),
         }
     }
 
@@ -396,7 +478,35 @@ impl NetworkToolsFeatureState {
         }
         match self.drafts.get_mut(&kind) {
             Some(NetworkToolDraft::Tftp(draft)) => draft,
-            None => unreachable!("the TFTP draft was just inserted"),
+            _ => unreachable!("the TFTP draft was just inserted"),
+        }
+    }
+
+    /// The FTP draft. Falls back to the saved settings when no window has
+    /// opened yet, so a caller never sees a fabricated default.
+    pub(in crate::features) fn ftp_draft(&self) -> FtpSettings {
+        match self.drafts.get(&NetworkToolKind::Ftp) {
+            Some(NetworkToolDraft::Ftp(draft)) => draft.clone(),
+            _ => self.settings.ftp.clone(),
+        }
+    }
+
+    pub(in crate::features) fn set_ftp_draft(&mut self, draft: FtpSettings) {
+        self.drafts
+            .insert(NetworkToolKind::Ftp, NetworkToolDraft::Ftp(draft));
+    }
+
+    /// Mutable FTP draft for the form's switches. Creates the entry from the
+    /// saved settings if the window has not populated it yet.
+    pub(in crate::features) fn ftp_draft_mut(&mut self) -> &mut FtpSettings {
+        let kind = NetworkToolKind::Ftp;
+        if !self.drafts.contains_key(&kind) {
+            let draft = self.settings.ftp.clone();
+            self.drafts.insert(kind, NetworkToolDraft::Ftp(draft));
+        }
+        match self.drafts.get_mut(&kind) {
+            Some(NetworkToolDraft::Ftp(draft)) => draft,
+            _ => unreachable!("the FTP draft was just inserted"),
         }
     }
 

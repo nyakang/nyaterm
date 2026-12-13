@@ -2461,7 +2461,7 @@
       },
       "transfer": {
         "started": "%{service} · Transfert démarré : %{file}",
-        "finished": "%{service} · Transfert terminé : %{file} (%{bytes} octets)",
+        "finished": "%{service} · Transfert terminé : %{file} (%{size})",
         "failed": "%{service} · %{file} : %{message}",
         "failedUnknown": "Erreur inconnue"
       }
@@ -2481,6 +2481,40 @@
       },
       "error": {
         "blockSize": "La taille de bloc doit être comprise entre 8 et 65464"
+      }
+    },
+    "ftp": {
+      "title": "Serveur FTP",
+      "shortName": "FTP",
+      "description": "Partagez et recevez des fichiers en FTP avec des connexions de données passives.",
+      "section": {
+        "login": "Connexion"
+      },
+      "field": {
+        "allowAnonymous": "Autoriser la connexion anonyme",
+        "username": "Nom d'utilisateur",
+        "password": "Mot de passe",
+        "idleTimeout": "Délai d'inactivité (secondes)",
+        "connections": "Connexions maximales",
+        "passivePorts": "Plage de ports passifs"
+      },
+      "hint": {
+        "firewall": "Autorisez le port TCP et la plage passive dans le pare-feu du système.",
+        "anonymous": "Tout client peut se connecter en anonymous ou ftp",
+        "username": "Compte nommé facultatif. Laissez vide pour n'autoriser que l'accès anonyme.",
+        "password": "Stocké sous forme d'empreinte salée. Le champ n'affiche jamais le mot de passe enregistré.",
+        "passwordUnset": "Aucun mot de passe défini",
+        "passwordStored": "Laissez vide pour conserver le mot de passe enregistré",
+        "passivePorts": "Laissez les deux à 0 pour que le système choisisse un port libre à chaque transfert.\nDéfinissez une plage pour garder des règles de pare-feu stables.",
+        "passiveMin": "Début (0 = automatique)",
+        "passiveMax": "Fin (0 = automatique)"
+      },
+      "error": {
+        "timeout": "Le délai d'E/S doit être compris entre 1 et 255 secondes",
+        "idleTimeout": "Le délai d'inactivité doit être compris entre 1 et 65535 secondes",
+        "maxConnections": "Les connexions doivent être comprises entre 1 et %{max}",
+        "passiveRange": "La fin de la plage passive doit être supérieure ou égale à son début",
+        "login": "Autorisez la connexion anonyme ou définissez un nom d'utilisateur et un mot de passe"
       }
     }
   },

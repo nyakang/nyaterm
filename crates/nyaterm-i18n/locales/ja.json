@@ -2461,7 +2461,7 @@
       },
       "transfer": {
         "started": "%{service} · 転送を開始: %{file}",
-        "finished": "%{service} · 転送完了: %{file}（%{bytes} バイト）",
+        "finished": "%{service} · 転送完了: %{file}（%{size}）",
         "failed": "%{service} · %{file}: %{message}",
         "failedUnknown": "不明なエラー"
       }
@@ -2481,6 +2481,40 @@
       },
       "error": {
         "blockSize": "ブロックサイズは 8～65464 の範囲で指定してください"
+      }
+    },
+    "ftp": {
+      "title": "FTP サーバー",
+      "shortName": "FTP",
+      "description": "パッシブ接続の FTP でファイルを共有・受信します。",
+      "section": {
+        "login": "ログイン"
+      },
+      "field": {
+        "allowAnonymous": "匿名ログインを許可",
+        "username": "ユーザー名",
+        "password": "パスワード",
+        "idleTimeout": "アイドルタイムアウト（秒）",
+        "connections": "最大接続数",
+        "passivePorts": "パッシブポート範囲"
+      },
+      "hint": {
+        "firewall": "TCP ポートとパッシブ範囲をシステムファイアウォールで許可してください。",
+        "anonymous": "anonymous または ftp で誰でもログインできます",
+        "username": "任意の名前付きアカウントです。空欄の場合は匿名アクセスのみ許可します。",
+        "password": "ソルト付きハッシュとして保存されます。保存済みのパスワードは表示されません。",
+        "passwordUnset": "パスワード未設定",
+        "passwordStored": "空欄のままにすると保存済みのパスワードを維持します",
+        "passivePorts": "両方 0 にすると、転送ごとに空きポートをシステムが選びます。\n範囲を指定するとファイアウォール設定を固定できます。",
+        "passiveMin": "開始（0 = 自動）",
+        "passiveMax": "終了（0 = 自動）"
+      },
+      "error": {
+        "timeout": "I/O タイムアウトは 1～255 秒で指定してください",
+        "idleTimeout": "アイドルタイムアウトは 1～65535 秒で指定してください",
+        "maxConnections": "接続数は 1～%{max} の範囲で指定してください",
+        "passiveRange": "パッシブ範囲の終了値は開始値以上にしてください",
+        "login": "匿名ログインを有効にするか、ユーザー名とパスワードの両方を設定してください"
       }
     }
   },

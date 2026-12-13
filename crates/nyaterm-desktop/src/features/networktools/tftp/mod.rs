@@ -16,6 +16,7 @@ use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::networktools::common::ids;
+use crate::features::networktools::state::NetworkToolDraft;
 use nyaterm_transport::networktools::runtime::RuntimeCommand;
 
 const KIND: NetworkToolKind = NetworkToolKind::Tftp;
@@ -143,17 +144,17 @@ impl NyaTermApp {
         draft.timeout_secs = timeout_secs;
         draft.max_concurrency = max_concurrency;
 
-        let result = NetworkToolsSettings {
-            tftp: draft.clone(),
-        }
-        .validate()
-        .map_err(|error| {
-            t!(
-                "networktools.common.error.invalid",
-                message = error.to_string()
-            )
-            .to_string()
-        });
+        let result = self
+            .networktools
+            .settings_with_draft(NetworkToolDraft::Tftp(draft.clone()))
+            .validate()
+            .map_err(|error| {
+                t!(
+                    "networktools.common.error.invalid",
+                    message = error.to_string()
+                )
+                .to_string()
+            });
 
         if let Err(message) = result {
             self.networktools.set_status_message(KIND, Some(message));
@@ -198,7 +199,9 @@ impl NyaTermApp {
         was_running: bool,
         cx: &mut Context<Self>,
     ) {
-        let settings = NetworkToolsSettings { tftp: draft };
+        let settings = self
+            .networktools
+            .settings_with_draft(NetworkToolDraft::Tftp(draft));
         let queued = self.submit_store_request(
             0,
             nyaterm_store::store_mutation(StoreDomain::Settings, move |store| {
@@ -322,6 +325,7 @@ mod tests {
                     root_dir: dir.path().display().to_string(),
                     ..TftpSettings::default()
                 },
+                ..NetworkToolsSettings::default()
             });
             app.toggle_networktools_service(KIND, cx);
         });
@@ -345,7 +349,10 @@ mod tests {
                     nyaterm_store::store_mutation(
                         nyaterm_store::StoreDomain::Settings,
                         move |store| {
-                            store.save_networktools_settings(NetworkToolsSettings { tftp: draft })
+                            store.save_networktools_settings(NetworkToolsSettings {
+                                tftp: draft,
+                                ..NetworkToolsSettings::default()
+                            })
                         },
                     ),
                 )

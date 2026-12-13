@@ -2461,7 +2461,7 @@
       },
       "transfer": {
         "started": "%{service} · Transferência iniciada: %{file}",
-        "finished": "%{service} · Transferência concluída: %{file} (%{bytes} bytes)",
+        "finished": "%{service} · Transferência concluída: %{file} (%{size})",
         "failed": "%{service} · %{file}: %{message}",
         "failedUnknown": "Erro desconhecido"
       }
@@ -2481,6 +2481,40 @@
       },
       "error": {
         "blockSize": "O tamanho do bloco deve estar entre 8 e 65464"
+      }
+    },
+    "ftp": {
+      "title": "Servidor FTP",
+      "shortName": "FTP",
+      "description": "Compartilhe e receba arquivos por FTP com conexões de dados passivas.",
+      "section": {
+        "login": "Login"
+      },
+      "field": {
+        "allowAnonymous": "Permitir login anônimo",
+        "username": "Nome de usuário",
+        "password": "Senha",
+        "idleTimeout": "Tempo limite de inatividade (segundos)",
+        "connections": "Conexões máximas",
+        "passivePorts": "Faixa de portas passivas"
+      },
+      "hint": {
+        "firewall": "Libere a porta TCP e a faixa passiva no firewall do sistema.",
+        "anonymous": "Qualquer cliente pode entrar como anonymous ou ftp",
+        "username": "Conta nomeada opcional. Deixe em branco para permitir apenas acesso anônimo.",
+        "password": "Armazenada como resumo com sal. O campo nunca mostra a senha salva.",
+        "passwordUnset": "Nenhuma senha definida",
+        "passwordStored": "Deixe em branco para manter a senha salva",
+        "passivePorts": "Deixe ambos em 0 para o sistema escolher uma porta livre a cada transferência.\nDefina uma faixa para manter as regras de firewall previsíveis.",
+        "passiveMin": "Início (0 = automático)",
+        "passiveMax": "Fim (0 = automático)"
+      },
+      "error": {
+        "timeout": "O tempo limite de E/S deve estar entre 1 e 255 segundos",
+        "idleTimeout": "O tempo limite de inatividade deve estar entre 1 e 65535 segundos",
+        "maxConnections": "As conexões devem estar entre 1 e %{max}",
+        "passiveRange": "O fim da faixa passiva deve ser maior ou igual ao início",
+        "login": "Permita login anônimo ou defina nome de usuário e senha"
       }
     }
   },

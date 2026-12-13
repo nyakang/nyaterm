@@ -9,6 +9,7 @@
 //! module (`tftp`).
 
 mod common;
+mod ftp;
 mod panel;
 mod state;
 mod tftp;
@@ -40,6 +41,13 @@ macro_rules! networktools_log {
             NetworkToolKind::Tftp => {
                 tracing::event!(
                     target: "nyaterm::networktools::tftp",
+                    $level,
+                    $($fields)*
+                )
+            }
+            NetworkToolKind::Ftp => {
+                tracing::event!(
+                    target: "nyaterm::networktools::ftp",
                     $level,
                     $($fields)*
                 )
@@ -177,7 +185,7 @@ impl NyaTermApp {
                             "networktools.common.transfer.finished",
                             service = service_label(kind),
                             file = file.clone(),
-                            bytes = bytes
+                            size = panel::format_bytes(bytes)
                         )
                         .to_string();
                         self.notify_background_operation(
@@ -270,6 +278,7 @@ impl NyaTermApp {
     ) -> AnyElement {
         match kind {
             NetworkToolKind::Tftp => self.tftp_config_window_view(cx),
+            NetworkToolKind::Ftp => self.ftp_config_window_view(cx),
         }
     }
 
@@ -281,6 +290,7 @@ impl NyaTermApp {
     ) {
         match kind {
             NetworkToolKind::Tftp => self.save_tftp_config(cx),
+            NetworkToolKind::Ftp => self.save_ftp_config(cx),
         }
     }
 }
@@ -333,10 +343,16 @@ impl NyaTermApp {
         &self,
     ) -> nyaterm_core::models::networktools::NetworkToolsSettings {
         let mut settings = self.networktools.settings().clone();
+        let default_dir = default_networktools_share_dir();
         if settings.tftp.root_dir.trim().is_empty()
-            && let Some(directory) = default_networktools_share_dir()
+            && let Some(directory) = default_dir.as_ref()
         {
             settings.tftp.root_dir = directory.display().to_string();
+        }
+        if settings.ftp.root_dir.trim().is_empty()
+            && let Some(directory) = default_dir.as_ref()
+        {
+            settings.ftp.root_dir = directory.display().to_string();
         }
         settings
     }
