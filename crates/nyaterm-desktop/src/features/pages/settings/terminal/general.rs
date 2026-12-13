@@ -86,6 +86,65 @@ impl SettingsPanel {
                             cx,
                         ))
                         .child(settings_search_item(
+                            "settings.terminalTabBell",
+                            settings_preference_toggle_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.terminalTabBell"),
+                                Some(SharedString::from(t!("settings.terminalTabBellDesc"))),
+                                settings_switch(
+                                    palette,
+                                    "terminal-tab-bell",
+                                    self.settings.summary().terminal_tab_bell_enabled,
+                                    cx.listener(|this, _, _, cx| this.toggle_terminal_tab_bell(cx)),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.terminalTabActivity",
+                            settings_preference_toggle_row(
+                                palette,
+                                self.content_width,
+                                t!("settings.terminalTabActivity"),
+                                Some(SharedString::from(t!("settings.terminalTabActivityDesc"))),
+                                settings_switch(
+                                    palette,
+                                    "terminal-tab-activity",
+                                    self.settings.summary().terminal_tab_activity_enabled,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_terminal_tab_activity(cx)
+                                    }),
+                                ),
+                            )
+                            .into_any_element(),
+                            cx,
+                        ))
+                        .when(cfg!(windows), |this| {
+                            this.child(settings_search_item(
+                                "settings.terminalTaskbarFlash",
+                                settings_preference_toggle_row(
+                                    palette,
+                                    self.content_width,
+                                    t!("settings.terminalTaskbarFlash"),
+                                    Some(SharedString::from(t!(
+                                        "settings.terminalTaskbarFlashDesc"
+                                    ))),
+                                    settings_switch(
+                                        palette,
+                                        "terminal-taskbar-flash",
+                                        self.settings.summary().terminal_taskbar_flash_enabled,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.toggle_terminal_taskbar_flash(cx)
+                                        }),
+                                    ),
+                                )
+                                .into_any_element(),
+                                cx,
+                            ))
+                        })
+                        .child(settings_search_item(
                             "settings.keepAliveMode",
                             settings_preference_row(
                                 palette,

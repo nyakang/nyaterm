@@ -239,6 +239,18 @@ impl SettingsFeatureState {
         self.summary.terminal_bell_enabled = !self.summary.terminal_bell_enabled;
     }
 
+    pub(in crate::features) fn toggle_terminal_tab_bell(&mut self) {
+        self.summary.terminal_tab_bell_enabled = !self.summary.terminal_tab_bell_enabled;
+    }
+
+    pub(in crate::features) fn toggle_terminal_tab_activity(&mut self) {
+        self.summary.terminal_tab_activity_enabled = !self.summary.terminal_tab_activity_enabled;
+    }
+
+    pub(in crate::features) fn toggle_terminal_taskbar_flash(&mut self) {
+        self.summary.terminal_taskbar_flash_enabled = !self.summary.terminal_taskbar_flash_enabled;
+    }
+
     pub(in crate::features) fn toggle_terminal_zebra_stripes(&mut self) {
         self.summary.terminal_zebra_stripes_enabled = !self.summary.terminal_zebra_stripes_enabled;
     }

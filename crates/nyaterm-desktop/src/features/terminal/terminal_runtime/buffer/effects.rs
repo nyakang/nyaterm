@@ -144,8 +144,11 @@ pub(super) fn queue_osc52_clipboard_load_replies(
     }
 }
 pub(super) fn terminal_effects_need_ui_apply(effects: &TerminalEffects) -> bool {
-    effects.bell
-        || effects.title.is_some()
+    effects.bell || terminal_effects_need_chrome_update(effects)
+}
+
+pub(super) fn terminal_effects_need_chrome_update(effects: &TerminalEffects) -> bool {
+    effects.title.is_some()
         || effects.reset_title
         || effects.cwd.is_some()
         || effects.shell_command_started

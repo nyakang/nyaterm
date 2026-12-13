@@ -241,6 +241,17 @@ impl ConnectionStore {
             terminal_scrollback_lines: json_u32(&value, &["terminal", "scrollback_lines"], 5000)
                 .clamp(100, 100_000),
             terminal_bell_enabled: json_bool(&value, &["terminal", "bell_enabled"], true),
+            terminal_tab_bell_enabled: json_bool(&value, &["terminal", "tab_bell_enabled"], true),
+            terminal_tab_activity_enabled: json_bool(
+                &value,
+                &["terminal", "tab_activity_enabled"],
+                false,
+            ),
+            terminal_taskbar_flash_enabled: json_bool(
+                &value,
+                &["terminal", "taskbar_flash_enabled"],
+                true,
+            ),
             terminal_keep_alive_mode: normalize_keep_alive_mode(&json_string(
                 &value,
                 &["terminal", "keep_alive_mode"],
@@ -1553,14 +1564,24 @@ impl ConnectionStore {
     ) -> Result<AppSettingsSummary, StorageError> {
         let mut value = self.load_settings_value()?;
         // An unsupported future value must survive unrelated terminal edits.
-        let unsupported_bell =
-            json_path(&value, &["terminal", "bell_enabled"]).is_some_and(|raw| !raw.is_boolean());
-        if !unsupported_bell || !settings.terminal_bell_enabled {
-            set_nested_json_bool(
-                &mut value,
-                &["terminal", "bell_enabled"],
-                settings.terminal_bell_enabled,
-            );
+        for (key, enabled, default) in [
+            ("bell_enabled", settings.terminal_bell_enabled, true),
+            ("tab_bell_enabled", settings.terminal_tab_bell_enabled, true),
+            (
+                "tab_activity_enabled",
+                settings.terminal_tab_activity_enabled,
+                false,
+            ),
+            (
+                "taskbar_flash_enabled",
+                settings.terminal_taskbar_flash_enabled,
+                true,
+            ),
+        ] {
+            let path = ["terminal", key];
+            if enabled != default || json_path(&value, &path).is_none_or(|raw| raw.is_boolean()) {
+                set_nested_json_bool(&mut value, &path, enabled);
+            }
         }
         set_nested_json_string(
             &mut value,

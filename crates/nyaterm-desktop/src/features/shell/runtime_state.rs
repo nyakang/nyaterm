@@ -10,6 +10,8 @@ use super::state::ShellFeatureState;
 
 /// GPUI event-pump, repaint and shell-persistence scheduling state.
 pub(super) struct ShellRuntimeState {
+    #[cfg(all(windows, not(test)))]
+    attention_request: Option<isize>,
     /// Application shortcut dispatch must not depend on the focused element's
     /// action ancestry. This subscription owns the single main-window interceptor.
     pub(super) shortcut_interceptor: Option<Subscription>,
@@ -115,6 +117,8 @@ impl Default for ShellRuntimeState {
         let (persist_wake, persist_wake_rx) = EventWake::new();
         Self {
             shortcut_interceptor: None,
+            #[cfg(all(windows, not(test)))]
+            attention_request: None,
             session_event_backlog_active: false,
             session_event_queued_events: 0,
             session_event_queued_output_bytes: 0,
@@ -162,6 +166,27 @@ impl Default for ShellRuntimeState {
 }
 
 impl ShellFeatureState {
+    // Windows has one flashing state per HWND. Releasing either source must
+    // leave the other source's request intact.
+    pub(in crate::features) fn sync_window_attention(
+        &mut self,
+        window: &gpui::Window,
+        approval: bool,
+        terminal: bool,
+    ) {
+        #[cfg(all(windows, not(test)))]
+        if approval || terminal {
+            if self.runtime.attention_request.is_none() {
+                self.runtime.attention_request =
+                    crate::platform::windows::request_continuous_window_attention(window);
+            }
+        } else if let Some(hwnd) = self.runtime.attention_request.take() {
+            crate::platform::windows::cancel_window_attention(hwnd);
+        }
+        #[cfg(any(not(windows), test))]
+        let _ = (window, approval, terminal);
+    }
+
     pub(in crate::features) fn note_full_shell_paint(&mut self) -> u64 {
         self.runtime.full_shell_paint_count = self.runtime.full_shell_paint_count.saturating_add(1);
         self.runtime.full_shell_paint_count

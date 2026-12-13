@@ -138,12 +138,21 @@ fn terminal_bell_draft_cancel_and_apply_preserve_committed_preferences() {
     app.update(&mut cx, |app, cx| {
         app.begin_settings_draft(cx);
         app.toggle_terminal_bell(cx);
+        app.toggle_terminal_tab_bell(cx);
+        app.toggle_terminal_tab_activity(cx);
+        app.toggle_terminal_taskbar_flash(cx);
         assert!(!app.settings.summary().terminal_bell_enabled);
         assert!(app.settings_draft_dirty());
         app.cancel_settings(cx);
         assert!(app.settings.summary().terminal_bell_enabled);
+        assert!(app.settings.summary().terminal_tab_bell_enabled);
+        assert!(!app.settings.summary().terminal_tab_activity_enabled);
+        assert!(app.settings.summary().terminal_taskbar_flash_enabled);
         app.begin_settings_draft(cx);
         app.toggle_terminal_bell(cx);
+        app.toggle_terminal_tab_bell(cx);
+        app.toggle_terminal_tab_activity(cx);
+        app.toggle_terminal_taskbar_flash(cx);
     });
     let load = |cx: &mut TestAppContext| {
         app.update(cx, |app, _| {
@@ -157,7 +166,11 @@ fn terminal_bell_draft_cancel_and_apply_preserve_committed_preferences() {
     assert!(load(&mut cx).terminal_bell_enabled);
     app.update(&mut cx, |app, cx| app.apply_settings_draft(false, cx));
     cx.run_until_parked();
-    assert!(!load(&mut cx).terminal_bell_enabled);
+    let saved = load(&mut cx);
+    assert!(!saved.terminal_bell_enabled);
+    assert!(!saved.terminal_tab_bell_enabled);
+    assert!(saved.terminal_tab_activity_enabled);
+    assert!(!saved.terminal_taskbar_flash_enabled);
 }
 
 #[test]

@@ -15,6 +15,9 @@ fn terminal_bell_loads_legacy_settings_and_round_trips_both_values() {
         .unwrap();
     let mut settings = store.load_app_settings_summary().unwrap();
     assert!(settings.terminal_bell_enabled);
+    assert!(settings.terminal_tab_bell_enabled);
+    assert!(!settings.terminal_tab_activity_enabled);
+    assert!(settings.terminal_taskbar_flash_enabled);
     for enabled in [false, true] {
         settings.terminal_bell_enabled = enabled;
         store.save_terminal_settings(&settings).unwrap();
@@ -76,6 +79,9 @@ fn terminal_bell_preference_survives_portable_and_native_backups() {
     let source = ConnectionStore::open(source_dir.path()).unwrap();
     let mut settings = source.load_app_settings_summary().unwrap();
     settings.terminal_bell_enabled = false;
+    settings.terminal_tab_bell_enabled = false;
+    settings.terminal_tab_activity_enabled = true;
+    settings.terminal_taskbar_flash_enabled = false;
     source.save_terminal_settings(&settings).unwrap();
     let mut snapshot = source
         .build_raw_portable_snapshot(PortableSnapshotKind::Backup, "device", "test")
@@ -83,20 +89,16 @@ fn terminal_bell_preference_survives_portable_and_native_backups() {
     snapshot.recalculate_hash().unwrap();
     let portable = ConnectionStore::open(portable_dir.path()).unwrap();
     portable.apply_raw_portable_snapshot(&snapshot).unwrap();
-    assert!(
-        !portable
-            .load_app_settings_summary()
-            .unwrap()
-            .terminal_bell_enabled
-    );
+    let check = |store: &ConnectionStore| {
+        let restored = store.load_app_settings_summary().unwrap();
+        assert!(!restored.terminal_bell_enabled);
+        assert!(!restored.terminal_tab_bell_enabled);
+        assert!(restored.terminal_tab_activity_enabled);
+        assert!(!restored.terminal_taskbar_flash_enabled);
+    };
+    check(&portable);
     drop(source);
     ConnectionStore::export_config_database(source_dir.path(), None, &backup_path).unwrap();
     ConnectionStore::import_config_database(native_dir.path(), None, &backup_path).unwrap();
-    assert!(
-        !ConnectionStore::open(native_dir.path())
-            .unwrap()
-            .load_app_settings_summary()
-            .unwrap()
-            .terminal_bell_enabled
-    );
+    check(&ConnectionStore::open(native_dir.path()).unwrap());
 }
