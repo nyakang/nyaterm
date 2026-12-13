@@ -465,6 +465,31 @@ pub(super) const DEFINITIONS: &[Definition] = &[
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,
+        key: "settings.terminalTabBell",
+        description: Some("settings.terminalTabBellDesc"),
+        parent: "settings.sessionBehavior",
+        anchor: None,
+        aliases: "",
+    },
+    Definition {
+        tab: SettingsTab::TerminalGeneral,
+        key: "settings.terminalTabActivity",
+        description: Some("settings.terminalTabActivityDesc"),
+        parent: "settings.sessionBehavior",
+        anchor: None,
+        aliases: "",
+    },
+    #[cfg(windows)]
+    Definition {
+        tab: SettingsTab::TerminalGeneral,
+        key: "settings.terminalTaskbarFlash",
+        description: Some("settings.terminalTaskbarFlashDesc"),
+        parent: "settings.sessionBehavior",
+        anchor: None,
+        aliases: "",
+    },
+    Definition {
+        tab: SettingsTab::TerminalGeneral,
         key: "settings.keepAliveMode",
         description: None,
         parent: "settings.sessionBehavior",

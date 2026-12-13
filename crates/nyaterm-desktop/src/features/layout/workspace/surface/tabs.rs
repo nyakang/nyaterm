@@ -16,6 +16,7 @@ use crate::features::shell::{
     NewSessionMenuAnchor, SessionTabDragPreview, WorkspaceTabDragPayload,
 };
 use crate::features::view_widgets::{connection_spinner, themed_icon};
+use crate::models::terminal::attention::TabIndicator;
 use nyaterm_ui::icons::resolve_connection_icon;
 use nyaterm_ui::window_chrome::title_drag_region;
 
@@ -530,9 +531,11 @@ impl NyaTermApp {
             .unwrap_or_else(|| vec![session.id.clone()]);
         let is_disconnected = leaf_ids.iter().any(|id| self.session.is_disconnected(id));
         let tab_title = truncate_preview(&display_name, 28);
-        let has_unread = leaf_ids
+        let indicator = leaf_ids
             .iter()
-            .any(|id| self.terminal.session_has_unread(id));
+            .map(|id| self.terminal.tab_indicator(id))
+            .max()
+            .unwrap_or_default();
         let terminal_ids = leaf_ids
             .iter()
             .filter(|id| self.terminal_sync_session(id))
@@ -548,7 +551,7 @@ impl NyaTermApp {
             custom_color
         } else if is_disconnected {
             palette.danger
-        } else if has_unread {
+        } else if indicator != TabIndicator::None {
             palette.warning
         } else {
             palette.text_dimmed
@@ -821,13 +824,22 @@ impl NyaTermApp {
             .when_some(sync_state, |this, state| {
                 this.child(self.sync_input_tab_button(close_session_id.clone(), state, cx))
             })
-            .when(has_unread && !is_active, |this| {
+            .when(indicator == TabIndicator::Bell, |this| {
+                this.child(
+                    svg()
+                        .path("icons/bell.svg")
+                        .flex_none()
+                        .size(px(14.))
+                        .text_color(rgb(palette.warning)),
+                )
+            })
+            .when(indicator == TabIndicator::Activity, |this| {
                 this.child(
                     div()
                         .size(px(6.))
                         .flex_none()
                         .rounded_full()
-                        .bg(rgb(palette.success)),
+                        .bg(rgb(palette.primary)),
                 )
             })
             .child(

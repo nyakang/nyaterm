@@ -10,6 +10,7 @@ use nyaterm_terminal_runtime::frame::OutputStreamSubscription;
 use super::state::TerminalFeatureState;
 use crate::models::TerminalFrameEvent;
 use crate::models::TerminalSelection;
+use crate::models::terminal::attention::TabIndicator;
 use crate::models::{TerminalFrameSession, TerminalViewState};
 
 pub(in crate::features) struct TerminalSessionTransferBundle {
@@ -448,10 +449,14 @@ impl TerminalFeatureState {
     }
 
     pub(in crate::features) fn session_has_unread(&self, session_id: &str) -> bool {
+        self.tab_indicator(session_id) != TabIndicator::None
+    }
+
+    pub(in crate::features) fn tab_indicator(&self, session_id: &str) -> TabIndicator {
         self.view
             .views
             .get(session_id)
-            .is_some_and(|view| view.has_unread)
+            .map_or(TabIndicator::None, |view| view.attention.indicator)
     }
 
     pub(in crate::features) fn session_scroll_offset(&self, session_id: &str) -> usize {
@@ -463,7 +468,6 @@ impl TerminalFeatureState {
 
     pub(in crate::features) fn activate_session_view(&mut self, session_id: &str) -> bool {
         if let Some(view) = self.view.views.get_mut(session_id) {
-            view.has_unread = false;
             return view.frame_snapshot.is_none();
         }
         self.view.output.clear();
@@ -557,5 +561,47 @@ impl TerminalFeatureState {
             }
         }
         changed
+    }
+}
+
+impl crate::features::NyaTermApp {
+    /// Reconcile after layout, settings, transfer and main-window activation changes.
+    pub(in crate::features) fn sync_terminal_attention(
+        &mut self,
+        active: bool,
+        cx: &mut gpui::Context<Self>,
+    ) -> bool {
+        self.terminal.window_active = active;
+        let locked = self.security.screen_locked();
+        let mut flash = false;
+        let mut changed = false;
+        let mut visible = None;
+        let mut pending = Vec::new();
+        for (id, view) in &self.terminal.view.views {
+            if view.attention == Default::default() {
+                continue;
+            }
+            let viewed = active
+                && !locked
+                && visible
+                    .get_or_insert_with(|| self.visible_terminal_session_ids())
+                    .contains(&id.as_str());
+            let mut next = view.attention;
+            next.reconcile(self.settings.summary(), active || locked, viewed);
+            flash |= next.flash;
+            if next != view.attention {
+                changed |= next.indicator != view.attention.indicator;
+                pending.push((id.clone(), next));
+            }
+        }
+        for (id, next) in pending {
+            if let Some(view) = self.terminal.view.views.get_mut(&id) {
+                view.attention = next;
+            }
+        }
+        if changed {
+            cx.notify();
+        }
+        flash
     }
 }

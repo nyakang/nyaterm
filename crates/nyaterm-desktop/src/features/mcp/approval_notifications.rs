@@ -20,8 +20,6 @@ const FIELD_CHARS: usize = 120;
 pub(super) struct McpApprovalNotificationState {
     entries: HashMap<String, McpApprovalNotificationEntry>,
     sync_scheduled: bool,
-    #[cfg(all(windows, not(test)))]
-    attention_request: Option<isize>,
 }
 
 struct McpApprovalNotificationEntry {
@@ -245,6 +243,7 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.sync_terminal_attention(window.is_window_active(), cx);
         // Locking, SSH prompts and child windows can change while the main
         // window is minimized. Lifecycle cleanup must not wait for a repaint.
         cx.observe_self(|this, cx| this.schedule_mcp_approval_notification_sync(cx))
@@ -282,17 +281,14 @@ impl NyaTermApp {
         }
         #[cfg(target_os = "macos")]
         self.schedule_mcp_application_attention_refresh(cx);
-        if suppress_notifications || !has_pending {
-            self.cancel_mcp_approval_attention();
-        }
+        let terminal_flash = self.sync_terminal_attention(window.is_window_active(), cx);
+        self.shell.sync_window_attention(
+            window,
+            has_pending && !suppress_notifications,
+            terminal_flash,
+        );
         if suppress_notifications {
             return;
-        }
-
-        #[cfg(all(windows, not(test)))]
-        if has_pending && self.mcp.approval_notifications.attention_request.is_none() {
-            self.mcp.approval_notifications.attention_request =
-                crate::platform::windows::request_continuous_window_attention(window);
         }
 
         // Approval is FIFO. Notifying only for the head prevents out-of-order
@@ -336,18 +332,7 @@ impl NyaTermApp {
         }
     }
 
-    #[cfg(all(windows, not(test)))]
-    fn cancel_mcp_approval_attention(&mut self) {
-        if let Some(hwnd) = self.mcp.approval_notifications.attention_request.take() {
-            crate::platform::windows::cancel_window_attention(hwnd);
-        }
-    }
-
-    #[cfg(any(not(windows), test))]
-    fn cancel_mcp_approval_attention(&mut self) {}
-
     pub(crate) fn dismiss_mcp_approval_notifications(&mut self, cx: &mut Context<Self>) {
-        self.cancel_mcp_approval_attention();
         #[cfg(target_os = "macos")]
         self.schedule_mcp_application_attention_refresh(cx);
         let workspace_id = self.workspace_id;

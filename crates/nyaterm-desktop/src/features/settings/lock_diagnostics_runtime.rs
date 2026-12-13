@@ -60,6 +60,8 @@ impl NyaTermApp {
         } else {
             self.security.activate_screen_lock(String::new());
         }
+        self.sync_terminal_attention(window.is_window_active(), cx);
+        self.shell.sync_window_attention(window, false, false);
         if self.commands.automation.window.is_open_or_pending() {
             self.close_automation_window(cx);
         }

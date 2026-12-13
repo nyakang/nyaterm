@@ -32,6 +32,7 @@ use crate::models::{
 };
 
 pub(in crate::features) struct TerminalFeatureState {
+    pub(super) window_active: bool,
     pub(super) bell: TerminalBellState,
     pub(super) search: TerminalSearchState,
     pub(super) view: TerminalViewRuntimeState,
@@ -505,6 +506,7 @@ impl TerminalFeatureState {
         focus: TerminalFeatureFocus,
     ) -> Self {
         Self {
+            window_active: true,
             bell: TerminalBellState::default(),
             search: TerminalSearchState {
                 open: false,

@@ -113,6 +113,8 @@ pub(crate) fn append_terminal_ui_output_tail(output: &mut String, text: &str) {
     trim_string_to_tail(output, TERMINAL_UI_OUTPUT_TAIL_CAP);
 }
 
+pub(crate) mod attention;
+
 pub(crate) struct TerminalViewState {
     pub(crate) keyword_highlights: keyword_highlights::TerminalSessionHighlightState,
     pub(crate) command_blocks: command_blocks::TerminalCommandBlockState,
@@ -159,7 +161,7 @@ pub(crate) struct TerminalViewState {
     /// True while the frame worker is rebuilding content for a new grid size.
     pub(crate) grid_resize_pending: bool,
     pub(crate) render_cache: TerminalRenderCache,
-    pub(crate) has_unread: bool,
+    pub(crate) attention: attention::TerminalAttentionState,
     /// Viewport offset from the live bottom (0 = follow output).
     pub(crate) scroll_offset: usize,
     /// Local Mode freezes the current absolute view even when the user entered
@@ -231,7 +233,7 @@ impl TerminalViewState {
             screen_revision: 0,
             grid_resize_pending: false,
             render_cache: TerminalRenderCache::default(),
-            has_unread: false,
+            attention: Default::default(),
             scroll_offset: 0,
             local_mode_scroll_locked: false,
             has_new_while_scrolled: false,
@@ -289,7 +291,7 @@ impl TerminalViewState {
             screen_revision: 0,
             grid_resize_pending: false,
             render_cache: TerminalRenderCache::default(),
-            has_unread: false,
+            attention: Default::default(),
             scroll_offset: 0,
             local_mode_scroll_locked: false,
             has_new_while_scrolled: false,
@@ -614,7 +616,7 @@ impl TerminalViewState {
         self.observe_line_number_digits(snapshot);
         self.screen_revision = revision;
         self.last_screen_change_at = Instant::now();
-        self.has_unread = false;
+        self.attention = Default::default();
         self.scroll_offset = 0;
         self.has_new_while_scrolled = false;
     }

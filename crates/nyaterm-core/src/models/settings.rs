@@ -488,6 +488,12 @@ pub struct AppSettingsSummary {
     pub terminal_scrollback_lines: u32,
     #[serde(default = "default_true")]
     pub terminal_bell_enabled: bool,
+    #[serde(default = "default_true")]
+    pub terminal_tab_bell_enabled: bool,
+    #[serde(default)]
+    pub terminal_tab_activity_enabled: bool,
+    #[serde(default = "default_true")]
+    pub terminal_taskbar_flash_enabled: bool,
     #[serde(default = "default_terminal_keep_alive_mode")]
     pub terminal_keep_alive_mode: String,
     pub terminal_keep_alive_interval: u32,
@@ -869,6 +875,9 @@ impl Default for AppSettingsSummary {
             x11_clipboard: false,
             terminal_scrollback_lines: 5000,
             terminal_bell_enabled: true,
+            terminal_tab_bell_enabled: true,
+            terminal_tab_activity_enabled: false,
+            terminal_taskbar_flash_enabled: true,
             terminal_keep_alive_mode: default_terminal_keep_alive_mode(),
             terminal_keep_alive_interval: 30,
             terminal_timestamp_format: default_terminal_timestamp_format(),
