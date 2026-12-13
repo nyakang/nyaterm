@@ -2461,7 +2461,7 @@
       },
       "transfer": {
         "started": "%{service} · Transfer started: %{file}",
-        "finished": "%{service} · Transfer finished: %{file} (%{bytes} bytes)",
+        "finished": "%{service} · Transfer finished: %{file} (%{size})",
         "failed": "%{service} · %{file}: %{message}",
         "failedUnknown": "Unknown error"
       }
@@ -2481,6 +2481,40 @@
       },
       "error": {
         "blockSize": "Block size must be between 8 and 65464"
+      }
+    },
+    "ftp": {
+      "title": "FTP server",
+      "shortName": "FTP",
+      "description": "Share and receive files over FTP with passive data connections.",
+      "section": {
+        "login": "Login"
+      },
+      "field": {
+        "allowAnonymous": "Allow anonymous login",
+        "username": "Username",
+        "password": "Password",
+        "idleTimeout": "Idle timeout (seconds)",
+        "connections": "Max connections",
+        "passivePorts": "Passive port range"
+      },
+      "hint": {
+        "firewall": "Allow the TCP port and the passive range through the system firewall.",
+        "anonymous": "Any client may sign in as anonymous or ftp",
+        "username": "Optional named account. Leave it blank to allow anonymous access only.",
+        "password": "Stored as a salted digest. The field never shows the saved password.",
+        "passwordUnset": "No password set",
+        "passwordStored": "Leave blank to keep the saved password",
+        "passivePorts": "Leave both at 0 to let the system pick a free port for each transfer.\nSet a range to keep firewall rules predictable.",
+        "passiveMin": "Start (0 = automatic)",
+        "passiveMax": "End (0 = automatic)"
+      },
+      "error": {
+        "timeout": "I/O timeout must be between 1 and 255 seconds",
+        "idleTimeout": "Idle timeout must be between 1 and 65535 seconds",
+        "maxConnections": "Connections must be between 1 and %{max}",
+        "passiveRange": "The passive range must end at or above its start",
+        "login": "Allow anonymous login or set both a username and a password"
       }
     }
   },

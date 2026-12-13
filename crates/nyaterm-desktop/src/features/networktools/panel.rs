@@ -179,7 +179,9 @@ fn transfers_view(transfers: &[TransferSnapshot], palette: ThemePalette) -> AnyE
         .into_any_element()
 }
 
-fn format_bytes(bytes: u64) -> String {
+/// IEC byte sizes for transfer rows and completion notices. Values keep one
+/// decimal above plain bytes so progress and its final total agree.
+pub(super) fn format_bytes(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
     let mut value = bytes as f64;
     let mut unit = 0;
@@ -191,5 +193,27 @@ fn format_bytes(bytes: u64) -> String {
         format!("{bytes} B")
     } else {
         format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_bytes;
+
+    #[test]
+    fn byte_sizes_switch_units_at_each_iec_boundary() {
+        assert_eq!(format_bytes(0), "0 B");
+        assert_eq!(format_bytes(1), "1 B");
+        assert_eq!(format_bytes(1023), "1023 B");
+        assert_eq!(format_bytes(1024), "1.0 KiB");
+        assert_eq!(format_bytes(1536), "1.5 KiB");
+        assert_eq!(format_bytes(1024 * 1024), "1.0 MiB");
+        assert_eq!(format_bytes(1024 * 1024 + 1), "1.0 MiB");
+        assert_eq!(format_bytes(240_870_400), "229.7 MiB");
+    }
+
+    #[test]
+    fn the_largest_supported_unit_is_never_exceeded() {
+        assert_eq!(format_bytes(u64::MAX), "16777216.0 TiB");
     }
 }
