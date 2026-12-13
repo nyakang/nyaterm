@@ -5142,6 +5142,7 @@
     "searchReachedLast": "Dernier résultat atteint (%{current}/%{total})",
     "searchMatchStatus": "Résultat %{current}/%{total}",
     "searchWrapAround": "Reprendre au début",
+    "searchInSelection": "Rechercher dans la sélection",
     "searchWholeWord": "Mot entier",
     "selectAll": "Tout sélectionner",
     "translate": "Traduire",
