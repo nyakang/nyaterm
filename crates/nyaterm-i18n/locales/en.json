@@ -5142,6 +5142,7 @@
     "searchReachedLast": "Reached last match (%{current}/%{total})",
     "searchMatchStatus": "Match %{current}/%{total}",
     "searchWrapAround": "Wrap around",
+    "searchInSelection": "Find in selection",
     "searchWholeWord": "Whole word",
     "selectAll": "Select All",
     "translate": "Translate",

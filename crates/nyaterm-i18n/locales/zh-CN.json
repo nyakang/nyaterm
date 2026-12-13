@@ -5142,6 +5142,7 @@
     "searchReachedLast": "已到最后一个匹配项（%{current}/%{total}）",
     "searchMatchStatus": "匹配项 %{current}/%{total}",
     "searchWrapAround": "循环查找",
+    "searchInSelection": "在选定内容中查找",
     "searchWholeWord": "整词匹配",
     "selectAll": "全选",
     "translate": "翻译",

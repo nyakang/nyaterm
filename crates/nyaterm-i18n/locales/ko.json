@@ -5142,6 +5142,7 @@
     "searchReachedLast": "마지막 일치 항목입니다(%{current}/%{total})",
     "searchMatchStatus": "일치 항목 %{current}/%{total}",
     "searchWrapAround": "끝에서 처음으로",
+    "searchInSelection": "선택 영역에서 찾기",
     "searchWholeWord": "단어 단위",
     "selectAll": "모두 선택",
     "translate": "번역",

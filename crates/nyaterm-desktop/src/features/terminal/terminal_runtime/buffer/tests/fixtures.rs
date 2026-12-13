@@ -37,6 +37,7 @@ pub(super) fn search_frame(session_id: &str) -> TerminalFrameEvent {
         purpose: TerminalFrameSearchPurpose::Find,
         result: TerminalFrameSearchResult::new(
             TerminalFrameSearchKey {
+                scope: None,
                 query: "query".to_string(),
                 case_sensitive: false,
                 regex: false,
@@ -79,6 +80,7 @@ pub(super) fn terminal_view_with_scrollback(scroll_offset: usize) -> TerminalVie
 }
 pub(super) fn search_key(query: &str) -> TerminalFrameSearchKey {
     TerminalFrameSearchKey {
+        scope: None,
         query: query.to_string(),
         case_sensitive: false,
         regex: false,

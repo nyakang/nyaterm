@@ -273,7 +273,7 @@ pub struct TerminalSnapshotRow {
 
 /// History coordinates are independent of stable `TerminalLineId` identities.
 /// The scroll counter advances before history fills as well as during eviction.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TerminalHistoryState {
     pub epoch: u64,
     pub scroll_count: u64,
@@ -2235,6 +2235,27 @@ impl TerminalCore {
         absolute_lines: Range<usize>,
         mode: TerminalSearchRangeMode,
     ) -> Result<Vec<TerminalGridOccurrence>, TerminalSearchError> {
+        self.search_grid_occurrences_in_selection(query, absolute_lines, mode, None)
+    }
+
+    pub fn search_grid_occurrences_in_selection(
+        &self,
+        query: &TerminalSearchQuery,
+        mut absolute_lines: Range<usize>,
+        mode: TerminalSearchRangeMode,
+        scope: Option<search::TerminalSearchSelection>,
+    ) -> Result<Vec<TerminalGridOccurrence>, TerminalSearchError> {
+        let selection = if let Some(scope) = scope {
+            let Some(selection) = scope.resolve(self.history_state()) else {
+                return Ok(Vec::new());
+            };
+            let (first, last) = selection.ordered();
+            absolute_lines.start = absolute_lines.start.max(first.line);
+            absolute_lines.end = absolute_lines.end.min(last.line.saturating_add(1));
+            Some(selection)
+        } else {
+            None
+        };
         if query.pattern.is_empty() || query.limit == 0 {
             return Ok(Vec::new());
         }
@@ -2291,7 +2312,31 @@ impl TerminalCore {
                     .iter()
                     .any(|segment| (absolute_start..absolute_end).contains(&segment.line_index)),
             };
-            if included {
+            if included
+                && selection.is_none_or(|selection| {
+                    segments.iter().all(|segment| {
+                        let Some((mut left, mut right)) =
+                            selection.cols_for_absolute_line(segment.line_index)
+                        else {
+                            return false;
+                        };
+                        // A rectangular selection can touch a different wide cell on each row.
+                        let row = &self.term.grid()[absolute_line(segment.line_index)];
+                        if left > 0
+                            && left < self.term.columns()
+                            && row[Column(left)].flags.contains(Flags::WIDE_CHAR_SPACER)
+                        {
+                            left -= 1;
+                        }
+                        if right < self.term.columns()
+                            && row[Column(right)].flags.contains(Flags::WIDE_CHAR_SPACER)
+                        {
+                            right += 1;
+                        }
+                        left <= segment.start_col && segment.end_col <= right
+                    })
+                })
+            {
                 occurrences.push(TerminalGridOccurrence { segments });
                 if occurrences.len() >= query.limit {
                     break;
