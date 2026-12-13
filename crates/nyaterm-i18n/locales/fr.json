@@ -5712,6 +5712,7 @@
   "ftpErrors": {
     "connection": "Échec de la connexion FTP.",
     "authentication": "Échec de l’authentification FTP.",
+    "anonymousDisabled": "Le serveur FTP n’autorise pas la connexion anonyme.",
     "timeout": "Délai FTP dépassé. Reconnectez-vous pour continuer.",
     "unavailable": "La session FTP est indisponible. Reconnectez-vous pour continuer.",
     "unsupportedSettings": "Ces paramètres de transfert ne sont pas disponibles pour FTP.",

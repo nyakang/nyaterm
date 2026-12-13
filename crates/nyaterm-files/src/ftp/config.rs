@@ -141,6 +141,11 @@ impl FtpConfig {
     }
 }
 
+/// Username every FTP server treats as the anonymous account when the caller
+/// does not name one. `ftp` is the other conventional spelling, so it is kept
+/// when a connection asks for it explicitly.
+const ANONYMOUS_USERNAME: &str = "anonymous";
+
 /// Credentials used for one FTP login.
 #[derive(Clone, Debug)]
 pub enum FtpLogin {
@@ -154,12 +159,18 @@ pub enum FtpLogin {
 }
 
 impl FtpLogin {
+    /// An anonymous login.
+    ///
+    /// Only the conventional anonymous names survive: a connection that still
+    /// carries an old named user while its authentication mode is "anonymous"
+    /// must not send that name, because servers reject it instead of falling
+    /// back to the anonymous account.
     pub fn anonymous(username: impl Into<String>) -> Self {
         let username = username.into();
-        let username = if username.trim().is_empty() {
-            "anonymous".to_string()
+        let username = if is_anonymous_username(&username) {
+            username.trim().to_string()
         } else {
-            username
+            ANONYMOUS_USERNAME.to_string()
         };
         Self::Anonymous { username }
     }
@@ -171,9 +182,43 @@ impl FtpLogin {
         }
     }
 
+    /// The value sent as `USER`.
+    ///
+    /// A blank username means the anonymous account in every FTP client, and
+    /// `USER` without an argument is a protocol error, so a named login that
+    /// lost its username is sent as anonymous rather than as an empty one.
     pub fn username(&self) -> &str {
-        match self {
-            Self::Anonymous { username } | Self::Password { username, .. } => username,
+        let username = match self {
+            Self::Anonymous { username } | Self::Password { username, .. } => username.trim(),
+        };
+        if username.is_empty() {
+            ANONYMOUS_USERNAME
+        } else {
+            username
         }
     }
+
+    /// Whether the server will treat this login as the anonymous account.
+    ///
+    /// Login failures of an anonymous attempt mean the server has anonymous
+    /// access disabled; they are not a wrong-password report.
+    pub fn is_anonymous(&self) -> bool {
+        matches!(self, Self::Anonymous { .. }) || is_anonymous_username(self.username())
+    }
+
+    /// The password sent as `PASS`. Anonymous logins send the empty password
+    /// and let the server decide whether it wants a mail address instead.
+    pub fn password_secret(&self) -> &str {
+        match self {
+            Self::Anonymous { .. } => "",
+            Self::Password { password, .. } => password.expose_secret(),
+        }
+    }
+}
+
+fn is_anonymous_username(username: &str) -> bool {
+    let username = username.trim();
+    username.is_empty()
+        || username.eq_ignore_ascii_case(ANONYMOUS_USERNAME)
+        || username.eq_ignore_ascii_case("ftp")
 }

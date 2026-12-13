@@ -5712,6 +5712,7 @@
   "ftpErrors": {
     "connection": "FTP 连接失败。",
     "authentication": "FTP 身份验证失败。",
+    "anonymousDisabled": "FTP 服务器未启用匿名登录。",
     "timeout": "FTP 操作超时，请重新连接。",
     "unavailable": "FTP 会话不可用，请重新连接。",
     "unsupportedSettings": "FTP 不支持这些传输设置。",

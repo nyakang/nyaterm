@@ -5712,6 +5712,7 @@
   "ftpErrors": {
     "connection": "FTP 接続に失敗しました。",
     "authentication": "FTP 認証に失敗しました。",
+    "anonymousDisabled": "FTP サーバーで匿名ログインが許可されていません。",
     "timeout": "FTP 操作がタイムアウトしました。再接続してください。",
     "unavailable": "FTP セッションを利用できません。再接続してください。",
     "unsupportedSettings": "FTP はこれらの転送設定に対応していません。",

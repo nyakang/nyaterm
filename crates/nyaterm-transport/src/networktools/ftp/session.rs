@@ -258,6 +258,11 @@ impl Session {
         } else if !configured.is_empty() && name == configured {
             self.pending_user = Some(name.to_string());
             self.reply(331, "Password required");
+        } else if is_anonymous(name) {
+            // A named account keeps precedence above, so this only reports the
+            // setting that actually refused anonymous access.
+            self.pending_user = None;
+            self.reply(530, "Anonymous login is disabled");
         } else {
             self.pending_user = None;
             self.reply(530, "Login incorrect");

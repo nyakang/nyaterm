@@ -20,6 +20,17 @@ use crate::sftp_transfer_types::{
     SftpPathTransferOptions, SftpTransferOptions,
 };
 
+/// How the fake server answers the login dialogue.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FakeLogin {
+    /// `331` then `230`: the usual two-step exchange.
+    PasswordRequired,
+    /// `230` straight after `USER`, for servers with nothing left to verify.
+    Direct,
+    /// `331` then `530`: the credentials were refused.
+    Reject,
+}
+
 struct FakeServer {
     port: u16,
     commands: Arc<Mutex<Vec<String>>>,
@@ -29,7 +40,7 @@ impl FakeServer {
     fn start(
         utf8: bool,
         mlsd_supported: bool,
-        reject_login: bool,
+        login: FakeLogin,
         data_encoding: CharacterEncoding,
     ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind fake FTP server");
@@ -44,7 +55,7 @@ impl FakeServer {
                 control,
                 utf8,
                 mlsd_supported,
-                reject_login,
+                login,
                 data_encoding,
                 command_log,
             );
@@ -68,7 +79,7 @@ fn serve(
     mut control: TcpStream,
     utf8: bool,
     mlsd_supported: bool,
-    reject_login: bool,
+    login: FakeLogin,
     data_encoding: CharacterEncoding,
     commands: Arc<Mutex<Vec<String>>>,
 ) {
@@ -94,10 +105,14 @@ fn serve(
         let (verb, _) = upper.split_once(' ').unwrap_or((upper.as_str(), ""));
         match verb {
             "USER" => {
-                let _ = control.write_all(b"331 password required\r\n");
+                let response: &[u8] = match login {
+                    FakeLogin::Direct => b"230 logged in without a password\r\n",
+                    FakeLogin::PasswordRequired | FakeLogin::Reject => b"331 password required\r\n",
+                };
+                let _ = control.write_all(response);
             }
             "PASS" => {
-                let response: &[u8] = if reject_login {
+                let response: &[u8] = if login == FakeLogin::Reject {
                     b"530 login incorrect\r\n"
                 } else {
                     b"230 logged in\r\n"
@@ -272,7 +287,12 @@ fn receive_data(control: &mut TcpStream, data_listener: &mut Option<TcpListener>
 
 #[test]
 fn auto_detection_uses_feat_before_paths_and_rewrites_pasv_ip() {
-    let server = FakeServer::start(true, true, false, CharacterEncoding::Utf8);
+    let server = FakeServer::start(
+        true,
+        true,
+        FakeLogin::PasswordRequired,
+        CharacterEncoding::Utf8,
+    );
     let service = FtpFileService::connect_with_local_encoding(
         server.config(FtpFilenameEncodingMode::Auto),
         FtpLogin::anonymous(""),
@@ -310,7 +330,12 @@ fn auto_detection_uses_feat_before_paths_and_rewrites_pasv_ip() {
 
 #[test]
 fn ascii_mode_sets_the_ascii_transfer_type() {
-    let server = FakeServer::start(true, true, false, CharacterEncoding::Utf8);
+    let server = FakeServer::start(
+        true,
+        true,
+        FakeLogin::PasswordRequired,
+        CharacterEncoding::Utf8,
+    );
     let mut config = server.config(FtpFilenameEncodingMode::Auto);
     config.ascii_mode = true;
     FtpFileService::connect_with_local_encoding(
@@ -332,7 +357,12 @@ fn ascii_mode_sets_the_ascii_transfer_type() {
 
 #[test]
 fn binary_mode_is_the_default_transfer_type() {
-    let server = FakeServer::start(true, true, false, CharacterEncoding::Utf8);
+    let server = FakeServer::start(
+        true,
+        true,
+        FakeLogin::PasswordRequired,
+        CharacterEncoding::Utf8,
+    );
     FtpFileService::connect_with_local_encoding(
         server.config(FtpFilenameEncodingMode::Auto),
         FtpLogin::anonymous(""),
@@ -351,7 +381,12 @@ fn binary_mode_is_the_default_transfer_type() {
 
 #[test]
 fn auto_without_utf8_uses_the_host_encoding() {
-    let server = FakeServer::start(false, true, false, CharacterEncoding::Gbk);
+    let server = FakeServer::start(
+        false,
+        true,
+        FakeLogin::PasswordRequired,
+        CharacterEncoding::Gbk,
+    );
     let service = FtpFileService::connect_with_local_encoding(
         server.config(FtpFilenameEncodingMode::Auto),
         FtpLogin::anonymous("anonymous"),
@@ -366,7 +401,12 @@ fn auto_without_utf8_uses_the_host_encoding() {
 
 #[test]
 fn custom_windows_1252_decodes_western_names() {
-    let server = FakeServer::start(false, true, false, CharacterEncoding::Windows1252);
+    let server = FakeServer::start(
+        false,
+        true,
+        FakeLogin::PasswordRequired,
+        CharacterEncoding::Windows1252,
+    );
     let mut config = server.config(FtpFilenameEncodingMode::Custom);
     config.filename_encoding = "Windows-1252".to_string();
     let service = FtpFileService::connect_with_local_encoding(
@@ -383,7 +423,12 @@ fn custom_windows_1252_decodes_western_names() {
 
 #[test]
 fn list_falls_back_when_mlsd_is_rejected() {
-    let server = FakeServer::start(false, false, false, CharacterEncoding::Utf8);
+    let server = FakeServer::start(
+        false,
+        false,
+        FakeLogin::PasswordRequired,
+        CharacterEncoding::Utf8,
+    );
     let service = FtpFileService::connect_with_local_encoding(
         server.config(FtpFilenameEncodingMode::Auto),
         FtpLogin::anonymous(""),
@@ -404,7 +449,12 @@ fn list_falls_back_when_mlsd_is_rejected() {
 #[test]
 fn password_login_sends_empty_and_whitespace_secrets_without_becoming_anonymous() {
     for password in ["", "   ", " \t "] {
-        let server = FakeServer::start(true, true, false, CharacterEncoding::Utf8);
+        let server = FakeServer::start(
+            true,
+            true,
+            FakeLogin::PasswordRequired,
+            CharacterEncoding::Utf8,
+        );
         let _service = FtpFileService::connect_with_local_encoding(
             server.config(FtpFilenameEncodingMode::Auto),
             FtpLogin::password("ftp-user", password),
@@ -421,7 +471,7 @@ fn password_login_sends_empty_and_whitespace_secrets_without_becoming_anonymous(
 
 #[test]
 fn empty_password_rejection_is_a_password_authentication_failure() {
-    let server = FakeServer::start(true, true, true, CharacterEncoding::Utf8);
+    let server = FakeServer::start(true, true, FakeLogin::Reject, CharacterEncoding::Utf8);
     let error = FtpFileService::connect_with_local_encoding(
         server.config(FtpFilenameEncodingMode::Auto),
         FtpLogin::password("ftp-user", ""),
@@ -434,7 +484,7 @@ fn empty_password_rejection_is_a_password_authentication_failure() {
 
 #[test]
 fn anonymous_login_rejection_is_distinct_from_password_failure() {
-    let server = FakeServer::start(true, true, true, CharacterEncoding::Utf8);
+    let server = FakeServer::start(true, true, FakeLogin::Reject, CharacterEncoding::Utf8);
     let error = FtpFileService::connect_with_local_encoding(
         server.config(FtpFilenameEncodingMode::Auto),
         FtpLogin::anonymous(""),
@@ -443,7 +493,7 @@ fn anonymous_login_rejection_is_distinct_from_password_failure() {
     .expect_err("anonymous login should be rejected");
     assert_eq!(error, FtpError::AnonymousLoginRejected);
 
-    let server = FakeServer::start(true, true, true, CharacterEncoding::Utf8);
+    let server = FakeServer::start(true, true, FakeLogin::Reject, CharacterEncoding::Utf8);
     let error = FtpFileService::connect_with_local_encoding(
         server.config(FtpFilenameEncodingMode::Auto),
         FtpLogin::password("user", "secret"),
@@ -451,6 +501,102 @@ fn anonymous_login_rejection_is_distinct_from_password_failure() {
     )
     .expect_err("password login should be rejected");
     assert_eq!(error, FtpError::AuthenticationFailed);
+}
+
+#[test]
+fn anonymous_login_sends_the_anonymous_account_and_an_empty_password() {
+    for (configured, sent) in [
+        ("", "anonymous"),
+        ("  ", "anonymous"),
+        ("anonymous", "anonymous"),
+        ("Anonymous", "Anonymous"),
+        (" anonymous ", "anonymous"),
+        ("ftp", "ftp"),
+        ("FTP", "FTP"),
+    ] {
+        let server = FakeServer::start(
+            true,
+            true,
+            FakeLogin::PasswordRequired,
+            CharacterEncoding::Utf8,
+        );
+        let _service = FtpFileService::connect_with_local_encoding(
+            server.config(FtpFilenameEncodingMode::Auto),
+            FtpLogin::anonymous(configured),
+            CharacterEncoding::Utf8,
+        )
+        .unwrap_or_else(|error| panic!("anonymous login failed for {configured:?}: {error}"));
+        assert_eq!(
+            &server.commands()[..2],
+            &[format!("USER {sent}"), "PASS ".to_string()],
+            "{configured:?}"
+        );
+    }
+}
+
+#[test]
+fn anonymous_login_ignores_a_named_account_left_in_the_connection() {
+    // Switching a saved connection to anonymous login keeps its old username;
+    // sending that name makes servers answer 530 instead of the anonymous
+    // account, which is what users saw as "FTP authentication failed".
+    let server = FakeServer::start(
+        true,
+        true,
+        FakeLogin::PasswordRequired,
+        CharacterEncoding::Utf8,
+    );
+    let _service = FtpFileService::connect_with_local_encoding(
+        server.config(FtpFilenameEncodingMode::Auto),
+        FtpLogin::anonymous("deploy"),
+        CharacterEncoding::Utf8,
+    )
+    .expect("anonymous login with a stale named account");
+    assert_eq!(
+        &server.commands()[..2],
+        &["USER anonymous".to_string(), "PASS ".to_string()]
+    );
+}
+
+#[test]
+fn anonymous_login_accepts_a_server_that_logs_in_after_user() {
+    let server = FakeServer::start(true, true, FakeLogin::Direct, CharacterEncoding::Utf8);
+    let _service = FtpFileService::connect_with_local_encoding(
+        server.config(FtpFilenameEncodingMode::Auto),
+        FtpLogin::anonymous(""),
+        CharacterEncoding::Utf8,
+    )
+    .expect("a 230 reply to USER completes the login");
+    assert_eq!(server.commands()[0], "USER anonymous");
+    assert!(
+        !server
+            .commands()
+            .iter()
+            .any(|command| command.starts_with("PASS")),
+        "no password step is sent to a server that already logged in: {:?}",
+        server.commands()
+    );
+}
+
+#[test]
+fn password_login_without_a_username_falls_back_to_the_anonymous_account() {
+    // "USER" without an argument is a protocol error; a saved password-mode
+    // connection with a blank username must still reach the anonymous account.
+    let server = FakeServer::start(
+        true,
+        true,
+        FakeLogin::PasswordRequired,
+        CharacterEncoding::Utf8,
+    );
+    let _service = FtpFileService::connect_with_local_encoding(
+        server.config(FtpFilenameEncodingMode::Auto),
+        FtpLogin::password("", ""),
+        CharacterEncoding::Utf8,
+    )
+    .expect("a blank username logs in anonymously");
+    assert_eq!(
+        &server.commands()[..2],
+        &["USER anonymous".to_string(), "PASS ".to_string()]
+    );
 }
 
 #[test]
@@ -471,7 +617,12 @@ fn custom_encoding_is_validated_and_aliases_are_normalized() {
 
 #[test]
 fn download_and_upload_copy_bytes_through_the_file_copy_contract() {
-    let server = FakeServer::start(false, true, false, CharacterEncoding::Utf8);
+    let server = FakeServer::start(
+        false,
+        true,
+        FakeLogin::PasswordRequired,
+        CharacterEncoding::Utf8,
+    );
     let service = Arc::new(
         FtpFileService::connect_with_local_encoding(
             server.config(FtpFilenameEncodingMode::Auto),

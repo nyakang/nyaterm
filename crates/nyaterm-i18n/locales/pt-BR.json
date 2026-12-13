@@ -5712,6 +5712,7 @@
   "ftpErrors": {
     "connection": "A conexão FTP falhou.",
     "authentication": "A autenticação FTP falhou.",
+    "anonymousDisabled": "O servidor FTP não permite login anônimo.",
     "timeout": "A operação FTP expirou. Reconecte para continuar.",
     "unavailable": "A sessão FTP não está disponível. Reconecte para continuar.",
     "unsupportedSettings": "Estas configurações de transferência não estão disponíveis para FTP.",

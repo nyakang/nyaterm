@@ -102,6 +102,16 @@ impl Client {
         self.reply_code()
     }
 
+    /// One command with its complete reply text, for tests that assert on the
+    /// message a client reports to the user.
+    fn command_reply(&mut self, line: &str) -> (u16, String) {
+        self.writer
+            .write_all(format!("{line}\r\n").as_bytes())
+            .unwrap();
+        let reply = self.reply();
+        (reply[..3].parse().expect("reply code"), reply)
+    }
+
     fn login_anonymous(&mut self) {
         assert_eq!(self.command("USER anonymous"), 331);
         assert_eq!(self.command("PASS guest@example.com"), 230);
@@ -541,6 +551,34 @@ fn rename_requests_are_ordered_and_cannot_leave_the_service_directory() {
 }
 
 #[test]
+fn anonymous_login_accepts_every_username_spelling_and_password() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut server, addr, _events) = start(config(dir.path()));
+
+    // The default configuration allows anonymous access. Both conventional
+    // spellings must work, and the server must not require a password: clients
+    // that send an empty PASS or a mail address are both correct.
+    for (user, password) in [
+        ("anonymous", ""),
+        ("anonymous", "guest@example.com"),
+        ("ftp", ""),
+        ("FTP", "anything"),
+    ] {
+        let mut client = Client::connect(addr);
+        assert_eq!(client.command(&format!("USER {user}")), 331, "{user}");
+        assert_eq!(
+            client.command(&format!("PASS {password}")),
+            230,
+            "{user}/{password}"
+        );
+        assert!(client.reply_is("PWD", "257"), "{user}/{password}");
+        assert_eq!(client.command("QUIT"), 221);
+    }
+
+    server.stop();
+}
+
+#[test]
 fn named_credentials_are_required_when_anonymous_login_is_off() {
     let dir = tempfile::tempdir().unwrap();
     let mut settings = config(dir.path());
@@ -550,7 +588,19 @@ fn named_credentials_are_required_when_anonymous_login_is_off() {
     let (mut server, addr, _events) = start(settings);
 
     let mut client = Client::connect(addr);
-    assert_eq!(client.command("USER anonymous"), 530);
+    // The refusal names the setting that caused it, so a client can report
+    // "anonymous login is disabled" instead of a wrong-password failure.
+    let (code, reply) = client.command_reply("USER anonymous");
+    assert_eq!(code, 530);
+    assert!(
+        reply.contains("Anonymous login is disabled"),
+        "anonymous refusal must be explicit: {reply}"
+    );
+    assert_eq!(
+        client.command_reply("USER ftp").0,
+        530,
+        "every anonymous spelling is refused"
+    );
     assert_eq!(client.login("nyaterm", "wrong"), 530);
     assert_eq!(client.command("PWD"), 530);
     assert_eq!(client.login("nyaterm", "fixture-password"), 230);
