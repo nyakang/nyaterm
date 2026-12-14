@@ -67,6 +67,35 @@ class RustTestRunnerTests(unittest.TestCase):
             report = json.loads((root / "artifacts/rust-tests" / suite / "summary.json").read_text())
             return result, report, calls
 
+    def test_cargo_failures_are_classified_without_publishing_panic_details(self):
+        log = ("test one ... FAILED\ntest two ... FAILED\n"
+               "---- one stdout ----\nassertion failed: private-data\n"
+               "---- two stdout ----\nwire read timeout for target 2\n")
+        self.assertEqual(test_rust.test_failures(log, None), [
+            {"name": "one", "kind": "assertion"}, {"name": "two", "kind": "timeout"}])
+        self.assertEqual(test_rust.failure_kind("error[E1234]"), "compile")
+        self.assertEqual(test_rust.failure_kind("signal: 9"), "process")
+        self.assertEqual(test_rust.failure_kind(""), "unknown")
+
+    def test_summary_limits_names_and_omits_junit_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            xml = root / "fixture.xml"
+            xml.write_text('<testsuite><testcase name="safe::test"><failure message="timeout"/>'
+                           '<system-err>private-data</system-err></testcase>'
+                           '<testcase name="&lt;private-data&gt;"><error/></testcase></testsuite>')
+            failures = test_rust.test_failures("", xml)
+            _, report, _ = self.execute(missing=("desktop",))
+            stage = report["stages"][0]
+            self.assertEqual(stage["failure_kind"], "invalid or missing JUnit")
+            stage["failures"] = failures * 10
+            test_rust.write_report(root, report, {})
+            summary = (root / "summary.md").read_text(encoding="utf-8")
+            self.assertIn("safe::test", summary)
+            self.assertIn("timeout", summary)
+            self.assertIn("5 additional", summary)
+            self.assertNotIn("private-data", summary)
+
     def test_full_runs_both_suites_and_preserves_all_cargo_only_coverage(self):
         result, report, calls = self.execute()
         self.assertEqual(result, 0)

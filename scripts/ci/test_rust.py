@@ -170,6 +170,35 @@ def counts_from_junit(path: Path) -> dict[str, int]:
     return {"passed": len(cases) - failed - skipped, "failed": failed, "skipped": skipped}
 
 
+def failure_kind(text: str) -> str:
+    # Only publish a fixed label. Panic messages and command output may contain user data.
+    for label, pattern in (
+        ("compile", r"error\[E\d+\]|error: could not compile"),
+        ("process", r"signal: \d+|abnormal exit|process didn't exit successfully"),
+        ("timeout", r"\b(?:timed out|timeout|deadline exceeded|before the test deadline)\b"),
+        ("assertion", r"assertion .*failed|assertion failed"),
+    ):
+        if re.search(pattern, text, re.I):
+            return label
+    return "unknown"
+
+
+def test_failures(log: str, junit: Path | None) -> list[dict[str, str]]:
+    if junit:
+        failures = []
+        for case in ET.parse(junit).getroot().iter("testcase"):
+            for problem in case:
+                if problem.tag in ("error", "failure"):
+                    detail = " ".join([*problem.attrib.values(), *case.itertext()])
+                    failures.append({"name": case.get("name", "unknown"), "kind": failure_kind(detail)})
+                    break
+        return failures
+    sections = re.split(r"^---- (.+?) stdout ----$", log, flags=re.M)
+    kinds = {name: failure_kind(body) for name, body in zip(sections[1::2], sections[2::2])}
+    return [{"name": name, "kind": kinds.get(name, "unknown")}
+            for name in re.findall(r"^test (.+) \.\.\. FAILED$", log, re.M)]
+
+
 def write_report(directory: Path, report: dict, environment: dict[str, str]) -> None:
     (directory / "summary.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     lines = [f"## Rust tests ({report['suite']})", "", f"Source: `{report['source_sha']}`", "",
@@ -179,6 +208,19 @@ def write_report(directory: Path, report: dict, environment: dict[str, str]) -> 
         counts = stage["counts"]
         lines.append(f"| {stage['name']} | {stage['exit_code']} | {counts['passed']} | "
                      f"{counts['failed']} | {counts['skipped']} | {stage['seconds']:.1f} |")
+    lines.extend(["", f"Platform: {report['platform']}"])
+    for stage in report["stages"]:
+        if not stage["exit_code"]:
+            continue
+        lines.extend(["", f"### {stage['name']} ({stage['failure_kind']})"])
+        failures = stage["failures"]
+        for failure in failures[:15]:
+            name = failure["name"]
+            if not re.fullmatch(r"[\w:]{1,240}", name):
+                name = "see test artifact"
+            lines.append(f"- `{name}` — {failure['kind']}")
+        if len(failures) > 15:
+            lines.append(f"- {len(failures) - 15} additional failures in the test artifact")
     if report.get("error"):
         lines.extend(["", report["error"]])
     lines.extend(["", "Cargo custom harness scenarios are represented by their stage exit status.", ""])
@@ -198,7 +240,7 @@ def run_suite(suite: str, *, root: Path = ROOT, output: Path | None = None,
     env.pop("NEXTEST_TEST_THREADS", None)
     directory = output or root / "artifacts" / "rust-tests" / suite
     directory.mkdir(parents=True, exist_ok=True)
-    report = {"suite": suite, "source_sha": "unknown", "versions": {}, "stages": []}
+    report = {"platform": sys.platform, "suite": suite, "source_sha": "unknown", "versions": {}, "stages": []}
     failed = False
     try:
         probes = {"source_sha": ["git", "rev-parse", "HEAD"], "rustc": ["rustc", "--version"],
@@ -223,7 +265,8 @@ def run_suite(suite: str, *, root: Path = ROOT, output: Path | None = None,
                 junit.unlink(missing_ok=True)
             started = time.monotonic()
             code = runner(["cargo", *stage.arguments], root=root, environment=env, log=log)
-            counts = counts_from_log(log.read_text(encoding="utf-8"))
+            text = log.read_text(encoding="utf-8")
+            counts = counts_from_log(text)
             error = None
             junit_valid = False
             if junit:
@@ -237,13 +280,16 @@ def run_suite(suite: str, *, root: Path = ROOT, output: Path | None = None,
                 error = error or "Failed tests or unexpectedly empty test suite"
             if error:
                 code = code or 1
-            failure_names = re.findall(r"^test (.+) \.\.\. FAILED$", log.read_text(encoding="utf-8"), re.M)
-            if junit_valid:
-                failure_names = [case.get("name", "unknown") for case in ET.parse(junit).getroot().iter("testcase")
-                                 if case.find("failure") is not None or case.find("error") is not None]
+            failures = test_failures(text, junit if junit_valid else None)
+            kind = failure_kind(text) if code else None
+            if failures:
+                kind = "tests"
+            elif junit and not junit_valid and kind not in ("compile", "process"):
+                kind = "invalid or missing JUnit"
             report["stages"].append({"name": stage.name, "command": ["cargo", *stage.arguments],
                                       "exit_code": code, "seconds": time.monotonic() - started,
-                                      "counts": counts, "error": error, "failed_tests": failure_names})
+                                      "counts": counts, "error": error, "failed_tests": [item["name"] for item in failures],
+                                      "failures": failures, "failure_kind": kind})
             failed |= code != 0
             # Persist partial results even if the job is cancelled during a later stage.
             write_report(directory, report, {})

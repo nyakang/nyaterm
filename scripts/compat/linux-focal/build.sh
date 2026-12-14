@@ -15,7 +15,8 @@ esac
 unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR LD_LIBRARY_PATH NYATERM_SPICE_RUNTIME
 export CARGO_TARGET_DIR="$PWD/target/linux-focal"
 export CARGO_HOME="${NYATERM_FOCAL_CARGO_HOME:-$CARGO_TARGET_DIR/cargo}"
-export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
+export CARGO_INCREMENTAL=0
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$(nproc)}"
 # Use the workspace release profile, including symbol stripping. Explicit Cargo
 # profile environment overrides remain available for diagnostic builds.
 # The updater selects the signed glibc231 deb only when this binary is owned by

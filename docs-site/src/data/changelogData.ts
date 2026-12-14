@@ -10,6 +10,57 @@ export type ChangelogRelease = {
 
 const changelogReleasesEn: ChangelogRelease[] = [
   {
+    version: '[2.1.2] - 2026-12-13',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          '**terminal:** Search within a captured text selection; keep the scope even after the visual selection is cleared, and switch back to full-buffer search.',
+          '**terminal:** Indicate background tab output and BEL events, with independent settings for tab activity, bell indicators and Windows taskbar flashing.',
+          '**ADB:** Open temporary Android sessions directly from Quick Connect using a connected device serial or a network target, including IPv6 and custom ports.',
+          '**MCP:** Return remote SFTP images as inline MCP image content when the connected host supports the capability.',
+        ],
+      },
+      {
+        title: 'Fixed',
+        items: [
+          '**terminal:** Normalize multiline quick commands sent as a single write, improving consistency of line breaks.',
+          '**RDP:** Restore the selected RDP backend from default session settings.',
+          '**remote desktop:** Treat clipboard file-list errors as no files on non-Windows systems and require readable text for Linux clipboard fallback.',
+          '**files:** Show inline rename immediately on F2 without requiring pointer movement; preserve dragged column widths and highlight file-manager dividers.',
+          '**backup:** Select the .nya file before prompting for its password, cancel stale restore prompts, and restore the authenticated snapshot without reopening its original path.',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          '**transfers:** Show newer tasks first and auto-follow new tasks only when already at the top of either transfer queue, preserving the user\'s browsing position.',
+          '**UI:** Adapt session and start-tab menu sizing to localized labels and show tooltips for truncated labels.',
+        ],
+      },
+      {
+        title: 'Internationalization',
+        items: [
+          'Localize live operation statuses at display time while preserving severity; standardize ellipsis in user-facing text.',
+        ],
+      },
+      {
+        title: 'Release engineering',
+        items: [
+          'Support rebuilding only missing platform artifacts from a tested tag; refine Linux Focal GTK dependency auditing and Rust CI test selection.',
+        ],
+      },
+      {
+        title: 'Contributors',
+        items: [
+          '@GGGODLIN: Adapt session-tab menus to localized labels (PR #1531).',
+          '@cpf23333: Improve backup import order, localize operation statuses and standardize ellipsis (PR #1517, PR #1528, PR #1524).',
+          '@fonaix: Fix non-Windows remote-desktop clipboard file-list error handling (PR #1525).',
+        ],
+      },
+    ],
+  },
+  {
     version: '[2.1.1] - 2026-12-12',
     sections: [
       {
@@ -3057,6 +3108,57 @@ const changelogReleasesEn: ChangelogRelease[] = [
 ];
 
 const changelogReleasesZhCN: ChangelogRelease[] = [
+  {
+    version: '[2.1.2] - 2026-12-13',
+    sections: [
+      {
+        title: '新增功能',
+        items: [
+          '**终端：** 新增选区内搜索，锁定当前选区作为搜索范围，即使取消文本选中仍可继续搜索，也可切回全缓冲区搜索。',
+          '**终端：** 新增后台标签页输出活动与 BEL 响铃提醒，支持分别设置标签页活动提示、响铃标记及 Windows 任务栏闪烁。',
+          '**ADB：** 快速连接支持直接打开临时 Android 会话，支持已连接设备序列号或网络地址、IPv6 与自定义端口。',
+          '**MCP：** 在连接的 Host 支持相应能力时，可将远端 SFTP 图片直接作为 MCP 内联图片内容返回。',
+        ],
+      },
+      {
+        title: '问题修复',
+        items: [
+          '**终端：** 修复多行快捷命令一次性发送时的换行处理不一致问题。',
+          '**RDP：** 修复默认会话设置中的 RDP 后端选择未正确恢复的问题。',
+          '**远程桌面：** 修复非 Windows 平台剪贴板文件列表读取失败时的处理，并确保 Linux 文本回退仅在确实能读取文本时使用。',
+          '**文件管理：** 修复 F2 重命名需移动鼠标才出现输入框的问题，保留手动拖动后的列宽，并改善分隔线高亮反馈。',
+          '**备份恢复：** 先选择 .nya 文件再输入密码，取消过期恢复提示，并直接使用已通过认证的备份快照，避免重新打开原路径导致恢复内容不一致。',
+        ],
+      },
+      {
+        title: '界面与交互优化',
+        items: [
+          '**传输队列：** 新任务优先显示；文件管理器与独立传输队列仅在列表顶部时自动跟随新任务，避免查看历史记录时被强制滚动。',
+          '**界面：** 会话及起始页标签菜单根据本地化文本自适应尺寸，为截断的标签提供工具提示。',
+        ],
+      },
+      {
+        title: '文档与国际化',
+        items: [
+          '操作状态在显示时按当前语言本地化，同时保留提示级别；统一用户可见文本的省略号样式。',
+        ],
+      },
+      {
+        title: '发布与稳定性优化',
+        items: [
+          '支持基于已验证的 Tag 仅重建缺失平台产物，完善 Linux Focal GTK 依赖审计及 Rust CI 测试选择流程。',
+        ],
+      },
+      {
+        title: '贡献者',
+        items: [
+          '@GGGODLIN: 修复会话标签菜单对本地化文本的尺寸适配（PR #1531）。',
+          '@cpf23333: 优化备份导入顺序、操作状态本地化及省略号一致性（PR #1517、PR #1528、PR #1524）。',
+          '@fonaix: 修复非 Windows 平台远程桌面剪贴板文件列表异常处理（PR #1525）。',
+        ],
+      },
+    ],
+  },
   {
     version: '[2.1.1] - 2026-12-12',
     sections: [

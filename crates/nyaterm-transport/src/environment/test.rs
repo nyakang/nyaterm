@@ -1093,7 +1093,7 @@ async fn cancelled_auto_refresh_does_not_leave_the_cache_stuck() {
     fs::write(
             &shell,
             format!(
-                "#!/bin/sh\nif [ -e '{slow}' ]; then export {variable}=ready; elif [ -e '{state}' ]; then : > '{slow}'; rm -f '{state}'; sleep 1; else : > '{state}'; fi\nexec /bin/sh \"$@\"\n",
+                "#!/bin/sh\nif [ -e '{slow}' ]; then export {variable}=ready; elif [ -e '{state}' ]; then : > '{slow}'; exec sleep 30; else : > '{state}'; fi\nexec /bin/sh \"$@\"\n",
                 state = state_file.display(),
                 slow = slow_file.display(),
             ),
@@ -1112,12 +1112,16 @@ async fn cancelled_auto_refresh_does_not_leave_the_cache_stuck() {
         .expect("load initial shell snapshot");
     assert!(cache.cached(&variable).unwrap().is_none());
 
-    let cancelled =
-        tokio::time::timeout(Duration::from_millis(100), cache.resolve(&variable)).await;
-    assert!(
-        cancelled.is_err(),
-        "the deliberately slow refresh must time out"
-    );
+    // Dropping resolve kills the shell. Wait until the child has recorded
+    // the refresh attempt so a slow spawn cannot turn the retry into attempt one.
+    tokio::select! {
+        _ = cache.resolve(&variable) => panic!("refresh completed before cancellation"),
+        result = tokio::time::timeout(Duration::from_secs(5), async {
+            while !slow_file.exists() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }) => result.expect("refresh shell did not start"),
+    }
 
     let value = tokio::time::timeout(Duration::from_secs(5), cache.resolve(&variable))
         .await

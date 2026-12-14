@@ -237,12 +237,12 @@ impl TerminalFrameCommandSender {
     pub(super) fn send_owned(
         &self,
         command: TerminalFrameCommand,
-    ) -> Result<(), TerminalFrameCommand> {
+    ) -> Result<(), Box<TerminalFrameCommand>> {
         let Ok(mut inner) = self.shared.inner.lock() else {
-            return Err(command);
+            return Err(Box::new(command));
         };
         if inner.closed {
-            return Err(command);
+            return Err(Box::new(command));
         }
         let output_bytes = terminal_frame_command_output_bytes(&command);
         push_terminal_frame_command(&mut inner.commands, command);
