@@ -2131,7 +2131,15 @@
     "uploadFolderContents": "Upload Folder Contents",
     "uploadFolderContentsEmpty": "The selected folder contains no items to upload.",
     "uploadOnce": "Upload Once",
-    "uploadPrompt": "Remote file changed. Upload changes?"
+    "uploadPrompt": "Remote file changed. Upload changes?",
+    "uploadFilesHint": "Upload one or more files into the current remote folder.",
+    "uploadFolderHint": "Upload the selected folder and its contents.",
+    "uploadFolderContentsHint": "Upload everything inside the selected folder, including subfolders, but not the folder itself.",
+    "uploadSelectFiles": "Select upload files",
+    "uploadSelectDirectories": "Select upload folders",
+    "uploadSelectingFiles": "Selecting upload files…",
+    "uploadSelectingDirectories": "Selecting upload folders…",
+    "uploadSelectingDirectoryContents": "Selecting upload folder contents…"
   },
   "fileManager": {
     "queueDetails": "Transfer details",
