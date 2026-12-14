@@ -5,6 +5,7 @@ use crate::features::NyaTermApp;
 mod credentials;
 mod delete;
 mod jobs;
+mod key_tools;
 mod keys;
 mod known_hosts;
 mod otp;
