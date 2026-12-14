@@ -2516,6 +2516,28 @@
         "passiveRange": "被动端口范围的结束值不能小于起始值",
         "login": "请启用匿名登录，或同时设置用户名和密码"
       }
+    },
+    "http": {
+      "title": "HTTP 服务器",
+      "shortName": "HTTP",
+      "description": "通过 HTTP 提供只读的文件目录服务。",
+      "section": {
+        "options": "选项"
+      },
+      "field": {
+        "directoryListing": "允许目录浏览",
+        "idleTimeout": "空闲超时（秒）",
+        "connections": "最大连接数"
+      },
+      "hint": {
+        "firewall": "允许该 TCP 端口通过系统防火墙，以便其他设备访问。",
+        "directoryListing": "没有索引文件的目录将显示文件列表；关闭时此类请求会被拒绝。"
+      },
+      "error": {
+        "timeout": "读写超时必须在 1 到 255 秒之间",
+        "idleTimeout": "空闲超时必须在 1 到 65535 秒之间",
+        "maxConnections": "连接数必须在 1 到 %{max} 之间"
+      }
     }
   },
   "otp": {

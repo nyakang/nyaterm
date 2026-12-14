@@ -28,6 +28,15 @@ pub const DEFAULT_FTP_MAX_CONNECTIONS: u16 = 8;
 pub const FTP_MAX_CONNECTIONS_LIMIT: u16 = 64;
 pub const FTP_PASSWORD_SALT_BYTES: usize = 16;
 
+pub const DEFAULT_HTTP_BIND_ADDRESS: &str = "0.0.0.0";
+pub const DEFAULT_HTTP_PORT: u16 = 8080;
+pub const DEFAULT_HTTP_IO_TIMEOUT_SECS: u8 = 30;
+pub const DEFAULT_HTTP_IDLE_TIMEOUT_SECS: u16 = 60;
+pub const DEFAULT_HTTP_MAX_CONNECTIONS: u16 = 16;
+pub const HTTP_MAX_CONNECTIONS_LIMIT: u16 = 64;
+/// Files tried in order when a request names a directory.
+pub const HTTP_INDEX_FILES: [&str; 2] = ["index.html", "index.htm"];
+
 /// Root of the `networktools` settings subtree.
 ///
 /// Every field is `serde(default)`, so a document written before a service was
@@ -39,6 +48,8 @@ pub struct NetworkToolsSettings {
     pub tftp: TftpSettings,
     #[serde(default)]
     pub ftp: FtpSettings,
+    #[serde(default)]
+    pub http: HttpSettings,
 }
 
 impl NetworkToolsSettings {
@@ -46,7 +57,85 @@ impl NetworkToolsSettings {
     /// ignored so a newer build can add tools without breaking an older one.
     pub fn validate(&self) -> Result<(), NetworkToolsSettingsError> {
         self.tftp.validate()?;
-        self.ftp.validate()
+        self.ftp.validate()?;
+        self.http.validate()
+    }
+}
+
+/// Read-only HTTP file server configuration.
+///
+/// The listener serves GET/HEAD only. Directory listing is opt-in, and an index
+/// file always takes precedence over a generated listing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HttpSettings {
+    #[serde(default = "default_http_bind_address")]
+    pub bind_address: String,
+    #[serde(default = "default_http_port")]
+    pub port: u16,
+    /// Empty means "use the desktop default directory" and is resolved when the
+    /// service starts, so moving the settings between machines stays neutral.
+    #[serde(default)]
+    pub root_dir: String,
+    /// A directory without an index file is only listed when this is enabled;
+    /// otherwise the request is refused.
+    #[serde(default)]
+    pub directory_listing: bool,
+    #[serde(default = "default_http_io_timeout_secs")]
+    pub io_timeout_secs: u8,
+    #[serde(default = "default_http_idle_timeout_secs")]
+    pub idle_timeout_secs: u16,
+    #[serde(default = "default_http_max_connections")]
+    pub max_connections: u16,
+}
+
+impl Default for HttpSettings {
+    fn default() -> Self {
+        Self {
+            bind_address: default_http_bind_address(),
+            port: default_http_port(),
+            root_dir: String::new(),
+            directory_listing: false,
+            io_timeout_secs: default_http_io_timeout_secs(),
+            idle_timeout_secs: default_http_idle_timeout_secs(),
+            max_connections: default_http_max_connections(),
+        }
+    }
+}
+
+impl HttpSettings {
+    /// A blank bind address falls back to the wildcard default instead of
+    /// failing validation, which matches what the settings form shows.
+    pub fn effective_bind_address(&self) -> String {
+        let trimmed = self.bind_address.trim();
+        if trimmed.is_empty() {
+            DEFAULT_HTTP_BIND_ADDRESS.to_string()
+        } else {
+            trimmed.to_string()
+        }
+    }
+
+    /// Resolve the address the listener will bind to.
+    pub fn parsed_bind_address(&self) -> Result<IpAddr, NetworkToolsSettingsError> {
+        self.effective_bind_address()
+            .parse::<IpAddr>()
+            .map_err(|_| NetworkToolsSettingsError::InvalidBindAddress(self.bind_address.clone()))
+    }
+
+    pub fn validate(&self) -> Result<(), NetworkToolsSettingsError> {
+        self.parsed_bind_address()?;
+        if self.port == 0 {
+            return Err(NetworkToolsSettingsError::InvalidPort);
+        }
+        if self.io_timeout_secs == 0 {
+            return Err(NetworkToolsSettingsError::InvalidTimeout);
+        }
+        if self.idle_timeout_secs == 0 {
+            return Err(NetworkToolsSettingsError::InvalidIdleTimeout);
+        }
+        if self.max_connections == 0 || self.max_connections > HTTP_MAX_CONNECTIONS_LIMIT {
+            return Err(NetworkToolsSettingsError::InvalidMaxConnections);
+        }
+        Ok(())
     }
 }
 
@@ -309,6 +398,7 @@ pub enum NetworkToolsSettingsError {
     InvalidTimeout,
     InvalidIdleTimeout,
     InvalidMaxConcurrency,
+    InvalidMaxConnections,
     InvalidPassivePorts,
     IncompleteLogin,
     NoLoginMethod,
@@ -330,6 +420,10 @@ impl fmt::Display for NetworkToolsSettingsError {
             Self::InvalidMaxConcurrency => write!(
                 f,
                 "max concurrency must be between 1 and {TFTP_MAX_CONCURRENCY_LIMIT}"
+            ),
+            Self::InvalidMaxConnections => write!(
+                f,
+                "max connections must be between 1 and {HTTP_MAX_CONNECTIONS_LIMIT}"
             ),
             Self::InvalidPassivePorts => {
                 f.write_str("passive port range must end at or above its start")
@@ -390,10 +484,31 @@ fn default_ftp_max_connections() -> u16 {
     DEFAULT_FTP_MAX_CONNECTIONS
 }
 
+fn default_http_bind_address() -> String {
+    DEFAULT_HTTP_BIND_ADDRESS.to_string()
+}
+
+fn default_http_port() -> u16 {
+    DEFAULT_HTTP_PORT
+}
+
+fn default_http_io_timeout_secs() -> u8 {
+    DEFAULT_HTTP_IO_TIMEOUT_SECS
+}
+
+fn default_http_idle_timeout_secs() -> u16 {
+    DEFAULT_HTTP_IDLE_TIMEOUT_SECS
+}
+
+fn default_http_max_connections() -> u16 {
+    DEFAULT_HTTP_MAX_CONNECTIONS
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_FTP_IDLE_TIMEOUT_SECS, DEFAULT_FTP_PORT, DEFAULT_TFTP_BLOCK_SIZE, FtpSettings,
+        DEFAULT_FTP_IDLE_TIMEOUT_SECS, DEFAULT_FTP_PORT, DEFAULT_HTTP_IDLE_TIMEOUT_SECS,
+        DEFAULT_HTTP_PORT, DEFAULT_TFTP_BLOCK_SIZE, FtpSettings, HttpSettings,
         NetworkToolsSettings, NetworkToolsSettingsError, TftpSettings,
     };
 
@@ -410,6 +525,9 @@ mod tests {
         assert!(!settings.ftp.allow_upload);
         assert!(!settings.ftp.allow_overwrite);
         assert!(settings.ftp.root_dir.is_empty());
+        assert_eq!(settings.http.port, DEFAULT_HTTP_PORT);
+        assert!(!settings.http.directory_listing);
+        assert!(settings.http.root_dir.is_empty());
         settings.validate().expect("defaults are valid");
     }
 
@@ -436,6 +554,85 @@ mod tests {
         assert_eq!(settings.tftp.port, 1069);
         assert_eq!(settings.ftp, FtpSettings::default());
         settings.validate().expect("legacy documents stay valid");
+    }
+
+    #[test]
+    fn a_document_written_before_http_existed_loads_inert_http_defaults() {
+        let settings: NetworkToolsSettings =
+            serde_json::from_str(r#"{"tftp":{"port":1069},"ftp":{"port":2121}}"#).unwrap();
+        assert_eq!(settings.http, HttpSettings::default());
+        assert!(!settings.http.directory_listing);
+        settings.validate().expect("legacy documents stay valid");
+    }
+
+    #[test]
+    fn http_round_trip_keeps_explicit_values() {
+        let http = HttpSettings {
+            bind_address: "127.0.0.1".into(),
+            port: 8088,
+            root_dir: "/srv/www".into(),
+            directory_listing: true,
+            io_timeout_secs: 10,
+            idle_timeout_secs: 20,
+            max_connections: 4,
+        };
+        let settings = NetworkToolsSettings {
+            http,
+            ..NetworkToolsSettings::default()
+        };
+        let encoded = serde_json::to_string(&settings).unwrap();
+        let decoded: NetworkToolsSettings = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, settings);
+    }
+
+    #[test]
+    fn http_limits_are_validated() {
+        let mut settings = HttpSettings {
+            port: 0,
+            ..HttpSettings::default()
+        };
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidPort)
+        );
+
+        settings.port = 8080;
+        settings.io_timeout_secs = 0;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidTimeout)
+        );
+
+        settings.io_timeout_secs = 30;
+        settings.idle_timeout_secs = 0;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidIdleTimeout)
+        );
+
+        settings.idle_timeout_secs = DEFAULT_HTTP_IDLE_TIMEOUT_SECS;
+        settings.max_connections = 0;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidMaxConnections)
+        );
+
+        settings.max_connections = 65;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidMaxConnections)
+        );
+
+        settings.max_connections = 16;
+        settings.bind_address = "not-an-ip".into();
+        assert!(matches!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidBindAddress(_))
+        ));
+
+        settings.bind_address = "  ".into();
+        assert_eq!(settings.effective_bind_address(), "0.0.0.0");
+        settings.validate().unwrap();
     }
 
     #[test]
@@ -468,6 +665,7 @@ mod tests {
                 allow_overwrite: true,
             },
             ftp,
+            ..NetworkToolsSettings::default()
         };
         let encoded = serde_json::to_string(&settings).unwrap();
         let decoded: NetworkToolsSettings = serde_json::from_str(&encoded).unwrap();

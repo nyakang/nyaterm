@@ -2516,6 +2516,28 @@
         "passiveRange": "패시브 범위의 끝 값은 시작 값 이상이어야 합니다",
         "login": "익명 로그인을 허용하거나 사용자 이름과 비밀번호를 모두 설정하세요"
       }
+    },
+    "http": {
+      "title": "HTTP 서버",
+      "shortName": "HTTP",
+      "description": "HTTP로 읽기 전용 문서 디렉터리를 제공합니다.",
+      "section": {
+        "options": "옵션"
+      },
+      "field": {
+        "directoryListing": "디렉터리 목록 허용",
+        "idleTimeout": "유휴 시간 제한(초)",
+        "connections": "최대 연결 수"
+      },
+      "hint": {
+        "firewall": "다른 장치에서 접근할 수 있도록 시스템 방화벽에서 이 TCP 포트를 허용하세요.",
+        "directoryListing": "인덱스 파일이 없는 디렉터리의 목록을 표시합니다. 끄면 해당 요청을 거부합니다."
+      },
+      "error": {
+        "timeout": "I/O 시간 제한은 1~255초여야 합니다",
+        "idleTimeout": "유휴 시간 제한은 1~65535초여야 합니다",
+        "maxConnections": "연결 수는 1~%{max}여야 합니다"
+      }
     }
   },
   "otp": {

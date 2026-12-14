@@ -2516,6 +2516,28 @@
         "passiveRange": "O fim da faixa passiva deve ser maior ou igual ao início",
         "login": "Permita login anônimo ou defina nome de usuário e senha"
       }
+    },
+    "http": {
+      "title": "Servidor HTTP",
+      "shortName": "HTTP",
+      "description": "Sirva um diretório de documentos somente leitura via HTTP.",
+      "section": {
+        "options": "Opções"
+      },
+      "field": {
+        "directoryListing": "Permitir listagem de diretórios",
+        "idleTimeout": "Tempo limite ocioso (segundos)",
+        "connections": "Máximo de conexões"
+      },
+      "hint": {
+        "firewall": "Permita a porta TCP no firewall do sistema para alcançar outras máquinas.",
+        "directoryListing": "Diretórios sem arquivo de índice são listados. Caso contrário, a requisição é recusada."
+      },
+      "error": {
+        "timeout": "O tempo limite de E/S deve ficar entre 1 e 255 segundos",
+        "idleTimeout": "O tempo limite ocioso deve ficar entre 1 e 65535 segundos",
+        "maxConnections": "As conexões devem ficar entre 1 e %{max}"
+      }
     }
   },
   "otp": {

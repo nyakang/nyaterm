@@ -2516,6 +2516,28 @@
         "passiveRange": "La fin de la plage passive doit être supérieure ou égale à son début",
         "login": "Autorisez la connexion anonyme ou définissez un nom d'utilisateur et un mot de passe"
       }
+    },
+    "http": {
+      "title": "Serveur HTTP",
+      "shortName": "HTTP",
+      "description": "Servez un répertoire de documents en lecture seule via HTTP.",
+      "section": {
+        "options": "Options"
+      },
+      "field": {
+        "directoryListing": "Autoriser la liste des répertoires",
+        "idleTimeout": "Délai d'inactivité (secondes)",
+        "connections": "Connexions maximales"
+      },
+      "hint": {
+        "firewall": "Autorisez le port TCP dans le pare-feu système pour joindre d'autres machines.",
+        "directoryListing": "Les répertoires sans fichier d'index sont listés. Sinon la requête est refusée."
+      },
+      "error": {
+        "timeout": "Le délai d'E/S doit être compris entre 1 et 255 secondes",
+        "idleTimeout": "Le délai d'inactivité doit être compris entre 1 et 65535 secondes",
+        "maxConnections": "Les connexions doivent être comprises entre 1 et %{max}"
+      }
     }
   },
   "otp": {
