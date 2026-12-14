@@ -194,7 +194,7 @@ impl SettingsPresentation {
             },
             keybinding_presentation: KeybindingPresentationState {
                 recording: None,
-                pending_keys: None,
+                pending_binding: None,
                 search_draft: String::new(),
             },
             master_password: MasterPasswordPresentation::default(),

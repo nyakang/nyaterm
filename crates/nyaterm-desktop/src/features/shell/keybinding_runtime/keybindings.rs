@@ -4,7 +4,10 @@ use gpui::{Context, KeyDownEvent, Window};
 
 use crate::features::NyaTermApp;
 use crate::features::settings::KeybindingRecordingMode;
-use crate::shortcuts::{ShortcutId, append_shortcut_binding, keystroke_to_hotkey_string};
+use crate::shortcuts::{
+    ShortcutBinding, ShortcutId, conflicting_shortcut, keystroke_to_hotkey_string,
+};
+use rust_i18n::t;
 
 impl NyaTermApp {
     /// First display chord for empty-workspace / UI labels (Tauri-style chips).
@@ -56,47 +59,30 @@ impl NyaTermApp {
             if shortcut_id == ShortcutId::SwitchToTab && !pending.is_indexed_template() {
                 return;
             }
-            let binding = match recording.mode {
-                KeybindingRecordingMode::Replace => pending.clone(),
-                KeybindingRecordingMode::Append => match append_shortcut_binding(
-                    shortcut_id,
-                    pending,
-                    &self.settings.summary().keybindings,
-                ) {
-                    Ok(Some(binding)) => binding,
-                    Ok(None) => {
-                        self.settings.finish_keybinding_recording();
-                        self.shell
-                            .set_status("shortcut is already assigned".to_string());
-                        cx.notify();
-                        return;
-                    }
-                    Err(error) => {
-                        self.shell
-                            .set_status(format!("Cannot add shortcut: {error}"));
-                        cx.notify();
-                        return;
-                    }
-                },
+            let binding = match recording.candidate(pending, &self.settings.summary().keybindings) {
+                Ok(Some(binding)) => binding,
+                Ok(None) => {
+                    self.settings.finish_keybinding_recording();
+                    self.shell
+                        .set_status(t!("settings.keybindingsDuplicate").into_owned());
+                    cx.notify();
+                    return;
+                }
+                Err(_) => {
+                    self.shell
+                        .set_status(t!("settings.keybindingsInvalid").into_owned());
+                    cx.notify();
+                    return;
+                }
             };
-            let keys = binding.canonical();
-            if let Some(conflict) = self.keybinding_conflict_label(&keys, shortcut_id.as_str()) {
-                let message =
-                    rust_i18n::t!("settings.shortcutConflictMessage", shortcut = conflict)
-                        .to_string();
-                self.shell.set_status(message.clone());
-                self.notify_operation(
-                    "shortcut-conflict",
-                    nyaterm_ui::notification::NyaNotificationKind::Warning,
-                    message,
-                    cx,
-                );
-                cx.notify();
+            if self.report_keybinding_conflict(shortcut_id, &binding, cx) {
                 return;
             }
-            let uses_default = recording.mode == KeybindingRecordingMode::Replace
-                && crate::shortcuts::is_default_binding(shortcut_id, &binding);
-            (!uses_default).then_some(keys)
+            // Removing an override restores every default, including alternatives
+            // the user may have already assigned to another action.
+            let restore_defaults = recording.mode == KeybindingRecordingMode::Replace
+                && binding == shortcut_id.definition().default_binding();
+            (!restore_defaults).then(|| binding.canonical())
         } else if recording.mode == KeybindingRecordingMode::Replace {
             Some(String::new())
         } else {
@@ -117,11 +103,19 @@ impl NyaTermApp {
 
     pub(in crate::features) fn reset_keybinding(
         &mut self,
-        shortcut_id: String,
+        shortcut_id: ShortcutId,
         cx: &mut Context<Self>,
     ) {
+        if self.report_keybinding_conflict(
+            shortcut_id,
+            &shortcut_id.definition().default_binding(),
+            cx,
+        ) {
+            return;
+        }
+        let shortcut_id = shortcut_id.as_str();
         let mut keybindings = self.settings.summary().keybindings.clone();
-        keybindings.remove(&shortcut_id);
+        keybindings.remove(shortcut_id);
         self.save_keybindings(keybindings, format!("shortcut {shortcut_id} reset"), cx);
     }
 
@@ -214,22 +208,31 @@ impl NyaTermApp {
         cx.notify();
     }
 
-    pub(in crate::features) fn keybinding_conflict_label(
-        &self,
-        pending_keys: &str,
-        exclude_id: &str,
-    ) -> Option<String> {
-        let pending = crate::shortcuts::ShortcutBinding::parse(pending_keys).ok()?;
-        let exclude = crate::shortcuts::ShortcutId::parse(exclude_id)?;
-        let conflict = crate::shortcuts::conflicting_shortcut(
-            &pending,
-            exclude,
-            &self.settings.summary().keybindings,
-        )?;
-        let definition = crate::shortcuts::SHORTCUT_REGISTRY
-            .iter()
-            .find(|item| item.id == conflict)?;
-        Some(rust_i18n::t!(definition.label_key).into_owned())
+    fn report_keybinding_conflict(
+        &mut self,
+        id: ShortcutId,
+        binding: &ShortcutBinding,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(conflict) =
+            conflicting_shortcut(binding, id, &self.settings.summary().keybindings)
+        else {
+            return false;
+        };
+        let message = t!(
+            "settings.shortcutConflictMessage",
+            shortcut = t!(conflict.definition().label_key)
+        )
+        .into_owned();
+        self.shell.set_status(message.clone());
+        self.notify_operation(
+            "shortcut-conflict",
+            nyaterm_ui::notification::NyaNotificationKind::Warning,
+            message,
+            cx,
+        );
+        cx.notify();
+        true
     }
 
     pub(in crate::features) fn apply_keybinding_search(
@@ -390,7 +393,7 @@ mod tests {
                 .unwrap();
             assert_eq!(stored.keybindings[shortcut.as_str()], "");
 
-            app.reset_keybinding(shortcut.as_str().to_string(), cx);
+            app.reset_keybinding(shortcut, cx);
             assert!(
                 !app.settings
                     .summary()
@@ -400,6 +403,54 @@ mod tests {
             assert_eq!(
                 app.display_shortcut_for(shortcut.as_str(), "Ctrl+1"),
                 default_display
+            );
+        });
+    }
+
+    #[test]
+    fn editing_one_default_paste_shortcut_does_not_reclaim_another_actions_key() {
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let root = TestTempDir::new("nyaterm-edit-paste-shortcut");
+        let app = app_with_visible_local_session(&mut cx, root.path(), "local");
+        let paste = ShortcutId::TerminalPaste;
+        let find = ShortcutId::TerminalFind;
+        let defaults = paste.definition().default_binding();
+        let primary = defaults.chords()[0].keystroke();
+        app.update(&mut cx, |app, cx| {
+            app.open_page(NavItem::Settings, cx);
+            app.settings
+                .begin_keybinding_recording(paste, KeybindingRecordingMode::Replace);
+            app.confirm_keybinding_recording(cx);
+            app.settings
+                .begin_keybinding_recording(find, KeybindingRecordingMode::Append);
+            app.record_keybinding_keystroke(&gpui::Keystroke::parse("shift-insert").unwrap(), cx);
+            app.confirm_keybinding_recording(cx);
+            app.settings
+                .begin_keybinding_recording(paste, KeybindingRecordingMode::Replace);
+            app.record_keybinding_keystroke(primary, cx);
+            app.confirm_keybinding_recording(cx);
+            let bindings = app.settings.summary().keybindings.clone();
+            assert_eq!(
+                bindings[paste.as_str()],
+                crate::shortcuts::keystroke_to_hotkey_string(primary).unwrap()
+            );
+            assert_eq!(
+                bindings[find.as_str()],
+                format!("{},shift+insert", find.definition().default_keys())
+            );
+            let resolved = crate::shortcuts::ResolvedKeymap::resolve(&bindings);
+            assert!(resolved.diagnostics.is_empty());
+
+            app.reset_keybinding(paste, cx);
+            assert_eq!(app.settings.summary().keybindings, bindings);
+            app.reset_keybinding(find, cx);
+            app.reset_keybinding(paste, cx);
+            assert!(
+                !app.settings
+                    .summary()
+                    .keybindings
+                    .contains_key(paste.as_str())
             );
         });
     }

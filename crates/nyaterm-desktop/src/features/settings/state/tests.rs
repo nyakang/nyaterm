@@ -543,14 +543,17 @@ fn settings_owner_keeps_keybinding_recording_and_search_atomic() {
     let recording = interaction.recording.unwrap();
     assert_eq!(recording.shortcut_id, shortcut_id);
     assert_eq!(recording.mode, KeybindingRecordingMode::Append);
-    assert_eq!(interaction.pending_keys.as_deref(), Some("ctrl+shift+c"));
+    assert_eq!(
+        interaction.pending_binding.unwrap().canonical(),
+        "ctrl+shift+c"
+    );
     assert_eq!(interaction.search_draft, "copy");
 
     state.cancel_keybinding_recording();
     state.clear_keybinding_search();
     let interaction = state.keybinding_presentation();
     assert_eq!(interaction.recording, None);
-    assert_eq!(interaction.pending_keys, None);
+    assert_eq!(interaction.pending_binding, None);
     assert!(interaction.search_draft.is_empty());
 }
 

@@ -1,7 +1,7 @@
 //! settings keybindings state and transitions.
 
 use super::SettingsFeatureState;
-use crate::shortcuts::{ShortcutBinding, ShortcutId};
+use crate::shortcuts::{ShortcutBinding, ShortcutId, append_shortcut_binding};
 use gpui::FocusHandle;
 use std::collections::HashMap;
 
@@ -17,6 +17,22 @@ pub(in crate::features) struct KeybindingRecording {
     pub mode: KeybindingRecordingMode,
 }
 
+impl KeybindingRecording {
+    // Preview and confirmation must check the same complete set of configured chords.
+    pub(in crate::features) fn candidate(
+        self,
+        pending: &ShortcutBinding,
+        overrides: &HashMap<String, String>,
+    ) -> Result<Option<ShortcutBinding>, String> {
+        match self.mode {
+            KeybindingRecordingMode::Replace => Ok(Some(pending.clone())),
+            KeybindingRecordingMode::Append => {
+                append_shortcut_binding(self.shortcut_id, pending, overrides)
+            }
+        }
+    }
+}
+
 pub(super) struct KeybindingSettingsState {
     pub(super) recording: Option<KeybindingRecording>,
     pub(super) pending_binding: Option<ShortcutBinding>,
@@ -27,7 +43,7 @@ pub(super) struct KeybindingSettingsState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::features) struct KeybindingPresentationState {
     pub recording: Option<KeybindingRecording>,
-    pub pending_keys: Option<String>,
+    pub pending_binding: Option<ShortcutBinding>,
     pub search_draft: String,
 }
 
@@ -38,11 +54,7 @@ impl SettingsFeatureState {
     pub(in crate::features) fn keybinding_presentation(&self) -> KeybindingPresentationState {
         KeybindingPresentationState {
             recording: self.keybindings.recording,
-            pending_keys: self
-                .keybindings
-                .pending_binding
-                .as_ref()
-                .map(ShortcutBinding::canonical),
+            pending_binding: self.keybindings.pending_binding.clone(),
             search_draft: self.keybindings.search_draft.clone(),
         }
     }
