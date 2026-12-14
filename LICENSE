@@ -194,3 +194,50 @@ Creative Commons Attribution 4.0 International (CC BY 4.0):
 
 The fnOS name and logo are trademarks of their respective owner. The icon is
 used to identify the remote operating system.
+
+TrueNAS SCALE / CORE, CasaOS and ZimaOS icons
+---------------------------------------------
+
+The following assets are licensed separately from the application under
+Creative Commons Attribution 4.0 International (CC BY 4.0):
+
+- File: crates/nyaterm-app/assets/color/os/truenas-scale.svg
+- File: crates/nyaterm-app/assets/color/os/truenas-core.svg
+- File: crates/nyaterm-app/assets/color/os/casaos.svg
+- File: crates/nyaterm-app/assets/color/os/zimaos.svg
+- Attribution: selfh.st icons (https://selfh.st/icons/)
+- Sources:
+  - https://github.com/selfhst/icons/blob/main/svg/truenas-scale.svg
+  - https://github.com/selfhst/icons/blob/main/svg/truenas-core.svg
+  - https://github.com/selfhst/icons/blob/main/svg/casaos.svg
+  - https://github.com/selfhst/icons/blob/main/svg/zimaos.svg
+- License: https://creativecommons.org/licenses/by/4.0/
+- Changes: added width="32" and height="32" for embedding; artwork unchanged
+
+TrueNAS, CasaOS and ZimaOS names and logos are trademarks of their respective
+owners. The icons are used to identify the remote operating system.
+
+Unraid, Synology DSM, QNAP QTS, OpenMediaVault and Proxmox VE icons
+-------------------------------------------------------------------
+
+The following assets are licensed separately from the application under
+Creative Commons Attribution 4.0 International (CC BY 4.0):
+
+- File: crates/nyaterm-app/assets/color/os/unraid.svg
+- File: crates/nyaterm-app/assets/color/os/synology.svg
+- File: crates/nyaterm-app/assets/color/os/qnap.svg
+- File: crates/nyaterm-app/assets/color/os/openmediavault.svg
+- File: crates/nyaterm-app/assets/color/os/proxmox.svg
+- Attribution: selfh.st icons (https://selfh.st/icons/)
+- Sources:
+  - https://github.com/selfhst/icons/blob/main/svg/unraid.svg
+  - https://github.com/selfhst/icons/blob/main/svg/synology.svg
+  - https://github.com/selfhst/icons/blob/main/svg/qnap.svg
+  - https://github.com/selfhst/icons/blob/main/svg/openmediavault.svg
+  - https://github.com/selfhst/icons/blob/main/svg/proxmox.svg
+- License: https://creativecommons.org/licenses/by/4.0/
+- Changes: added width="32" and height="32" for embedding; artwork unchanged
+
+Unraid, Synology, QNAP, OpenMediaVault and Proxmox names and logos are
+trademarks of their respective owners. The icons are used to identify the
+remote operating system.

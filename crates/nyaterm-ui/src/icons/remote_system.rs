@@ -22,6 +22,15 @@ const DISTRO_MATCHES: &[(&[&str], &str)] = &[
     (&["alpine"], "alpine"),
     (&["anolis"], "anolis"),
     (&["fnos", "feiniu", "飞牛"], "fnos"),
+    (&["zimaos", "zima os"], "zimaos"),
+    (&["truenas scale", "truenas-scale"], "truenas-scale"),
+    (&["truenas core", "truenas-core"], "truenas-core"),
+    (&["casaos"], "casaos"),
+    (&["unraid"], "unraid"),
+    (&["synology", "diskstation"], "synology"),
+    (&["qnap"], "qnap"),
+    (&["openmediavault", "open media vault"], "openmediavault"),
+    (&["proxmox"], "proxmox"),
     (&["arch linux", "arch-linux", "archlinux", "arch"], "arch"),
     (&["centos", "cent os"], "centos"),
     (&["debian"], "debian"),
@@ -149,6 +158,17 @@ mod tests {
         assert_eq!(infer("飞牛 fnOS"), Some("fnos"));
         assert_eq!(infer("飞牛 OS"), Some("fnos"));
         assert_eq!(infer("Feiniu OS"), Some("fnos"));
+        assert_eq!(infer("ZimaOS v1.4.2"), Some("zimaos"));
+        assert_eq!(infer("TrueNAS SCALE 25.04.2.6"), Some("truenas-scale"));
+        assert_eq!(infer("TrueNAS CORE 13.0-U6.1"), Some("truenas-core"));
+        assert_eq!(infer("CasaOS"), Some("casaos"));
+        assert_eq!(infer("Unraid 6.12.10"), Some("unraid"));
+        assert_eq!(infer("Synology DSM 7.2.1-69057"), Some("synology"));
+        assert_eq!(infer("Synology SRM 1.3.1-9346"), Some("synology"));
+        assert_eq!(infer("QNAP QTS 5.1.2"), Some("qnap"));
+        assert_eq!(infer("QNAP QuTScloud 5.2.4"), Some("qnap"));
+        assert_eq!(infer("OpenMediaVault 7.0"), Some("openmediavault"));
+        assert_eq!(infer("Proxmox VE 8.2.4"), Some("proxmox"));
         assert_eq!(infer("Raspbian GNU/Linux 12"), Some("raspberrypi"));
         assert_eq!(infer("Gentoo Linux"), Some("gentoo"));
         assert_eq!(infer("Manjaro Linux"), Some("manjaro"));
