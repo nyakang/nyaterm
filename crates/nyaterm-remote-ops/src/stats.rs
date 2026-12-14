@@ -551,30 +551,61 @@ if [ -f /etc/version ] && [ -r /etc/version ]; then
       ;;
   esac;
 fi;
+# Treat vendor files as data. Ignore incomplete assignments so a truncated
+# release file cannot abort collection of unrelated metrics.
+vendor_os() {
+  awk -v vendor="$1" '"'"'
+    function trim(s) {
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
+      return s
+    }
+    vendor == "QNAP" && /^[[:space:]]*\[/ {
+      in_system = (trim($0) == "[System]")
+      next
+    }
+    vendor == "QNAP" && !in_system { next }
+    /=/ {
+      sep = index($0, "=")
+      key = trim(substr($0, 1, sep - 1))
+      if (key !~ /^(PRETTY_NAME|version|productversion|buildnumber|Model|Version)$/) next
+      value = trim(substr($0, sep + 1))
+      quote = substr(value, 1, 1)
+      if (quote == "\"" || quote == "\047") {
+        if (length(value) < 2 || substr(value, length(value)) != quote) next
+        value = substr(value, 2, length(value) - 2)
+      }
+      fields[key] = value
+    }
+    END {
+      if (vendor == "ZimaOS") {
+        print (fields["PRETTY_NAME"] != "" ? fields["PRETTY_NAME"] : vendor)
+        exit
+      } else if (vendor == "Unraid") {
+        version = fields["version"]
+      } else if (vendor == "Synology") {
+        version = fields["productversion"]
+        vendor = (version ~ /^1\./ ? "Synology SRM" : "Synology DSM")
+        if (fields["buildnumber"] != "")
+          version = (version != "" ? version "-" : "") fields["buildnumber"]
+      } else if (vendor == "QNAP") {
+        vendor = (fields["Model"] ~ /^TS-KVM|CLD/ ? "QNAP QuTScloud" : "QNAP QTS")
+        version = fields["Version"]
+      }
+      print vendor (version != "" ? " " version : "")
+    }
+  '"'"' "$2" 2>/dev/null
+}
+
 # NAS appliances often keep a vendor marker beside, or instead of, the Debian
 # os-release they are based on. Check the most specific markers first.
 if [ -r /etc/zimaos-release ]; then
-  PRETTY_NAME=;
-  . /etc/zimaos-release;
-  os=${PRETTY_NAME:-ZimaOS};
+  os=$(vendor_os ZimaOS /etc/zimaos-release) || os=ZimaOS;
 elif [ -n "$truenas_os" ]; then
   os=$truenas_os;
 elif [ -r /etc/unraid-version ]; then
-  version=;
-  . /etc/unraid-version;
-  os="Unraid${version:+ $version}";
+  os=$(vendor_os Unraid /etc/unraid-version) || os=Unraid;
 elif [ -r /etc.defaults/VERSION ]; then
-  productversion=;
-  buildnumber=;
-  . /etc.defaults/VERSION;
-  synology_version=$productversion;
-  if [ -n "$buildnumber" ]; then
-    synology_version="${synology_version:+$synology_version-}$buildnumber";
-  fi;
-  case $productversion in
-    1.*) os="Synology SRM${synology_version:+ $synology_version}" ;;
-    *) os="Synology DSM${synology_version:+ $synology_version}" ;;
-  esac;
+  os=$(vendor_os Synology /etc.defaults/VERSION) || os="Synology DSM";
 elif [ -f /usr/bin/pveversion ]; then
   os="Proxmox VE";
   if run_limited "$pvef" 2 /usr/bin/dpkg-query --showformat=\${Version} --show pve-manager && [ -s "$pvef" ]; then
@@ -583,25 +614,7 @@ elif [ -f /usr/bin/pveversion ]; then
     os="Proxmox VE${pve_version:+ $pve_version}";
   fi;
 elif [ -r /etc/config/uLinux.conf ]; then
-  qnap_model=;
-  qnap_version=;
-  while IFS= read -r qnap_line || [ -n "$qnap_line" ]; do
-    case $qnap_line in
-      Model*)
-        qnap_model=${qnap_line#*=};
-        qnap_model=$(printf "%s" "$qnap_model" | tr -d " \t\r");
-        ;;
-      Version*)
-        qnap_version=${qnap_line#*=};
-        qnap_version=$(printf "%s" "$qnap_version" | tr -d " \t\r");
-        break;
-        ;;
-    esac;
-  done </etc/config/uLinux.conf;
-  case $qnap_model in
-    TS-KVM*|*CLD*) os="QNAP QuTScloud${qnap_version:+ $qnap_version}" ;;
-    *) os="QNAP QTS${qnap_version:+ $qnap_version}" ;;
-  esac;
+  os=$(vendor_os QNAP /etc/config/uLinux.conf) || os="QNAP QTS";
 elif [ -f /usr/sbin/omv-confdbadm ]; then
   os="OpenMediaVault";
 elif [ -r /etc/casaos/casaos.conf ] || [ -r /etc/casaos.conf ]; then
@@ -1287,7 +1300,9 @@ mod tests {
             .split_once("arch=unknown;\n")
             .unwrap()
             .0;
+        // The fixture runs the inner command directly, without the outer sh -c.
         let probe = probe
+            .replace(r#"'"'"'"#, "'")
             .replace("/usr/trim", "\"$NYATERM_TEST_ROOT/usr/trim\"")
             .replace("/etc/rpi-issue", "\"$NYATERM_TEST_ROOT/etc/rpi-issue\"")
             .replace(
@@ -1326,15 +1341,23 @@ mod tests {
                 "\"$NYATERM_TEST_ROOT/usr/sbin/omv-confdbadm\"",
             )
             .replace("/etc/os-release", "\"$NYATERM_TEST_ROOT/etc/os-release\"");
-        format!("os=unknown;\n{probe}\nprintf \"%s\\n\" \"$os\"\n")
-    }
-
-    fn os_probe_command_with_runner() -> String {
-        let command = os_probe_command();
         format!(
-            "pvef=\"${{NYATERM_TEST_ROOT}}/sysinfo-test.$$.pve\"; \
-             run_limited() {{ run_out=$1; run_seconds=$2; shift 2; \"$@\" >\"$run_out\" 2>/dev/null; }}; \
-             {command}"
+            r#"
+hostf="$NYATERM_TEST_ROOT/sysinfo-test.$$.host"
+pvef="$NYATERM_TEST_ROOT/sysinfo-test.$$.pve"
+run_limited() {{
+  run_out=$1
+  shift 2
+  if [ "$1" = uname ] && [ "$2" = -s ]; then
+    printf "%s\n" FreeBSD >"$run_out"
+  else
+    "$@" >"$run_out"
+  fi
+}}
+os=unknown;
+{probe}
+printf "%s\n" "$os"
+"#
         )
     }
 
@@ -1453,7 +1476,7 @@ mod tests {
                 .output()
                 .unwrap();
             assert!(
-                output.status.success(),
+                output.status.success() && output.stderr.is_empty(),
                 "{label}: {}",
                 String::from_utf8_lossy(&output.stderr)
             );
@@ -1499,7 +1522,7 @@ mod tests {
                 .output()
                 .unwrap();
             assert!(
-                output.status.success(),
+                output.status.success() && output.stderr.is_empty(),
                 "{}",
                 String::from_utf8_lossy(&output.stderr)
             );
@@ -1601,7 +1624,7 @@ mod tests {
             (
                 "truenas-core-over-debian",
                 None,
-                Some("TrueNAS-13.0-U6.1 (4f588b9e5)\\n"),
+                Some("TrueNAS-13.0-U6.1 (4f588b9e5)\n"),
                 false,
                 false,
                 true,
@@ -1630,11 +1653,11 @@ mod tests {
             (
                 "pfsense-numeric",
                 None,
-                Some("2.7.2\\n"),
+                Some("2.7.2\n"),
                 false,
                 false,
                 false,
-                "unknown",
+                "FreeBSD",
             ),
         ] {
             let dir = tempfile::Builder::new()
@@ -1708,7 +1731,7 @@ mod tests {
     fn additional_nas_markers_project_vendor_names_and_versions() {
         use std::process::Command;
 
-        let command = os_probe_command_with_runner();
+        let command = os_probe_command();
         let shell = test_shell();
         let debian = "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\n";
         let write = |root: &std::path::Path, path: &str, value: &str| {
@@ -1738,13 +1761,36 @@ mod tests {
                 .output()
                 .unwrap();
             assert!(
-                output.status.success(),
+                output.status.success() && output.stderr.is_empty(),
                 "{}",
                 String::from_utf8_lossy(&output.stderr)
             );
             String::from_utf8(output.stdout).unwrap().trim().to_string()
         };
         for (label, files, expected) in [
+            (
+                "zimaos-truncated",
+                vec![("etc/zimaos-release", "PRETTY_NAME=\"ZimaOS\n")],
+                "ZimaOS",
+            ),
+            (
+                "unraid-truncated",
+                vec![("etc/unraid-version", "version=\"7.4.1\n")],
+                "Unraid",
+            ),
+            (
+                "synology-truncated",
+                vec![(
+                    "etc.defaults/VERSION",
+                    "productversion=\"7.2.1\"\nbuildnumber=\"69057",
+                )],
+                "Synology DSM 7.2.1",
+            ),
+            (
+                "unraid-ignore-unrelated-lines",
+                vec![("etc/unraid-version", "not a setting\nversion='7.4.1'")],
+                "Unraid 7.4.1",
+            ),
             (
                 "unraid",
                 vec![
@@ -1838,6 +1884,35 @@ mod tests {
                     ),
                 ],
                 "QNAP QuTScloud 5.2.4",
+            ),
+            (
+                "qnap-version-first",
+                vec![(
+                    "etc/config/uLinux.conf",
+                    "[System]\nVersion = 5.2.4\nModel = TS-KVM-CLD",
+                )],
+                "QNAP QuTScloud 5.2.4",
+            ),
+            (
+                "qnap-exact-system-keys",
+                vec![(
+                    "etc/config/uLinux.conf",
+                    concat!(
+                        "[Other]\nVersion = 1\n",
+                        "[System]\r\n  Model = TS-KVM-CLD\r\nModel Name = QNAP\r\n",
+                        "Version Date = 20250211\r\nVersion = 5.2.4\r\n",
+                        "[Other]\nModel = TS-X51\nVersion = 2\n",
+                    ),
+                )],
+                "QNAP QuTScloud 5.2.4",
+            ),
+            (
+                "qnap-missing-model-in-system",
+                vec![(
+                    "etc/config/uLinux.conf",
+                    "[System]\nVersion = 5.1.2\n[Other]\nModel = TS-KVM-CLD\n",
+                )],
+                "QNAP QTS 5.1.2",
             ),
             (
                 "qnap-empty",
