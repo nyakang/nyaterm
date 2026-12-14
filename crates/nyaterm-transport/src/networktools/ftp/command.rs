@@ -18,6 +18,8 @@ pub(crate) enum Command {
     Pwd,
     Cwd(String),
     Cdup,
+    MakeDirectory(String),
+    RemoveDirectory(String),
     Type(String),
     Mode(String),
     Stru(String),
@@ -46,11 +48,10 @@ pub(crate) enum Command {
 /// path, so the listing targets the current directory instead.
 pub(crate) fn parse(line: &str) -> Command {
     let line = line.trim_end_matches(['\r', '\n']);
-    let (verb, argument) = match line.split_once(char::is_whitespace) {
-        Some((verb, rest)) => (verb, rest.trim_start()),
-        None => (line, ""),
-    };
+    let (verb, raw) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
     let verb = verb.to_ascii_uppercase();
+    // Keep the bytes following the first separator intact for PASS.
+    let argument = raw.trim_start();
     let path = || {
         if argument.is_empty() || argument.starts_with('-') {
             None
@@ -61,13 +62,15 @@ pub(crate) fn parse(line: &str) -> Command {
 
     match verb.as_str() {
         "USER" => Command::User(argument.to_string()),
-        "PASS" => Command::Pass(argument.to_string()),
+        "PASS" => Command::Pass(raw.to_string()),
         "SYST" => Command::Syst,
         "FEAT" => Command::Feat,
         "OPTS" => Command::Opts(argument.to_ascii_uppercase()),
         "PWD" | "XPWD" => Command::Pwd,
         "CWD" | "XCWD" => Command::Cwd(argument.to_string()),
         "CDUP" | "XCUP" => Command::Cdup,
+        "MKD" | "XMKD" => Command::MakeDirectory(argument.to_string()),
+        "RMD" | "XRMD" => Command::RemoveDirectory(argument.to_string()),
         "TYPE" => Command::Type(argument.to_ascii_uppercase()),
         "MODE" => Command::Mode(argument.to_ascii_uppercase()),
         "STRU" => Command::Stru(argument.to_ascii_uppercase()),
@@ -98,7 +101,7 @@ mod tests {
         assert_eq!(parse("user nyaterm"), Command::User("nyaterm".into()));
         assert_eq!(
             parse("PASS  spaced out "),
-            Command::Pass("spaced out ".into())
+            Command::Pass(" spaced out ".into())
         );
         assert_eq!(parse("pWd"), Command::Pwd);
         assert_eq!(
@@ -106,6 +109,16 @@ mod tests {
             Command::Retr("firmware image.bin".into())
         );
         assert_eq!(parse("retr"), Command::Retr(String::new()));
+    }
+
+    #[test]
+    fn password_whitespace_after_the_first_separator_is_significant() {
+        for value in ["", " ", "  ", "\ttext  ", " word", "中文 密码"] {
+            assert!(
+                matches!(parse(&format!("pAsS {value}\r\n")), Command::Pass(argument) if argument == value)
+            );
+        }
+        assert!(matches!(parse("PASS"), Command::Pass(argument) if argument.is_empty()));
     }
 
     #[test]

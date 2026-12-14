@@ -149,6 +149,19 @@ pub(crate) fn file(root: &Path, virtual_path: &str) -> Result<PathBuf, FtpPathEr
     Ok(resolved)
 }
 
+/// Resolve only the parent for a mutation. The shared root itself has no
+/// mutable leaf, and a link at the leaf must never redirect the operation.
+pub(super) fn entry_path(root: &Path, virtual_path: &str) -> Result<PathBuf, FtpPathError> {
+    if virtual_path == ROOT {
+        return Err(FtpPathError::InvalidName);
+    }
+    let candidate = candidate(root, virtual_path)?;
+    let name = candidate.file_name().ok_or(FtpPathError::InvalidName)?;
+    let parent = fs::canonicalize(candidate.parent().ok_or(FtpPathError::InvalidName)?)?;
+    ensure_inside(root, &parent)?;
+    Ok(parent.join(name))
+}
+
 /// A pending upload: bytes go to a temporary file in the target directory and
 /// are only committed when the transfer completes, so an aborted upload never
 /// leaves a partial file behind.
@@ -179,15 +192,7 @@ pub(crate) fn write_target(
     virtual_path: &str,
     allow_overwrite: bool,
 ) -> Result<WriteTarget, FtpPathError> {
-    let candidate = candidate(root, virtual_path)?;
-    let file_name = candidate
-        .file_name()
-        .ok_or(FtpPathError::InvalidName)?
-        .to_owned();
-    let parent = candidate.parent().ok_or(FtpPathError::InvalidName)?;
-    let canonical_parent = fs::canonicalize(parent).map_err(FtpPathError::from)?;
-    ensure_inside(root, &canonical_parent)?;
-    let path = canonical_parent.join(&file_name);
+    let path = entry_path(root, virtual_path)?;
     match fs::symlink_metadata(&path) {
         Ok(metadata) if metadata.is_dir() => return Err(FtpPathError::IsDirectory),
         Ok(_) if !allow_overwrite => return Err(FtpPathError::AlreadyExists),
@@ -197,7 +202,7 @@ pub(crate) fn write_target(
     }
     let temp = tempfile::Builder::new()
         .prefix(".nyaterm-ftp-")
-        .tempfile_in(&canonical_parent)?;
+        .tempfile_in(path.parent().ok_or(FtpPathError::InvalidName)?)?;
     Ok(WriteTarget {
         path,
         temp,
@@ -240,15 +245,7 @@ fn is_uuid(value: &str) -> bool {
 /// on the link itself instead of on a file it points to. This is the source of
 /// `RNFR` and the target of `DELE`.
 pub(crate) fn existing_file(root: &Path, virtual_path: &str) -> Result<PathBuf, FtpPathError> {
-    let candidate = candidate(root, virtual_path)?;
-    let file_name = candidate
-        .file_name()
-        .ok_or(FtpPathError::InvalidName)?
-        .to_owned();
-    let parent = candidate.parent().ok_or(FtpPathError::InvalidName)?;
-    let canonical_parent = fs::canonicalize(parent).map_err(FtpPathError::from)?;
-    ensure_inside(root, &canonical_parent)?;
-    let path = canonical_parent.join(&file_name);
+    let path = entry_path(root, virtual_path)?;
     match fs::symlink_metadata(&path) {
         Ok(metadata) if metadata.is_dir() => Err(FtpPathError::IsDirectory),
         Ok(_) => Ok(path),
@@ -266,15 +263,7 @@ pub(crate) fn rename_target(
     virtual_path: &str,
     allow_overwrite: bool,
 ) -> Result<PathBuf, FtpPathError> {
-    let candidate = candidate(root, virtual_path)?;
-    let file_name = candidate
-        .file_name()
-        .ok_or(FtpPathError::InvalidName)?
-        .to_owned();
-    let parent = candidate.parent().ok_or(FtpPathError::InvalidName)?;
-    let canonical_parent = fs::canonicalize(parent).map_err(FtpPathError::from)?;
-    ensure_inside(root, &canonical_parent)?;
-    let path = canonical_parent.join(&file_name);
+    let path = entry_path(root, virtual_path)?;
     match fs::symlink_metadata(&path) {
         Ok(metadata) if metadata.is_dir() => return Err(FtpPathError::IsDirectory),
         Ok(_) if !allow_overwrite => return Err(FtpPathError::AlreadyExists),
