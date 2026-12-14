@@ -293,7 +293,7 @@ fn disabled_fullscreen_shortcut_reaches_remote_and_reset_restores_exit() {
                 )),
             "the disabled shortcut must reach the remote surface"
         );
-        app.reset_keybinding(ShortcutId::ToggleRdpFullscreen.as_str().into(), cx);
+        app.reset_keybinding(ShortcutId::ToggleRdpFullscreen, cx);
     });
     press_shortcut(&mut visual, "ctrl-shift-alt-f11");
     app.read_with(&cx, |app, _| assert!(!app.has_remote_desktop_fullscreen()));

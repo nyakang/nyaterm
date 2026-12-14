@@ -30,7 +30,7 @@ pub(crate) use registry::{
 };
 pub(crate) use resolution::{
     ResolvedKeymap, ShortcutDiagnosticKind, ShortcutInvocation, append_shortcut_binding,
-    conflicting_shortcut, is_default_binding, reset_known_overrides, shortcut_keys_for,
+    conflicting_shortcut, reset_known_overrides, shortcut_keys_for,
 };
 
 #[cfg(test)]
