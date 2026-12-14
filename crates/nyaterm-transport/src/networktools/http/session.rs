@@ -5,7 +5,9 @@
 //! blocking wait polls the service stop flag, so stopping never waits for a
 //! negotiated timeout.
 
-use std::fs::{self, File};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use sha2::{Digest, Sha256};
+use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
@@ -24,11 +26,12 @@ use super::range;
 use super::request::{self, MAX_HEADER_BYTES, Method, Request, RequestError};
 use crate::networktools::event::{NetworkToolEvent, RequestLog};
 use crate::networktools::registry::NetworkToolKind;
+use crate::networktools::socket::{POLL, SessionSocket};
 
-/// How often a blocked read rechecks the stop flag.
-const POLL: Duration = Duration::from_millis(200);
 /// Body transfer buffer.
 const IO_CHUNK: usize = 64 * 1024;
+/// Bound the cost of validating a HEAD or a small range on a large file.
+const SNAPSHOT_LIMIT: u64 = 1024 * 1024;
 /// Longest URL path echoed in a request-log row.
 const MAX_LOG_PATH: usize = 512;
 
@@ -54,12 +57,13 @@ enum HeadFailure {
 pub(crate) fn run(stream: TcpStream, peer: SocketAddr, ctx: SessionContext) {
     let _ = stream.set_nodelay(true);
     let io_timeout = Duration::from_secs(u64::from(ctx.config.io_timeout_secs));
-    let _ = stream.set_write_timeout(Some(io_timeout));
-    let mut stream = stream;
+    let Ok(mut stream) = SessionSocket::new(stream, io_timeout, &ctx.stop) else {
+        return;
+    };
     let started = Instant::now();
     let idle_timeout = Duration::from_secs(u64::from(ctx.config.idle_timeout_secs));
 
-    let head = match read_head(&mut stream, &ctx.stop, idle_timeout) {
+    let head = match read_head(&mut stream.stream, &ctx.stop, idle_timeout) {
         Ok(head) => head,
         Err(HeadFailure::Idle) => {
             let _ = respond_text(&mut stream, Method::Get, 408, &[], "Request timeout\n");
@@ -119,7 +123,7 @@ pub(crate) fn run(stream: TcpStream, peer: SocketAddr, ctx: SessionContext) {
     });
 }
 
-fn serve(stream: &mut TcpStream, ctx: &SessionContext, request: &Request) -> (u16, u64) {
+fn serve(stream: &mut SessionSocket, ctx: &SessionContext, request: &Request) -> (u16, u64) {
     if request.method == Method::Other {
         return respond_text(
             stream,
@@ -155,7 +159,7 @@ fn serve(stream: &mut TcpStream, ctx: &SessionContext, request: &Request) -> (u1
 }
 
 fn serve_directory(
-    stream: &mut TcpStream,
+    stream: &mut SessionSocket,
     ctx: &SessionContext,
     request: &Request,
     directory: &std::path::Path,
@@ -208,45 +212,66 @@ fn serve_directory(
 }
 
 fn serve_file(
-    stream: &mut TcpStream,
+    stream: &mut SessionSocket,
     ctx: &SessionContext,
     request: &Request,
     file_path: &std::path::Path,
 ) -> (u16, u64) {
-    let metadata = match fs::metadata(file_path) {
-        Ok(metadata) => metadata,
+    let mut file = match File::open(file_path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            return respond_text(stream, request.method, 403, &[], "Forbidden\n");
+        }
         Err(_) => return respond_text(stream, request.method, 404, &[], "Not found\n"),
+    };
+    let metadata = match file.metadata() {
+        Ok(metadata) if metadata.is_file() => metadata,
+        _ => return respond_text(stream, request.method, 500, &[], "Cannot read file\n"),
     };
     let len = metadata.len();
     let modified = metadata.modified().ok();
-    let etag = etag(len, modified);
     let last_modified = modified.map(date::format);
-
-    let mut headers = vec![
-        ("Accept-Ranges", "bytes".to_string()),
-        ("ETag", etag.clone()),
-    ];
+    let mut headers = vec![("Accept-Ranges", "bytes".to_string())];
+    // A strong validator must identify the actual bytes sent. Larger files
+    // stream directly and have no strong validator, even if mtime is known.
+    let mut snapshot = Vec::new();
+    let etag = if len <= SNAPSHOT_LIMIT {
+        snapshot.resize(len as usize, 0);
+        if file.read_exact(&mut snapshot).is_err() {
+            return respond_text(stream, request.method, 500, &[], "Cannot read file\n");
+        }
+        let tag = format!("\"{}\"", URL_SAFE_NO_PAD.encode(Sha256::digest(&snapshot)));
+        headers.push(("ETag", tag.clone()));
+        Some(tag)
+    } else {
+        None
+    };
     if let Some(last_modified) = &last_modified {
         headers.push(("Last-Modified", last_modified.clone()));
     }
 
     // Conditional requests are checked before Range, so a validated cache hit
     // never turns into a partial response.
-    if let Some(inm) = request.header("if-none-match") {
-        if etag_matches(inm, &etag) {
-            let _ = write_headers(stream, 304, None, &headers);
-            return (304, 0);
-        }
-    } else if let Some(ims) = request.header("if-modified-since")
-        && let (Some(since), Some(modified)) = (date::parse(ims), modified)
-    {
-        if seconds(modified) <= seconds(since) {
-            let _ = write_headers(stream, 304, None, &headers);
-            return (304, 0);
-        }
+    let not_modified = match request.header("if-none-match") {
+        Some(inm) => inm.trim() == "*" || etag.as_ref().is_some_and(|tag| etag_matches(inm, tag)),
+        None => request
+            .header("if-modified-since")
+            .and_then(date::parse)
+            .zip(modified)
+            .is_some_and(|(since, time)| seconds(time) <= seconds(since)),
+    };
+    if not_modified {
+        let _ = write_headers(stream, 304, None, &headers);
+        return (304, 0);
     }
 
-    let (status, start, end, content_length) = match request.header("range") {
+    // A filesystem timestamp alone cannot prove that bytes have not changed
+    // within the same second. Only an exact strong entity tag permits resuming.
+    let can_resume = request
+        .header("if-range")
+        .is_none_or(|value| etag.as_deref() == Some(value.trim()));
+    let (status, start, end, content_length) = match request.header("range").filter(|_| can_resume)
+    {
         Some(value) if request.method == Method::Get => {
             match range::parse(value).and_then(|spec| range::resolve(spec, len)) {
                 Ok((start, end)) => (206, start, end, end - start + 1),
@@ -270,17 +295,16 @@ fn serve_file(
     }
     headers.push(("Content-Type", mime::content_type(file_path).to_string()));
 
-    if write_headers(stream, status, Some(content_length), &headers).is_err() {
-        return (status, 0);
+    if etag.is_none() && start > 0 && file.seek(SeekFrom::Start(start)).is_err() {
+        return respond_text(stream, request.method, 500, &[], "Cannot seek file\n");
     }
-    if request.method == Method::Head {
-        return (status, 0);
+    if etag.is_some() {
+        let part = &snapshot[start as usize..(start + content_length) as usize];
+        return respond_bytes(stream, request.method, status, &headers, part);
     }
-    let mut file = match File::open(file_path) {
-        Ok(file) => file,
-        Err(_) => return (status, 0),
-    };
-    if start > 0 && file.seek(SeekFrom::Start(start)).is_err() {
+    if write_headers(stream, status, Some(content_length), &headers).is_err()
+        || request.method == Method::Head
+    {
         return (status, 0);
     }
     let mut buffer = vec![0u8; IO_CHUNK];
@@ -306,7 +330,7 @@ fn serve_file(
 }
 
 fn respond_text(
-    stream: &mut TcpStream,
+    stream: &mut SessionSocket,
     method: Method,
     status: u16,
     headers: &[(&str, String)],
@@ -318,7 +342,7 @@ fn respond_text(
 }
 
 fn respond_bytes(
-    stream: &mut TcpStream,
+    stream: &mut SessionSocket,
     method: Method,
     status: u16,
     headers: &[(&str, String)],
@@ -337,7 +361,7 @@ fn respond_bytes(
 }
 
 fn write_headers(
-    stream: &mut TcpStream,
+    stream: &mut SessionSocket,
     status: u16,
     content_length: Option<u64>,
     headers: &[(&str, String)],
@@ -377,11 +401,6 @@ fn status_text(status: u16) -> &'static str {
         505 => "HTTP Version Not Supported",
         _ => "Internal Server Error",
     }
-}
-
-fn etag(len: u64, modified: Option<SystemTime>) -> String {
-    let stamp = modified.map(seconds).unwrap_or(0);
-    format!("\"{len:x}-{stamp:x}\"")
 }
 
 fn seconds(time: SystemTime) -> u64 {

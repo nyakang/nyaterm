@@ -1211,9 +1211,23 @@ impl ConnectionStore {
         &self,
         next: NetworkToolsSettings,
     ) -> Result<NetworkToolsSettings, StorageError> {
-        next.validate()
-            .map_err(|error| StorageError::InvalidData(error.to_string()))?;
-        let mut value = self.load_settings_value()?;
+        self.update_networktools_settings(|settings| *settings = next)
+    }
+
+    /// Read and merge inside one write transaction. Each configuration window
+    /// supplies only its own change, even when several saves are in flight.
+    pub fn update_networktools_settings(
+        &self,
+        update: impl FnOnce(&mut NetworkToolsSettings),
+    ) -> Result<NetworkToolsSettings, StorageError> {
+        let txn = self.db.begin_write()?;
+        let mut value = {
+            let table = txn.open_table(SETTINGS_TABLE)?;
+            match table.get(SETTINGS_DEFAULT)? {
+                Some(raw) => deserialize_json(raw.value())?,
+                None => default_settings_value(),
+            }
+        };
         let object = value.as_object_mut().ok_or_else(|| {
             StorageError::InvalidData("settings document must be an object".into())
         })?;
@@ -1221,15 +1235,21 @@ impl ConnectionStore {
             .entry(SETTINGS_NETWORKTOOLS_FIELD)
             .or_insert_with(|| serde_json::json!({}));
         if !subtree.is_object()
-            || subtree.get("tftp").is_some_and(|tftp| !tftp.is_object())
-            || subtree.get("http").is_some_and(|http| !http.is_object())
+            || ["tftp", "ftp", "http"]
+                .iter()
+                .any(|key| subtree.get(*key).is_some_and(|v| !v.is_object()))
         {
             return Err(StorageError::InvalidData(
                 "unsupported networktools settings format".into(),
             ));
         }
+        let mut next = serde_json::from_value::<NetworkToolsSettings>(subtree.clone())?;
+        update(&mut next);
+        next.validate()
+            .map_err(|error| StorageError::InvalidData(error.to_string()))?;
         merge_json_objects(subtree, serde_json::to_value(&next)?);
-        self.save_settings_value(&value)?;
+        write_json_in_txn(&txn, SETTINGS_TABLE, SETTINGS_DEFAULT, &value)?;
+        txn.commit()?;
         Ok(next)
     }
 

@@ -182,28 +182,16 @@ impl FtpLogin {
         }
     }
 
-    /// The value sent as `USER`.
-    ///
-    /// A blank username means the anonymous account in every FTP client, and
-    /// `USER` without an argument is a protocol error, so a named login that
-    /// lost its username is sent as anonymous rather than as an empty one.
     pub fn username(&self) -> &str {
-        let username = match self {
-            Self::Anonymous { username } | Self::Password { username, .. } => username.trim(),
-        };
-        if username.is_empty() {
-            ANONYMOUS_USERNAME
-        } else {
-            username
+        match self {
+            Self::Anonymous { username } if username.trim().is_empty() => ANONYMOUS_USERNAME,
+            Self::Anonymous { username } | Self::Password { username, .. } => username,
         }
     }
 
-    /// Whether the server will treat this login as the anonymous account.
-    ///
-    /// Login failures of an anonymous attempt mean the server has anonymous
-    /// access disabled; they are not a wrong-password report.
+    /// Account names such as "ftp" may also be configured as named accounts.
     pub fn is_anonymous(&self) -> bool {
-        matches!(self, Self::Anonymous { .. }) || is_anonymous_username(self.username())
+        matches!(self, Self::Anonymous { .. })
     }
 
     /// The password sent as `PASS`. Anonymous logins send the empty password
@@ -218,7 +206,5 @@ impl FtpLogin {
 
 fn is_anonymous_username(username: &str) -> bool {
     let username = username.trim();
-    username.is_empty()
-        || username.eq_ignore_ascii_case(ANONYMOUS_USERNAME)
-        || username.eq_ignore_ascii_case("ftp")
+    username.eq_ignore_ascii_case(ANONYMOUS_USERNAME) || username.eq_ignore_ascii_case("ftp")
 }

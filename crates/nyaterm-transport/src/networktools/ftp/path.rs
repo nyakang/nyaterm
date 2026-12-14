@@ -285,51 +285,79 @@ pub(crate) fn rename_target(
     Ok(path)
 }
 
-/// Rename `from` onto `to` without ever losing the previous `to`.
-///
-/// Unix replaces the destination in one call. Windows refuses, so an existing
-/// target is first moved to a sibling recovery name and restored when the
-/// second rename fails; that leaves both files in place rather than a half
-/// applied replacement.
-pub(crate) fn commit_rename(from: &Path, to: &Path) -> Result<(), FtpPathError> {
-    match fs::rename(from, to) {
-        Ok(()) => return Ok(()),
-        Err(error) if fs::symlink_metadata(to).is_err() => return Err(error.into()),
-        Err(_) => {}
+/// Enforce the overwrite policy at commit even if the target appeared since RNFR.
+/// Never move an existing destination aside after an unrelated rename failure.
+pub(crate) fn commit_rename(from: &Path, to: &Path, overwrite: bool) -> Result<(), FtpPathError> {
+    if overwrite {
+        fs::rename(from, to)?;
+    } else {
+        rename_local_no_replace(from, to)?;
     }
-    let recovery = recovery_name(to)?;
-    fs::rename(to, &recovery).map_err(FtpPathError::from)?;
-    match fs::rename(from, to) {
-        Ok(()) => {
-            // The new name is committed. A retained recovery file is the only
-            // residue a failed cleanup can leave and it never shadows the target.
-            let _ = fs::remove_file(&recovery);
-            Ok(())
-        }
-        Err(error) => {
-            let _ = fs::rename(&recovery, to);
-            Err(FtpPathError::from(error))
-        }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn rename_local_no_replace(source: &Path, destination: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    let source: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
+    let destination: Vec<u16> = destination
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    if source[..source.len() - 1].contains(&0) || destination[..destination.len() - 1].contains(&0)
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    // std::fs::rename enables REPLACE_EXISTING on Windows. Pass zero flags so
+    // another writer's destination is protected by the operating system.
+    let result = unsafe {
+        windows_sys::Win32::Storage::FileSystem::MoveFileExW(
+            source.as_ptr(),
+            destination.as_ptr(),
+            0,
+        )
+    };
+    if result != 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
     }
 }
 
-fn recovery_name(target: &Path) -> Result<PathBuf, FtpPathError> {
-    let parent = target.parent().ok_or(FtpPathError::InvalidName)?;
-    let name = target
-        .file_name()
-        .ok_or(FtpPathError::InvalidName)?
-        .to_string_lossy()
-        .into_owned();
-    for attempt in 0..u32::from(u16::MAX) {
-        let candidate = parent.join(format!(".{name}.nyaterm-rename-{attempt}"));
-        if fs::symlink_metadata(&candidate).is_err() {
-            return Ok(candidate);
-        }
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn rename_local_no_replace(source: &Path, destination: &Path) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let source = std::ffi::CString::new(source.as_os_str().as_bytes())?;
+    let destination = std::ffi::CString::new(destination.as_os_str().as_bytes())?;
+    // Both C strings remain alive through the syscall. The exclusive flag is
+    // necessary: an existence preflight alone cannot protect another writer.
+    #[cfg(target_os = "linux")]
+    let result = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            source.as_ptr(),
+            libc::AT_FDCWD,
+            destination.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    #[cfg(target_os = "macos")]
+    let result =
+        unsafe { libc::renamex_np(source.as_ptr(), destination.as_ptr(), libc::RENAME_EXCL) };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
     }
-    Err(FtpPathError::Io(io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        "no free rename recovery name",
-    )))
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+fn rename_local_no_replace(_: &Path, _: &Path) -> io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "exclusive rename is unavailable on this platform",
+    ))
 }
 
 #[cfg(test)]
@@ -500,9 +528,21 @@ mod tests {
         fs::write(root.join("part.bin"), b"data").unwrap();
         let from = existing_file(&root, "/part.bin").unwrap();
         let to = rename_target(&root, "/final.bin", false).unwrap();
-        commit_rename(&from, &to).unwrap();
+        commit_rename(&from, &to, false).unwrap();
         assert!(!root.join("part.bin").exists());
         assert_eq!(fs::read(root.join("final.bin")).unwrap(), b"data");
+    }
+
+    #[test]
+    fn exclusive_rename_preserves_a_destination_created_after_validation() {
+        let (_dir, root) = root();
+        let from = root.join("part");
+        fs::write(&from, "upload").unwrap();
+        let to = rename_target(&root, "/final", false).unwrap();
+        fs::write(&to, "other").unwrap();
+        assert!(commit_rename(&from, &to, false).is_err());
+        assert_eq!(fs::read(&to).unwrap(), b"other");
+        assert_eq!(fs::read(&from).unwrap(), b"upload");
     }
 
     #[test]
@@ -512,7 +552,7 @@ mod tests {
         fs::write(root.join("final.bin"), b"old").unwrap();
         let from = existing_file(&root, "/part.bin").unwrap();
         let to = rename_target(&root, "/final.bin", true).unwrap();
-        commit_rename(&from, &to).unwrap();
+        commit_rename(&from, &to, true).unwrap();
         assert_eq!(fs::read(root.join("final.bin")).unwrap(), b"new");
         assert!(!root.join("part.bin").exists());
         let names: Vec<String> = fs::read_dir(&root)

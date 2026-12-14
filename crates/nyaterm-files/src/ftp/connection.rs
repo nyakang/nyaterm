@@ -118,7 +118,7 @@ impl FtpFileService {
         cancelled: impl Fn() -> bool + Send + 'static,
         mut tls: Option<NativeTlsConnector>,
     ) -> Result<Self, FtpError> {
-        if config.connect_timeout.is_zero() {
+        if login.username().trim().is_empty() || config.connect_timeout.is_zero() {
             return Err(FtpError::UnsupportedSettings);
         }
         if config.filename_encoding_mode == FtpFilenameEncodingMode::Custom {

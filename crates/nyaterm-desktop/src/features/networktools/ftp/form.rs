@@ -34,9 +34,10 @@ impl NyaTermApp {
         let username_value = self
             .ftp_config_input_value("username", cx)
             .unwrap_or_else(|| draft.username.clone());
-        let password_value = self
-            .ftp_config_input_value("password", cx)
-            .unwrap_or_default();
+        let password_value = zeroize::Zeroizing::new(
+            self.ftp_config_input_value("password", cx)
+                .unwrap_or_default(),
+        );
         let timeout_value = self
             .ftp_config_input_value("timeout", cx)
             .unwrap_or_else(|| draft.io_timeout_secs.to_string());
@@ -371,7 +372,11 @@ impl NyaTermApp {
             NyaSwitch::new(ids::config_element(KIND, "upload"))
                 .checked(draft.allow_upload)
                 .on_click(cx.listener(|this, value: &bool, _, cx| {
-                    this.networktools.ftp_draft_mut().allow_upload = *value;
+                    let draft = this.networktools.ftp_draft_mut();
+                    draft.allow_upload = *value;
+                    if !*value {
+                        draft.allow_overwrite = false;
+                    }
                     cx.notify();
                 })),
         );
@@ -382,7 +387,8 @@ impl NyaTermApp {
                 .child(t!("networktools.tftp.field.allowOverwrite").to_string())
                 .into_any_element(),
             NyaSwitch::new(ids::config_element(KIND, "overwrite"))
-                .checked(draft.allow_overwrite)
+                .disabled(!draft.allow_upload)
+                .checked(draft.allow_upload && draft.allow_overwrite)
                 .on_click(cx.listener(|this, value: &bool, _, cx| {
                     this.networktools.ftp_draft_mut().allow_overwrite = *value;
                     cx.notify();

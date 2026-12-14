@@ -26,10 +26,9 @@ use super::path::{self, FtpPathError, WriteTarget};
 use super::server;
 use crate::networktools::event::{NetworkToolEvent, TransferDirection, TransferOutcome};
 use crate::networktools::registry::NetworkToolKind;
+use crate::networktools::socket::{POLL, SessionSocket};
 use crate::networktools::status::TransferSnapshot;
 
-/// How often a blocked control or data wait rechecks the stop flag.
-const POLL: Duration = Duration::from_millis(200);
 /// Transfer buffer. Large enough that progress updates stay cheap.
 const IO_CHUNK: usize = 64 * 1024;
 /// Uploaded paths one session remembers for rename and cleanup rights. Further
@@ -69,6 +68,13 @@ pub(crate) fn run(stream: TcpStream, peer: SocketAddr, ctx: SessionContext) {
     let Ok(writer) = stream.try_clone() else {
         return;
     };
+    let Ok(writer) = SessionSocket::new(
+        writer,
+        Duration::from_secs(ctx.config.io_timeout_secs.into()),
+        &ctx.stop,
+    ) else {
+        return;
+    };
     let mut session = Session {
         reader: stream,
         writer,
@@ -86,7 +92,7 @@ pub(crate) fn run(stream: TcpStream, peer: SocketAddr, ctx: SessionContext) {
 
 struct Session {
     reader: TcpStream,
-    writer: TcpStream,
+    writer: SessionSocket,
     peer: SocketAddr,
     ctx: SessionContext,
     logged_in: bool,
@@ -103,9 +109,7 @@ struct Session {
 
 impl Session {
     fn serve(&mut self) {
-        let io_timeout = self.io_timeout();
         let idle_timeout = Duration::from_secs(u64::from(self.ctx.config.idle_timeout_secs));
-        let _ = self.writer.set_write_timeout(Some(io_timeout));
         if !self.reply(220, "NyaTerm FTP server ready") {
             return;
         }
@@ -116,13 +120,7 @@ impl Session {
                 return;
             }
             let deadline = Instant::now() + idle_timeout;
-            let line = match read_line(
-                &mut self.reader,
-                &mut buffer,
-                deadline,
-                io_timeout,
-                &self.ctx.stop,
-            ) {
+            let line = match read_line(&mut self.reader, &mut buffer, deadline, &self.ctx.stop) {
                 Ok(line) => line,
                 Err(ReadFailure::Idle) => {
                     self.reply(421, "Idle timeout");
@@ -159,6 +157,9 @@ impl Session {
         match command::parse(line) {
             Command::User(name) => {
                 self.logged_in = false;
+                self.rename_from = None;
+                self.passive = None;
+                self.written.clear();
                 self.login_user(name.trim());
             }
             Command::Pass(password) => self.login_password(&password),
@@ -343,6 +344,10 @@ impl Session {
             return;
         }
         self.rename_from = None;
+        if !self.ctx.config.allow_upload {
+            self.reply(550, "Renaming files is disabled");
+            return;
+        }
         let virtual_path = match path::normalize(&self.cwd, name) {
             Ok(virtual_path) => virtual_path,
             Err(error) => {
@@ -395,8 +400,9 @@ impl Session {
                 return;
             }
         };
-        match path::commit_rename(&source, &target) {
+        match path::commit_rename(&source, &target, self.ctx.config.allow_overwrite) {
             Ok(()) => {
+                self.written.remove(&source);
                 self.track_written(target);
                 self.reply(250, "Rename successful");
             }
@@ -444,7 +450,8 @@ impl Session {
     /// Overwriting allows every mutation. Without it, only files this session
     /// wrote may be renamed or removed.
     fn may_modify(&self, path: &std::path::Path) -> bool {
-        self.ctx.config.allow_overwrite || self.written.contains(path)
+        self.ctx.config.allow_upload
+            && (self.ctx.config.allow_overwrite || self.written.contains(path))
     }
 
     fn track_written(&mut self, path: PathBuf) {
@@ -714,7 +721,7 @@ impl Session {
 
     /// Wait for the client's passive-mode connection. The listener is consumed
     /// so every transfer needs its own `PASV`/`EPSV`, matching RFC 959.
-    fn accept_data(&mut self, io_timeout: Duration) -> Result<TcpStream, TransferOutcome> {
+    fn accept_data(&mut self, io_timeout: Duration) -> Result<SessionSocket, TransferOutcome> {
         let Some(listener) = self.passive.take() else {
             self.reply(425, "Use PASV or EPSV first");
             return Err(failed("data connection was not requested"));
@@ -727,12 +734,16 @@ impl Session {
                 return Err(failed("service stopped"));
             }
             match listener.accept() {
-                Ok((stream, _)) => {
-                    let _ = stream.set_nonblocking(false);
-                    let _ = stream.set_read_timeout(Some(io_timeout));
-                    let _ = stream.set_write_timeout(Some(io_timeout));
-                    return Ok(stream);
+                Ok((stream, peer)) if peer.ip().to_canonical() == self.peer.ip().to_canonical() => {
+                    return stream
+                        .set_nonblocking(false)
+                        .and_then(|()| SessionSocket::new(stream, io_timeout, &self.ctx.stop))
+                        .map_err(|_| {
+                            self.reply(425, "Cannot configure data connection");
+                            failed("cannot configure data connection")
+                        });
                 }
+                Ok(_) => {} // Ignore unrelated peers without extending the deadline.
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
                 Err(error) => {
                     self.reply(425, &format!("Cannot open data connection: {error}"));
@@ -753,7 +764,7 @@ impl Session {
         if !self.require_login() {
             return;
         }
-        let Ok(local) = self.writer.local_addr() else {
+        let Ok(local) = self.writer.stream.local_addr() else {
             self.reply(425, "Cannot determine a local address");
             return;
         };
@@ -814,6 +825,14 @@ impl Session {
     /// already gone; the caller's read loop ends on the next iteration.
     fn reply(&mut self, code: u16, text: &str) -> bool {
         let message = format!("{code} {text}\r\n");
+        if code == 421 {
+            // Allow one bounded farewell write after cancellation.
+            return self
+                .writer
+                .stream
+                .write(message.as_bytes())
+                .is_ok_and(|n| n == message.len());
+        }
         self.writer.write_all(message.as_bytes()).is_ok()
     }
 
@@ -868,7 +887,6 @@ fn read_line(
     stream: &mut TcpStream,
     buffer: &mut Vec<u8>,
     deadline: Instant,
-    poll: Duration,
     stop: &AtomicBool,
 ) -> Result<String, ReadFailure> {
     loop {
@@ -888,7 +906,7 @@ fn read_line(
             return Err(ReadFailure::Idle);
         }
         stream
-            .set_read_timeout(Some(remaining.min(poll)))
+            .set_read_timeout(Some(remaining.min(POLL)))
             .map_err(|_| ReadFailure::Io)?;
         let mut chunk = [0u8; 1024];
         match stream.read(&mut chunk) {
