@@ -555,6 +555,39 @@ if [ -r /etc/zimaos-release ]; then
   os=${PRETTY_NAME:-ZimaOS};
 elif [ -n "$truenas_os" ]; then
   os=$truenas_os;
+elif [ -r /etc/unraid-version ]; then
+  version=;
+  . /etc/unraid-version;
+  os="Unraid${version:+ $version}";
+elif [ -r /etc.defaults/VERSION ]; then
+  productversion=;
+  buildnumber=;
+  . /etc.defaults/VERSION;
+  synology_version=$productversion;
+  if [ -n "$buildnumber" ]; then
+    synology_version="${synology_version:+$synology_version-}$buildnumber";
+  fi;
+  os="Synology DSM${synology_version:+ $synology_version}";
+elif [ -r /etc/pve/pveversion ]; then
+  pve_version=;
+  IFS= read -r pve_version </etc/pve/pveversion || :;
+  pve_version=${pve_version#pve-manager/};
+  pve_version=${pve_version%%/*};
+  os="Proxmox VE${pve_version:+ $pve_version}";
+elif [ -r /etc/config/uLinux.conf ]; then
+  qnap_version=;
+  while IFS= read -r qnap_line; do
+    case $qnap_line in
+      Version*)
+        qnap_version=${qnap_line#*=};
+        qnap_version=$(printf "%s" "$qnap_version" | tr -d " \t\r");
+        break;
+        ;;
+    esac;
+  done </etc/config/uLinux.conf;
+  os="QNAP QTS${qnap_version:+ $qnap_version}";
+elif [ -r /etc/openmediavault/config.xml ]; then
+  os="OpenMediaVault";
 elif [ -r /etc/casaos/casaos.conf ] || [ -r /etc/casaos.conf ]; then
   os="CasaOS";
 # fnOS is Debian-based and keeps the Debian os-release PRETTY_NAME.
@@ -1251,6 +1284,26 @@ mod tests {
                 "\"$NYATERM_TEST_ROOT/etc/casaos/casaos.conf\"",
             )
             .replace("/etc/casaos.conf", "\"$NYATERM_TEST_ROOT/etc/casaos.conf\"")
+            .replace(
+                "/etc/unraid-version",
+                "\"$NYATERM_TEST_ROOT/etc/unraid-version\"",
+            )
+            .replace(
+                "/etc.defaults/VERSION",
+                "\"$NYATERM_TEST_ROOT/etc.defaults/VERSION\"",
+            )
+            .replace(
+                "/etc/pve/pveversion",
+                "\"$NYATERM_TEST_ROOT/etc/pve/pveversion\"",
+            )
+            .replace(
+                "/etc/config/uLinux.conf",
+                "\"$NYATERM_TEST_ROOT/etc/config/uLinux.conf\"",
+            )
+            .replace(
+                "/etc/openmediavault/config.xml",
+                "\"$NYATERM_TEST_ROOT/etc/openmediavault/config.xml\"",
+            )
             .replace("/etc/os-release", "\"$NYATERM_TEST_ROOT/etc/os-release\"");
         format!("os=unknown;\n{probe}\nprintf \"%s\\n\" \"$os\"\n")
     }
@@ -1583,6 +1636,138 @@ mod tests {
     }
 
     #[test]
+    fn additional_nas_markers_project_vendor_names_and_versions() {
+        use std::process::Command;
+
+        let command = os_probe_command();
+        let shell = test_shell();
+        let debian = "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\n";
+        let write = |root: &std::path::Path, path: &str, value: &str| {
+            let full = root.join(path);
+            if let Some(parent) = full.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(full, value).unwrap();
+        };
+        let run_probe = |root: &std::path::Path| -> String {
+            let output = Command::new(&shell)
+                .args(["-c", &command])
+                .env(
+                    "NYATERM_TEST_ROOT",
+                    root.to_string_lossy().replace('\\', "/"),
+                )
+                .env("VERSION", "stale")
+                .env("VERSION_ID", "stale")
+                .env(
+                    "PATH",
+                    if cfg!(windows) {
+                        shell.parent().unwrap().as_os_str().to_os_string()
+                    } else {
+                        std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into())
+                    },
+                )
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8(output.stdout).unwrap().trim().to_string()
+        };
+        for (label, files, expected) in [
+            (
+                "unraid",
+                vec![
+                    ("etc/os-release", debian),
+                    ("etc/unraid-version", "version=\"6.12.10\"\n"),
+                ],
+                "Unraid 6.12.10",
+            ),
+            (
+                "unraid-empty",
+                vec![("etc/os-release", debian), ("etc/unraid-version", "")],
+                "Unraid",
+            ),
+            (
+                "synology",
+                vec![
+                    ("etc/os-release", debian),
+                    (
+                        "etc.defaults/VERSION",
+                        "productversion=\"7.2.1\"\nbuildnumber=\"69057\"\n",
+                    ),
+                ],
+                "Synology DSM 7.2.1-69057",
+            ),
+            (
+                "synology-no-build",
+                vec![
+                    ("etc/os-release", debian),
+                    ("etc.defaults/VERSION", "productversion=\"7.2.1\"\n"),
+                ],
+                "Synology DSM 7.2.1",
+            ),
+            (
+                "proxmox",
+                vec![
+                    ("etc/os-release", debian),
+                    ("etc/pve/pveversion", "pve-manager/8.2.4/1a2b3c\n"),
+                ],
+                "Proxmox VE 8.2.4",
+            ),
+            (
+                "proxmox-no-newline",
+                vec![
+                    ("etc/os-release", debian),
+                    ("etc/pve/pveversion", "pve-manager/8.3.0"),
+                ],
+                "Proxmox VE 8.3.0",
+            ),
+            (
+                "qnap",
+                vec![
+                    ("etc/os-release", debian),
+                    (
+                        "etc/config/uLinux.conf",
+                        "[System]\nVersion = 5.1.2\nBuild Number = 20240315\n",
+                    ),
+                ],
+                "QNAP QTS 5.1.2",
+            ),
+            (
+                "qnap-empty",
+                vec![
+                    ("etc/os-release", debian),
+                    ("etc/config/uLinux.conf", "[System]\n"),
+                ],
+                "QNAP QTS",
+            ),
+            (
+                "openmediavault",
+                vec![
+                    ("etc/os-release", debian),
+                    (
+                        "etc/openmediavault/config.xml",
+                        "<config><version>4</version></config>\n",
+                    ),
+                ],
+                "OpenMediaVault",
+            ),
+        ] {
+            let dir = tempfile::Builder::new()
+                .prefix("nyaterm more nas probe ")
+                .tempdir()
+                .unwrap();
+            let root = dir.path();
+            for (path, value) in files {
+                write(root, path, value);
+            }
+            assert_eq!(run_probe(root), expected, "{label}");
+        }
+    }
+
+    #[test]
     fn fnos_marker_is_checked_before_debian_os_release() {
         let marker = SYSINFO_SCRIPT
             .find("/usr/trim/BUILD_VERSION")
@@ -1603,6 +1788,11 @@ mod tests {
             "/etc/version",
             "/etc/casaos/casaos.conf",
             "/etc/casaos.conf",
+            "/etc/unraid-version",
+            "/etc.defaults/VERSION",
+            "/etc/pve/pveversion",
+            "/etc/config/uLinux.conf",
+            "/etc/openmediavault/config.xml",
         ] {
             let index = SYSINFO_SCRIPT
                 .find(marker)
