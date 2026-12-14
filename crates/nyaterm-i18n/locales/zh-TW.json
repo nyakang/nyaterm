@@ -2515,7 +2515,7 @@
       },
       "transfer": {
         "started": "%{service} · 開始傳輸：%{file}",
-        "finished": "%{service} · 傳輸完成：%{file}（%{bytes} 位元組）",
+        "finished": "%{service} · 傳輸完成：%{file}（%{size}）",
         "failed": "%{service} · %{file}：%{message}",
         "failedUnknown": "未知錯誤"
       }
@@ -2535,6 +2535,62 @@
       },
       "error": {
         "blockSize": "區塊大小需為 8～65464"
+      }
+    },
+    "ftp": {
+      "title": "FTP 伺服器",
+      "shortName": "FTP",
+      "description": "在本機透過 FTP 被動模式分享與接收檔案。",
+      "section": {
+        "login": "登入"
+      },
+      "field": {
+        "allowAnonymous": "允許匿名登入",
+        "username": "使用者名稱",
+        "password": "密碼",
+        "idleTimeout": "閒置逾時（秒）",
+        "connections": "最大連線數",
+        "passivePorts": "被動模式連接埠範圍"
+      },
+      "hint": {
+        "firewall": "在系統防火牆中放行此 TCP 連接埠與被動連接埠範圍。",
+        "anonymous": "任何用戶端都可以使用 anonymous 或 ftp 登入",
+        "username": "選用的具名帳號；留空則僅允許匿名存取。",
+        "password": "僅儲存加鹽摘要，介面不會回顯已儲存的密碼。",
+        "passwordUnset": "尚未設定密碼",
+        "passwordStored": "留空則保留已儲存的密碼",
+        "passivePorts": "兩端都填 0 時由系統為每次傳輸分配空閒連接埠。\n填寫範圍可讓防火牆規則保持穩定。",
+        "passiveMin": "起始（0 表示自動）",
+        "passiveMax": "結束（0 表示自動）"
+      },
+      "error": {
+        "timeout": "讀寫逾時需為 1～255 秒",
+        "idleTimeout": "閒置逾時需為 1～65535 秒",
+        "maxConnections": "連線數需為 1～%{max}",
+        "passiveRange": "被動連接埠範圍的結束值不可小於起始值",
+        "login": "請啟用匿名登入，或同時設定使用者名稱與密碼"
+      }
+    },
+    "http": {
+      "title": "HTTP 伺服器",
+      "shortName": "HTTP",
+      "description": "透過 HTTP 提供唯讀的檔案目錄服務。",
+      "section": {
+        "options": "選項"
+      },
+      "field": {
+        "directoryListing": "允許目錄瀏覽",
+        "idleTimeout": "閒置逾時（秒）",
+        "connections": "最大連線數"
+      },
+      "hint": {
+        "firewall": "允許此 TCP 連接埠通過系統防火牆，以便其他裝置存取。",
+        "directoryListing": "沒有索引檔案的目錄將顯示檔案清單；關閉時此類請求會被拒絕。"
+      },
+      "error": {
+        "timeout": "讀寫逾時必須介於 1 到 255 秒之間",
+        "idleTimeout": "閒置逾時必須介於 1 到 65535 秒之間",
+        "maxConnections": "連線數必須介於 1 到 %{max} 之間"
       }
     }
   },
@@ -5777,6 +5833,7 @@
   "ftpErrors": {
     "connection": "FTP 連線失敗。",
     "authentication": "FTP 身分驗證失敗。",
+    "anonymousDisabled": "FTP 伺服器未啟用匿名登入。",
     "timeout": "FTP 操作逾時，請重新連線。",
     "unavailable": "FTP 工作階段無法使用，請重新連線。",
     "unsupportedSettings": "FTP 不支援這些傳輸設定。",

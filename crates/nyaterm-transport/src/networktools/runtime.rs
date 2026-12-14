@@ -188,6 +188,7 @@ mod tests {
                 timeout_secs: 255,
                 ..TftpSettings::default()
             },
+            ..NetworkToolsSettings::default()
         }
     }
 

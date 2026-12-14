@@ -6,6 +6,7 @@
 //! filesystem IO while rendering.
 
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px, rgb};
+use nyaterm_core::assets::{AssetDisplayLabels, format_bytes as core_format_bytes};
 use nyaterm_transport::networktools::{NetworkToolKind, TransferDirection, TransferSnapshot};
 use nyaterm_ui::{NyaButton, NyaScrollable, NyaSwitch, NyaTooltip};
 use rust_i18n::t;
@@ -16,6 +17,12 @@ use crate::theme::ThemePalette;
 
 /// At most ten transfer rows stay visible before the group scrolls.
 const TRANSFER_LIST_MAX_HEIGHT: f32 = 220.;
+
+/// Thin wrapper around the shared core formatter so callers can keep the
+/// plain `u64 -> String` shape the desktop panel uses.
+pub(super) fn format_bytes(bytes: u64) -> String {
+    core_format_bytes(Some(bytes), &AssetDisplayLabels::default())
+}
 
 impl NyaTermApp {
     pub(in crate::features) fn networktools_panel(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -82,8 +89,13 @@ impl NyaTermApp {
                                     .checked(running)
                                     .disabled(self.networktools.is_busy(kind))
                                     .tooltip(toggle_tooltip)
-                                    .on_click(cx.listener(move |this, _: &bool, _, cx| {
-                                        this.toggle_networktools_service(kind, cx);
+                                    .on_click(cx.listener(move |this, _: &bool, window, cx| {
+                                        if !running && this.networktools.needs_share_directory(kind)
+                                        {
+                                            this.open_networktools_config(kind, window, cx);
+                                        } else {
+                                            this.toggle_networktools_service(kind, cx);
+                                        }
                                     })),
                             )
                             .child(
@@ -177,19 +189,4 @@ fn transfers_view(transfers: &[TransferSnapshot], palette: ThemePalette) -> AnyE
         .overflow_y_scrollbar()
         .children(rows)
         .into_any_element()
-}
-
-fn format_bytes(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1024. && unit + 1 < UNITS.len() {
-        value /= 1024.;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{bytes} B")
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
-    }
 }

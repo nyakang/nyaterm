@@ -15,7 +15,7 @@ pub enum FtpError {
     Connection,
     #[error("FTP authentication failed")]
     AuthenticationFailed,
-    #[error("FTP server rejected anonymous login")]
+    #[error("FTP server does not allow anonymous login")]
     AnonymousLoginRejected,
     #[error("FTP protocol error: {0}")]
     Protocol(String),

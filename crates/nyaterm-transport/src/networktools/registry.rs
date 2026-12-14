@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex};
 use nyaterm_core::models::networktools::NetworkToolsSettings;
 
 use super::event::NetworkToolEvent;
+use super::ftp::FtpServer;
+use super::http::HttpServer;
 use super::status::{NetworkToolStatus, TransferSnapshot};
 use super::tftp::TftpServer;
 
@@ -25,6 +27,8 @@ static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NetworkToolKind {
     Tftp,
+    Ftp,
+    Http,
 }
 
 /// Transport a service listens on. Panel and form copy comes from the i18n
@@ -49,12 +53,14 @@ pub struct NetworkToolCapabilities {
 }
 
 impl NetworkToolKind {
-    pub const ALL: [Self; 1] = [Self::Tftp];
+    pub const ALL: [Self; 3] = [Self::Tftp, Self::Ftp, Self::Http];
 
     /// i18n keys only; the transport crate never loads a catalog.
     pub const fn name_key(self) -> &'static str {
         match self {
             Self::Tftp => "networktools.tftp.title",
+            Self::Ftp => "networktools.ftp.title",
+            Self::Http => "networktools.http.title",
         }
     }
 
@@ -62,12 +68,16 @@ impl NetworkToolKind {
     pub const fn short_name_key(self) -> &'static str {
         match self {
             Self::Tftp => "networktools.tftp.shortName",
+            Self::Ftp => "networktools.ftp.shortName",
+            Self::Http => "networktools.http.shortName",
         }
     }
 
     pub const fn description_key(self) -> &'static str {
         match self {
             Self::Tftp => "networktools.tftp.description",
+            Self::Ftp => "networktools.ftp.description",
+            Self::Http => "networktools.http.description",
         }
     }
 
@@ -79,6 +89,8 @@ impl NetworkToolKind {
     pub const fn log_name(self) -> &'static str {
         match self {
             Self::Tftp => "tftp",
+            Self::Ftp => "ftp",
+            Self::Http => "http",
         }
     }
 
@@ -90,6 +102,20 @@ impl NetworkToolKind {
                 uses_port: true,
                 needs_root_dir: true,
                 supports_upload: true,
+            },
+            Self::Ftp => NetworkToolCapabilities {
+                transport: NetworkToolTransport::Tcp,
+                uses_bind_address: true,
+                uses_port: true,
+                needs_root_dir: true,
+                supports_upload: true,
+            },
+            Self::Http => NetworkToolCapabilities {
+                transport: NetworkToolTransport::Tcp,
+                uses_bind_address: true,
+                uses_port: true,
+                needs_root_dir: true,
+                supports_upload: false,
             },
         }
     }
@@ -156,18 +182,24 @@ struct RunningService {
 
 enum ToolRuntime {
     Tftp(TftpServer),
+    Ftp(FtpServer),
+    Http(HttpServer),
 }
 
 impl ToolRuntime {
     fn is_running(&self) -> bool {
         match self {
             Self::Tftp(server) => server.is_running(),
+            Self::Ftp(server) => server.is_running(),
+            Self::Http(server) => server.is_running(),
         }
     }
 
     fn stop(&mut self) {
         match self {
             Self::Tftp(server) => server.stop(),
+            Self::Ftp(server) => server.stop(),
+            Self::Http(server) => server.stop(),
         }
     }
 }
@@ -226,6 +258,24 @@ impl NetworkToolRegistry {
                 let addr = server.local_addr();
                 (ToolRuntime::Tftp(server), addr)
             }),
+            NetworkToolKind::Ftp => FtpServer::start(
+                settings.ftp.clone(),
+                self.events.clone(),
+                Arc::clone(&transfers),
+                generation,
+            )
+            .map(|server| {
+                let addr = server.local_addr();
+                (ToolRuntime::Ftp(server), addr)
+            }),
+            NetworkToolKind::Http => {
+                HttpServer::start(settings.http.clone(), self.events.clone(), generation).map(
+                    |server| {
+                        let addr = server.local_addr();
+                        (ToolRuntime::Http(server), addr)
+                    },
+                )
+            }
         };
         match started {
             Ok((runtime, addr)) => {

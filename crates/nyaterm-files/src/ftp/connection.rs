@@ -118,7 +118,7 @@ impl FtpFileService {
         cancelled: impl Fn() -> bool + Send + 'static,
         mut tls: Option<NativeTlsConnector>,
     ) -> Result<Self, FtpError> {
-        if config.connect_timeout.is_zero() {
+        if login.username().trim().is_empty() || config.connect_timeout.is_zero() {
             return Err(FtpError::UnsupportedSettings);
         }
         if config.filename_encoding_mode == FtpFilenameEncodingMode::Custom {
@@ -179,15 +179,18 @@ impl FtpFileService {
                     )
                     .map_err(FtpError::from)?;
             }
-            let password = match &login {
-                FtpLogin::Anonymous { .. } => "",
-                FtpLogin::Password { password, .. } => password.expose_secret(),
-            };
+            let password = login.password_secret();
             stream.login(login.username(), password).map_err(|error| {
-            if matches!(error, suppaftp::FtpError::UnexpectedResponse(ref response) if response.status as u32 == 530) {
-                if matches!(login, FtpLogin::Anonymous { .. }) { FtpError::AnonymousLoginRejected } else { FtpError::AuthenticationFailed }
-            } else { FtpError::from(error) }
-        })?;
+                if login_rejected(&error) {
+                    if login.is_anonymous() {
+                        FtpError::AnonymousLoginRejected
+                    } else {
+                        FtpError::AuthenticationFailed
+                    }
+                } else {
+                    FtpError::from(error)
+                }
+            })?;
             if config.security_mode == FtpSecurityMode::Implicit {
                 stream
                     .custom_command("PBSZ 0", &[Status::CommandOk])
@@ -264,6 +267,15 @@ impl FtpFileService {
     ) -> Result<Lease<'_>, FtpError> {
         Lease::new(self.pool.acquire(true, control, None)?, control, None)
     }
+}
+
+/// Whether the server refused the credentials, as opposed to the control
+/// connection failing. Only `530 Not logged in` is a credential decision.
+fn login_rejected(error: &suppaftp::FtpError) -> bool {
+    matches!(
+        error,
+        suppaftp::FtpError::UnexpectedResponse(response) if response.status == Status::NotLoggedIn
+    )
 }
 
 fn tls_connector(config: &FtpConfig) -> Result<NativeTlsConnector, FtpError> {
