@@ -17,6 +17,7 @@ pub(crate) enum SecurityUnlockAction {
     ViewPrivateKey(String),
     OpenKeyEditor(String),
     CopyPublicKey(String),
+    ExportKey(String),
     RevealPassword(String),
     RevealAccountPassword {
         editor_generation: u64,

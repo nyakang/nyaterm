@@ -236,7 +236,7 @@ impl NyaTermApp {
             name,
             key: (!editor.key_data.trim().is_empty()).then_some(editor.key_data),
             cert: (!editor.cert_data.trim().is_empty()).then_some(editor.cert_data),
-            passphrase: if editor.passphrase.trim().is_empty() {
+            passphrase: if editor.passphrase.is_empty() {
                 None
             } else {
                 Some(editor.passphrase.clone())

@@ -35,6 +35,7 @@ pub(in crate::features) struct SecurityFeatureState {
     known_hosts_generation: u64,
     known_hosts_loading: bool,
     known_hosts_pending: Option<(u64, Option<String>)>,
+    pub(in crate::features) key_tools: Option<super::key_tools::KeyTools>,
     public_key_prompt: Option<PublicKeyCopyPrompt>,
 }
 
@@ -195,6 +196,7 @@ impl SecurityFeatureState {
         focus: SecurityFeatureFocus,
     ) -> Self {
         Self {
+            key_tools: None,
             public_key_prompt: None,
             catalog,
             catalog_refresh: SecurityCatalogRefresh::default(),
@@ -1432,6 +1434,7 @@ impl SecurityFeatureState {
     }
 
     fn clear_editors(&mut self) {
+        self.key_tools = None;
         self.public_key_prompt = None;
         self.editors.request_id = self.editors.request_id.wrapping_add(1).max(1);
         self.editors.key = None;
@@ -1501,6 +1504,7 @@ impl SecurityFeatureState {
     /// Drops every revealed secret and every editor holding one.
     ///
     pub(in crate::features) fn lock_secrets(&mut self) {
+        self.key_tools = None;
         self.pending_password_send = None;
         self.credential_access_generation = self.credential_access_generation.wrapping_add(1);
         self.public_key_prompt = None;
