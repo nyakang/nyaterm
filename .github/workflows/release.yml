@@ -61,6 +61,10 @@ on:
         description: Optional source ref to build; defaults to the triggering ref
         required: false
         type: string
+      expected_draft_sha:
+        description: Allow moving an unpublished draft tag from this exact SHA after signed candidate verification
+        type: string
+        required: false
   push:
     tags: ['v*']
 
@@ -227,7 +231,22 @@ jobs:
         env:
           TAG: ${{ steps.release.outputs.tag }}
           SOURCE_SHA: ${{ steps.source.outputs.sha }}
-        run: test "$(git rev-parse "${TAG}^{commit}")" = "$SOURCE_SHA"
+          EXPECTED: ${{ inputs.expected_draft_sha }}
+          MODE: ${{ steps.source.outputs.recovery_mode }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$EXPECTED" ]]; then
+            test "$(git rev-parse "${TAG}^{commit}")" = "$SOURCE_SHA"
+          else
+            [[ "$GITHUB_REF" == refs/heads/main && "$MODE" == signed ]]
+            # Main may advance while the signed candidate is built. Only promote
+            # an ancestor, keeping the candidate run and tag bound to SOURCE_SHA.
+            git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"
+            [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ ]]
+            test "$(git rev-parse "refs/tags/$TAG")" = "$EXPECTED"
+            git merge-base --is-ancestor "$EXPECTED" "$SOURCE_SHA"
+          fi
       - name: Verify build configuration
         if: inputs.source_run_id == ''
         shell: bash
@@ -442,20 +461,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ "${PUBLISH}" == 'true' || "${RECOVERY_MODE}" == 'repair' ]]; then
+          # A rehearsal may run before a draft exists. API failures must not
+          # silently replace an existing draft with generated commit subjects.
+          tags="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[].tag_name')"
+          if [[ "${PUBLISH}" == 'true' || "${RECOVERY_MODE}" == 'repair' ]] || grep -Fxq "$TAG" <<< "$tags"; then
             gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json body --jq '.body' > release-notes.md
-            [[ -s release-notes.md ]] || { echo 'Draft release body is empty' >&2; exit 1; }
           elif [[ -f "scripts/release/notes/${VERSION}.md" ]]; then
             cp "scripts/release/notes/${VERSION}.md" release-notes.md
           else
-            printf 'NyaTerm %s\n\n' "${VERSION}" > release-notes.md
-            previous_tag="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
-            if [[ -n "${previous_tag}" ]]; then
-              git log --no-merges --format='- %s' "${previous_tag}..HEAD" >> release-notes.md
-            else
-              git log -20 --no-merges --format='- %s' >> release-notes.md
-            fi
+            echo "Create a release draft or provide versioned release notes before signing." >&2
+            exit 1
           fi
+          grep -q '[^[:space:]]' release-notes.md || { echo 'Release notes are empty' >&2; exit 1; }
           echo "published_at=$(git show -s --format=%cI HEAD)" >> "${GITHUB_OUTPUT}"
       - name: Sign and verify legacy updater artifacts
         if: needs.preflight.outputs.recovery_mode != 'signed'
@@ -524,6 +541,22 @@ jobs:
             --directory dist-release --version "${VERSION}" --tag "${TAG}" \
             --base-url "${BASE_URL}"
           rm -- dist-release/*.sig
+      - name: Advance unpublished draft tag after signed candidate verification
+        if: inputs.expected_draft_sha != '' && needs.preflight.outputs.publish == 'true' && needs.preflight.outputs.recovery_mode == 'signed'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ inputs.expected_draft_sha }}
+          SOURCE_SHA: ${{ needs.preflight.outputs.source_sha }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        run: |
+          set -euo pipefail
+          test "$(gh run view "$SOURCE_RUN_ID" --json conclusion,headSha --jq '[.conclusion,.headSha] | join(" ")')" = "success $SOURCE_SHA"
+          test "$(gh release view "$TAG" --json isDraft,assets --jq '.isDraft and (.assets | length == 0)')" = true
+          # The workflow token avoids recursively starting a second tag release.
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push \
+            --force-with-lease="refs/tags/$TAG:$EXPECTED" origin "$SOURCE_SHA:refs/tags/$TAG"
       - name: Save verified release candidate
         uses: actions/upload-artifact@v4
         with:
