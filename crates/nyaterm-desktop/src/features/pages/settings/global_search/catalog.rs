@@ -994,6 +994,22 @@ pub(super) const DEFINITIONS: &[Definition] = &[
     },
     Definition {
         tab: SettingsTab::Appearance,
+        key: "settings.terminalLineHeight",
+        description: None,
+        parent: "__page__",
+        anchor: None,
+        aliases: "line height line spacing 行高 行间距 行距",
+    },
+    Definition {
+        tab: SettingsTab::Appearance,
+        key: "settings.terminalLetterSpacing",
+        description: None,
+        parent: "__page__",
+        anchor: None,
+        aliases: "character spacing letter spacing 字符间距 字间距 字距",
+    },
+    Definition {
+        tab: SettingsTab::Appearance,
         key: "settings.terminalFontWeight",
         description: None,
         parent: "__page__",

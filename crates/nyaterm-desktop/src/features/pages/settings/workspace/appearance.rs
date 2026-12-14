@@ -17,6 +17,7 @@ use gpui::{
 };
 use nyaterm_ui::{NyaSelectOption, NyaTooltip, icons::mono_icon};
 
+use crate::features::settings::spacing::TerminalSpacing;
 use crate::features::{
     FontAvailability, FontCatalogLoadState, FontResolutionSource, FontResolutionStatus,
     normalize_font_family,
@@ -448,6 +449,64 @@ impl SettingsPanel {
                     .into_any_element(),
                     cx,
                 ))
+                .children(
+                    TerminalSpacing::ALL
+                        .into_iter()
+                        .zip(&self.spacing_sliders)
+                        .map(|(field, slider)| {
+                            let (key, unit) = match field {
+                                TerminalSpacing::LineHeight => ("settings.terminalLineHeight", "×"),
+                                TerminalSpacing::LetterSpacing => {
+                                    ("settings.terminalLetterSpacing", "px")
+                                }
+                            };
+                            let label = format!("{} ({unit})", t!(key));
+                            let control = div()
+                                .flex()
+                                .w_full()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    div().flex_1().min_w_0().child(
+                                        nyaterm_ui::NyaSlider::new(slider)
+                                            .accessibility_label(label.clone())
+                                            .tab_stop(true)
+                                            .w_full(),
+                                    ),
+                                )
+                                .child(
+                                    div()
+                                        .w(px(120.))
+                                        .flex_none()
+                                        .child(self.existing_number_input_box(field.input_id())),
+                                )
+                                .child(
+                                    nyaterm_ui::NyaButton::new(format!("reset-{key}"), "")
+                                        .form_control()
+                                        .icon("icons/fe/refresh.svg")
+                                        .tooltip(t!("settings.resetSpacing"))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.change_terminal_spacing(
+                                                field,
+                                                field.default_value(),
+                                                cx,
+                                            );
+                                        })),
+                                );
+                            settings_search_item(
+                                key,
+                                appearance_settings_field(
+                                    palette,
+                                    self.content_width,
+                                    label,
+                                    None,
+                                    control,
+                                )
+                                .into_any_element(),
+                                cx,
+                            )
+                        }),
+                )
                 .child(settings_search_item(
                     "settings.terminalFontWeight",
                     appearance_settings_field(

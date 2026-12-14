@@ -772,3 +772,28 @@ fn browser_projection_preserves_local_trust_and_unknown_fields_when_applied() {
     assert_eq!(applied["future"], original["future"]);
     assert_eq!(applied["auth"]["password"], "fixture-secret");
 }
+
+#[test]
+fn terminal_spacing_sync_validates_ranges_and_recognizes_legacy_defaults() {
+    use crate::sync_schema::{SyncValue, is_default_preference, valid_preference};
+    for (field, min, default, max) in [
+        ("line_height_percent", 80, 100, 200),
+        ("letter_spacing_tenths", -20, 0, 50),
+    ] {
+        let id = format!("appearance/{field}");
+        let resource = SyncResourceId::new("preference", &id);
+        assert!(is_default_preference(
+            &resource,
+            &SyncValue::new(&json!(default))
+        ));
+        assert!(!is_default_preference(
+            &resource,
+            &SyncValue::new(&json!(max))
+        ));
+        assert!(valid_preference(&id, &json!(min)));
+        assert!(valid_preference(&id, &json!(max)));
+        assert!(!valid_preference(&id, &json!(min - 1)));
+        assert!(!valid_preference(&id, &json!(max + 1)));
+        assert!(!valid_preference(&id, &json!(1.5)));
+    }
+}

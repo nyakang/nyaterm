@@ -731,6 +731,49 @@ fn settings_footer_wraps_validation_and_keeps_actions_inside_narrow_panes() {
 }
 
 #[test]
+fn terminal_spacing_controls_resize_the_grid_and_cancel_restores_both_dimensions() {
+    use crate::features::settings::spacing::TerminalSpacing;
+    use nyaterm_ui::{NyaNumberInputEvent, NyaSliderEvent, NyaSliderValue};
+
+    let dir = TestConfigDir::new("nyaterm-terminal-spacing");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx, dir.path());
+    cx.update(nyaterm_ui::init_components);
+    let (panel, initial) = app.update(&mut cx, |app, cx| {
+        app.sync_component_theme(cx);
+        app.open_page(NavItem::Settings, cx);
+        app.focus_settings_tab(SettingsTab::Appearance, cx);
+        app.flush_settings_panel_snapshots(cx);
+        app.refresh_terminal_cell_metrics(cx);
+        (app.settings_panel.clone(), app.terminal_cell_size())
+    });
+    let (slider, input) = panel.read_with(&cx, |panel, _| {
+        (
+            panel.spacing_sliders[0].clone(),
+            panel.number_inputs[TerminalSpacing::LetterSpacing.input_id()].clone(),
+        )
+    });
+    slider.update(&mut cx, |_, cx| {
+        cx.emit(NyaSliderEvent::Change(NyaSliderValue::Single(1.2)))
+    });
+    input.update(&mut cx, |_, cx| {
+        cx.emit(NyaNumberInputEvent::Changed("-0.5".into()))
+    });
+    app.update(&mut cx, |app, cx| {
+        assert_eq!(app.settings.summary().terminal_line_height_percent, 120);
+        assert_eq!(app.settings.summary().terminal_letter_spacing_tenths, -5);
+        let adjusted = app.terminal_cell_size();
+        assert!(adjusted.1 > initial.1);
+        assert_eq!(adjusted.0, (initial.0 - 0.5).max(initial.0.min(4.)));
+        app.refresh_terminal_cell_metrics(cx);
+        assert_eq!(app.terminal_cell_size(), adjusted);
+        app.cancel_settings(cx);
+        assert_eq!(app.terminal_cell_size(), initial);
+    });
+}
+
+#[test]
 fn dragging_font_handles_reorders_only_the_target_stack_and_saves_on_apply() {
     use gpui::{MouseButton, point};
     use nyaterm_store::StoreDomain;
