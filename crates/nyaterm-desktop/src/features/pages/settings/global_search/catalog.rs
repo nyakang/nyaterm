@@ -1356,7 +1356,7 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         tab: SettingsTab::General,
         key: "settings.connectionTypes",
         description: Some("settings.connectionTypesDescription"),
-        parent: "__page__",
+        parent: "settings.windowConnectionBehavior",
         anchor: None,
         aliases: "连接类型 排序 default 默认 SSH Mosh ET RDP VNC SPICE Telnet serial 串口",
     },

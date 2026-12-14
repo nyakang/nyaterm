@@ -1,8 +1,9 @@
 use std::borrow::Cow;
 
-use gpui::{App, ClickEvent, IntoElement, SharedString, Window, div, prelude::*, px};
+use gpui::{App, ClickEvent, IntoElement, Role, SharedString, Window, div, prelude::*, px, rgb};
 
 use crate::theme::ThemePalette;
+use nyaterm_ui::icons::mono_icon;
 use nyaterm_ui::{NyaButton, NyaSwitch};
 
 use super::super::NyaTermApp;
@@ -125,6 +126,40 @@ pub(super) fn settings_preference_toggle_row(
         control.into_any_element(),
         0.,
     )
+}
+
+fn settings_preference_disclosure_row(
+    palette: ThemePalette,
+    content_width: f32,
+    id: impl Into<SharedString>,
+    title: SharedString,
+    description: SharedString,
+    expanded: bool,
+) -> gpui::Stateful<gpui::Div> {
+    let id = id.into();
+    let chevron = if expanded {
+        "icons/chevron-down.svg"
+    } else {
+        "icons/fe/forward.svg"
+    };
+    settings_preference_toggle_row(
+        palette,
+        content_width,
+        title.clone(),
+        Some(description.clone()),
+        mono_icon(chevron, rgb(palette.text_muted).into(), 16.),
+    )
+    .id(id.clone())
+    .debug_selector(move || id.to_string())
+    .role(Role::Button)
+    .aria_label(title)
+    .aria_description(description)
+    .aria_expanded(expanded)
+    .focusable()
+    .tab_stop(true)
+    .cursor_pointer()
+    .hover(move |row| row.bg(rgb(palette.hover)))
+    .focus_visible(move |row| row.bg(rgb(palette.hover)))
 }
 
 /// Labels and controls stay centered, including rows without a description.
