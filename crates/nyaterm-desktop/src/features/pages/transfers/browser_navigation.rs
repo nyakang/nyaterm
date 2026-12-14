@@ -558,6 +558,15 @@ impl NyaTermApp {
             .filter(|connection_id| !connection_id.trim().is_empty())
     }
 
+    pub(super) fn transfer_browser_parent(&self, current_path: &str) -> RemoteFilePath {
+        let backend = self
+            .session
+            .active_file_browser_backend()
+            .unwrap_or(nyaterm_files::file_browser::FileBrowserBackendKind::Remote);
+        let current_identity = self.transfer.browser_remote_file_path();
+        transfer_browser_parent_identity(backend, &current_identity, current_path)
+    }
+
     pub(in crate::features::pages::transfers) fn open_transfer_parent_directory(
         &mut self,
         _window: &mut Window,
@@ -571,13 +580,7 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
-        let backend = self
-            .session
-            .active_file_browser_backend()
-            .unwrap_or(nyaterm_files::file_browser::FileBrowserBackendKind::Remote);
-        let current_identity = self.transfer.browser_remote_file_path();
-        let parent_identity =
-            transfer_browser_parent_identity(backend, &current_identity, &current_path);
+        let parent_identity = self.transfer_browser_parent(&current_path);
         let parent = parent_identity.display_path.clone();
         if parent == current_path {
             self.transfer
