@@ -20,8 +20,8 @@ use super::{
     terminal_background_ranges_for_cells, terminal_background_ranges_for_spans,
     terminal_cursor_cell_hidden, terminal_glyph_decorations_needed,
     terminal_keyword_background_ranges, terminal_layout_height_px, terminal_layout_prefetch_row,
-    terminal_link_underline_color, terminal_plain_row_fast_path, terminal_row_layout_key,
-    terminal_selection_cols_for_snapshot_row, terminal_text_run_for_span,
+    terminal_layout_window, terminal_link_underline_color, terminal_plain_row_fast_path,
+    terminal_row_layout_key, terminal_selection_cols_for_snapshot_row, terminal_text_run_for_span,
     terminal_underline_bounds, terminal_underline_ranges_for_spans,
     terminal_visible_rows_for_bounds, terminal_visible_rows_for_clipped_bounds,
 };
@@ -2763,21 +2763,109 @@ fn visible_rows_use_parent_content_mask_intersection() {
 }
 
 #[test]
+fn wrapped_layout_keys_skip_unused_scans_and_batch_visible_and_prefetch_rows() {
+    let mut screen = TerminalScreen::new(120, 40);
+    screen.advance("ERROR ".repeat(5600).as_bytes());
+    let snapshot = Arc::new(screen.viewport_snapshot_with_window(0, 240, 0));
+    assert_eq!(snapshot.row_count(), 280);
+    let palette = nyaterm_ui::theme_palette("github-dark");
+    let mut element = NyaTerminalElement::new(
+        snapshot.clone(),
+        Arc::new(Vec::new()),
+        Vec::new(),
+        false,
+        "block",
+        8.0,
+        16.0,
+        palette,
+        "monospace".into(),
+        14.0,
+        400.0,
+        700.0,
+    );
+    let window = terminal_layout_window(120..160, snapshot.row_count());
+    let keys_and_scans = |element: &NyaTerminalElement| {
+        crate::keywords::count_keyword_group_scans(|| {
+            element.keyword_row_reuse_keys(window.clone())
+        })
+    };
+    assert_eq!(keys_and_scans(&element), (None, 0));
+
+    let highlighter = compile_terminal_keyword_highlighter(
+        &nyaterm_core::get_builtin_keyword_rules(true),
+        Default::default(),
+    );
+    element = element.with_keyword_highlights(Arc::new(precompute_terminal_keyword_highlights(
+        &snapshot,
+        &highlighter,
+        palette,
+        None,
+    )));
+    let (exact, scans) = keys_and_scans(&element);
+    assert_eq!(scans, 0);
+    let expected = terminal_keyword_row_reuse_keys(&snapshot)[window.clone()].to_vec();
+    assert_eq!(exact.as_ref(), Some(&expected));
+
+    let mut next = (*snapshot).clone();
+    next.row_data = snapshot.rows().to_vec().into();
+    element.snapshot = Arc::new(next);
+    let (batched, scans) = keys_and_scans(&element);
+    assert_eq!(scans, 1);
+    assert_eq!(batched, exact);
+    for (row, key) in window.zip(expected) {
+        assert!(element.keyword_highlight_lookup(row, key).is_some());
+    }
+}
+
+#[test]
 fn layout_prefetch_waits_until_every_visible_row_is_cached() {
-    assert_eq!(terminal_layout_prefetch_row(2..4, 8, |row| row == 2), None);
+    assert_eq!(
+        terminal_layout_prefetch_row(2..4, 0..8, 1, |_| unreachable!()),
+        None
+    );
+    assert_eq!(
+        terminal_layout_prefetch_row(2..2, 0..8, 0, |_| unreachable!()),
+        None
+    );
 }
 
 #[test]
 fn layout_prefetch_moves_outward_from_the_visible_viewport() {
     assert_eq!(
-        terminal_layout_prefetch_row(2..4, 8, |row| matches!(row, 2 | 3)),
+        terminal_layout_prefetch_row(2..4, 0..8, 0, |_| false),
         Some(1)
     );
     assert_eq!(
-        terminal_layout_prefetch_row(2..4, 8, |row| matches!(row, 1..=3)),
+        terminal_layout_prefetch_row(2..4, 0..8, 0, |row| row == 1),
         Some(4)
     );
-    assert_eq!(terminal_layout_prefetch_row(2..4, 4, |_| true), None);
+    assert_eq!(
+        terminal_layout_prefetch_row(0..4, 0..8, 0, |row| row <= 5),
+        Some(6)
+    );
+    assert_eq!(terminal_layout_prefetch_row(2..4, 0..4, 0, |_| true), None);
+}
+
+#[test]
+fn layout_prefetch_limits_probes_and_never_rechecks_visible_rows() {
+    let visible = 5000..5040;
+    let window = terminal_layout_window(visible.clone(), 100_000);
+    let mut probes = Vec::new();
+    assert_eq!(
+        terminal_layout_prefetch_row(visible, window, 0, |row| {
+            probes.push(row);
+            true
+        }),
+        None
+    );
+    assert_eq!(
+        probes,
+        [
+            4999, 5040, 4998, 5041, 4997, 5042, 4996, 5043, 4995, 5044, 4994, 5045, 4993, 5046,
+            4992, 5047
+        ]
+    );
+    assert_eq!(terminal_layout_window(1..4, 5), 0..5);
 }
 
 #[test]

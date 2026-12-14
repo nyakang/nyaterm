@@ -1,6 +1,10 @@
+mod ascii;
+
+use self::ascii::AsciiLayoutCache;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque, hash_map::DefaultHasher};
 use std::hash::{Hash, Hasher};
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
@@ -195,6 +199,7 @@ impl NyaTerminalLayoutCacheStats {
 
 #[derive(Debug, Default)]
 pub struct NyaTerminalLayoutCache {
+    ascii: Option<Box<AsciiLayoutCache>>,
     contrast: TerminalContrastCache,
     image_residents: HashMap<u64, Arc<()>>,
     rows: HashMap<u64, Arc<CachedTerminalPaintRow>>,
@@ -226,6 +231,7 @@ impl NyaTerminalLayoutCache {
     }
 
     pub fn clear(&mut self) {
+        self.ascii = None;
         self.contrast = TerminalContrastCache::default();
         self.image_residents.clear();
         self.rows.clear();
@@ -663,6 +669,34 @@ impl NyaTerminalElement {
         self
     }
 
+    fn keyword_row_reuse_keys(
+        &self,
+        rows: Range<usize>,
+    ) -> Option<Vec<Option<TerminalKeywordRowReuseKey>>> {
+        let highlights = self.keyword_highlights.as_ref()?;
+        if self.unwrapped.is_some() {
+            return self.projected_keyword_row_reuse_keys();
+        }
+        // An exact worker frame already carries the keys. If coverage is partial
+        // or the buffer changed, batch the remaining rows, including prefetch,
+        // so a long wrapped group is never rescanned for each physical row.
+        let mut keys = Vec::with_capacity(rows.len());
+        for row in rows.clone() {
+            if let Some(key) = highlights.frame_row_reuse_key(row, &self.snapshot) {
+                keys.push(Some(key));
+            } else {
+                let remaining =
+                    terminal_keyword_row_reuse_keys_for_rows(&self.snapshot, row..rows.end);
+                if keys.is_empty() {
+                    return Some(remaining);
+                }
+                keys.extend(remaining);
+                break;
+            }
+        }
+        Some(keys)
+    }
+
     fn projected_keyword_row_reuse_keys(&self) -> Option<Vec<Option<TerminalKeywordRowReuseKey>>> {
         let layout = self.unwrapped.as_ref()?;
         let highlights = self.keyword_highlights.as_ref()?;
@@ -933,23 +967,35 @@ impl NyaTerminalElement {
     }
 }
 
+// Bound speculative work independently of the size of the scrollback snapshot.
+const TERMINAL_LAYOUT_PREFETCH_RADIUS: usize = 8;
+
+fn terminal_layout_window(visible: Range<usize>, total: usize) -> Range<usize> {
+    visible
+        .start
+        .saturating_sub(TERMINAL_LAYOUT_PREFETCH_RADIUS)
+        ..visible
+            .end
+            .saturating_add(TERMINAL_LAYOUT_PREFETCH_RADIUS)
+            .min(total)
+}
+
 fn terminal_layout_prefetch_row(
-    visible_rows: std::ops::Range<usize>,
-    total_rows: usize,
+    visible: Range<usize>,
+    window: Range<usize>,
+    shaped_visible_rows: usize,
     mut row_is_cached: impl FnMut(usize) -> bool,
 ) -> Option<usize> {
-    if visible_rows.clone().any(|row| !row_is_cached(row)) {
+    if shaped_visible_rows != 0 || visible.is_empty() {
         return None;
     }
-    for distance in 1..=total_rows {
-        if let Some(row) = visible_rows.start.checked_sub(distance)
-            && !row_is_cached(row)
-        {
-            return Some(row);
-        }
-        let row = visible_rows.end.saturating_add(distance - 1);
-        if row < total_rows && !row_is_cached(row) {
-            return Some(row);
+    let mut above = (window.start..visible.start).rev();
+    let mut below = visible.end..window.end;
+    while above.len() + below.len() > 0 {
+        for row in [above.next(), below.next()].into_iter().flatten() {
+            if !row_is_cached(row) {
+                return Some(row);
+            }
         }
     }
     None
@@ -1037,6 +1083,9 @@ fn terminal_ansi_spans_are_plain(ansi_spans: Option<&[nyaterm_terminal::StyledSp
 fn pad_wide_cells(text: &str) -> String {
     // A tab glyph has no defined advance in terminal fonts, so it must be
     // painted as a plain space; see `append_padded_wide_cells` for details.
+    if text.is_ascii() {
+        return text.replace('\t', " ");
+    }
     if !text
         .chars()
         .any(|ch| terminal_char_cell_width(ch) > 1 || ch == '\t')
@@ -1097,6 +1146,11 @@ fn append_terminal_glyph_span(
     cells: Option<&[nyaterm_terminal::RenderCell]>,
     default_fg: u32,
 ) -> usize {
+    if span.text.bytes().all(|b| matches!(b, b' '..=b'~')) {
+        *col += span.text.len();
+        output.push_str(&span.text);
+        return span.text.len();
+    }
     if !span.text.chars().any(is_cell_glyph) {
         *col += terminal_cell_count(&span.text);
         return append_padded_wide_cells(output, &span.text);
@@ -1774,6 +1828,9 @@ impl Element for NyaTerminalElement {
             self.paint_style_key(0)
         };
 
+        let mut ascii = layout_cache
+            .as_deref_mut()
+            .and_then(|cache| cache.ascii.take());
         let contrast_cache = RefCell::new(
             layout_cache
                 .as_deref_mut()
@@ -1889,87 +1946,54 @@ impl Element for NyaTerminalElement {
                 );
             }
         }
-        let wrapped_scan_start = visible_rows.start.saturating_sub(1);
-        let wrapped_scan_end = visible_rows
-            .end
-            .saturating_add(1)
-            .min(self.snapshot.row_count());
-        let visible_has_wrapped_group = self.unwrapped.is_none()
-            && self
-                .snapshot
-                .rows()
-                .get(wrapped_scan_start..wrapped_scan_end)
-                .unwrap_or_default()
-                .iter()
-                .any(|row| row.wrapped);
-        let keyword_row_reuse_keys = self
-            .keyword_highlights
-            .as_ref()
-            .filter(|_| visible_has_wrapped_group)
-            .map(|_| {
-                terminal_keyword_row_reuse_keys_for_rows(
-                    self.snapshot.as_ref(),
-                    wrapped_scan_start..wrapped_scan_end,
-                )
-            });
-        // Follow the editor model: once the visible viewport is entirely hot,
-        // spend at most one subsequent frame shaping the nearest retained row.
-        // Any changed visible row suppresses this work, keeping input/output
-        // latency ahead of speculative scroll preparation.
-        let prefetch_row = layout_cache
-            .as_deref()
-            .filter(|_| self.unwrapped.is_none())
-            .and_then(|cache| {
-                terminal_layout_prefetch_row(
-                    visible_rows.clone(),
-                    self.snapshot.row_count(),
-                    |row| {
-                        let keyword_reuse_key = keyword_row_reuse_keys
-                            .as_deref()
-                            .and_then(|keys| {
-                                row.checked_sub(wrapped_scan_start)
-                                    .and_then(|index| keys.get(index))
-                            })
-                            .copied()
-                            .flatten()
-                            .or_else(|| {
-                                self.unwrapped
-                                    .is_none()
-                                    .then(|| {
-                                        terminal_keyword_row_reuse_key(self.snapshot.as_ref(), row)
-                                    })
-                                    .flatten()
-                            });
-                        let (key, reuse_key) = self.row_layout_cache_keys(
-                            row,
-                            keyword_paint_style_key,
-                            empty_keyword_paint_style_key,
-                            keyword_reuse_key,
-                        );
-                        cache.contains_paint_row(key, reuse_key)
-                    },
-                )
-            });
-        let rows_to_prepare = if let Some(layout) = self.unwrapped.as_ref() {
-            layout
-                .segments
-                .iter()
-                .map(|segment| segment.source_row)
-                .collect::<Vec<_>>()
+        let layout_window = if layout_cache.is_some() && self.unwrapped.is_none() {
+            terminal_layout_window(visible_rows.clone(), self.snapshot.row_count())
         } else {
-            let mut rows = Vec::with_capacity(visible_row_count.saturating_add(1));
-            rows.extend(visible_rows.clone());
-            rows.extend(prefetch_row);
-            rows
+            visible_rows.clone()
         };
-        let projected_keyword_row_reuse_keys = self.projected_keyword_row_reuse_keys();
-        for (prepared_index, row) in rows_to_prepare.into_iter().enumerate() {
-            let segment = self.unwrapped.as_ref().and_then(|layout| {
-                layout
-                    .segments
-                    .iter()
-                    .find(|segment| segment.source_row == row)
-            });
+        let reuse_keys = self.keyword_row_reuse_keys(layout_window.clone());
+        let reuse_key_at = |index: usize| reuse_keys.as_ref()?.get(index).copied().flatten();
+        plan.rows.reserve(visible_row_count);
+        // Use the actual visible cache misses to gate one speculative row. This
+        // avoids a second pass hashing every visible row on a hot viewport.
+        for prepared_index in 0..=visible_row_count {
+            let row_is_visible = prepared_index < visible_row_count;
+            let (row, segment, keyword_reuse_key) = if let Some(layout) = &self.unwrapped {
+                let Some(segment) = layout.segments.get(prepared_index) else {
+                    break;
+                };
+                (
+                    segment.source_row,
+                    Some(segment),
+                    reuse_key_at(prepared_index),
+                )
+            } else {
+                let row = if row_is_visible {
+                    visible_row_start + prepared_index
+                } else {
+                    let Some(cache) = layout_cache.as_deref() else {
+                        break;
+                    };
+                    let Some(row) = terminal_layout_prefetch_row(
+                        visible_rows.clone(),
+                        layout_window.clone(),
+                        plan.shape_line_count,
+                        |row| {
+                            let (key, reuse_key) = self.row_layout_cache_keys(
+                                row,
+                                keyword_paint_style_key,
+                                empty_keyword_paint_style_key,
+                                reuse_key_at(row - layout_window.start),
+                            );
+                            cache.contains_paint_row(key, reuse_key)
+                        },
+                    ) else {
+                        break;
+                    };
+                    row
+                };
+                (row, None, reuse_key_at(row - layout_window.start))
+            };
             let paint_geometry = if let Some(segment) = segment {
                 TerminalPaintGeometry {
                     bounds: Bounds::new(
@@ -1986,33 +2010,11 @@ impl Element for NyaTerminalElement {
             } else {
                 paint_geometry
             };
-            let row_is_visible = row >= visible_row_start && row < visible_row_end;
             let snapshot_row = self.snapshot.row(row);
             let line = snapshot_row.map(|row| row.text.as_str()).unwrap_or("");
             let display_line = if line.is_empty() { " " } else { line };
             let ansi = snapshot_row.map(|row| row.styled_spans.as_ref());
             let row_revision = snapshot_row.map(|row| row.revision);
-            let keyword_reuse_key = keyword_row_reuse_keys
-                .as_deref()
-                .and_then(|keys| {
-                    row.checked_sub(wrapped_scan_start)
-                        .and_then(|index| keys.get(index))
-                })
-                .copied()
-                .flatten()
-                .or_else(|| {
-                    projected_keyword_row_reuse_keys
-                        .as_ref()
-                        .and_then(|keys| keys.get(prepared_index))
-                        .copied()
-                        .flatten()
-                })
-                .or_else(|| {
-                    self.unwrapped
-                        .is_none()
-                        .then(|| terminal_keyword_row_reuse_key(self.snapshot.as_ref(), row))
-                        .flatten()
-                });
             let keyword_lookup = self.keyword_highlight_lookup(row, keyword_reuse_key);
             let keyword_result_known_empty = keyword_lookup
                 .as_ref()
@@ -2102,7 +2104,7 @@ impl Element for NyaTerminalElement {
             let pending_keyword_row_key = pending_keyword_row_is_equivalent
                 .then(|| row_layout_key(keyword_paint_style_key, false))
                 .filter(|pending_key| *pending_key != row_key);
-            let build_row = |window: &mut Window| {
+            let mut build_row = |window: &mut Window| {
                 let row_keyword_rules: &[ResolvedKeywordHighlightRule] =
                     if keyword_result_known_empty {
                         &[]
@@ -2111,13 +2113,13 @@ impl Element for NyaTerminalElement {
                     };
                 if keyword_ranges.is_none()
                     && terminal_plain_row_fast_path(ansi, row_keyword_rules, decorations)
-                    && !display_line.chars().any(is_cell_glyph)
+                    && (display_line.is_ascii() || !display_line.chars().any(is_cell_glyph))
                     && (self.minimum_contrast_ratio <= 1.0
                         || (self.contrast_overlays(row, decorations).is_empty()
                             && !display_line.chars().any(contrast_excluded)))
                 {
                     let text = pad_wide_cells(display_line);
-                    let text_runs = vec![TextRun {
+                    let run = TextRun {
                         len: text.len().max(1),
                         font: terminal_run_font(
                             base_font.clone(),
@@ -2135,18 +2137,21 @@ impl Element for NyaTerminalElement {
                         background_color: None,
                         underline: None,
                         strikethrough: None,
-                    }];
+                    };
                     let line_started_at = Instant::now();
-                    let line = Arc::new(window.text_system().shape_line(
+                    let line = AsciiLayoutCache::shape(
+                        &mut ascii,
+                        window.text_system(),
+                        empty_keyword_paint_style_key,
                         SharedString::from(text),
+                        std::slice::from_ref(&run),
                         font_size,
-                        &text_runs,
-                        Some(px(cell_w)),
-                    ));
+                        px(cell_w),
+                    );
                     return (
                         line,
                         line_started_at.elapsed(),
-                        text_runs.len(),
+                        1,
                         Vec::new(),
                         TerminalRowTextDecorations::default(),
                         Vec::new(),
@@ -2279,12 +2284,15 @@ impl Element for NyaTerminalElement {
                     });
                 }
                 let line_started_at = Instant::now();
-                let line = Arc::new(window.text_system().shape_line(
+                let line = AsciiLayoutCache::shape(
+                    &mut ascii,
+                    window.text_system(),
+                    empty_keyword_paint_style_key,
                     SharedString::from(text),
-                    font_size,
                     &text_runs,
-                    Some(px(cell_w)),
-                ));
+                    font_size,
+                    px(cell_w),
+                );
                 (
                     line,
                     line_started_at.elapsed(),
@@ -2399,6 +2407,7 @@ impl Element for NyaTerminalElement {
             image_residents.extend(visible_images.into_iter().map(|key| (key, Arc::new(()))));
         }
         if let Some(cache) = layout_cache.as_deref_mut() {
+            cache.ascii = ascii;
             cache.contrast = contrast_cache.into_inner();
         }
         drop(layout_cache);
