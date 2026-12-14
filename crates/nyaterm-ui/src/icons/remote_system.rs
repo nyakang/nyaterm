@@ -166,6 +166,7 @@ mod tests {
         assert_eq!(infer("Synology DSM 7.2.1-69057"), Some("synology"));
         assert_eq!(infer("Synology SRM 1.3.1-9346"), Some("synology"));
         assert_eq!(infer("QNAP QTS 5.1.2"), Some("qnap"));
+        assert_eq!(infer("QNAP QuTScloud 5.2.4"), Some("qnap"));
         assert_eq!(infer("OpenMediaVault 7.0"), Some("openmediavault"));
         assert_eq!(infer("Proxmox VE 8.2.4"), Some("proxmox"));
         assert_eq!(infer("Raspbian GNU/Linux 12"), Some("raspberrypi"));
