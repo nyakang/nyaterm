@@ -576,7 +576,7 @@ elif [ -r /etc/pve/pveversion ]; then
   os="Proxmox VE${pve_version:+ $pve_version}";
 elif [ -r /etc/config/uLinux.conf ]; then
   qnap_version=;
-  while IFS= read -r qnap_line; do
+  while IFS= read -r qnap_line || [ -n "$qnap_line" ]; do
     case $qnap_line in
       Version*)
         qnap_version=${qnap_line#*=};
@@ -1742,6 +1742,14 @@ mod tests {
                     ("etc/config/uLinux.conf", "[System]\n"),
                 ],
                 "QNAP QTS",
+            ),
+            (
+                "qnap-no-newline",
+                vec![
+                    ("etc/os-release", debian),
+                    ("etc/config/uLinux.conf", "[System]\nVersion = 5.1.2"),
+                ],
+                "QNAP QTS 5.1.2",
             ),
             (
                 "openmediavault",
