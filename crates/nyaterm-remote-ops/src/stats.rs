@@ -460,6 +460,7 @@ diskf=$base.disk;
 diskraw=$base.diskraw;
 dfraw=$base.dfraw;
 whof=$base.who;
+pvef=$base.pve;
 
 trap "rm -f \"$base\".*" 0 HUP INT TERM;
 
@@ -522,8 +523,104 @@ fi;
 [ -n "$uptime_sec" ] || uptime_sec=0;
 
 os=unknown;
+# TrueNAS SCALE and CORE both use /etc/version. CORE prefixes it with
+# TrueNAS-, while SCALE writes a bare version and keeps the Debian os-release.
+# A numeric /etc/version is not unique to SCALE, so require its middleware
+# client before treating it as TrueNAS; otherwise embedded appliances would
+# be mislabeled instead of falling back to their own os-release.
+truenas_os=;
+if [ -f /etc/version ] && [ -r /etc/version ]; then
+  truenas_version=;
+  IFS= read -r truenas_version </etc/version || :;
+  truenas_version=${truenas_version%% *};
+  case $truenas_version in
+    SCALE-*|TrueNAS-SCALE-*)
+      truenas_version=${truenas_version#TrueNAS-SCALE-};
+      truenas_version=${truenas_version#SCALE-};
+      truenas_os="TrueNAS SCALE${truenas_version:+ $truenas_version}";
+      ;;
+    TrueNAS-*)
+      truenas_version=${truenas_version#TrueNAS-};
+      truenas_os="TrueNAS CORE${truenas_version:+ $truenas_version}";
+      ;;
+    [0-9]*)
+      # pfSense and OPNsense also keep /etc/version, but have no os-release.
+      if [ -f /usr/bin/midclt ] && [ -r /etc/os-release ]; then
+        truenas_os="TrueNAS SCALE${truenas_version:+ $truenas_version}";
+      fi;
+      ;;
+  esac;
+fi;
+# Treat vendor files as data. Ignore incomplete assignments so a truncated
+# release file cannot abort collection of unrelated metrics.
+vendor_os() {
+  awk -v vendor="$1" '"'"'
+    function trim(s) {
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
+      return s
+    }
+    vendor == "QNAP" && /^[[:space:]]*\[/ {
+      in_system = (trim($0) == "[System]")
+      next
+    }
+    vendor == "QNAP" && !in_system { next }
+    /=/ {
+      sep = index($0, "=")
+      key = trim(substr($0, 1, sep - 1))
+      if (key !~ /^(PRETTY_NAME|version|productversion|buildnumber|Model|Version)$/) next
+      value = trim(substr($0, sep + 1))
+      quote = substr(value, 1, 1)
+      if (quote == "\"" || quote == "\047") {
+        if (length(value) < 2 || substr(value, length(value)) != quote) next
+        value = substr(value, 2, length(value) - 2)
+      }
+      fields[key] = value
+    }
+    END {
+      if (vendor == "ZimaOS") {
+        print (fields["PRETTY_NAME"] != "" ? fields["PRETTY_NAME"] : vendor)
+        exit
+      } else if (vendor == "Unraid") {
+        version = fields["version"]
+      } else if (vendor == "Synology") {
+        version = fields["productversion"]
+        vendor = (version ~ /^1\./ ? "Synology SRM" : "Synology DSM")
+        if (fields["buildnumber"] != "")
+          version = (version != "" ? version "-" : "") fields["buildnumber"]
+      } else if (vendor == "QNAP") {
+        vendor = (fields["Model"] ~ /^TS-KVM|CLD/ ? "QNAP QuTScloud" : "QNAP QTS")
+        version = fields["Version"]
+      }
+      print vendor (version != "" ? " " version : "")
+    }
+  '"'"' "$2" 2>/dev/null
+}
+
+# NAS appliances often keep a vendor marker beside, or instead of, the Debian
+# os-release they are based on. Check the most specific markers first.
+if [ -r /etc/zimaos-release ]; then
+  os=$(vendor_os ZimaOS /etc/zimaos-release) || os=ZimaOS;
+elif [ -n "$truenas_os" ]; then
+  os=$truenas_os;
+elif [ -r /etc/unraid-version ]; then
+  os=$(vendor_os Unraid /etc/unraid-version) || os=Unraid;
+elif [ -r /etc.defaults/VERSION ]; then
+  os=$(vendor_os Synology /etc.defaults/VERSION) || os="Synology DSM";
+elif [ -f /usr/bin/pveversion ]; then
+  os="Proxmox VE";
+  if run_limited "$pvef" 2 /usr/bin/dpkg-query --showformat=\${Version} --show pve-manager && [ -s "$pvef" ]; then
+    pve_version=;
+    IFS= read -r pve_version <"$pvef" || :;
+    os="Proxmox VE${pve_version:+ $pve_version}";
+  fi;
+elif [ -r /etc/config/uLinux.conf ]; then
+  os=$(vendor_os QNAP /etc/config/uLinux.conf) || os="QNAP QTS";
+elif [ -f /usr/sbin/omv-confdbadm ]; then
+  os="OpenMediaVault";
+elif [ -r /etc/casaos/casaos.conf ] || [ -r /etc/casaos.conf ]; then
+  os="CasaOS";
 # fnOS is Debian-based and keeps the Debian os-release PRETTY_NAME.
-if [ -r /usr/trim/BUILD_VERSION ]; then
+elif [ -r /usr/trim/BUILD_VERSION ]; then
   fnos_version=;
   IFS= read -r fnos_version </usr/trim/BUILD_VERSION || :;
   os="fnOS${fnos_version:+ $fnos_version}";
@@ -1193,10 +1290,7 @@ mod tests {
             })
     }
 
-    #[test]
-    fn os_probe_preserves_versions_and_prefers_platform_markers() {
-        use std::process::Command;
-
+    fn os_probe_command() -> String {
         // Run the production OS probe against isolated marker files, including
         // a path with spaces, without reading or changing the host OS identity.
         let probe = SYSINFO_SCRIPT
@@ -1206,11 +1300,72 @@ mod tests {
             .split_once("arch=unknown;\n")
             .unwrap()
             .0;
+        // The fixture runs the inner command directly, without the outer sh -c.
         let probe = probe
+            .replace(r#"'"'"'"#, "'")
             .replace("/usr/trim", "\"$NYATERM_TEST_ROOT/usr/trim\"")
             .replace("/etc/rpi-issue", "\"$NYATERM_TEST_ROOT/etc/rpi-issue\"")
+            .replace(
+                "/etc/zimaos-release",
+                "\"$NYATERM_TEST_ROOT/etc/zimaos-release\"",
+            )
+            .replace("/etc/version", "\"$NYATERM_TEST_ROOT/etc/version\"")
+            .replace(
+                "/etc/casaos/casaos.conf",
+                "\"$NYATERM_TEST_ROOT/etc/casaos/casaos.conf\"",
+            )
+            .replace("/etc/casaos.conf", "\"$NYATERM_TEST_ROOT/etc/casaos.conf\"")
+            .replace(
+                "/etc/unraid-version",
+                "\"$NYATERM_TEST_ROOT/etc/unraid-version\"",
+            )
+            .replace(
+                "/etc.defaults/VERSION",
+                "\"$NYATERM_TEST_ROOT/etc.defaults/VERSION\"",
+            )
+            .replace("/usr/bin/midclt", "\"$NYATERM_TEST_ROOT/usr/bin/midclt\"")
+            .replace(
+                "/usr/bin/pveversion",
+                "\"$NYATERM_TEST_ROOT/usr/bin/pveversion\"",
+            )
+            .replace(
+                "/usr/bin/dpkg-query",
+                "\"$NYATERM_TEST_ROOT/usr/bin/dpkg-query\"",
+            )
+            .replace(
+                "/etc/config/uLinux.conf",
+                "\"$NYATERM_TEST_ROOT/etc/config/uLinux.conf\"",
+            )
+            .replace(
+                "/usr/sbin/omv-confdbadm",
+                "\"$NYATERM_TEST_ROOT/usr/sbin/omv-confdbadm\"",
+            )
             .replace("/etc/os-release", "\"$NYATERM_TEST_ROOT/etc/os-release\"");
-        let command = format!("os=unknown;\n{probe}\nprintf \"%s\\n\" \"$os\"\n");
+        format!(
+            r#"
+hostf="$NYATERM_TEST_ROOT/sysinfo-test.$$.host"
+pvef="$NYATERM_TEST_ROOT/sysinfo-test.$$.pve"
+run_limited() {{
+  run_out=$1
+  shift 2
+  if [ "$1" = uname ] && [ "$2" = -s ]; then
+    printf "%s\n" FreeBSD >"$run_out"
+  else
+    "$@" >"$run_out"
+  fi
+}}
+os=unknown;
+{probe}
+printf "%s\n" "$os"
+"#
+        )
+    }
+
+    #[test]
+    fn os_probe_preserves_versions_and_prefers_platform_markers() {
+        use std::process::Command;
+
+        let command = os_probe_command();
         let debian = "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nVERSION=\"12 (bookworm)\"\nVERSION_ID=12\n";
         let shell = test_shell();
         for (label, fnos, build, rpi, release, expected) in [
@@ -1321,7 +1476,7 @@ mod tests {
                 .output()
                 .unwrap();
             assert!(
-                output.status.success(),
+                output.status.success() && output.stderr.is_empty(),
                 "{label}: {}",
                 String::from_utf8_lossy(&output.stderr)
             );
@@ -1334,14 +1489,506 @@ mod tests {
     }
 
     #[test]
+    fn nas_markers_project_vendor_names_and_versions() {
+        use std::process::Command;
+
+        let command = os_probe_command();
+        let shell = test_shell();
+        let debian = "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\n";
+        let write = |root: &std::path::Path, path: &str, value: &str| {
+            let full = root.join(path);
+            if let Some(parent) = full.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(full, value).unwrap();
+        };
+        let run_probe = |root: &std::path::Path| -> String {
+            let output = Command::new(&shell)
+                .args(["-c", &command])
+                .env(
+                    "NYATERM_TEST_ROOT",
+                    root.to_string_lossy().replace('\\', "/"),
+                )
+                .env("VERSION", "stale")
+                .env("VERSION_ID", "stale")
+                .env(
+                    "PATH",
+                    if cfg!(windows) {
+                        shell.parent().unwrap().as_os_str().to_os_string()
+                    } else {
+                        std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into())
+                    },
+                )
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success() && output.stderr.is_empty(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8(output.stdout).unwrap().trim().to_string()
+        };
+        let zimaos_real = "NAME=\"ZimaOS\"\nVERSION_ID=1.4.2\nPRETTY_NAME=\"ZimaOS v1.4.2\"\n";
+        for (label, zimaos, version, casaos, legacy, debian_release, expected) in [
+            (
+                "zimaos",
+                Some(zimaos_real),
+                None,
+                false,
+                false,
+                true,
+                "ZimaOS v1.4.2",
+            ),
+            (
+                "zimaos-no-pretty",
+                Some("NAME=\"ZimaOS\"\nVERSION_ID=1.4.2\n"),
+                None,
+                false,
+                false,
+                true,
+                "ZimaOS",
+            ),
+            ("zimaos-empty", Some(""), None, false, false, true, "ZimaOS"),
+            (
+                "zimaos-beats-casaos",
+                Some(zimaos_real),
+                None,
+                true,
+                false,
+                true,
+                "ZimaOS v1.4.2",
+            ),
+            (
+                "truenas-scale",
+                None,
+                Some("24.10.2\n"),
+                false,
+                false,
+                true,
+                "TrueNAS SCALE 24.10.2",
+            ),
+            (
+                "truenas-scale-no-newline",
+                None,
+                Some("25.04.0-RC.1"),
+                false,
+                false,
+                true,
+                "TrueNAS SCALE 25.04.0-RC.1",
+            ),
+            (
+                "truenas-scale-master",
+                None,
+                Some("24.10-MASTER-20241018-123456\n"),
+                false,
+                false,
+                true,
+                "TrueNAS SCALE 24.10-MASTER-20241018-123456",
+            ),
+            (
+                "truenas-scale-prefixed",
+                None,
+                Some("TrueNAS-SCALE-24.04.2\n"),
+                false,
+                false,
+                true,
+                "TrueNAS SCALE 24.04.2",
+            ),
+            (
+                "truenas-scale-beats-casaos",
+                None,
+                Some("25.04\n"),
+                true,
+                false,
+                true,
+                "TrueNAS SCALE 25.04",
+            ),
+            (
+                "truenas-core",
+                None,
+                Some("TrueNAS-13.0-U6.1 (4f588b9e5)\n"),
+                false,
+                false,
+                false,
+                "TrueNAS CORE 13.0-U6.1",
+            ),
+            (
+                "truenas-core-no-newline",
+                None,
+                Some("TrueNAS-13.0-U6.1"),
+                false,
+                false,
+                false,
+                "TrueNAS CORE 13.0-U6.1",
+            ),
+            (
+                "truenas-core-over-debian",
+                None,
+                Some("TrueNAS-13.0-U6.1 (4f588b9e5)\n"),
+                false,
+                false,
+                true,
+                "TrueNAS CORE 13.0-U6.1",
+            ),
+            ("casaos-modern", None, None, true, false, true, "CasaOS"),
+            ("casaos-legacy", None, None, false, true, true, "CasaOS"),
+            (
+                "empty-version-debian",
+                None,
+                Some(""),
+                false,
+                false,
+                true,
+                "Debian GNU/Linux 12 (bookworm)",
+            ),
+            (
+                "numeric-version-debian",
+                None,
+                Some("1.2.3\n"),
+                false,
+                false,
+                true,
+                "Debian GNU/Linux 12 (bookworm)",
+            ),
+            (
+                "pfsense-numeric",
+                None,
+                Some("2.7.2\n"),
+                false,
+                false,
+                false,
+                "FreeBSD",
+            ),
+        ] {
+            let dir = tempfile::Builder::new()
+                .prefix("nyaterm nas probe ")
+                .tempdir()
+                .unwrap();
+            let root = dir.path();
+            if debian_release {
+                write(root, "etc/os-release", debian);
+            }
+            if let Some(value) = zimaos {
+                write(root, "etc/zimaos-release", value);
+            }
+            if let Some(value) = version {
+                write(root, "etc/version", value);
+            }
+            if expected.starts_with("TrueNAS SCALE") {
+                write(root, "usr/bin/midclt", "");
+            }
+            if casaos {
+                write(root, "etc/casaos/casaos.conf", "");
+            }
+            if legacy {
+                write(root, "etc/casaos.conf", "");
+            }
+            let output = run_probe(root);
+            assert_eq!(output, expected, "{label}");
+        }
+
+        let dir = tempfile::Builder::new()
+            .prefix("nyaterm ubuntu probe ")
+            .tempdir()
+            .unwrap();
+        let root = dir.path();
+        write(
+            root,
+            "etc/os-release",
+            "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\n",
+        );
+        assert_eq!(run_probe(root), "Ubuntu 24.04.1 LTS");
+
+        // ZimaOS's installer/live rootfs has no /etc/zimaos-release; the vendor
+        // generates that marker from os-release at boot. A fresh boot must still
+        // identify ZimaOS before the marker exists.
+        let dir = tempfile::Builder::new()
+            .prefix("nyaterm zimaos live probe ")
+            .tempdir()
+            .unwrap();
+        let root = dir.path();
+        let zimaos_live = concat!(
+            "NAME=\"ZimaOS\"\n",
+            "BOARD=\"ZimaCube\"\n",
+            "VERSION=\"v1.8.1\"\n",
+            "ID=zimaos\n",
+            "VERSION_ID=1.8.1\n",
+            "PRETTY_NAME=\"ZimaOS v1.8.1\"\n",
+            "CPE_NAME=cpe:2.3:o:icewhale:zimaos:1.8.1:*:development:*:*:*:zimacube:*\n",
+            "VARIANT=\"ZimaOS ZimaCube\"\n",
+            "VARIANT_ID=zimacube\n",
+            "SUPERVISOR_MACHINE=ZimaCube\n",
+            "SUPERVISOR_ARCH=amd64\n",
+            "BUILD_DATE=\"2026/12/02 06:43:58 UTC\"\n",
+            "MANUFACTURER=\"IceWhale Technology\"\n",
+            "MODEL=ZimaCube\n",
+        );
+        write(root, "etc/os-release", zimaos_live);
+        assert_eq!(run_probe(root), "ZimaOS v1.8.1");
+    }
+
+    #[test]
+    fn additional_nas_markers_project_vendor_names_and_versions() {
+        use std::process::Command;
+
+        let command = os_probe_command();
+        let shell = test_shell();
+        let debian = "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\n";
+        let write = |root: &std::path::Path, path: &str, value: &str| {
+            let full = root.join(path);
+            if let Some(parent) = full.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(full, value).unwrap();
+        };
+        let run_probe = |root: &std::path::Path| -> String {
+            let output = Command::new(&shell)
+                .args(["-c", &command])
+                .env(
+                    "NYATERM_TEST_ROOT",
+                    root.to_string_lossy().replace('\\', "/"),
+                )
+                .env("VERSION", "stale")
+                .env("VERSION_ID", "stale")
+                .env(
+                    "PATH",
+                    if cfg!(windows) {
+                        shell.parent().unwrap().as_os_str().to_os_string()
+                    } else {
+                        std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into())
+                    },
+                )
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success() && output.stderr.is_empty(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8(output.stdout).unwrap().trim().to_string()
+        };
+        for (label, files, expected) in [
+            (
+                "zimaos-truncated",
+                vec![("etc/zimaos-release", "PRETTY_NAME=\"ZimaOS\n")],
+                "ZimaOS",
+            ),
+            (
+                "unraid-truncated",
+                vec![("etc/unraid-version", "version=\"7.4.1\n")],
+                "Unraid",
+            ),
+            (
+                "synology-truncated",
+                vec![(
+                    "etc.defaults/VERSION",
+                    "productversion=\"7.2.1\"\nbuildnumber=\"69057",
+                )],
+                "Synology DSM 7.2.1",
+            ),
+            (
+                "unraid-ignore-unrelated-lines",
+                vec![("etc/unraid-version", "not a setting\nversion='7.4.1'")],
+                "Unraid 7.4.1",
+            ),
+            (
+                "unraid",
+                vec![
+                    ("etc/os-release", debian),
+                    ("etc/unraid-version", "version=\"6.12.10\"\n"),
+                ],
+                "Unraid 6.12.10",
+            ),
+            (
+                "unraid-empty",
+                vec![("etc/os-release", debian), ("etc/unraid-version", "")],
+                "Unraid",
+            ),
+            (
+                "synology",
+                vec![
+                    ("etc/os-release", debian),
+                    (
+                        "etc.defaults/VERSION",
+                        "productversion=\"7.2.1\"\nbuildnumber=\"69057\"\n",
+                    ),
+                ],
+                "Synology DSM 7.2.1-69057",
+            ),
+            (
+                "synology-no-build",
+                vec![
+                    ("etc/os-release", debian),
+                    ("etc.defaults/VERSION", "productversion=\"7.2.1\"\n"),
+                ],
+                "Synology DSM 7.2.1",
+            ),
+            (
+                "synology-srm",
+                vec![
+                    ("etc/os-release", debian),
+                    (
+                        "etc.defaults/VERSION",
+                        "productversion=\"1.3.1\"\nbuildnumber=\"9346\"\n",
+                    ),
+                ],
+                "Synology SRM 1.3.1-9346",
+            ),
+            (
+                "proxmox",
+                vec![
+                    ("etc/os-release", debian),
+                    ("usr/bin/pveversion", "#!/bin/sh\nexit 0\n"),
+                    ("usr/bin/dpkg-query", "#!/bin/sh\necho 8.2.4\n"),
+                ],
+                "Proxmox VE 8.2.4",
+            ),
+            (
+                "proxmox-no-version",
+                vec![
+                    ("etc/os-release", debian),
+                    ("usr/bin/pveversion", "#!/bin/sh\nexit 0\n"),
+                    ("usr/bin/dpkg-query", "#!/bin/sh\nexit 0\n"),
+                ],
+                "Proxmox VE",
+            ),
+            (
+                "qnap",
+                vec![
+                    ("etc/os-release", debian),
+                    (
+                        "etc/config/uLinux.conf",
+                        "[System]\nVersion = 5.1.2\nBuild Number = 20240315\n",
+                    ),
+                ],
+                "QNAP QTS 5.1.2",
+            ),
+            (
+                "qnap-qts-model",
+                vec![
+                    ("etc/os-release", debian),
+                    (
+                        "etc/config/uLinux.conf",
+                        "[System]\nModel = TS-X51\nVersion = 5.2.11\nBuild Number = 20261114\n",
+                    ),
+                ],
+                "QNAP QTS 5.2.11",
+            ),
+            (
+                "qnap-qutscloud",
+                vec![
+                    ("etc/os-release", debian),
+                    (
+                        "etc/config/uLinux.conf",
+                        "[System]\nModel = TS-KVM-CLD\nVersion = 5.2.4\nBuild Number = 20250211\n",
+                    ),
+                ],
+                "QNAP QuTScloud 5.2.4",
+            ),
+            (
+                "qnap-version-first",
+                vec![(
+                    "etc/config/uLinux.conf",
+                    "[System]\nVersion = 5.2.4\nModel = TS-KVM-CLD",
+                )],
+                "QNAP QuTScloud 5.2.4",
+            ),
+            (
+                "qnap-exact-system-keys",
+                vec![(
+                    "etc/config/uLinux.conf",
+                    concat!(
+                        "[Other]\nVersion = 1\n",
+                        "[System]\r\n  Model = TS-KVM-CLD\r\nModel Name = QNAP\r\n",
+                        "Version Date = 20250211\r\nVersion = 5.2.4\r\n",
+                        "[Other]\nModel = TS-X51\nVersion = 2\n",
+                    ),
+                )],
+                "QNAP QuTScloud 5.2.4",
+            ),
+            (
+                "qnap-missing-model-in-system",
+                vec![(
+                    "etc/config/uLinux.conf",
+                    "[System]\nVersion = 5.1.2\n[Other]\nModel = TS-KVM-CLD\n",
+                )],
+                "QNAP QTS 5.1.2",
+            ),
+            (
+                "qnap-empty",
+                vec![
+                    ("etc/os-release", debian),
+                    ("etc/config/uLinux.conf", "[System]\n"),
+                ],
+                "QNAP QTS",
+            ),
+            (
+                "qnap-no-newline",
+                vec![
+                    ("etc/os-release", debian),
+                    ("etc/config/uLinux.conf", "[System]\nVersion = 5.1.2"),
+                ],
+                "QNAP QTS 5.1.2",
+            ),
+            (
+                "openmediavault",
+                vec![("etc/os-release", debian), ("usr/sbin/omv-confdbadm", "")],
+                "OpenMediaVault",
+            ),
+        ] {
+            let dir = tempfile::Builder::new()
+                .prefix("nyaterm more nas probe ")
+                .tempdir()
+                .unwrap();
+            let root = dir.path();
+            for (path, value) in files {
+                write(root, path, value);
+                #[cfg(unix)]
+                if path == "usr/bin/dpkg-query" {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(
+                        root.join(path),
+                        std::fs::Permissions::from_mode(0o755),
+                    )
+                    .unwrap();
+                }
+            }
+            assert_eq!(run_probe(root), expected, "{label}");
+        }
+    }
+
+    #[test]
     fn fnos_marker_is_checked_before_debian_os_release() {
         let marker = SYSINFO_SCRIPT
             .find("/usr/trim/BUILD_VERSION")
             .expect("fnOS marker must be probed");
         let os_release = SYSINFO_SCRIPT
-            .find("/etc/os-release")
+            .find("elif [ -r /etc/os-release ]; then")
             .expect("os-release fallback must remain available");
         assert!(marker < os_release);
+    }
+
+    #[test]
+    fn nas_markers_are_checked_before_debian_os_release() {
+        let os_release = SYSINFO_SCRIPT
+            .find("elif [ -r /etc/os-release ]; then")
+            .expect("os-release fallback must remain available");
+        for marker in [
+            "/etc/zimaos-release",
+            "/etc/version",
+            "/etc/casaos/casaos.conf",
+            "/etc/casaos.conf",
+            "/etc/unraid-version",
+            "/etc.defaults/VERSION",
+            "/usr/bin/pveversion",
+            "/etc/config/uLinux.conf",
+            "/usr/sbin/omv-confdbadm",
+        ] {
+            let index = SYSINFO_SCRIPT
+                .find(marker)
+                .unwrap_or_else(|| panic!("{marker} marker must be probed"));
+            assert!(index < os_release, "{marker} must precede os-release");
+        }
     }
 
     #[test]
@@ -1350,7 +1997,7 @@ mod tests {
             .find("/etc/rpi-issue")
             .expect("Raspberry Pi OS marker must be probed");
         let os_release = SYSINFO_SCRIPT
-            .find("/etc/os-release")
+            .find("elif [ -r /etc/os-release ]; then")
             .expect("os-release fallback must remain available");
         assert!(marker < os_release);
     }
