@@ -4,14 +4,14 @@
 //! attributed with that service's short name, and each tracing event carries a
 //! `service` field so the shared log can be filtered per service.
 //!
-//! Shared form widgets, identifiers and field rules live under
-//! `common`; each service keeps its layout, rules and save flow under its own
-//! module (`tftp`).
+//! Shared form widgets and identifiers live under `common`. Services own their
+//! field rules and layout, and `save` coordinates persistence and restarts.
 
 mod common;
 mod ftp;
 mod http;
 mod panel;
+mod save;
 mod state;
 mod tftp;
 mod window;
@@ -254,8 +254,6 @@ impl NyaTermApp {
                     tracing::Level::INFO,
                     service = kind.log_name(),
                     generation,
-                    method = request.method.as_str(),
-                    path = request.path.as_str(),
                     status = request.status,
                     bytes = request.bytes,
                     duration_ms = request.duration_ms,
@@ -371,21 +369,10 @@ impl NyaTermApp {
         &self,
     ) -> nyaterm_core::models::networktools::NetworkToolsSettings {
         let mut settings = self.networktools.settings().clone();
-        let default_dir = default_networktools_share_dir();
         if settings.tftp.root_dir.trim().is_empty()
-            && let Some(directory) = default_dir.as_ref()
+            && let Some(directory) = default_networktools_share_dir()
         {
             settings.tftp.root_dir = directory.display().to_string();
-        }
-        if settings.ftp.root_dir.trim().is_empty()
-            && let Some(directory) = default_dir.as_ref()
-        {
-            settings.ftp.root_dir = directory.display().to_string();
-        }
-        if settings.http.root_dir.trim().is_empty()
-            && let Some(directory) = default_dir.as_ref()
-        {
-            settings.http.root_dir = directory.display().to_string();
         }
         settings
     }

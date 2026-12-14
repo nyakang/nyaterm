@@ -472,8 +472,15 @@ fn renaming_over_an_existing_file_is_refused_without_the_overwrite_setting() {
     assert_eq!(fs::read(dir.path().join("target.bin")).unwrap(), b"old");
 
     // The session still owns what it uploaded, so cleanup keeps working.
-    assert_eq!(client.command("DELE part.bin"), 250);
-    assert_eq!(entries(dir.path()), vec!["target.bin".to_string()]);
+    assert_eq!(client.command("RNFR part.bin"), 350);
+    assert_eq!(client.command("RNTO saved.bin"), 250);
+    fs::write(dir.path().join("part.bin"), "other").unwrap();
+    assert_eq!(client.command("DELE part.bin"), 550);
+    assert_eq!(client.command("DELE saved.bin"), 250);
+    assert_eq!(
+        entries(dir.path()),
+        vec!["part.bin".to_string(), "target.bin".to_string()]
+    );
 
     server.stop();
 }
@@ -502,6 +509,7 @@ fn deleting_removes_a_file_when_overwriting_is_allowed() {
     let (mut server, addr, _events) = start(settings);
     let mut client = Client::connect(addr);
     client.login_anonymous();
+    assert_eq!(client.command("RNFR other.bin"), 550);
     assert_eq!(client.command("DELE other.bin"), 550);
     assert!(dir.path().join("other.bin").exists());
     server.stop();
@@ -666,6 +674,25 @@ fn an_idle_control_connection_is_closed_after_its_timeout() {
     assert!(before.elapsed() >= Duration::from_millis(700));
 
     server.stop();
+}
+
+#[test]
+fn stopping_interrupts_a_stalled_upload_and_discards_partial_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = config(dir.path());
+    settings.allow_upload = true;
+    settings.io_timeout_secs = 30;
+    let (mut server, addr, _events) = start(settings);
+    let mut client = Client::connect(addr);
+    client.login_anonymous();
+    let mut data = client.open_data(addr);
+    assert_eq!(client.command("STOR part"), 150);
+    data.write_all(b"partial").unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let before = Instant::now();
+    server.stop();
+    assert!(before.elapsed() < Duration::from_secs(2));
+    assert!(entries(dir.path()).is_empty());
 }
 
 #[test]

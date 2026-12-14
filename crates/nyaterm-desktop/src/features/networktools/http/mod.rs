@@ -6,13 +6,8 @@ mod form;
 mod validation;
 
 use gpui::{App, Context, PathPromptOptions, SharedString};
-use nyaterm_core::models::networktools::{
-    DEFAULT_HTTP_BIND_ADDRESS, HttpSettings, NetworkToolsSettings,
-};
-use nyaterm_store::StoreDomain;
+use nyaterm_core::models::networktools::{DEFAULT_HTTP_BIND_ADDRESS, HttpSettings};
 use nyaterm_transport::networktools::NetworkToolKind;
-use nyaterm_transport::networktools::runtime::RuntimeCommand;
-use nyaterm_ui::notification::NyaNotificationKind;
 use rust_i18n::t;
 
 use crate::features::NyaTermApp;
@@ -64,10 +59,7 @@ impl NyaTermApp {
     }
 
     fn reset_http_config_draft(&mut self, cx: &mut Context<Self>) {
-        let mut defaults = HttpSettings::default();
-        if let Some(directory) = super::default_networktools_share_dir() {
-            defaults.root_dir = directory.display().to_string();
-        }
+        let defaults = HttpSettings::default();
         let draft = defaults.clone();
         self.networktools.set_http_draft(draft);
         self.reset_text_input(&config_input_id("port"), &defaults.port.to_string(), cx);
@@ -145,17 +137,13 @@ impl NyaTermApp {
         draft.idle_timeout_secs = idle_timeout_secs;
         draft.max_connections = max_connections;
 
-        let result = self
-            .networktools
-            .settings_with_draft(NetworkToolDraft::Http(draft.clone()))
-            .validate()
-            .map_err(|error| {
-                t!(
-                    "networktools.common.error.invalid",
-                    message = error.to_string()
-                )
-                .to_string()
-            });
+        let result = draft.validate().map_err(|error| {
+            t!(
+                "networktools.common.error.invalid",
+                message = error.to_string()
+            )
+            .to_string()
+        });
         if let Err(message) = result {
             self.networktools.set_status_message(KIND, Some(message));
             cx.notify();
@@ -185,90 +173,15 @@ impl NyaTermApp {
                     cx.notify();
                     return;
                 }
-                this.persist_http_config(draft, revision, was_running, cx);
+                this.persist_networktools_config(
+                    NetworkToolDraft::Http(draft),
+                    revision,
+                    was_running,
+                    cx,
+                );
             });
         })
         .detach();
-        cx.notify();
-    }
-
-    fn persist_http_config(
-        &mut self,
-        draft: HttpSettings,
-        revision: u64,
-        was_running: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let settings = self
-            .networktools
-            .settings_with_draft(NetworkToolDraft::Http(draft));
-        let queued = self.submit_store_request(
-            0,
-            nyaterm_store::store_mutation(StoreDomain::Settings, move |store| {
-                store.save_networktools_settings(settings)
-            }),
-            move |this, event, cx| {
-                this.apply_http_save_result(event.outcome, revision, was_running, cx)
-            },
-            cx,
-        );
-        if !queued {
-            self.networktools.finish_operation(KIND);
-            self.networktools.set_status_message(
-                KIND,
-                Some(t!("networktools.common.status.saveFailed").to_string()),
-            );
-            cx.notify();
-        }
-    }
-
-    fn apply_http_save_result(
-        &mut self,
-        outcome: Result<NetworkToolsSettings, nyaterm_store::StoreOperationError>,
-        revision: u64,
-        was_running: bool,
-        cx: &mut Context<Self>,
-    ) {
-        match outcome {
-            Ok(settings) => {
-                let draft = settings.http.clone();
-                // Persistence succeeds before the draft becomes saved state or
-                // a running service is interrupted.
-                self.networktools.apply_saved_settings(settings);
-                if self.networktools.config_matches(KIND, revision) {
-                    self.networktools.set_http_draft(draft);
-                    self.networktools.commit_config_edits(KIND);
-                }
-                if was_running {
-                    self.networktools.close_on_restart(KIND, revision);
-                    let command =
-                        RuntimeCommand::Restart(KIND, self.networktools_runtime_settings());
-                    if let Err(message) = self.networktools.submit(command) {
-                        self.networktools.take_close_on_restart(KIND);
-                        self.networktools.finish_operation(KIND);
-                        self.networktools_operation_failed(KIND, message, cx);
-                    }
-                } else {
-                    self.networktools.finish_operation(KIND);
-                    self.networktools.set_status_message(KIND, None);
-                    if self.networktools.config_matches(KIND, revision) {
-                        self.end_networktools_config_session(KIND, false, cx);
-                    }
-                }
-            }
-            Err(error) => {
-                self.networktools.finish_operation(KIND);
-                let message = format!("{}: {error}", t!("networktools.common.status.saveFailed"));
-                self.networktools
-                    .set_status_message(KIND, Some(message.clone()));
-                self.notify_background_operation(
-                    ids::status_notification(KIND),
-                    NyaNotificationKind::Error,
-                    message,
-                    cx,
-                );
-            }
-        }
         cx.notify();
     }
 
@@ -289,7 +202,6 @@ mod tests {
 
     use super::KIND;
     use crate::features::NyaTermApp;
-    use crate::features::networktools::state::NetworkToolDraft;
     use crate::features::test_support::app_with_visible_local_session;
 
     fn wait_for_operation(cx: &mut TestAppContext, app: &Entity<NyaTermApp>) {
@@ -347,16 +259,15 @@ mod tests {
         let (task, revision) = cx.update_entity(app, |app, _| {
             let revision = app.networktools.config_revision(KIND);
             assert!(app.networktools.begin_operation(KIND));
-            let settings = app
-                .networktools
-                .settings_with_draft(NetworkToolDraft::Http(draft));
             let task = app
                 .store_ui
                 .try_submit(
                     0,
                     nyaterm_store::store_mutation(
                         nyaterm_store::StoreDomain::Settings,
-                        move |store| store.save_networktools_settings(settings),
+                        move |store| {
+                            store.update_networktools_settings(|settings| settings.http = draft)
+                        },
                     ),
                 )
                 .unwrap();
@@ -364,7 +275,7 @@ mod tests {
         });
         let event = futures::executor::block_on(task);
         cx.update_entity(app, |app, cx| {
-            app.apply_http_save_result(event.outcome, revision, true, cx)
+            app.apply_networktools_save_result(KIND, event.outcome, revision, true, cx)
         });
     }
 

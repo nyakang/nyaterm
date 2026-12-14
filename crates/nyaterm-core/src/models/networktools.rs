@@ -20,7 +20,7 @@ pub const TFTP_BLOCK_SIZE_MIN: u16 = 8;
 pub const TFTP_BLOCK_SIZE_MAX: u16 = 65464;
 pub const TFTP_MAX_CONCURRENCY_LIMIT: u16 = 64;
 
-pub const DEFAULT_FTP_BIND_ADDRESS: &str = "0.0.0.0";
+pub const DEFAULT_FTP_BIND_ADDRESS: &str = "127.0.0.1";
 pub const DEFAULT_FTP_PORT: u16 = 21;
 pub const DEFAULT_FTP_IO_TIMEOUT_SECS: u8 = 30;
 pub const DEFAULT_FTP_IDLE_TIMEOUT_SECS: u16 = 300;
@@ -28,7 +28,7 @@ pub const DEFAULT_FTP_MAX_CONNECTIONS: u16 = 8;
 pub const FTP_MAX_CONNECTIONS_LIMIT: u16 = 64;
 pub const FTP_PASSWORD_SALT_BYTES: usize = 16;
 
-pub const DEFAULT_HTTP_BIND_ADDRESS: &str = "0.0.0.0";
+pub const DEFAULT_HTTP_BIND_ADDRESS: &str = "127.0.0.1";
 pub const DEFAULT_HTTP_PORT: u16 = 8080;
 pub const DEFAULT_HTTP_IO_TIMEOUT_SECS: u8 = 30;
 pub const DEFAULT_HTTP_IDLE_TIMEOUT_SECS: u16 = 60;
@@ -72,8 +72,7 @@ pub struct HttpSettings {
     pub bind_address: String,
     #[serde(default = "default_http_port")]
     pub port: u16,
-    /// Empty means "use the desktop default directory" and is resolved when the
-    /// service starts, so moving the settings between machines stays neutral.
+    /// The user must choose a directory before starting the listener.
     #[serde(default)]
     pub root_dir: String,
     /// A directory without an index file is only listed when this is enabled;
@@ -103,7 +102,7 @@ impl Default for HttpSettings {
 }
 
 impl HttpSettings {
-    /// A blank bind address falls back to the wildcard default instead of
+    /// A blank bind address falls back to the loopback default instead of
     /// failing validation, which matches what the settings form shows.
     pub fn effective_bind_address(&self) -> String {
         let trimmed = self.bind_address.trim();
@@ -144,14 +143,13 @@ impl HttpSettings {
 /// The default listener is anonymous and read-only. Password login and uploads
 /// need an explicit opt-in, and the password is only ever stored as a salted
 /// digest.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FtpSettings {
     #[serde(default = "default_ftp_bind_address")]
     pub bind_address: String,
     #[serde(default = "default_ftp_port")]
     pub port: u16,
-    /// Empty means "use the desktop default directory" and is resolved when the
-    /// service starts, so moving the settings between machines stays neutral.
+    /// The user must choose a directory before starting the listener.
     #[serde(default)]
     pub root_dir: String,
     /// Anonymous login is accepted when this is set.
@@ -161,7 +159,7 @@ pub struct FtpSettings {
     /// password never leaves this struct in plain text.
     #[serde(default)]
     pub username: String,
-    /// Hex-encoded SHA-256 of `salt || password`. Never the password itself.
+    /// Versioned Argon2id digest. Unprefixed SHA-256 is accepted for existing settings.
     #[serde(default)]
     pub password_hash: String,
     /// Hex-encoded random salt for [`Self::password_hash`].
@@ -182,6 +180,17 @@ pub struct FtpSettings {
     pub passive_port_min: u16,
     #[serde(default)]
     pub passive_port_max: u16,
+}
+
+impl fmt::Debug for FtpSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FtpSettings")
+            .field("port", &self.port)
+            .field("allow_anonymous", &self.allow_anonymous)
+            .field("allow_upload", &self.allow_upload)
+            .field("allow_overwrite", &self.allow_overwrite)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for FtpSettings {
@@ -206,7 +215,7 @@ impl Default for FtpSettings {
 }
 
 impl FtpSettings {
-    /// A blank bind address falls back to the wildcard default instead of
+    /// A blank bind address falls back to the loopback default instead of
     /// failing validation, which matches what the settings form shows.
     pub fn effective_bind_address(&self) -> String {
         let trimmed = self.bind_address.trim();
@@ -226,7 +235,7 @@ impl FtpSettings {
 
     /// The configured named account, if one is complete.
     pub fn credentials_configured(&self) -> bool {
-        !self.username.trim().is_empty() && !self.password_hash.trim().is_empty()
+        !self.username.trim().is_empty() && self.stored_digest().is_some()
     }
 
     /// Replace the stored digest with one for `password`. An empty password
@@ -240,18 +249,36 @@ impl FtpSettings {
         }
         let salt: [u8; FTP_PASSWORD_SALT_BYTES] = rand::rng().random();
         self.password_salt = hex::encode(salt);
-        self.password_hash = hex::encode(password_digest(&salt, password));
+        let digest = password_digest(&salt, password);
+        self.password_hash = format!("{ARGON2_PREFIX}{}", hex::encode(digest));
     }
 
-    /// Constant-time check of a plaintext password against the stored digest.
+    fn stored_digest(&self) -> Option<([u8; FTP_PASSWORD_SALT_BYTES], [u8; 32], bool)> {
+        let mut salt = [0; FTP_PASSWORD_SALT_BYTES];
+        let mut digest = [0; 32];
+        let hash = self.password_hash.trim();
+        let current = hash.strip_prefix(ARGON2_PREFIX);
+        hex::decode_to_slice(self.password_salt.trim(), &mut salt).ok()?;
+        hex::decode_to_slice(current.unwrap_or(hash), &mut digest).ok()?;
+        Some((salt, digest, current.is_some()))
+    }
+
+    /// Existing salted SHA-256 records stay readable until the next password change.
     pub fn verify_password(&self, password: &str) -> bool {
-        let Ok(stored) = hex::decode(self.password_hash.trim()) else {
+        let Some((salt, stored, current)) = self.stored_digest() else {
             return false;
         };
-        let Ok(salt) = hex::decode(self.password_salt.trim()) else {
-            return false;
+        let digest = if current {
+            password_digest(&salt, password)
+        } else {
+            use sha2::{Digest, Sha256};
+            Sha256::new()
+                .chain_update(salt)
+                .chain_update(password.as_bytes())
+                .finalize()
+                .into()
         };
-        constant_time_eq(&stored, &password_digest(&salt, password))
+        constant_time_eq(&stored, &digest)
     }
 
     /// Whether a client may log in at all with the current configuration.
@@ -279,12 +306,15 @@ impl FtpSettings {
         if self.max_connections == 0 || self.max_connections > FTP_MAX_CONNECTIONS_LIMIT {
             return Err(NetworkToolsSettingsError::InvalidMaxConcurrency);
         }
-        if self.passive_port_min != 0 && self.passive_port_max < self.passive_port_min {
+        if (self.passive_port_min == 0) != (self.passive_port_max == 0)
+            || self.passive_port_max < self.passive_port_min
+        {
             return Err(NetworkToolsSettingsError::InvalidPassivePorts);
         }
         let named_username = !self.username.trim().is_empty();
-        let named_password = !self.password_hash.trim().is_empty();
-        if named_username != named_password {
+        let has_secret =
+            !self.password_hash.trim().is_empty() || !self.password_salt.trim().is_empty();
+        if (named_username || has_secret) && !self.credentials_configured() {
             return Err(NetworkToolsSettingsError::IncompleteLogin);
         }
         if !self.login_available() {
@@ -294,12 +324,17 @@ impl FtpSettings {
     }
 }
 
-fn password_digest(salt: &[u8], password: &str) -> [u8; 32] {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    hasher.update(salt);
-    hasher.update(password.as_bytes());
-    hasher.finalize().into()
+// The version pins the cost independently of library defaults and untrusted input.
+const ARGON2_PREFIX: &str = "argon2id-v1:";
+
+fn password_digest(salt: &[u8; FTP_PASSWORD_SALT_BYTES], password: &str) -> [u8; 32] {
+    use argon2::{Algorithm, Argon2, Params, Version};
+    let params = Params::new(19 * 1024, 2, 1, Some(32)).expect("fixed Argon2id parameters");
+    let mut digest = [0; 32];
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into(password.as_bytes(), salt, &mut digest)
+        .expect("fixed FTP salt and output sizes");
+    digest
 }
 
 fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
@@ -519,7 +554,7 @@ mod tests {
         assert_eq!(settings.tftp.port, 69);
         assert!(!settings.tftp.allow_upload);
         assert!(!settings.tftp.allow_overwrite);
-        assert_eq!(settings.ftp.bind_address, "0.0.0.0");
+        assert_eq!(settings.ftp.bind_address, "127.0.0.1");
         assert_eq!(settings.ftp.port, DEFAULT_FTP_PORT);
         assert!(settings.ftp.allow_anonymous);
         assert!(!settings.ftp.allow_upload);
@@ -631,7 +666,7 @@ mod tests {
         ));
 
         settings.bind_address = "  ".into();
-        assert_eq!(settings.effective_bind_address(), "0.0.0.0");
+        assert_eq!(settings.effective_bind_address(), "127.0.0.1");
         settings.validate().unwrap();
     }
 
@@ -697,6 +732,35 @@ mod tests {
         assert!(first.password_hash.is_empty());
         assert!(first.password_salt.is_empty());
         assert!(!first.verify_password("same-password"));
+    }
+
+    #[test]
+    fn ftp_legacy_digest_survives_load_and_upgrades_on_password_change() {
+        use sha2::{Digest, Sha256};
+        let salt = [8u8; 16];
+        let digest = Sha256::new()
+            .chain_update(salt)
+            .chain_update(b"fixture")
+            .finalize();
+        let mut settings: FtpSettings = serde_json::from_value(serde_json::json!({
+            "username":"test", "allow_anonymous":false, "password_hash":hex::encode(digest),
+            "password_salt":hex::encode(salt), "bind_address":"0.0.0.0"
+        }))
+        .unwrap();
+        assert!(settings.verify_password("fixture"));
+        assert!(!settings.verify_password("different"));
+        assert_eq!(settings.effective_bind_address(), "0.0.0.0");
+        settings.set_password("replacement");
+        assert!(settings.password_hash.starts_with("argon2id-v1:"));
+        assert!(settings.verify_password("replacement"));
+        let debug = format!("{settings:?}");
+        assert!(!debug.contains(&settings.password_hash));
+        assert!(!debug.contains(&settings.password_salt));
+        settings.password_salt.clear();
+        assert!(settings.validate().is_err());
+        assert!(!settings.verify_password("replacement"));
+        settings.password_hash = "unknown-v2:invalid".into();
+        assert!(!settings.verify_password("replacement"));
     }
 
     #[test]
@@ -780,7 +844,7 @@ mod tests {
             bind_address: "  ".into(),
             ..FtpSettings::default()
         };
-        assert_eq!(ftp.effective_bind_address(), "0.0.0.0");
+        assert_eq!(ftp.effective_bind_address(), "127.0.0.1");
         ftp.validate().unwrap();
     }
 

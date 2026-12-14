@@ -83,12 +83,14 @@ pub(in crate::features) fn field_errors(
             .to_string(),
         );
     }
-    let min = passive_min.trim().parse::<u16>().unwrap_or(u16::MAX);
-    let max = passive_max.trim().parse::<u16>().unwrap_or(u16::MAX);
-    if min != 0 && max < min {
+    if !matches!((passive_min.trim().parse::<u16>(), passive_max.trim().parse::<u16>()),
+        (Ok(min), Ok(max)) if (min == 0 && max == 0) || (min > 0 && min <= max))
+    {
         errors.passive = Some(t!("networktools.ftp.error.passiveRange").to_string());
     }
-    if !allow_anonymous && (username.trim().is_empty() || !password_configured) {
+    if (username.trim().is_empty() && !allow_anonymous)
+        || (!username.trim().is_empty() && !password_configured)
+    {
         errors.login = Some(t!("networktools.ftp.error.login").to_string());
     }
     errors
@@ -155,6 +157,24 @@ mod tests {
             "0.0.0.0", "21", "/srv", "", false, true, "30", "300", "8", "0", "0", None,
         );
         assert!(automatic.passive.is_none());
+
+        for (min, max) in [("0", "21"), ("abc", "0"), ("0", "65536"), ("10", "")] {
+            let errors = field_errors(
+                "127.0.0.1",
+                "21",
+                "/srv",
+                "",
+                false,
+                true,
+                "30",
+                "300",
+                "8",
+                min,
+                max,
+                None,
+            );
+            assert!(errors.passive.is_some());
+        }
 
         let inverted = field_errors(
             "0.0.0.0", "21", "/srv", "", false, true, "30", "300", "8", "50100", "50000", None,

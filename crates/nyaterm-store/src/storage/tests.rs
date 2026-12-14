@@ -10199,6 +10199,29 @@ fn networktools_settings_round_trip_preserves_unknown_subtree_keys() {
 }
 
 #[test]
+fn networktools_separate_service_saves_merge_stale_drafts_and_keep_unknown_fields() {
+    let dir = unique_temp_dir("networktools-interleaved");
+    let store = ConnectionStore::open(&dir).unwrap();
+    let mut raw = store.load_settings_value().unwrap();
+    raw["networktools"] = serde_json::json!({"ftp":{"future":true},"http":{"future":42}});
+    store.save_settings_value(&raw).unwrap();
+    let mut drafts = store.load_networktools_settings().unwrap();
+    drafts.ftp.port = 2121;
+    drafts.http.port = 8081;
+    store
+        .update_networktools_settings(|settings| settings.ftp = drafts.ftp)
+        .unwrap();
+    store
+        .update_networktools_settings(|settings| settings.http = drafts.http)
+        .unwrap();
+    let saved = store.load_settings_value().unwrap();
+    assert_eq!(saved["networktools"]["ftp"]["port"], 2121);
+    assert_eq!(saved["networktools"]["http"]["port"], 8081);
+    assert_eq!(saved["networktools"]["ftp"]["future"], true);
+    assert_eq!(saved["networktools"]["http"]["future"], 42);
+}
+
+#[test]
 fn networktools_settings_default_when_absent() {
     let dir = unique_temp_dir("networktools-settings-default");
     let store = ConnectionStore::open(&dir).unwrap();
@@ -10233,6 +10256,9 @@ fn unsupported_networktools_documents_are_not_replaced_when_saving_defaults() {
     for unsupported in [
         serde_json::json!(["future format"]),
         serde_json::json!({"tftp": ["future format"], "future_service": 8}),
+        serde_json::json!({"ftp": ["future format"]}),
+        serde_json::json!({"http": "unsupported"}),
+        serde_json::json!({"ftp": {"port": "unsupported"}}),
     ] {
         let mut raw = store.load_settings_value().unwrap();
         raw["networktools"] = unsupported;

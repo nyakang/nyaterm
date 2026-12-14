@@ -37,6 +37,22 @@ pub(in crate::features) enum NetworkToolDraft {
 }
 
 impl NetworkToolDraft {
+    pub(super) fn kind(&self) -> NetworkToolKind {
+        match self {
+            Self::Tftp(_) => NetworkToolKind::Tftp,
+            Self::Ftp(_) => NetworkToolKind::Ftp,
+            Self::Http(_) => NetworkToolKind::Http,
+        }
+    }
+
+    pub(super) fn apply(self, settings: &mut NetworkToolsSettings) {
+        match self {
+            Self::Tftp(draft) => settings.tftp = draft,
+            Self::Ftp(draft) => settings.ftp = draft,
+            Self::Http(draft) => settings.http = draft,
+        }
+    }
+
     /// The directory this draft serves. Every card renders the same field, so
     /// the window's probe does not need a per-service branch.
     fn root_dir(&self) -> &str {
@@ -245,6 +261,7 @@ impl NetworkToolsFeatureState {
         self.statuses.get(&kind).cloned().unwrap_or_default()
     }
 
+    #[cfg(test)]
     pub(super) fn apply_saved_settings(&mut self, settings: NetworkToolsSettings) {
         self.settings = settings;
     }
@@ -384,9 +401,9 @@ impl NetworkToolsFeatureState {
         // The backup keeps the saved value (possibly an empty directory) so
         // Cancel restores exactly what is persisted.
         self.draft_backups.insert(kind, draft.clone());
-        // An unset directory shows the platform default so the field is never
-        // blank while the window is open.
-        if draft.root_dir().trim().is_empty()
+        // Only legacy TFTP has an implicit share directory.
+        if kind == NetworkToolKind::Tftp
+            && draft.root_dir().trim().is_empty()
             && let Some(directory) = super::default_networktools_share_dir()
         {
             draft.set_root_dir(directory.display().to_string());
@@ -404,28 +421,29 @@ impl NetworkToolsFeatureState {
     }
 
     pub(in crate::features) fn commit_config_edits(&mut self, kind: NetworkToolKind) {
-        match self.drafts.get(&kind) {
-            Some(NetworkToolDraft::Tftp(draft)) => self.settings.tftp = draft.clone(),
-            Some(NetworkToolDraft::Ftp(draft)) => self.settings.ftp = draft.clone(),
-            Some(NetworkToolDraft::Http(draft)) => self.settings.http = draft.clone(),
-            None => {}
+        if let Some(draft) = self.drafts.get(&kind) {
+            draft.clone().apply(&mut self.settings);
         }
         self.draft_backups.remove(&kind);
     }
 
-    /// Replace one service's saved settings while keeping every other service
-    /// exactly as it was, so a save on one form never clears another service.
-    pub(in crate::features) fn settings_with_draft(
-        &self,
-        draft: NetworkToolDraft,
-    ) -> NetworkToolsSettings {
-        let mut settings = self.settings.clone();
-        match draft {
-            NetworkToolDraft::Tftp(draft) => settings.tftp = draft,
-            NetworkToolDraft::Ftp(draft) => settings.ftp = draft,
-            NetworkToolDraft::Http(draft) => settings.http = draft,
+    pub(super) fn needs_share_directory(&self, kind: NetworkToolKind) -> bool {
+        match kind {
+            NetworkToolKind::Tftp => false,
+            NetworkToolKind::Ftp => self.settings.ftp.root_dir.trim().is_empty(),
+            NetworkToolKind::Http => self.settings.http.root_dir.trim().is_empty(),
         }
-        settings
+    }
+
+    // A delayed completion must not roll back changes from another service.
+    pub(super) fn accept_saved_draft(&mut self, draft: NetworkToolDraft, revision: u64) {
+        let kind = draft.kind();
+        if self.config_matches(kind, revision) {
+            self.drafts.insert(kind, draft);
+            self.commit_config_edits(kind);
+        } else {
+            draft.apply(&mut self.settings);
+        }
     }
 
     /// The service's draft directory. Falls back to the saved settings when no
@@ -630,6 +648,26 @@ mod tests {
         state.begin_config_edit(kind);
         assert_eq!(state.end_config_session(kind), None);
         assert!(!state.is_config_open(kind));
+    }
+
+    #[test]
+    fn tcp_services_require_explicit_directories_and_apply_only_their_own_result() {
+        let mut state = state();
+        for kind in [NetworkToolKind::Http, NetworkToolKind::Ftp] {
+            state.begin_config_edit(kind);
+            assert!(state.needs_share_directory(kind));
+            assert!(state.draft_root_dir(kind).is_empty());
+            assert_eq!(state.draft_bind_address(kind), "127.0.0.1");
+        }
+        let mut ftp = state.ftp_draft();
+        ftp.root_dir = "/chosen".into();
+        let mut http = state.http_draft();
+        http.port = 8181;
+        state.accept_saved_draft(super::NetworkToolDraft::Ftp(ftp), 0);
+        state.accept_saved_draft(super::NetworkToolDraft::Http(http), 0);
+        assert!(!state.needs_share_directory(NetworkToolKind::Ftp));
+        assert_eq!(state.settings.http.port, 8181);
+        assert!(state.ftp_draft().root_dir.is_empty());
     }
 
     #[test]

@@ -89,8 +89,13 @@ impl NyaTermApp {
                                     .checked(running)
                                     .disabled(self.networktools.is_busy(kind))
                                     .tooltip(toggle_tooltip)
-                                    .on_click(cx.listener(move |this, _: &bool, _, cx| {
-                                        this.toggle_networktools_service(kind, cx);
+                                    .on_click(cx.listener(move |this, _: &bool, window, cx| {
+                                        if !running && this.networktools.needs_share_directory(kind)
+                                        {
+                                            this.open_networktools_config(kind, window, cx);
+                                        } else {
+                                            this.toggle_networktools_service(kind, cx);
+                                        }
                                     })),
                             )
                             .child(

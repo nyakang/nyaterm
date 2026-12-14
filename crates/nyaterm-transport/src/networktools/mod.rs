@@ -11,6 +11,7 @@ mod ftp;
 mod http;
 pub mod registry;
 pub mod runtime;
+mod socket;
 pub mod status;
 mod tftp;
 

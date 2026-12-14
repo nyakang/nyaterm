@@ -578,25 +578,17 @@ fn anonymous_login_accepts_a_server_that_logs_in_after_user() {
 }
 
 #[test]
-fn password_login_without_a_username_falls_back_to_the_anonymous_account() {
-    // "USER" without an argument is a protocol error; a saved password-mode
-    // connection with a blank username must still reach the anonymous account.
-    let server = FakeServer::start(
-        true,
-        true,
-        FakeLogin::PasswordRequired,
-        CharacterEncoding::Utf8,
-    );
-    let _service = FtpFileService::connect_with_local_encoding(
-        server.config(FtpFilenameEncodingMode::Auto),
-        FtpLogin::password("", ""),
-        CharacterEncoding::Utf8,
-    )
-    .expect("a blank username logs in anonymously");
-    assert_eq!(
-        &server.commands()[..2],
-        &["USER anonymous".to_string(), "PASS ".to_string()]
-    );
+fn password_login_without_a_username_never_falls_back_to_anonymous() {
+    for username in ["", "  "] {
+        let error = FtpFileService::connect_with_local_encoding(
+            FtpConfig::new("127.0.0.1"),
+            FtpLogin::password(username, "fixture"),
+            CharacterEncoding::Utf8,
+        )
+        .expect_err("a named login requires a username");
+        assert_eq!(error, FtpError::UnsupportedSettings);
+    }
+    assert!(!FtpLogin::password("ftp", "fixture").is_anonymous());
 }
 
 #[test]

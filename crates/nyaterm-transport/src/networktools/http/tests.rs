@@ -390,3 +390,67 @@ fn stopping_releases_the_port_and_announces_it_once() {
         .count();
     assert_eq!(stopped, 1);
 }
+
+#[test]
+fn resume_requires_a_strong_match_even_when_size_and_mtime_are_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("data");
+    let replace = |bytes: &[u8]| {
+        fs::write(&path, bytes).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1700000000))
+            .unwrap();
+    };
+    replace(b"abcdef");
+    let (mut server, addr, _events) = start(config(dir.path()));
+    let first = get(addr, "/data");
+    let tag = first.header("ETag").unwrap();
+    let resume = |validator: &str| {
+        raw_request(
+            addr,
+            &format!(
+                "GET /data HTTP/1.1\r\nHost: localhost\r\nRange: bytes=1-3\r\nIf-Range: {validator}\r\n\r\n"
+            ),
+        )
+    };
+    let matched = resume(tag);
+    assert_eq!(matched.status, 206);
+    assert_eq!(matched.body, b"bcd");
+    assert_eq!(resume(&format!("W/{tag}")).status, 200);
+    replace(b"ghijkl");
+    let updated = resume(tag);
+    assert_eq!(updated.status, 200);
+    assert_eq!(updated.body, b"ghijkl");
+    assert_ne!(updated.header("ETag"), Some(tag));
+    assert_eq!(
+        raw_request(
+            addr,
+            &format!("GET /data HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: {tag}\r\n\r\n")
+        )
+        .status,
+        200
+    );
+    server.stop();
+}
+
+#[test]
+fn large_files_stream_ranges_without_a_speculative_strong_validator() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("big");
+    fs::File::create(&path)
+        .unwrap()
+        .set_len(8 * 1024 * 1024)
+        .unwrap();
+    let (mut server, addr, _events) = start(config(dir.path()));
+    let partial = raw_request(
+        addr,
+        "GET /big HTTP/1.1\r\nHost: localhost\r\nRange: bytes=-4\r\n\r\n",
+    );
+    assert_eq!(partial.status, 206);
+    assert_eq!(partial.body, [0; 4]);
+    assert!(partial.header("ETag").is_none());
+    server.stop();
+}
