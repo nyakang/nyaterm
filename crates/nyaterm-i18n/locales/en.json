@@ -4117,6 +4117,8 @@
     "keyName": "Key Name",
     "keyNamePlaceholder": "e.g. My SSH Key",
     "keybindings": "Shortcuts",
+    "keybindingsAdd": "Add",
+    "keybindingsAddPrompt": "Press the key combination to add",
     "keybindingsConflict": "Already used by: %{name}",
     "keybindingsCustom": "Custom",
     "keybindingsDisabled": "Disabled",

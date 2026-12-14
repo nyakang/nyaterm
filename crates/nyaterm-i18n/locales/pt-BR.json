@@ -4117,6 +4117,8 @@
     "keyName": "Nome da chave",
     "keyNamePlaceholder": "por exemplo Minha chave SSH",
     "keybindings": "Atalhos",
+    "keybindingsAdd": "Adicionar",
+    "keybindingsAddPrompt": "Pressione a combinação de teclas que deseja adicionar",
     "keybindingsConflict": "Já usado por: %{name}",
     "keybindingsCustom": "Personalizado",
     "keybindingsDisabled": "Desativado",

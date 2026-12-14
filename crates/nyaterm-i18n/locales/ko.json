@@ -4117,6 +4117,8 @@
     "keyName": "키 이름",
     "keyNamePlaceholder": "예: 내 SSH 키",
     "keybindings": "단축키",
+    "keybindingsAdd": "추가",
+    "keybindingsAddPrompt": "추가할 키 조합을 누르세요",
     "keybindingsConflict": "다음에서 이미 사용 중: %{name}",
     "keybindingsCustom": "사용자 지정",
     "keybindingsDisabled": "비활성화됨",

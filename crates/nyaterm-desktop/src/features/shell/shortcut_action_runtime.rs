@@ -49,7 +49,7 @@ impl NyaTermApp {
                     // Interceptors run before GPUI's keymap, so this is the only place
                     // that can keep a key being recorded (Ctrl+W, Ctrl+Shift+W, ...)
                     // from also firing the action already bound to it.
-                    if this.settings.keybinding_recording_id().is_some() {
+                    if this.settings.keybinding_recording().is_some() {
                         if !this.settings.keybinding_focus().is_focused(window) {
                             return false;
                         }

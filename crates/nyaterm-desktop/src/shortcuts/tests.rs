@@ -12,8 +12,9 @@ use super::registry::{
     WORKSPACE_KEY_CONTEXT,
 };
 use super::resolution::{
-    ResolvedKeymap, ShortcutDiagnosticKind, ShortcutInvocation, conflicting_shortcut,
-    is_default_binding, reset_known_overrides, resolve_invocation, shortcut_keys_for,
+    ResolvedKeymap, ShortcutDiagnosticKind, ShortcutInvocation, append_shortcut_binding,
+    conflicting_shortcut, is_default_binding, reset_known_overrides, resolve_invocation,
+    shortcut_keys_for,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -375,6 +376,44 @@ fn default_detection_accepts_any_default_alternative() {
     })
     .unwrap();
     assert!(is_default_binding(ShortcutId::CloseTab, &binding));
+}
+
+#[test]
+fn appending_shortcut_preserves_custom_and_disabled_overrides() {
+    let id = ShortcutId::TerminalPaste;
+    let addition = ShortcutBinding::parse("shift+insert").unwrap();
+    for (previous, expected) in [
+        ("ctrl+v", Some("ctrl+v,shift+insert")),
+        ("", Some("shift+insert")),
+        ("shift+insert", None),
+    ] {
+        let overrides = HashMap::from([(id.as_str().into(), previous.into())]);
+        let appended = append_shortcut_binding(id, &addition, &overrides).unwrap();
+        assert_eq!(
+            appended.as_ref().map(ShortcutBinding::canonical).as_deref(),
+            expected
+        );
+    }
+    let invalid = HashMap::from([(id.as_str().into(), "ctrl".into())]);
+    assert!(append_shortcut_binding(id, &addition, &invalid).is_err());
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn appending_terminal_copy_does_not_persist_the_runtime_fallback() {
+    let id = ShortcutId::TerminalCopy;
+    let overrides = HashMap::from([(id.as_str().into(), "ctrl+alt+c".into())]);
+    let fallback = ShortcutBinding::parse("ctrl+insert").unwrap();
+    assert_eq!(
+        append_shortcut_binding(id, &fallback, &overrides).unwrap(),
+        None
+    );
+
+    let new_keys = ShortcutBinding::parse("ctrl+alt+f8").unwrap();
+    let appended = append_shortcut_binding(id, &new_keys, &overrides)
+        .unwrap()
+        .unwrap();
+    assert_eq!(appended.canonical(), "ctrl+alt+c,ctrl+alt+f8");
 }
 
 #[test]
