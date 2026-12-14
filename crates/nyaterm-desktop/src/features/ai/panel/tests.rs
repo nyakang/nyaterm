@@ -1741,3 +1741,74 @@ fn long_commands_and_collapsed_output_fit_light_and_dark_panel_layouts() {
         assert!(vcx.debug_bounds("ai-command-copy-agent-fixture").is_some());
     }
 }
+
+#[test]
+fn skill_picker_keeps_commands_and_task_snapshots_separate() {
+    use nyaterm_core::ai::skills::{Skill, SkillContext};
+    let test_dir = TestConfigDir::new("nyaterm-ai-skill-picker");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let (app, vcx) = hosted(&mut cx, test_dir.path());
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.ai
+                .set_chat_run_mode(AiMode::Agent, AiAgentKind::Nyaterm);
+            let doc =
+                Skill::parse("---\nname: demo\ndescription: example\n---\nprocedure").unwrap();
+            app.ai.skills.set_test_catalog(vec![doc]);
+            app.ai.set_chat_prompt_draft("/de".into());
+            app.flush_ai_panel_snapshot(cx);
+            assert!(
+                app.ai_panel.read(cx).snapshot().unwrap().picker == super::ComposerPicker::Skills
+            );
+            assert!(app.skill_key("escape", cx));
+            assert!(app.skill_candidates().is_empty());
+            app.set_ai_prompt_draft("/dem", cx);
+            assert!(app.skill_key("tab", cx));
+            assert_eq!(app.ai.chat_prompt_draft(), "/demo ");
+            let snapshot = app.resolve_skill().unwrap();
+            app.ai.skills.set_test_catalog(Vec::new());
+            assert_eq!(snapshot, Some(SkillContext::Invoke("procedure".into())));
+            assert_eq!(app.resolve_skill().unwrap(), None);
+        })
+    });
+}
+
+#[test]
+fn note_picker_filters_and_attaches_without_inserting_body_into_draft() {
+    use crate::features::ai::state::references::note_query;
+    assert!(note_query("url#fragment").is_none());
+    assert!(note_query("# heading").is_none());
+    let test_dir = TestConfigDir::new("nyaterm-ai-note-picker");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let (app, vcx) = hosted(&mut cx, test_dir.path());
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.ai.set_chat_run_mode(AiMode::Ask, AiAgentKind::Nyaterm);
+            app.notes.upsert_note(nyaterm_core::NoteSummary {
+                id: "doc".into(),
+                title: "Example".into(),
+                parent_id: None,
+                sort_order: 0,
+                revision: 1,
+                created_at_ms: 0,
+                updated_at_ms: 0,
+                extra: Default::default(),
+            });
+            app.ai.set_chat_prompt_draft("Explain #exam".into());
+            app.flush_ai_panel_snapshot(cx);
+            assert!(
+                app.ai_panel.read(cx).snapshot().unwrap().picker == super::ComposerPicker::Notes
+            );
+            assert!(app.note_key("escape", cx));
+            assert!(app.note_candidates().is_empty());
+            app.ai.move_note_picker(Some(0));
+            assert!(app.note_key("tab", cx));
+            assert_eq!(app.ai.chat_prompt_draft(), "Explain ");
+            assert_eq!(app.ai.note_refs(), &[("doc".into(), "Example".into())]);
+            app.ai.toggle_note_ref("doc".into(), "Example".into());
+            assert!(app.ai.note_refs().is_empty());
+        })
+    });
+}

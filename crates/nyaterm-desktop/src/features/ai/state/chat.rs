@@ -11,6 +11,7 @@ use std::sync::atomic::AtomicBool;
 
 /// Composer, in-flight request and the visible transcript.
 pub(super) struct AiChatState {
+    pub(super) references: super::references::References,
     pub(super) attachments: attachments::AttachmentState,
     pub(super) acp_approvals: Vec<nyaterm_agent_client::acp::permissions::AgentPermissionRequest>,
     pub(super) native_task: Option<crate::ai_runtime::AiTask>,
@@ -70,6 +71,7 @@ impl AiChatState {
             session_id: format!("ai-session-{}", uuid()),
             run_mode,
             agent_kind,
+            references: Default::default(),
             attachments: Default::default(),
             prompt_draft: String::new(),
             target_session_ids: Vec::new(),

@@ -125,6 +125,7 @@ impl AiFeatureState {
             reasoning_content: None,
             command_cards: Vec::new(),
         }));
+        self.chat.references.selected.clear();
         self.chat.prompt_draft.clear();
         self.chat.quoted_text = None;
         self.chat.close_mention();

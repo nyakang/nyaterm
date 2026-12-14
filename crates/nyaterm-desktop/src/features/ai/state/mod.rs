@@ -15,6 +15,7 @@ mod panel;
 pub(in crate::features) mod pending;
 mod presentation;
 mod providers;
+pub(super) mod references;
 mod settings;
 
 pub(in crate::features) use chat::AiChatLaunch;
@@ -39,6 +40,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 pub(in crate::features) struct AiFeatureState {
+    pub(in crate::features) skills: super::skills::AiSkillsState,
     settings: AiSettingsState,
     chat: AiChatState,
     active_scope_key: String,
@@ -84,6 +86,7 @@ impl AiFeatureState {
         let default_agent_kind = settings.default_agent_kind.clone();
         let last_agent_kind_seed = default_agent_kind.clone();
         Self {
+            skills: Default::default(),
             settings: AiSettingsState {
                 agent_editor: Default::default(),
                 providers: ProviderSettingsView::default(),
@@ -116,6 +119,7 @@ impl AiFeatureState {
                 session_id: chat_session_id,
                 run_mode: default_mode,
                 agent_kind: default_agent_kind,
+                references: Default::default(),
                 attachments: Default::default(),
                 prompt_draft: String::new(),
                 target_session_ids: Vec::new(),

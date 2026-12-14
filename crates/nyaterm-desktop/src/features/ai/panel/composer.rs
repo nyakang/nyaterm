@@ -155,6 +155,7 @@ impl AiPanel {
             nyaterm_ai_gpui::composer::session_controls(mode_controls.into_any_element());
 
         let prompt_index = usize::from(snapshot.quoted_text.is_some())
+            + usize::from(!snapshot.note_refs.is_empty())
             + usize::from(!snapshot.target_sessions.is_empty())
             + usize::from(!snapshot.attachments.is_empty());
         let body_entity = cx.weak_entity();
@@ -196,6 +197,28 @@ impl AiPanel {
                         cx.notify();
                     })
                 });
+            })
+            .when(!snapshot.note_refs.is_empty(), |this| {
+                this.child(div().flex().flex_wrap().gap_1().children(
+                    snapshot.note_refs.iter().map(|(id, title)| {
+                        let open = id.clone();
+                        let remove = id.clone();
+                        nyaterm_ai_gpui::knowledge::note_chip(
+                            id,
+                            title,
+                            cx.listener(move |panel, _, _, cx| {
+                                panel
+                                    .with_app(cx, |app, cx| app.open_note_editor(open.clone(), cx));
+                            }),
+                            cx.listener(move |panel, _, _, cx| {
+                                panel.with_app(cx, |app, cx| {
+                                    app.ai.toggle_note_ref(remove.clone(), String::new());
+                                    app.defer_ai_panel_snapshot_flush(cx);
+                                });
+                            }),
+                        )
+                    }),
+                ))
             })
             .when_some(snapshot.quoted_text.clone(), |this, quoted_text| {
                 this.child(self.ai_quote_bar(palette, quoted_text, cx))

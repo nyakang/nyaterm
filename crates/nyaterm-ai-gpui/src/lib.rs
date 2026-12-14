@@ -16,4 +16,5 @@ pub mod tool_call;
 
 pub mod attachments;
 
+pub mod knowledge;
 pub mod transcript;

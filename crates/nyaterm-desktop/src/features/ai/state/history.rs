@@ -198,6 +198,7 @@ impl AiFeatureState {
             Ok(messages) => {
                 if !self.restore_archived_session(&target_session_id) {
                     self.archive_current_session();
+                    self.chat.references = Default::default();
                     self.chat.attachments = Default::default();
                 }
                 self.chat.session_id = target_session_id;
@@ -245,6 +246,7 @@ impl AiFeatureState {
                 self.release_ai_session(session_id);
                 if self.chat.session_id == session_id {
                     self.chat.messages.clear();
+                    self.chat.references = Default::default();
                     self.chat.attachments = Default::default();
                     self.chat.command_cards.clear();
                     self.chat.streaming_assistant_id = None;
@@ -284,6 +286,7 @@ impl AiFeatureState {
                 self.archived_sessions.clear();
                 for state in self.inactive_scopes.values_mut() {
                     state.chat.messages.clear();
+                    state.chat.references = Default::default();
                     state.chat.attachments = Default::default();
                     state.chat.command_cards.clear();
                     state.chat.session_id = format!("ai-session-{}", uuid());
@@ -291,6 +294,7 @@ impl AiFeatureState {
                 }
                 if self.chat.session_id == source_session_id {
                     self.chat.messages.clear();
+                    self.chat.references = Default::default();
                     self.chat.attachments = Default::default();
                     self.chat.command_cards.clear();
                     self.chat.streaming_assistant_id = None;

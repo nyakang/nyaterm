@@ -1263,45 +1263,69 @@ impl NyaTermApp {
                     div()
                         .flex()
                         .items_center()
-                        .gap_1()
+                        // Four buttons share a 160px floating header with the close control.
+                        .gap_0()
                         // Header triggers are part of their open popover. Keep
                         // their mouse-down away from the root outside-click
                         // handler so a second click can toggle the menu closed.
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(header_svg_icon_button(
-                            self.effective_ui_metrics(),
-                            palette,
-                            "ai-header-history-toggle",
-                            "icons/ai/history.svg",
-                            t!("ai.history"),
-                            true,
-                            cx.listener(|this, _, window, cx| {
-                                this.toggle_ai_history(window, cx);
-                            }),
-                        ))
-                        .child(header_svg_icon_button(
-                            self.effective_ui_metrics(),
-                            palette,
-                            "ai-header-open-settings",
-                            "icons/ai/settings.svg",
-                            t!("ai.settings"),
-                            true,
-                            cx.listener(|this, _, _, cx| {
-                                this.ai.close_transient_menus();
-                                this.open_settings_page(Some(SettingsTab::AiGeneral), cx);
-                            }),
-                        ))
-                        .child(header_svg_icon_button(
-                            self.effective_ui_metrics(),
-                            palette,
-                            "ai-header-new-chat",
-                            "icons/ai/new.svg",
-                            t!("ai.newChat"),
-                            !ai_running,
-                            cx.listener(|this, _, _, cx| {
-                                this.start_new_ai_chat(cx);
-                            }),
-                        ))
+                        .child(
+                            header_svg_icon_button(
+                                self.effective_ui_metrics(),
+                                palette,
+                                "ai-header-history-toggle",
+                                "icons/ai/history.svg",
+                                t!("ai.history"),
+                                true,
+                                cx.listener(|this, _, window, cx| {
+                                    this.toggle_ai_history(window, cx);
+                                }),
+                            )
+                            .w(px(22.)),
+                        )
+                        .child(
+                            header_svg_icon_button(
+                                self.effective_ui_metrics(),
+                                palette,
+                                "ai-header-skills",
+                                "icons/menu/book.svg",
+                                t!("skills.library"),
+                                true,
+                                cx.listener(|this, _, window, cx| {
+                                    this.open_skills(None, window, cx)
+                                }),
+                            )
+                            .w(px(22.)),
+                        )
+                        .child(
+                            header_svg_icon_button(
+                                self.effective_ui_metrics(),
+                                palette,
+                                "ai-header-open-settings",
+                                "icons/ai/settings.svg",
+                                t!("ai.settings"),
+                                true,
+                                cx.listener(|this, _, _, cx| {
+                                    this.ai.close_transient_menus();
+                                    this.open_settings_page(Some(SettingsTab::AiGeneral), cx);
+                                }),
+                            )
+                            .w(px(22.)),
+                        )
+                        .child(
+                            header_svg_icon_button(
+                                self.effective_ui_metrics(),
+                                palette,
+                                "ai-header-new-chat",
+                                "icons/ai/new.svg",
+                                t!("ai.newChat"),
+                                !ai_running,
+                                cx.listener(|this, _, _, cx| {
+                                    this.start_new_ai_chat(cx);
+                                }),
+                            )
+                            .w(px(22.)),
+                        )
                         .into_any_element(),
                 )
             }
@@ -1784,6 +1808,7 @@ mod tests {
                 let mut previous_right = title.right();
                 for id in [
                     "ai-header-history-toggle",
+                    "ai-header-skills",
                     "ai-header-open-settings",
                     "ai-header-new-chat",
                 ] {
@@ -2006,6 +2031,7 @@ mod tests {
                 );
                 for id in [
                     "ai-header-history-toggle",
+                    "ai-header-skills",
                     "ai-header-open-settings",
                     "ai-header-new-chat",
                 ] {

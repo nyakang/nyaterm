@@ -19,6 +19,7 @@ pub enum AgentTool {
     SftpStat,
     SftpReadText,
     ToolOutputRead,
+    LoadSkill,
     RequestUserInput,
     UpdatePlan,
     FinalAnswer,
@@ -34,6 +35,7 @@ impl AgentTool {
             Self::SftpList => "sftp_list",
             Self::SftpStat => "sftp_stat",
             Self::SftpReadText => "sftp_read_text",
+            Self::LoadSkill => "load_skill",
             Self::ToolOutputRead => "tool_output_read",
             Self::RequestUserInput => "request_user_input",
             Self::UpdatePlan => "update_plan",
@@ -101,11 +103,17 @@ impl AgentToolRegistry {
             .is_some_and(|context| context.remaining_steps == 0)
         {
             &[AgentTool::FinalAnswer]
+        } else if request.mode == AiMode::Agent
+            && request.agent_kind == crate::ai::AiAgentKind::Nyaterm
+            && matches!(&request.options.skill,Some(crate::ai::skills::SkillContext::Available(docs)) if !docs.is_empty())
+        {
+            Self::ALL_TOOLS
         } else {
             Self::TOOLS
         }
     }
-    pub const TOOLS: &'static [AgentTool] = &[
+    pub const TOOLS: &'static [AgentTool] = Self::ALL_TOOLS.split_at(Self::ALL_TOOLS.len() - 1).0;
+    const ALL_TOOLS: &'static [AgentTool] = &[
         AgentTool::GetEnvironment,
         AgentTool::SessionGet,
         AgentTool::TerminalExecute,
@@ -117,6 +125,7 @@ impl AgentToolRegistry {
         AgentTool::RequestUserInput,
         AgentTool::UpdatePlan,
         AgentTool::FinalAnswer,
+        AgentTool::LoadSkill,
     ];
 
     pub fn schema(tool: AgentTool) -> Value {
@@ -124,6 +133,9 @@ impl AgentToolRegistry {
             tool_input_schema(tool.name()).expect("registered capability schema")
         } else {
             match tool {
+                AgentTool::LoadSkill => {
+                    json!({"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false})
+                }
                 AgentTool::RequestUserInput => json!({"type":"object", "properties": {
                     "questions": {"type":"array", "minItems":1, "maxItems":3, "items": {
                         "type":"object", "properties": {"id":{"type":"string"},
@@ -170,6 +182,9 @@ impl AgentToolRegistry {
             return definition.description;
         }
         match tool {
+            AgentTool::LoadSkill => {
+                "Load the named Skill from the offered catalog for this task. This does not grant approval."
+            }
             AgentTool::RequestUserInput => {
                 "Ask the user for missing information and wait for their answers in this run."
             }
@@ -253,7 +268,7 @@ impl AgentToolRegistry {
             ),
             _ => return Err(invalid("invalid risk level".into())),
         };
-        let tool = Self::TOOLS
+        let tool = Self::ALL_TOOLS
             .iter()
             .copied()
             .find(|tool| tool.name() == name)
@@ -285,6 +300,17 @@ impl AgentToolRegistry {
                 .map_err(|_| "invalid capability arguments".into());
         }
         match call.tool {
+            AgentTool::LoadSkill => {
+                if call.arguments.as_object().is_some_and(|o| o.len() == 1)
+                    && call.arguments["name"]
+                        .as_str()
+                        .is_some_and(crate::ai::skills::valid_name)
+                {
+                    Ok(())
+                } else {
+                    Err("invalid skill name".into())
+                }
+            }
             AgentTool::UpdatePlan => serde_json::from_value::<AgentPlan>(call.arguments.clone())
                 .map_err(|_| "invalid plan".to_string())?
                 .validate(),

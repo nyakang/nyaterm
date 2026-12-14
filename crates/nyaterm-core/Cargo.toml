@@ -39,6 +39,7 @@ regex.workspace = true
 rusty-leveldb.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+serde_yaml_ng = "0.10"
 semver.workspace = true
 sha1.workspace = true
 sha2.workspace = true
