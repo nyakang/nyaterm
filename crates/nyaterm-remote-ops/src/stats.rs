@@ -1818,6 +1818,17 @@ mod tests {
                 "QNAP QTS 5.1.2",
             ),
             (
+                "qnap-qts-model",
+                vec![
+                    ("etc/os-release", debian),
+                    (
+                        "etc/config/uLinux.conf",
+                        "[System]\nModel = TS-X51\nVersion = 5.2.11\nBuild Number = 20261114\n",
+                    ),
+                ],
+                "QNAP QTS 5.2.11",
+            ),
+            (
                 "qnap-qutscloud",
                 vec![
                     ("etc/os-release", debian),
