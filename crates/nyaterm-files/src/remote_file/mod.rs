@@ -1790,7 +1790,7 @@ impl FileCopyRequest {
                 FileTransferEndpoint::Local(source),
                 FileTransferEndpoint::Remote { service, path },
             ) => {
-                let Some(path) = resolve_copy_remote_target(
+                let Some(RemoteCopyTarget { path, .. }) = resolve_copy_remote_target(
                     &source.to_string_lossy(),
                     source.is_dir(),
                     &service,
@@ -1872,7 +1872,7 @@ impl FileCopyRequest {
             ) => {
                 let source_is_directory =
                     source.remote_file_properties(&source_path)?.is_directory();
-                let Some(destination_path) = resolve_copy_remote_target(
+                let Some(target) = resolve_copy_remote_target(
                     &source_path.display_path,
                     source_is_directory,
                     &destination,
@@ -1895,7 +1895,7 @@ impl FileCopyRequest {
                     let bytes = source.sftp()?.copy_remote_path_to(
                         &source_path,
                         &destination.sftp()?,
-                        &destination_path,
+                        &target,
                         control,
                         options.transfer_options().clone(),
                         progress.clone(),
@@ -1904,10 +1904,11 @@ impl FileCopyRequest {
                         retained_backups: Vec::new(),
                         bytes,
                         used_local_staging: false,
-                        destination_path: destination_path.display_path,
+                        destination_path: target.path.display_path,
                         copied: true,
                     });
                 }
+                let destination_path = target.path;
                 let staging = RemoteCopyStaging::new()?;
                 let local = staging.path().join("payload");
                 let downloaded = source.download_remote_path_with_progress_and_path_options(
@@ -2124,6 +2125,14 @@ fn resolve_copy_local_target(
     }
 }
 
+/// Only an explicit overwrite decision permits replacing an existing target.
+/// A new or auto-renamed path must not gain that permission during the copy.
+#[derive(Clone)]
+pub(crate) struct RemoteCopyTarget<P> {
+    pub(crate) path: P,
+    pub(crate) overwrite: bool,
+}
+
 fn resolve_copy_remote_target(
     source_path: &str,
     source_is_directory: bool,
@@ -2131,7 +2140,7 @@ fn resolve_copy_remote_target(
     requested: &RemoteFilePath,
     options: &SftpPathTransferOptions,
     direction: SftpTransferDirection,
-) -> anyhow::Result<Option<RemoteFilePath>> {
+) -> anyhow::Result<Option<RemoteCopyTarget<RemoteFilePath>>> {
     let parent = requested.parent()?;
     // A denied stat is not proof that a target is absent. Listing the parent
     // also preserves opaque child identities and reports permission/disconnect errors.
@@ -2146,7 +2155,10 @@ fn resolve_copy_remote_target(
         })
     };
     if !exists(requested) {
-        return Ok(Some(requested.clone()));
+        return Ok(Some(RemoteCopyTarget {
+            path: requested.clone(),
+            overwrite: false,
+        }));
     }
     match duplicate_decision(
         options.duplicate_policy(),
@@ -2156,7 +2168,10 @@ fn resolve_copy_remote_target(
         &requested.display_path,
         source_is_directory,
     )? {
-        SftpDuplicateDecision::Overwrite => Ok(Some(requested.clone())),
+        SftpDuplicateDecision::Overwrite => Ok(Some(RemoteCopyTarget {
+            path: requested.clone(),
+            overwrite: true,
+        })),
         SftpDuplicateDecision::Skip => Ok(None),
         SftpDuplicateDecision::Rename => {
             for index in 1.. {
@@ -2167,7 +2182,10 @@ fn resolve_copy_remote_target(
                 );
                 let candidate = service.child_path(&parent, &format!("{name} ({index})"))?;
                 if !exists(&candidate) {
-                    return Ok(Some(candidate));
+                    return Ok(Some(RemoteCopyTarget {
+                        path: candidate,
+                        overwrite: false,
+                    }));
                 }
             }
             unreachable!()
