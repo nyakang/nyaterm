@@ -104,6 +104,28 @@ pub(crate) struct ForwardedTcpIpChannel {
     pub(crate) originator_port: u32,
 }
 
+/// Automatic recovery must not repeat rejected credentials or trust prompts.
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+pub(crate) struct SshLoginFailure(anyhow::Error);
+
+fn login_failure(error: anyhow::Error) -> anyhow::Error {
+    if is_agent_retry(&error) {
+        error
+    } else {
+        SshLoginFailure(error).into()
+    }
+}
+
+fn transport_error(context: &str, error: russh::Error) -> anyhow::Error {
+    let failure = anyhow::anyhow!("{context}: {error}");
+    if matches!(error, russh::Error::UnknownKey) {
+        SshLoginFailure(failure).into()
+    } else {
+        failure
+    }
+}
+
 pub(crate) type SshHandleChain = (
     client::Handle<SshClientHandler>,
     Vec<client::Handle<SshClientHandler>>,
@@ -540,9 +562,10 @@ pub(crate) fn open_authenticated_ssh_handle_with_sender_registry(
                             agent_attempt += 1;
                         }
                         Err(error) if is_agent_retry(&error) => {
-                            return Err(anyhow::anyhow!(
+                            return Err(SshLoginFailure(anyhow::anyhow!(
                                 "SSH Agent authentication failed after {agent_attempt} attempts"
-                            ));
+                            ))
+                            .into());
                         }
                         result => return result,
                     }
@@ -612,7 +635,8 @@ pub(crate) async fn open_authenticated_ssh_handle_once(
             agent_attempt,
             Arc::clone(&shell_environment),
         )
-        .await?;
+        .await
+        .map_err(login_failure)?;
         tracing::debug!(
             stage = "authentication",
             elapsed_ms = auth_started.elapsed().as_millis(),
@@ -648,7 +672,9 @@ pub(crate) async fn open_authenticated_ssh_handle_once(
     );
 
     let auth_started = Instant::now();
-    authenticate_ssh(&mut handle, config, agent_attempt, shell_environment).await?;
+    authenticate_ssh(&mut handle, config, agent_attempt, shell_environment)
+        .await
+        .map_err(login_failure)?;
     tracing::debug!(
         stage = "authentication",
         elapsed_ms = auth_started.elapsed().as_millis(),
@@ -685,7 +711,7 @@ pub(crate) async fn connect_ssh_transport(
             handler,
         )
         .await
-        .map_err(|error| anyhow::anyhow!("SSH connection failed: {error}"));
+        .map_err(|error| transport_error("SSH connection failed", error));
     };
 
     match proxy.protocol.as_str() {
@@ -710,7 +736,7 @@ pub(crate) async fn connect_ssh_transport(
             .map_err(|error| anyhow::anyhow!("SOCKS5 proxy connection failed: {error}"))?;
             client::connect_stream(ssh_client_config(config)?, stream.into_inner(), handler)
                 .await
-                .map_err(|error| anyhow::anyhow!("SSH connection via SOCKS5 proxy failed: {error}"))
+                .map_err(|error| transport_error("SSH connection via SOCKS5 proxy failed", error))
         }
         "http" => {
             let proxy_addr = format!("{}:{}", proxy.host, proxy.port);
@@ -731,7 +757,7 @@ pub(crate) async fn connect_ssh_transport(
             .map_err(|error| anyhow::anyhow!("HTTP proxy tunnel failed: {error}"))?;
             client::connect_stream(ssh_client_config(config)?, stream, handler)
                 .await
-                .map_err(|error| anyhow::anyhow!("SSH connection via HTTP proxy failed: {error}"))
+                .map_err(|error| transport_error("SSH connection via HTTP proxy failed", error))
         }
         "proxycommand" => {
             let stream = open_proxy_command_stream(
@@ -743,7 +769,7 @@ pub(crate) async fn connect_ssh_transport(
             .await?;
             client::connect_stream(ssh_client_config(config)?, stream, handler)
                 .await
-                .map_err(|error| anyhow::anyhow!("SSH connection via ProxyCommand failed: {error}"))
+                .map_err(|error| transport_error("SSH connection via ProxyCommand failed", error))
         }
         other => anyhow::bail!("unsupported SSH proxy protocol '{other}'"),
     }

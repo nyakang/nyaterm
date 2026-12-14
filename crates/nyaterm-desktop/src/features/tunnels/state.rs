@@ -3,22 +3,22 @@ use std::sync::Arc;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 
 use nyaterm_core::{ProxyConfig, ProxyGroup, TunnelConfig, TunnelGroup, uuid};
-use nyaterm_transport::{SshTunnelInfo, SshTunnelManager};
+use nyaterm_transport::{SshTunnelInfo, SshTunnelManager, SshTunnelStatus};
 
 use super::batch::{
     TunnelBatchAction, TunnelBatchBegin, TunnelBatchCoordinator, TunnelBatchDispatch,
     TunnelBatchMember, TunnelBatchProgress, TunnelBatchReport, TunnelRuntimeState,
 };
 use crate::features::formatting::tunnel_name;
-use crate::features::runtime_jobs::TunnelJobResult;
+use crate::features::runtime_jobs::TunnelEvent;
 
 pub(in crate::features) struct TunnelFeatureState {
     catalog: TunnelCatalogState,
     manager: Arc<SshTunnelManager>,
-    tx: UnboundedSender<TunnelJobResult>,
+    tx: UnboundedSender<TunnelEvent>,
     /// Taken once by `NyaTermApp::start_tunnel_event_drain`, which owns
     /// delivery from then on. `None` afterwards, so a second start is a no-op.
-    rx: Option<UnboundedReceiver<TunnelJobResult>>,
+    rx: Option<UnboundedReceiver<TunnelEvent>>,
     pending: Vec<String>,
     batches: TunnelBatchCoordinator,
 }
@@ -91,7 +91,7 @@ impl TunnelFeatureState {
         }
     }
 
-    pub(in crate::features) fn job_sender(&self) -> UnboundedSender<TunnelJobResult> {
+    pub(in crate::features) fn job_sender(&self) -> UnboundedSender<TunnelEvent> {
         self.tx.clone()
     }
 
@@ -331,8 +331,8 @@ impl TunnelFeatureState {
         removal.deleted_proxy_ids
     }
 
-    pub(in crate::features) fn open_tunnels(&self) -> Vec<SshTunnelInfo> {
-        self.manager.list().unwrap_or_default()
+    pub(in crate::features) fn tunnel_snapshots(&self) -> Vec<(SshTunnelInfo, SshTunnelStatus)> {
+        self.manager.snapshots().unwrap_or_default()
     }
 
     pub(in crate::features) fn open_count(&self) -> usize {
@@ -343,7 +343,7 @@ impl TunnelFeatureState {
     }
 
     pub(in crate::features) fn is_open(&self, tunnel_id: &str) -> bool {
-        self.manager.is_open(tunnel_id).unwrap_or(false)
+        self.manager.is_active(tunnel_id).unwrap_or(false)
     }
 
     pub(in crate::features) fn close_now(&self, tunnel_id: &str) -> anyhow::Result<()> {
@@ -376,7 +376,7 @@ impl TunnelFeatureState {
 
     pub(in crate::features) fn take_event_receiver(
         &mut self,
-    ) -> Option<UnboundedReceiver<TunnelJobResult>> {
+    ) -> Option<UnboundedReceiver<TunnelEvent>> {
         self.rx.take()
     }
 
@@ -401,7 +401,7 @@ impl TunnelFeatureState {
     ) -> TunnelRuntimeState {
         if pending.iter().any(|id| id == tunnel_id) {
             TunnelRuntimeState::Pending
-        } else if manager.is_open(tunnel_id).unwrap_or(false) {
+        } else if manager.is_active(tunnel_id).unwrap_or(false) {
             TunnelRuntimeState::Open
         } else {
             TunnelRuntimeState::Closed
@@ -486,7 +486,7 @@ impl TunnelFeatureState {
 mod tests {
     use nyaterm_core::{ProxyConfig, ProxyGroup, TunnelConfig, TunnelGroup};
 
-    use crate::features::runtime_jobs::TunnelJobResult;
+    use crate::features::runtime_jobs::TunnelEvent;
 
     use super::{TunnelCatalogState, TunnelFeatureState};
 
@@ -509,13 +509,16 @@ mod tests {
             .expect("tunnel events should be owned by the state");
         tunnels
             .job_sender()
-            .unbounded_send(TunnelJobResult {
+            .unbounded_send(TunnelEvent::JobFinished {
                 tunnel_id: "tunnel-1".to_string(),
                 result: Err("failed".to_string()),
             })
             .expect("tunnel event channel should stay connected");
         let event = rx.try_recv().expect("the tunnel event should be queued");
-        tunnels.finish_job(&event.tunnel_id);
+        let TunnelEvent::JobFinished { tunnel_id, .. } = event else {
+            panic!("expected the job result");
+        };
+        tunnels.finish_job(&tunnel_id);
 
         assert_eq!(tunnels.pending_count(), 0);
         assert!(!tunnels.is_pending("tunnel-1"));

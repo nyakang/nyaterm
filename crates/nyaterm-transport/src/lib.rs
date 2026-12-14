@@ -115,7 +115,9 @@ mod ssh_shell_integration;
 mod tunnel;
 mod x11;
 
-pub use tunnel::{SshTunnelConfig, SshTunnelInfo, SshTunnelManager, SshTunnelMode};
+pub use tunnel::{
+    SshTunnelConfig, SshTunnelInfo, SshTunnelManager, SshTunnelMode, SshTunnelStatus,
+};
 pub use x11::{
     X11AuthRewriter, X11DisplayTarget, X11ForwardingConfig, effective_x11_display,
     prepare_x11_forwarding, resolve_x11_display_spec, resolve_x11_display_targets,

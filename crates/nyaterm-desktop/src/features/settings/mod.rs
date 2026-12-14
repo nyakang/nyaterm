@@ -3,6 +3,7 @@
 mod catalog;
 mod config_runtime;
 mod configuration_replacement;
+pub(in crate::features) mod key_tools;
 mod lock_diagnostics_runtime;
 mod security_runtime;
 mod security_state;
