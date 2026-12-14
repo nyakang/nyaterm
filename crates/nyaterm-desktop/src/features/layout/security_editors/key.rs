@@ -7,9 +7,7 @@ use nyaterm_ui::{
 use rust_i18n::t;
 
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
-use crate::models::{
-    SecurityKeyEditorState, SecurityKeyGeneratedSummary, SecurityKeySourceMode,
-};
+use crate::models::{SecurityKeyEditorState, SecurityKeyGeneratedSummary, SecurityKeySourceMode};
 use crate::widgets::small_button;
 
 use super::super::view_helpers::security_editor_field;
@@ -303,8 +301,9 @@ impl NyaTermApp {
                                     div().min_w_0().flex_1().child(
                                         NyaTabs::new("ssh-algorithm")
                                             .items(
-                                                ["Ed25519", "RSA"]
-                                                    .map(|label| NyaTabItem::new(label).disabled(busy)),
+                                                ["Ed25519", "RSA"].map(|label| {
+                                                    NyaTabItem::new(label).disabled(busy)
+                                                }),
                                             )
                                             .selected_index(usize::from(rsa))
                                             .on_select(cx.listener(|app, index, _, cx| {
@@ -321,11 +320,9 @@ impl NyaTermApp {
                                     row.child(
                                         div().w(px(160.)).child(
                                             NyaTabs::new("ssh-bits")
-                                                .items(
-                                                    ["3072", "4096"].map(|label| {
-                                                        NyaTabItem::new(label).disabled(busy)
-                                                    }),
-                                                )
+                                                .items(["3072", "4096"].map(|label| {
+                                                    NyaTabItem::new(label).disabled(busy)
+                                                }))
                                                 .selected_index(usize::from(
                                                     editor.algorithm == SshKeyAlgorithm::Rsa4096,
                                                 ))
@@ -406,9 +403,9 @@ impl NyaTermApp {
                             .child(
                                 NyaTabs::new("ssh-format")
                                     .items(
-                                        formats
-                                            .iter()
-                                            .map(|(_, label)| NyaTabItem::new(*label).disabled(busy)),
+                                        formats.iter().map(|(_, label)| {
+                                            NyaTabItem::new(*label).disabled(busy)
+                                        }),
                                     )
                                     .selected_index(format_index)
                                     .on_select(cx.listener(move |app, index: &usize, _, cx| {
@@ -620,12 +617,7 @@ impl NyaTermApp {
         }
 
         root.when_some(editor.error, |this, error| {
-            this.child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(palette.danger))
-                    .child(error),
-            )
+            this.child(div().text_xs().text_color(rgb(palette.danger)).child(error))
         })
     }
 
@@ -642,7 +634,7 @@ impl NyaTermApp {
             SshKeyAlgorithm::Rsa3072 => "RSA 3072",
             SshKeyAlgorithm::Rsa4096 => "RSA 4096",
         };
-        let formats = vec![
+        let formats = [
             (
                 SshPrivateKeyFormat::Original,
                 t!("securityAuth.originalKey").into_owned(),
@@ -760,9 +752,9 @@ impl NyaTermApp {
                     .child(
                         NyaTabs::new("ssh-format")
                             .items(
-                                formats
-                                    .iter()
-                                    .map(|(_, label)| NyaTabItem::new(label.clone()).disabled(busy)),
+                                formats.iter().map(|(_, label)| {
+                                    NyaTabItem::new(label.clone()).disabled(busy)
+                                }),
                             )
                             .selected_index(format_index)
                             .on_select(cx.listener(move |app, index: &usize, _, cx| {
@@ -787,12 +779,7 @@ impl NyaTermApp {
                 ))
             })
             .when_some(editor.error, |this, error| {
-                this.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(palette.danger))
-                        .child(error),
-                )
+                this.child(div().text_xs().text_color(rgb(palette.danger)).child(error))
             })
             .when(summary.exported, |this| {
                 this.child(
