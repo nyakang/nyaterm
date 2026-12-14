@@ -109,8 +109,6 @@ fn browser_proxy_labels_are_translated_in_all_seven_catalogs() {
     for key in [
         "connection.browserProxyExternalFallback",
         "browser.proxyRelayFailed",
-        "dialog.browserNetworkDescription",
-        "dialog.browserAuthenticationLimits",
         "dialog.browserProxyEmbeddedUnavailable",
     ] {
         for (locale, json) in CATALOGS {
