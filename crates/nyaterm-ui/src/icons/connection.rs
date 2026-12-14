@@ -132,6 +132,14 @@ const SYSTEM_ICONS: &[(&str, IconDef)] = &[
         IconDef::full_color("color/os/truenas-core.svg"),
     ),
     ("casaos", IconDef::full_color("color/os/casaos.svg")),
+    ("unraid", IconDef::full_color("color/os/unraid.svg")),
+    ("synology", IconDef::full_color("color/os/synology.svg")),
+    ("qnap", IconDef::full_color("color/os/qnap.svg")),
+    (
+        "openmediavault",
+        IconDef::full_color("color/os/openmediavault.svg"),
+    ),
+    ("proxmox", IconDef::full_color("color/os/proxmox.svg")),
     ("ubuntu", IconDef::full_color("color/os/ubuntu.svg")),
     ("debian", IconDef::full_color("color/os/debian.svg")),
     ("centos", IconDef::full_color("color/os/centos.svg")),
@@ -405,6 +413,11 @@ mod tests {
             "truenas-scale",
             "truenas-core",
             "casaos",
+            "unraid",
+            "synology",
+            "qnap",
+            "openmediavault",
+            "proxmox",
         ];
         let mut paths: Vec<_> = distros
             .iter()
