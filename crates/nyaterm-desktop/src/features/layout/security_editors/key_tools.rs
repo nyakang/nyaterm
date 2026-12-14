@@ -1,9 +1,8 @@
 use gpui::{AnyElement, Context, Entity, Window, div, prelude::*, px, rgb};
-use nyaterm_core::SecretString;
-use nyaterm_transport::ssh_keys::{SshKeyAlgorithm, SshPrivateKeyFormat};
+use nyaterm_transport::ssh_keys::SshPrivateKeyFormat;
 use nyaterm_ui::{
-    NyaButton, NyaButtonVariant, NyaCheckbox, NyaDialogWindowExt as _, NyaInputShell,
-    NyaInputState, NyaScrollable, NyaSelectableText, NyaTabItem, NyaTabs,
+    NyaButton, NyaButtonVariant, NyaDialogWindowExt as _, NyaInputShell, NyaInputState,
+    NyaScrollable, NyaTabItem, NyaTabs,
 };
 use rust_i18n::t;
 
@@ -20,8 +19,6 @@ impl NyaTermApp {
         };
         let palette = self.theme_palette();
         let busy = state.busy;
-        let generating = state.generating();
-        let protected = !SecretString::from(state.password.read(cx).value(cx)).is_empty();
         let field = |id: &'static str, label: String, input: &Entity<NyaInputState>| {
             div().w_full().flex().flex_col().gap_1().child(label).child(
                 div()
@@ -30,6 +27,18 @@ impl NyaTermApp {
                     .child(NyaInputShell::new(id, input).height(px(32.))),
             )
         };
+        let formats = vec![
+            (
+                SshPrivateKeyFormat::Original,
+                t!("securityAuth.originalKey").into_owned(),
+            ),
+            (SshPrivateKeyFormat::OpenSsh, "OpenSSH".to_string()),
+            (SshPrivateKeyFormat::Pkcs8Pem, "PKCS#8 PEM".to_string()),
+        ];
+        let index = formats
+            .iter()
+            .position(|(f, _)| *f == state.format)
+            .unwrap_or_default();
         let mut body = div()
             .id("ssh-key-tools")
             .flex()
@@ -41,159 +50,10 @@ impl NyaTermApp {
             ))
             .overflow_y_scrollbar()
             .text_xs()
-            .text_color(rgb(palette.text));
-        if generating {
-            let rsa = state.algorithm != SshKeyAlgorithm::Ed25519;
-            body = body
-                .child(field(
-                    "ssh-name",
-                    t!("settings.keyName").into_owned(),
-                    &state.name,
-                ))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            NyaTabs::new("ssh-algorithm")
-                                .items(
-                                    ["Ed25519", "RSA"].map(|s| NyaTabItem::new(s).disabled(busy)),
-                                )
-                                .selected_index(usize::from(rsa))
-                                .on_select(cx.listener(|app, index, _, cx| {
-                                    if let Some(s) = &mut app.security.key_tools {
-                                        s.algorithm = if *index == 0 {
-                                            SshKeyAlgorithm::Ed25519
-                                        } else {
-                                            SshKeyAlgorithm::Rsa3072
-                                        };
-                                        cx.notify();
-                                    }
-                                })),
-                        )
-                        .when(rsa, |row| {
-                            row.child(
-                                NyaTabs::new("ssh-bits")
-                                    .items(
-                                        ["3072", "4096"].map(|s| NyaTabItem::new(s).disabled(busy)),
-                                    )
-                                    .selected_index(usize::from(
-                                        state.algorithm == SshKeyAlgorithm::Rsa4096,
-                                    ))
-                                    .on_select(cx.listener(|app, index, _, cx| {
-                                        if let Some(s) = &mut app.security.key_tools {
-                                            s.algorithm = if *index == 0 {
-                                                SshKeyAlgorithm::Rsa3072
-                                            } else {
-                                                SshKeyAlgorithm::Rsa4096
-                                            };
-                                            cx.notify();
-                                        }
-                                    })),
-                            )
-                        }),
-                )
-                .child(field(
-                    "ssh-comment",
-                    t!("securityAuth.keyComment").into_owned(),
-                    &state.comment,
-                ))
-                .child(field(
-                    "ssh-password",
-                    t!("settings.passphrase").into_owned(),
-                    &state.password,
-                ));
-            if protected {
-                body = body
-                    .child(field(
-                        "ssh-confirm",
-                        t!("securityAuth.confirmKeyPassword").into_owned(),
-                        &state.confirm,
-                    ))
-                    .child(
-                        NyaCheckbox::new("ssh-remember")
-                            .label(t!("securityAuth.rememberKeyPassword"))
-                            .checked(state.remember)
-                            .disabled(busy)
-                            .on_click(cx.listener(|app, _, _, cx| {
-                                if let Some(s) = &mut app.security.key_tools {
-                                    s.remember = !s.remember;
-                                    cx.notify();
-                                }
-                            })),
-                    );
-            }
-            body = body.child(
-                NyaCheckbox::new("ssh-file")
-                    .label(t!("securityAuth.alsoSaveKey"))
-                    .checked(state.save_file)
-                    .disabled(busy)
-                    .on_click(cx.listener(|app, _, _, cx| {
-                        if let Some(s) = &mut app.security.key_tools {
-                            s.save_file = !s.save_file;
-                            cx.notify();
-                        }
-                    })),
-            );
-        } else if let Some(summary) = &state.summary {
-            let algorithm = match state.algorithm {
-                SshKeyAlgorithm::Ed25519 => "Ed25519",
-                SshKeyAlgorithm::Rsa3072 => "RSA 3072",
-                SshKeyAlgorithm::Rsa4096 => "RSA 4096",
-            };
-            let public = summary.public.clone();
-            body = body
-                .child(t!("securityAuth.keyGenerated"))
-                .child(format!("{} · {algorithm}", summary.name))
-                .child(NyaSelectableText::new(
-                    "ssh-fingerprint",
-                    summary.fingerprint.clone(),
-                ))
-                .child(
-                    div()
-                        .id("ssh-key-preview")
-                        .max_h(px(104.))
-                        .overflow_y_scrollbar()
-                        .rounded_md()
-                        .p_2()
-                        .bg(rgb(palette.input))
-                        .child(NyaSelectableText::new("ssh-public", public.clone())),
-                )
-                .child(
-                    NyaButton::new("ssh-copy", t!("securityAuth.copyPublicKey"))
-                        .form_control()
-                        .on_click(cx.listener(move |app, _, window, cx| {
-                            app.copy_text_with_feedback_at(
-                                Some(window.window_handle()),
-                                "copy-public-key",
-                                public.clone(),
-                                cx,
-                            );
-                        })),
-                );
-        } else if let Some(target) = &state.target {
-            body = body.child(target.name.clone());
-        }
-        if !generating || state.save_file {
-            let mut formats = vec![
-                (SshPrivateKeyFormat::OpenSsh, "OpenSSH".to_string()),
-                (SshPrivateKeyFormat::Pkcs8Pem, "PKCS#8 PEM".to_string()),
-            ];
-            if !generating {
-                formats.insert(
-                    0,
-                    (
-                        SshPrivateKeyFormat::Original,
-                        t!("securityAuth.originalKey").into_owned(),
-                    ),
-                );
-            }
-            let index = formats
-                .iter()
-                .position(|(f, _)| *f == state.format)
-                .unwrap_or_default();
-            body = body.child(t!("securityAuth.privateFormat")).child(
+            .text_color(rgb(palette.text))
+            .child(state.target.name.clone())
+            .child(t!("securityAuth.privateFormat"))
+            .child(
                 NyaTabs::new("ssh-format")
                     .items(
                         formats
@@ -212,15 +72,12 @@ impl NyaTermApp {
                             cx.notify();
                         }
                     })),
+            )
+            .child(
+                div()
+                    .text_color(rgb(palette.text_muted))
+                    .child(t!("securityAuth.keyFileWarning")),
             );
-            if !generating || !protected {
-                body = body.child(
-                    div()
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("securityAuth.keyFileWarning")),
-                );
-            }
-        }
         if state.retry.is_some() {
             body = body.child(field(
                 "ssh-unlock",
@@ -231,49 +88,32 @@ impl NyaTermApp {
         if let Some(error) = &state.error {
             body = body.child(div().text_color(rgb(palette.danger)).child(error.clone()));
         } else if state.exported {
-            body = body.child(t!("securityAuth.fileSaved"));
+            body = body.child(div().text_color(rgb(palette.success)).child(t!("securityAuth.fileSaved")));
         }
-        let buttons =
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_2()
-                .justify_end()
-                .child(
-                    NyaButton::new(
-                        "ssh-close",
-                        if generating {
-                            t!("common.cancel")
-                        } else {
-                            t!("common.close")
-                        },
-                    )
+        let buttons = div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .justify_end()
+            .child(
+                NyaButton::new("ssh-close", t!("common.close"))
                     .form_control()
                     .on_click(cx.listener(|app, _, window, cx| {
                         app.security.key_tools = None;
                         window.close_nya_dialog(cx);
                         cx.notify();
                     })),
-                )
-                .when(!generating, |row| {
-                    row.child(
-                        NyaButton::new("ssh-export-public", t!("securityAuth.exportPublic"))
-                            .form_control()
-                            .disabled(busy)
-                            .on_click(cx.listener(|app, _, window, cx| {
-                                app.submit_key_tools(true, window, cx)
-                            })),
-                    )
-                })
-                .child(
-                    NyaButton::new(
-                        "ssh-submit",
-                        if generating {
-                            t!("securityAuth.generateSave")
-                        } else {
-                            t!("securityAuth.exportPrivate")
-                        },
-                    )
+            )
+            .child(
+                NyaButton::new("ssh-export-public", t!("securityAuth.exportPublic"))
+                    .form_control()
+                    .disabled(busy)
+                    .on_click(cx.listener(|app, _, window, cx| {
+                        app.submit_key_tools(true, window, cx)
+                    })),
+            )
+            .child(
+                NyaButton::new("ssh-submit", t!("securityAuth.exportPrivate"))
                     .form_control()
                     .variant(NyaButtonVariant::Primary)
                     .loading(busy)
@@ -281,7 +121,7 @@ impl NyaTermApp {
                     .on_click(
                         cx.listener(|app, _, window, cx| app.submit_key_tools(false, window, cx)),
                     ),
-                );
+            );
         div()
             .flex()
             .flex_col()

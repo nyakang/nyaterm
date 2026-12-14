@@ -13,7 +13,7 @@ use nyaterm_transport::ssh_keys::{
 use super::super::jobs::SecurityStoreProxy;
 use crate::features::settings::key_tools::KeySummary;
 
-pub(super) enum Operation {
+pub(in crate::features::settings::security_runtime) enum Operation {
     SavePublic(String),
     Generate {
         name: String,
@@ -27,19 +27,19 @@ pub(super) enum Operation {
     },
 }
 
-pub(super) struct Request {
+pub(in crate::features::settings::security_runtime) struct Request {
     pub operation: Operation,
     pub password: SecretString,
     pub format: SshPrivateKeyFormat,
 }
 
-pub(super) struct Outcome {
+pub(in crate::features::settings::security_runtime) struct Outcome {
     pub generated: Option<(Option<SshKey>, KeySummary)>,
     pub file: Result<bool, Failure>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Failure {
+pub(in crate::features::settings::security_runtime) enum Failure {
     Invalid,
     Changed,
     Password,
@@ -76,7 +76,7 @@ impl From<SshKeyError> for Failure {
     }
 }
 
-pub(super) fn validate(
+pub(in crate::features::settings::security_runtime) fn validate(
     name: &str,
     comment: &str,
     passphrase: &str,

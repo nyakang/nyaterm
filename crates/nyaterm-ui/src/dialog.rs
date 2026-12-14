@@ -217,6 +217,8 @@ impl NyaConfirmDialog {
 pub struct NyaDialogFooter {
     cancel_label: SharedString,
     action_label: SharedString,
+    leading_actions: Vec<gpui::AnyElement>,
+    show_cancel: bool,
     danger: bool,
     disabled: bool,
     action_disabled: bool,
@@ -232,12 +234,24 @@ impl NyaDialogFooter {
         Self {
             cancel_label: cancel_label.into(),
             action_label: action_label.into(),
+            leading_actions: Vec::new(),
+            show_cancel: true,
             danger: false,
             disabled: false,
             action_disabled: false,
             loading: false,
             focus_action: false,
         }
+    }
+
+    pub fn show_cancel(mut self, show: bool) -> Self {
+        self.show_cancel = show;
+        self
+    }
+
+    pub fn leading_action(mut self, action: impl IntoElement + 'static) -> Self {
+        self.leading_actions.push(action.into_any_element());
+        self
     }
 
     pub fn danger(mut self) -> Self {
@@ -272,7 +286,7 @@ impl NyaDialogFooter {
         DialogButtonProps::default()
             .cancel_text(self.cancel_label.clone())
             .ok_text(self.action_label.clone())
-            .show_cancel(true)
+            .show_cancel(self.show_cancel)
             .ok_variant(if self.danger {
                 ButtonVariant::Danger
             } else {
@@ -289,19 +303,6 @@ impl RenderOnce for NyaDialogFooter {
             ButtonVariant::Primary
         };
 
-        // Let the close primitive own activation on the button itself so
-        // native keyboard clicks cancel as well as pointer clicks do.
-        let cancel = DialogClose::new().trigger(|button| {
-            crate::button::keyboard_button(
-                button
-                    .outline()
-                    .min_w(px(80.))
-                    .h(px(34.))
-                    .label(self.cancel_label)
-                    .disabled(self.disabled)
-                    .debug_selector(|| "nya-dialog-cancel-button".to_string()),
-            )
-        });
         let action = DialogActionButton {
             label: self.action_label,
             variant: action_variant,
@@ -312,9 +313,27 @@ impl RenderOnce for NyaDialogFooter {
 
         // Keep keyed button state mounted during saves. Each action retains its
         // intrinsic width rather than inheriting the close primitive's width.
-        DialogFooter::new()
-            .child(div().flex_none().child(cancel))
-            .child(div().flex_none().child(action))
+        let mut footer = DialogFooter::new();
+        for leading in self.leading_actions {
+            footer = footer.child(div().flex_none().child(leading));
+        }
+        if self.show_cancel {
+            // Let the close primitive own activation on the button itself so
+            // native keyboard clicks cancel as well as pointer clicks do.
+            let cancel = DialogClose::new().trigger(|button| {
+                crate::button::keyboard_button(
+                    button
+                        .outline()
+                        .min_w(px(80.))
+                        .h(px(34.))
+                        .label(self.cancel_label)
+                        .disabled(self.disabled)
+                        .debug_selector(|| "nya-dialog-cancel-button".to_string()),
+                )
+            });
+            footer = footer.child(div().flex_none().child(cancel));
+        }
+        footer.child(div().flex_none().child(action))
     }
 }
 

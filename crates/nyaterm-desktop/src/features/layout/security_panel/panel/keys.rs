@@ -20,31 +20,16 @@ impl NyaTermApp {
     ) -> gpui::Stateful<gpui::Div> {
         let compact = self.security_list_compact();
         let mut body = security_auth_body_base("security-keys-body");
-        body = body.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .child(div().flex_1().min_w_0().child(security_tab_toolbar(
-                    palette,
-                    t!("securityAuth.keyManagement"),
-                    "security-add-key",
-                    t!("securityAuth.addKey"),
-                    self.security.key_editor().is_none(),
-                    cx.listener(|this, _, window, cx| {
-                        this.open_security_key_editor(None, window, cx);
-                    }),
-                )))
-                .child(
-                    nyaterm_ui::NyaIconButton::new("security-generate-key", "icons/key-round.svg")
-                        .tooltip(t!("securityAuth.generateKey"))
-                        .on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.open_key_tools(None, window, cx)
-                            }),
-                        ),
-                ),
-        );
+        body = body.child(security_tab_toolbar(
+            palette,
+            t!("securityAuth.keyManagement"),
+            "security-add-key",
+            t!("securityAuth.addKey"),
+            self.security.key_editor().is_none(),
+            cx.listener(|this, _, window, cx| {
+                this.open_security_key_editor(None, window, cx);
+            }),
+        ));
         if self.security.ssh_keys().is_empty() {
             body = body.child(empty_panel(t!("securityAuth.noKeys"), self.theme_palette()));
         } else {

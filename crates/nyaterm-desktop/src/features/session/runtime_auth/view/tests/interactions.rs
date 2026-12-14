@@ -116,13 +116,18 @@ fn key_editor_above_authentication_owns_pointer_keyboard_and_cancel() {
     });
 
     let mode = bounds(cx, "security-key-material-mode");
+    cx.simulate_click(mode.center(), Default::default());
+    draw(&app, cx);
+    app.read_with(cx, |app, _| {
+        assert!(!app.security.key_editor().unwrap().key_content_mode())
+    });
     cx.simulate_click(
         point(mode.right() - px(20.), mode.center().y),
         Default::default(),
     );
     draw(&app, cx);
     app.read_with(cx, |app, _| {
-        assert!(!app.security.key_editor().unwrap().key_content_mode)
+        assert!(app.security.key_editor().unwrap().is_generating())
     });
     cx.simulate_click(
         point(mode.left() + px(20.), mode.center().y),
@@ -176,10 +181,7 @@ fn key_editor_save_failure_keeps_draft_and_success_refreshes_authentication_choi
     click(cx, "security.editor.key-name");
     cx.simulate_input("New key");
     let mode = bounds(cx, "security-key-material-mode");
-    cx.simulate_click(
-        point(mode.right() - px(20.), mode.center().y),
-        Default::default(),
-    );
+    cx.simulate_click(mode.center(), Default::default());
     draw(&app, cx);
     click(cx, "security.editor.key-path");
     cx.simulate_input(root.path().join("missing-key").to_str().unwrap());
