@@ -6,6 +6,7 @@
 //! filesystem IO while rendering.
 
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px, rgb};
+use nyaterm_core::assets::{AssetDisplayLabels, format_bytes as core_format_bytes};
 use nyaterm_transport::networktools::{NetworkToolKind, TransferDirection, TransferSnapshot};
 use nyaterm_ui::{NyaButton, NyaScrollable, NyaSwitch, NyaTooltip};
 use rust_i18n::t;
@@ -16,6 +17,12 @@ use crate::theme::ThemePalette;
 
 /// At most ten transfer rows stay visible before the group scrolls.
 const TRANSFER_LIST_MAX_HEIGHT: f32 = 220.;
+
+/// Thin wrapper around the shared core formatter so callers can keep the
+/// plain `u64 -> String` shape the desktop panel uses.
+pub(super) fn format_bytes(bytes: u64) -> String {
+    core_format_bytes(Some(bytes), &AssetDisplayLabels::default())
+}
 
 impl NyaTermApp {
     pub(in crate::features) fn networktools_panel(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -177,43 +184,4 @@ fn transfers_view(transfers: &[TransferSnapshot], palette: ThemePalette) -> AnyE
         .overflow_y_scrollbar()
         .children(rows)
         .into_any_element()
-}
-
-/// IEC byte sizes for transfer rows and completion notices. Values keep one
-/// decimal above plain bytes so progress and its final total agree.
-pub(super) fn format_bytes(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1024. && unit + 1 < UNITS.len() {
-        value /= 1024.;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{bytes} B")
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::format_bytes;
-
-    #[test]
-    fn byte_sizes_switch_units_at_each_iec_boundary() {
-        assert_eq!(format_bytes(0), "0 B");
-        assert_eq!(format_bytes(1), "1 B");
-        assert_eq!(format_bytes(1023), "1023 B");
-        assert_eq!(format_bytes(1024), "1.0 KiB");
-        assert_eq!(format_bytes(1536), "1.5 KiB");
-        assert_eq!(format_bytes(1024 * 1024), "1.0 MiB");
-        assert_eq!(format_bytes(1024 * 1024 + 1), "1.0 MiB");
-        assert_eq!(format_bytes(240_870_400), "229.7 MiB");
-    }
-
-    #[test]
-    fn the_largest_supported_unit_is_never_exceeded() {
-        assert_eq!(format_bytes(u64::MAX), "16777216.0 TiB");
-    }
 }
