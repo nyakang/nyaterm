@@ -159,6 +159,7 @@ impl SettingsFeatureState {
             return false;
         };
         state.value = text.into();
+        self.prompts.validation_error = None;
         true
     }
     pub(in crate::features) fn set_pending_portable_import_path(&mut self, path: PathBuf) {
