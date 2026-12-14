@@ -1,7 +1,7 @@
 # Changelog
 
 Notable changes are grouped by release tag. Unreleased entries, when present,
-cover changes after the latest tag, v2.1.2. Dates follow tagged commits;
+cover changes after the latest tag, v2.1.3. Dates follow tagged commits;
 a tag may exist before its GitHub Release is published.
 
 Version 2.x is the native GPUI desktop application. Version 1.x entries describe
@@ -11,6 +11,52 @@ are preserved from the original changelog and may retain historical release date
 
 The documentation site publishes the same releases in English and Simplified Chinese
 in `docs-site/src/data/changelogData.ts`; update both locations when preparing a release.
+
+## [2.1.3] - 2026-12-15
+
+### Added
+
+- **AI:** Manage local Skills, extract reusable knowledge from conversations, review and edit generated content, and reference notes in conversations.
+- **Network tools:** Add built-in FTP and read-only HTTP file servers with configurable shared directories, bind addresses, ports and connection limits; FTP supports anonymous or named login and optional uploads and overwrites, and HTTP supports optional directory listings and range downloads.
+- **SSH keys:** Generate Ed25519 and RSA 3072/4096 key pairs with optional passphrases, inspect fingerprints, and export public and private keys in supported formats; unify import and generation dialogs.
+- **Terminal:** Customize line height and character spacing; send file-browser paths to the terminal with a middle click.
+- **Shortcuts:** Assign alternate keyboard shortcuts to the same action and manage them alongside the primary binding.
+- **Remote monitoring:** Recognize TrueNAS CORE/SCALE, CasaOS, ZimaOS, Unraid, Synology DSM/SRM, QNAP QTS/QuTScloud, OpenMediaVault and Proxmox, with matching icons and improved version detection.
+
+### Fixed
+
+- **SSH:** Recover local port forwarding after network interruptions.
+- **FTP client:** Accept anonymous logins, allow failed sessions to be retried after editing, and improve long upload batches and directory operations.
+- **SFTP:** Respect overwrite choices and distinguish target sessions in the Send to menu.
+- **Linux:** Restore X11 file drag and drop from Deepin File Manager.
+- **Windows:** Restore maximized window state correctly using updated GPUI dependencies.
+- **Shortcuts:** Keep shortcut previews, editing and resetting consistent.
+
+### Performance
+
+- **Terminal:** Reuse glyph layouts and limit scroll prefetch to reduce redundant rendering work.
+- **Network tools:** Improve shared-directory protection, atomic FTP upload replacement and interruptible FTP/HTTP server shutdown.
+
+### Changed
+
+- **Settings:** Unify expandable menus, toolbar preferences and connection-type preferences; refine the browser connection editor.
+- **Files:** Compact the Send to submenu and remove redundant connection details.
+- **HTTP:** Improve generated directory-listing presentation.
+- **Localization:** Update translations and keyboard-shortcut documentation for the new features.
+
+### Release engineering
+
+- Use draft release notes for candidates, reject stale manifest notes, improve verified candidate promotion and isolate versioned AUR license downloads.
+
+### Contributors
+
+- @cpf23333: Extend NAS and remote system detection (PR #1544).
+- @daqiangganjun: Add alternate keyboard shortcuts (PR #1540).
+- @fonaix: Add FTP/HTTP network tools, FTP client fixes and improve HTTP directory listings (PR #1542).
+
+### Compatibility
+
+- The new FTP and HTTP services are not started automatically; both default to loopback binding. Review access and upload settings before exposing shared directories to other devices.
 
 ## [2.1.2] - 2026-12-13
 

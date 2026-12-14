@@ -10,6 +10,69 @@ export type ChangelogRelease = {
 
 const changelogReleasesEn: ChangelogRelease[] = [
   {
+    version: '[2.1.3] - 2026-12-15',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          '**AI:** Manage local Skills, extract reusable knowledge from conversations, review and edit generated content, and reference notes in conversations.',
+          '**Network tools:** Add built-in FTP and read-only HTTP file servers with configurable shared directories, bind addresses, ports and connection limits; FTP supports anonymous or named login and optional uploads and overwrites, and HTTP supports optional directory listings and range downloads.',
+          '**SSH keys:** Generate Ed25519 and RSA 3072/4096 key pairs with optional passphrases, inspect fingerprints, and export public and private keys in supported formats; unify import and generation dialogs.',
+          '**Terminal:** Customize line height and character spacing; send file-browser paths to the terminal with a middle click.',
+          '**Shortcuts:** Assign alternate keyboard shortcuts to the same action and manage them alongside the primary binding.',
+          '**Remote monitoring:** Recognize TrueNAS CORE/SCALE, CasaOS, ZimaOS, Unraid, Synology DSM/SRM, QNAP QTS/QuTScloud, OpenMediaVault and Proxmox, with matching icons and improved version detection.',
+        ],
+      },
+      {
+        title: 'Fixed',
+        items: [
+          '**SSH:** Recover local port forwarding after network interruptions.',
+          '**FTP client:** Accept anonymous logins, allow failed sessions to be retried after editing, and improve long upload batches and directory operations.',
+          '**SFTP:** Respect overwrite choices and distinguish target sessions in the Send to menu.',
+          '**Linux:** Restore X11 file drag and drop from Deepin File Manager.',
+          '**Windows:** Restore maximized window state correctly using updated GPUI dependencies.',
+          '**Shortcuts:** Keep shortcut previews, editing and resetting consistent.',
+        ],
+      },
+      {
+        title: 'Performance',
+        items: [
+          '**Terminal:** Reuse glyph layouts and limit scroll prefetch to reduce redundant rendering work.',
+          '**Network tools:** Improve shared-directory protection, atomic FTP upload replacement and interruptible FTP/HTTP server shutdown.',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          '**Settings:** Unify expandable menus, toolbar preferences and connection-type preferences; refine the browser connection editor.',
+          '**Files:** Compact the Send to submenu and remove redundant connection details.',
+          '**HTTP:** Improve generated directory-listing presentation.',
+          '**Localization:** Update translations and keyboard-shortcut documentation for the new features.',
+        ],
+      },
+      {
+        title: 'Release engineering',
+        items: [
+          'Use draft release notes for candidates, reject stale manifest notes, improve verified candidate promotion and isolate versioned AUR license downloads.',
+        ],
+      },
+      {
+        title: 'Contributors',
+        items: [
+          '@cpf23333: Extend NAS and remote system detection (PR #1544).',
+          '@daqiangganjun: Add alternate keyboard shortcuts (PR #1540).',
+          '@fonaix: Add FTP/HTTP network tools, FTP client fixes and improve HTTP directory listings (PR #1542).',
+        ],
+      },
+      {
+        title: 'Compatibility',
+        items: [
+          'The new FTP and HTTP services are not started automatically; both default to loopback binding. Review access and upload settings before exposing shared directories to other devices.',
+        ],
+      },
+    ],
+  },
+  {
     version: '[2.1.2] - 2026-12-13',
     sections: [
       {
@@ -3108,6 +3171,69 @@ const changelogReleasesEn: ChangelogRelease[] = [
 ];
 
 const changelogReleasesZhCN: ChangelogRelease[] = [
+  {
+    version: '[2.1.3] - 2026-12-15',
+    sections: [
+      {
+        title: '新增功能',
+        items: [
+          '**AI：** 新增本地 Skills 管理，支持从对话提炼可复用知识、审阅和编辑生成内容，并在对话中引用笔记。',
+          '**网络工具：** 新增内置 FTP 和只读 HTTP 文件服务器，可设置共享目录、监听地址、端口及连接限制；FTP 支持匿名或账号登录及可选上传、覆盖，HTTP 支持可选目录列表与范围下载。',
+          '**SSH 密钥：** 支持生成 Ed25519、RSA 3072/4096 密钥对，可选口令保护、查看指纹及按支持的格式导出公私钥；统一导入与生成窗口。',
+          '**终端：** 新增行高与字符间距调节，支持在文件浏览器中通过鼠标中键将路径发送到终端。',
+          '**快捷键：** 支持为同一操作添加备用快捷键，并与主快捷键统一管理。',
+          '**远程监控：** 扩展 TrueNAS CORE/SCALE、CasaOS、ZimaOS、Unraid、群晖 DSM/SRM、QNAP QTS/QuTScloud、OpenMediaVault 及 Proxmox 的系统识别、图标与版本检测。',
+        ],
+      },
+      {
+        title: '问题修复',
+        items: [
+          '**SSH：** 修复网络中断后本地端口转发无法正常恢复的问题。',
+          '**FTP 客户端：** 修复匿名登录兼容性及编辑连接后失败会话的重试问题，改善长时间批量上传和目录操作。',
+          '**SFTP：** 修复覆盖选项未正确生效的问题，并区分“发送到”菜单中的目标会话。',
+          '**Linux：** 修复 X11 环境下从 Deepin 文件管理器拖入文件的问题。',
+          '**Windows：** 更新 GPUI 依赖，修复最大化窗口状态恢复问题。',
+          '**快捷键：** 修复快捷键预览、编辑及重置状态不一致的问题。',
+        ],
+      },
+      {
+        title: '性能与稳定性优化',
+        items: [
+          '**终端：** 复用字形布局并限制滚动预取范围，减少重复渲染计算。',
+          '**网络工具：** 完善共享目录保护、FTP 上传原子替换及 FTP/HTTP 服务可中断停止机制。',
+        ],
+      },
+      {
+        title: '界面与交互优化',
+        items: [
+          '**设置：** 统一可展开菜单、工具栏和连接类型偏好设置，完善浏览器连接编辑界面。',
+          '**文件管理：** 精简“发送到”子菜单，减少重复连接信息。',
+          '**HTTP：** 优化生成的目录列表展示。',
+          '**国际化：** 同步新增功能的多语言文案和快捷键文档。',
+        ],
+      },
+      {
+        title: '发布流程优化',
+        items: [
+          '使用 Draft Release 说明生成候选版本，拒绝过期 manifest 说明，完善已验证候选版本的发布与 AUR 版本化许可证下载流程。',
+        ],
+      },
+      {
+        title: '贡献者',
+        items: [
+          '@cpf23333: 扩展 NAS 与远端系统识别（PR #1544）。',
+          '@daqiangganjun: 新增备用快捷键（PR #1540）。',
+          '@fonaix: 新增 FTP/HTTP 网络工具、修复 FTP 客户端问题并优化 HTTP 目录列表（PR #1542）。',
+        ],
+      },
+      {
+        title: '升级说明',
+        items: [
+          '新增 FTP 与 HTTP 服务不会自动启动，默认仅监听本机回环地址。对其他设备开放共享目录前，请确认访问权限和上传设置。',
+        ],
+      },
+    ],
+  },
   {
     version: '[2.1.2] - 2026-12-13',
     sections: [
