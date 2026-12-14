@@ -633,16 +633,14 @@ fn staged_macos_bundle(
     flavor: nyaterm_core::app_identity::AppFlavor,
 ) -> Result<PathBuf, UpdateError> {
     let bundle = stage.join(flavor.macos_bundle_name());
-    for binary in [
-        "NyaTerm",
-        "nyaterm-rdp-helper",
-        "nyaterm-vnc-helper",
-        "nyaterm-mcp",
-    ] {
-        if !bundle.join("Contents/MacOS").join(binary).is_file() {
-            return Err(UpdateError::download(
-                "update bundle is missing an application helper",
-            ));
+    // RDP/VNC and other protocol helpers are shipped as separately installed
+    // native components; only the MCP helper is part of the base app bundle.
+    for binary in ["NyaTerm", "nyaterm-mcp"] {
+        let path = bundle.join("Contents/MacOS").join(binary);
+        if !path.is_file() {
+            return Err(UpdateError::download(format!(
+                "update bundle is missing a required binary: {binary}"
+            )));
         }
     }
     Ok(bundle)
@@ -697,16 +695,16 @@ mod tests {
     }
 
     #[test]
-    fn staged_updates_require_the_current_flavor_bundle_and_all_helpers() {
+    fn staged_updates_require_the_current_flavor_bundle_and_base_helper() {
         let stage = nyaterm_core::test_support::TestTempDir::new("nyaterm-update-test");
         for flavor in [AppFlavor::Stable, AppFlavor::Preview] {
             assert!(staged_macos_bundle(&stage, flavor).is_err());
             let bundle = stage.join(flavor.macos_bundle_name());
             let binaries = bundle.join("Contents/MacOS");
             std::fs::create_dir_all(&binaries).unwrap();
-            for name in ["NyaTerm", "nyaterm-rdp-helper", "nyaterm-vnc-helper"] {
-                std::fs::write(binaries.join(name), b"test").unwrap();
-            }
+            // Only the base application and the MCP helper are guaranteed to be
+            // present; protocol helpers install separately as native components.
+            std::fs::write(binaries.join("NyaTerm"), b"test").unwrap();
             assert!(staged_macos_bundle(&stage, flavor).is_err());
             std::fs::write(binaries.join("nyaterm-mcp"), b"test").unwrap();
             assert_eq!(staged_macos_bundle(&stage, flavor).unwrap(), bundle);
