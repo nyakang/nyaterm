@@ -2145,11 +2145,24 @@ mod tests {
                 .debug_bounds(selector)
                 .expect("upload menu item is visible");
             vcx.simulate_click(item.center(), Modifiers::none());
+            let expected_status = match kind {
+                TransferPathPromptKind::UploadFile => {
+                    rust_i18n::t!("fileExplorer.uploadSelectingFiles")
+                }
+                TransferPathPromptKind::UploadDirectory => {
+                    rust_i18n::t!("fileExplorer.uploadSelectingDirectories")
+                }
+                TransferPathPromptKind::UploadDirectoryContents => {
+                    rust_i18n::t!("fileExplorer.uploadSelectingDirectoryContents")
+                }
+                TransferPathPromptKind::DownloadDirectory => unreachable!(),
+            };
             vcx.update(|_, cx| {
-                let transfer = &app.read(cx).transfer;
-                assert!(transfer.browser_view().upload_menu.is_none());
-                assert!(transfer.browser_view().path_menu.is_none());
-                assert!(transfer.path_prompt_is_open());
+                let app = app.read(cx);
+                assert!(app.transfer.browser_view().upload_menu.is_none());
+                assert!(app.transfer.browser_view().path_menu.is_none());
+                assert!(app.transfer.path_prompt_is_open());
+                assert_eq!(app.shell.status(), expected_status.as_ref());
             });
             assert!(vcx.did_prompt_for_paths());
             vcx.simulate_path_prompt_response(|options| {
@@ -2159,6 +2172,17 @@ mod tests {
                     kind != TransferPathPromptKind::UploadFile
                 );
                 assert!(options.multiple);
+                let expected_prompt = match kind {
+                    TransferPathPromptKind::UploadFile => {
+                        rust_i18n::t!("fileExplorer.uploadSelectFiles")
+                    }
+                    TransferPathPromptKind::UploadDirectory
+                    | TransferPathPromptKind::UploadDirectoryContents => {
+                        rust_i18n::t!("fileExplorer.uploadSelectDirectories")
+                    }
+                    TransferPathPromptKind::DownloadDirectory => unreachable!(),
+                };
+                assert_eq!(options.prompt.as_deref(), Some(expected_prompt.as_ref()));
                 None
             });
             vcx.run_until_parked();
