@@ -789,6 +789,12 @@ impl AiFeatureState {
         self.panel.status = "AI command saving updated".to_string();
     }
 
+    pub(in crate::features) fn toggle_settings_agent_auto_match_skills(&mut self) {
+        self.settings.config.agent_auto_match_skills =
+            !self.settings.config.agent_auto_match_skills;
+        self.panel.status.clear();
+    }
+
     pub(in crate::features) fn toggle_settings_record_history(&mut self) {
         self.settings.config.record_history = !self.settings.config.record_history;
         self.panel.status = "AI history recording updated".to_string();

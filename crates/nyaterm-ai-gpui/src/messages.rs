@@ -51,12 +51,14 @@ pub fn secondary(
 }
 
 pub fn message_footer(
+    action: Option<AnyElement>,
     id: &str,
     text: &str,
     timestamp: Option<String>,
     palette: ThemePalette,
 ) -> AnyElement {
     MessageFooter {
+        action,
         id: id.into(),
         text: text.into(),
         timestamp,
@@ -67,6 +69,7 @@ pub fn message_footer(
 
 #[derive(IntoElement)]
 struct MessageFooter {
+    action: Option<AnyElement>,
     id: String,
     text: String,
     timestamp: Option<String>,
@@ -113,6 +116,7 @@ impl RenderOnce for MessageFooter {
                 )
             })
             .child(copy_message_button(&self.id, &self.text, self.palette))
+            .children(self.action)
     }
 }
 
@@ -280,6 +284,7 @@ pub struct MessageBubble {
     pub thought: Option<AnyElement>,
     pub answer: Option<AnyElement>,
     pub details: Vec<AnyElement>,
+    pub footer_action: Option<AnyElement>,
     pub copy_text: Option<String>,
     pub timestamp: Option<String>,
 }
@@ -470,12 +475,24 @@ pub fn message_bubble(
             .gap_1()
             .child(body);
         if let Some(text) = view.copy_text {
-            row = row.child(message_footer(&view.id, &text, view.timestamp, palette));
+            row = row.child(message_footer(
+                view.footer_action,
+                &view.id,
+                &text,
+                view.timestamp,
+                palette,
+            ));
         }
         return row.into_any_element();
     }
     if let Some(text) = view.copy_text {
-        body = body.child(message_footer(&view.id, &text, view.timestamp, palette));
+        body = body.child(message_footer(
+            view.footer_action,
+            &view.id,
+            &text,
+            view.timestamp,
+            palette,
+        ));
     }
     body.into_any_element()
 }

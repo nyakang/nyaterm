@@ -56,6 +56,13 @@ impl NotesFeatureState {
         self.editor_views.insert(id, view);
     }
 
+    pub(in crate::features) fn blocks_ai_append(&self, id: &str, cx: &App) -> bool {
+        self.pending_editor_windows.contains(id)
+            || self
+                .editor_views
+                .get(id)
+                .is_some_and(|view| view.read(cx).blocks_export())
+    }
     pub(super) fn has_unsaved_editors(&self, cx: &App) -> bool {
         !self.pending_editor_windows.is_empty()
             || self

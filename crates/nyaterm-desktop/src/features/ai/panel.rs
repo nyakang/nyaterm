@@ -136,6 +136,8 @@ pub(in crate::features) struct AiPanelSnapshot {
     pub command_cards: Arc<[AiCommandCard]>,
     pub agent_steps: Arc<[AiAgentStepPresentation]>,
     pub target_sessions: Arc<[AiTargetSession]>,
+    pub picker: ComposerPicker,
+    pub note_refs: Vec<(String, String)>,
     pub mention_open: bool,
     pub mention_index: usize,
     pub mention_candidates: Arc<[AiMentionCandidate]>,
@@ -741,6 +743,8 @@ impl AiPanel {
             .flex_col();
         for (index, candidate) in snapshot.mention_candidates.iter().enumerate() {
             let focused = index == snapshot.mention_index;
+            let picker = snapshot.picker;
+            let note_id = candidate.session_id.clone();
             let candidate = candidate.clone();
             rows = rows.child(
                 div()
@@ -764,7 +768,16 @@ impl AiPanel {
                     .cursor_pointer()
                     .hover(move |this| this.bg(rgb(palette.hover)))
                     .on_click(cx.listener(move |panel, _, _, cx| {
-                        panel.with_app(cx, move |app, cx| {
+                        panel.with_app(cx, |app, cx| {
+                            if picker == ComposerPicker::Notes {
+                                app.pick_note(Some(&note_id), cx);
+                                return;
+                            }
+                            if picker == ComposerPicker::Skills {
+                                app.ai.skills.index = index;
+                                app.pick_skill(cx);
+                                return;
+                            }
                             app.ai.set_chat_mention_index(index);
                             app.select_ai_mention_candidate(cx);
                         });
@@ -2068,3 +2081,10 @@ fn ai_model_provider_badge(
 
 #[cfg(test)]
 mod tests;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::features) enum ComposerPicker {
+    Sessions,
+    Skills,
+    Notes,
+}

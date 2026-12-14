@@ -28,6 +28,7 @@ mod providers;
 mod responses;
 mod risk;
 mod settings;
+pub mod skills;
 mod targets;
 
 pub use self::agent::*;
@@ -626,6 +627,8 @@ pub struct AiSettings {
     #[serde(default)]
     pub agent_custom_instructions: String,
     #[serde(default)]
+    pub agent_auto_match_skills: bool,
+    #[serde(default)]
     pub max_agent_steps: Option<u16>,
     #[serde(default)]
     pub agent_step_timeout_ms: Option<u64>,
@@ -858,6 +861,10 @@ pub enum AiAction {
 #[serde(rename_all = "camelCase")]
 pub struct AiRequestOptions {
     #[serde(skip)]
+    pub skill: Option<skills::SkillContext>,
+    #[serde(skip)]
+    pub note_references: skills::NoteReferences,
+    #[serde(skip)]
     pub user_message_id: Option<String>,
     #[serde(skip)]
     pub generation: completion::AiGenerationOptions,
@@ -884,6 +891,8 @@ pub struct AiRequestOptions {
 impl Default for AiRequestOptions {
     fn default() -> Self {
         Self {
+            skill: None,
+            note_references: Default::default(),
             user_message_id: None,
             generation: Default::default(),
             agent_context: None,
@@ -1456,6 +1465,16 @@ fn request_system_prompt(request: &AiChatRequest, settings: &AiSettings) -> Cow<
             "You are NyaTerm's terminal AI connectivity check. Reply with OK only; do not suggest or run commands.",
         );
     }
+    if request.mode == AiMode::Ask
+        && request.agent_kind == AiAgentKind::Nyaterm
+        && let Some(prompt) = request
+            .options
+            .skill
+            .as_ref()
+            .and_then(skills::SkillContext::extraction_prompt)
+    {
+        return Cow::Borrowed(prompt);
+    }
     let base = if request.mode == AiMode::Agent && request.options.agent_json_protocol {
         prompts::json_system(request)
     } else {
@@ -1477,7 +1496,28 @@ fn request_user_prompt(request: &AiChatRequest, settings: &AiSettings) -> String
     if request.options.connectivity_test {
         return "Confirm that this model can respond.".into();
     }
-    prompts::user_prompt(request, settings, request.mode == AiMode::Agent)
+    let native = request.agent_kind == AiAgentKind::Nyaterm;
+    if native
+        && request.mode == AiMode::Ask
+        && request
+            .options
+            .skill
+            .as_ref()
+            .and_then(skills::SkillContext::extraction_prompt)
+            .is_some()
+    {
+        return request.user_input.clone();
+    }
+    let mut prompt = prompts::user_prompt(request, settings, request.mode == AiMode::Agent);
+    if native {
+        if request.mode == AiMode::Agent
+            && let Some(skill) = &request.options.skill
+        {
+            skill.append_guidance(&mut prompt);
+        }
+        request.options.note_references.append_to(&mut prompt);
+    }
+    prompt
 }
 
 pub fn build_prompt(request: &AiChatRequest, settings: &AiSettings) -> String {

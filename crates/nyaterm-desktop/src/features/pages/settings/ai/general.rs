@@ -64,6 +64,23 @@ impl SettingsPanel {
                 cx,
             ))
             .child(settings_search_item(
+                "skills.autoMatch",
+                settings_preference_toggle_row(
+                    palette,
+                    self.content_width,
+                    t!("skills.autoMatch"),
+                    Some(t!("skills.autoHint").into()),
+                    settings_switch(
+                        palette,
+                        "ai-skills-toggle",
+                        settings.agent_auto_match_skills,
+                        cx.listener(|panel, _, _, cx| panel.toggle_ai_agent_auto_match_skills(cx)),
+                    ),
+                )
+                .into_any_element(),
+                cx,
+            ))
+            .child(settings_search_item(
                 "ai.recordHistory",
                 settings_preference_toggle_row(
                     palette,

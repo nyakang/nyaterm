@@ -183,7 +183,33 @@ impl NyaTermApp {
             })
             .collect::<Vec<_>>()
             .into();
-        let mention_candidates: Arc<[AiMentionCandidate]> = if self.ai.chat_mention_is_open() {
+        let skills = self.skill_candidates();
+        let notes = self.note_candidates();
+        let note_open = !notes.is_empty();
+        let skill_open = !note_open && !skills.is_empty();
+        let mention_candidates: Arc<[AiMentionCandidate]> = if note_open {
+            notes
+                .into_iter()
+                .map(|(id, title, path)| AiMentionCandidate {
+                    selected: self.ai.note_refs().iter().any(|(key, _)| key == &id),
+                    label: format!("#{title}"),
+                    kind: truncate_preview(&path, 16),
+                    session_id: id,
+                })
+                .collect::<Vec<_>>()
+                .into()
+        } else if skill_open {
+            skills
+                .into_iter()
+                .map(|doc| AiMentionCandidate {
+                    label: format!("/{}", doc.name),
+                    session_id: doc.name.clone(),
+                    kind: truncate_preview(&doc.title, 18),
+                    selected: false,
+                })
+                .collect::<Vec<_>>()
+                .into()
+        } else if self.ai.chat_mention_is_open() {
             self.ai_mention_candidates()
                 .into_iter()
                 .map(|session| AiMentionCandidate {
@@ -392,8 +418,22 @@ impl NyaTermApp {
                 .collect::<Vec<_>>()
                 .into(),
             target_sessions,
-            mention_open: self.ai.chat_mention_is_open(),
-            mention_index: self.ai.chat_mention_index(),
+            picker: if note_open {
+                super::ComposerPicker::Notes
+            } else if skill_open {
+                super::ComposerPicker::Skills
+            } else {
+                super::ComposerPicker::Sessions
+            },
+            note_refs: self.ai.note_refs().to_vec(),
+            mention_open: note_open || skill_open || self.ai.chat_mention_is_open(),
+            mention_index: if note_open {
+                self.ai.note_index()
+            } else if skill_open {
+                self.ai.skills.index
+            } else {
+                self.ai.chat_mention_index()
+            },
             mention_candidates,
             quoted_text: self.ai.chat_quote().map(str::to_string),
             detected_error: self.ai.panel_detected_error().cloned(),

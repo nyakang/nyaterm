@@ -232,6 +232,43 @@ impl AiPanel {
                 thought,
                 answer,
                 details,
+                footer_action: (!is_user
+                    && !activity
+                    && !streaming
+                    && !snapshot.running
+                    && snapshot.agent_kind == nyaterm_core::AiAgentKind::Nyaterm)
+                    .then(|| {
+                        let answer = message.id.clone();
+                        nyaterm_ui::NyaDropdownMenu::new(format!("extract-{answer}"))
+                            .icon("icons/menu/book.svg")
+                            .tooltip(t!("skills.library"))
+                            .items(
+                                [false, true]
+                                    .into_iter()
+                                    .map(|note| {
+                                        let answer = answer.clone();
+                                        nyaterm_ui::NyaMenuItem::action(t!(if note {
+                                            "skills.summarize"
+                                        } else {
+                                            "skills.generate"
+                                        }))
+                                        .on_click(
+                                            cx.listener(move |panel, _, window, cx| {
+                                                panel.with_app(cx, |app, cx| {
+                                                    app.open_extraction(
+                                                        Some(&answer),
+                                                        note,
+                                                        window,
+                                                        cx,
+                                                    )
+                                                });
+                                            }),
+                                        )
+                                    })
+                                    .collect::<Vec<_>>(),
+                            )
+                            .into_any_element()
+                    }),
                 copy_text: (show_answer && !activity).then(|| display.to_string()),
                 timestamp: format_ai_message_time(&message.created_at),
             },

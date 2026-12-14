@@ -307,6 +307,7 @@ impl Default for AiSettings {
             file_ai_actions: default_file_ai_actions(),
             max_ai_file_size_bytes: default_max_ai_file_size_bytes(),
             agent_custom_instructions: String::new(),
+            agent_auto_match_skills: false,
             max_agent_steps: Some(10),
             agent_step_timeout_ms: Some(30_000),
             terminal_output_lines: default_terminal_output_lines(),

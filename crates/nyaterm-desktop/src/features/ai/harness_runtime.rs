@@ -190,6 +190,15 @@ impl NyaTermApp {
         // Tool identity belongs to the card; the message carries only model narration.
         self.ai.set_native_message(call.thought.clone());
         match call.tool {
+            AgentTool::LoadSkill => {
+                let name = call.arguments["name"].as_str().unwrap_or_default();
+                let result = self.ai.load_native_skill(name).map(|title| {
+                    self.ai
+                        .set_native_message(format!("{} · {title} (/{name})", t!("skills.used")));
+                    json!({"loaded":name})
+                });
+                self.complete_native_control(&run_id, &call.id, result, cx);
+            }
             AgentTool::UpdatePlan => {
                 let result = serde_json::from_value::<AgentPlan>(call.arguments.clone())
                     .map_err(|_| "Invalid plan".to_string())
@@ -388,6 +397,19 @@ impl NyaTermApp {
                 is_error,
             },
         ) {
+            let loaded = pending_call
+                .as_ref()
+                .filter(|c| !is_error && c.tool == AgentTool::LoadSkill)
+                .and_then(|c| c.arguments["name"].as_str());
+            let title = if let Some(name) = loaded {
+                format!("{} · /{name}", t!("skills.used"))
+            } else {
+                pending_call
+                    .as_ref()
+                    .map(|call| call.tool.name())
+                    .unwrap_or("Tool result")
+                    .to_owned()
+            };
             self.upsert_ai_agent_step(
                 self.ai.last_agent_step_index(),
                 if is_error {
@@ -396,14 +418,11 @@ impl NyaTermApp {
                     crate::features::runtime_jobs::AiAgentStepStatus::Completed
                 },
                 AiAgentStepKind::ToolProgress,
-                pending_call
-                    .as_ref()
-                    .map(|call| call.tool.name())
-                    .unwrap_or("Tool result"),
+                &title,
                 if is_error {
                     "Control tool rejected"
                 } else {
-                    "Control tool completed"
+                    loaded.unwrap_or("Control tool completed")
                 },
             );
             self.persist_native_chat_projection(cx);

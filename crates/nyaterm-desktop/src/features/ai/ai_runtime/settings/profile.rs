@@ -22,6 +22,7 @@ impl NyaTermApp {
     ) {
         let before = self.ai_header_presentation();
         if self.ai.set_chat_run_mode(mode, kind) {
+            self.refresh_skill_mode(cx);
             self.persist_ai_settings_now(cx);
             self.notify_root_if_ai_header_changed(before, cx);
         }
@@ -59,6 +60,14 @@ impl NyaTermApp {
 
     pub(in crate::features) fn toggle_ai_allow_save_command(&mut self, cx: &mut Context<Self>) {
         self.ai.toggle_settings_allow_save_command();
+        self.persist_ai_settings_now(cx);
+    }
+
+    pub(in crate::features) fn toggle_ai_agent_auto_match_skills(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) {
+        self.ai.toggle_settings_agent_auto_match_skills();
         self.persist_ai_settings_now(cx);
     }
 

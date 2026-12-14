@@ -48,6 +48,7 @@ impl NyaTermApp {
                         app.notes.fail_load(generation, error.to_string());
                     }
                 }
+                app.defer_ai_panel_snapshot_flush(cx);
                 cx.notify();
             },
             cx,

@@ -14,9 +14,11 @@ pub(in crate::features) mod codex_runtime;
 mod harness_runtime;
 mod helper_resolver;
 mod native_jobs;
+mod notes;
 mod panel;
 pub(in crate::features) mod presentation;
 mod provider_runtime;
+mod skills;
 mod state;
 
 pub(in crate::features) use ai_jobs::ai_active_profile_drafts;

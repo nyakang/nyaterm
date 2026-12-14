@@ -115,6 +115,7 @@ fn ai_scope_excludes_keys_headers_permissions_paths_and_discovery() {
     ai["codex"] = json!({"binary_path":"private-path-fixture"});
     ai["agent_command_execution_mode"] = json!("auto");
     ai["agent_custom_instructions"] = json!("local-instruction-fixture");
+    ai["agent_auto_match_skills"] = json!(true);
     let entities = BTreeMap::from([("settings".into(), json!({"ai":ai}).to_string())]);
     let scope = SyncScope {
         ai: true,
@@ -135,6 +136,7 @@ fn ai_scope_excludes_keys_headers_permissions_paths_and_discovery() {
         "private-path-fixture",
         "agent_command_execution_mode",
         "local-instruction-fixture",
+        "agent_auto_match_skills",
         "supported_reasoning_efforts",
     ] {
         assert!(!decoded.contains(excluded));

@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+similar = "2.7"
 gpui.workspace = true
 nyaterm-core.workspace = true
 nyaterm-ui.workspace = true

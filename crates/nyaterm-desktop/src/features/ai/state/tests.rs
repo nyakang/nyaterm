@@ -3210,3 +3210,50 @@ fn rule_disclosure_is_independent_per_list_and_keeps_drafts_until_settings_close
         "Custom AI action"
     );
 }
+
+#[test]
+fn native_skill_load_rechecks_scope_and_only_loads_once() {
+    use nyaterm_core::ai::{
+        AiChatRequest,
+        skills::{Skill, SkillContext},
+    };
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    let mut req: AiChatRequest = serde_json::from_value(
+        serde_json::json!({"action":"generate_command","mode":"agent","userInput":"inspect"}),
+    )
+    .unwrap();
+    let doc = Skill::parse("---\nname: demo\ndescription: test\n---\nprivate steps").unwrap();
+    let mut scoped = doc.clone();
+    scoped.name = "scoped".into();
+    scoped.connection = Some("other".into());
+    let mut disabled = doc.clone();
+    disabled.enabled = false;
+    disabled.name = "disabled".into();
+    req.options.skill = Some(SkillContext::Available(vec![doc, scoped, disabled].into()));
+    state.begin_native_run(req);
+    for name in ["scoped", "disabled", "missing"] {
+        assert!(state.load_native_skill(name).is_err());
+    }
+    assert_eq!(state.load_native_skill("demo").unwrap(), "demo");
+    assert!(state.load_native_skill("demo").is_err());
+    assert_eq!(
+        state.agent.native.as_ref().unwrap().request.options.skill,
+        Some(SkillContext::Invoke("private steps".into()))
+    );
+}
+
+#[test]
+fn note_references_follow_their_own_conversation_scope() {
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    let scope = state.active_scope_key().to_owned();
+    state.toggle_note_ref("n1".into(), "First".into());
+    state.switch_scope("terminal:other");
+    assert!(state.note_refs().is_empty());
+    state.toggle_note_ref("n2".into(), "Second".into());
+    state.switch_scope(&scope);
+    assert_eq!(state.note_refs(), &[("n1".into(), "First".into())]);
+}
