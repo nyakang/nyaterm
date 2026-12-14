@@ -29,11 +29,11 @@ pub(in crate::features::pages::transfers) struct TransferSendToTarget {
 
 impl TransferSendToTarget {
     pub(in crate::features::pages::transfers) fn directory_hint(&self) -> String {
-        menu_text(self.cached_target_dir.as_deref().unwrap_or("~"), 20)
+        menu_text(self.cached_target_dir.as_deref().unwrap_or("~"), 16)
     }
 }
 
-// Keep the distinctive end of long paths and hosts visible in the single-line menu.
+// Keep the distinctive end of long paths and session names visible in the single-line menu.
 fn menu_text(value: &str, limit: usize) -> String {
     let value = value.replace(char::is_control, " ");
     let width = |ch: char| if ch.is_ascii() { 1 } else { 2 };
@@ -52,27 +52,11 @@ fn menu_text(value: &str, limit: usize) -> String {
     format!("{prefix}…{}", chars.as_str())
 }
 
-fn distinguish_targets(
-    targets: &mut [TransferSendToTarget],
-    endpoint: impl Fn(&str) -> Option<String>,
-) {
+fn distinguish_targets(targets: &mut [TransferSendToTarget]) {
     use std::collections::HashMap;
-    let mut names = HashMap::new();
-    for target in targets.iter() {
-        *names.entry(target.label.clone()).or_insert(0) += 1;
-    }
+
     let mut rows = HashMap::new();
-    for target in targets.iter_mut() {
-        if names[&target.label] > 1
-            && let Some(address) = endpoint(&target.session_id)
-            && address != target.label
-        {
-            target.label = format!(
-                "{} · {}",
-                menu_text(&target.label, 12),
-                menu_text(&address, 24)
-            );
-        }
+    for target in targets.iter() {
         *rows
             .entry((target.label.clone(), target.directory_hint()))
             .or_insert(0) += 1;
@@ -114,14 +98,14 @@ impl NyaTermApp {
                 send_to_candidate_is_eligible(source_session_id, &candidate).then(|| {
                     TransferSendToTarget {
                         tab_number: index + 1,
-                        label: menu_text(&self.session.display_name_by_info(&session), 32),
+                        label: menu_text(&self.session.display_name_by_info(&session), 18),
                         cached_target_dir: self.transfer_send_to_cached_target_dir(&session.id),
                         session_id: session.id,
                     }
                 })
             })
             .collect::<Vec<_>>();
-        distinguish_targets(&mut targets, |id| self.session.endpoint(id));
+        distinguish_targets(&mut targets);
         targets
     }
 
@@ -402,24 +386,21 @@ mod tests {
             cached_target_dir: dir.map(str::to_owned),
         };
         let mut targets = [
-            target(2, "生产", Some("/srv/app")),
+            target(2, "生产", Some("/opt/app")),
             target(3, "生产", Some("/srv/app")),
-            target(4, "生产", Some("/srv/data")),
-            target(6, "生产", Some("/srv/data")),
-            target(7, "测试", None),
+            target(4, "测试", Some("/home")),
+            target(6, "测试", Some("/home")),
+            target(7, "本地终端", None),
         ];
-        distinguish_targets(&mut targets, |id| match id {
-            "2" => Some("root@host-a:22".into()),
-            "7" => panic!("unique labels do not need an endpoint"),
-            _ => Some("root@host-b:22".into()),
-        });
-        assert_eq!(targets[0].label, "生产 · root@host-a:22");
-        assert_eq!(targets[1].label, "生产 · root@host-b:22");
+        distinguish_targets(&mut targets);
+        assert_eq!(targets[0].label, "生产");
+        assert_eq!(targets[0].directory_hint(), "/opt/app");
+        assert_eq!(targets[1].label, "生产");
         assert_eq!(targets[1].directory_hint(), "/srv/app");
-        assert_eq!(targets[2].label, "#4 生产 · root@host-b:22");
-        assert_eq!(targets[3].label, "#6 生产 · root@host-b:22");
+        assert_eq!(targets[2].label, "#4 测试");
+        assert_eq!(targets[3].label, "#6 测试");
         assert_eq!(targets[3].session_id, "6");
-        assert_eq!(targets[4].label, "测试");
+        assert_eq!(targets[4].label, "本地终端");
         assert_eq!(targets[4].directory_hint(), "~");
     }
 
@@ -431,7 +412,7 @@ mod tests {
             label: "local".into(),
             cached_target_dir: Some(format!("/srv/{tab_number}/long-directory/项目/数据")),
         });
-        distinguish_targets(&mut targets, |_| None);
+        distinguish_targets(&mut targets);
         assert_eq!(targets[0].directory_hint(), targets[1].directory_hint());
         assert!(targets[0].directory_hint().ends_with("/项目/数据"));
         assert_ne!(targets[0].label, targets[1].label);
