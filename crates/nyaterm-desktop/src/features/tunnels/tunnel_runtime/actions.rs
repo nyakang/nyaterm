@@ -8,8 +8,8 @@ use nyaterm_transport::{SshTunnelConfig, SshTunnelMode};
 
 use super::helpers::network_group_label;
 use crate::features::{
-    NyaTermApp, formatting::tunnel_mode, formatting::tunnel_name, runtime_jobs::TunnelJobOutput,
-    runtime_jobs::TunnelJobResult,
+    NyaTermApp, formatting::tunnel_mode, formatting::tunnel_name, runtime_jobs::TunnelEvent,
+    runtime_jobs::TunnelJobOutput,
 };
 use crate::models::NetworkTab;
 
@@ -289,7 +289,7 @@ impl NyaTermApp {
     }
 
     /// Validate and submit one tunnel open job. The result arrives as a
-    /// `TunnelJobResult`; `Err` means nothing was submitted.
+    /// `TunnelEvent`; `Err` means nothing was submitted.
     pub(super) fn submit_tunnel_open(&mut self, tunnel: TunnelConfig) -> Result<(), String> {
         if self.tunnel_state.is_pending(&tunnel.id) {
             return Err(format!(
@@ -358,17 +358,20 @@ impl NyaTermApp {
                             .then_some(tunnel.target_port),
                     };
 
+                    let changes = tunnel_tx.clone();
                     tunnel_manager
-                        .open(config)
+                        .open_observed(config, move |_| {
+                            let _ = changes.unbounded_send(TunnelEvent::StatusChanged);
+                        })
                         .map(TunnelJobOutput::Opened)
                         .map_err(|error| error.to_string())
                 });
-            let _ = tunnel_tx.unbounded_send(TunnelJobResult {
+            let _ = tunnel_tx.unbounded_send(TunnelEvent::JobFinished {
                 tunnel_id: tunnel.id,
                 result,
             });
         }) {
-            let _ = rejected_tx.unbounded_send(TunnelJobResult {
+            let _ = rejected_tx.unbounded_send(TunnelEvent::JobFinished {
                 tunnel_id: rejected_tunnel_id,
                 result: Err(error.to_string()),
             });
@@ -389,7 +392,7 @@ impl NyaTermApp {
         cx.notify();
     }
 
-    /// Submit one tunnel close job. The result arrives as a `TunnelJobResult`;
+    /// Submit one tunnel close job. The result arrives as a `TunnelEvent`;
     /// `Err` means nothing was submitted.
     pub(super) fn submit_tunnel_close(&mut self, tunnel_id: String) -> Result<(), String> {
         if self.tunnel_state.is_pending(&tunnel_id) {
@@ -412,10 +415,10 @@ impl NyaTermApp {
                     .close(&tunnel_id)
                     .map(|_| TunnelJobOutput::Closed)
                     .map_err(|error| error.to_string());
-                let _ = tunnel_tx.unbounded_send(TunnelJobResult { tunnel_id, result });
+                let _ = tunnel_tx.unbounded_send(TunnelEvent::JobFinished { tunnel_id, result });
             })
         {
-            let _ = rejected_tx.unbounded_send(TunnelJobResult {
+            let _ = rejected_tx.unbounded_send(TunnelEvent::JobFinished {
                 tunnel_id: rejected_tunnel_id,
                 result: Err(error.to_string()),
             });
@@ -449,33 +452,37 @@ impl NyaTermApp {
         .detach();
     }
 
-    fn apply_tunnel_event(&mut self, event: TunnelJobResult, cx: &mut Context<Self>) {
-        self.tunnel_state.finish_job(&event.tunnel_id);
+    fn apply_tunnel_event(&mut self, event: TunnelEvent, cx: &mut Context<Self>) {
+        // Health changes only invalidate the view. They must never complete
+        // a pending open/close job, even if a previous worker sent the event.
+        let TunnelEvent::JobFinished { tunnel_id, result } = event else {
+            return;
+        };
+        self.tunnel_state.finish_job(&tunnel_id);
         let owned_by_batch = self.tunnel_state.record_batch_job_finished(
-            &event.tunnel_id,
-            event.result.as_ref().map(|_| ()).map_err(String::as_str),
+            &tunnel_id,
+            result.as_ref().map(|_| ()).map_err(String::as_str),
         );
-        match event.result {
+        match result {
             Ok(TunnelJobOutput::Opened(info)) => {
                 self.shell.set_status(format!(
                     "tunnel {} open on {}:{}",
-                    event.tunnel_id, info.bind_host, info.listen_port
+                    tunnel_id, info.bind_host, info.listen_port
                 ));
                 // The profile (or its whole group) was deleted while the open
                 // was still running. Close the forward instead of leaving a
                 // listener with no configuration behind it.
-                if !self.tunnel_state.has_tunnel(&event.tunnel_id)
-                    && let Err(error) = self.submit_tunnel_close(event.tunnel_id.clone())
+                if !self.tunnel_state.has_tunnel(&tunnel_id)
+                    && let Err(error) = self.submit_tunnel_close(tunnel_id.clone())
                 {
                     self.shell.set_status(format!(
                         "failed to close deleted tunnel {}: {error}",
-                        event.tunnel_id
+                        tunnel_id
                     ));
                 }
             }
             Ok(TunnelJobOutput::Closed) => {
-                self.shell
-                    .set_status(format!("tunnel {} closed", event.tunnel_id));
+                self.shell.set_status(format!("tunnel {tunnel_id} closed"));
             }
             Err(error) => {
                 // A batch reports its own failures together, by tunnel name.
@@ -483,12 +490,12 @@ impl NyaTermApp {
                     self.notify_background_operation(
                         "tunnel-failed",
                         nyaterm_ui::notification::NyaNotificationKind::Error,
-                        format!("{}: {error}", event.tunnel_id),
+                        format!("{tunnel_id}: {error}"),
                         cx,
                     );
                 }
                 self.shell
-                    .set_status(format!("tunnel {} failed: {error}", event.tunnel_id));
+                    .set_status(format!("tunnel {tunnel_id} failed: {error}"));
             }
         }
         self.pump_tunnel_batches(cx);

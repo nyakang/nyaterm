@@ -2397,6 +2397,8 @@
     "tunnelNameHint": "Exibido na lista de túneis.",
     "tunnelNamePlaceholder": "por exemplo Porta local para servidor web",
     "tunnelNameRequired": "Insira um nome de túnel.",
+    "tunnelError": "Erro",
+    "tunnelRetrying": "Tentando novamente",
     "tunnelOpen": "Abrir",
     "tunnelPreview": "Visualização",
     "tunnelPreviewDynamic": "SOCKS5 em %{bindHost}:%{listenPort}",
