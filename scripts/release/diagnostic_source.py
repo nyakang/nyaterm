@@ -95,12 +95,25 @@ def apply_overlay(source: Path) -> list[str]:
     changes[element] = enter_function(read(element), "prepaint",
         "nyaterm_core::diagnostic_probe::geometry(self.font_size, self.cell_width, "
         "self.cell_height, window.scale_factor());")
-    shape_pattern = r"(?m)^( +)(let line = Arc::new\(window\.text_system\(\)\.shape_line\([\s\S]*?^\1\)\);)"
-    changes[element], shape_count = re.subn(shape_pattern, lambda match:
-        match[1] + record("TerminalShape") + "\n" + match[1] + match[2]
-        + "\n" + match[1] + record("TerminalShaped"), read(element))
-    if shape_count != 3:
-        raise ValueError(f"diagnostic shape anchors changed: expected 3, got {shape_count}")
+    # Older releases shape all three paths directly. Newer releases use the
+    # ASCII layout cache for the two row paths and shape the cursor directly.
+    # Keep the probe around each complete layout operation (including cache
+    # hits), and reject unfamiliar combinations rather than partial overlays.
+    direct_pattern = r"(?m)^( +)(let line = Arc::new\(window\.text_system\(\)\.shape_line\([\s\S]*?^\1\)\);)"
+    cached_pattern = r"(?m)^( +)(let line = AsciiLayoutCache::shape\([\s\S]*?^\1\);)"
+
+    def instrument_shape(match: re.Match[str]) -> str:
+        return (match[1] + record("TerminalShape") + "\n" + match[1] + match[2]
+                + "\n" + match[1] + record("TerminalShaped"))
+
+    instrumented, direct_count = re.subn(direct_pattern, instrument_shape, read(element))
+    instrumented, cached_count = re.subn(cached_pattern, instrument_shape, instrumented)
+    if (direct_count, cached_count) not in {(3, 0), (1, 2)}:
+        raise ValueError(
+            "diagnostic shape anchors changed: expected (3 direct, 0 cached) "
+            f"or (1 direct, 2 cached), got ({direct_count} direct, {cached_count} cached)"
+        )
+    changes[element] = instrumented
 
     for name, crate in [("diagnostic_probe", "nyaterm-core"), ("diagnostic_build", "nyaterm-app")]:
         destination = f"crates/{crate}/src/{name}.rs"
