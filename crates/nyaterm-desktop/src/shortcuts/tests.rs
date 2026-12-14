@@ -12,8 +12,8 @@ use super::registry::{
     WORKSPACE_KEY_CONTEXT,
 };
 use super::resolution::{
-    ResolvedKeymap, ShortcutDiagnosticKind, ShortcutInvocation, conflicting_shortcut,
-    is_default_binding, reset_known_overrides, resolve_invocation, shortcut_keys_for,
+    ResolvedKeymap, ShortcutDiagnosticKind, ShortcutInvocation, append_shortcut_binding,
+    conflicting_shortcut, reset_known_overrides, resolve_invocation, shortcut_keys_for,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -367,14 +367,117 @@ fn indexed_tab_binding_expands_one_template_to_nine_actions(cx: &mut gpui::TestA
 }
 
 #[test]
-fn default_detection_accepts_any_default_alternative() {
-    let binding = ShortcutBinding::parse(if cfg!(target_os = "macos") {
-        "meta+shift+w"
-    } else {
-        "ctrl+shift+w"
-    })
-    .unwrap();
-    assert!(is_default_binding(ShortcutId::CloseTab, &binding));
+fn platform_defaults_resolve_without_overlapping_shortcuts() {
+    for platform in [
+        ShortcutPlatform::Windows,
+        ShortcutPlatform::Linux,
+        ShortcutPlatform::MacOs,
+    ] {
+        let defaults = SHORTCUT_REGISTRY
+            .iter()
+            .map(|item| {
+                (
+                    item.id.as_str().to_owned(),
+                    item.default_binding_for(platform).canonical(),
+                )
+            })
+            .collect();
+        let resolved = ResolvedKeymap::resolve(&defaults);
+        assert!(
+            resolved.diagnostics.is_empty(),
+            "{platform:?}: {:?}",
+            resolved.diagnostics
+        );
+    }
+}
+
+#[test]
+fn new_clear_all_default_yields_to_saved_workspace_shortcuts() {
+    let clear = ShortcutId::TerminalClearAll;
+    let custom = ShortcutId::OpenSettings;
+    let binding = clear.definition().default_binding();
+    let overrides = HashMap::from([(custom.as_str().to_owned(), binding.canonical())]);
+    let resolved = ResolvedKeymap::resolve(&overrides);
+    let contexts = [KeyContext::parse("Terminal").unwrap()];
+    assert_eq!(
+        resolved.diagnostic(clear),
+        Some(&ShortcutDiagnosticKind::Conflict(custom))
+    );
+    assert_eq!(
+        resolve_invocation(&resolved, binding.chords()[0].keystroke(), &contexts)
+            .unwrap()
+            .id,
+        custom
+    );
+}
+
+#[test]
+fn clear_all_and_lock_screen_accept_alternatives_and_keep_their_defaults() {
+    let mut overrides = HashMap::new();
+    let cases = [
+        (ShortcutId::TerminalClearAll, "ctrl+alt+f8"),
+        (ShortcutId::LockScreen, "ctrl+alt+f9"),
+    ];
+    for (id, keys) in cases {
+        let extra = ShortcutBinding::parse(keys).unwrap();
+        let binding = append_shortcut_binding(id, &extra, &overrides)
+            .unwrap()
+            .unwrap();
+        assert_eq!(conflicting_shortcut(&binding, id, &overrides), None);
+        overrides.insert(id.as_str().to_owned(), binding.canonical());
+    }
+    let resolved = ResolvedKeymap::resolve(&overrides);
+    let contexts = [KeyContext::parse("Terminal").unwrap()];
+    for (id, keys) in cases {
+        let default = id.definition().default_binding();
+        let extra = ShortcutBinding::parse(keys).unwrap();
+        for chord in default.chords().iter().chain(extra.chords()) {
+            assert_eq!(
+                resolve_invocation(&resolved, chord.keystroke(), &contexts)
+                    .unwrap()
+                    .id,
+                id
+            );
+        }
+    }
+}
+
+#[test]
+fn appending_shortcut_preserves_custom_and_disabled_overrides() {
+    let id = ShortcutId::TerminalPaste;
+    let addition = ShortcutBinding::parse("shift+insert").unwrap();
+    for (previous, expected) in [
+        ("ctrl+v", Some("ctrl+v,shift+insert")),
+        ("", Some("shift+insert")),
+        ("shift+insert", None),
+    ] {
+        let overrides = HashMap::from([(id.as_str().into(), previous.into())]);
+        let appended = append_shortcut_binding(id, &addition, &overrides).unwrap();
+        assert_eq!(
+            appended.as_ref().map(ShortcutBinding::canonical).as_deref(),
+            expected
+        );
+    }
+    let invalid = HashMap::from([(id.as_str().into(), "ctrl".into())]);
+    assert!(append_shortcut_binding(id, &addition, &invalid).is_err());
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn appending_terminal_copy_does_not_persist_the_runtime_fallback() {
+    let id = ShortcutId::TerminalCopy;
+    let overrides = HashMap::from([(id.as_str().into(), "ctrl+alt+c".into())]);
+    let fallback = ShortcutBinding::parse("ctrl+insert").unwrap();
+    assert_eq!(
+        append_shortcut_binding(id, &fallback, &overrides).unwrap(),
+        None
+    );
+
+    let new_keys = ShortcutBinding::parse("ctrl+alt+f8").unwrap();
+    let appended = append_shortcut_binding(id, &new_keys, &overrides)
+        .unwrap()
+        .unwrap();
+    assert_eq!(appended.canonical(), "ctrl+alt+c,ctrl+alt+f8");
 }
 
 #[test]

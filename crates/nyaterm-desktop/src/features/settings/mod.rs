@@ -18,8 +18,8 @@ pub(in crate::features) use security_state::{
     SecurityCatalogState, SecurityFeatureFocus, SecurityFeatureState,
 };
 pub(in crate::features) use state::{
-    KeybindingPresentationState, KeywordHighlightPresentationState, SearchEngineMenu,
-    SearchEnginePresentationState, SettingsDraftSnapshot, SettingsFeatureFocus,
+    KeybindingPresentationState, KeybindingRecordingMode, KeywordHighlightPresentationState,
+    SearchEngineMenu, SearchEnginePresentationState, SettingsDraftSnapshot, SettingsFeatureFocus,
     SettingsFeatureInit, SettingsFeatureState, SettingsPersistenceDomain,
     SettingsWorkspaceLayoutDraft, UiLayoutSettingsUpdate, WorkspaceLayoutPreferenceDraft,
 };

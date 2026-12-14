@@ -9,7 +9,8 @@ use nyaterm_core::{
 use super::persistence::SettingsPersistenceDomain;
 use super::search_engines::SearchEngineMenu;
 use super::{
-    SettingsFeatureFocus, SettingsFeatureInit, SettingsFeatureState, UiLayoutSettingsUpdate,
+    KeybindingRecordingMode, SettingsFeatureFocus, SettingsFeatureInit, SettingsFeatureState,
+    UiLayoutSettingsUpdate,
 };
 use crate::features::{
     FontAvailability, FontAvailabilityReason, FontCatalogEntry, FontCatalogSnapshot,
@@ -534,21 +535,25 @@ fn settings_owner_restores_snapshot_prompt_after_empty_password() {
 #[test]
 fn settings_owner_keeps_keybinding_recording_and_search_atomic() {
     let mut state = settings_state();
-    state.begin_keybinding_recording(crate::shortcuts::ShortcutId::TerminalCopy);
-    state.set_pending_keybinding(Some(
-        crate::shortcuts::ShortcutBinding::parse("ctrl+shift+c").unwrap(),
-    ));
+    let shortcut_id = crate::shortcuts::ShortcutId::TerminalCopy;
+    state.begin_keybinding_recording(shortcut_id, KeybindingRecordingMode::Append);
+    state.set_pending_keybinding(crate::shortcuts::ShortcutBinding::parse("ctrl+shift+c").unwrap());
     state.set_keybinding_search("copy".to_string());
     let interaction = state.keybinding_presentation();
-    assert_eq!(interaction.recording_id.as_deref(), Some("terminal.copy"));
-    assert_eq!(interaction.pending_keys.as_deref(), Some("ctrl+shift+c"));
+    let recording = interaction.recording.unwrap();
+    assert_eq!(recording.shortcut_id, shortcut_id);
+    assert_eq!(recording.mode, KeybindingRecordingMode::Append);
+    assert_eq!(
+        interaction.pending_binding.unwrap().canonical(),
+        "ctrl+shift+c"
+    );
     assert_eq!(interaction.search_draft, "copy");
 
     state.cancel_keybinding_recording();
     state.clear_keybinding_search();
     let interaction = state.keybinding_presentation();
-    assert_eq!(interaction.recording_id, None);
-    assert_eq!(interaction.pending_keys, None);
+    assert_eq!(interaction.recording, None);
+    assert_eq!(interaction.pending_binding, None);
     assert!(interaction.search_draft.is_empty());
 }
 

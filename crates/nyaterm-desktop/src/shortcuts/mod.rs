@@ -29,8 +29,8 @@ pub(crate) use registry::{
     ShortcutNativeStatus, WORKSPACE_KEY_CONTEXT,
 };
 pub(crate) use resolution::{
-    ResolvedKeymap, ShortcutDiagnosticKind, ShortcutInvocation, conflicting_shortcut,
-    is_default_binding, reset_known_overrides, shortcut_keys_for,
+    ResolvedKeymap, ShortcutDiagnosticKind, ShortcutInvocation, append_shortcut_binding,
+    conflicting_shortcut, reset_known_overrides, shortcut_keys_for,
 };
 
 #[cfg(test)]

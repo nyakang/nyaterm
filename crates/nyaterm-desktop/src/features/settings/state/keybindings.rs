@@ -1,20 +1,49 @@
 //! settings keybindings state and transitions.
 
 use super::SettingsFeatureState;
+use crate::shortcuts::{ShortcutBinding, ShortcutId, append_shortcut_binding};
 use gpui::FocusHandle;
 use std::collections::HashMap;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::features) enum KeybindingRecordingMode {
+    Replace,
+    Append,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::features) struct KeybindingRecording {
+    pub shortcut_id: ShortcutId,
+    pub mode: KeybindingRecordingMode,
+}
+
+impl KeybindingRecording {
+    // Preview and confirmation must check the same complete set of configured chords.
+    pub(in crate::features) fn candidate(
+        self,
+        pending: &ShortcutBinding,
+        overrides: &HashMap<String, String>,
+    ) -> Result<Option<ShortcutBinding>, String> {
+        match self.mode {
+            KeybindingRecordingMode::Replace => Ok(Some(pending.clone())),
+            KeybindingRecordingMode::Append => {
+                append_shortcut_binding(self.shortcut_id, pending, overrides)
+            }
+        }
+    }
+}
+
 pub(super) struct KeybindingSettingsState {
-    pub(super) recording_id: Option<crate::shortcuts::ShortcutId>,
-    pub(super) pending_binding: Option<crate::shortcuts::ShortcutBinding>,
+    pub(super) recording: Option<KeybindingRecording>,
+    pub(super) pending_binding: Option<ShortcutBinding>,
     pub(super) search_draft: String,
     pub(super) focus: FocusHandle,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::features) struct KeybindingPresentationState {
-    pub recording_id: Option<String>,
-    pub pending_keys: Option<String>,
+    pub recording: Option<KeybindingRecording>,
+    pub pending_binding: Option<ShortcutBinding>,
     pub search_draft: String,
 }
 
@@ -24,15 +53,8 @@ impl SettingsFeatureState {
     }
     pub(in crate::features) fn keybinding_presentation(&self) -> KeybindingPresentationState {
         KeybindingPresentationState {
-            recording_id: self
-                .keybindings
-                .recording_id
-                .map(|id| id.as_str().to_string()),
-            pending_keys: self
-                .keybindings
-                .pending_binding
-                .as_ref()
-                .map(crate::shortcuts::ShortcutBinding::canonical),
+            recording: self.keybindings.recording,
+            pending_binding: self.keybindings.pending_binding.clone(),
             search_draft: self.keybindings.search_draft.clone(),
         }
     }
@@ -41,30 +63,24 @@ impl SettingsFeatureState {
     }
     pub(in crate::features) fn begin_keybinding_recording(
         &mut self,
-        shortcut_id: crate::shortcuts::ShortcutId,
+        shortcut_id: ShortcutId,
+        mode: KeybindingRecordingMode,
     ) {
-        self.keybindings.recording_id = Some(shortcut_id);
+        self.keybindings.recording = Some(KeybindingRecording { shortcut_id, mode });
         self.keybindings.pending_binding = None;
     }
     pub(in crate::features) fn cancel_keybinding_recording(&mut self) {
-        self.keybindings.recording_id = None;
+        self.keybindings.recording = None;
         self.keybindings.pending_binding = None;
     }
-    pub(in crate::features) fn keybinding_recording_id(
-        &self,
-    ) -> Option<crate::shortcuts::ShortcutId> {
-        self.keybindings.recording_id
+    pub(in crate::features) fn keybinding_recording(&self) -> Option<KeybindingRecording> {
+        self.keybindings.recording
     }
-    pub(in crate::features) fn pending_keybinding(
-        &self,
-    ) -> Option<&crate::shortcuts::ShortcutBinding> {
+    pub(in crate::features) fn pending_keybinding(&self) -> Option<&ShortcutBinding> {
         self.keybindings.pending_binding.as_ref()
     }
-    pub(in crate::features) fn set_pending_keybinding(
-        &mut self,
-        binding: Option<crate::shortcuts::ShortcutBinding>,
-    ) {
-        self.keybindings.pending_binding = binding;
+    pub(in crate::features) fn set_pending_keybinding(&mut self, binding: ShortcutBinding) {
+        self.keybindings.pending_binding = Some(binding);
     }
     pub(in crate::features) fn finish_keybinding_recording(&mut self) {
         self.cancel_keybinding_recording();

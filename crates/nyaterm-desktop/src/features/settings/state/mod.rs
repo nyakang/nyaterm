@@ -25,7 +25,7 @@ mod values;
 mod workspace_layout;
 
 pub(in crate::features) use draft::SettingsDraftSnapshot;
-pub(in crate::features) use keybindings::KeybindingPresentationState;
+pub(in crate::features) use keybindings::{KeybindingPresentationState, KeybindingRecordingMode};
 pub(in crate::features) use keyword_highlights::KeywordHighlightPresentationState;
 pub(in crate::features) use persistence::SettingsPersistenceDomain;
 pub(in crate::features) use search_engines::{SearchEngineMenu, SearchEnginePresentationState};
@@ -165,7 +165,7 @@ impl SettingsFeatureState {
                 designer: Default::default(),
             },
             keybindings: KeybindingSettingsState {
-                recording_id: None,
+                recording: None,
                 pending_binding: None,
                 search_draft: String::new(),
                 focus: focus.keybindings,
