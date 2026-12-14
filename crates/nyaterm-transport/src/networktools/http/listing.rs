@@ -8,13 +8,10 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use time::OffsetDateTime;
+use nyaterm_core::assets::{AssetDisplayLabels, format_bytes as core_format_bytes};
+use time::{OffsetDateTime, UtcOffset};
 
 use super::path::encode_segment;
-
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
 
 /// Leading marker shared by every row. A fixed-width icon column keeps the
 /// name column aligned, while shape and color separate folders from files.
@@ -102,7 +99,7 @@ pub(crate) fn render(directory: &Path, url_path: &str) -> io::Result<String> {
             href.push('/');
             "-".to_string()
         } else {
-            entry.len.to_string()
+            format_bytes(entry.len)
         };
         html.push_str("<tr><td class=\"icon-cell\">");
         html.push_str(if entry.is_dir { FOLDER_ICON } else { FILE_ICON });
@@ -123,19 +120,38 @@ pub(crate) fn render(directory: &Path, url_path: &str) -> io::Result<String> {
     Ok(html)
 }
 
+/// Thin wrapper around the shared core formatter so callers can keep the
+/// plain `u64 -> String` shape the transport layer uses.
+fn format_bytes(bytes: u64) -> String {
+    core_format_bytes(Some(bytes), &AssetDisplayLabels::default())
+}
+
+/// Modified time rendered in the same local-wall-clock style used elsewhere in
+/// the application: HH:MM for files touched today, MM-DD HH:MM for anything
+/// earlier this year, and YYYY-MM-DD HH:MM otherwise. A missing timestamp is
+/// shown as an empty cell.
 fn modified(time: Option<std::time::SystemTime>) -> String {
     let Some(time) = time else {
         return String::new();
     };
-    let time = OffsetDateTime::from(time);
-    let month = MONTHS[usize::from(u8::from(time.month())) - 1];
-    format!(
-        "{:04}-{month}-{:02} {:02}:{:02}",
-        time.year(),
-        time.day(),
-        time.hour(),
-        time.minute()
-    )
+    let offset = UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC);
+    let time = OffsetDateTime::from(time).to_offset(offset);
+    let now = OffsetDateTime::now_utc().to_offset(offset);
+    let date = time.date();
+    let today = now.date();
+    let clock = format!("{:02}:{:02}", time.hour(), time.minute());
+    if date == today {
+        clock
+    } else if date.year() == today.year() {
+        format!("{:02}-{:02} {clock}", u8::from(date.month()), date.day())
+    } else {
+        format!(
+            "{:04}-{:02}-{:02} {clock}",
+            date.year(),
+            u8::from(date.month()),
+            date.day()
+        )
+    }
 }
 
 fn escape(value: &str) -> String {
@@ -157,7 +173,9 @@ fn escape(value: &str) -> String {
 mod tests {
     use std::fs;
 
-    use super::render;
+    use time::{OffsetDateTime, UtcOffset};
+
+    use super::{modified, render};
 
     #[test]
     fn listings_link_children_and_escape_hostile_names() {
@@ -199,5 +217,30 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let html = render(dir.path(), "/").unwrap();
         assert!(!html.contains("href=\"../\""));
+    }
+
+    #[test]
+    fn file_sizes_use_the_apps_iec_format() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("tiny.txt"), b"hi").unwrap();
+        fs::write(dir.path().join("kib.txt"), vec![0u8; 1536]).unwrap();
+        fs::write(dir.path().join("mib.bin"), vec![0u8; 1024 * 1024 + 1]).unwrap();
+        let html = render(dir.path(), "/").unwrap();
+        assert!(html.contains(">2 B<"));
+        assert!(html.contains(">1.5 KiB<"));
+        assert!(html.contains(">1.0 MiB<"));
+    }
+
+    #[test]
+    fn modified_time_renders_today_year_and_older_in_local_wall_clock() {
+        let today = OffsetDateTime::now_utc().to_offset(UtcOffset::UTC);
+        let today_rendered = modified(Some(today.into()));
+        assert_eq!(today_rendered.len(), 5, "HH:MM branch");
+        assert_eq!(&today_rendered[2..3], ":");
+
+        let older = today.replace_year(today.year() - 1).unwrap();
+        let rendered = modified(Some(older.into()));
+        assert_eq!(rendered.len(), 16, "YYYY-MM-DD HH:MM branch");
+        assert!(rendered.starts_with(&older.year().to_string()));
     }
 }
