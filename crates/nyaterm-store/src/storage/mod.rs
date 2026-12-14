@@ -1220,7 +1220,10 @@ impl ConnectionStore {
         let subtree = object
             .entry(SETTINGS_NETWORKTOOLS_FIELD)
             .or_insert_with(|| serde_json::json!({}));
-        if !subtree.is_object() || subtree.get("tftp").is_some_and(|tftp| !tftp.is_object()) {
+        if !subtree.is_object()
+            || subtree.get("tftp").is_some_and(|tftp| !tftp.is_object())
+            || subtree.get("http").is_some_and(|http| !http.is_object())
+        {
             return Err(StorageError::InvalidData(
                 "unsupported networktools settings format".into(),
             ));

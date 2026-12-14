@@ -13,7 +13,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, sync_channel};
 
 use gpui::Task;
-use nyaterm_core::models::networktools::{FtpSettings, NetworkToolsSettings, TftpSettings};
+use nyaterm_core::models::networktools::{
+    FtpSettings, HttpSettings, NetworkToolsSettings, TftpSettings,
+};
 use nyaterm_transport::networktools::{
     NetworkToolEvent, NetworkToolKind, NetworkToolStatus, TransferSnapshot,
 };
@@ -31,6 +33,7 @@ const EVENT_CHANNEL_CAPACITY: usize = 4096;
 pub(in crate::features) enum NetworkToolDraft {
     Tftp(TftpSettings),
     Ftp(FtpSettings),
+    Http(HttpSettings),
 }
 
 impl NetworkToolDraft {
@@ -40,6 +43,7 @@ impl NetworkToolDraft {
         match self {
             Self::Tftp(draft) => &draft.root_dir,
             Self::Ftp(draft) => &draft.root_dir,
+            Self::Http(draft) => &draft.root_dir,
         }
     }
 
@@ -47,6 +51,7 @@ impl NetworkToolDraft {
         match self {
             Self::Tftp(draft) => &draft.bind_address,
             Self::Ftp(draft) => &draft.bind_address,
+            Self::Http(draft) => &draft.bind_address,
         }
     }
 
@@ -54,6 +59,7 @@ impl NetworkToolDraft {
         match self {
             Self::Tftp(draft) => draft.root_dir = value,
             Self::Ftp(draft) => draft.root_dir = value,
+            Self::Http(draft) => draft.root_dir = value,
         }
     }
 
@@ -61,6 +67,7 @@ impl NetworkToolDraft {
         match self {
             Self::Tftp(draft) => draft.bind_address = value,
             Self::Ftp(draft) => draft.bind_address = value,
+            Self::Http(draft) => draft.bind_address = value,
         }
     }
 }
@@ -372,6 +379,7 @@ impl NetworkToolsFeatureState {
         let mut draft = match kind {
             NetworkToolKind::Tftp => NetworkToolDraft::Tftp(self.settings.tftp.clone()),
             NetworkToolKind::Ftp => NetworkToolDraft::Ftp(self.settings.ftp.clone()),
+            NetworkToolKind::Http => NetworkToolDraft::Http(self.settings.http.clone()),
         };
         // The backup keeps the saved value (possibly an empty directory) so
         // Cancel restores exactly what is persisted.
@@ -399,6 +407,7 @@ impl NetworkToolsFeatureState {
         match self.drafts.get(&kind) {
             Some(NetworkToolDraft::Tftp(draft)) => self.settings.tftp = draft.clone(),
             Some(NetworkToolDraft::Ftp(draft)) => self.settings.ftp = draft.clone(),
+            Some(NetworkToolDraft::Http(draft)) => self.settings.http = draft.clone(),
             None => {}
         }
         self.draft_backups.remove(&kind);
@@ -414,6 +423,7 @@ impl NetworkToolsFeatureState {
         match draft {
             NetworkToolDraft::Tftp(draft) => settings.tftp = draft,
             NetworkToolDraft::Ftp(draft) => settings.ftp = draft,
+            NetworkToolDraft::Http(draft) => settings.http = draft,
         }
         settings
     }
@@ -427,6 +437,7 @@ impl NetworkToolsFeatureState {
             .unwrap_or_else(|| match kind {
                 NetworkToolKind::Tftp => self.settings.tftp.root_dir.clone(),
                 NetworkToolKind::Ftp => self.settings.ftp.root_dir.clone(),
+                NetworkToolKind::Http => self.settings.http.root_dir.clone(),
             })
     }
 
@@ -437,6 +448,7 @@ impl NetworkToolsFeatureState {
             .unwrap_or_else(|| match kind {
                 NetworkToolKind::Tftp => self.settings.tftp.bind_address.clone(),
                 NetworkToolKind::Ftp => self.settings.ftp.bind_address.clone(),
+                NetworkToolKind::Http => self.settings.http.bind_address.clone(),
             })
     }
 
@@ -507,6 +519,34 @@ impl NetworkToolsFeatureState {
         match self.drafts.get_mut(&kind) {
             Some(NetworkToolDraft::Ftp(draft)) => draft,
             _ => unreachable!("the FTP draft was just inserted"),
+        }
+    }
+
+    /// The HTTP draft. Falls back to the saved settings when no window has
+    /// opened yet, so a caller never sees a fabricated default.
+    pub(in crate::features) fn http_draft(&self) -> HttpSettings {
+        match self.drafts.get(&NetworkToolKind::Http) {
+            Some(NetworkToolDraft::Http(draft)) => draft.clone(),
+            _ => self.settings.http.clone(),
+        }
+    }
+
+    pub(in crate::features) fn set_http_draft(&mut self, draft: HttpSettings) {
+        self.drafts
+            .insert(NetworkToolKind::Http, NetworkToolDraft::Http(draft));
+    }
+
+    /// Mutable HTTP draft for the form's switches. Creates the entry from the
+    /// saved settings if the window has not populated it yet.
+    pub(in crate::features) fn http_draft_mut(&mut self) -> &mut HttpSettings {
+        let kind = NetworkToolKind::Http;
+        if !self.drafts.contains_key(&kind) {
+            let draft = self.settings.http.clone();
+            self.drafts.insert(kind, NetworkToolDraft::Http(draft));
+        }
+        match self.drafts.get_mut(&kind) {
+            Some(NetworkToolDraft::Http(draft)) => draft,
+            _ => unreachable!("the HTTP draft was just inserted"),
         }
     }
 

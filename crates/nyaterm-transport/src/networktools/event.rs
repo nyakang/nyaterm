@@ -26,6 +26,20 @@ pub enum TransferOutcome {
     Failed { message: String },
 }
 
+/// One completed HTTP request, as shown in the service's request log.
+///
+/// `path` never contains the query string, so credentials or tokens passed as
+/// query parameters cannot reach the log or the diagnostics sink.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestLog {
+    pub method: String,
+    pub path: String,
+    pub status: u16,
+    pub bytes: u64,
+    pub duration_ms: u64,
+    pub remote: String,
+}
+
 #[derive(Debug, Clone)]
 pub enum NetworkToolEvent {
     Started {
@@ -55,6 +69,13 @@ pub enum NetworkToolEvent {
         remote: String,
         outcome: TransferOutcome,
     },
+    /// One finished HTTP request. Streamed file bodies also report their byte
+    /// count here so the log can show throughput per request.
+    Request {
+        kind: NetworkToolKind,
+        generation: u64,
+        request: RequestLog,
+    },
     Failed {
         kind: NetworkToolKind,
         generation: u64,
@@ -73,6 +94,9 @@ impl NetworkToolEvent {
                 kind, generation, ..
             }
             | Self::TransferFinished {
+                kind, generation, ..
+            }
+            | Self::Request {
                 kind, generation, ..
             }
             | Self::Failed {

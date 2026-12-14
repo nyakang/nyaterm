@@ -2516,6 +2516,28 @@
         "passiveRange": "被動連接埠範圍的結束值不可小於起始值",
         "login": "請啟用匿名登入，或同時設定使用者名稱與密碼"
       }
+    },
+    "http": {
+      "title": "HTTP 伺服器",
+      "shortName": "HTTP",
+      "description": "透過 HTTP 提供唯讀的檔案目錄服務。",
+      "section": {
+        "options": "選項"
+      },
+      "field": {
+        "directoryListing": "允許目錄瀏覽",
+        "idleTimeout": "閒置逾時（秒）",
+        "connections": "最大連線數"
+      },
+      "hint": {
+        "firewall": "允許此 TCP 連接埠通過系統防火牆，以便其他裝置存取。",
+        "directoryListing": "沒有索引檔案的目錄將顯示檔案清單；關閉時此類請求會被拒絕。"
+      },
+      "error": {
+        "timeout": "讀寫逾時必須介於 1 到 255 秒之間",
+        "idleTimeout": "閒置逾時必須介於 1 到 65535 秒之間",
+        "maxConnections": "連線數必須介於 1 到 %{max} 之間"
+      }
     }
   },
   "otp": {

@@ -8,6 +8,7 @@
 
 pub mod event;
 mod ftp;
+mod http;
 pub mod registry;
 pub mod runtime;
 pub mod status;

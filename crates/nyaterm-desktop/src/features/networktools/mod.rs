@@ -10,6 +10,7 @@
 
 mod common;
 mod ftp;
+mod http;
 mod panel;
 mod state;
 mod tftp;
@@ -48,6 +49,13 @@ macro_rules! networktools_log {
             NetworkToolKind::Ftp => {
                 tracing::event!(
                     target: "nyaterm::networktools::ftp",
+                    $level,
+                    $($fields)*
+                )
+            }
+            NetworkToolKind::Http => {
+                tracing::event!(
+                    target: "nyaterm::networktools::http",
                     $level,
                     $($fields)*
                 )
@@ -236,6 +244,24 @@ impl NyaTermApp {
                     }
                 }
             }
+            NetworkToolEvent::Request {
+                kind,
+                generation,
+                request,
+            } => {
+                networktools_log!(
+                    kind,
+                    tracing::Level::INFO,
+                    service = kind.log_name(),
+                    generation,
+                    method = request.method.as_str(),
+                    path = request.path.as_str(),
+                    status = request.status,
+                    bytes = request.bytes,
+                    duration_ms = request.duration_ms,
+                    "request"
+                );
+            }
             NetworkToolEvent::Failed {
                 kind,
                 generation,
@@ -279,6 +305,7 @@ impl NyaTermApp {
         match kind {
             NetworkToolKind::Tftp => self.tftp_config_window_view(cx),
             NetworkToolKind::Ftp => self.ftp_config_window_view(cx),
+            NetworkToolKind::Http => self.http_config_window_view(cx),
         }
     }
 
@@ -291,6 +318,7 @@ impl NyaTermApp {
         match kind {
             NetworkToolKind::Tftp => self.save_tftp_config(cx),
             NetworkToolKind::Ftp => self.save_ftp_config(cx),
+            NetworkToolKind::Http => self.save_http_config(cx),
         }
     }
 }
@@ -353,6 +381,11 @@ impl NyaTermApp {
             && let Some(directory) = default_dir.as_ref()
         {
             settings.ftp.root_dir = directory.display().to_string();
+        }
+        if settings.http.root_dir.trim().is_empty()
+            && let Some(directory) = default_dir.as_ref()
+        {
+            settings.http.root_dir = directory.display().to_string();
         }
         settings
     }

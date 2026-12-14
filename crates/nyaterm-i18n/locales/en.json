@@ -2516,6 +2516,28 @@
         "passiveRange": "The passive range must end at or above its start",
         "login": "Allow anonymous login or set both a username and a password"
       }
+    },
+    "http": {
+      "title": "HTTP server",
+      "shortName": "HTTP",
+      "description": "Serve a read-only document directory over HTTP.",
+      "section": {
+        "options": "Options"
+      },
+      "field": {
+        "directoryListing": "Allow directory listing",
+        "idleTimeout": "Idle timeout (seconds)",
+        "connections": "Max connections"
+      },
+      "hint": {
+        "firewall": "Allow the TCP port through the system firewall to reach other machines.",
+        "directoryListing": "Directories without an index file are listed. Otherwise the request is refused."
+      },
+      "error": {
+        "timeout": "I/O timeout must be between 1 and 255 seconds",
+        "idleTimeout": "Idle timeout must be between 1 and 65535 seconds",
+        "maxConnections": "Connections must be between 1 and %{max}"
+      }
     }
   },
   "otp": {
