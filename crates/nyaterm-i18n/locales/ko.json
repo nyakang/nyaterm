@@ -2397,6 +2397,8 @@
     "tunnelNameHint": "터널 목록에 표시됩니다.",
     "tunnelNamePlaceholder": "예: 웹 서버용 로컬 포트",
     "tunnelNameRequired": "터널 이름을 입력하세요.",
+    "tunnelError": "연결 실패",
+    "tunnelRetrying": "재시도 중",
     "tunnelOpen": "열기",
     "tunnelPreview": "미리보기",
     "tunnelPreviewDynamic": "%{bindHost}:%{listenPort}에서 SOCKS5",

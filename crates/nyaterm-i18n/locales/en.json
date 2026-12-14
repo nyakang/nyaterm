@@ -2397,6 +2397,8 @@
     "tunnelNameHint": "Shown in the tunnel list.",
     "tunnelNamePlaceholder": "e.g. Local port for web server",
     "tunnelNameRequired": "Enter a tunnel name.",
+    "tunnelError": "Error",
+    "tunnelRetrying": "Retrying",
     "tunnelOpen": "Open",
     "tunnelPreview": "Preview",
     "tunnelPreviewDynamic": "SOCKS5 on %{bindHost}:%{listenPort}",

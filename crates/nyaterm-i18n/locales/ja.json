@@ -2397,6 +2397,8 @@
     "tunnelNameHint": "トンネル一覧に表示されます。",
     "tunnelNamePlaceholder": "例: Web サーバー用ローカルポート",
     "tunnelNameRequired": "トンネル名を入力してください。",
+    "tunnelError": "接続失敗",
+    "tunnelRetrying": "再試行中",
     "tunnelOpen": "開いています",
     "tunnelPreview": "プレビュー",
     "tunnelPreviewDynamic": "%{bindHost}:%{listenPort} の SOCKS5",
