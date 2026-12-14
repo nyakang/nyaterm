@@ -2515,7 +2515,7 @@
       },
       "transfer": {
         "started": "%{service} · 开始传输：%{file}",
-        "finished": "%{service} · 传输完成：%{file}（%{bytes} 字节）",
+        "finished": "%{service} · 传输完成：%{file}（%{size}）",
         "failed": "%{service} · %{file}：%{message}",
         "failedUnknown": "未知错误"
       }
@@ -2535,6 +2535,62 @@
       },
       "error": {
         "blockSize": "块大小需为 8～65464"
+      }
+    },
+    "ftp": {
+      "title": "FTP 服务器",
+      "shortName": "FTP",
+      "description": "在本机通过 FTP 被动模式共享和接收文件。",
+      "section": {
+        "login": "登录"
+      },
+      "field": {
+        "allowAnonymous": "允许匿名登录",
+        "username": "用户名",
+        "password": "密码",
+        "idleTimeout": "空闲超时（秒）",
+        "connections": "最大连接数",
+        "passivePorts": "被动模式端口范围"
+      },
+      "hint": {
+        "firewall": "在系统防火墙中放行该 TCP 端口与被动端口范围。",
+        "anonymous": "任何客户端都可以使用 anonymous 或 ftp 登录",
+        "username": "可选具名账号；留空则只允许匿名访问。",
+        "password": "仅保存加盐摘要，界面不会回显已保存的密码。",
+        "passwordUnset": "尚未设置密码",
+        "passwordStored": "留空则保留已保存的密码",
+        "passivePorts": "两端都填 0 时由系统为每次传输分配空闲端口。\n填写范围可让防火墙规则保持稳定。",
+        "passiveMin": "起始（0 表示自动）",
+        "passiveMax": "结束（0 表示自动）"
+      },
+      "error": {
+        "timeout": "读写超时需为 1～255 秒",
+        "idleTimeout": "空闲超时需为 1～65535 秒",
+        "maxConnections": "连接数需为 1～%{max}",
+        "passiveRange": "被动端口范围的结束值不能小于起始值",
+        "login": "请启用匿名登录，或同时设置用户名和密码"
+      }
+    },
+    "http": {
+      "title": "HTTP 服务器",
+      "shortName": "HTTP",
+      "description": "通过 HTTP 提供只读的文件目录服务。",
+      "section": {
+        "options": "选项"
+      },
+      "field": {
+        "directoryListing": "允许目录浏览",
+        "idleTimeout": "空闲超时（秒）",
+        "connections": "最大连接数"
+      },
+      "hint": {
+        "firewall": "允许该 TCP 端口通过系统防火墙，以便其他设备访问。",
+        "directoryListing": "没有索引文件的目录将显示文件列表；关闭时此类请求会被拒绝。"
+      },
+      "error": {
+        "timeout": "读写超时必须在 1 到 255 秒之间",
+        "idleTimeout": "空闲超时必须在 1 到 65535 秒之间",
+        "maxConnections": "连接数必须在 1 到 %{max} 之间"
       }
     }
   },
@@ -5777,6 +5833,7 @@
   "ftpErrors": {
     "connection": "FTP 连接失败。",
     "authentication": "FTP 身份验证失败。",
+    "anonymousDisabled": "FTP 服务器未启用匿名登录。",
     "timeout": "FTP 操作超时，请重新连接。",
     "unavailable": "FTP 会话不可用，请重新连接。",
     "unsupportedSettings": "FTP 不支持这些传输设置。",

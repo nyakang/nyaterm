@@ -141,6 +141,11 @@ impl FtpConfig {
     }
 }
 
+/// Username every FTP server treats as the anonymous account when the caller
+/// does not name one. `ftp` is the other conventional spelling, so it is kept
+/// when a connection asks for it explicitly.
+const ANONYMOUS_USERNAME: &str = "anonymous";
+
 /// Credentials used for one FTP login.
 #[derive(Clone, Debug)]
 pub enum FtpLogin {
@@ -154,12 +159,18 @@ pub enum FtpLogin {
 }
 
 impl FtpLogin {
+    /// An anonymous login.
+    ///
+    /// Only the conventional anonymous names survive: a connection that still
+    /// carries an old named user while its authentication mode is "anonymous"
+    /// must not send that name, because servers reject it instead of falling
+    /// back to the anonymous account.
     pub fn anonymous(username: impl Into<String>) -> Self {
         let username = username.into();
-        let username = if username.trim().is_empty() {
-            "anonymous".to_string()
+        let username = if is_anonymous_username(&username) {
+            username.trim().to_string()
         } else {
-            username
+            ANONYMOUS_USERNAME.to_string()
         };
         Self::Anonymous { username }
     }
@@ -173,7 +184,27 @@ impl FtpLogin {
 
     pub fn username(&self) -> &str {
         match self {
+            Self::Anonymous { username } if username.trim().is_empty() => ANONYMOUS_USERNAME,
             Self::Anonymous { username } | Self::Password { username, .. } => username,
         }
     }
+
+    /// Account names such as "ftp" may also be configured as named accounts.
+    pub fn is_anonymous(&self) -> bool {
+        matches!(self, Self::Anonymous { .. })
+    }
+
+    /// The password sent as `PASS`. Anonymous logins send the empty password
+    /// and let the server decide whether it wants a mail address instead.
+    pub fn password_secret(&self) -> &str {
+        match self {
+            Self::Anonymous { .. } => "",
+            Self::Password { password, .. } => password.expose_secret(),
+        }
+    }
+}
+
+fn is_anonymous_username(username: &str) -> bool {
+    let username = username.trim();
+    username.eq_ignore_ascii_case(ANONYMOUS_USERNAME) || username.eq_ignore_ascii_case("ftp")
 }

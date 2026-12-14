@@ -8,6 +8,7 @@
 use std::fmt;
 use std::net::IpAddr;
 
+use rand::RngExt;
 use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_TFTP_BIND_ADDRESS: &str = "0.0.0.0";
@@ -19,19 +20,331 @@ pub const TFTP_BLOCK_SIZE_MIN: u16 = 8;
 pub const TFTP_BLOCK_SIZE_MAX: u16 = 65464;
 pub const TFTP_MAX_CONCURRENCY_LIMIT: u16 = 64;
 
+pub const DEFAULT_FTP_BIND_ADDRESS: &str = "127.0.0.1";
+pub const DEFAULT_FTP_PORT: u16 = 21;
+pub const DEFAULT_FTP_IO_TIMEOUT_SECS: u8 = 30;
+pub const DEFAULT_FTP_IDLE_TIMEOUT_SECS: u16 = 300;
+pub const DEFAULT_FTP_MAX_CONNECTIONS: u16 = 8;
+pub const FTP_MAX_CONNECTIONS_LIMIT: u16 = 64;
+pub const FTP_PASSWORD_SALT_BYTES: usize = 16;
+
+pub const DEFAULT_HTTP_BIND_ADDRESS: &str = "127.0.0.1";
+pub const DEFAULT_HTTP_PORT: u16 = 8080;
+pub const DEFAULT_HTTP_IO_TIMEOUT_SECS: u8 = 30;
+pub const DEFAULT_HTTP_IDLE_TIMEOUT_SECS: u16 = 60;
+pub const DEFAULT_HTTP_MAX_CONNECTIONS: u16 = 16;
+pub const HTTP_MAX_CONNECTIONS_LIMIT: u16 = 64;
+/// Files tried in order when a request names a directory.
+pub const HTTP_INDEX_FILES: [&str; 2] = ["index.html", "index.htm"];
+
 /// Root of the `networktools` settings subtree.
+///
+/// Every field is `serde(default)`, so a document written before a service was
+/// added loads as that service's inert defaults: nothing starts listening until
+/// the user starts it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NetworkToolsSettings {
     #[serde(default)]
     pub tftp: TftpSettings,
+    #[serde(default)]
+    pub ftp: FtpSettings,
+    #[serde(default)]
+    pub http: HttpSettings,
 }
 
 impl NetworkToolsSettings {
     /// Validate every registered tool. Unknown or not-yet-supported subtrees are
     /// ignored so a newer build can add tools without breaking an older one.
     pub fn validate(&self) -> Result<(), NetworkToolsSettingsError> {
-        self.tftp.validate()
+        self.tftp.validate()?;
+        self.ftp.validate()?;
+        self.http.validate()
     }
+}
+
+/// Read-only HTTP file server configuration.
+///
+/// The listener serves GET/HEAD only. Directory listing is opt-in, and an index
+/// file always takes precedence over a generated listing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HttpSettings {
+    #[serde(default = "default_http_bind_address")]
+    pub bind_address: String,
+    #[serde(default = "default_http_port")]
+    pub port: u16,
+    /// The user must choose a directory before starting the listener.
+    #[serde(default)]
+    pub root_dir: String,
+    /// A directory without an index file is only listed when this is enabled;
+    /// otherwise the request is refused.
+    #[serde(default)]
+    pub directory_listing: bool,
+    #[serde(default = "default_http_io_timeout_secs")]
+    pub io_timeout_secs: u8,
+    #[serde(default = "default_http_idle_timeout_secs")]
+    pub idle_timeout_secs: u16,
+    #[serde(default = "default_http_max_connections")]
+    pub max_connections: u16,
+}
+
+impl Default for HttpSettings {
+    fn default() -> Self {
+        Self {
+            bind_address: default_http_bind_address(),
+            port: default_http_port(),
+            root_dir: String::new(),
+            directory_listing: false,
+            io_timeout_secs: default_http_io_timeout_secs(),
+            idle_timeout_secs: default_http_idle_timeout_secs(),
+            max_connections: default_http_max_connections(),
+        }
+    }
+}
+
+impl HttpSettings {
+    /// A blank bind address falls back to the loopback default instead of
+    /// failing validation, which matches what the settings form shows.
+    pub fn effective_bind_address(&self) -> String {
+        let trimmed = self.bind_address.trim();
+        if trimmed.is_empty() {
+            DEFAULT_HTTP_BIND_ADDRESS.to_string()
+        } else {
+            trimmed.to_string()
+        }
+    }
+
+    /// Resolve the address the listener will bind to.
+    pub fn parsed_bind_address(&self) -> Result<IpAddr, NetworkToolsSettingsError> {
+        self.effective_bind_address()
+            .parse::<IpAddr>()
+            .map_err(|_| NetworkToolsSettingsError::InvalidBindAddress(self.bind_address.clone()))
+    }
+
+    pub fn validate(&self) -> Result<(), NetworkToolsSettingsError> {
+        self.parsed_bind_address()?;
+        if self.port == 0 {
+            return Err(NetworkToolsSettingsError::InvalidPort);
+        }
+        if self.io_timeout_secs == 0 {
+            return Err(NetworkToolsSettingsError::InvalidTimeout);
+        }
+        if self.idle_timeout_secs == 0 {
+            return Err(NetworkToolsSettingsError::InvalidIdleTimeout);
+        }
+        if self.max_connections == 0 || self.max_connections > HTTP_MAX_CONNECTIONS_LIMIT {
+            return Err(NetworkToolsSettingsError::InvalidMaxConnections);
+        }
+        Ok(())
+    }
+}
+
+/// FTP server configuration.
+///
+/// The default listener is anonymous and read-only. Password login and uploads
+/// need an explicit opt-in, and the password is only ever stored as a salted
+/// digest.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FtpSettings {
+    #[serde(default = "default_ftp_bind_address")]
+    pub bind_address: String,
+    #[serde(default = "default_ftp_port")]
+    pub port: u16,
+    /// The user must choose a directory before starting the listener.
+    #[serde(default)]
+    pub root_dir: String,
+    /// Anonymous login is accepted when this is set.
+    #[serde(default = "default_ftp_allow_anonymous")]
+    pub allow_anonymous: bool,
+    /// Optional named account. Both fields must be set together, and the
+    /// password never leaves this struct in plain text.
+    #[serde(default)]
+    pub username: String,
+    /// Versioned Argon2id digest. Unprefixed SHA-256 is accepted for existing settings.
+    #[serde(default)]
+    pub password_hash: String,
+    /// Hex-encoded random salt for [`Self::password_hash`].
+    #[serde(default)]
+    pub password_salt: String,
+    #[serde(default)]
+    pub allow_upload: bool,
+    #[serde(default)]
+    pub allow_overwrite: bool,
+    #[serde(default = "default_ftp_io_timeout_secs")]
+    pub io_timeout_secs: u8,
+    #[serde(default = "default_ftp_idle_timeout_secs")]
+    pub idle_timeout_secs: u16,
+    #[serde(default = "default_ftp_max_connections")]
+    pub max_connections: u16,
+    /// Passive data ports. Both zero means "let the OS pick".
+    #[serde(default)]
+    pub passive_port_min: u16,
+    #[serde(default)]
+    pub passive_port_max: u16,
+}
+
+impl fmt::Debug for FtpSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FtpSettings")
+            .field("port", &self.port)
+            .field("allow_anonymous", &self.allow_anonymous)
+            .field("allow_upload", &self.allow_upload)
+            .field("allow_overwrite", &self.allow_overwrite)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for FtpSettings {
+    fn default() -> Self {
+        Self {
+            bind_address: default_ftp_bind_address(),
+            port: default_ftp_port(),
+            root_dir: String::new(),
+            allow_anonymous: default_ftp_allow_anonymous(),
+            username: String::new(),
+            password_hash: String::new(),
+            password_salt: String::new(),
+            allow_upload: false,
+            allow_overwrite: false,
+            io_timeout_secs: default_ftp_io_timeout_secs(),
+            idle_timeout_secs: default_ftp_idle_timeout_secs(),
+            max_connections: default_ftp_max_connections(),
+            passive_port_min: 0,
+            passive_port_max: 0,
+        }
+    }
+}
+
+impl FtpSettings {
+    /// A blank bind address falls back to the loopback default instead of
+    /// failing validation, which matches what the settings form shows.
+    pub fn effective_bind_address(&self) -> String {
+        let trimmed = self.bind_address.trim();
+        if trimmed.is_empty() {
+            DEFAULT_FTP_BIND_ADDRESS.to_string()
+        } else {
+            trimmed.to_string()
+        }
+    }
+
+    /// Resolve the address the listener will bind to.
+    pub fn parsed_bind_address(&self) -> Result<IpAddr, NetworkToolsSettingsError> {
+        self.effective_bind_address()
+            .parse::<IpAddr>()
+            .map_err(|_| NetworkToolsSettingsError::InvalidBindAddress(self.bind_address.clone()))
+    }
+
+    /// The configured named account, if one is complete.
+    pub fn credentials_configured(&self) -> bool {
+        !self.username.trim().is_empty() && self.stored_digest().is_some()
+    }
+
+    /// Replace the stored digest with one for `password`. An empty password
+    /// clears the named account so validation can report the half-configured
+    /// state instead of leaving a digest nobody can match.
+    pub fn set_password(&mut self, password: &str) {
+        if password.is_empty() {
+            self.password_hash.clear();
+            self.password_salt.clear();
+            return;
+        }
+        let salt: [u8; FTP_PASSWORD_SALT_BYTES] = rand::rng().random();
+        self.password_salt = hex::encode(salt);
+        let digest = password_digest(&salt, password);
+        self.password_hash = format!("{ARGON2_PREFIX}{}", hex::encode(digest));
+    }
+
+    fn stored_digest(&self) -> Option<([u8; FTP_PASSWORD_SALT_BYTES], [u8; 32], bool)> {
+        let mut salt = [0; FTP_PASSWORD_SALT_BYTES];
+        let mut digest = [0; 32];
+        let hash = self.password_hash.trim();
+        let current = hash.strip_prefix(ARGON2_PREFIX);
+        hex::decode_to_slice(self.password_salt.trim(), &mut salt).ok()?;
+        hex::decode_to_slice(current.unwrap_or(hash), &mut digest).ok()?;
+        Some((salt, digest, current.is_some()))
+    }
+
+    /// Existing salted SHA-256 records stay readable until the next password change.
+    pub fn verify_password(&self, password: &str) -> bool {
+        let Some((salt, stored, current)) = self.stored_digest() else {
+            return false;
+        };
+        let digest = if current {
+            password_digest(&salt, password)
+        } else {
+            use sha2::{Digest, Sha256};
+            Sha256::new()
+                .chain_update(salt)
+                .chain_update(password.as_bytes())
+                .finalize()
+                .into()
+        };
+        constant_time_eq(&stored, &digest)
+    }
+
+    /// Whether a client may log in at all with the current configuration.
+    pub fn login_available(&self) -> bool {
+        self.allow_anonymous || self.credentials_configured()
+    }
+
+    /// Passive data ports to try in order. An empty range means "any free
+    /// port", which is the only portable default across platforms.
+    pub fn passive_port_range(&self) -> Option<(u16, u16)> {
+        (self.passive_port_min != 0).then_some((self.passive_port_min, self.passive_port_max))
+    }
+
+    pub fn validate(&self) -> Result<(), NetworkToolsSettingsError> {
+        self.parsed_bind_address()?;
+        if self.port == 0 {
+            return Err(NetworkToolsSettingsError::InvalidPort);
+        }
+        if self.io_timeout_secs == 0 {
+            return Err(NetworkToolsSettingsError::InvalidTimeout);
+        }
+        if self.idle_timeout_secs == 0 {
+            return Err(NetworkToolsSettingsError::InvalidIdleTimeout);
+        }
+        if self.max_connections == 0 || self.max_connections > FTP_MAX_CONNECTIONS_LIMIT {
+            return Err(NetworkToolsSettingsError::InvalidMaxConcurrency);
+        }
+        if (self.passive_port_min == 0) != (self.passive_port_max == 0)
+            || self.passive_port_max < self.passive_port_min
+        {
+            return Err(NetworkToolsSettingsError::InvalidPassivePorts);
+        }
+        let named_username = !self.username.trim().is_empty();
+        let has_secret =
+            !self.password_hash.trim().is_empty() || !self.password_salt.trim().is_empty();
+        if (named_username || has_secret) && !self.credentials_configured() {
+            return Err(NetworkToolsSettingsError::IncompleteLogin);
+        }
+        if !self.login_available() {
+            return Err(NetworkToolsSettingsError::NoLoginMethod);
+        }
+        Ok(())
+    }
+}
+
+// The version pins the cost independently of library defaults and untrusted input.
+const ARGON2_PREFIX: &str = "argon2id-v1:";
+
+fn password_digest(salt: &[u8; FTP_PASSWORD_SALT_BYTES], password: &str) -> [u8; 32] {
+    use argon2::{Algorithm, Argon2, Params, Version};
+    let params = Params::new(19 * 1024, 2, 1, Some(32)).expect("fixed Argon2id parameters");
+    let mut digest = [0; 32];
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into(password.as_bytes(), salt, &mut digest)
+        .expect("fixed FTP salt and output sizes");
+    digest
+}
+
+fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    left.iter()
+        .zip(right)
+        .fold(0u8, |acc, (left, right)| acc | (left ^ right))
+        == 0
 }
 
 /// TFTP server configuration.
@@ -118,7 +431,12 @@ pub enum NetworkToolsSettingsError {
     InvalidPort,
     InvalidBlockSize,
     InvalidTimeout,
+    InvalidIdleTimeout,
     InvalidMaxConcurrency,
+    InvalidMaxConnections,
+    InvalidPassivePorts,
+    IncompleteLogin,
+    NoLoginMethod,
 }
 
 impl fmt::Display for NetworkToolsSettingsError {
@@ -133,10 +451,24 @@ impl fmt::Display for NetworkToolsSettingsError {
                 "block size must be between {TFTP_BLOCK_SIZE_MIN} and {TFTP_BLOCK_SIZE_MAX}"
             ),
             Self::InvalidTimeout => f.write_str("timeout must be at least 1 second"),
+            Self::InvalidIdleTimeout => f.write_str("idle timeout must be at least 1 second"),
             Self::InvalidMaxConcurrency => write!(
                 f,
                 "max concurrency must be between 1 and {TFTP_MAX_CONCURRENCY_LIMIT}"
             ),
+            Self::InvalidMaxConnections => write!(
+                f,
+                "max connections must be between 1 and {HTTP_MAX_CONNECTIONS_LIMIT}"
+            ),
+            Self::InvalidPassivePorts => {
+                f.write_str("passive port range must end at or above its start")
+            }
+            Self::IncompleteLogin => {
+                f.write_str("an FTP username and password must be set together")
+            }
+            Self::NoLoginMethod => {
+                f.write_str("enable anonymous access or set an FTP username and password")
+            }
         }
     }
 }
@@ -163,10 +495,56 @@ fn default_max_concurrency() -> u16 {
     DEFAULT_TFTP_MAX_CONCURRENCY
 }
 
+fn default_ftp_bind_address() -> String {
+    DEFAULT_FTP_BIND_ADDRESS.to_string()
+}
+
+fn default_ftp_port() -> u16 {
+    DEFAULT_FTP_PORT
+}
+
+fn default_ftp_allow_anonymous() -> bool {
+    true
+}
+
+fn default_ftp_io_timeout_secs() -> u8 {
+    DEFAULT_FTP_IO_TIMEOUT_SECS
+}
+
+fn default_ftp_idle_timeout_secs() -> u16 {
+    DEFAULT_FTP_IDLE_TIMEOUT_SECS
+}
+
+fn default_ftp_max_connections() -> u16 {
+    DEFAULT_FTP_MAX_CONNECTIONS
+}
+
+fn default_http_bind_address() -> String {
+    DEFAULT_HTTP_BIND_ADDRESS.to_string()
+}
+
+fn default_http_port() -> u16 {
+    DEFAULT_HTTP_PORT
+}
+
+fn default_http_io_timeout_secs() -> u8 {
+    DEFAULT_HTTP_IO_TIMEOUT_SECS
+}
+
+fn default_http_idle_timeout_secs() -> u16 {
+    DEFAULT_HTTP_IDLE_TIMEOUT_SECS
+}
+
+fn default_http_max_connections() -> u16 {
+    DEFAULT_HTTP_MAX_CONNECTIONS
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_TFTP_BLOCK_SIZE, NetworkToolsSettings, NetworkToolsSettingsError, TftpSettings,
+        DEFAULT_FTP_IDLE_TIMEOUT_SECS, DEFAULT_FTP_PORT, DEFAULT_HTTP_IDLE_TIMEOUT_SECS,
+        DEFAULT_HTTP_PORT, DEFAULT_TFTP_BLOCK_SIZE, FtpSettings, HttpSettings,
+        NetworkToolsSettings, NetworkToolsSettingsError, TftpSettings,
     };
 
     #[test]
@@ -176,6 +554,15 @@ mod tests {
         assert_eq!(settings.tftp.port, 69);
         assert!(!settings.tftp.allow_upload);
         assert!(!settings.tftp.allow_overwrite);
+        assert_eq!(settings.ftp.bind_address, "127.0.0.1");
+        assert_eq!(settings.ftp.port, DEFAULT_FTP_PORT);
+        assert!(settings.ftp.allow_anonymous);
+        assert!(!settings.ftp.allow_upload);
+        assert!(!settings.ftp.allow_overwrite);
+        assert!(settings.ftp.root_dir.is_empty());
+        assert_eq!(settings.http.port, DEFAULT_HTTP_PORT);
+        assert!(!settings.http.directory_listing);
+        assert!(settings.http.root_dir.is_empty());
         settings.validate().expect("defaults are valid");
     }
 
@@ -188,7 +575,7 @@ mod tests {
     #[test]
     fn unknown_keys_and_tools_are_ignored() {
         let settings: NetworkToolsSettings = serde_json::from_str(
-            r#"{"ftp":{"port":2121},"tftp":{"port":6969,"future_option":true}}"#,
+            r#"{"smb":{"port":445},"tftp":{"port":6969,"future_option":true}}"#,
         )
         .unwrap();
         assert_eq!(settings.tftp.port, 6969);
@@ -196,7 +583,111 @@ mod tests {
     }
 
     #[test]
+    fn a_document_written_before_ftp_existed_loads_inert_ftp_defaults() {
+        let settings: NetworkToolsSettings =
+            serde_json::from_str(r#"{"tftp":{"port":1069}}"#).unwrap();
+        assert_eq!(settings.tftp.port, 1069);
+        assert_eq!(settings.ftp, FtpSettings::default());
+        settings.validate().expect("legacy documents stay valid");
+    }
+
+    #[test]
+    fn a_document_written_before_http_existed_loads_inert_http_defaults() {
+        let settings: NetworkToolsSettings =
+            serde_json::from_str(r#"{"tftp":{"port":1069},"ftp":{"port":2121}}"#).unwrap();
+        assert_eq!(settings.http, HttpSettings::default());
+        assert!(!settings.http.directory_listing);
+        settings.validate().expect("legacy documents stay valid");
+    }
+
+    #[test]
+    fn http_round_trip_keeps_explicit_values() {
+        let http = HttpSettings {
+            bind_address: "127.0.0.1".into(),
+            port: 8088,
+            root_dir: "/srv/www".into(),
+            directory_listing: true,
+            io_timeout_secs: 10,
+            idle_timeout_secs: 20,
+            max_connections: 4,
+        };
+        let settings = NetworkToolsSettings {
+            http,
+            ..NetworkToolsSettings::default()
+        };
+        let encoded = serde_json::to_string(&settings).unwrap();
+        let decoded: NetworkToolsSettings = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, settings);
+    }
+
+    #[test]
+    fn http_limits_are_validated() {
+        let mut settings = HttpSettings {
+            port: 0,
+            ..HttpSettings::default()
+        };
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidPort)
+        );
+
+        settings.port = 8080;
+        settings.io_timeout_secs = 0;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidTimeout)
+        );
+
+        settings.io_timeout_secs = 30;
+        settings.idle_timeout_secs = 0;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidIdleTimeout)
+        );
+
+        settings.idle_timeout_secs = DEFAULT_HTTP_IDLE_TIMEOUT_SECS;
+        settings.max_connections = 0;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidMaxConnections)
+        );
+
+        settings.max_connections = 65;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidMaxConnections)
+        );
+
+        settings.max_connections = 16;
+        settings.bind_address = "not-an-ip".into();
+        assert!(matches!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidBindAddress(_))
+        ));
+
+        settings.bind_address = "  ".into();
+        assert_eq!(settings.effective_bind_address(), "127.0.0.1");
+        settings.validate().unwrap();
+    }
+
+    #[test]
     fn round_trip_keeps_explicit_values() {
+        let mut ftp = FtpSettings {
+            bind_address: "127.0.0.1".into(),
+            port: 2121,
+            root_dir: "/srv/ftp".into(),
+            allow_anonymous: false,
+            username: "nyaterm".into(),
+            allow_upload: true,
+            allow_overwrite: true,
+            io_timeout_secs: 15,
+            idle_timeout_secs: 90,
+            max_connections: 4,
+            passive_port_min: 50000,
+            passive_port_max: 50100,
+            ..FtpSettings::default()
+        };
+        ftp.set_password("fixture-password");
         let settings = NetworkToolsSettings {
             tftp: TftpSettings {
                 bind_address: "0.0.0.0".into(),
@@ -208,10 +699,136 @@ mod tests {
                 allow_upload: true,
                 allow_overwrite: true,
             },
+            ftp,
+            ..NetworkToolsSettings::default()
         };
         let encoded = serde_json::to_string(&settings).unwrap();
         let decoded: NetworkToolsSettings = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded, settings);
+        assert!(decoded.ftp.verify_password("fixture-password"));
+    }
+
+    #[test]
+    fn stored_passwords_are_salted_digests_and_never_the_plaintext() {
+        let mut first = FtpSettings {
+            username: "nyaterm".into(),
+            ..FtpSettings::default()
+        };
+        first.set_password("same-password");
+        let mut second = FtpSettings {
+            username: "nyaterm".into(),
+            ..FtpSettings::default()
+        };
+        second.set_password("same-password");
+
+        assert!(!first.password_hash.contains("same-password"));
+        assert!(!first.password_salt.is_empty());
+        assert_ne!(first.password_hash, second.password_hash);
+        assert!(first.verify_password("same-password"));
+        assert!(!first.verify_password("other-password"));
+        assert!(!first.verify_password(""));
+
+        first.set_password("");
+        assert!(first.password_hash.is_empty());
+        assert!(first.password_salt.is_empty());
+        assert!(!first.verify_password("same-password"));
+    }
+
+    #[test]
+    fn ftp_legacy_digest_survives_load_and_upgrades_on_password_change() {
+        use sha2::{Digest, Sha256};
+        let salt = [8u8; 16];
+        let digest = Sha256::new()
+            .chain_update(salt)
+            .chain_update(b"fixture")
+            .finalize();
+        let mut settings: FtpSettings = serde_json::from_value(serde_json::json!({
+            "username":"test", "allow_anonymous":false, "password_hash":hex::encode(digest),
+            "password_salt":hex::encode(salt), "bind_address":"0.0.0.0"
+        }))
+        .unwrap();
+        assert!(settings.verify_password("fixture"));
+        assert!(!settings.verify_password("different"));
+        assert_eq!(settings.effective_bind_address(), "0.0.0.0");
+        settings.set_password("replacement");
+        assert!(settings.password_hash.starts_with("argon2id-v1:"));
+        assert!(settings.verify_password("replacement"));
+        let debug = format!("{settings:?}");
+        assert!(!debug.contains(&settings.password_hash));
+        assert!(!debug.contains(&settings.password_salt));
+        settings.password_salt.clear();
+        assert!(settings.validate().is_err());
+        assert!(!settings.verify_password("replacement"));
+        settings.password_hash = "unknown-v2:invalid".into();
+        assert!(!settings.verify_password("replacement"));
+    }
+
+    #[test]
+    fn ftp_login_requires_an_available_method() {
+        let anonymous = FtpSettings::default();
+        anonymous.validate().unwrap();
+
+        let mut closed = FtpSettings {
+            allow_anonymous: false,
+            ..FtpSettings::default()
+        };
+        assert_eq!(
+            closed.validate(),
+            Err(NetworkToolsSettingsError::NoLoginMethod)
+        );
+
+        closed.username = "nyaterm".into();
+        assert_eq!(
+            closed.validate(),
+            Err(NetworkToolsSettingsError::IncompleteLogin)
+        );
+
+        closed.set_password("fixture-password");
+        closed.validate().unwrap();
+        assert!(closed.credentials_configured());
+        assert!(closed.login_available());
+    }
+
+    #[test]
+    fn ftp_limits_are_validated() {
+        let mut settings = FtpSettings {
+            io_timeout_secs: 0,
+            ..FtpSettings::default()
+        };
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidTimeout)
+        );
+
+        settings.io_timeout_secs = 30;
+        settings.idle_timeout_secs = 0;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidIdleTimeout)
+        );
+
+        settings.idle_timeout_secs = DEFAULT_FTP_IDLE_TIMEOUT_SECS;
+        settings.max_connections = 0;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidMaxConcurrency)
+        );
+
+        settings.max_connections = 8;
+        settings.passive_port_min = 50100;
+        settings.passive_port_max = 50000;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidPassivePorts)
+        );
+
+        settings.passive_port_max = 50100;
+        settings.validate().unwrap();
+        assert_eq!(settings.passive_port_range(), Some((50100, 50100)));
+
+        settings.passive_port_min = 0;
+        settings.passive_port_max = 0;
+        assert_eq!(settings.passive_port_range(), None);
     }
 
     #[test]
@@ -222,6 +839,13 @@ mod tests {
         };
         assert_eq!(settings.effective_bind_address(), "0.0.0.0");
         settings.validate().unwrap();
+
+        let ftp = FtpSettings {
+            bind_address: "  ".into(),
+            ..FtpSettings::default()
+        };
+        assert_eq!(ftp.effective_bind_address(), "127.0.0.1");
+        ftp.validate().unwrap();
     }
 
     #[test]

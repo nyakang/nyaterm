@@ -4,12 +4,14 @@
 //! attributed with that service's short name, and each tracing event carries a
 //! `service` field so the shared log can be filtered per service.
 //!
-//! Shared form widgets, identifiers and field rules live under
-//! `common`; each service keeps its layout, rules and save flow under its own
-//! module (`tftp`).
+//! Shared form widgets and identifiers live under `common`. Services own their
+//! field rules and layout, and `save` coordinates persistence and restarts.
 
 mod common;
+mod ftp;
+mod http;
 mod panel;
+mod save;
 mod state;
 mod tftp;
 mod window;
@@ -40,6 +42,20 @@ macro_rules! networktools_log {
             NetworkToolKind::Tftp => {
                 tracing::event!(
                     target: "nyaterm::networktools::tftp",
+                    $level,
+                    $($fields)*
+                )
+            }
+            NetworkToolKind::Ftp => {
+                tracing::event!(
+                    target: "nyaterm::networktools::ftp",
+                    $level,
+                    $($fields)*
+                )
+            }
+            NetworkToolKind::Http => {
+                tracing::event!(
+                    target: "nyaterm::networktools::http",
                     $level,
                     $($fields)*
                 )
@@ -177,7 +193,7 @@ impl NyaTermApp {
                             "networktools.common.transfer.finished",
                             service = service_label(kind),
                             file = file.clone(),
-                            bytes = bytes
+                            size = panel::format_bytes(bytes)
                         )
                         .to_string();
                         self.notify_background_operation(
@@ -228,6 +244,22 @@ impl NyaTermApp {
                     }
                 }
             }
+            NetworkToolEvent::Request {
+                kind,
+                generation,
+                request,
+            } => {
+                networktools_log!(
+                    kind,
+                    tracing::Level::INFO,
+                    service = kind.log_name(),
+                    generation,
+                    status = request.status,
+                    bytes = request.bytes,
+                    duration_ms = request.duration_ms,
+                    "request"
+                );
+            }
             NetworkToolEvent::Failed {
                 kind,
                 generation,
@@ -270,6 +302,8 @@ impl NyaTermApp {
     ) -> AnyElement {
         match kind {
             NetworkToolKind::Tftp => self.tftp_config_window_view(cx),
+            NetworkToolKind::Ftp => self.ftp_config_window_view(cx),
+            NetworkToolKind::Http => self.http_config_window_view(cx),
         }
     }
 
@@ -281,6 +315,8 @@ impl NyaTermApp {
     ) {
         match kind {
             NetworkToolKind::Tftp => self.save_tftp_config(cx),
+            NetworkToolKind::Ftp => self.save_ftp_config(cx),
+            NetworkToolKind::Http => self.save_http_config(cx),
         }
     }
 }

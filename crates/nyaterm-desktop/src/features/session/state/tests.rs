@@ -14,8 +14,8 @@ use crate::features::session::auth_runtime::{
 use crate::features::session::{HostKeyPromptChoice, HostKeyPromptIssue};
 use crate::features::test_support::{app_with_visible_local_session, session_focus_test_window};
 use crate::models::{
-    SessionEventBridge, SessionLaunchConfig, SessionRuntimeMetadata, StartupCommandAction,
-    TabActionsSubmenu, TerminalFramePipeline, WorkspaceSplitDirection,
+    FtpSessionConfig, SessionEventBridge, SessionLaunchConfig, SessionRuntimeMetadata,
+    StartupCommandAction, TabActionsSubmenu, TerminalFramePipeline, WorkspaceSplitDirection,
 };
 use crate::temporary_ssh_link::TemporaryLinkProtocol;
 use crate::test_support::{TestConfigDir, blocking_test_store};
@@ -214,6 +214,125 @@ fn failed_start(
         false,
     );
     placement
+}
+
+fn ftp_launch_config(host: &str, port: u16, username: &str) -> SessionLaunchConfig {
+    let mut config = nyaterm_files::ftp::FtpConfig::new(host);
+    config.port = port;
+    SessionLaunchConfig::Ftp(FtpSessionConfig {
+        name: "FTP".into(),
+        host: host.into(),
+        port,
+        username: username.into(),
+        initial_directory: String::new(),
+        local_initial_directory: String::new(),
+        config,
+        login: nyaterm_files::ftp::FtpLogin::anonymous(username),
+    })
+}
+
+fn record_ftp_failure(
+    app: &mut crate::features::NyaTermApp,
+    id: &str,
+    index: usize,
+    config: SessionLaunchConfig,
+) {
+    let mut request = pending(id);
+    request.kind = SessionKind::Ftp;
+    request.source_connection_id = Some("ftp".into());
+    request.launch_config = Some(config);
+    request.tab_placement = Some(app.session.start.allocate_tab_placement(index));
+    app.session.start.register_pending(id.to_string(), request);
+    app.session.simulate_start_failure(id);
+}
+
+#[test]
+fn failed_ftp_retry_uses_edited_parameters_without_a_protocol_change() {
+    let root = TestConfigDir::new("nyaterm-failed-ftp-parameter-edit");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "source");
+    let cx = session_focus_test_window(&mut cx, &app);
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            record_ftp_failure(
+                app,
+                "ftp-failure",
+                1,
+                ftp_launch_config("old.example", 21, "old"),
+            );
+            // Saving the editor replaces the catalog record under the same id.
+            let edited = serde_json::from_value(serde_json::json!({
+                "id": "ftp",
+                "name": "FTP",
+                "type": "ftp",
+                "host": "127.0.0.1",
+                "port": 1,
+                "username": "edited",
+            }))
+            .unwrap();
+            app.connection_state
+                .replace_loaded(vec![edited], Vec::new());
+
+            app.retry_failed_session_start("ftp-failure".into(), window, cx);
+
+            assert!(app.session.start.failed("ftp-failure").is_none());
+            let (request_id, kind, launch_config) = app
+                .session
+                .start
+                .pending_entries()
+                .find(|(_, pending)| pending.source_connection_id.as_deref() == Some("ftp"))
+                .map(|(id, pending)| (id.clone(), pending.kind, pending.launch_config.clone()))
+                .expect("the edited FTP connection must retry");
+            assert_eq!(kind, SessionKind::Ftp);
+            let Some(SessionLaunchConfig::Ftp(config)) = launch_config else {
+                panic!("the retry must keep the FTP launch configuration");
+            };
+            assert_eq!(config.host, "127.0.0.1");
+            assert_eq!(config.port, 1);
+            assert_eq!(config.username, "edited");
+            // The worker is cancelled so the test never performs FTP I/O.
+            app.session.start.attempt(&request_id).cancel();
+        })
+    });
+}
+
+#[test]
+fn failed_ftp_retry_still_rejects_a_real_protocol_change() {
+    let root = TestConfigDir::new("nyaterm-failed-ftp-protocol-change");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, root.path(), "source");
+    let cx = session_focus_test_window(&mut cx, &app);
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            record_ftp_failure(
+                app,
+                "ftp-failure",
+                1,
+                ftp_launch_config("ftp.example", 21, "alice"),
+            );
+            let ssh = serde_json::from_value(serde_json::json!({
+                "id": "ftp",
+                "name": "SSH",
+                "type": "ssh",
+                "host": "ssh.example",
+                "username": "alice",
+            }))
+            .unwrap();
+            app.connection_state.replace_loaded(vec![ssh], Vec::new());
+
+            app.retry_failed_session_start("ftp-failure".into(), window, cx);
+
+            assert_eq!(app.session.start.pending_count(), 0);
+            let failed = app.session.start.failed("ftp-failure").unwrap();
+            assert_eq!(
+                failed.error,
+                rust_i18n::t!("terminal.savedConnectionProtocolChanged").to_string()
+            );
+            assert_eq!(failed.pending.source_connection_id.as_deref(), Some("ftp"));
+        })
+    });
 }
 
 #[test]

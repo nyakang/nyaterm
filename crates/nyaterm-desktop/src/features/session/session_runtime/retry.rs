@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use gpui::{Context, Window};
-use nyaterm_core::{ConnectionType, uuid};
+use nyaterm_core::uuid;
 use nyaterm_transport::SessionKind;
 use rust_i18n::t;
 
@@ -45,24 +45,19 @@ impl NyaTermApp {
             cx.notify();
             return;
         }
+        // A saved connection may have changed while the failed tab was open. Its
+        // protocol identity comes from the configuration that actually failed;
+        // parameter-only edits stay reconnectable and are re-resolved from the
+        // current saved record below.
         let same_protocol = connection.as_ref().is_none_or(|connection| {
-            matches!(
-                (&connection.config, failed.pending.kind),
-                (ConnectionType::LocalTerminal { .. }, SessionKind::LocalPty)
-                    | (ConnectionType::Et { .. }, SessionKind::Et)
-                    | (ConnectionType::Mosh { .. }, SessionKind::Mosh)
-                    | (ConnectionType::Ssh { .. }, SessionKind::Ssh)
-                    | (
-                        ConnectionType::Telnet { .. },
-                        SessionKind::Telnet | SessionKind::RawTcp
+            failed.pending.launch_config.as_ref().map_or_else(
+                || {
+                    crate::models::saved_protocol_matches_kind(
+                        &connection.config,
+                        failed.pending.kind,
                     )
-                    | (ConnectionType::Serial { .. }, SessionKind::Serial)
-                    | (ConnectionType::Rdp { .. }, SessionKind::Rdp)
-                    | (ConnectionType::Vnc { .. }, SessionKind::Vnc)
-                    | (
-                        ConnectionType::Adb { .. },
-                        SessionKind::AdbShell | SessionKind::AdbFiles | SessionKind::AdbScreen
-                    )
+                },
+                |config| config.matches_saved_protocol(&connection.config),
             )
         });
         if !same_protocol {
