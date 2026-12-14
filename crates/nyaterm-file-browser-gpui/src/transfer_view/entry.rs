@@ -1,4 +1,4 @@
-use super::actions::{BrowserAction, BrowserViewHost};
+use super::actions::{BrowserAction, BrowserPath, BrowserViewHost, middle_click_path};
 use super::models::{InlineRename, RowDragDecorator, TransferBrowserColumnWidths};
 use crate::formatting::{format_browser_file_size, format_permissions_octal, format_sftp_modified};
 use gpui::{
@@ -31,6 +31,11 @@ pub fn transfer_browser_parent_entry_row<H: BrowserViewHost>(
 ) -> impl IntoElement {
     div()
         .id(SharedString::from("transfer-browser-entry-parent"))
+        .debug_selector(|| "transfer-browser-entry-parent".into())
+        .on_mouse_down(
+            MouseButton::Middle,
+            middle_click_path(Some(BrowserPath::Parent), cx),
+        )
         .h(px(metrics.file_row_height()))
         .flex()
         .items_center()
@@ -235,6 +240,10 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
             this.hover(|this| this.bg(rgb(palette.hover)))
         })
         .when_some(drag, |this, decorate| decorate(this))
+        .on_mouse_down(
+            MouseButton::Middle,
+            middle_click_path((!is_renaming).then_some(BrowserPath::Entry(entry.path)), cx),
+        )
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |panel, event: &MouseDownEvent, window, cx| {

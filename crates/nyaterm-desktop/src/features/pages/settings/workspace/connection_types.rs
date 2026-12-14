@@ -9,8 +9,8 @@ use nyaterm_ui::{
 use rust_i18n::t;
 
 use crate::features::pages::settings::panel::SettingsPanel;
+use crate::features::pages::settings::settings_preference_disclosure_row;
 use crate::models::ConnectionKindTab;
-use nyaterm_ui::presentation::forms::{SettingsSectionStyle, settings_section_body};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::features::pages::settings) struct ConnectionTypeDropTarget {
@@ -115,10 +115,7 @@ impl SettingsPanel {
         .detach();
     }
 
-    pub(super) fn connection_types_settings_section(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    pub(super) fn connection_types_preference_row(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         if !cx.has_active_drag() {
             self.connection_type_drop_target = None;
         }
@@ -129,6 +126,35 @@ impl SettingsPanel {
         let catalog = ConnectionKindTab::catalog_ids();
         let visible = layout.visible(&catalog);
         let default_visible_id = visible.first().copied();
+        let collapsed = self.connection_types_collapsed;
+        let default_name = kinds
+            .iter()
+            .find(|kind| Some(kind.persistence_id()) == default_visible_id)
+            .map(|kind| kind.display_label())
+            .unwrap_or_default();
+        let heading = settings_preference_disclosure_row(
+            palette,
+            self.content_width,
+            "connection-types-disclosure",
+            t!("settings.connectionTypes").into(),
+            t!(
+                "settings.connectionTypesSummary",
+                count = visible.len(),
+                kind = default_name
+            )
+            .into(),
+            !collapsed,
+        )
+        .on_click(cx.listener(|panel, _, _, cx| {
+            panel.connection_types_collapsed = !panel.connection_types_collapsed;
+            panel.connection_type_drop_target = None;
+            cx.notify();
+        }));
+        let row = div().child(heading);
+        if collapsed {
+            return row;
+        }
+
         let is_default = layout.is_default_for(&catalog);
 
         let default_badge_label = SharedString::from(t!("settings.connectionTypesDefaultBadge"));
@@ -138,78 +164,25 @@ impl SettingsPanel {
         let drag_hint = SharedString::from(t!("credentialManager.dragToSort"));
 
         let reset_action = div()
+            .ml_auto()
+            .flex_none()
             .debug_selector(|| "connection-types-reset".to_string())
             .child(
                 NyaButton::new(
                     "connection-types-reset",
                     t!("settings.connectionTypesReset"),
                 )
-                .form_control()
+                .small()
                 .variant(NyaButtonVariant::Ghost)
                 .disabled(is_default)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.with_app(cx, |app, cx| app.reset_connection_type_layout(cx));
                 })),
-            )
-            .into_any_element();
-
-        let collapsed = self.connection_types_collapsed;
-        let default_name = kinds
-            .iter()
-            .find(|kind| Some(kind.persistence_id()) == default_visible_id)
-            .map(|kind| kind.display_label())
-            .unwrap_or_default();
-        let description = if collapsed {
-            t!(
-                "settings.connectionTypesSummary",
-                count = visible.len(),
-                kind = default_name
-            )
-        } else {
-            t!("settings.connectionTypesDescription")
-        };
-        let heading = div()
-            .debug_selector(|| "connection-types-disclosure".into())
-            .child(
-                NyaButton::new(
-                    "connection-types-disclosure",
-                    t!("settings.connectionTypes"),
-                )
-                .variant(NyaButtonVariant::Ghost)
-                .form_control()
-                .full_width()
-                .label_left()
-                .tooltip(t!("settings.connectionTypes"))
-                .text_size(px(14.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .icon(if collapsed {
-                    "icons/fe/forward.svg"
-                } else {
-                    "icons/chevron-down.svg"
-                })
-                .on_click(cx.listener(|panel, _, _, cx| {
-                    panel.connection_types_collapsed = !panel.connection_types_collapsed;
-                    panel.connection_type_drop_target = None;
-                    cx.notify();
-                })),
             );
-        let section = |content: gpui::AnyElement| {
-            settings_section_body(
-                palette,
-                Some(heading.into_any_element()),
-                Some(description.into()),
-                (!collapsed).then_some(reset_action),
-                content,
-                SettingsSectionStyle::Plain,
-            )
-        };
-        if collapsed {
-            return section(div().into_any_element());
-        }
 
         let mut list = div()
             .debug_selector(|| "connection-types-list".to_string())
-            .bg(rgb(palette.surface))
+            .bg(rgb(palette.input))
             .rounded_md()
             .border_1()
             .border_color(rgba((palette.border << 8) | 0x99))
@@ -484,7 +457,25 @@ impl SettingsPanel {
             list = list.child(row);
         }
 
-        section(list.into_any_element())
+        row.pb_2()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x_2()
+                    .gap_y_1()
+                    .mb_2()
+                    .child(
+                        div()
+                            .max_w_full()
+                            .text_size(px(12.))
+                            .text_color(rgb(palette.text_muted))
+                            .child(t!("settings.connectionTypesDescription")),
+                    )
+                    .child(reset_action),
+            )
+            .child(list)
     }
 }
 
@@ -533,9 +524,7 @@ mod tests {
     impl Render for ConnectionTypesSectionHost {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let section = self.panel.update(cx, |panel, cx| {
-                panel
-                    .connection_types_settings_section(cx)
-                    .into_any_element()
+                panel.connection_types_preference_row(cx).into_any_element()
             });
             div().w(px(720.)).p_4().child(section)
         }
@@ -626,8 +615,12 @@ mod tests {
         draw_settings(&app, &panel, cx);
         assert!(cx.debug_bounds("connection-types-list").is_none());
         let disclosure = cx.debug_bounds("connection-types-disclosure").unwrap();
-        cx.simulate_click(disclosure.center(), Modifiers::default());
+        let summary = point(disclosure.left() + px(24.), disclosure.bottom() - px(16.));
+        cx.simulate_click(summary, Modifiers::default());
         draw_settings(&app, &panel, cx);
+        let reset = cx.debug_bounds("connection-types-reset").unwrap();
+        let list = cx.debug_bounds("connection-types-list").unwrap();
+        assert!(reset.left() > list.center().x && reset.bottom() <= list.top());
         assert!(cx.debug_bounds("connection-type-default-ssh").is_some());
         app.read_with(cx, |app, _| assert!(!app.settings_draft_dirty()));
 

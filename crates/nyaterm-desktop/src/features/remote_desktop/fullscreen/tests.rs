@@ -13,6 +13,7 @@ use super::RemoteDesktopFullscreenWindow;
 use super::toolbar::{FullscreenToolbarState, HIDE_DELAY, INITIAL_DISPLAY};
 use crate::features::NyaTermApp;
 use crate::features::remote_desktop::state::frame_source::RemoteDesktopFrameSource;
+use crate::features::settings::KeybindingRecordingMode;
 use crate::features::test_support::app_with_visible_local_session;
 use crate::shortcuts::ShortcutId;
 use crate::test_support::TestAppCleanup;
@@ -261,8 +262,10 @@ fn disabled_fullscreen_shortcut_reaches_remote_and_reset_restores_exit() {
     let (app, _view, host) = fixture(&mut cx, root.path());
     connect_surface(&app, host, &mut cx);
     app.update(&mut cx, |app, cx| {
-        app.settings
-            .begin_keybinding_recording(ShortcutId::ToggleRdpFullscreen);
+        app.settings.begin_keybinding_recording(
+            ShortcutId::ToggleRdpFullscreen,
+            KeybindingRecordingMode::Replace,
+        );
         app.confirm_keybinding_recording(cx);
         assert_eq!(
             app.settings.summary().keybindings[ShortcutId::ToggleRdpFullscreen.as_str()],
@@ -290,7 +293,7 @@ fn disabled_fullscreen_shortcut_reaches_remote_and_reset_restores_exit() {
                 )),
             "the disabled shortcut must reach the remote surface"
         );
-        app.reset_keybinding(ShortcutId::ToggleRdpFullscreen.as_str().into(), cx);
+        app.reset_keybinding(ShortcutId::ToggleRdpFullscreen, cx);
     });
     press_shortcut(&mut visual, "ctrl-shift-alt-f11");
     app.read_with(&cx, |app, _| assert!(!app.has_remote_desktop_fullscreen()));
@@ -304,8 +307,10 @@ fn custom_fullscreen_shortcut_exits_without_forwarding_and_releases_default() {
     let (app, _view, host) = fixture(&mut cx, root.path());
     connect_surface(&app, host, &mut cx);
     app.update(&mut cx, |app, cx| {
-        app.settings
-            .begin_keybinding_recording(ShortcutId::ToggleRdpFullscreen);
+        app.settings.begin_keybinding_recording(
+            ShortcutId::ToggleRdpFullscreen,
+            KeybindingRecordingMode::Replace,
+        );
         app.record_keybinding_keystroke(&gpui::Keystroke::parse("ctrl-alt-f10").unwrap(), cx);
         app.confirm_keybinding_recording(cx);
     });
@@ -395,8 +400,10 @@ fn exit_button_returns_disconnected_session_without_removing_it() {
     let _cleanup = TestAppCleanup::new(&cx);
     let (app, _view, host) = fixture(&mut cx, root.path());
     app.update(&mut cx, |app, cx| {
-        app.settings
-            .begin_keybinding_recording(ShortcutId::ToggleRdpFullscreen);
+        app.settings.begin_keybinding_recording(
+            ShortcutId::ToggleRdpFullscreen,
+            KeybindingRecordingMode::Replace,
+        );
         app.confirm_keybinding_recording(cx);
         app.remote_desktop.sessions.get_mut("remote").unwrap().state =
             RemoteDesktopViewState::Disconnected;

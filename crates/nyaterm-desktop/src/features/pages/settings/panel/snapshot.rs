@@ -193,8 +193,8 @@ impl SettingsPresentation {
                 edit_field: KeywordHighlightEditorField::Name,
             },
             keybinding_presentation: KeybindingPresentationState {
-                recording_id: None,
-                pending_keys: None,
+                recording: None,
+                pending_binding: None,
                 search_draft: String::new(),
             },
             master_password: MasterPasswordPresentation::default(),

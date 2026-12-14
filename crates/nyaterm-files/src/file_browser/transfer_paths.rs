@@ -20,7 +20,11 @@ pub fn send_to_target_directory(
 ) -> String {
     let normalize = |value: &str| -> Option<String> {
         let trimmed = value.trim();
-        (!trimmed.is_empty() && trimmed != ".").then(|| trimmed.trim_end_matches('/').to_string())
+        if trimmed.is_empty() || trimmed == "." {
+            return None;
+        }
+        let path = trimmed.trim_end_matches('/');
+        Some(if path.is_empty() { "/" } else { path }.to_string())
     };
     cached_current_path
         .and_then(normalize)
@@ -61,6 +65,8 @@ mod tests {
         // never seeded from a source path (the caller passes only target inputs).
         assert_eq!(send_to_target_directory(Some("   "), None), ".");
         assert_eq!(send_to_target_directory(None, None), ".");
+        assert_eq!(send_to_target_directory(Some("/"), Some("/home/bob")), "/");
+        assert_eq!(send_to_target_directory(None, Some("/")), "/");
     }
 
     #[test]

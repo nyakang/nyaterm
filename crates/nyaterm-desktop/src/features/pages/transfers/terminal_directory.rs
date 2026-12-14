@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use gpui::{Context, Window};
 use nyaterm_core::completion::types::ShellDialect;
+use nyaterm_file_browser_gpui::transfer_view::actions::BrowserPath;
 use nyaterm_files::file_browser::terminal_path::local_browser_path_to_shell_path;
 use nyaterm_transport::directory_command::format_path_for_terminal;
 use nyaterm_transport::local_shell::LocalShellPathStyle;
@@ -15,6 +16,12 @@ use crate::features::NyaTermApp;
 use crate::models::{SessionLaunchConfig, StartupCommandRequest};
 
 use super::TransferPathPart;
+
+pub(super) enum TransferPathSource<'a> {
+    Current,
+    Selected(TransferPathPart),
+    MiddleClick(&'a BrowserPath),
+}
 
 enum DirectoryTerminalLaunch {
     Local(PathBuf),
@@ -131,6 +138,72 @@ impl NyaTermApp {
             self.transfer_path_in_terminal_namespace(value)?
         };
         format_path_for_terminal(&path, shell)
+    }
+
+    pub(super) fn send_transfer_path_to_terminal(
+        &mut self,
+        source: TransferPathSource<'_>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (path, part) = match source {
+            TransferPathSource::Selected(part) => {
+                let Some(path) = self.selected_transfer_path_part(part) else {
+                    self.shell
+                        .set_status("select a remote item first".to_string());
+                    cx.notify();
+                    return;
+                };
+                (path, part)
+            }
+            TransferPathSource::Current | TransferPathSource::MiddleClick(BrowserPath::Current) => {
+                (
+                    self.transfer.browser_view().path.clone(),
+                    TransferPathPart::Full,
+                )
+            }
+            TransferPathSource::MiddleClick(BrowserPath::Parent) => {
+                let current =
+                    super::normalized_transfer_browser_path(self.transfer.browser_view().path);
+                (
+                    self.transfer_browser_parent(&current).display_path,
+                    TransferPathPart::Full,
+                )
+            }
+            TransferPathSource::MiddleClick(BrowserPath::Entry(path)) => {
+                (path.clone(), TransferPathPart::Full)
+            }
+        };
+        if self.session.active_id().is_none() {
+            self.shell
+                .set_status("start a session before sending remote path".to_string());
+            cx.notify();
+            return;
+        }
+        let Some(formatted) = self.format_transfer_terminal_path(&path, part) else {
+            let message = self.transfer_terminal_path_error(&path, false);
+            self.shell.set_status(message);
+            cx.notify();
+            return;
+        };
+        // A middle click addresses the browser's own filesystem, even during broadcast.
+        let sent = match source {
+            TransferPathSource::MiddleClick(_) => {
+                self.send_terminal_input_to_active_only(formatted.into_bytes(), cx)
+            }
+            _ => self.send_terminal_input(formatted.into_bytes(), cx),
+        };
+        if sent {
+            self.shell.set_status(match source {
+                TransferPathSource::Current => {
+                    "sent current remote directory to terminal".to_string()
+                }
+                _ => format!("sent remote {} to terminal", part.label()),
+            });
+            self.transfer
+                .set_browser_status(nyaterm_core::truncate_preview(&path, 92));
+            self.focus_terminal_input(window, cx);
+        }
     }
 
     fn transfer_directory_command(&self, path: &str) -> Option<String> {

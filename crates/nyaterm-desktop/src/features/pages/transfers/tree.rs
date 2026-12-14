@@ -3,6 +3,7 @@ use gpui::{
     Context, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, SharedString, div, prelude::*,
     px, uniform_list,
 };
+use nyaterm_file_browser_gpui::transfer_view::actions::{BrowserPath, middle_click_path};
 use nyaterm_file_browser_gpui::transfer_view::models::{InlineRename, RowDragDecorator};
 use nyaterm_file_browser_gpui::transfer_view::tree::{
     TreePositionHint, TreeRowPresentation, transfer_tree_row,
@@ -47,15 +48,11 @@ pub(super) fn transfer_tree_view(
                     .size_full()
                     .min_h_0()
                     .overflow_hidden()
-                    .capture_any_mouse_down(cx.listener(
-                        |panel, event: &MouseDownEvent, _, cx| {
-                            if event.button == MouseButton::Right {
-                                panel.with_app(cx, |app, cx| {
-                                    app.begin_transfer_browser_context_menu(cx);
-                                });
-                            }
-                        },
-                    ))
+                    .capture_any_mouse_down(panel.capture_browser_mouse_down(cx))
+                    .on_mouse_down(
+                        MouseButton::Middle,
+                        middle_click_path(Some(BrowserPath::Current), cx),
+                    )
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(|panel, _: &MouseDownEvent, window, cx| {

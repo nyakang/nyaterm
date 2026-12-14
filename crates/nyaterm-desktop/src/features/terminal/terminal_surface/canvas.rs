@@ -1558,6 +1558,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn added_ctrl_v_and_default_paste_bindings_send_only_clipboard_bytes() {
+        let (default_chord, default_keys) = if cfg!(target_os = "macos") {
+            ("cmd-shift-v", "meta+shift+v")
+        } else {
+            ("ctrl-shift-v", "ctrl+shift+v")
+        };
+        let overrides = HashMap::from([(
+            "terminal.paste".into(),
+            format!("{default_keys},shift+insert,ctrl+v"),
+        )]);
+        for chord in [default_chord, "shift-insert", "ctrl-v"] {
+            assert_terminal_shortcut_dispatch(&overrides, chord, TestShortcutEffect::Paste);
+        }
+    }
+
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn ctrl_insert_copy_override_and_file_explorer_binding_keep_local_copy() {

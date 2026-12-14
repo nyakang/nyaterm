@@ -350,7 +350,10 @@ fn overflow_items(
 }
 
 impl NyaTermApp {
-    fn file_toolbar_target_is_current(&self, target: &ToolbarTarget) -> bool {
+    pub(in crate::features::pages::transfers) fn file_toolbar_target_is_current(
+        &self,
+        target: &ToolbarTarget,
+    ) -> bool {
         let browser = self.transfer.browser_view();
         target.view_mode == self.settings.summary().ui_file_explorer_view_mode
             && (target.view_mode != TransferBrowserViewMode::Tree

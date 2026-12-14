@@ -1,11 +1,12 @@
+use crate::features::settings::KeybindingRecordingMode;
 use crate::models::AiActionEditorField;
 use crate::models::AiActionListKind;
 use crate::models::KeywordHighlightEditorField;
 use crate::models::KeywordMatchOption;
+use crate::shortcuts::ShortcutId;
 use gpui::Context;
 use gpui::KeyDownEvent;
 use gpui::Window;
-use rust_i18n::t;
 
 use super::SettingsPanel;
 
@@ -393,38 +394,21 @@ impl SettingsPanel {
         self.with_app(cx, |app, cx| app.set_background_image_opacity(percent, cx));
     }
 
-    pub(in crate::features) fn keybinding_conflict_label(
-        &self,
-        pending_keys: &str,
-        exclude_id: &str,
-    ) -> Option<String> {
-        let pending = crate::shortcuts::ShortcutBinding::parse(pending_keys).ok()?;
-        let exclude = crate::shortcuts::ShortcutId::parse(exclude_id)?;
-        let conflict = crate::shortcuts::conflicting_shortcut(
-            &pending,
-            exclude,
-            &self.settings.summary().keybindings,
-        )?;
-        let definition = crate::shortcuts::SHORTCUT_REGISTRY
-            .iter()
-            .find(|item| item.id == conflict)?;
-        Some(t!(definition.label_key).into_owned())
-    }
-
     pub(in crate::features) fn start_keybinding_recording(
         &mut self,
-        shortcut_id: String,
+        shortcut_id: ShortcutId,
+        mode: KeybindingRecordingMode,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.with_app(cx, |app, cx| {
-            app.start_keybinding_recording(shortcut_id, window, cx);
+            app.start_keybinding_recording(shortcut_id, mode, window, cx);
         });
     }
 
     pub(in crate::features) fn reset_keybinding(
         &mut self,
-        shortcut_id: String,
+        shortcut_id: ShortcutId,
         cx: &mut Context<Self>,
     ) {
         self.with_app(cx, |app, cx| app.reset_keybinding(shortcut_id, cx));

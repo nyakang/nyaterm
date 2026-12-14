@@ -10,6 +10,7 @@ mod view;
 
 use crate::features::NyaTermApp;
 use crate::features::selects::SelectRegistry;
+use crate::features::settings::spacing::TerminalSpacing;
 use crate::features::translation::state::settings::TranslationSettingsView;
 use crate::theme::ThemePalette;
 use controls::FontSelectOptionCache;
@@ -76,6 +77,7 @@ pub(in crate::features) struct SettingsPanel {
     last_image_opacity: u8,
     last_content_opacity: u8,
     last_window_opacity: u8,
+    pub(in crate::features::pages::settings) spacing_sliders: [Entity<NyaSliderState>; 2],
     slider_subscriptions: Vec<Subscription>,
     pub(in crate::features::pages::settings) theme_picker_controls:
         super::workspace::theme_designer::ThemePickerControls,
@@ -102,6 +104,23 @@ pub(in crate::features) struct SettingsPanel {
 
 impl SettingsPanel {
     pub(in crate::features) fn new(app: WeakEntity<NyaTermApp>, cx: &mut Context<Self>) -> Self {
+        let mut spacing_subscriptions = Vec::new();
+        let spacing_sliders = TerminalSpacing::ALL.map(|field| {
+            let options = field.options();
+            let slider = cx.new(|_| {
+                NyaSliderState::new()
+                    .min(options.min as f32)
+                    .max(options.max as f32)
+                    .step(options.step as f32)
+                    .default_value(field.default_value() as f32)
+            });
+            spacing_subscriptions.push(cx.subscribe(&slider, move |this, _, event, cx| {
+                if let nyaterm_ui::NyaSliderEvent::Change(NyaSliderValue::Single(value)) = event {
+                    this.change_terminal_spacing(field, f64::from(*value), cx);
+                }
+            }));
+            slider
+        });
         let image_opacity_slider = cx.new(|_| NyaSliderState::new().default_value(100.));
         let content_opacity_slider = cx.new(|_| NyaSliderState::new().default_value(82.));
         let window_opacity_slider = cx.new(|_| NyaSliderState::new().default_value(20.));
@@ -170,11 +189,15 @@ impl SettingsPanel {
             last_image_opacity: 100,
             last_content_opacity: 82,
             last_window_opacity: 20,
-            slider_subscriptions: vec![
+            spacing_sliders,
+            slider_subscriptions: [
                 image_subscription,
                 content_subscription,
                 window_subscription,
-            ],
+            ]
+            .into_iter()
+            .chain(spacing_subscriptions)
+            .collect(),
             theme_picker_controls: Default::default(),
             keyword_color_pickers: Default::default(),
             connection_types_collapsed: false,
@@ -290,6 +313,13 @@ impl SettingsPanel {
         self.snapshot = Some(snapshot);
         cx.spawn(async move |this, cx| {
             let _ = this.update_in(cx, |panel, window, cx| {
+                for (field, slider) in TerminalSpacing::ALL.into_iter().zip(&panel.spacing_sliders)
+                {
+                    let value = field.value(panel.settings.summary()) as f32;
+                    if slider.read(cx).value() != NyaSliderValue::Single(value) {
+                        slider.update(cx, |slider, cx| slider.set_value(value, window, cx));
+                    }
+                }
                 panel.sync_theme_picker_controls(window, cx);
                 let rules = panel.settings.keyword_config().rules.clone();
                 panel.keyword_color_pickers.sync(&rules, window, cx);
@@ -301,6 +331,18 @@ impl SettingsPanel {
             self.rebuild_count += 1;
         }
         cx.notify();
+    }
+
+    pub(in crate::features::pages::settings) fn change_terminal_spacing(
+        &self,
+        field: TerminalSpacing,
+        value: f64,
+        cx: &mut Context<Self>,
+    ) {
+        self.with_app(cx, |app, cx| {
+            app.set_terminal_spacing(field, value, cx);
+            app.sync_terminal_spacing_input(field, cx);
+        });
     }
 
     pub(in crate::features::pages::settings) fn with_app<R: Default>(

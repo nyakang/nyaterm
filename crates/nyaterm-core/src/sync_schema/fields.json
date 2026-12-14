@@ -368,6 +368,8 @@
       "minimum_contrast_ratio": "conditional:preference",
       "ui_font_family": "local",
       "ui_font_size": "local",
+      "terminal_line_height_percent": "conditional:preference",
+      "terminal_letter_spacing_tenths": "conditional:preference",
       "terminal_font_weight": "conditional:preference",
       "terminal_font_weight_bold": "conditional:preference",
       "bold_default_foreground": "local",

@@ -419,20 +419,18 @@ impl NyaTermApp {
                     let send_items = send_targets
                         .iter()
                         .map(|target| {
-                            let session_id = target.session_id.clone();
+                            let target = target.clone();
                             NyaMenuItem::action(target.label.clone())
+                                .shortcut(target.directory_hint())
                                 .icon("icons/send.svg")
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.start_send_selected_transfers_to_session(
-                                        session_id.clone(),
-                                        window,
-                                        cx,
-                                    );
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.start_send_selected_transfers_to_session(&target, cx);
                                     this.defer_transfer_panel_snapshot_flush(cx);
                                 }))
                         })
                         .collect::<Vec<_>>();
                     NyaMenuItem::submenu(t!("fileExplorer.cmSendTo"), send_items)
+                        .submenu_min_width(gpui::px(320.))
                         .icon("icons/send.svg")
                 }
                 Node::Action(Action::AddToFavorites) => {

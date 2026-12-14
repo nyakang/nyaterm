@@ -11,6 +11,13 @@ use nyaterm_core::{
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum InputDelivery {
+    Synchronized,
+    SynchronizedLiteral,
+    ActiveOnly,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::features) enum StagedCommandInput {
     Text,
     Literal,
@@ -221,7 +228,20 @@ impl NyaTermApp {
         track_suggestions: bool,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.send_terminal_input_with_delivery(bytes, track_suggestions, false, cx)
+        self.send_terminal_input_with_delivery(
+            bytes,
+            track_suggestions,
+            InputDelivery::Synchronized,
+            cx,
+        )
+    }
+
+    pub(in crate::features) fn send_terminal_input_to_active_only(
+        &mut self,
+        bytes: Vec<u8>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.send_terminal_input_with_delivery(bytes, true, InputDelivery::ActiveOnly, cx)
     }
 
     pub(in crate::features) fn send_terminal_literal_input(
@@ -229,14 +249,14 @@ impl NyaTermApp {
         bytes: Vec<u8>,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.send_terminal_input_with_delivery(bytes, true, true, cx)
+        self.send_terminal_input_with_delivery(bytes, true, InputDelivery::SynchronizedLiteral, cx)
     }
 
     fn send_terminal_input_with_delivery(
         &mut self,
         bytes: Vec<u8>,
         track_suggestions: bool,
-        literal: bool,
+        delivery: InputDelivery,
         cx: &mut Context<Self>,
     ) -> bool {
         let input_started_at = Instant::now();
@@ -283,7 +303,13 @@ impl NyaTermApp {
         {
             return self.send_sensitive_input_to_session(&session_id, &bytes, cx);
         }
-        let peers = self.sync_peer_session_ids(&session_id);
+        let literal = delivery == InputDelivery::SynchronizedLiteral;
+        let peers = match delivery {
+            InputDelivery::ActiveOnly => Vec::new(),
+            InputDelivery::Synchronized | InputDelivery::SynchronizedLiteral => {
+                self.sync_peer_session_ids(&session_id)
+            }
+        };
         let byte_count = bytes.len();
 
         debug_assert!(

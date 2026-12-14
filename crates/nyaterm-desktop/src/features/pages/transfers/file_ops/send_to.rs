@@ -7,23 +7,65 @@ use crate::models::{
     TransferJobEvent, TransferJobKind, TransferJobOutput, TransferJobResult, TransferJobState,
     TransferJobStatus,
 };
-use gpui::{Context, Window};
+use gpui::Context;
 use nyaterm_files::file_browser::{
     FileBrowserService, file_browser_join, file_browser_name, file_browser_parent,
 };
 use nyaterm_files::remote_file::FileCopyRequest;
 use nyaterm_files::sftp::{RemoteFilePath, SftpFileEntry, SftpTransferControl};
 use nyaterm_files::sftp_transfer_types::{
-    SftpDuplicatePolicy, SftpDuplicateResolver, SftpPathTransferOptions,
+    SftpDuplicatePolicy, SftpDuplicateResolver, SftpPathTransferOptions, SftpTransferSummary,
 };
 use rust_i18n::t;
 
 /// A session the current selection can be sent to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::features::pages::transfers) struct TransferSendToTarget {
-    pub(in crate::features::pages::transfers) session_id: String,
-    /// Display name shown as the submenu entry label.
+    session_id: String,
+    tab_number: usize,
     pub(in crate::features::pages::transfers) label: String,
+    cached_target_dir: Option<String>,
+}
+
+impl TransferSendToTarget {
+    pub(in crate::features::pages::transfers) fn directory_hint(&self) -> String {
+        menu_text(self.cached_target_dir.as_deref().unwrap_or("~"), 16)
+    }
+}
+
+// Keep the distinctive end of long paths and session names visible in the single-line menu.
+fn menu_text(value: &str, limit: usize) -> String {
+    let value = value.replace(char::is_control, " ");
+    let width = |ch: char| if ch.is_ascii() { 1 } else { 2 };
+    let mut columns = value.chars().map(width).sum::<usize>();
+    if columns <= limit {
+        return value;
+    }
+    let mut chars = value.chars();
+    let prefix: String = chars.by_ref().take(4).collect();
+    for ch in chars.by_ref() {
+        columns -= width(ch);
+        if columns + 2 <= limit {
+            break;
+        }
+    }
+    format!("{prefix}…{}", chars.as_str())
+}
+
+fn distinguish_targets(targets: &mut [TransferSendToTarget]) {
+    use std::collections::HashMap;
+
+    let mut rows = HashMap::new();
+    for target in targets.iter() {
+        *rows
+            .entry((target.label.clone(), target.directory_hint()))
+            .or_insert(0) += 1;
+    }
+    for target in targets {
+        if rows[&(target.label.clone(), target.directory_hint())] > 1 {
+            target.label = format!("#{} {}", target.tab_number, target.label);
+        }
+    }
 }
 
 impl NyaTermApp {
@@ -38,10 +80,12 @@ impl NyaTermApp {
         let Some(source_session_id) = self.session.active_id() else {
             return Vec::new();
         };
-        self.session
+        let mut targets = self
+            .session
             .ordered_sessions()
             .into_iter()
-            .filter_map(|session| {
+            .enumerate()
+            .filter_map(|(index, session)| {
                 let has_browser_backend = self
                     .session
                     .file_browser_backend_for_session(&session.id)
@@ -53,12 +97,16 @@ impl NyaTermApp {
                 };
                 send_to_candidate_is_eligible(source_session_id, &candidate).then(|| {
                     TransferSendToTarget {
-                        label: self.session.display_name_by_info(&session),
+                        tab_number: index + 1,
+                        label: menu_text(&self.session.display_name_by_info(&session), 18),
+                        cached_target_dir: self.transfer_send_to_cached_target_dir(&session.id),
                         session_id: session.id,
                     }
                 })
             })
-            .collect()
+            .collect::<Vec<_>>();
+        distinguish_targets(&mut targets);
+        targets
     }
 
     /// Resolve the target session's destination directory *synchronously* from its
@@ -73,8 +121,7 @@ impl NyaTermApp {
     /// Copy the current selection set to another connected local or SSH session.
     pub(in crate::features::pages::transfers) fn start_send_selected_transfers_to_session(
         &mut self,
-        target_session_id: String,
-        _window: &mut Window,
+        target: &TransferSendToTarget,
         cx: &mut Context<Self>,
     ) {
         let entries = self.selected_transfer_entries();
@@ -94,7 +141,7 @@ impl NyaTermApp {
             }
         };
 
-        let target_service = match self.file_browser_service_for_session(&target_session_id) {
+        let target_service = match self.file_browser_service_for_session(&target.session_id) {
             Ok(service) => service,
             Err(error) => {
                 self.shell.set_status(error.to_string());
@@ -103,7 +150,9 @@ impl NyaTermApp {
             }
         };
 
-        let cached_target_dir = self.transfer_send_to_cached_target_dir(&target_session_id);
+        // Use the directory shown when the menu opened, even if its cache changed.
+        let cached_target_dir = target.cached_target_dir.clone();
+        let target_session_id = target.session_id.clone();
         let source_session_id = self.session.active_id_owned();
         let total = entries.len();
         let duplicate_policy = self.transfer.duplicate_policy();
@@ -287,6 +336,15 @@ fn run_send_to(
     let summary = request
         .execute_with_progress(progress)
         .map_err(|error| t!("fileTransfer.errorSend", error = error.to_string()).to_string())?;
+    if !summary.copied {
+        return Ok(TransferJobOutput::Summary(SftpTransferSummary {
+            retained_backups: summary.retained_backups,
+            remote_path: summary.destination_path,
+            local_path: Default::default(),
+            bytes: 0,
+            skipped: true,
+        }));
+    }
     let target_path = summary.destination_path;
     let target_parent_path = file_browser_parent(target_service.kind(), &target_path);
 
@@ -312,12 +370,89 @@ fn run_send_to(
 
 #[cfg(test)]
 mod tests {
-    use super::{SendToRequest, run_send_to};
+    use super::{SendToRequest, TransferSendToTarget, distinguish_targets, run_send_to};
     use crate::models::TransferJobOutput;
     use nyaterm_files::file_browser::FileBrowserService;
     use nyaterm_files::sftp::{RemoteFilePath, SftpTransferControl};
     use nyaterm_files::sftp_transfer_types::SftpPathTransferOptions;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn send_to_distinguishes_visible_rows_without_changing_destination_or_order() {
+        let target = |tab_number: usize, label: &str, dir: Option<&str>| TransferSendToTarget {
+            session_id: tab_number.to_string(),
+            tab_number,
+            label: label.into(),
+            cached_target_dir: dir.map(str::to_owned),
+        };
+        let mut targets = [
+            target(2, "生产", Some("/opt/app")),
+            target(3, "生产", Some("/srv/app")),
+            target(4, "测试", Some("/home")),
+            target(6, "测试", Some("/home")),
+            target(7, "本地终端", None),
+        ];
+        distinguish_targets(&mut targets);
+        assert_eq!(targets[0].label, "生产");
+        assert_eq!(targets[0].directory_hint(), "/opt/app");
+        assert_eq!(targets[1].label, "生产");
+        assert_eq!(targets[1].directory_hint(), "/srv/app");
+        assert_eq!(targets[2].label, "#4 测试");
+        assert_eq!(targets[3].label, "#6 测试");
+        assert_eq!(targets[3].session_id, "6");
+        assert_eq!(targets[4].label, "本地终端");
+        assert_eq!(targets[4].directory_hint(), "~");
+    }
+
+    #[test]
+    fn send_to_disambiguates_shortened_paths_and_preserves_the_full_target() {
+        let mut targets = [1, 2].map(|tab_number| TransferSendToTarget {
+            session_id: tab_number.to_string(),
+            tab_number,
+            label: "local".into(),
+            cached_target_dir: Some(format!("/srv/{tab_number}/long-directory/项目/数据")),
+        });
+        distinguish_targets(&mut targets);
+        assert_eq!(targets[0].directory_hint(), targets[1].directory_hint());
+        assert!(targets[0].directory_hint().ends_with("/项目/数据"));
+        assert_ne!(targets[0].label, targets[1].label);
+        assert_eq!(
+            targets[0].cached_target_dir.as_deref(),
+            Some("/srv/1/long-directory/项目/数据")
+        );
+    }
+
+    #[test]
+    fn send_to_skip_preserves_existing_file_and_returns_skipped_summary() {
+        use nyaterm_files::sftp_transfer_types::{SftpDuplicatePolicy, SftpTransferOptions};
+
+        let root = nyaterm_core::test_support::TestTempDir::new("nyaterm-send-skip");
+        std::fs::create_dir_all(root.path()).unwrap();
+        let source = root.join("source");
+        let target = root.join("target");
+        std::fs::write(&source, b"new").unwrap();
+        std::fs::write(&target, b"old").unwrap();
+        let output = run_send_to(
+            SendToRequest {
+                source_service: FileBrowserService::local(),
+                target_service: FileBrowserService::local(),
+                source_remote: RemoteFilePath::new(source.to_string_lossy()),
+                cached_target_dir: Some(root.path().to_string_lossy().into_owned()),
+                entry_name: "target".into(),
+                target_session_id: "target".into(),
+                control: SftpTransferControl::new(),
+                options: SftpPathTransferOptions::new(
+                    SftpDuplicatePolicy::Skip,
+                    None,
+                    SftpTransferOptions::default(),
+                ),
+            },
+            |_| {},
+        )
+        .unwrap();
+        assert!(matches!(output, TransferJobOutput::Summary(summary) if summary.skipped));
+        assert_eq!(std::fs::read(target).unwrap(), b"old");
+    }
 
     #[test]
     fn send_to_reports_partial_progress_and_keeps_the_content_size_in_its_output() {
