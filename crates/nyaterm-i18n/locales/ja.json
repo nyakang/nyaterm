@@ -5413,7 +5413,16 @@
     "reconnectPasswordFailed": "リモートデスクトップの再接続時に保存済みパスワードを読み込めませんでした: %{error}",
     "viewOnlyNoInput": "VNC の表示専用モードでは入力を受け付けません",
     "rdpRouteUnavailable": "元の RDP ルートは利用できなくなりました。保存済みの接続から再接続して、プロキシまたは SSH ルートを再構築してください",
-    "reconnectingAfterSleep": "スリープ復帰後にリモートセッションを再接続中"
+    "reconnectingAfterSleep": "スリープ復帰後にリモートセッションを再接続中",
+    "nativeTakenOver": "リモートセッションは別の接続に引き継がれました。",
+    "nativeTimedOut": "リモートセッションがタイムアウトしました。",
+    "nativeLoggedOff": "リモートセッションからログオフしました。",
+    "nativeDenied": "サーバーがリモート接続を拒否しました。",
+    "nativeTakenOverByServer": "サーバーがリモートセッションを終了しました。別の接続に引き継がれた可能性があります。",
+    "nativeEndedByRemoteUser": "リモートセッションはリモートユーザーによって終了されました。",
+    "nativeEndedUnexpectedly": "リモートセッションが予期せず終了しました。",
+    "nativeDisconnectedReason": "リモートセッションが切断されました（理由 %{code}）。",
+    "nativeEndedReason": "リモートセッションが終了しました（理由 %{code}）。"
   },
   "updater": {
     "packageAuthorizing": "システムの認証を待機中、または更新をインストール中…",

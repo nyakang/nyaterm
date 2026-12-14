@@ -5413,7 +5413,16 @@
     "reconnectPasswordFailed": "遠端桌面重新連線時無法載入已儲存的密碼：%{error}",
     "viewOnlyNoInput": "VNC 僅檢視模式不接受輸入",
     "rdpRouteUnavailable": "原始 RDP 路由已無法使用；請透過已儲存的連線重新連線，以重建代理或 SSH 路由",
-    "reconnectingAfterSleep": "系統喚醒後正在重新連線遠端工作階段"
+    "reconnectingAfterSleep": "系統喚醒後正在重新連線遠端工作階段",
+    "nativeTakenOver": "遠端工作階段已被另一個連線接管。",
+    "nativeTimedOut": "遠端工作階段已逾時。",
+    "nativeLoggedOff": "遠端工作階段已登出。",
+    "nativeDenied": "伺服器拒絕了遠端連線。",
+    "nativeTakenOverByServer": "伺服器結束了遠端工作階段，可能已被另一個連線接管。",
+    "nativeEndedByRemoteUser": "遠端工作階段已被遠端使用者結束。",
+    "nativeEndedUnexpectedly": "遠端工作階段意外結束。",
+    "nativeDisconnectedReason": "遠端工作階段已中斷（原因 %{code}）。",
+    "nativeEndedReason": "遠端工作階段已結束（原因 %{code}）。"
   },
   "updater": {
     "packageAuthorizing": "正在等待系統授權或安裝更新…",
