@@ -13,6 +13,7 @@ use nyaterm_core::{
     merge_keyword_highlight_rules_for_paint_with_ansi,
 };
 
+use crate::features::settings::spacing::TerminalSpacing;
 use crate::features::terminal::{ResolvedAppearanceFont, measure_terminal_font};
 use crate::features::{
     FontAvailability, FontAvailabilityReason, FontCatalogEntry, FontCatalogLoadState,
@@ -41,6 +42,8 @@ impl NyaTermApp {
             let current = self.settings.summary();
             current.terminal_font_family != settings.terminal_font_family
                 || current.terminal_font_size != settings.terminal_font_size
+                || current.terminal_line_height_percent != settings.terminal_line_height_percent
+                || current.terminal_letter_spacing_tenths != settings.terminal_letter_spacing_tenths
                 || current.terminal_font_weight != settings.terminal_font_weight
                 || current.terminal_font_weight_bold != settings.terminal_font_weight_bold
                 || current.bold_default_foreground != settings.bold_default_foreground
@@ -53,6 +56,9 @@ impl NyaTermApp {
             settings.diagnostics_retention_days,
         );
         self.settings.replace_summary(settings);
+        for field in TerminalSpacing::ALL {
+            self.sync_terminal_spacing_input(field, cx);
+        }
         if terminal_font_size_changed {
             self.terminal.reset_font_zoom();
         }
@@ -516,6 +522,10 @@ impl NyaTermApp {
 
     pub(in crate::features) fn invalidate_terminal_cell_metrics(&mut self, cx: &mut Context<Self>) {
         self.terminal.invalidate_cell_metrics();
+        self.refresh_terminal_grid(cx);
+    }
+
+    fn refresh_terminal_grid(&mut self, cx: &mut Context<Self>) {
         // Refresh measured metrics before resizing the terminal. Using a font-size
         // fallback here would briefly desynchronize app state and the surface, especially
         // while scrolling or dragging a selection.
@@ -775,6 +785,18 @@ impl NyaTermApp {
         self.sync_component_theme(cx);
         self.defer_transfer_panel_snapshot_flush(cx);
         self.save_appearance_settings(cx);
+    }
+
+    pub(in crate::features) fn set_terminal_spacing(
+        &mut self,
+        field: TerminalSpacing,
+        value: f64,
+        cx: &mut Context<Self>,
+    ) {
+        if self.settings.set_terminal_spacing(field, value) {
+            self.refresh_terminal_grid(cx);
+            self.save_appearance_settings(cx);
+        }
     }
 
     pub(in crate::features) fn set_terminal_font_weight(

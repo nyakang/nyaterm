@@ -8,6 +8,7 @@ mod lock_diagnostics_runtime;
 mod security_runtime;
 mod security_state;
 mod settings_runtime;
+pub(in crate::features) mod spacing;
 mod state;
 pub(in crate::features) mod theme_designer;
 

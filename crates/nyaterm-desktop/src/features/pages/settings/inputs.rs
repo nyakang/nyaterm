@@ -310,6 +310,14 @@ impl NyaTermApp {
             NyaNumberInputOptions::default().range(8.0, 72.0).step(1.0),
             cx,
         );
+        for field in crate::features::settings::spacing::TerminalSpacing::ALL {
+            self.ensure_number_input(
+                field.input_id(),
+                &field.value(self.settings.summary()).to_string(),
+                field.options(),
+                cx,
+            );
+        }
         let ui_font_size = self.settings.summary().ui_font_size.to_string();
         self.ensure_number_input(
             "appearance.number.ui-font-size",
