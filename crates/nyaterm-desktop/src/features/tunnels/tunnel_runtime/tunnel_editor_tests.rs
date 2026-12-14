@@ -150,7 +150,7 @@ fn tunnel_copy_dialog_cancels_reseeds_and_saves_independent_closed_profiles() {
                     .is_none()
             );
             assert!(app.tunnel_state.is_pending(&source.id));
-            assert!(app.tunnel_state.open_tunnels().is_empty());
+            assert!(app.tunnel_state.tunnel_snapshots().is_empty());
         });
     }
     cx.update(|window, cx| {

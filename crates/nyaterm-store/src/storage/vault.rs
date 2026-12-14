@@ -220,18 +220,14 @@ impl ConnectionStore {
             existing.as_ref().and_then(|entry| entry.cert.clone())
         };
 
-        key.passphrase = match key
-            .passphrase
-            .as_ref()
-            .map(SecretString::expose_secret)
-            .map(str::trim)
-        {
+        // A passphrase is byte-sensitive, including leading and trailing spaces.
+        key.passphrase = match key.passphrase.as_ref().map(SecretString::expose_secret) {
             Some("") => None,
-            Some(plain) if !plain.is_empty() => {
+            Some(plain) => {
                 let token = self.get_or_create_master_key_token(&crypto)?;
                 Some(crypto.encrypt_secret(&token, plain)?.into())
             }
-            _ => existing.as_ref().and_then(|entry| entry.passphrase.clone()),
+            None => existing.as_ref().and_then(|entry| entry.passphrase.clone()),
         };
 
         key.key_file_path = None;
@@ -1047,6 +1043,23 @@ mod tests {
                 .as_ref(),
             Some(&expected)
         );
+    }
+
+    #[test]
+    fn ssh_passphrases_round_trip_verbatim_or_remain_absent() {
+        let dir = TestTempDir::new("nyaterm-vault-key-whitespace");
+        let store = ConnectionStore::open(&dir).unwrap();
+        for passphrase in [Some("  密碼  "), Some("   "), None] {
+            let key: SshKey =
+                serde_json::from_value(json!({"id":"", "name":"New", "passphrase":passphrase}))
+                    .unwrap();
+            let id = store.save_ssh_key(key).unwrap();
+            let restored = store.load_decrypted_ssh_key_by_id(&id).unwrap().unwrap();
+            assert!(restored.passphrase.as_deref() == passphrase);
+            if let Some(value) = passphrase {
+                assert!(raw_entry(&store, SSH_KEY_PREFIX, &id)["passphrase"] != value);
+            }
+        }
     }
 
     #[test]

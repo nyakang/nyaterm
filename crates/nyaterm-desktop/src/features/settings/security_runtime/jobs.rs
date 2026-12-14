@@ -93,6 +93,10 @@ impl SecurityStoreProxy {
         self.mutate(move |store| store.save_ssh_key(key))
     }
 
+    pub(super) fn stored_key(&self, id: String) -> Result<Option<SshKey>, StoreClientError> {
+        self.request(move |store| store.load_ssh_key_by_id(&id))
+    }
+
     pub(super) fn load_decrypted_ssh_key_by_id(
         &self,
         key_id: &str,

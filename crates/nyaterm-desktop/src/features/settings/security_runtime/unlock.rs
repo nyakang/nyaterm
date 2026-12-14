@@ -295,6 +295,7 @@ impl NyaTermApp {
             SecurityUnlockAction::OpenKeyEditor(id) => {
                 self.open_security_key_editor(Some(id), window, cx);
             }
+            SecurityUnlockAction::ExportKey(id) => self.open_key_export(id, window, cx),
             SecurityUnlockAction::CopyPublicKey(id) => {
                 self.copy_security_public_key(id, window, cx);
             }

@@ -182,9 +182,12 @@ pub(in crate::features) fn submit_session_start_job(
 }
 
 #[derive(Debug)]
-pub(in crate::features) struct TunnelJobResult {
-    pub(in crate::features) tunnel_id: String,
-    pub(in crate::features) result: Result<TunnelJobOutput, String>,
+pub(in crate::features) enum TunnelEvent {
+    StatusChanged,
+    JobFinished {
+        tunnel_id: String,
+        result: Result<TunnelJobOutput, String>,
+    },
 }
 
 #[derive(Debug)]

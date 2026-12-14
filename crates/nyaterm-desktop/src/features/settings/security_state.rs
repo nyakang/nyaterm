@@ -6,6 +6,10 @@
 //! same paths as before.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 use gpui::{AnyWindowHandle, Entity, FocusHandle, Subscription};
 use nyaterm_core::models::credentials::CredentialCandidateKey;
@@ -35,6 +39,7 @@ pub(in crate::features) struct SecurityFeatureState {
     known_hosts_generation: u64,
     known_hosts_loading: bool,
     known_hosts_pending: Option<(u64, Option<String>)>,
+    pub(in crate::features) key_tools: Option<super::key_tools::KeyTools>,
     public_key_prompt: Option<PublicKeyCopyPrompt>,
 }
 
@@ -96,6 +101,7 @@ pub(in crate::features) struct SecurityFeatureFocus {
 struct SecurityEditorState {
     key: Option<SecurityKeyEditorState>,
     key_focus: FocusHandle,
+    key_active: Arc<AtomicBool>,
     otp: Option<SecurityOtpEditorState>,
     otp_focus: FocusHandle,
     otp_qr_importing: bool,
@@ -195,6 +201,7 @@ impl SecurityFeatureState {
         focus: SecurityFeatureFocus,
     ) -> Self {
         Self {
+            key_tools: None,
             public_key_prompt: None,
             catalog,
             catalog_refresh: SecurityCatalogRefresh::default(),
@@ -205,6 +212,7 @@ impl SecurityFeatureState {
             editors: SecurityEditorState {
                 key: None,
                 key_focus: focus.key_editor,
+                key_active: Arc::new(AtomicBool::new(false)),
                 otp: None,
                 otp_focus: focus.otp_editor,
                 otp_qr_importing: false,
@@ -1144,6 +1152,10 @@ impl SecurityFeatureState {
         &self.editors.key_focus
     }
 
+    pub(in crate::features) fn key_editor_active(&self) -> Arc<AtomicBool> {
+        self.editors.key_active.clone()
+    }
+
     pub(in crate::features) fn otp_editor(&self) -> Option<&SecurityOtpEditorState> {
         self.editors.otp.as_ref()
     }
@@ -1261,6 +1273,7 @@ impl SecurityFeatureState {
     ) {
         self.invalidate_public_key_copy();
         self.clear_editors();
+        self.editors.key_active = Arc::new(AtomicBool::new(true));
         self.editors.key = Some(editor);
         self.status = status;
     }
@@ -1298,6 +1311,7 @@ impl SecurityFeatureState {
     }
 
     pub(in crate::features) fn finish_key_editor(&mut self, status: String) {
+        self.editors.key_active.store(false, Ordering::Release);
         self.editors.key = None;
         self.status = status;
     }
@@ -1338,8 +1352,16 @@ impl SecurityFeatureState {
 
     pub(in crate::features) fn apply_editor_input(&mut self, id: &str, text: String) -> bool {
         match id {
-            "key-name" | "key-data" | "key-path" | "key-cert-data" | "key-cert-path"
-            | "key-passphrase" => {
+            "key-name"
+            | "key-data"
+            | "key-path"
+            | "key-cert-data"
+            | "key-cert-path"
+            | "key-passphrase"
+            | "key-comment"
+            | "key-gen-passphrase"
+            | "key-gen-confirm"
+            | "key-unlock-passphrase" => {
                 let Some(editor) = self.key_editor_mut() else {
                     return false;
                 };
@@ -1369,8 +1391,19 @@ impl SecurityFeatureState {
                             editor.cert_data.expose_secret_mut().clear();
                         }
                     }
-                    _ => editor.passphrase = text.into(),
+                    "key-passphrase" => editor.passphrase = text.into(),
+                    "key-comment" => editor.comment = text,
+                    "key-gen-passphrase" => {
+                        editor.generate_passphrase = text.into();
+                        if editor.generate_passphrase.is_empty() {
+                            editor.remember_passphrase = false;
+                            editor.confirm_passphrase.expose_secret_mut().clear();
+                        }
+                    }
+                    "key-gen-confirm" => editor.confirm_passphrase = text.into(),
+                    _ => editor.generate_passphrase = text.into(),
                 }
+                editor.error = None;
             }
             "pw-name" | "pw-username" | "pw-value" => {
                 if id == "pw-value" {
@@ -1432,7 +1465,9 @@ impl SecurityFeatureState {
     }
 
     fn clear_editors(&mut self) {
+        self.key_tools = None;
         self.public_key_prompt = None;
+        self.editors.key_active.store(false, Ordering::Release);
         self.editors.request_id = self.editors.request_id.wrapping_add(1).max(1);
         self.editors.key = None;
         self.editors.otp = None;
@@ -1455,6 +1490,7 @@ fn digits_only(text: &str) -> String {
 /// locking secrets cannot reach any other app state. Callers own the redraw.
 impl SecurityFeatureState {
     pub(in crate::features) fn close_key_editor(&mut self) {
+        self.editors.key_active.store(false, Ordering::Release);
         self.editors.key = None;
         self.status = "SSH key editor closed".to_string();
     }
@@ -1501,6 +1537,7 @@ impl SecurityFeatureState {
     /// Drops every revealed secret and every editor holding one.
     ///
     pub(in crate::features) fn lock_secrets(&mut self) {
+        self.key_tools = None;
         self.pending_password_send = None;
         self.credential_access_generation = self.credential_access_generation.wrapping_add(1);
         self.public_key_prompt = None;
@@ -1513,6 +1550,7 @@ impl SecurityFeatureState {
         self.panel.otp_refresh_armed = false;
         self.panel.drop_target = None;
         self.panel.pending_request = None;
+        self.editors.key_active.store(false, Ordering::Release);
         self.editors.key = None;
         self.editors.otp = None;
         self.editors.password = None;
@@ -1811,21 +1849,7 @@ mod tests {
         assert!(security.password_editor().is_some());
 
         security.open_key_editor(
-            SecurityKeyEditorState {
-                id: None,
-                name: String::new(),
-                key_file_path: String::new(),
-                key_data: nyaterm_core::SecretString::default(),
-                cert_file_path: String::new(),
-                cert_data: nyaterm_core::SecretString::default(),
-                passphrase: nyaterm_core::SecretString::default(),
-                key_content_mode: true,
-                cert_content_mode: false,
-                cert_expanded: false,
-                has_key_data: false,
-                has_cert_data: false,
-                error: None,
-            },
+            SecurityKeyEditorState::new_draft(),
             "SSH key editor opened".to_string(),
         );
 

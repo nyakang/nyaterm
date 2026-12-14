@@ -1,7 +1,8 @@
+use rust_i18n::t;
 use std::borrow::Cow;
 
 use gpui::prelude::*;
-use gpui::{App, ClickEvent, FontWeight, Hsla, IntoElement, Window, div, px, rgb};
+use gpui::{App, ClickEvent, FontWeight, IntoElement, Window, div, px, rgb};
 
 use super::super::common::{NetworkItemMenuConfig, network_item_overflow_menu};
 use crate::features::{
@@ -9,16 +10,14 @@ use crate::features::{
 };
 use crate::widgets::status_pill;
 use nyaterm_core::{TunnelConfig, truncate_preview};
-use nyaterm_transport::SshTunnelInfo;
+use nyaterm_transport::{SshTunnelInfo, SshTunnelStatus};
 use nyaterm_ui::NyaSwitch;
 
 pub(in crate::features::pages::tunnels) struct TunnelNetworkRow<'a> {
     pub tunnel: &'a TunnelConfig,
     pub connection_label: String,
-    pub open_info: Option<SshTunnelInfo>,
+    pub snapshot: Option<&'a (SshTunnelInfo, SshTunnelStatus)>,
     pub pending: bool,
-    pub open_status_label: Cow<'static, str>,
-    pub closed_status_label: Cow<'static, str>,
     pub mode_label: Cow<'static, str>,
     pub menu: NetworkItemMenuConfig,
 }
@@ -33,34 +32,34 @@ pub(in crate::features::pages::tunnels) fn tunnel_network_row(
     let TunnelNetworkRow {
         tunnel,
         connection_label,
-        open_info,
+        snapshot,
         pending,
-        open_status_label,
-        closed_status_label,
         mode_label,
         menu,
     } = row;
     let palette = menu.palette;
     let supported = tunnel_mode(tunnel).is_some();
-    let is_open = open_info.is_some();
-    let status = if pending {
-        Cow::Borrowed("pending")
-    } else if is_open {
-        open_status_label
-    } else if supported {
-        closed_status_label
-    } else {
-        Cow::Borrowed("porting")
+    let health = snapshot.map(|(_, status)| *status);
+    let is_open = matches!(
+        health,
+        Some(SshTunnelStatus::Open | SshTunnelStatus::Retrying)
+    );
+    let (status, color) = match health {
+        _ if pending => (Cow::Borrowed("pending"), palette.warning),
+        Some(SshTunnelStatus::Retrying) => (t!("network.tunnelRetrying"), palette.warning),
+        Some(SshTunnelStatus::Error) => (t!("network.tunnelError"), palette.danger),
+        Some(SshTunnelStatus::Open) => (t!("network.tunnelOpen"), palette.success),
+        None if supported => (t!("network.tunnelClosed"), palette.link),
+        None => (Cow::Borrowed("porting"), palette.warning),
     };
-    let (status_color, status_bg) = tunnel_status_style(palette, pending, is_open, supported);
     let bind = if tunnel.bind_localhost {
         "127.0.0.1"
     } else {
         "0.0.0.0"
     };
-    let listen = open_info
-        .as_ref()
-        .map(|info| format!("{}:{}", info.bind_host, info.listen_port))
+    let listen = snapshot
+        .filter(|_| is_open)
+        .map(|(info, _)| format!("{}:{}", info.bind_host, info.listen_port))
         .unwrap_or_else(|| format!("{bind}:{}", tunnel.listen_port));
     // Tauri TunnelRow: 3-line left stack, StatusBadge, Switch, overflow actions.
     let toggle = if pending {
@@ -118,8 +117,8 @@ pub(in crate::features::pages::tunnels) fn tunnel_network_row(
                         )
                         .child(div().flex_none().child(status_pill(
                             status,
-                            status_color,
-                            status_bg,
+                            rgb(color),
+                            rgb(palette.hover),
                         )))
                         .when(tunnel.auto_open, |this| {
                             this.child(
@@ -175,21 +174,4 @@ fn network_switch_button(
         .on_click(move |_, window, cx| {
             on_click(&ClickEvent::default(), window, cx);
         })
-}
-
-pub(super) fn tunnel_status_style(
-    palette: crate::theme::ThemePalette,
-    pending: bool,
-    is_open: bool,
-    supported: bool,
-) -> (Hsla, Hsla) {
-    if pending {
-        (rgb(palette.warning).into(), rgb(palette.hover).into())
-    } else if is_open {
-        (rgb(palette.success).into(), rgb(palette.hover).into())
-    } else if supported {
-        (rgb(palette.link).into(), rgb(palette.hover).into())
-    } else {
-        (rgb(palette.warning).into(), rgb(palette.hover).into())
-    }
 }

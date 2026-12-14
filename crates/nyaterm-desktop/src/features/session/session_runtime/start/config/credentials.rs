@@ -176,7 +176,7 @@ pub(in crate::features::session::session_runtime::start) fn load_ssh_key_auth_wi
     Ok(Some(SshKeyAuthConfig {
         key_data,
         cert_data: key.cert_data.filter(|value| !value.trim().is_empty()),
-        passphrase: key.passphrase.filter(|value| !value.trim().is_empty()),
+        passphrase: key.passphrase.filter(|value| !value.is_empty()),
     }))
 }
 /// Loads stored SSH keys only when the transport broker needs identities.
@@ -216,9 +216,7 @@ impl SshAgentStoredKeyProvider for StoreSshAgentKeyProvider {
             result.push(SshAgentStoredKey {
                 key_data,
                 cert_data: decrypted.cert_data.filter(|value| !value.trim().is_empty()),
-                passphrase: decrypted
-                    .passphrase
-                    .filter(|value| !value.trim().is_empty()),
+                passphrase: decrypted.passphrase.filter(|value| !value.is_empty()),
                 comment: decrypted.name,
             });
         }

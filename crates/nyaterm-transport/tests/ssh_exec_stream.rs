@@ -1,4 +1,5 @@
 //! Controlled SSH peer exercises lifecycle ordering on actual encrypted channels.
+mod tunnel_recovery;
 use nyaterm_transport::ssh_execution::streaming::{SshExecEvent, stream_ssh_command};
 use nyaterm_transport::{SshHostKey, SshHostKeyDecision, SshHostKeyVerifier, SshSessionConfig};
 use russh::keys::ssh_key::private::{Ed25519Keypair, KeypairData};
@@ -118,7 +119,11 @@ impl server::Handler for Peer {
         data: &[u8],
         session: &mut server::Session,
     ) -> Result<(), Self::Error> {
-        session.data(id, data.to_vec())?;
+        // Only echo shell input. Direct TCP channels already forward these
+        // bytes to the destination and must not reflect them to the client.
+        if self.channels.iter().any(|channel| channel.id() == id) {
+            session.data(id, data.to_vec())?;
+        }
         Ok(())
     }
     async fn channel_open_direct_tcpip(
@@ -131,9 +136,10 @@ impl server::Handler for Peer {
         reply: server::ChannelOpenHandle,
         _: &mut server::Session,
     ) -> Result<(), Self::Error> {
-        let mut target = tokio::net::TcpStream::connect((host, port as u16))
-            .await
-            .unwrap();
+        let Ok(mut target) = tokio::net::TcpStream::connect((host, port as u16)).await else {
+            reply.reject(russh::ChannelOpenFailure::ConnectFailed).await;
+            return Ok(());
+        };
         reply.accept().await;
         tokio::spawn(async move {
             let mut stream = channel.into_stream();

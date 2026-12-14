@@ -5,6 +5,7 @@ use crate::features::NyaTermApp;
 mod credentials;
 mod delete;
 mod jobs;
+mod key_tools;
 mod keys;
 mod known_hosts;
 mod otp;
@@ -34,6 +35,14 @@ impl NyaTermApp {
                 "key-path" => self.reset_text_input("security.editor.key-data", "", cx),
                 "key-cert-data" => self.reset_text_input("security.editor.key-cert-path", "", cx),
                 "key-cert-path" => self.reset_text_input("security.editor.key-cert-data", "", cx),
+                "key-gen-passphrase"
+                    if self
+                        .security
+                        .key_editor()
+                        .is_some_and(|editor| editor.generate_passphrase.is_empty()) =>
+                {
+                    self.forget_text_inputs("security.editor.key-gen-confirm");
+                }
                 _ => {}
             }
             cx.notify();

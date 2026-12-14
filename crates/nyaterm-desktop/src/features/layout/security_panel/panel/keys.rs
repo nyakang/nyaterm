@@ -2,6 +2,7 @@ use rust_i18n::t;
 
 use gpui::{Context, div, prelude::*, px, rgb};
 use nyaterm_core::truncate_preview;
+use nyaterm_ui::{NyaDropdownMenu, NyaMenuItem};
 
 use crate::features::NyaTermApp;
 use crate::theme::ThemePalette;
@@ -43,6 +44,7 @@ impl NyaTermApp {
                 let key_id = key.id.clone();
                 let view_id = key.id.clone();
                 let public_id = key.id.clone();
+                let export_id = key.id.clone();
                 let edit_id = key.id.clone();
                 let delete_id = key.id.clone();
                 rows = rows.child(security_sortable_row(
@@ -84,7 +86,9 @@ impl NyaTermApp {
                         .child(
                             div()
                                 .flex_none()
-                                .when(compact, |this| this.w_full().justify_end().pt_1())
+                                .when(compact, |this| {
+                                    this.w_full().flex_wrap().justify_end().pt_1()
+                                })
                                 .flex()
                                 .items_center()
                                 .gap_1()
@@ -98,22 +102,6 @@ impl NyaTermApp {
                                         move |this, _, window, cx| {
                                             this.copy_security_public_key(
                                                 public_id.clone(),
-                                                window,
-                                                cx,
-                                            );
-                                        },
-                                    )),
-                                )
-                                .child(
-                                    nyaterm_ui::NyaIconButton::new(
-                                        format!("security-key-view-{key_id}"),
-                                        "icons/private-key.svg",
-                                    )
-                                    .tooltip(t!("settings.viewPrivateKey"))
-                                    .on_click(cx.listener(
-                                        move |this, _, window, cx| {
-                                            this.view_security_private_key(
-                                                view_id.clone(),
                                                 window,
                                                 cx,
                                             );
@@ -137,20 +125,45 @@ impl NyaTermApp {
                                     )),
                                 )
                                 .child(
-                                    nyaterm_ui::NyaIconButton::new(
-                                        format!("security-key-del-{key_id}"),
-                                        "icons/delete.svg",
-                                    )
-                                    .tooltip(t!("common.delete"))
-                                    .on_click(cx.listener(
-                                        move |this, _, window, cx| {
-                                            this.request_delete_security_key(
-                                                delete_id.clone(),
-                                                window,
-                                                cx,
-                                            );
-                                        },
-                                    )),
+                                    NyaDropdownMenu::new(format!("security-key-more-{key_id}"))
+                                        .icon("icons/conn/more.svg")
+                                        .tooltip(t!("common.more"))
+                                        .items([
+                                            NyaMenuItem::action(t!("securityAuth.exportKey"))
+                                                .icon("icons/arrow-down.svg")
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.open_key_export(
+                                                            export_id.clone(),
+                                                            window,
+                                                            cx,
+                                                        )
+                                                    },
+                                                )),
+                                            NyaMenuItem::action(t!("settings.viewPrivateKey"))
+                                                .icon("icons/private-key.svg")
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.view_security_private_key(
+                                                            view_id.clone(),
+                                                            window,
+                                                            cx,
+                                                        )
+                                                    },
+                                                )),
+                                            NyaMenuItem::separator(),
+                                            NyaMenuItem::action(t!("common.delete"))
+                                                .danger()
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.request_delete_security_key(
+                                                            delete_id.clone(),
+                                                            window,
+                                                            cx,
+                                                        )
+                                                    },
+                                                )),
+                                        ]),
                                 ),
                         ),
                     SecurityAuthTab::Keys,

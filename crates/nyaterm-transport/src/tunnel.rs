@@ -1,18 +1,16 @@
 //! SSH tunnels: local, dynamic (SOCKS5) and remote port forwarding.
-//!
-//! Split out of `lib.rs` by domain. Bind address handling, the SOCKS5
-//! handshake and the per-mode forwarding loops are unchanged; this only moves
-//! the code.
+
+mod local;
 
 use std::collections::HashMap;
-use std::net::{SocketAddr, TcpListener as StdTcpListener};
+use std::net::TcpListener as StdTcpListener;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use russh::{Disconnect, client};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::sync::{mpsc as tokio_mpsc, oneshot};
+use tokio::sync::{mpsc as tokio_mpsc, oneshot, watch};
 
 use crate::ssh_connection::timeouts::tunnel_startup_timeout;
 
@@ -49,6 +47,25 @@ pub struct SshTunnelInfo {
     pub target_port: Option<u16>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SshTunnelStatus {
+    Open,
+    Retrying,
+    Error,
+}
+
+struct StatusPublisher {
+    tx: watch::Sender<SshTunnelStatus>,
+    changed: Box<dyn Fn(SshTunnelStatus) + Send>,
+}
+
+impl StatusPublisher {
+    fn set(&self, status: SshTunnelStatus) {
+        self.tx.send_replace(status);
+        (self.changed)(status);
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct SshTunnelManager {
     active: Mutex<HashMap<String, SshTunnelHandle>>,
@@ -57,6 +74,7 @@ pub struct SshTunnelManager {
 #[derive(Debug)]
 struct SshTunnelHandle {
     info: SshTunnelInfo,
+    status: watch::Receiver<SshTunnelStatus>,
     shutdown_tx: Option<oneshot::Sender<()>>,
     worker_thread: Option<JoinHandle<()>>,
 }
@@ -67,7 +85,16 @@ impl SshTunnelManager {
     }
 
     pub fn open(&self, config: SshTunnelConfig) -> anyhow::Result<SshTunnelInfo> {
-        self.open_inner(config, None)
+        self.open_observed(config, |_| {})
+    }
+
+    /// Called on the worker thread after each post-startup status change.
+    pub fn open_observed(
+        &self,
+        config: SshTunnelConfig,
+        changed: impl Fn(SshTunnelStatus) + Send + 'static,
+    ) -> anyhow::Result<SshTunnelInfo> {
+        self.open_inner(config, None, Box::new(changed))
     }
 
     pub fn open_with_multiplex(
@@ -76,19 +103,21 @@ impl SshTunnelManager {
         multiplex: SshMultiplexHandle,
     ) -> anyhow::Result<SshTunnelInfo> {
         multiplex.ensure_matches_config(&config.ssh_config)?;
-        self.open_inner(config, Some(multiplex))
+        self.open_inner(config, Some(multiplex), Box::new(|_| {}))
     }
 
     fn open_inner(
         &self,
         config: SshTunnelConfig,
         multiplex: Option<SshMultiplexHandle>,
+        changed: Box<dyn Fn(SshTunnelStatus) + Send>,
     ) -> anyhow::Result<SshTunnelInfo> {
         if let Some(info) = self
             .active
             .lock()
             .map_err(|_| anyhow::anyhow!("SSH tunnel registry lock is poisoned"))?
             .get(&config.id)
+            .filter(|handle| *handle.status.borrow() != SshTunnelStatus::Error)
             .map(|handle| handle.info.clone())
         {
             return Ok(info);
@@ -122,6 +151,7 @@ impl SshTunnelManager {
         };
         let (shutdown_tx, shutdown_rx) = oneshot::channel();
         let (ready_tx, ready_rx) = mpsc::channel();
+        let (tx, status) = watch::channel(SshTunnelStatus::Open);
         let worker_info = info.clone();
         let startup_timeout = tunnel_startup_timeout(&config.ssh_config, multiplex.is_some());
         let worker_thread = std::thread::spawn(move || {
@@ -132,6 +162,7 @@ impl SshTunnelManager {
                 shutdown_rx,
                 ready_tx,
                 multiplex,
+                StatusPublisher { tx, changed },
             );
         });
 
@@ -144,6 +175,7 @@ impl SshTunnelManager {
                         info.id.clone(),
                         SshTunnelHandle {
                             info: info.clone(),
+                            status,
                             shutdown_tx: Some(shutdown_tx),
                             worker_thread: Some(worker_thread),
                         },
@@ -182,20 +214,41 @@ impl SshTunnelManager {
     }
 
     pub fn is_open(&self, tunnel_id: &str) -> anyhow::Result<bool> {
+        Ok(self.status(tunnel_id)? == Some(SshTunnelStatus::Open))
+    }
+
+    /// A retrying tunnel still owns the listener and can be stopped.
+    pub fn is_active(&self, tunnel_id: &str) -> anyhow::Result<bool> {
+        Ok(matches!(
+            self.status(tunnel_id)?,
+            Some(SshTunnelStatus::Open | SshTunnelStatus::Retrying)
+        ))
+    }
+
+    pub fn status(&self, tunnel_id: &str) -> anyhow::Result<Option<SshTunnelStatus>> {
         Ok(self
             .active
             .lock()
             .map_err(|_| anyhow::anyhow!("SSH tunnel registry lock is poisoned"))?
-            .contains_key(tunnel_id))
+            .get(tunnel_id)
+            .map(|handle| *handle.status.borrow()))
     }
 
     pub fn list(&self) -> anyhow::Result<Vec<SshTunnelInfo>> {
+        Ok(self
+            .snapshots()?
+            .into_iter()
+            .filter_map(|(info, status)| (status != SshTunnelStatus::Error).then_some(info))
+            .collect())
+    }
+
+    pub fn snapshots(&self) -> anyhow::Result<Vec<(SshTunnelInfo, SshTunnelStatus)>> {
         Ok(self
             .active
             .lock()
             .map_err(|_| anyhow::anyhow!("SSH tunnel registry lock is poisoned"))?
             .values()
-            .map(|handle| handle.info.clone())
+            .map(|handle| (handle.info.clone(), *handle.status.borrow()))
             .collect())
     }
 }
@@ -238,6 +291,7 @@ fn run_tunnel_worker(
     mut shutdown_rx: oneshot::Receiver<()>,
     ready_tx: mpsc::Sender<Result<SshTunnelInfo, String>>,
     multiplex: Option<SshMultiplexHandle>,
+    status: StatusPublisher,
 ) {
     // Each tunnel owns a runtime; bound I/O workers without changing its lifetime.
     let runtime = match tokio::runtime::Builder::new_multi_thread()
@@ -254,12 +308,38 @@ fn run_tunnel_worker(
     };
 
     runtime.block_on(async move {
-        let (forwarded_tx, forwarded_rx) = if config.mode == SshTunnelMode::Remote {
-            let (tx, rx) = tokio_mpsc::unbounded_channel();
-            (Some(tx), Some(rx))
-        } else {
-            (None, None)
-        };
+        if config.mode != SshTunnelMode::Remote {
+            let connection = tokio::select! {
+                biased;
+                _ = &mut shutdown_rx => return,
+                result = local::Connection::open(&config.ssh_config, multiplex) => match result {
+                    Ok(connection) => connection,
+                    Err(error) => {
+                        let _ = ready_tx.send(Err(error.to_string()));
+                        return;
+                    }
+                }
+            };
+            let listener = match listener
+                .ok_or_else(|| std::io::Error::other("missing tunnel listener"))
+                .and_then(tokio::net::TcpListener::from_std)
+            {
+                Ok(listener) => listener,
+                Err(error) => {
+                    let _ = ready_tx.send(Err(format!("failed to adopt tunnel listener: {error}")));
+                    return;
+                }
+            };
+            let _ = ready_tx.send(Ok(info));
+            tokio::select! {
+                biased;
+                _ = shutdown_rx => {},
+                () = local::run(listener, config, connection, &status) => status.set(SshTunnelStatus::Error),
+            }
+            return;
+        }
+
+        let (forwarded_tx, forwarded_rx) = tokio_mpsc::unbounded_channel();
         let (handle, jump_handles, forwarded_registry, disconnect_on_close) =
             match multiplex.as_ref() {
                 Some(multiplex) => (
@@ -274,7 +354,7 @@ fn run_tunnel_worker(
                         _ = &mut shutdown_rx => return,
                         result = open_authenticated_ssh_handle_with_forwarded_tx(
                             &config.ssh_config,
-                            forwarded_tx.clone(),
+                            Some(forwarded_tx.clone()),
                         ) => result,
                     };
                     match connected {
@@ -295,97 +375,49 @@ fn run_tunnel_worker(
                 }
             };
 
-        match config.mode {
-            SshTunnelMode::Local => {
-                let Some(listener) = listener else {
-                    let _ =
-                        ready_tx.send(Err("local SSH tunnel listener was not created".to_string()));
-                    return;
-                };
-                let listener = match tokio::net::TcpListener::from_std(listener) {
-                    Ok(listener) => listener,
-                    Err(error) => {
-                        let _ =
-                            ready_tx.send(Err(format!("failed to adopt tunnel listener: {error}")));
-                        return;
-                    }
-                };
-                let target_host = config.target_host.unwrap_or_default();
-                let target_port = config.target_port.unwrap_or_default();
-                let _ = ready_tx.send(Ok(info));
-                run_local_tunnel_loop(
-                    listener,
-                    handle.clone(),
-                    target_host,
-                    target_port,
-                    shutdown_rx,
-                )
-                .await;
+        let target_host = config.target_host.unwrap_or_default();
+        let target_port = config.target_port.unwrap_or_default();
+        let actual_port = match handle
+            .lock()
+            .await
+            .tcpip_forward(&info.bind_host, info.listen_port.into())
+            .await
+        {
+            Ok(0) => info.listen_port,
+            Ok(port) => port.try_into().unwrap_or(info.listen_port),
+            Err(error) => {
+                let _ = ready_tx.send(Err(format!(
+                    "failed to request remote SSH tunnel {}:{}: {error}",
+                    info.bind_host, info.listen_port
+                )));
+                return;
             }
-            SshTunnelMode::Remote => {
-                let target_host = config.target_host.unwrap_or_default();
-                let target_port = config.target_port.unwrap_or_default();
-                let actual_port = match handle
-                    .lock()
-                    .await
-                    .tcpip_forward(&info.bind_host, info.listen_port.into())
-                    .await
-                {
-                    Ok(0) => info.listen_port,
-                    Ok(port) => port.try_into().unwrap_or(info.listen_port),
-                    Err(error) => {
-                        let _ = ready_tx.send(Err(format!(
-                            "failed to request remote SSH tunnel {}:{}: {error}",
-                            info.bind_host, info.listen_port
-                        )));
-                        return;
-                    }
-                };
-                info.listen_port = actual_port;
-                if let (Some(registry), Some(tx)) = (forwarded_registry.as_ref(), forwarded_tx) {
-                    registry
-                        .lock()
-                        .await
-                        .by_listener
-                        .insert((info.bind_host.clone(), info.listen_port.into()), tx);
-                }
-                let _ = ready_tx.send(Ok(info.clone()));
-                run_remote_tunnel_loop(
-                    handle.clone(),
-                    info.bind_host.clone(),
-                    info.listen_port,
-                    target_host,
-                    target_port,
-                    forwarded_rx.expect("remote tunnel receiver"),
-                    shutdown_rx,
-                )
-                .await;
-                if let Some(registry) = forwarded_registry.as_ref() {
-                    registry
-                        .lock()
-                        .await
-                        .by_listener
-                        .remove(&(info.bind_host.clone(), info.listen_port.into()));
-                }
-            }
-            SshTunnelMode::Dynamic => {
-                let Some(listener) = listener else {
-                    let _ = ready_tx.send(Err(
-                        "dynamic SSH tunnel listener was not created".to_string()
-                    ));
-                    return;
-                };
-                let listener = match tokio::net::TcpListener::from_std(listener) {
-                    Ok(listener) => listener,
-                    Err(error) => {
-                        let _ =
-                            ready_tx.send(Err(format!("failed to adopt tunnel listener: {error}")));
-                        return;
-                    }
-                };
-                let _ = ready_tx.send(Ok(info));
-                run_dynamic_tunnel_loop(listener, handle.clone(), shutdown_rx).await;
-            }
+        };
+        info.listen_port = actual_port;
+        if let Some(registry) = forwarded_registry.as_ref() {
+            registry
+                .lock()
+                .await
+                .by_listener
+                .insert((info.bind_host.clone(), info.listen_port.into()), forwarded_tx);
+        }
+        let _ = ready_tx.send(Ok(info.clone()));
+        run_remote_tunnel_loop(
+            handle.clone(),
+            info.bind_host.clone(),
+            info.listen_port,
+            target_host,
+            target_port,
+            forwarded_rx,
+            shutdown_rx,
+        )
+        .await;
+        if let Some(registry) = forwarded_registry.as_ref() {
+            registry
+                .lock()
+                .await
+                .by_listener
+                .remove(&(info.bind_host.clone(), info.listen_port.into()));
         }
 
         if disconnect_on_close {
@@ -405,69 +437,6 @@ fn run_tunnel_worker(
             drop(jump_handles);
         }
     });
-}
-
-async fn run_local_tunnel_loop(
-    listener: tokio::net::TcpListener,
-    ssh_handle: Arc<tokio::sync::Mutex<client::Handle<SshClientHandler>>>,
-    target_host: String,
-    target_port: u16,
-    mut shutdown_rx: oneshot::Receiver<()>,
-) {
-    loop {
-        tokio::select! {
-            _ = &mut shutdown_rx => break,
-            accepted = listener.accept() => {
-                let Ok((local_stream, peer_addr)) = accepted else {
-                    continue;
-                };
-                let ssh_handle = ssh_handle.clone();
-                let target_host = target_host.clone();
-                tokio::spawn(async move {
-                    let _ = forward_tcp_stream_over_ssh(
-                        local_stream,
-                        ssh_handle,
-                        target_host,
-                        target_port,
-                        peer_addr,
-                    )
-                    .await;
-                });
-            }
-        }
-    }
-}
-
-async fn run_dynamic_tunnel_loop(
-    listener: tokio::net::TcpListener,
-    ssh_handle: Arc<tokio::sync::Mutex<client::Handle<SshClientHandler>>>,
-    mut shutdown_rx: oneshot::Receiver<()>,
-) {
-    loop {
-        tokio::select! {
-            _ = &mut shutdown_rx => break,
-            accepted = listener.accept() => {
-                let Ok((mut local_stream, peer_addr)) = accepted else {
-                    continue;
-                };
-                let ssh_handle = ssh_handle.clone();
-                tokio::spawn(async move {
-                    let Ok((target_host, target_port)) = read_socks5_connect_request(&mut local_stream).await else {
-                        let _ = local_stream.shutdown().await;
-                        return;
-                    };
-                    let _ = forward_tcp_stream_over_ssh(
-                        local_stream,
-                        ssh_handle,
-                        target_host,
-                        target_port,
-                        peer_addr,
-                    )
-                    .await;
-                });
-            }
-        }
-    }
 }
 
 async fn run_remote_tunnel_loop(
@@ -526,29 +495,6 @@ async fn forward_remote_channel_to_target(
     );
     let mut local_stream =
         tokio::net::TcpStream::connect((target_host.as_str(), target_port)).await?;
-    let mut channel_stream = channel.into_stream();
-    let _ = tokio::io::copy_bidirectional(&mut local_stream, &mut channel_stream).await?;
-    Ok(())
-}
-
-async fn forward_tcp_stream_over_ssh(
-    mut local_stream: tokio::net::TcpStream,
-    ssh_handle: Arc<tokio::sync::Mutex<client::Handle<SshClientHandler>>>,
-    target_host: String,
-    target_port: u16,
-    peer_addr: SocketAddr,
-) -> anyhow::Result<()> {
-    let channel = {
-        let handle = ssh_handle.lock().await;
-        handle
-            .channel_open_direct_tcpip(
-                target_host,
-                target_port.into(),
-                peer_addr.ip().to_string(),
-                peer_addr.port().into(),
-            )
-            .await?
-    };
     let mut channel_stream = channel.into_stream();
     let _ = tokio::io::copy_bidirectional(&mut local_stream, &mut channel_stream).await?;
     Ok(())

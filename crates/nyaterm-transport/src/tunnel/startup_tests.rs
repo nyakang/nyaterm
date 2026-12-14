@@ -49,7 +49,19 @@ fn stopping_a_tunnel_during_proxy_login_reaps_the_process_and_worker() {
         let (ready, _ready_rx) = mpsc::channel();
         let (done, done_rx) = mpsc::channel();
         let worker = std::thread::spawn(move || {
-            run_tunnel_worker(config, None, info, shutdown_rx, ready, None);
+            let (tx, _) = tokio::sync::watch::channel(super::SshTunnelStatus::Open);
+            run_tunnel_worker(
+                config,
+                None,
+                info,
+                shutdown_rx,
+                ready,
+                None,
+                super::StatusPublisher {
+                    tx,
+                    changed: Box::new(|_| {}),
+                },
+            );
             done.send(()).unwrap();
         });
         let deadline = Instant::now() + Duration::from_secs(5);

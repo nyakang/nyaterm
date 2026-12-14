@@ -1,5 +1,10 @@
-//! Private-key decoding for operations which share SSH authentication formats.
+//! SSH key generation and conversion using the same codecs as authentication.
+mod material;
 use base64::Engine as _;
+pub use material::{
+    GeneratedSshKey, SshKeyAlgorithm, SshKeyError, SshPrivateKeyFormat, export_private_key,
+    generate_ssh_key,
+};
 use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]
