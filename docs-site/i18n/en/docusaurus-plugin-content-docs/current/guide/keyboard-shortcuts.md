@@ -22,12 +22,13 @@ Copying terminal text needs an app-level shortcut; `Ctrl+C` in the shell will no
 | `Ctrl / Cmd + Shift + X` | Paste selected text |
 | `Ctrl / Cmd + Shift + F` | Find |
 | `Ctrl / Cmd + L` | Clear screen |
+| `Ctrl / Cmd + Alt + Shift + L` | Clear all terminal output and scrollback |
 | `Ctrl / Cmd + Shift + A` | Select all visible terminal content |
 | `Ctrl / Cmd + Shift + G` | Manage synchronized input groups |
 | `Alt + R` | Show command suggestions (recent history and pinned quick commands when the input line is empty) |
 | `Ctrl / Cmd + Shift + R` | Start or stop recording the current session |
 
-The terminal itself also accepts `Ctrl / Cmd + V` and context-menu paste.
+You can also paste from the terminal context menu.
 
 ## Tabs and sessions
 
@@ -86,17 +87,18 @@ This shortcut applies only while the file explorer has focus.
 
 ## Customizing shortcuts
 
-You can change or disable each shortcut in **Settings → Keybindings**.
+Use **Settings → Keybindings** to assign multiple key combinations to the same action or disable its shortcuts.
 
-- Click **Edit**, press the new combination, then press Enter or click **OK**
+- Click **Add**, press the new combination, then press Enter or click **OK** to keep it alongside the existing bindings. On Windows, for example, you can add `Ctrl+V` to terminal paste and keep `Ctrl+Shift+V` and `Shift+Insert`
+- Click **Edit** and record one combination to replace the entire list. Press Enter or click **OK** to confirm. Recording one of the defaults keeps only that combination.
 - To free a key combination, click **Edit**, leave it blank, and click **OK**. The shortcut will show **Disabled**
 - If the combination is already taken, the conflicting entry is named and nothing is overwritten
-- Use **Reset** to restore the default for a custom or disabled shortcut, or use **Reset All**
+- **Reset** restores all defaults for one action. If another action uses one of those combinations, free it first. **Reset All** restores every action at once.
 - The search box filters by name
 
 **Switch to tab 1-9** is a template shortcut: record it by pressing your modifiers plus the digit `1`, and it expands to `1` through `9` at runtime.
 
-Click **Apply** at the bottom of Settings to save changes. Full `.nya` backups preserve disabled shortcuts. Cloud sync carries the disabled state when **Keybindings (separate for each platform)** is enabled.
+Click **Apply** at the bottom of Settings to save changes. Full `.nya` backups preserve custom combinations and disabled shortcuts. Enable **Keybindings (separate for each platform)** to sync these settings between devices on the same platform.
 
 ## Practical advice
 

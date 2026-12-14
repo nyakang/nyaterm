@@ -158,9 +158,11 @@ pub(crate) fn hotkey_keystrokes_for_display(keys: &str) -> Option<Vec<Keystroke>
 pub(crate) fn compact_indexed_hotkey_keystrokes_for_display(
     mut keystrokes: Vec<Keystroke>,
 ) -> Vec<Keystroke> {
-    if keystrokes.len() == 1 && keystrokes[0].key == "1" {
-        keystrokes[0].key = "1–9".to_string();
-        keystrokes[0].key_char = None;
+    for stroke in &mut keystrokes {
+        if stroke.key == "1" {
+            stroke.key = "1–9".to_string();
+            stroke.key_char = None;
+        }
     }
     keystrokes
 }

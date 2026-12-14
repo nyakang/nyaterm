@@ -442,11 +442,7 @@ impl NyaTermApp {
                 != Some(crate::models::WorkspaceTabId::settings_key().as_str())
             || window.has_active_nya_dialog(cx)
             || self.settings.theme_designer().open
-            || self
-                .settings
-                .keybinding_presentation()
-                .recording_id
-                .is_some()
+            || self.settings.keybinding_recording().is_some()
         {
             return false;
         }
