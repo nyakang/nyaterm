@@ -223,6 +223,40 @@ pub(crate) fn shortcut_keys_for(id: &str, overrides: &HashMap<String, String>) -
         .find(|definition| definition.id == id)
         .map(ShortcutDefinition::default_keys)
 }
+pub(crate) fn append_shortcut_binding(
+    id: ShortcutId,
+    addition: &ShortcutBinding,
+    overrides: &HashMap<String, String>,
+) -> Result<Option<ShortcutBinding>, String> {
+    let definition = SHORTCUT_REGISTRY
+        .iter()
+        .find(|item| item.id == id)
+        .expect("shortcut ID must have a definition");
+    let mut binding = match overrides.get(id.as_str()) {
+        Some(raw) if raw.is_empty() => ShortcutBinding { chords: Vec::new() },
+        Some(raw) => ShortcutBinding::parse(raw)?,
+        None => definition.default_binding(),
+    };
+    // 复制的运行时备用键参与去重，持久化以已配置的组合为基础。
+    let effective_copy = if id == ShortcutId::TerminalCopy {
+        shortcut_keys_for(id.as_str(), overrides)
+            .and_then(|keys| ShortcutBinding::parse(&keys).ok())
+    } else {
+        None
+    };
+    let previous_count = binding.chords().len();
+    for chord in addition.chords() {
+        if !binding.contains(chord)
+            && !effective_copy
+                .as_ref()
+                .is_some_and(|copy| copy.contains(chord))
+        {
+            binding.chords.push(chord.clone());
+        }
+    }
+    Ok((binding.chords().len() > previous_count).then_some(binding))
+}
+
 pub(crate) fn is_default_binding(id: ShortcutId, binding: &ShortcutBinding) -> bool {
     let Some(definition) = SHORTCUT_REGISTRY.iter().find(|item| item.id == id) else {
         return false;

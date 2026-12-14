@@ -1,7 +1,9 @@
+use crate::features::settings::KeybindingRecordingMode;
 use crate::models::AiActionEditorField;
 use crate::models::AiActionListKind;
 use crate::models::KeywordHighlightEditorField;
 use crate::models::KeywordMatchOption;
+use crate::shortcuts::ShortcutId;
 use gpui::Context;
 use gpui::KeyDownEvent;
 use gpui::Window;
@@ -413,12 +415,13 @@ impl SettingsPanel {
 
     pub(in crate::features) fn start_keybinding_recording(
         &mut self,
-        shortcut_id: String,
+        shortcut_id: ShortcutId,
+        mode: KeybindingRecordingMode,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.with_app(cx, |app, cx| {
-            app.start_keybinding_recording(shortcut_id, window, cx);
+            app.start_keybinding_recording(shortcut_id, mode, window, cx);
         });
     }
 

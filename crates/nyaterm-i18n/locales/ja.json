@@ -4117,6 +4117,8 @@
     "keyName": "鍵の名前",
     "keyNamePlaceholder": "例: My SSH Key",
     "keybindings": "ショートカット",
+    "keybindingsAdd": "追加",
+    "keybindingsAddPrompt": "追加するキーの組み合わせを押してください",
     "keybindingsConflict": "既に使用中: %{name}",
     "keybindingsCustom": "カスタム",
     "keybindingsDisabled": "無効",

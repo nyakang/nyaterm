@@ -193,7 +193,7 @@ impl SettingsPresentation {
                 edit_field: KeywordHighlightEditorField::Name,
             },
             keybinding_presentation: KeybindingPresentationState {
-                recording_id: None,
+                recording: None,
                 pending_keys: None,
                 search_draft: String::new(),
             },

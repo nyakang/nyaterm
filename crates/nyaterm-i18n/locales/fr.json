@@ -4117,6 +4117,8 @@
     "keyName": "Nom de la clé",
     "keyNamePlaceholder": "ex. Ma clé SSH",
     "keybindings": "Raccourcis",
+    "keybindingsAdd": "Ajouter",
+    "keybindingsAddPrompt": "Appuyez sur la combinaison à ajouter",
     "keybindingsConflict": "Déjà utilisé par : %{name}",
     "keybindingsCustom": "Personnalisé",
     "keybindingsDisabled": "Désactivé",

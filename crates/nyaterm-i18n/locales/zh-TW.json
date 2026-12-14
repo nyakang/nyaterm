@@ -4117,6 +4117,8 @@
     "keyName": "金鑰名稱",
     "keyNamePlaceholder": "例如：我的 SSH 金鑰",
     "keybindings": "快捷鍵",
+    "keybindingsAdd": "新增",
+    "keybindingsAddPrompt": "按下要新增的快捷鍵",
     "keybindingsConflict": "已被佔用: %{name}",
     "keybindingsCustom": "自訂",
     "keybindingsDisabled": "已停用",

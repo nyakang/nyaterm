@@ -5,8 +5,9 @@ use nyaterm_ui::{NyaButtonVariant, NyaKbd, NyaSearchInput};
 
 use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::pages::settings::settings_button;
+use crate::features::settings::KeybindingRecordingMode;
 use crate::shortcuts::{
-    SHORTCUT_CATEGORIES, SHORTCUT_REGISTRY, ShortcutCategory, ShortcutDefinition,
+    SHORTCUT_CATEGORIES, SHORTCUT_REGISTRY, ShortcutBinding, ShortcutCategory, ShortcutDefinition,
     ShortcutDiagnosticKind, ShortcutNativeStatus, compact_indexed_hotkey_keystrokes_for_display,
     format_hotkey_for_display, hotkey_keystrokes_for_display, shortcut_keys_for,
 };
@@ -141,15 +142,20 @@ impl SettingsPanel {
             .keybindings
             .contains_key(shortcut.id.as_str());
         let interaction = self.settings.keybinding_presentation();
-        let is_recording = interaction.recording_id.as_deref() == Some(shortcut.id.as_str());
+        let recording_mode = interaction
+            .recording
+            .filter(|recording| recording.shortcut_id == shortcut.id)
+            .map(|recording| recording.mode);
+        let is_recording = recording_mode.is_some();
+        let is_adding = recording_mode == Some(KeybindingRecordingMode::Append);
+        let pending_keys = interaction.pending_keys.as_deref();
+        let missing_addition = is_adding && pending_keys.is_none();
         let effective_keys =
             shortcut_keys_for(shortcut.id.as_str(), &self.settings.summary().keybindings)
                 .unwrap_or_else(|| shortcut.default_keys());
         let is_disabled = is_custom && effective_keys.is_empty();
         let issue = if is_recording {
-            interaction
-                .pending_keys
-                .as_deref()
+            pending_keys
                 .and_then(|keys| self.keybinding_conflict_label(keys, shortcut.id.as_str()))
                 .map(|name| t!("settings.keybindingsConflict", name = name).into_owned())
         } else {
@@ -171,16 +177,28 @@ impl SettingsPanel {
         let reset_label = t!("settings.keybindingsReset");
         let indexed_hint = t!("settings.keybindingsIndexedHint");
         let shortcut_label = t!(shortcut.label_key);
-        let is_switch_to = shortcut.id == crate::shortcuts::ShortcutId::SwitchToTab;
-        let displayed_keys = if is_recording {
-            interaction.pending_keys.as_deref()
-        } else {
-            Some(effective_keys.as_str())
+        let shortcut_id = shortcut.id;
+        let is_switch_to = shortcut_id == crate::shortcuts::ShortcutId::SwitchToTab;
+        let add_preview = pending_keys
+            .filter(|_| is_adding && !effective_keys.is_empty())
+            .and_then(|keys| {
+                let current = ShortcutBinding::parse(&effective_keys).ok()?;
+                Some(format!("{},{keys}", current.canonical()))
+            });
+        let displayed_keys = match recording_mode {
+            Some(KeybindingRecordingMode::Replace) => pending_keys,
+            Some(KeybindingRecordingMode::Append) => Some(
+                add_preview
+                    .as_deref()
+                    .or(pending_keys)
+                    .unwrap_or(&effective_keys),
+            ),
+            None => Some(effective_keys.as_str()),
         };
         let key_strokes = displayed_keys
             .and_then(hotkey_keystrokes_for_display)
             .map(|strokes| {
-                if is_switch_to && !is_recording {
+                if is_switch_to && (!is_recording || is_adding) {
                     compact_indexed_hotkey_keystrokes_for_display(strokes)
                 } else {
                     strokes
@@ -237,8 +255,10 @@ impl SettingsPanel {
                     .child(label),
             );
         }
-        let shortcut_id = shortcut.id.as_str().to_string();
-        let reset_shortcut_id = shortcut.id.as_str().to_string();
+        let invalid_override = matches!(
+            resolved.diagnostic(shortcut_id),
+            Some(ShortcutDiagnosticKind::Invalid(_))
+        );
 
         let stacked = self.content_width
             - 2. * nyaterm_ui::presentation::forms::SETTINGS_PREFERENCE_GROUP_INSET_PX
@@ -312,16 +332,21 @@ impl SettingsPanel {
             .child(
                 div()
                     .flex()
+                    .max_w_full()
+                    .flex_wrap()
                     .items_center()
                     .gap_1()
                     .when(is_recording, |this| {
-                        this.child(settings_button(
-                            format!("keybinding-save-{}", shortcut.id.as_str()),
-                            t!("common.confirm"),
-                            cx.listener(|this, _, _, cx| {
-                                this.confirm_keybinding_recording(cx);
-                            }),
-                        ))
+                        this.child(
+                            settings_button(
+                                format!("keybinding-save-{}", shortcut_id.as_str()),
+                                t!("common.confirm"),
+                                cx.listener(|this, _, _, cx| {
+                                    this.confirm_keybinding_recording(cx);
+                                }),
+                            )
+                            .disabled(missing_addition),
+                        )
                         .child(settings_button(
                             format!("keybinding-cancel-{}", shortcut.id.as_str()),
                             t!("common.cancel"),
@@ -337,7 +362,8 @@ impl SettingsPanel {
                                 t!("common.edit"),
                                 cx.listener(move |this, _, window, cx| {
                                     this.start_keybinding_recording(
-                                        shortcut_id.clone(),
+                                        shortcut_id,
+                                        KeybindingRecordingMode::Replace,
                                         window,
                                         cx,
                                     );
@@ -345,17 +371,42 @@ impl SettingsPanel {
                             )
                             .variant(NyaButtonVariant::Ghost),
                         )
+                        .child(
+                            settings_button(
+                                format!("keybinding-add-{}", shortcut_id.as_str()),
+                                t!("settings.keybindingsAdd"),
+                                cx.listener(move |this, _, window, cx| {
+                                    this.start_keybinding_recording(
+                                        shortcut_id,
+                                        KeybindingRecordingMode::Append,
+                                        window,
+                                        cx,
+                                    );
+                                }),
+                            )
+                            .variant(NyaButtonVariant::Ghost)
+                            .disabled(invalid_override),
+                        )
                     })
                     .when(is_custom && !is_recording, |this| {
                         this.child(settings_button(
                             format!("keybinding-reset-{}", shortcut.id.as_str()),
                             reset_label,
                             cx.listener(move |this, _, _, cx| {
-                                this.reset_keybinding(reset_shortcut_id.clone(), cx);
+                                this.reset_keybinding(shortcut_id.as_str().to_string(), cx);
                             }),
                         ))
                     }),
             )
+            .when(missing_addition && !is_switch_to, |this| {
+                this.child(
+                    div()
+                        .w_full()
+                        .text_size(px(10.))
+                        .text_color(rgb(palette.text_muted))
+                        .child(t!("settings.keybindingsAddPrompt")),
+                )
+            })
             .when(is_recording && is_switch_to, |this| {
                 this.child(
                     div()
