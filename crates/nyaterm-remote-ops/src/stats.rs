@@ -1651,6 +1651,33 @@ mod tests {
             "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\n",
         );
         assert_eq!(run_probe(root), "Ubuntu 24.04.1 LTS");
+
+        // ZimaOS's installer/live rootfs has no /etc/zimaos-release; the vendor
+        // generates that marker from os-release at boot. A fresh boot must still
+        // identify ZimaOS before the marker exists.
+        let dir = tempfile::Builder::new()
+            .prefix("nyaterm zimaos live probe ")
+            .tempdir()
+            .unwrap();
+        let root = dir.path();
+        let zimaos_live = concat!(
+            "NAME=\"ZimaOS\"\n",
+            "BOARD=\"ZimaCube\"\n",
+            "VERSION=\"v1.8.1\"\n",
+            "ID=zimaos\n",
+            "VERSION_ID=1.8.1\n",
+            "PRETTY_NAME=\"ZimaOS v1.8.1\"\n",
+            "CPE_NAME=cpe:2.3:o:icewhale:zimaos:1.8.1:*:development:*:*:*:zimacube:*\n",
+            "VARIANT=\"ZimaOS ZimaCube\"\n",
+            "VARIANT_ID=zimacube\n",
+            "SUPERVISOR_MACHINE=ZimaCube\n",
+            "SUPERVISOR_ARCH=amd64\n",
+            "BUILD_DATE=\"2026/12/02 06:43:58 UTC\"\n",
+            "MANUFACTURER=\"IceWhale Technology\"\n",
+            "MODEL=ZimaCube\n",
+        );
+        write(root, "etc/os-release", zimaos_live);
+        assert_eq!(run_probe(root), "ZimaOS v1.8.1");
     }
 
     #[test]
