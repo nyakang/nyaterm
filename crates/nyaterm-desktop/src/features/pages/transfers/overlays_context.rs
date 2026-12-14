@@ -430,7 +430,7 @@ impl NyaTermApp {
                         })
                         .collect::<Vec<_>>();
                     NyaMenuItem::submenu(t!("fileExplorer.cmSendTo"), send_items)
-                        .submenu_min_width(gpui::px(440.))
+                        .submenu_min_width(gpui::px(320.))
                         .icon("icons/send.svg")
                 }
                 Node::Action(Action::AddToFavorites) => {
