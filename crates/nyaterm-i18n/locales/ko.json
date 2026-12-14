@@ -5413,7 +5413,16 @@
     "reconnectPasswordFailed": "원격 데스크톱 다시 연결 시 저장된 비밀번호를 불러오지 못했습니다: %{error}",
     "viewOnlyNoInput": "VNC 보기 전용 모드에서는 입력을 받지 않습니다",
     "rdpRouteUnavailable": "원래 RDP 경로를 더 이상 사용할 수 없습니다. 저장된 연결로 다시 연결하여 프록시 또는 SSH 경로를 재구성하세요",
-    "reconnectingAfterSleep": "절전 모드 해제 후 원격 세션 다시 연결 중"
+    "reconnectingAfterSleep": "절전 모드 해제 후 원격 세션 다시 연결 중",
+    "nativeTakenOver": "원격 세션이 다른 연결로 인계되었습니다.",
+    "nativeTimedOut": "원격 세션 시간이 초과되었습니다.",
+    "nativeLoggedOff": "원격 세션에서 로그오프되었습니다.",
+    "nativeDenied": "서버가 원격 연결을 거부했습니다.",
+    "nativeTakenOverByServer": "서버가 원격 세션을 종료했습니다. 다른 연결로 인계되었을 수 있습니다.",
+    "nativeEndedByRemoteUser": "원격 세션이 원격 사용자에 의해 종료되었습니다.",
+    "nativeEndedUnexpectedly": "원격 세션이 예기치 않게 종료되었습니다.",
+    "nativeDisconnectedReason": "원격 세션이 끊어졌습니다(이유 %{code}).",
+    "nativeEndedReason": "원격 세션이 종료되었습니다(이유 %{code})."
   },
   "updater": {
     "packageAuthorizing": "시스템 인증 대기 또는 업데이트 설치 중…",

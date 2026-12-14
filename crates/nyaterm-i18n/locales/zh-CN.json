@@ -5413,7 +5413,16 @@
     "reconnectPasswordFailed": "远程桌面重新连接时无法加载已保存的密码：%{error}",
     "viewOnlyNoInput": "VNC 仅查看模式不接受输入",
     "rdpRouteUnavailable": "原始 RDP 路由已不可用；请通过已保存的连接重新连接，以重建代理或 SSH 路由",
-    "reconnectingAfterSleep": "系统唤醒后正在重新连接远程会话"
+    "reconnectingAfterSleep": "系统唤醒后正在重新连接远程会话",
+    "nativeTakenOver": "远程会话已被另一个连接接管。",
+    "nativeTimedOut": "远程会话已超时。",
+    "nativeLoggedOff": "远程会话已注销。",
+    "nativeDenied": "服务器拒绝了远程连接。",
+    "nativeTakenOverByServer": "服务器结束了远程会话，可能已被另一个连接接管。",
+    "nativeEndedByRemoteUser": "远程会话已被远程用户结束。",
+    "nativeEndedUnexpectedly": "远程会话意外结束。",
+    "nativeDisconnectedReason": "远程会话已断开（原因 %{code}）。",
+    "nativeEndedReason": "远程会话已结束（原因 %{code}）。"
   },
   "updater": {
     "packageAuthorizing": "正在等待系统授权或安装更新…",

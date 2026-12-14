@@ -5413,7 +5413,16 @@
     "reconnectPasswordFailed": "A reconexão da área de trabalho remota não pôde carregar a senha salva: %{error}",
     "viewOnlyNoInput": "O modo somente visualização do VNC não aceita entrada",
     "rdpRouteUnavailable": "A rota RDP original não está mais disponível; reconecte usando a conexão salva para recriar seu proxy ou rota SSH",
-    "reconnectingAfterSleep": "Reconectando sessões remotas após a suspensão"
+    "reconnectingAfterSleep": "Reconectando sessões remotas após a suspensão",
+    "nativeTakenOver": "A sessão remota foi assumida por outra conexão.",
+    "nativeTimedOut": "A sessão remota expirou.",
+    "nativeLoggedOff": "A sessão remota foi encerrada.",
+    "nativeDenied": "O servidor recusou a conexão remota.",
+    "nativeTakenOverByServer": "O servidor encerrou a sessão remota; ela pode ter sido assumida por outra conexão.",
+    "nativeEndedByRemoteUser": "A sessão remota foi encerrada pelo usuário remoto.",
+    "nativeEndedUnexpectedly": "A sessão remota terminou inesperadamente.",
+    "nativeDisconnectedReason": "A sessão remota foi desconectada (motivo %{code}).",
+    "nativeEndedReason": "A sessão remota terminou (motivo %{code})."
   },
   "updater": {
     "packageAuthorizing": "Aguardando autorização do sistema ou instalando a atualização…",
