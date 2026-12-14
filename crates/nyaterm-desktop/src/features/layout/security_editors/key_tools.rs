@@ -27,7 +27,7 @@ impl NyaTermApp {
                     .child(NyaInputShell::new(id, input).height(px(32.))),
             )
         };
-        let formats = vec![
+        let formats = [
             (
                 SshPrivateKeyFormat::Original,
                 t!("securityAuth.originalKey").into_owned(),
@@ -88,7 +88,11 @@ impl NyaTermApp {
         if let Some(error) = &state.error {
             body = body.child(div().text_color(rgb(palette.danger)).child(error.clone()));
         } else if state.exported {
-            body = body.child(div().text_color(rgb(palette.success)).child(t!("securityAuth.fileSaved")));
+            body = body.child(
+                div()
+                    .text_color(rgb(palette.success))
+                    .child(t!("securityAuth.fileSaved")),
+            );
         }
         let buttons = div()
             .flex()
@@ -108,9 +112,9 @@ impl NyaTermApp {
                 NyaButton::new("ssh-export-public", t!("securityAuth.exportPublic"))
                     .form_control()
                     .disabled(busy)
-                    .on_click(cx.listener(|app, _, window, cx| {
-                        app.submit_key_tools(true, window, cx)
-                    })),
+                    .on_click(
+                        cx.listener(|app, _, window, cx| app.submit_key_tools(true, window, cx)),
+                    ),
             )
             .child(
                 NyaButton::new("ssh-submit", t!("securityAuth.exportPrivate"))

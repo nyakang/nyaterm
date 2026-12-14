@@ -93,10 +93,10 @@ impl NyaTermApp {
             t!("securityAuth.newKeyTitle")
         }
         .to_string();
-        let content = self
-            .reactive_dialog_content(|app, _, cx| app.security_key_editor_modal_view(cx), cx);
-        let footer = self
-            .reactive_dialog_content(|app, _, cx| app.security_key_editor_footer_view(cx), cx);
+        let content =
+            self.reactive_dialog_content(|app, _, cx| app.security_key_editor_modal_view(cx), cx);
+        let footer =
+            self.reactive_dialog_content(|app, _, cx| app.security_key_editor_footer_view(cx), cx);
         let app = cx.entity();
         let cancel_label = t!("common.cancel").to_string();
         let save_label = t!("common.save").to_string();
@@ -332,23 +332,19 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         let keystroke = &event.keystroke;
-        if keystroke.modifiers.platform || keystroke.modifiers.alt || keystroke.modifiers.control {
+        if keystroke.modifiers.platform
+            || keystroke.modifiers.alt
+            || keystroke.modifiers.control
+            || self.security.editor_busy()
+        {
             return;
         }
         // The boxes own the text; the editor owns the keys that close or save
         // it, which the boxes leave unconsumed.
         match keystroke.key.as_str() {
-            "escape" => {
-                if !self.security.editor_busy() {
-                    self.dismiss_security_key_editor(window, cx);
-                }
-            }
-            "enter" => {
-                if !self.security.editor_busy()
-                    && self.submit_security_key_editor(window, cx)
-                {
-                    window.close_nya_dialog(cx);
-                }
+            "escape" => self.dismiss_security_key_editor(window, cx),
+            "enter" if self.submit_security_key_editor(window, cx) => {
+                window.close_nya_dialog(cx);
             }
             _ => {}
         }
@@ -518,11 +514,7 @@ impl NyaTermApp {
         cx.notify();
     }
 
-    fn generate_security_key_from_editor(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn generate_security_key_from_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = self.security.key_editor().cloned() else {
             return;
         };
@@ -558,9 +550,9 @@ impl NyaTermApp {
         };
         let active = self.security.key_editor_active();
         let origin = editor.connection_origin;
-        let picker = editor
-            .save_file
-            .then(|| cx.prompt_for_new_path(self.runtime.config_dir(), Some(&editor.file_name(false))));
+        let picker = editor.save_file.then(|| {
+            cx.prompt_for_new_path(self.runtime.config_dir(), Some(&editor.file_name(false)))
+        });
         let request = work::Request {
             operation: work::Operation::Generate {
                 name,
@@ -585,8 +577,7 @@ impl NyaTermApp {
                             if !matches!(other, Ok(Ok(None)))
                                 && let Some(editor) = this.security.key_editor_mut()
                             {
-                                editor.error =
-                                    Some(t!("securityAuth.keyFileFailed").to_string());
+                                editor.error = Some(t!("securityAuth.keyFileFailed").to_string());
                             }
                             cx.notify();
                         });
@@ -730,9 +721,9 @@ impl NyaTermApp {
             password: editor.generate_passphrase.clone(),
             format: editor.export_format,
         };
-        let picker = retry
-            .is_none()
-            .then(|| cx.prompt_for_new_path(self.runtime.config_dir(), Some(&editor.file_name(public))));
+        let picker = retry.is_none().then(|| {
+            cx.prompt_for_new_path(self.runtime.config_dir(), Some(&editor.file_name(public)))
+        });
         let location = SecurityStoreLocation::new(self.store_blocking_client());
         let scheduler = self.blocking_jobs.clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -747,8 +738,7 @@ impl NyaTermApp {
                             if !matches!(other, Ok(Ok(None)))
                                 && let Some(editor) = this.security.key_editor_mut()
                             {
-                                editor.error =
-                                    Some(t!("securityAuth.keyFileFailed").to_string());
+                                editor.error = Some(t!("securityAuth.keyFileFailed").to_string());
                             }
                             cx.notify();
                         });
@@ -1140,8 +1130,14 @@ mod tests {
             app.update(cx, |app, cx| {
                 // Dialog remains open on the generated summary step so the user can copy the public key.
                 assert!(window.has_active_nya_dialog(cx));
-                let editor = app.security.key_editor().expect("summary state remains open");
-                let summary = editor.generated.as_ref().expect("generated summary populated");
+                let editor = app
+                    .security
+                    .key_editor()
+                    .expect("summary state remains open");
+                let summary = editor
+                    .generated
+                    .as_ref()
+                    .expect("generated summary populated");
                 assert_eq!(summary.name, "Generated Conn Key");
                 assert!(summary.public_key.contains("ops@nyaterm"));
                 assert!(summary.fingerprint.starts_with("SHA256:"));

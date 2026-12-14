@@ -244,23 +244,24 @@ mod tests {
             summary.has_master_password = true;
             app.settings.replace_summary(summary);
             app.sync_component_theme(cx);
-            app.security.replace_catalog_state(SecurityCatalogState::new(
-                vec![SshKey {
-                    id: "saved-key".into(),
-                    name: "Saved Key".into(),
-                    sort_order: 0,
-                    key: None,
-                    cert: None,
-                    passphrase: None,
-                    key_file_path: None,
-                    cert_file_path: None,
-                    has_key_data: true,
-                    has_cert_data: false,
-                }],
-                Vec::new(),
-                Vec::new(),
-                Vec::new(),
-            ));
+            app.security
+                .replace_catalog_state(SecurityCatalogState::new(
+                    vec![SshKey {
+                        id: "saved-key".into(),
+                        name: "Saved Key".into(),
+                        sort_order: 0,
+                        key: None,
+                        cert: None,
+                        passphrase: None,
+                        key_file_path: None,
+                        cert_file_path: None,
+                        has_key_data: true,
+                        has_cert_data: false,
+                    }],
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
+                ));
         });
         let (_, cx) = cx.add_window_view(|window, cx| {
             let workspace = cx.new(|_| Workspace);
