@@ -736,3 +736,96 @@ fn unsupported_commands_are_rejected_without_closing_the_session() {
 
     server.stop();
 }
+
+#[test]
+fn directory_changes_require_login_and_upload_permission() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("keep")).unwrap();
+    let mut settings = config(dir.path());
+    settings.allow_overwrite = true;
+    let (mut server, addr, _events) = start(settings);
+    let mut client = Client::connect(addr);
+    for cmd in ["MKD new", "RMD keep"] {
+        assert_eq!(client.command(cmd), 530);
+    }
+    client.login_anonymous();
+    for cmd in ["MKD new", "RMD keep"] {
+        assert_eq!(client.command(cmd), 550);
+    }
+    assert_eq!(entries(dir.path()), ["keep"]);
+    server.stop();
+}
+
+#[test]
+fn directory_changes_scope_cleanup_to_this_login_and_protect_existing_directories() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("keep")).unwrap();
+    let mut settings = config(dir.path());
+    settings.allow_upload = true;
+    let (mut server, addr, _events) = start(settings);
+    let mut client = Client::connect(addr);
+    client.login_anonymous();
+    assert_eq!(client.command("MKD"), 501);
+    assert_eq!(client.command("RMD"), 501);
+    assert_eq!(client.command("MKD missing/child"), 550);
+    assert_eq!(client.command("RMD keep"), 550);
+    assert_eq!(client.command("CWD keep"), 250);
+    assert!(client.reply_is("XMKD new dir", "257 \"/keep/new dir\""));
+    assert_eq!(client.command("MKD new dir"), 550);
+    assert_eq!(client.command("MKD new dir/sub"), 257);
+    assert_eq!(client.command("RMD new dir"), 550);
+    assert_eq!(client.command("XRMD new dir/sub"), 250);
+    assert_eq!(client.command("RMD /keep/new dir"), 250);
+    assert_eq!(client.command("MKD previous"), 257);
+    client.login_anonymous();
+    assert_eq!(client.command("RMD /keep/previous"), 550);
+    assert!(dir.path().join("keep/previous").is_dir());
+    server.stop();
+}
+
+#[test]
+fn overwrite_allows_empty_directories_but_not_the_root_or_working_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("empty")).unwrap();
+    let mut settings = config(dir.path());
+    settings.allow_upload = true;
+    settings.allow_overwrite = true;
+    let (mut server, addr, _events) = start(settings);
+    let mut client = Client::connect(addr);
+    client.login_anonymous();
+    assert_eq!(client.command("CWD empty"), 250);
+    assert_eq!(client.command("RMD ."), 550);
+    assert_eq!(client.command("RMD /empty"), 550);
+    assert_eq!(client.command("CDUP"), 250);
+    assert_eq!(client.command("RMD empty"), 250);
+    assert_eq!(client.command("RMD /"), 550);
+    assert_eq!(client.command("RMD .."), 550);
+    assert!(dir.path().is_dir());
+    server.stop();
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_commands_do_not_follow_external_links_or_remove_a_link_target() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    fs::create_dir(outside.path().join("keep")).unwrap();
+    symlink(outside.path(), dir.path().join("external")).unwrap();
+    fs::create_dir(dir.path().join("inside")).unwrap();
+    symlink(dir.path().join("inside"), dir.path().join("alias")).unwrap();
+    let mut settings = config(dir.path());
+    settings.allow_upload = true;
+    settings.allow_overwrite = true;
+    let (mut server, addr, _events) = start(settings);
+    let mut client = Client::connect(addr);
+    client.login_anonymous();
+    for cmd in ["MKD external/sub", "RMD external/keep", "RMD alias"] {
+        assert_eq!(client.command(cmd), 550);
+    }
+    assert!(dir.path().join("inside").is_dir());
+    assert!(dir.path().join("alias").is_symlink());
+    assert_eq!(entries(outside.path()), ["keep"]);
+    server.stop();
+}

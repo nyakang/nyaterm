@@ -2018,3 +2018,52 @@ fn encoded_ftp_document_round_trips_and_refuses_unrepresentable_output() {
 }
 
 mod runtime;
+
+#[test]
+fn builtin_server_accepts_nested_batch_uploads_with_a_space_prefixed_password() {
+    use nyaterm_core::models::networktools::NetworkToolsSettings;
+    use nyaterm_transport::networktools::{NetworkToolKind, NetworkToolRegistry};
+    use std::sync::mpsc::sync_channel;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = NetworkToolsSettings::default();
+    settings.ftp.bind_address = "127.0.0.1".into();
+    settings.ftp.port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    settings.ftp.root_dir = dir.path().display().to_string();
+    settings.ftp.allow_upload = true;
+    settings.ftp.allow_anonymous = false;
+    settings.ftp.username = "test".into();
+    let password = "  fixture password ";
+    settings.ftp.set_password(password);
+    // Two events per upload plus listener and download events.
+    let (events, _receiver) = sync_channel(1024);
+    let mut registry = NetworkToolRegistry::new(events);
+    registry.start(NetworkToolKind::Ftp, &settings).unwrap();
+
+    let mut config = FtpConfig::new("127.0.0.1");
+    config.port = settings.ftp.port;
+    let client = FtpFileService::connect(config, FtpLogin::password("test", password)).unwrap();
+    client.create_dir_all("/batch/sub dir").unwrap();
+    for index in 1..=260 {
+        let path = format!("/batch/sub dir/{index}.txt");
+        client
+            .write_file(&path, b"sample")
+            .unwrap_or_else(|err| panic!("upload {index}: {err}"));
+    }
+    assert_eq!(
+        client.read_file_bytes("/batch/sub dir/260.txt").unwrap(),
+        b"sample"
+    );
+    assert_eq!(client.list_dir("/batch/sub dir").unwrap().len(), 260);
+    client.remove("/batch/sub dir/260.txt").unwrap();
+    assert!(client.remove("/batch/sub dir/1.txt").is_err());
+    client.create_dir("/batch/empty").unwrap();
+    client.remove("/batch/empty").unwrap();
+    assert!(!dir.path().join("batch/empty").exists());
+    client.disconnect();
+    registry.stop_all();
+}

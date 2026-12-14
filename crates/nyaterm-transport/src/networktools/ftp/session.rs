@@ -6,11 +6,11 @@
 //! Every blocking wait polls the service stop flag, so stopping never waits for
 //! a negotiated timeout.
 
-use std::collections::HashSet;
+use std::collections::VecDeque;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
@@ -31,9 +31,30 @@ use crate::networktools::status::TransferSnapshot;
 
 /// Transfer buffer. Large enough that progress updates stay cheap.
 const IO_CHUNK: usize = 64 * 1024;
-/// Uploaded paths one session remembers for rename and cleanup rights. Further
-/// uploads stay on disk but lose the rename shortcut, which is the safe side.
-const MAX_TRACKED_UPLOADS: usize = 256;
+/// Keep the most recent entries eligible for cleanup. In particular, a
+/// just-uploaded temporary file must be renameable even after a long batch.
+const MAX_TRACKED_PATHS: usize = 256;
+
+#[derive(Default)]
+struct RecentPaths(VecDeque<PathBuf>);
+
+impl RecentPaths {
+    fn record(&mut self, path: PathBuf) {
+        self.forget(&path);
+        if self.0.len() == MAX_TRACKED_PATHS {
+            self.0.pop_front();
+        }
+        self.0.push_back(path);
+    }
+
+    fn contains(&self, path: &Path) -> bool {
+        self.0.iter().any(|entry| entry == path)
+    }
+
+    fn forget(&mut self, path: &Path) {
+        self.0.retain(|entry| entry != path);
+    }
+}
 
 pub(crate) struct SessionContext {
     pub kind: NetworkToolKind,
@@ -85,7 +106,8 @@ pub(crate) fn run(stream: TcpStream, peer: SocketAddr, ctx: SessionContext) {
         cwd: path::ROOT.to_string(),
         passive: None,
         rename_from: None,
-        written: HashSet::new(),
+        written: RecentPaths::default(),
+        created_dirs: RecentPaths::default(),
     };
     session.serve();
 }
@@ -104,7 +126,8 @@ struct Session {
     rename_from: Option<PathBuf>,
     /// Files this session committed. They stay renameable and deletable even
     /// when overwriting is disabled, because they were never user data.
-    written: HashSet<PathBuf>,
+    written: RecentPaths,
+    created_dirs: RecentPaths,
 }
 
 impl Session {
@@ -159,7 +182,8 @@ impl Session {
                 self.logged_in = false;
                 self.rename_from = None;
                 self.passive = None;
-                self.written.clear();
+                self.written = RecentPaths::default();
+                self.created_dirs = RecentPaths::default();
                 self.login_user(name.trim());
             }
             Command::Pass(password) => self.login_password(&password),
@@ -183,6 +207,8 @@ impl Session {
             }
             Command::Cwd(argument) => self.change_directory(&argument),
             Command::Cdup => self.change_directory(".."),
+            Command::MakeDirectory(name) => self.make_directory(&name),
+            Command::RemoveDirectory(name) => self.remove_directory(&name),
             // TYPE is accepted for compatibility. Data is always transferred
             // byte for byte, so ASCII and image mode behave identically.
             Command::Type(argument) => match argument.as_str() {
@@ -321,6 +347,72 @@ impl Session {
         }
     }
 
+    fn directory_target(&mut self, name: &str) -> Option<(String, PathBuf)> {
+        if !self.require_login() {
+            return None;
+        }
+        if !self.ctx.config.allow_upload {
+            self.reply(550, "Directory changes are disabled");
+            return None;
+        }
+        if name.is_empty() {
+            self.reply(501, "Missing directory name");
+            return None;
+        }
+        let target = path::normalize(&self.cwd, name).and_then(|virtual_path| {
+            let target = path::entry_path(&self.ctx.root, &virtual_path)?;
+            Ok((virtual_path, target))
+        });
+        match target {
+            Ok(target) => Some(target),
+            Err(error) => {
+                self.reply_path_error(&error);
+                None
+            }
+        }
+    }
+
+    fn make_directory(&mut self, name: &str) {
+        let Some((virtual_path, target)) = self.directory_target(name) else {
+            return;
+        };
+        match fs::create_dir(&target) {
+            Ok(()) => {
+                self.created_dirs.record(target);
+                let quoted = virtual_path.replace('"', "\"\"");
+                self.reply(257, &format!("\"{quoted}\" created"));
+            }
+            Err(error) => self.reply_path_error(&error.into()),
+        }
+    }
+
+    fn remove_directory(&mut self, name: &str) {
+        let Some((_, target)) = self.directory_target(name) else {
+            return;
+        };
+        if !self.ctx.config.allow_overwrite && !self.created_dirs.contains(&target) {
+            self.reply(550, "Removing existing directories is disabled");
+            return;
+        }
+        // Reject links and the working directory, including aliases of it.
+        if !fs::symlink_metadata(&target).is_ok_and(|meta| meta.is_dir())
+            || path::directory(&self.ctx.root, &self.cwd).is_ok_and(|cwd| cwd.starts_with(&target))
+        {
+            self.reply(550, "Directory unavailable");
+            return;
+        }
+        match fs::remove_dir(&target) {
+            Ok(()) => {
+                self.created_dirs.forget(&target);
+                self.reply(250, "Directory removed");
+            }
+            Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => {
+                self.reply(550, "Directory not empty");
+            }
+            Err(error) => self.reply_path_error(&error.into()),
+        }
+    }
+
     fn size(&mut self, name: &str) {
         if !self.require_login() {
             return;
@@ -402,8 +494,8 @@ impl Session {
         };
         match path::commit_rename(&source, &target, self.ctx.config.allow_overwrite) {
             Ok(()) => {
-                self.written.remove(&source);
-                self.track_written(target);
+                self.written.forget(&source);
+                self.written.record(target);
                 self.reply(250, "Rename successful");
             }
             Err(error) => self.reply_path_error(&error),
@@ -437,7 +529,7 @@ impl Session {
                 }
                 match fs::remove_file(&target) {
                     Ok(()) => {
-                        self.written.remove(&target);
+                        self.written.forget(&target);
                         self.reply(250, "File deleted");
                     }
                     Err(error) => self.reply_path_error(&FtpPathError::from(error)),
@@ -452,12 +544,6 @@ impl Session {
     fn may_modify(&self, path: &std::path::Path) -> bool {
         self.ctx.config.allow_upload
             && (self.ctx.config.allow_overwrite || self.written.contains(path))
-    }
-
-    fn track_written(&mut self, path: PathBuf) {
-        if self.written.len() < MAX_TRACKED_UPLOADS {
-            self.written.insert(path);
-        }
     }
 
     fn list_directory(&mut self, argument: Option<&str>, names_only: bool, io_timeout: Duration) {
@@ -687,7 +773,7 @@ impl Session {
         let path = target.path.clone();
         match target.commit() {
             Ok(()) => {
-                self.track_written(path);
+                self.written.record(path);
                 self.reply(226, "Transfer complete");
                 TransferOutcome::Completed { bytes: done }
             }
