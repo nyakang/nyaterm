@@ -580,9 +580,14 @@ elif [ -f /usr/bin/pveversion ]; then
     os="Proxmox VE${pve_version:+ $pve_version}";
   fi;
 elif [ -r /etc/config/uLinux.conf ]; then
+  qnap_model=;
   qnap_version=;
   while IFS= read -r qnap_line || [ -n "$qnap_line" ]; do
     case $qnap_line in
+      Model*)
+        qnap_model=${qnap_line#*=};
+        qnap_model=$(printf "%s" "$qnap_model" | tr -d " \t\r");
+        ;;
       Version*)
         qnap_version=${qnap_line#*=};
         qnap_version=$(printf "%s" "$qnap_version" | tr -d " \t\r");
@@ -590,7 +595,10 @@ elif [ -r /etc/config/uLinux.conf ]; then
         ;;
     esac;
   done </etc/config/uLinux.conf;
-  os="QNAP QTS${qnap_version:+ $qnap_version}";
+  case $qnap_model in
+    TS-KVM*|*CLD*) os="QNAP QuTScloud${qnap_version:+ $qnap_version}" ;;
+    *) os="QNAP QTS${qnap_version:+ $qnap_version}" ;;
+  esac;
 elif [ -f /usr/sbin/omv-confdbadm ]; then
   os="OpenMediaVault";
 elif [ -r /etc/casaos/casaos.conf ] || [ -r /etc/casaos.conf ]; then
@@ -1792,6 +1800,17 @@ mod tests {
                     ),
                 ],
                 "QNAP QTS 5.1.2",
+            ),
+            (
+                "qnap-qutscloud",
+                vec![
+                    ("etc/os-release", debian),
+                    (
+                        "etc/config/uLinux.conf",
+                        "[System]\nModel = TS-KVM-CLD\nVersion = 5.2.4\nBuild Number = 20250211\n",
+                    ),
+                ],
+                "QNAP QuTScloud 5.2.4",
             ),
             (
                 "qnap-empty",
