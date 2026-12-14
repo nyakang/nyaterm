@@ -1,7 +1,7 @@
 use super::copy_remote_path_between_sftp;
 use super::editor_save_tests::seeded_service;
-use crate::remote_file::FileTransferEndpoint;
 use crate::remote_file::copy_progress::CopyProgress;
+use crate::remote_file::{FileTransferEndpoint, RemoteCopyTarget};
 use crate::sftp::{SFTP_TRANSFER_CANCELLED, SftpTransferControl};
 use crate::sftp_transfer_types::SftpTransferOptions;
 use std::sync::{Arc, Mutex};
@@ -47,7 +47,10 @@ fn sftp_copy_reports_partial_writes_and_cleans_temporary_file_on_cancellation() 
                 &sftp,
                 b"/file.txt".to_vec(),
                 &sftp,
-                b"/copy.txt".to_vec(),
+                RemoteCopyTarget {
+                    path: b"/copy.txt".to_vec(),
+                    overwrite: false,
+                },
                 &control,
                 &SftpTransferOptions::default(),
                 &reporter,
@@ -93,4 +96,62 @@ fn ftp_and_sftp_copy_both_directions_through_public_file_requests() {
         Arc::new(crate::remote_file::RemoteFileService::with_test_sftp(sftp)),
         "/copy.txt",
     );
+}
+
+#[test]
+fn sftp_copy_respects_duplicate_policy_and_restores_failed_replacements() {
+    use crate::remote_file::{FileCopyRequest, RemoteFileService};
+    use crate::sftp::RemoteFilePath;
+    use crate::sftp_transfer_types::{SftpDuplicatePolicy, SftpPathTransferOptions};
+
+    for (posix, fail_replace) in [(true, false), (false, false), (false, true)] {
+        let (source, source_files) = seeded_service(false);
+        let (destination, files) = seeded_service(posix);
+        source.rename_path("/file.txt", "/source.txt").unwrap();
+        *source_files
+            .lock()
+            .unwrap()
+            .files
+            .get_mut("/source.txt")
+            .unwrap() = b"new".to_vec();
+        let source = Arc::new(RemoteFileService::with_test_sftp(source));
+        let destination = Arc::new(RemoteFileService::with_test_sftp(destination));
+        let send = |policy| {
+            FileCopyRequest {
+                source: FileTransferEndpoint::Remote {
+                    service: source.clone(),
+                    path: RemoteFilePath::new("/source.txt"),
+                },
+                destination: FileTransferEndpoint::Remote {
+                    service: destination.clone(),
+                    path: RemoteFilePath::new("/file.txt"),
+                },
+                control: SftpTransferControl::new(),
+                options: SftpPathTransferOptions::new(policy, None, SftpTransferOptions::default()),
+            }
+            .execute()
+        };
+
+        assert!(!send(SftpDuplicatePolicy::Skip).unwrap().copied);
+        let renamed = send(SftpDuplicatePolicy::Rename).unwrap();
+        assert_ne!(renamed.destination_path, "/file.txt");
+        {
+            let mut state = files.lock().unwrap();
+            assert_eq!(state.files["/file.txt"], b"old");
+            assert_eq!(state.files[&renamed.destination_path], b"new");
+            state.fail_replace = fail_replace;
+        }
+        let result = send(SftpDuplicatePolicy::Overwrite);
+        let state = files.lock().unwrap();
+        if fail_replace {
+            assert!(result.is_err());
+            assert_eq!(state.files["/file.txt"], b"old");
+        } else {
+            assert_eq!(result.unwrap().bytes, 3);
+            assert_eq!(state.files["/file.txt"], b"new");
+        }
+        assert_eq!(state.atomic_replace, posix);
+        assert_eq!(state.files.len(), 2);
+        assert_eq!(source_files.lock().unwrap().files["/source.txt"], b"new");
+    }
 }

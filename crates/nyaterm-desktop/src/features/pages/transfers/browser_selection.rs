@@ -511,31 +511,11 @@ impl NyaTermApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(value) = self.selected_transfer_path_part(part) else {
-            self.shell
-                .set_status("select a remote item first".to_string());
-            cx.notify();
-            return;
-        };
-        if self.session.active_id().is_none() {
-            self.shell
-                .set_status("start a session before sending remote path".to_string());
-            cx.notify();
-            return;
-        }
-        let Some(formatted) = self.format_transfer_terminal_path(&value, part) else {
-            let message = self.transfer_terminal_path_error(&value, false);
-            self.shell.set_status(message);
-            cx.notify();
-            return;
-        };
-        if self.send_terminal_input(formatted.into_bytes(), cx) {
-            self.shell
-                .set_status(format!("sent remote {} to terminal", part.label()));
-            self.transfer
-                .set_browser_status(truncate_preview(&value, 92));
-            self.focus_terminal_input(window, cx);
-        }
+        self.send_transfer_path_to_terminal(
+            super::terminal_directory::TransferPathSource::Selected(part),
+            window,
+            cx,
+        );
     }
 
     pub(in crate::features::pages::transfers) fn selected_transfer_entry(

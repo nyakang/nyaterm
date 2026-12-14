@@ -1,6 +1,57 @@
 use super::panel::TransferPanel;
-use gpui::{Context, Window};
+use gpui::{Context, MouseButton, MouseDownEvent, Window, px};
 use nyaterm_file_browser_gpui::transfer_view::actions::{BrowserAction, BrowserViewHost};
+
+impl TransferPanel {
+    pub(super) fn capture_browser_mouse_down(
+        &self,
+        cx: &Context<Self>,
+    ) -> impl Fn(&MouseDownEvent, &mut Window, &mut gpui::App) + 'static {
+        let browser = &self.snapshot().expect("transfer snapshot").browser;
+        let target = browser.toolbar_target.clone();
+        cx.listener(
+            move |panel, event: &MouseDownEvent, _, cx| match event.button {
+                MouseButton::Right => {
+                    panel.with_app(cx, |app, cx| app.begin_transfer_browser_context_menu(cx))
+                }
+                MouseButton::Middle => {
+                    let Some(snapshot) = panel.snapshot() else {
+                        cx.stop_propagation();
+                        return;
+                    };
+                    // Overlay scrollbars only consume left presses. Exclude their tracks
+                    // before either the underlying row or the background sees the click.
+                    let browser = &snapshot.browser;
+                    let width = nyaterm_ui::NyaHorizontalScrollbar::height();
+                    let tree = browser.view_mode == nyaterm_core::TransferBrowserViewMode::Tree;
+                    let vertical = if tree {
+                        &browser.tree.scroll
+                    } else {
+                        &browser.list_scroll
+                    };
+                    let bounds = if tree {
+                        vertical.0.borrow().base_handle.bounds()
+                    } else {
+                        browser.horizontal_scroll.bounds()
+                    };
+                    if (!tree
+                        && browser.horizontal_scroll.max_offset().x > px(0.)
+                        && event.position.y >= bounds.bottom() - width)
+                        || (vertical.is_scrolled_to_end().is_some()
+                            && event.position.x >= bounds.right() - width)
+                        || !panel
+                            .app_handle()
+                            .upgrade()
+                            .is_some_and(|app| app.read(cx).file_toolbar_target_is_current(&target))
+                    {
+                        cx.stop_propagation();
+                    }
+                }
+                _ => {}
+            },
+        )
+    }
+}
 
 impl BrowserViewHost for TransferPanel {
     fn dispatch_browser(
@@ -29,6 +80,15 @@ impl BrowserViewHost for TransferPanel {
                     return;
                 };
                 match action {
+                    BrowserAction::SendPathToTerminal(path) => {
+                        if app.transfer_context_terminal_available() {
+                            app.send_transfer_path_to_terminal(
+                                super::terminal_directory::TransferPathSource::MiddleClick(path),
+                                window,
+                                cx,
+                            );
+                        }
+                    }
                     BrowserAction::ParentOpen => app.open_transfer_parent_directory(window, cx),
                     BrowserAction::ParentContext => {
                         app.prepare_transfer_browser_parent_context_menu(window, cx)

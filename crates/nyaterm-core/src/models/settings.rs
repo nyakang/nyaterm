@@ -466,6 +466,12 @@ pub struct AppSettingsSummary {
     /// UI chrome font size in px (Tauri appearance.ui_font_size).
     #[serde(default = "default_ui_font_size")]
     pub ui_font_size: u16,
+    /// Percentage of the unmodified terminal row height.
+    #[serde(default = "default_terminal_line_height_percent")]
+    pub terminal_line_height_percent: u16,
+    /// Extra logical pixels per terminal column in tenths of a pixel.
+    #[serde(default)]
+    pub terminal_letter_spacing_tenths: i16,
     /// Terminal regular font weight (Tauri appearance.font_weight).
     #[serde(default = "default_terminal_font_weight")]
     pub terminal_font_weight: u16,
@@ -866,6 +872,8 @@ impl Default for AppSettingsSummary {
             minimum_contrast_ratio: default_minimum_contrast_ratio(),
             ui_font_family: default_ui_font_family(),
             ui_font_size: default_ui_font_size(),
+            terminal_line_height_percent: default_terminal_line_height_percent(),
+            terminal_letter_spacing_tenths: 0,
             terminal_font_weight: default_terminal_font_weight(),
             terminal_font_weight_bold: default_terminal_font_weight_bold(),
             bold_default_foreground: false,
@@ -1162,6 +1170,13 @@ fn default_ui_font_family() -> String {
 
 fn default_ui_font_size() -> u16 {
     16
+}
+
+pub const TERMINAL_LINE_HEIGHT_PERCENT: std::ops::RangeInclusive<u16> = 80..=200;
+pub const TERMINAL_LETTER_SPACING_TENTHS: std::ops::RangeInclusive<i16> = -20..=50;
+
+pub fn default_terminal_line_height_percent() -> u16 {
+    100
 }
 
 fn default_terminal_font_weight() -> u16 {

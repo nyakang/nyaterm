@@ -519,6 +519,138 @@ mod tests {
         (app, vcx)
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn middle_click_transfer_sends_only_the_clicked_path_to_the_browser_terminal() {
+        use nyaterm_files::file_browser::FileBrowserBackendKind;
+        use nyaterm_files::sftp::{RemoteFilePath, SftpFileType};
+
+        let dir = TestConfigDir::new("nyaterm-middle-click-path");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let (app, vcx) = hosted_file_browser(&mut cx, dir.path());
+        let manager = vcx.update(|_, cx| app.read(cx).session.manager_handle());
+        // Read a single line as data so the fixture never evaluates terminal input.
+        let open = |name: &str| {
+            manager
+                .create_local_session(nyaterm_transport::LocalSessionConfig {
+                    shell_path: Some("/bin/sh".into()),
+                    shell_args: vec![
+                        "-c".into(),
+                        r#"IFS= read -r line && printf '%s\n' "$line" > "$1""#.into(),
+                        "reader".into(),
+                        name.into(),
+                    ],
+                    working_dir: Some(dir.path().to_path_buf()),
+                    ..Default::default()
+                })
+                .unwrap()
+                .id
+        };
+        let active = open("active");
+        let peer = open("peer");
+        let mut entries: Vec<_> = (0..3)
+            .map(super::super::tests_support::browser_entry)
+            .collect();
+        entries[1].file_type = SftpFileType::Directory;
+        entries[2].name = "my file".into();
+        entries[2].path = "/remote/my file".into();
+        let selected =
+            std::collections::HashSet::from([entries[0].identity_key(), entries[1].identity_key()]);
+        vcx.update(|_, cx| {
+            app.update(cx, |app, cx| {
+                let metadata = app.session.metadata("path-test").unwrap().clone();
+                for id in [&active, &peer] {
+                    app.session.register_session_metadata(id, metadata.clone());
+                }
+                app.session.select_active_session(&active);
+                app.toggle_broadcast_to_all(cx);
+                assert!(app.sync_peer_session_ids(&active).contains(&peer));
+                app.transfer
+                    .replace_browser_entries_for_test(entries.clone());
+                app.transfer
+                    .replace_browser_selection(selected.clone(), Some(entries[0].identity_key()));
+                app.flush_transfer_panel_snapshot(cx);
+            })
+        });
+        draw_path_fixture(vcx);
+        let click = |vcx: &mut VisualTestContext, position| {
+            vcx.simulate_mouse_down(position, MouseButton::Middle, Modifiers::none());
+            vcx.simulate_mouse_up(position, MouseButton::Middle, Modifiers::none());
+            draw_path_fixture(vcx);
+        };
+        let viewport = vcx.debug_bounds("transfer-browser-table-scroll").unwrap();
+        click(
+            vcx,
+            gpui::point(viewport.left() + px(60.), viewport.top() + px(8.)),
+        );
+        click(
+            vcx,
+            gpui::point(viewport.left() + px(60.), viewport.bottom() - px(2.)),
+        );
+        for selector in [
+            "transfer-browser-entry-/remote/my file",
+            "transfer-browser-entry-/remote/entry-0001",
+            "transfer-browser-entry-parent",
+        ] {
+            let row = vcx.debug_bounds(selector).unwrap();
+            click(vcx, gpui::point(row.left() + px(80.), row.center().y));
+        }
+        click(
+            vcx,
+            gpui::point(viewport.left() + px(60.), viewport.bottom() - px(36.)),
+        );
+        vcx.update(|_, cx| {
+            app.update(cx, |app, cx| {
+                assert_eq!(app.transfer.browser_view().selected_remote_paths, &selected);
+                let mut settings = app.settings.summary().clone();
+                settings.ui_file_explorer_view_mode = nyaterm_core::TransferBrowserViewMode::Tree;
+                app.settings.replace_summary(settings);
+                let root = RemoteFilePath::new("/");
+                entries[1].path = "/entry-0001".into();
+                app.transfer.seed_tree_listing(
+                    &active,
+                    FileBrowserBackendKind::Local,
+                    root.clone(),
+                    std::sync::Arc::new(vec![entries[1].clone()]),
+                );
+                app.transfer
+                    .reveal_tree_path(&active, FileBrowserBackendKind::Local, root);
+                app.flush_transfer_panel_snapshot(cx);
+            })
+        });
+        draw_path_fixture(vcx);
+        let row = vcx.debug_bounds("transfer-tree-row:/entry-0001").unwrap();
+        click(vcx, row.center());
+        let tree = vcx.debug_bounds("transfer-tree-viewport").unwrap();
+        click(
+            vcx,
+            gpui::point(tree.left() + px(60.), tree.bottom() - px(36.)),
+        );
+
+        for (id, name, expected) in [
+            (
+                &active,
+                "active",
+                "'/remote/my file'/remote/entry-0001//remote/entry-0001/remote",
+            ),
+            (&peer, "peer", ""),
+        ] {
+            manager.write(id, b"END\n").unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let path = dir.path().join(name);
+            while !std::fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
+                assert!(Instant::now() < deadline, "PTY reader timed out");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert_eq!(
+                std::fs::read_to_string(path).unwrap(),
+                format!("{expected}END\n")
+            );
+            let _ = manager.close(id);
+        }
+    }
+
     #[test]
     fn file_row_ctrl_toggle_and_plain_click_update_the_selection() {
         for remote in [false, true] {

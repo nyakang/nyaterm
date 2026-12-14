@@ -176,15 +176,14 @@ impl SettingsPanel {
                             )
                             .into_any_element(),
                             cx,
+                        ))
+                        .child(settings_search_item(
+                            "settings.connectionTypes",
+                            self.connection_types_preference_row(cx),
+                            cx,
                         )),
                 )
                 .into_any_element(),
-                cx,
-            ))
-            .child(settings_search_item(
-                "settings.connectionTypes",
-                self.connection_types_settings_section(cx)
-                    .into_any_element(),
                 cx,
             ))
             .child(self.startup_settings_section(cx))

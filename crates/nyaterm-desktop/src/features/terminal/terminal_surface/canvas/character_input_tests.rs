@@ -11,6 +11,7 @@ use gpui::{
 use nyaterm_transport::TelnetSessionConfig;
 
 use crate::features::NyaTermApp;
+use crate::features::settings::KeybindingRecordingMode;
 use crate::features::terminal::TERMINAL_KEY_CONTEXT;
 use crate::features::test_support::app_with_visible_local_session;
 use crate::models::SessionLaunchConfig;
@@ -23,7 +24,7 @@ impl Render for CharacterInputHost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let input_entity = self.0.clone();
         self.0.update(cx, |app, cx| {
-            let focus = if app.settings.keybinding_recording_id().is_some() {
+            let focus = if app.settings.keybinding_recording().is_some() {
                 app.settings.keybinding_focus().clone()
             } else {
                 app.terminal.input.focus.clone()
@@ -377,8 +378,10 @@ fn altgr_text_wins_over_shortcuts_but_real_ctrl_alt_shortcuts_and_recording_stil
         assert_wire(cx, app, ids, peers, b"");
         cx.update(|window, cx| {
             app.update(cx, |app, cx| {
-                app.settings
-                    .begin_keybinding_recording(ShortcutId::TerminalFind);
+                app.settings.begin_keybinding_recording(
+                    ShortcutId::TerminalFind,
+                    KeybindingRecordingMode::Replace,
+                );
                 window.focus(app.settings.keybinding_focus(), cx);
                 cx.notify();
             });

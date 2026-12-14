@@ -5,8 +5,8 @@ use super::{
 use nyaterm_transport::{SftpSettings, SshSessionConfig};
 use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::{
-    Attrs, Data, FileAttributes, Handle, OpenFlags, Packet, SftpHandle, SftpString, Status,
-    StatusCode, Version,
+    Attrs, Data, File, FileAttributes, Handle, Name, OpenFlags, Packet, SftpHandle, SftpString,
+    Status, StatusCode, Version,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -21,17 +21,18 @@ pub(super) struct MockFiles {
     ignore_chmod: bool,
     ownership_changes: usize,
     rename_overwrites: bool,
-    fail_replace: bool,
+    pub(super) fail_replace: bool,
     fail_restore: bool,
     fail_cleanup: bool,
     bad_replacement_size: bool,
-    atomic_replace: bool,
+    pub(super) atomic_replace: bool,
     omit_mtime: bool,
 }
 
 struct Peer {
     files: Arc<Mutex<MockFiles>>,
     supports_posix_rename: bool,
+    listed: bool,
 }
 
 fn ok(id: u32) -> Status {
@@ -49,7 +50,10 @@ fn rename(
     target: &str,
     replace: bool,
 ) -> Result<(), StatusCode> {
-    if files.fail_replace && source.contains(".nyaterm-edit-") && target == "/file.txt" {
+    if files.fail_replace
+        && (source.contains(".nyaterm-edit-") || source.contains(".nyaterm-copy-"))
+        && target == "/file.txt"
+    {
         return Err(StatusCode::Failure);
     }
     if files.fail_restore && source.contains(".nyaterm-backup-") && target == "/file.txt" {
@@ -158,6 +162,34 @@ impl russh_sftp::server::Handler for Peer {
 
     async fn close(&mut self, id: u32, _handle: SftpHandle) -> Result<Status, Self::Error> {
         Ok(ok(id))
+    }
+
+    async fn lstat(&mut self, id: u32, path: SftpString) -> Result<Attrs, Self::Error> {
+        self.stat(id, path).await
+    }
+
+    async fn opendir(&mut self, id: u32, path: SftpString) -> Result<Handle, Self::Error> {
+        if path.as_bytes() != b"/" {
+            return Err(StatusCode::NoSuchFile);
+        }
+        self.listed = false;
+        Ok(Handle {
+            id,
+            handle: "/".into(),
+        })
+    }
+
+    async fn readdir(&mut self, id: u32, _: SftpHandle) -> Result<Name, Self::Error> {
+        if std::mem::replace(&mut self.listed, true) {
+            return Err(StatusCode::Eof);
+        }
+        let state = self.files.lock().unwrap();
+        let files = state
+            .attributes
+            .iter()
+            .map(|(path, attrs)| File::new(path.trim_start_matches('/'), attrs.clone()))
+            .collect();
+        Ok(Name { id, files })
     }
 
     async fn stat(&mut self, id: u32, path: SftpString) -> Result<Attrs, Self::Error> {
@@ -297,6 +329,7 @@ pub(super) fn seeded_service(supports_posix_rename: bool) -> (SftpService, Arc<M
     let peer = Peer {
         files: files.clone(),
         supports_posix_rename,
+        listed: false,
     };
     let compatibility = service.compatibility.as_ref().unwrap();
     let session = compatibility

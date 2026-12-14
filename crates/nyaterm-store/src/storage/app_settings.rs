@@ -5,7 +5,10 @@
 //! [`AppSettingsSummary`]; document keys, field names and defaults are
 //! unchanged.
 
-use nyaterm_core::models::settings::TerminalWrapMode;
+use nyaterm_core::models::settings::{
+    TERMINAL_LETTER_SPACING_TENTHS, TERMINAL_LINE_HEIGHT_PERCENT, TerminalWrapMode,
+    default_terminal_line_height_percent,
+};
 use nyaterm_core::models::window_decoration::WindowDecoration;
 use nyaterm_core::models::window_material::{WindowMaterial, default_window_background_opacity};
 use nyaterm_core::themes::appearance::{ThemeMode, default_dark_theme, default_light_theme};
@@ -211,6 +214,26 @@ impl ConnectionStore {
             },
             ui_font_family: json_string(&value, &["appearance", "ui_font_family"], "Inter"),
             ui_font_size: json_u16(&value, &["appearance", "ui_font_size"], 16).clamp(12, 24),
+            terminal_line_height_percent: json_u16(
+                &value,
+                &["appearance", "line_height_percent"],
+                default_terminal_line_height_percent(),
+            )
+            .clamp(
+                *TERMINAL_LINE_HEIGHT_PERCENT.start(),
+                *TERMINAL_LINE_HEIGHT_PERCENT.end(),
+            ),
+            terminal_letter_spacing_tenths: json_path(
+                &value,
+                &["appearance", "letter_spacing_tenths"],
+            )
+            .and_then(serde_json::Value::as_i64)
+            .and_then(|v| i16::try_from(v).ok())
+            .unwrap_or_default()
+            .clamp(
+                *TERMINAL_LETTER_SPACING_TENTHS.start(),
+                *TERMINAL_LETTER_SPACING_TENTHS.end(),
+            ),
             terminal_font_weight: {
                 let w = json_u16(&value, &["appearance", "font_weight"], 400);
                 match w {
@@ -1510,6 +1533,28 @@ impl ConnectionStore {
             &mut value,
             &["appearance", "ui_font_size"],
             serde_json::Value::from(settings.ui_font_size.clamp(12, 24)),
+        );
+        set_nested_json_value(
+            &mut value,
+            &["appearance", "line_height_percent"],
+            settings
+                .terminal_line_height_percent
+                .clamp(
+                    *TERMINAL_LINE_HEIGHT_PERCENT.start(),
+                    *TERMINAL_LINE_HEIGHT_PERCENT.end(),
+                )
+                .into(),
+        );
+        set_nested_json_value(
+            &mut value,
+            &["appearance", "letter_spacing_tenths"],
+            settings
+                .terminal_letter_spacing_tenths
+                .clamp(
+                    *TERMINAL_LETTER_SPACING_TENTHS.start(),
+                    *TERMINAL_LETTER_SPACING_TENTHS.end(),
+                )
+                .into(),
         );
         let font_weight = match settings.terminal_font_weight {
             300 | 400 | 500 | 600 | 700 | 800 => settings.terminal_font_weight,

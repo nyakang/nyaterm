@@ -114,6 +114,13 @@ impl ShortcutId {
         }
     }
 
+    pub(crate) fn definition(self) -> &'static ShortcutDefinition {
+        SHORTCUT_REGISTRY
+            .iter()
+            .find(|item| item.id == self)
+            .expect("shortcut ID must have a definition")
+    }
+
     pub(crate) fn parse(value: &str) -> Option<Self> {
         SHORTCUT_REGISTRY
             .iter()
@@ -336,8 +343,8 @@ pub(crate) const SHORTCUT_REGISTRY: [ShortcutDefinition; 49] = [
         "terminalCtx.clearAll",
         Terminal,
         ShortcutKind::Direct,
-        "ctrl+shift+l",
-        "meta+shift+l",
+        "ctrl+alt+shift+l",
+        "meta+alt+shift+l",
         Supported,
         "Clears completed output and history while preserving input."
     ),

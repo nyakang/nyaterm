@@ -1,4 +1,4 @@
-use super::actions::{BrowserAction, BrowserViewHost};
+use super::actions::{BrowserAction, BrowserPath, BrowserViewHost, middle_click_path};
 use super::models::{InlineRename, RowDragDecorator, TransferTreePresentation, TransferTreeRow};
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, Context, FontWeight, IntoElement, KeyDownEvent,
@@ -105,6 +105,13 @@ pub fn transfer_tree_row<H: BrowserViewHost>(
             ])
         })
         .when_some(drag, |this, decorate| decorate(this))
+        .on_mouse_down(
+            MouseButton::Middle,
+            middle_click_path(
+                (!is_renaming).then_some(BrowserPath::Entry(row.path.display_path)),
+                cx,
+            ),
+        )
         .on_click(
             cx.listener(move |panel, event: &gpui::ClickEvent, window, cx| {
                 cx.stop_propagation();

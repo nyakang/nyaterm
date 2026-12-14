@@ -477,6 +477,17 @@ impl NyaTermApp {
         }
     }
 
+    pub(in crate::features) fn sync_terminal_spacing_input(
+        &mut self,
+        field: crate::features::settings::spacing::TerminalSpacing,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(input) = self.text_inputs.number_fields.get(field.input_id()) {
+            let text = field.value(self.settings.summary()).to_string();
+            input.update(cx, |input, cx| input.set_content_silent(&text, cx));
+        }
+    }
+
     pub(in crate::features) fn reset_number_input(
         &mut self,
         id: &str,
@@ -516,6 +527,13 @@ impl NyaTermApp {
             self.apply_ai_number_input(rest, &text, cx);
         } else if let Some(rest) = id.strip_prefix("cloud-sync.number.") {
             self.apply_cloud_sync_number_input(rest, &text, cx);
+        } else if let Some(field) = crate::features::settings::spacing::TerminalSpacing::ALL
+            .into_iter()
+            .find(|field| id.as_ref() == field.input_id())
+        {
+            if let Ok(value) = text.parse() {
+                self.set_terminal_spacing(field, value, cx);
+            }
         } else if let Some(rest) = id.strip_prefix("appearance.number.") {
             self.apply_appearance_number_input(rest, &text, cx);
         } else if let Some(rest) = id.strip_prefix("session.number.") {

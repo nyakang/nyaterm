@@ -232,6 +232,8 @@ pub const PREFERENCE_FIELDS: &[(&str, &str)] = &[
     ("appearance", "dark_theme"),
     ("appearance", "font_family"),
     ("appearance", "font_size"),
+    ("appearance", "line_height_percent"),
+    ("appearance", "letter_spacing_tenths"),
     ("appearance", "font_weight"),
     ("appearance", "font_weight_bold"),
     ("appearance", "cursor_style"),
@@ -245,6 +247,14 @@ pub fn valid_preference(id: &str, value: &Value) -> bool {
         "appearance/font_size" => value
             .as_u64()
             .is_some_and(|size| (1..=u16::MAX as u64).contains(&size)),
+        "appearance/line_height_percent" => value
+            .as_u64()
+            .and_then(|v| u16::try_from(v).ok())
+            .is_some_and(|v| crate::models::settings::TERMINAL_LINE_HEIGHT_PERCENT.contains(&v)),
+        "appearance/letter_spacing_tenths" => value
+            .as_i64()
+            .and_then(|v| i16::try_from(v).ok())
+            .is_some_and(|v| crate::models::settings::TERMINAL_LETTER_SPACING_TENTHS.contains(&v)),
         "appearance/font_weight" | "appearance/font_weight_bold" => value
             .as_u64()
             .is_some_and(|weight| matches!(weight, 300 | 400 | 500 | 600 | 700 | 800)),
@@ -289,6 +299,8 @@ pub fn is_default_preference(resource: &SyncResourceId, value: &SyncValue) -> bo
     let field = match field {
         "font_family" => "terminal_font_family",
         "font_size" => "terminal_font_size",
+        "line_height_percent" => "terminal_line_height_percent",
+        "letter_spacing_tenths" => "terminal_letter_spacing_tenths",
         "font_weight" => "terminal_font_weight",
         "font_weight_bold" => "terminal_font_weight_bold",
         field => field,

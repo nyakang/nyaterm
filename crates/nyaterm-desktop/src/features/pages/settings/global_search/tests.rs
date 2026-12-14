@@ -356,3 +356,33 @@ fn action_layout_deep_links_expand_and_reveal_the_requested_editor(cx: &mut Test
         );
     }
 }
+
+#[gpui::test]
+fn action_layout_rows_toggle_from_the_description_and_show_only_one_editor(
+    cx: &mut TestAppContext,
+) {
+    let dir = TestConfigDir::new("nyaterm-action-layout-disclosures");
+    let _cleanup = TestAppCleanup::new(cx);
+    let (app, _, cx) = setup(cx, &dir);
+    app.update(cx, |app, cx| {
+        app.focus_settings_tab(SettingsTab::Interaction, cx);
+        app.flush_settings_panel_snapshots(cx);
+    });
+    draw(cx);
+
+    let click_description = |cx: &mut VisualTestContext, selector| {
+        let bounds = cx.debug_bounds(selector).unwrap();
+        let point = gpui::point(bounds.left() + px(24.), bounds.bottom() - px(16.));
+        cx.simulate_click(point, gpui::Modifiers::default());
+        draw(cx);
+    };
+    assert!(cx.debug_bounds("connections_toolbar-reset").is_none());
+    click_description(cx, "connections_toolbar-disclosure");
+    assert!(cx.debug_bounds("connections_toolbar-reset").is_some());
+    click_description(cx, "file_browser_toolbar-disclosure");
+    assert!(cx.debug_bounds("connections_toolbar-reset").is_none());
+    assert!(cx.debug_bounds("file_browser_toolbar-reset").is_some());
+    click_description(cx, "file_browser_toolbar-disclosure");
+    assert!(cx.debug_bounds("file_browser_toolbar-reset").is_none());
+    assert!(!app.read_with(cx, |app, _| app.settings_draft_dirty()));
+}

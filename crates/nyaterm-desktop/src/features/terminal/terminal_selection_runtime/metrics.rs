@@ -51,6 +51,28 @@ struct TerminalFontResolution {
     resolution: FontResolutionStatus,
 }
 
+// Apply spacing once to the raw font advance, before snapping rows to device pixels.
+fn spaced_cell_size(
+    settings: &nyaterm_core::AppSettingsSummary,
+    font_size: f32,
+    advance: f32,
+    font_line: f32,
+) -> (f32, f32) {
+    let base_height = if (font_size - 14.).abs() < 0.5 {
+        18.
+    } else {
+        (font_size * LINE_HEIGHT_RATIO).max(font_line)
+    };
+    let height = base_height * (f32::from(settings.terminal_line_height_percent) / 100.);
+    let width = advance + f32::from(settings.terminal_letter_spacing_tenths) / 10.;
+    // GPUI treats advances of half a cell or less as combining marks.
+    // Leave a margin for rounding at small sizes and preserve narrow fonts at zero spacing.
+    (
+        width.clamp(advance.min(4.), advance * 1.9),
+        height.max(font_size),
+    )
+}
+
 impl NyaTermApp {
     pub(in crate::features) fn terminal_cell_size(&self) -> (f32, f32) {
         let (cell_w, cell_h) = self
@@ -66,15 +88,12 @@ impl NyaTermApp {
 
     pub(in crate::features) fn fallback_terminal_cell_size(&self) -> (f32, f32) {
         let font_size = self.effective_terminal_font_size().max(8) as f32;
-        // Prefer painted fixed 18px when font is near default; scale with font otherwise.
-        let cell_h = if (font_size - 14.).abs() < 0.5 {
-            18.
-        } else {
-            (font_size * LINE_HEIGHT_RATIO).max(font_size + 2.)
-        };
-        // Tauri gutter fallback uses fontSize * 0.62 when measured cell is unavailable.
-        let cell_w = (font_size * CELL_WIDTH_RATIO).max(4.);
-        (cell_w, cell_h)
+        spaced_cell_size(
+            self.settings.summary(),
+            font_size,
+            (font_size * CELL_WIDTH_RATIO).max(4.),
+            font_size + 2.,
+        )
     }
 
     /// Refreshes fixed-width cell metrics for the configured terminal font through GPUI TextSystem.
@@ -136,14 +155,7 @@ impl NyaTermApp {
         let ascent = f32::from(text_system.ascent(font_id, size));
         let descent = f32::from(text_system.descent(font_id, size)).abs();
         let font_line = (ascent + descent).max(font_size + 2.);
-        // Preserve the painter's convention: the default 14px font uses an 18px line height.
-        let cell_h = if (font_size - 14.).abs() < 0.5 {
-            18.
-        } else {
-            (font_size * LINE_HEIGHT_RATIO).max(font_line)
-        };
-        let cell_w = measured_w;
-        let next = (cell_w, cell_h);
+        let next = spaced_cell_size(self.settings.summary(), font_size, measured_w, font_line);
         if self.terminal.layout.cell_metrics != Some(next) {
             self.terminal.layout.cell_metrics = Some(next);
         }
@@ -624,6 +636,32 @@ mod tests {
         terminal_hit_test_visual_y_offset_px, terminal_snapshot_row_for_viewport_row,
         terminal_snapshot_row_for_visual_geometry,
     };
+
+    #[test]
+    fn terminal_spacing_scales_the_legacy_height_and_offsets_each_column_once() {
+        let mut settings = nyaterm_core::AppSettingsSummary::default();
+        let cell =
+            |s: &nyaterm_core::AppSettingsSummary| super::spaced_cell_size(s, 14., 8.25, 20.);
+        assert_eq!(cell(&settings), (8.25, 18.));
+        assert_eq!(
+            super::spaced_cell_size(&settings, 16., 10., 21.),
+            (10., 21.)
+        );
+        settings.terminal_line_height_percent = 120;
+        settings.terminal_letter_spacing_tenths = -5;
+        let (w, h) = cell(&settings);
+        assert_eq!(w, 7.75);
+        assert!((h - 21.6).abs() < 0.001);
+        assert_eq!(nyaterm_core::terminal_snapped_cell_height(h, 1.25), 21.6);
+        settings.terminal_letter_spacing_tenths = 15;
+        assert_eq!(cell(&settings).0, 9.75);
+        settings.terminal_letter_spacing_tenths = -20;
+        settings.terminal_line_height_percent = 80;
+        assert_eq!(super::spaced_cell_size(&settings, 8., 5., 10.), (4., 8.));
+        settings.terminal_letter_spacing_tenths = 50;
+        let (wide, _) = super::spaced_cell_size(&settings, 8., 4.5, 10.);
+        assert!(wide > 4.5 && wide < 9.);
+    }
 
     #[test]
     fn generic_terminal_family_is_promoted_to_the_measured_family() {

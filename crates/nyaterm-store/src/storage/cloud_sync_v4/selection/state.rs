@@ -533,13 +533,16 @@ mod tests {
     }
 
     #[test]
-    fn disabled_keybinding_survives_backup_and_selected_cloud_sync() {
-        let dir = TestTempDir::new("nyaterm-disabled-keybinding-round-trip");
+    fn custom_and_disabled_keybindings_survive_backup_and_selected_cloud_sync() {
+        let dir = TestTempDir::new("nyaterm-keybinding-round-trip");
         let source = ConnectionStore::open(dir.join("source")).unwrap();
         let target = ConnectionStore::open(dir.join("target")).unwrap();
         let bindings = HashMap::from([
             ("terminal.copy".to_string(), String::new()),
-            ("terminal.find".to_string(), "ctrl+alt+9".to_string()),
+            (
+                "terminal.paste".to_string(),
+                "ctrl+shift+v,shift+insert,ctrl+v".to_string(),
+            ),
         ]);
         source.save_keybindings(&bindings).unwrap();
 

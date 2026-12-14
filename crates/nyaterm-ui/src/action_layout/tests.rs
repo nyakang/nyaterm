@@ -29,6 +29,7 @@ impl Render for EditorFixture {
             rows,
             layout.is_default_for(surface.catalog()),
             LayoutEditorLabels {
+                hint: "Drag to reorder · Pin".into(),
                 reset: "Reset".into(),
                 up: "Up".into(),
                 down: "Down".into(),
@@ -102,7 +103,24 @@ fn action_layout_editor_switch_move_drag_and_reset_update_the_host(cx: &mut Test
             "new_connection"
         )
     });
+    let up = cx.debug_bounds("connections_toolbar-up-sort").unwrap();
+    cx.simulate_click(up.center(), Modifiers::default());
+    cx.run_until_parked();
+    host.read_with(cx, |host, _| {
+        assert_eq!(
+            host.layouts
+                .connections_toolbar
+                .ordered(ActionSurface::ConnectionsToolbar.catalog())[1],
+            "sort"
+        )
+    });
+
     let reset = cx.debug_bounds("connections_toolbar-reset").unwrap();
+    let first_row = cx
+        .debug_bounds("connections_toolbar-row-new_connection")
+        .unwrap();
+    assert!(reset.bottom() <= first_row.top());
+    assert!(reset.left() > first_row.center().x);
     cx.simulate_click(reset.center(), Modifiers::default());
     cx.run_until_parked();
     host.read_with(cx, |host, _| {

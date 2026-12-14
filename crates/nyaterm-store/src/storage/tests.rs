@@ -3245,6 +3245,31 @@ fn corrupt_remote_file_backend_cache_is_not_overwritten() {
 }
 
 #[test]
+fn terminal_spacing_preserves_legacy_layout_and_round_trips_signed_values() {
+    let dir = unique_temp_dir("terminal-spacing");
+    let store = ConnectionStore::open(&dir).unwrap();
+    store
+        .save_settings_value(&serde_json::json!({
+            "appearance": {"font_size":14, "future_option":42}
+        }))
+        .unwrap();
+    let mut summary = store.load_app_settings_summary().unwrap();
+    assert_eq!(summary.terminal_line_height_percent, 100);
+    assert_eq!(summary.terminal_letter_spacing_tenths, 0);
+    summary.terminal_line_height_percent = 120;
+    summary.terminal_letter_spacing_tenths = -5;
+    store.save_appearance_settings(&summary).unwrap();
+    let loaded = store.load_app_settings_summary().unwrap();
+    assert_eq!(loaded.terminal_line_height_percent, 120);
+    assert_eq!(loaded.terminal_letter_spacing_tenths, -5);
+    let raw = store.load_settings_value().unwrap();
+    assert_eq!(raw["appearance"]["future_option"], 42);
+    assert_eq!(raw["appearance"]["line_height_percent"], 120);
+    assert_eq!(raw["appearance"]["letter_spacing_tenths"], -5);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn save_appearance_theme_and_contrast_roundtrip() {
     let dir = unique_temp_dir("settings-appearance-extra");
     let store = ConnectionStore::open(&dir).expect("store");

@@ -1,6 +1,7 @@
 //! settings appearance state and transitions.
 
 use super::SettingsFeatureState;
+use crate::features::settings::spacing::TerminalSpacing;
 use crate::features::{
     FontCatalogKind, FontCatalogLoadState, FontCatalogSnapshot, FontCatalogState,
     FontResolutionStatus,
@@ -229,6 +230,28 @@ impl SettingsFeatureState {
         self.summary.ui_font_size = size;
         true
     }
+    pub(in crate::features) fn set_terminal_spacing(
+        &mut self,
+        field: TerminalSpacing,
+        value: f64,
+    ) -> bool {
+        let options = field.options();
+        if !value.is_finite() {
+            return false;
+        }
+        let value = value.clamp(options.min, options.max);
+        let previous = field.value(&self.summary);
+        match field {
+            TerminalSpacing::LineHeight => {
+                self.summary.terminal_line_height_percent = (value * 100.).round() as u16
+            }
+            TerminalSpacing::LetterSpacing => {
+                self.summary.terminal_letter_spacing_tenths = (value * 10.).round() as i16
+            }
+        }
+        previous != field.value(&self.summary)
+    }
+
     pub(in crate::features) fn set_terminal_font_weight(&mut self, weight: u16) -> bool {
         if self.summary.terminal_font_weight == weight {
             return false;
