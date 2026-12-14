@@ -1320,8 +1320,7 @@ mod tests {
     fn os_probe_command_with_runner() -> String {
         let command = os_probe_command();
         format!(
-            "base=${{TMPDIR:-/tmp}}/sysinfo-test.$$; \
-             pvef=$base.pve; \
+            "pvef=\"${{NYATERM_TEST_ROOT}}/sysinfo-test.$$.pve\"; \
              run_limited() {{ run_out=$1; run_seconds=$2; shift 2; \"$@\" >\"$run_out\" 2>/dev/null; }}; \
              {command}"
         )
