@@ -22,6 +22,8 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         let was_visible = self.transfer_browser_is_visible();
+        self.remote_ops
+            .set_stats_view_mode(ui.stats_view_mode.clone());
         let profiles = ui
             .layout_profiles
             .clone()

@@ -47,6 +47,7 @@ macro_rules! layout_choice {
     };
 }
 
+layout_choice!(StatsViewMode, Overview, { Overview => "overview", Trend => "trend" });
 layout_choice!(BaseLayoutMode, Standard, { Standard => "standard", Compact => "compact" });
 layout_choice!(LayoutTitleBar, Auto, {
     Auto => "auto", Separate => "separate", Integrated => "integrated"

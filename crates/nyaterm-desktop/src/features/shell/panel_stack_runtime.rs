@@ -1357,42 +1357,77 @@ impl NyaTermApp {
                 let can_refresh = self.session.active_has_inspectable_host()
                     && !self.remote_ops.stats_is_pending();
                 let app = cx.entity().downgrade();
+                use nyaterm_core::models::workspace_layout::StatsViewMode;
+                let trend = self.remote_ops.stats_view_mode() == &StatsViewMode::Trend;
+                let toggle = header_svg_icon_button(
+                    self.effective_ui_metrics(),
+                    palette,
+                    "stats-header-view",
+                    if trend {
+                        "icons/stats-gauge.svg"
+                    } else {
+                        "icons/stats-trend.svg"
+                    },
+                    if trend {
+                        t!("resourceMonitor.switchOverview")
+                    } else {
+                        t!("resourceMonitor.switchTrend")
+                    },
+                    true,
+                    cx.listener(|this, _, _, cx| {
+                        let mode = match this.remote_ops.stats_view_mode() {
+                            StatsViewMode::Trend => StatsViewMode::Overview,
+                            _ => StatsViewMode::Trend,
+                        };
+                        this.remote_ops.set_stats_view_mode(mode);
+                        this.persist_ui_layout();
+                        this.defer_remote_panel_snapshot_flush(cx);
+                        cx.notify();
+                    }),
+                );
                 Some(
-                    header_svg_icon_button(
-                        self.effective_ui_metrics(),
-                        palette,
-                        "stats-header-refresh",
-                        if manual_refreshing {
-                            "icons/conn/spinner-arc.svg"
-                        } else {
-                            "icons/fe/refresh.svg"
-                        },
-                        "",
-                        can_refresh,
-                        cx.listener(|this, _, _window, cx| {
-                            this.refresh_stats(cx);
-                            this.defer_remote_panel_snapshot_flush(cx);
-                        }),
-                    )
-                    .tooltip(move |window, cx| {
-                        let mut tooltip = t!("resourceMonitor.refresh").to_string();
-                        if let Some(app) = app.upgrade()
-                            && let Some(at) =
-                                app.read(cx).remote_ops.stats_presentation().last_success_at
-                        {
-                            let seconds = at.elapsed().as_secs();
-                            let updated = if seconds == 0 {
-                                t!("resourceMonitor.networkUpdatedNow").to_string()
-                            } else {
-                                t!("resourceMonitor.networkUpdatedSeconds", count = seconds)
-                                    .to_string()
-                            };
-                            tooltip.push_str(" · ");
-                            tooltip.push_str(&updated);
-                        }
-                        NyaTooltip::new(tooltip).build(window, cx)
-                    })
-                    .into_any_element(),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(toggle)
+                        .child(
+                            header_svg_icon_button(
+                                self.effective_ui_metrics(),
+                                palette,
+                                "stats-header-refresh",
+                                if manual_refreshing {
+                                    "icons/conn/spinner-arc.svg"
+                                } else {
+                                    "icons/fe/refresh.svg"
+                                },
+                                "",
+                                can_refresh,
+                                cx.listener(|this, _, _window, cx| {
+                                    this.refresh_stats(cx);
+                                    this.defer_remote_panel_snapshot_flush(cx);
+                                }),
+                            )
+                            .tooltip(move |window, cx| {
+                                let mut tooltip = t!("resourceMonitor.refresh").to_string();
+                                if let Some(app) = app.upgrade()
+                                    && let Some(at) =
+                                        app.read(cx).remote_ops.stats_presentation().last_success_at
+                                {
+                                    let seconds = at.elapsed().as_secs();
+                                    let updated = if seconds == 0 {
+                                        t!("resourceMonitor.networkUpdatedNow").to_string()
+                                    } else {
+                                        t!("resourceMonitor.networkUpdatedSeconds", count = seconds)
+                                            .to_string()
+                                    };
+                                    tooltip.push_str(" · ");
+                                    tooltip.push_str(&updated);
+                                }
+                                NyaTooltip::new(tooltip).build(window, cx)
+                            }),
+                        )
+                        .into_any_element(),
                 )
             }
             NavItem::GpuMonitor => {
@@ -1741,6 +1776,47 @@ mod tests {
         app: Entity<NyaTermApp>,
         side: PanelSide,
         height: f32,
+    }
+
+    struct StatsHeaderFixture(Entity<NyaTermApp>);
+
+    impl Render for StatsHeaderFixture {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div().flex().children(self.0.update(cx, |app, cx| {
+                app.side_panel_header_actions(NavItem::Stats, cx)
+            }))
+        }
+    }
+
+    #[test]
+    fn stats_header_switches_workspace_mode_without_starting_refresh() {
+        use nyaterm_core::models::workspace_layout::StatsViewMode;
+        let test_dir = TestConfigDir::new("nyaterm-stats-header");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, test_dir.path(), "stats-header-test");
+        app.update(&mut cx, |app, cx| app.sync_component_theme(cx));
+        let (_, cx) = cx.add_window_view(|_, cx| {
+            cx.observe(&app, |_, _, cx| cx.notify()).detach();
+            StatsHeaderFixture(app.clone())
+        });
+        for mode in [StatsViewMode::Trend, StatsViewMode::Overview] {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                _ = window.draw(cx);
+            });
+            let toggle = cx.debug_bounds("stats-header-view").unwrap();
+            let refresh = cx.debug_bounds("stats-header-refresh").unwrap();
+            assert!(toggle.right() <= refresh.left());
+            cx.simulate_click(toggle.center(), Modifiers::default());
+            cx.run_until_parked();
+            cx.update(|_, cx| {
+                let app = app.read(cx);
+                assert_eq!(app.capture_workspace_ui_state().stats_view_mode, mode);
+                assert!(!app.remote_ops.stats_is_pending());
+                assert_eq!(app.remote_ops.stats_last_refresh_at(), None);
+            });
+        }
     }
 
     struct AiPanelHeaderFixture {

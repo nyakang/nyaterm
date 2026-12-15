@@ -3,6 +3,7 @@ pub mod actions;
 pub mod docker;
 mod docker_view;
 pub mod formatting;
+pub mod history;
 pub mod list_window;
 pub mod models;
 pub mod network;

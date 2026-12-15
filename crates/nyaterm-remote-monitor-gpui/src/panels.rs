@@ -1,7 +1,7 @@
 use super::docker_view::docker_panel;
 use super::process::{process_display_mode, process_row_height_px};
 use super::process_view::processes_panel;
-use super::stats_view::{NetworkCardPresentation, gpu_panel, npu_panel, stats_panel};
+use super::stats_view::{StatsControls, gpu_panel, npu_panel, stats_panel};
 use crate::actions::{RemoteMonitorAction, RemoteMonitorActionHandler};
 use crate::models::DockerTab;
 use crate::presentation::{
@@ -113,6 +113,7 @@ pub enum RemoteMonitorData {
     Stats {
         state: StatsPresentationState,
         network_select: Entity<NyaSelectState>,
+        disk_select: Entity<NyaSelectState>,
     },
     Gpu {
         state: GpuPresentationState,
@@ -168,7 +169,7 @@ pub struct RemoteMonitorPanel {
     /// The snapshot this panel renders from.
     snapshot: Option<RemoteMonitorSnapshot>,
     /// Display time advanced by the existing polling task, without rebuilding data.
-    network_clock: Instant,
+    history_clock: Instant,
     network_scroll: ScrollHandle,
     /// Variable-height process rows live here because expanding a process changes only
     /// that row's measured height. The panel entity is the authoritative UI owner.
@@ -213,8 +214,8 @@ impl RemoteMonitorPanel {
         self.snapshot.as_ref()
     }
     #[cfg(feature = "test-support")]
-    pub fn test_network_clock(&self) -> Instant {
-        self.network_clock
+    pub fn test_history_clock(&self) -> Instant {
+        self.history_clock
     }
     #[cfg(feature = "test-support")]
     pub fn test_process_count(&self) -> usize {
@@ -289,7 +290,7 @@ impl RemoteMonitorPanel {
                 }
             }
         }
-        self.network_clock = Instant::now();
+        self.history_clock = Instant::now();
         self.reconcile_scroll_state(&snapshot);
         self.snapshot = Some(snapshot);
         // Notifies this panel only. The app is untouched, so nothing else repaints.
@@ -302,7 +303,7 @@ impl RemoteMonitorPanel {
             handler,
             clock: None,
             snapshot: None,
-            network_clock: Instant::now(),
+            history_clock: Instant::now(),
             network_scroll: ScrollHandle::new(),
             process_list: ListState::new(0, ListAlignment::Top, px(256.)),
             docker_container_scroll: UniformListScrollHandle::new(),
@@ -428,7 +429,7 @@ impl RemoteMonitorPanel {
         }));
     }
 
-    pub fn advance_network_clock(&mut self, now: Instant, cx: &mut Context<Self>) {
+    pub fn advance_history_clock(&mut self, now: Instant, cx: &mut Context<Self>) {
         let Some(RemoteMonitorSnapshot {
             data: RemoteMonitorData::Stats { state, .. },
             ..
@@ -436,13 +437,16 @@ impl RemoteMonitorPanel {
         else {
             return;
         };
+        if !state.is_trend() {
+            return;
+        }
         let Some(last) = state.last_success_at else {
             return;
         };
         if now.saturating_duration_since(last).as_secs()
-            != self.network_clock.saturating_duration_since(last).as_secs()
+            != self.history_clock.saturating_duration_since(last).as_secs()
         {
-            self.network_clock = now;
+            self.history_clock = now;
             cx.notify();
         }
     }
@@ -502,14 +506,17 @@ impl Render for RemoteMonitorPanel {
                 RemoteMonitorData::Stats {
                     state,
                     network_select,
+                    disk_select,
                 } => stats_panel(
                     chrome,
                     has_session,
                     snapshot.key.show_users,
                     state.clone(),
-                    network_select.clone(),
-                    NetworkCardPresentation {
-                        now: self.network_clock,
+                    StatsControls {
+                        network_select: network_select.clone(),
+                        disk_select: disk_select.clone(),
+                        now: self.history_clock,
+                        interval: Duration::from_secs(u64::from(snapshot.key.stats_interval)),
                         scroll: self.network_scroll.clone(),
                     },
                     cx,
