@@ -76,7 +76,7 @@ impl NyaTermApp {
 
         self.fill_pending_terminal_frame_events(max_events);
 
-        while drained_events < max_events {
+        'drain: while drained_events < max_events {
             if self.terminal.view.pending_frame_events.is_empty()
                 && self.fill_pending_terminal_frame_events(max_events) == 0
             {
@@ -101,7 +101,8 @@ impl NyaTermApp {
                 break;
             }
             coalesced_output_events = coalesced_output_events.saturating_add(coalesced);
-            for frame in frames {
+            let mut frames = frames.into_iter();
+            while let Some(frame) = frames.next() {
                 if let TerminalFrameEvent::Output(output) = &frame {
                     output_events += 1;
                     accepted_bytes = accepted_bytes.saturating_add(output.accepted_bytes);
@@ -120,11 +121,13 @@ impl NyaTermApp {
                 drained_events += 1;
 
                 if drained_events >= max_events || started_at.elapsed() >= wall_budget {
-                    break;
+                    // The entire run was removed up front. Keep its unprocessed
+                    // tail ahead of later events, including snapshot barriers.
+                    for pending in frames.rev() {
+                        self.terminal.view.pending_frame_events.push_front(pending);
+                    }
+                    break 'drain;
                 }
-            }
-            if drained_events >= max_events || started_at.elapsed() >= wall_budget {
-                break;
             }
         }
 
