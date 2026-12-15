@@ -560,8 +560,14 @@ fn stats_network_history_is_bounded_isolated_and_cleaned_up() {
     }
     let history = state.stats.active_network_history();
     assert_eq!(history.len(), 256);
-    assert_eq!(history[0].rx_bytes_per_sec, 1.0);
-    assert_eq!(history[255].interfaces["eth0"], (256.0, 512.0));
+    assert_eq!(history[0].traffic(None).unwrap().rx_bytes_per_sec, 1.0);
+    assert_eq!(
+        history[255].interfaces["eth0"],
+        NetworkSummaryInfo {
+            rx_bytes_per_sec: 256.0,
+            tx_bytes_per_sec: 512.0
+        }
+    );
 
     let ticket = state.begin_stats_job("session-b".to_string(), false);
     assert!(matches!(
@@ -588,7 +594,10 @@ fn stats_network_history_is_bounded_isolated_and_cleaned_up() {
         100.0
     );
     assert_eq!(
-        state.stats.active_network_history()[0].rx_bytes_per_sec,
+        state.stats.active_network_history()[0]
+            .traffic(None)
+            .unwrap()
+            .rx_bytes_per_sec,
         100.0
     );
     state.reset_for_session_switch();

@@ -32,6 +32,7 @@ pub enum RemoteMonitorAction {
     ToggleCpu,
     ToggleMemory,
     ToggleNetworkInterfaces,
+    ToggleDisks,
     CloseContainerMenu,
     ToggleContainerMenu(String),
     ContainerDetails(String),

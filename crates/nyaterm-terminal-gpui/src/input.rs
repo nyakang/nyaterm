@@ -1,4 +1,6 @@
-use gpui::{KeyDownEvent, KeyUpEvent};
+use std::borrow::Cow;
+
+use gpui::{Capslock, KeyDownEvent, KeyUpEvent};
 use nyaterm_terminal::navigation::{NavigationKey, navigation_key_bytes};
 
 /// Terminal keyboard mode flags that affect encoding of plain navigation keys.
@@ -18,9 +20,29 @@ pub struct TerminalKeyMode {
     pub kitty_keyboard_report_all_keys_as_esc: bool,
     /// Kitty keyboard protocol: include generated text in CSI-u.
     pub kitty_keyboard_report_associated_text: bool,
+    /// Caps Lock for this physical event, independent of the generated text.
+    pub kitty_keyboard_caps_lock: bool,
     /// Send `ESC b`/`ESC f` for Alt+Left/Right (word back/forward) instead of the
     /// xterm `ESC[1;3D`/`ESC[1;3C`. Ignored while the kitty protocol is active.
     pub alt_arrows_word_jump: bool,
+}
+
+/// GPUI on macOS translates key_char without Caps Lock. Only fill in missing
+/// ASCII capitals, keeping the layout key intact for bindings and key releases.
+pub fn macos_terminal_key_down(event: &KeyDownEvent, capslock: Capslock) -> Cow<'_, KeyDownEvent> {
+    if capslock.on
+        && !event.prefer_character_input
+        && !event.keystroke.modifiers.modified()
+        && let Some(text) = event.keystroke.key_char.as_deref()
+        && matches!(text.as_bytes(), [b'a'..=b'z'])
+    {
+        let mut event = event.clone();
+        if let Some(text) = &mut event.keystroke.key_char {
+            text.make_ascii_uppercase();
+        }
+        return Cow::Owned(event);
+    }
+    Cow::Borrowed(event)
 }
 
 pub fn terminal_key_bytes(event: &KeyDownEvent) -> Option<Vec<u8>> {
@@ -303,7 +325,14 @@ fn kitty_key_bytes(
         return None;
     }
 
-    let modifier = csi_modifier(shift, alt, ctrl).unwrap_or(1);
+    // CSI-u encodes modifiers as 1 + bit mask. Caps Lock never changes the key code.
+    const CAPS_LOCK: u8 = 64;
+    let modifier = csi_modifier(shift, alt, ctrl).unwrap_or(1)
+        + if mode.kitty_keyboard_caps_lock {
+            CAPS_LOCK
+        } else {
+            0
+        };
     let event_type = mode
         .kitty_keyboard_report_event_types
         .then_some(event.code());

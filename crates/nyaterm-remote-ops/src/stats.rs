@@ -56,6 +56,8 @@ pub struct CpuInfo {
 
 #[derive(serde::Serialize, Debug, Default, Clone, PartialEq)]
 pub struct MemoryInfo {
+    #[serde(skip)]
+    pub invalid_usage: bool,
     pub used: u64,
     pub available: u64,
     pub cached: u64,
@@ -100,11 +102,28 @@ pub struct NetworkSummaryInfo {
 
 #[derive(serde::Serialize, Debug, Clone, PartialEq)]
 pub struct DiskInfo {
+    /// Preserve the numeric wire fields while distinguishing missing readings from zero.
+    #[serde(skip)]
+    pub invalid_usage: bool,
     pub device: String,
     pub mount: String,
     pub total: u64,
     pub available: u64,
     pub use_percent: u32,
+}
+
+impl DiskInfo {
+    pub fn usage_percent(&self) -> Option<f64> {
+        (!self.invalid_usage && self.total > 0 && self.use_percent <= 100)
+            .then_some(self.use_percent as f64)
+    }
+}
+
+impl MemoryInfo {
+    pub fn usage_percent(&self) -> Option<f64> {
+        let total = self.used.checked_add(self.available)?;
+        (!self.invalid_usage && total > 0).then(|| self.used as f64 * 100. / total as f64)
+    }
 }
 
 #[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
@@ -1078,9 +1097,12 @@ pub fn parse_stats_output(output: &str) -> anyhow::Result<ParsedRemoteStats> {
             }
 
             "MEMORY" if cols.len() >= 4 => {
+                let used = cols[1].parse();
+                let available = cols[2].parse();
                 stats.memory = MemoryInfo {
-                    used: cols[1].parse().unwrap_or(0),
-                    available: cols[2].parse().unwrap_or(0),
+                    invalid_usage: used.is_err() || available.is_err(),
+                    used: used.unwrap_or(0),
+                    available: available.unwrap_or(0),
                     cached: cols[3].parse().unwrap_or(0),
                     free: cols.get(4).and_then(|value| value.parse().ok()),
                     buffers: cols.get(5).and_then(|value| value.parse().ok()),
@@ -1162,12 +1184,14 @@ pub fn parse_stats_output(output: &str) -> anyhow::Result<ParsedRemoteStats> {
                 }
 
                 if seen_disk_mounts.insert(mount.to_string()) {
+                    let use_percent = cols[5].parse();
                     stats.disks.push(DiskInfo {
+                        invalid_usage: use_percent.is_err(),
                         device: cols[1].to_string(),
                         mount: mount.to_string(),
                         total: cols[3].parse().unwrap_or(0),
                         available: cols[4].parse().unwrap_or(0),
-                        use_percent: cols[5].parse().unwrap_or(0),
+                        use_percent: use_percent.unwrap_or(0),
                     });
                 }
             }
@@ -2211,6 +2235,18 @@ printf "%s\n" "$os"
         assert_eq!(placeholder_disk.cpu.usage, None);
         assert_eq!(placeholder_disk.network_summary.tx_bytes_per_sec, 0.0);
         assert!(placeholder_disk.disks.is_empty());
+    }
+
+    #[test]
+    fn usage_distinguishes_invalid_fields_from_zero() {
+        let parsed = parse_stats_output(
+            "MEMORY\t-\t100\t0\nDISK\t/dev/x\t/\t100\t50\t-\nDISK\t/dev/y\t/data\t100\t100\t0\n",
+        )
+        .unwrap()
+        .stats;
+        assert_eq!(parsed.memory.usage_percent(), None);
+        assert_eq!(parsed.disks[0].usage_percent(), None);
+        assert_eq!(parsed.disks[1].usage_percent(), Some(0.));
     }
 
     #[test]

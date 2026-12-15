@@ -7,6 +7,7 @@ use crate::features::runtime_jobs::{
 };
 use crate::models::{DockerTab, RemoteProcessSortKey};
 use futures::channel::mpsc::UnboundedReceiver;
+use nyaterm_core::models::workspace_layout::StatsViewMode;
 use nyaterm_remote_ops::ascend_npu::{RemoteNpuOverview, RemoteNpuProcess};
 use nyaterm_remote_ops::docker::{
     DockerComposeService, DockerContainerDetails, RemoteDockerOverview,
@@ -202,6 +203,22 @@ impl RemoteOpsFeatureState {
 
     pub(in crate::features) fn stats_presentation(&self) -> StatsPresentationState {
         self.stats.stats_presentation()
+    }
+
+    pub(in crate::features) fn stats_view_mode(&self) -> &StatsViewMode {
+        &self.stats.view_mode
+    }
+
+    pub(in crate::features) fn set_stats_view_mode(&mut self, mode: StatsViewMode) {
+        self.stats.set_view_mode(mode);
+    }
+
+    pub(in crate::features) fn toggle_stats_disks(&mut self, id: &str) {
+        self.stats.toggle_disks(id);
+    }
+
+    pub(in crate::features) fn select_stats_disk(&mut self, id: &str, mount: &str) -> bool {
+        self.stats.select_disk(id, mount)
     }
 
     pub(in crate::features) fn toggle_stats_network_interfaces(
