@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nyaterm_core::models::networktools::HttpSettings;
 
@@ -154,6 +154,11 @@ fn run_loop(listener: TcpListener, context: SessionContext) {
         if context.stop.load(Ordering::Relaxed) {
             break;
         }
+        // Accepted sockets can inherit the listener's nonblocking mode on
+        // macOS. Both sessions and the 503 drain rely on socket timeouts.
+        if stream.set_nonblocking(false).is_err() {
+            continue;
+        }
         // The cap counts open connections, so a slow client holds a slot just
         // like one that is streaming a body.
         if sessions.len() >= usize::from(context.config.max_connections) {
@@ -207,11 +212,17 @@ fn reject_over_capacity(mut stream: TcpStream) {
          Connection: close\r\n\r\n";
     let _ = stream.write_all(response.as_bytes());
     let _ = stream.flush();
-    // Drain whatever the client already sent before closing. Closing with
-    // unread data makes Windows reset the connection instead of delivering a
-    // clean response, which clients would report as a transport error.
+    // The request may still be in flight when we send the 503. Closing with
+    // unread bytes can reset the connection. Bound the entire drain so a
+    // client sending continuously cannot hold the accept loop.
     let _ = stream.shutdown(Shutdown::Write);
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let deadline = Instant::now() + Duration::from_millis(500);
     let mut sink = [0u8; 512];
-    while matches!(stream.read(&mut sink), Ok(read) if read > 0) {}
+    while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+        if stream.set_read_timeout(Some(remaining)).is_err()
+            || !matches!(stream.read(&mut sink), Ok(read) if read > 0)
+        {
+            break;
+        }
+    }
 }

@@ -24,6 +24,44 @@ use nyaterm_terminal::action_links::prepare_terminal_frame_action_links;
 use std::sync::Arc;
 
 #[test]
+fn frame_drain_preserves_unapplied_output_in_order_when_budget_expires() {
+    use super::fixtures::{output_frame, snapshot_frame};
+    use crate::features::test_support::app_with_visible_local_session;
+    use crate::models::TerminalFrameEvent;
+    use crate::test_support::{TestAppCleanup, TestConfigDir};
+    use gpui::{AppContext as _, TestAppContext};
+    use std::time::Duration;
+
+    let dir = TestConfigDir::new("nyaterm-frame-drain-budget");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let app = app_with_visible_local_session(&mut cx, dir.path(), "active");
+    cx.update_entity(&app, |app, cx| {
+        let metadata = app.session.metadata("active").unwrap().clone();
+        for id in ["first", "second"] {
+            app.session.register_session_metadata(id, metadata.clone());
+        }
+        app.terminal.view.pending_frame_events.extend([
+            output_frame("active", 1),
+            output_frame("first", 2),
+            output_frame("second", 3),
+            snapshot_frame("active", 0),
+        ]);
+
+        app.drain_terminal_frame_events_with_budget(cx, 4, Duration::ZERO);
+        let pending = &app.terminal.view.pending_frame_events;
+        assert_eq!(pending.len(), 3);
+        assert!(matches!(&pending[0], TerminalFrameEvent::Output(f) if f.session_id == "first"));
+        assert!(matches!(&pending[1], TerminalFrameEvent::Output(f) if f.session_id == "second"));
+        assert!(matches!(&pending[2], TerminalFrameEvent::Snapshot(_)));
+
+        app.flush_terminal_frames_for_test(cx);
+        assert_eq!(app.terminal.session_output("first"), Some("rev-2"));
+        assert_eq!(app.terminal.session_output("second"), Some("rev-3"));
+    });
+}
+
+#[test]
 fn late_folded_snapshot_cannot_hide_output_after_disabling_command_rail() {
     use crate::features::test_support::app_with_visible_local_session;
     use crate::models::{TerminalFrameSnapshotEvent, TerminalFrameSnapshotPurpose};
