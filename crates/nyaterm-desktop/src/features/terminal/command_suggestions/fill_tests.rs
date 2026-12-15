@@ -290,11 +290,20 @@ fn selected_tab_navigation_matches_arrows_without_writing_or_leaking_repeats() {
                     assert!(!app.terminal.view.views[id].pressed_keys.contains("tab"));
                     assert!(!app.handle_command_suggestion_key(&press, cx));
                     assert!(app.terminal.assist.commands.popup.is_none());
-                    assert!(!app.send_terminal_key_event(&press, true, cx));
+                    assert!(!app.send_terminal_key_event(
+                        &press,
+                        gpui::Capslock::default(),
+                        true,
+                        cx
+                    ));
                     let release = KeyUpEvent {
                         keystroke: press.keystroke.clone(),
                     };
-                    assert!(!app.send_terminal_key_release_event(&release, cx));
+                    assert!(!app.send_terminal_key_release_event(
+                        &release,
+                        gpui::Capslock::default(),
+                        cx
+                    ));
                 });
                 f.assert_quiet();
                 let wire = f.update(|app, cx, id| {
@@ -304,7 +313,12 @@ fn selected_tab_navigation_matches_arrows_without_writing_or_leaking_repeats() {
                     let wire = app
                         .terminal_key_bytes_for_event_for_session(Some(id), &press)
                         .unwrap();
-                    assert!(app.send_terminal_key_event(&press, true, cx));
+                    assert!(app.send_terminal_key_event(
+                        &press,
+                        gpui::Capslock::default(),
+                        true,
+                        cx
+                    ));
                     app.terminal.clear_session_pressed_keys(id);
                     assert!(!app.terminal_tab_key_event(shift).is_held);
                     app.report_terminal_focus(false, cx);
@@ -1304,11 +1318,12 @@ fn an_independent_manual_enter_uses_session_encoding_and_records_once() {
             assert!(app.handle_command_suggestion_key(&press, cx));
             let mut repeat = press.clone();
             repeat.is_held = true;
-            assert!(!app.send_terminal_key_event(&repeat, true, cx));
+            assert!(!app.send_terminal_key_event(&repeat, gpui::Capslock::default(), true, cx));
             assert!(!app.send_terminal_key_release_event(
                 &KeyUpEvent {
                     keystroke: press.keystroke.clone()
                 },
+                gpui::Capslock::default(),
                 cx
             ));
             echo(app, cx, id, "display version");
@@ -1324,7 +1339,7 @@ fn an_independent_manual_enter_uses_session_encoding_and_records_once() {
             let expected = app
                 .terminal_key_bytes_for_event_for_session(Some(id), &press)
                 .unwrap();
-            assert!(app.send_terminal_key_event(&press, true, cx));
+            assert!(app.send_terminal_key_event(&press, gpui::Capslock::default(), true, cx));
             assert_eq!(
                 app.session.command_history_for(id).unwrap(),
                 ["display version"]
@@ -1408,7 +1423,7 @@ fn fuzzy_history_and_quick_labels_replace_once_and_wait_for_echo_without_executi
                 let wire = app
                     .terminal_key_bytes_for_event_for_session(Some(id), &press)
                     .unwrap();
-                assert!(app.send_terminal_key_event(&press, true, cx));
+                assert!(app.send_terminal_key_event(&press, gpui::Capslock::default(), true, cx));
                 assert_eq!(app.session.command_history_for(id).unwrap(), [target]);
                 assert!(app.terminal.assist.commands.pending_history_entry.is_none());
                 wire
@@ -1881,7 +1896,7 @@ fn unselected_token_keys_reach_the_session_with_its_native_encoding() {
                 let expected = app
                     .terminal_key_bytes_for_event_for_session(Some(id), &press)
                     .unwrap();
-                assert!(app.send_terminal_key_event(&press, true, cx));
+                assert!(app.send_terminal_key_event(&press, gpui::Capslock::default(), true, cx));
                 assert!(
                     app.terminal
                         .view
@@ -2886,7 +2901,7 @@ fn regression_reading_mode_writes_no_user_bytes_but_keeps_protocol_responses() {
         assert_eq!(app.terminal_local_mode_session(), Some(id));
         let mut control = key("d");
         control.keystroke.modifiers.control = true;
-        assert!(!app.send_terminal_key_event(&control, true, cx));
+        assert!(!app.send_terminal_key_event(&control, gpui::Capslock::default(), true, cx));
         assert!(!app.send_terminal_input(b"text".to_vec(), cx));
         app.commit_terminal_text("中文", cx);
         assert!(app.write_session_input_recorded(id, b"text").is_err());

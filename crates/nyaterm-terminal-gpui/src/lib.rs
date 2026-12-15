@@ -101,8 +101,9 @@ pub use element::{
     TerminalGridSelection, TerminalLineDecorations, TerminalSearchFlags,
 };
 pub use input::{
-    TerminalKeyMode, initial_terminal_screen, terminal_key_bytes, terminal_key_bytes_with_mode,
-    terminal_key_release_bytes_with_mode, terminal_screen_from_output, trim_terminal_output,
+    TerminalKeyMode, initial_terminal_screen, macos_terminal_key_down, terminal_key_bytes,
+    terminal_key_bytes_with_mode, terminal_key_release_bytes_with_mode,
+    terminal_screen_from_output, trim_terminal_output,
 };
 pub use keywords::terminal_buffer_matches;
 pub use keywords::{
