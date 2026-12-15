@@ -10,11 +10,14 @@
 mod common;
 mod ftp;
 mod http;
-mod panel;
+pub mod panel;
+pub mod ping;
 mod save;
 mod state;
 mod tftp;
 mod window;
+
+use ping::view::open_ping_window_now;
 
 use std::time::Duration;
 
@@ -22,6 +25,7 @@ use gpui::{AnyElement, Context};
 use nyaterm_transport::networktools::{
     NetworkToolEvent, NetworkToolKind, TransferDirection, TransferOutcome,
 };
+use nyaterm_transport::ping::{PingEvent, PingSweepConfig, PingSweepRunner};
 use nyaterm_ui::notification::NyaNotificationKind;
 use rust_i18n::t;
 
@@ -107,9 +111,102 @@ impl NyaTermApp {
                 Err(message) => self.networktools_operation_failed(result.kind, message, cx),
             }
         }
-        if changed {
+        // Ping sweep events share the same PUMP_INTERVAL for consistent UI updates.
+        let ping_changed = self.drain_ping_events(cx);
+        if changed || ping_changed {
             cx.notify();
         }
+    }
+
+    fn drain_ping_events(&mut self, _cx: &mut Context<Self>) -> bool {
+        let state = &mut self.networktools.ping;
+        let Some(runner) = state.runner.as_ref() else {
+            return false;
+        };
+        let events = runner.take_events();
+        if events.is_empty() {
+            return false;
+        }
+        let mut changed = false;
+        for event in events {
+            match event {
+                PingEvent::Result(r) => {
+                    state.results.insert(r.ip.clone(), r);
+                    changed = true;
+                }
+                PingEvent::RoundDone(e) => {
+                    state.last_elapsed_ms = e.elapsed_ms;
+                    changed = true;
+                }
+                PingEvent::BatchDone(_) => {
+                    state.running = false;
+                    state.runner = None;
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    /// Open the Ping Sweep child window; reopen if it was closed.
+    pub(in crate::features) fn open_ping_window(&mut self, cx: &mut Context<Self>) {
+        self.ensure_networktools_pump(cx);
+
+        // Already open: raise it to front. The deferred entry point owns the
+        // raise so this call does not re-enter App while self is borrowed.
+        if self.networktools.ping.is_open() {
+            let app = cx.entity();
+            cx.defer(move |cx| open_ping_window_now(app, cx));
+            return;
+        }
+        // Refuses while another open is still in flight.
+        if !self.networktools.ping.begin_open() {
+            return;
+        }
+
+        let app = cx.entity();
+        cx.defer(move |cx| open_ping_window_now(app, cx));
+    }
+
+    /// Start a ping sweep in the background.
+    pub(in crate::features) fn begin_ping_sweep(
+        &mut self,
+        targets: Vec<String>,
+        config: PingSweepConfig,
+        continuous: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.ensure_networktools_pump(cx);
+        let state = &mut self.networktools.ping;
+        // Store the clamped values so the window shows exactly what the worker runs.
+        let config = config.sanitized();
+
+        // Stop any previous runner before replacing it.
+        state.stop_runner();
+
+        match PingSweepRunner::start(targets.clone(), config.clone(), continuous) {
+            Ok(runner) => {
+                state.targets = targets;
+                state.results.clear();
+                state.config = config;
+                state.continuous = continuous;
+                state.running = true;
+                state.runner = Some(runner);
+                state.last_elapsed_ms = 0;
+            }
+            Err(e) => {
+                tracing::warn!("ping sweep start failed: {e}");
+            }
+        }
+        cx.notify();
+    }
+
+    /// Stop a running ping sweep.
+    pub(in crate::features) fn stop_ping_sweep(&mut self, cx: &mut Context<Self>) {
+        let state = &mut self.networktools.ping;
+        state.stop_runner();
+        state.running = false;
+        cx.notify();
     }
 
     fn apply_networktools_event(&mut self, event: NetworkToolEvent, cx: &mut Context<Self>) {

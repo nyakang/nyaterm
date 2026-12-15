@@ -2592,6 +2592,45 @@
         "idleTimeout": "空闲超时必须在 1 到 65535 秒之间",
         "maxConnections": "连接数必须在 1 到 %{max} 之间"
       }
+    },
+    "ping": {
+      "title": "Ping",
+      "panel": {
+        "open": "Ping",
+        "openDesc": "批量扫描网段可达性",
+        "running": "运行中…",
+        "stopped": "已停止"
+      },
+      "header": {
+        "addSubnet": "+ 添加网段",
+        "start": "Ping",
+        "stop": "停止",
+        "continuous": "连续模式",
+        "reachable": "可达",
+        "timeout": "超时",
+        "total": "总",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "count": "次数",
+        "interval": "间隔 (ms)",
+        "timeout": "超时 (ms)",
+        "concurrency": "并发数",
+        "packetSize": "包大小 (字节)"
+      },
+      "drawer": {
+        "formTarget": "请输入地址列表（一行一条）\n支持 CIDR / 范围 / 单个IP",
+        "insertLocalIps": "插入本机网卡 IP",
+        "start": "开始",
+        "cancel": "取消"
+      },
+      "grid": {
+        "pending": "待检测",
+        "reachableLow": "< 50 ms",
+        "reachableMid": "50–200 ms",
+        "reachableHigh": "200–500 ms",
+        "unreachable": "不可达"
+      }
     }
   },
   "otp": {

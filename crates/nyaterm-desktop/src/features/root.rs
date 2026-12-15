@@ -1802,6 +1802,13 @@ mod tests {
             assert!(app.root_overlay_visibility(cx).modal_child_open);
             app.networktools.fail_config_window(kind);
             assert!(!app.root_overlay_visibility(cx).modal_child_open);
+
+            // Ping Sweep is a document window: it must never dim or hold back
+            // the main window while it is open.
+            assert!(app.networktools.ping.begin_open());
+            assert!(!app.root_overlay_visibility(cx).modal_child_open);
+            assert!(!app.modal_child_window_is_open_or_pending());
+            app.networktools.ping.cancel_open();
         });
     }
 

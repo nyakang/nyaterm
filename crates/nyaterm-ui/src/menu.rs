@@ -4,9 +4,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    Anchor, AnyElement, App, ClickEvent, Context, FocusHandle, Focusable as _, Global,
-    InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, SharedString, Styled,
-    WeakEntity, Window, WindowId, div, prelude::FluentBuilder as _, px, rgb,
+    Anchor, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, Focusable as _, Global,
+    InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, SharedString,
+    StatefulInteractiveElement, Styled, WeakEntity, Window, WindowId, div,
+    prelude::FluentBuilder as _, px, rgb,
 };
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::{Cancel, Confirm};
@@ -16,6 +17,9 @@ use gpui_kit::component::menu::{
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
 };
+
+use crate::button::NyaButtonVariant;
+use crate::tooltip::NyaTooltip;
 
 type MenuClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 type MenuOpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
@@ -176,6 +180,8 @@ pub struct NyaMenuItem {
     swatch_text_color: Option<u32>,
     shortcut: Option<SharedString>,
     status: Option<(SharedString, u32)>,
+    /// Hover hint for rows whose label has to stay short.
+    tooltip: Option<SharedString>,
     disabled: bool,
     checked: bool,
     danger: bool,
@@ -225,6 +231,7 @@ impl NyaMenuItem {
             swatch_text_color: None,
             shortcut: None,
             status: None,
+            tooltip: None,
             disabled: false,
             checked: false,
             danger: false,
@@ -325,6 +332,13 @@ impl NyaMenuItem {
         self
     }
 
+    /// Hover hint for this row, for labels that cannot spell everything out at
+    /// the menu's width.
+    pub fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(tooltip.into());
+        self
+    }
+
     pub fn submenu_min_width(mut self, width: Pixels) -> Self {
         self.submenu_min_width = Some(width);
         self
@@ -346,6 +360,16 @@ impl NyaMenuItem {
     ) -> Self {
         self.on_click = Some(Rc::new(handler));
         self
+    }
+
+    /// Stable id for rows that render their own tooltip hitbox, derived from the
+    /// row's own content so sibling rows do not share state.
+    fn tooltip_id(&self) -> u64 {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.label.hash(&mut hasher);
+        self.tooltip.hash(&mut hasher);
+        hasher.finish()
     }
 
     #[doc(hidden)]
@@ -708,14 +732,18 @@ impl NyaMenuItem {
             || self.shortcut.is_some()
             || self.status.is_some()
             || self.label_indent.is_some()
+            || self.tooltip.is_some()
         {
             let label = self.label.clone();
             let shortcut = self.shortcut.clone();
             let status = self.status.clone();
+            let tooltip = self.tooltip.clone();
+            let tooltip_id = self.tooltip_id();
+            let truncate_label = tooltip.is_some();
             let danger = self.danger;
             let label_indent = self.label_indent;
             PopupMenuItem::element(move |_, cx| {
-                div()
+                let row = div()
                     .flex_1()
                     .flex()
                     .items_center()
@@ -730,6 +758,7 @@ impl NyaMenuItem {
                         div()
                             .min_w_0()
                             .flex_1()
+                            .when(truncate_label, |this| this.truncate())
                             .when_some(label_indent, |this, indent| this.pl(indent))
                             .child(label.clone()),
                     )
@@ -750,7 +779,21 @@ impl NyaMenuItem {
                                 .text_color(rgb(color))
                                 .child(label),
                         )
-                    })
+                    });
+                match tooltip.clone() {
+                    // Row tooltips need their own hitbox, so the row carries an
+                    // id derived from its content instead of a shared one.
+                    Some(tooltip) => row
+                        .id(ElementId::NamedInteger(
+                            SharedString::from("nya-menu-item-tooltip"),
+                            tooltip_id,
+                        ))
+                        .tooltip(move |window, cx| {
+                            NyaTooltip::new(tooltip.clone()).build(window, cx)
+                        })
+                        .into_any_element(),
+                    None => row.into_any_element(),
+                }
             })
         } else {
             PopupMenuItem::new(self.label.clone())
@@ -795,6 +838,8 @@ pub struct NyaDropdownMenu {
     label: Option<SharedString>,
     content: Option<AnyElement>,
     select_trigger: bool,
+    variant: NyaButtonVariant,
+    regular_size: bool,
     icon_path: Option<SharedString>,
     icon_size: Option<Pixels>,
     tooltip: Option<SharedString>,
@@ -825,6 +870,8 @@ impl NyaDropdownMenu {
             label: None,
             content: None,
             select_trigger: false,
+            variant: NyaButtonVariant::Ghost,
+            regular_size: false,
             icon_path: None,
             icon_size: None,
             tooltip: None,
@@ -856,6 +903,19 @@ impl NyaDropdownMenu {
     /// A bordered, full-width choice button with a trailing dropdown indicator.
     pub fn select_trigger(mut self) -> Self {
         self.select_trigger = true;
+        self
+    }
+
+    /// Shared button styling for a trigger that sits next to ordinary
+    /// `NyaButton`s. Ignored by `select_trigger`, which keeps its own treatment.
+    pub fn variant(mut self, variant: NyaButtonVariant) -> Self {
+        self.variant = variant;
+        self
+    }
+
+    /// Match the default `NyaButton` height instead of the compact menu size.
+    pub fn regular_size(mut self) -> Self {
+        self.regular_size = true;
         self
     }
 
@@ -954,7 +1014,10 @@ impl NyaDropdownMenu {
 
 impl RenderOnce for NyaDropdownMenu {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let mut trigger = Button::new(self.id.clone()).small();
+        let mut trigger = Button::new(self.id.clone());
+        if !self.regular_size {
+            trigger = trigger.small();
+        }
         // Icon-only and composed triggers still need a name in the focus tree.
         if self.label.is_none()
             && let Some(tooltip) = &self.tooltip
@@ -977,7 +1040,12 @@ impl RenderOnce for NyaDropdownMenu {
                 .dropdown_caret(true)
                 .child(content);
         } else {
-            trigger = trigger.ghost();
+            trigger = match self.variant {
+                NyaButtonVariant::Primary => trigger.primary(),
+                NyaButtonVariant::Secondary => trigger,
+                NyaButtonVariant::Ghost => trigger.ghost(),
+                NyaButtonVariant::Danger => trigger.danger(),
+            };
             if let Some(label) = self.label {
                 trigger = trigger.label(label);
             }

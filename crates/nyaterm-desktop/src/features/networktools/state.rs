@@ -19,6 +19,7 @@ use nyaterm_core::models::networktools::{
 use nyaterm_transport::networktools::{
     NetworkToolEvent, NetworkToolKind, NetworkToolStatus, TransferSnapshot,
 };
+use nyaterm_transport::ping::{PingResult, PingSweepConfig, PingSweepRunner};
 use nyaterm_ui::{ChildWindowSlot, NyaWindowHandle};
 
 use super::common::form::BindOption;
@@ -95,6 +96,68 @@ struct ConfigWindowEntry {
     reopen_on_unlock: bool,
 }
 
+/// Ping sweep state.
+///
+/// Single child window + single concurrent runner, enough for a diagnostic tool.
+/// Desktop EventBus pumps events via PUMP_INTERVAL from `runner.take_events()`.
+#[derive(Default)]
+pub struct PingState {
+    pub window: ChildWindowSlot,
+    pub runner: Option<PingSweepRunner>,
+    pub targets: Vec<String>,
+    pub results: HashMap<String, PingResult>,
+    pub continuous: bool,
+    pub running: bool,
+    pub last_elapsed_ms: u64,
+    pub config: PingSweepConfig,
+}
+
+impl PingState {
+    pub fn is_open(&self) -> bool {
+        self.window.is_open()
+    }
+    pub fn is_open_or_pending(&self) -> bool {
+        self.window.is_open_or_pending()
+    }
+    pub fn begin_open(&mut self) -> bool {
+        self.window.begin_open()
+    }
+    pub fn cancel_open(&mut self) {
+        self.window.cancel_open();
+    }
+    pub fn finish_open(&mut self, handle: nyaterm_ui::NyaWindowHandle) {
+        self.window.finish_open(handle);
+    }
+    /// Ask the current runner to wind down; the worker stops at its next check.
+    pub fn stop_runner(&self) {
+        if let Some(runner) = self.runner.as_ref() {
+            runner.stop();
+        }
+    }
+    pub fn close(&mut self) {
+        self.window.cancel_open();
+        self.window = ChildWindowSlot::default();
+        self.stop_runner();
+        self.runner = None;
+        self.running = false;
+    }
+}
+
+impl Clone for PingState {
+    fn clone(&self) -> Self {
+        Self {
+            window: self.window, // ChildWindowSlot is Copy
+            runner: None,        // never clone the live runner
+            targets: self.targets.clone(),
+            results: self.results.clone(),
+            continuous: self.continuous,
+            running: self.running,
+            last_elapsed_ms: self.last_elapsed_ms,
+            config: self.config.clone(),
+        }
+    }
+}
+
 pub(in crate::features) struct NetworkToolsFeatureState {
     settings: NetworkToolsSettings,
     /// Per-service editable snapshot, populated when its window opens.
@@ -118,6 +181,8 @@ pub(in crate::features) struct NetworkToolsFeatureState {
     /// taken for so an edited path does not inherit a stale error.
     root_dir_probes: HashMap<NetworkToolKind, (String, bool)>,
     status_messages: HashMap<NetworkToolKind, String>,
+    // Ping sweep (diagnostic tool, not a listening service)
+    pub ping: PingState,
 }
 
 impl NetworkToolsFeatureState {
@@ -148,6 +213,7 @@ impl NetworkToolsFeatureState {
             bind_options: HashMap::new(),
             root_dir_probes: HashMap::new(),
             status_messages,
+            ping: PingState::default(),
         }
     }
 
