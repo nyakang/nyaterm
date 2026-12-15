@@ -305,27 +305,25 @@ fn the_connection_cap_rejects_extra_clients_and_frees_the_slot() {
     let (mut server, addr, _events) = start(settings);
 
     let mut first = TcpStream::connect(addr).unwrap();
-    // Hold the only slot with a partial request so the accept loop has taken
-    // the connection before the second client arrives.
+    // The first connection is already queued for accept. Keep its request
+    // incomplete while subsequent clients race the listener's 503 response.
     first.write_all(b"GET /file.txt HTTP/1.1\r\n").unwrap();
-    std::thread::sleep(Duration::from_millis(100));
-    let deadline = Instant::now() + Duration::from_secs(2);
-    loop {
-        let response = raw_request(addr, "GET /file.txt HTTP/1.1\r\nHost: localhost\r\n\r\n");
-        if response.status == 503 {
-            break;
-        }
-        assert!(Instant::now() < deadline, "the cap never rejected a client");
-        std::thread::sleep(Duration::from_millis(20));
+    for _ in 0..3 {
+        let response = get(addr, "/file.txt");
+        assert_eq!(response.status, 503);
+        assert_eq!(response.header("Retry-After"), Some("1"));
+        assert!(response.body.is_empty());
     }
     drop(first);
 
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        let response = raw_request(addr, "GET /file.txt HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        let response = get(addr, "/file.txt");
         if response.status == 200 {
+            assert_eq!(response.body, b"data");
             break;
         }
+        assert_eq!(response.status, 503);
         assert!(
             Instant::now() < deadline,
             "the freed connection slot was never reused"
