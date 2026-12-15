@@ -122,6 +122,18 @@ pub(in crate::features) fn terminal_bounds_tracker_with_exclusion(
 }
 
 impl EntityInputHandler for NyaTermApp {
+    fn accepts_text_input(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // ElementInputHandler also uses this for prefers_ime_for_printable_keys.
+        // An active macOS input source can consume Option text before KeyDown.
+        let modifiers = window.modifiers();
+        !(cx.platform_info().is_mac()
+            && self.settings.summary().interaction_alt_as_meta
+            && modifiers.alt
+            && !modifiers.control
+            && !modifiers.platform
+            && !modifiers.function)
+    }
+
     fn text_for_range(
         &mut self,
         range: Range<usize>,
