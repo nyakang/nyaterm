@@ -1,41 +1,10 @@
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-
-use nyaterm_remote_ops::stats::NetworkSummaryInfo;
 use nyaterm_ui::plot::NyaLinePoint;
-
-pub const NETWORK_WINDOW: Duration = Duration::from_secs(60);
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct NetworkHistorySample {
-    pub sampled_at: Instant,
-    pub rx_bytes_per_sec: f64,
-    pub tx_bytes_per_sec: f64,
-    pub interfaces: HashMap<String, (f64, f64)>,
-    pub valid_summary: bool,
-    pub break_before: bool,
-}
-
-impl NetworkHistorySample {
-    pub fn traffic(&self, interface: Option<&str>) -> Option<NetworkSummaryInfo> {
-        let (rx_bytes_per_sec, tx_bytes_per_sec) = match interface {
-            Some(nic) => *self.interfaces.get(nic)?,
-            None if self.valid_summary => (self.rx_bytes_per_sec, self.tx_bytes_per_sec),
-            None => return None,
-        };
-        Some(NetworkSummaryInfo {
-            rx_bytes_per_sec,
-            tx_bytes_per_sec,
-        })
-    }
-}
+use std::sync::Arc;
 
 /// Immutable projected series, rebuilt only on sampling or selection changes.
 /// Advancing the viewport changes its domain, not these point allocations.
 #[derive(Default)]
 pub struct NetworkChart {
-    origin: Option<Instant>,
     pub rx: Arc<[NyaLinePoint]>,
     pub tx: Arc<[NyaLinePoint]>,
 }
@@ -50,42 +19,7 @@ pub struct NetworkChartScale {
 }
 
 impl NetworkChart {
-    pub fn new(history: &[NetworkHistorySample], interface: Option<&str>) -> Self {
-        let origin = history.last().map(|sample| sample.sampled_at);
-        let mut rx = Vec::new();
-        let mut tx = Vec::new();
-        if let Some(origin) = origin {
-            for sample in history {
-                let x = -origin
-                    .saturating_duration_since(sample.sampled_at)
-                    .as_secs_f64();
-                if sample.break_before {
-                    rx.push(NyaLinePoint { x, value: None });
-                    tx.push(NyaLinePoint { x, value: None });
-                }
-                let traffic = sample.traffic(interface);
-                rx.push(NyaLinePoint {
-                    x,
-                    value: traffic.as_ref().map(|rate| rate.rx_bytes_per_sec),
-                });
-                tx.push(NyaLinePoint {
-                    x,
-                    value: traffic.as_ref().map(|rate| rate.tx_bytes_per_sec),
-                });
-            }
-        }
-        Self {
-            origin,
-            rx: rx.into(),
-            tx: tx.into(),
-        }
-    }
-
-    pub fn scale(&self, now: Instant) -> NetworkChartScale {
-        let end = self.origin.map_or(0., |origin| {
-            now.saturating_duration_since(origin).as_secs_f64()
-        });
-        let x_range = [end - NETWORK_WINDOW.as_secs_f64(), end];
+    pub fn scale(&self, x_range: [f64; 2]) -> NetworkChartScale {
         let visible = |point: &&NyaLinePoint| point.x >= x_range[0] && point.x <= x_range[1];
         let peak = self
             .rx

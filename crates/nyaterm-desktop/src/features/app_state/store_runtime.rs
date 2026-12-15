@@ -99,6 +99,7 @@ impl NyaTermApp {
                 })
                 .collect(),
             current_page: self.shell.selected_nav().persistence_id().to_string(),
+            stats_view_mode: self.remote_ops.stats_view_mode().clone(),
             layout_profiles: None,
             extra: Default::default(),
         }

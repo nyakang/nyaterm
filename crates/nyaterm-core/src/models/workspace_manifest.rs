@@ -135,6 +135,8 @@ pub struct WorkspaceUiState {
     pub panel_stack_sizes: BTreeMap<String, u32>,
     #[serde(default = "default_current_page")]
     pub current_page: String,
+    #[serde(default)]
+    pub stats_view_mode: super::workspace_layout::StatsViewMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout_profiles: Option<super::workspace_layout::WorkspaceLayoutProfiles>,
     #[serde(flatten)]
@@ -161,6 +163,7 @@ impl Default for WorkspaceUiState {
             right_open_panels: Vec::new(),
             panel_stack_sizes: BTreeMap::new(),
             current_page: default_current_page(),
+            stats_view_mode: Default::default(),
             layout_profiles: None,
             extra: BTreeMap::new(),
         }
@@ -513,6 +516,19 @@ mod tests {
     }
 
     #[test]
+    fn stats_view_defaults_and_preserves_future_modes() {
+        use crate::models::workspace_layout::StatsViewMode;
+        let legacy: WorkspaceUiState = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(legacy.stats_view_mode, StatsViewMode::Overview);
+        let future: WorkspaceUiState =
+            serde_json::from_value(json!({"stats_view_mode": "future"})).unwrap();
+        assert_eq!(
+            serde_json::to_value(future).unwrap()["stats_view_mode"],
+            "future"
+        );
+    }
+
+    #[test]
     fn workspace_ui_state_round_trips_window_local_layout() {
         let mut stack_sizes = BTreeMap::new();
         stack_sizes.insert("left:fileExplorer".to_string(), 625);
@@ -534,6 +550,7 @@ mod tests {
             right_open_panels: vec!["savedConnections".to_string()],
             panel_stack_sizes: stack_sizes,
             current_page: "fileExplorer".to_string(),
+            stats_view_mode: crate::models::workspace_layout::StatsViewMode::Trend,
             layout_profiles: None,
             extra: BTreeMap::from([("future".to_string(), json!(true))]),
         };
