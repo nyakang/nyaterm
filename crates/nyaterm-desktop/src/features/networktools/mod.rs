@@ -85,9 +85,11 @@ impl NyaTermApp {
     }
 
     fn drain_networktools_events(&mut self, cx: &mut Context<Self>) {
+        // The worker publishes the corresponding snapshot before each result.
+        // Collect results first so finishing an operation sees that snapshot.
+        let results = self.networktools.take_runtime_results();
         let snapshot_changed = self.networktools.refresh_runtime_snapshot();
         let events = self.networktools.take_events();
-        let results = self.networktools.take_runtime_results();
         let changed = snapshot_changed || !events.is_empty() || !results.is_empty();
         for event in events {
             self.apply_networktools_event(event, cx);
@@ -114,16 +116,14 @@ impl NyaTermApp {
         // Old instances still get lifecycle logs, but cannot mutate the current
         // service's status or transfer rows after a restart.
         let current = self.networktools.accept_event(&event);
+        // Started and Stopped can arrive after a subsequent save failed.
+        // Only the operation result should clear the current error.
         match event {
             NetworkToolEvent::Started {
                 kind,
                 generation,
                 addr,
             } => {
-                let status = self.networktools.status(kind);
-                if current {
-                    self.networktools.set_status_message(kind, status.message);
-                }
                 networktools_log!(
                     kind,
                     tracing::Level::INFO,
@@ -135,10 +135,6 @@ impl NyaTermApp {
                 );
             }
             NetworkToolEvent::Stopped { kind, generation } => {
-                let status = self.networktools.status(kind);
-                if current {
-                    self.networktools.set_status_message(kind, status.message);
-                }
                 networktools_log!(
                     kind,
                     tracing::Level::INFO,

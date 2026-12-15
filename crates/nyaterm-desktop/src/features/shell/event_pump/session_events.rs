@@ -1310,8 +1310,7 @@ mod notice_tests {
             for id in ["active", "background"] {
                 app.submit_terminal_frame_output(id, b"remote text\r\n".to_vec());
             }
-            (app.terminal.recording_output_fence())().unwrap();
-            app.drain_terminal_frame_events(cx);
+            app.flush_terminal_frames_for_test(cx);
             let output = app.terminal.session_output("active").unwrap().to_owned();
             let background = app
                 .terminal
@@ -1345,8 +1344,7 @@ mod notice_tests {
                 app.drain_session_events(cx);
                 assert!(app.session.pending_event_count() < pending);
             }
-            (app.terminal.recording_output_fence())().unwrap();
-            app.drain_terminal_frame_events(cx);
+            app.flush_terminal_frames_for_test(cx);
             assert_eq!(app.terminal.session_output("active").unwrap(), output);
             assert_eq!(
                 app.terminal.session_output("background").unwrap(),
