@@ -1623,7 +1623,7 @@ fn reconnect_drops_old_enter_release_and_repeat_even_after_new_kitty_negotiation
             app.terminal_key_bytes_for_event_for_session(Some(&id), &press),
             Some(b"\r".to_vec())
         );
-        assert!(!app.send_terminal_key_release_event(&release, cx));
+        assert!(!app.send_terminal_key_release_event(&release, gpui::Capslock::default(), cx));
         for require_alt in [false, true] {
             let mut settings = app.settings.summary().clone();
             settings.interaction_mouse_events_require_alt = require_alt;
@@ -1650,12 +1650,12 @@ fn reconnect_drops_old_enter_release_and_repeat_even_after_new_kitty_negotiation
         view.protocol_state = TerminalProtocolState::from_screen(&view.screen);
         let mut repeat = press.clone();
         repeat.is_held = true;
-        assert!(!app.send_terminal_key_event(&repeat, false, cx));
-        assert!(!app.send_terminal_key_release_event(&release, cx));
-        assert!(app.send_terminal_key_event(&press, false, cx));
-        assert!(app.send_terminal_key_release_event(&release, cx));
+        assert!(!app.send_terminal_key_event(&repeat, gpui::Capslock::default(), false, cx));
+        assert!(!app.send_terminal_key_release_event(&release, gpui::Capslock::default(), cx));
+        assert!(app.send_terminal_key_event(&press, gpui::Capslock::default(), false, cx));
+        assert!(app.send_terminal_key_release_event(&release, gpui::Capslock::default(), cx));
         // A duplicate or unrelated release must not be written either.
-        assert!(!app.send_terminal_key_release_event(&release, cx));
+        assert!(!app.send_terminal_key_release_event(&release, gpui::Capslock::default(), cx));
         app.write_session_protocol_response(&id, b"END").unwrap();
     });
     let expected = b"\x1b[13;1:1u\x1b[13;1:3uEND";
