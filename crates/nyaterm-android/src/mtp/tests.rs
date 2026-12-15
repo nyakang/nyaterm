@@ -13,6 +13,26 @@ fn object(name: &str) -> ObjectId {
 }
 
 #[test]
+fn concurrent_peers_keep_separate_sessions_and_process_markers() {
+    let left = peer();
+    let right = peer();
+    let first = std::thread::spawn(move || {
+        let client = Client::open(left.clone(), "fixture").unwrap();
+        (
+            client,
+            std::fs::read_to_string(left.root.join("pid")).unwrap(),
+        )
+    });
+    let second = Client::open(right.clone(), "fixture").unwrap();
+    let (first, pid) = first.join().unwrap();
+    assert!(!Arc::ptr_eq(&first, &second));
+    assert_ne!(
+        pid,
+        std::fs::read_to_string(right.root.join("pid")).unwrap()
+    );
+}
+
+#[test]
 fn stream_round_trip_and_shared_device_session() {
     let component = peer();
     assert_eq!(Client::discover(component.clone()).unwrap().len(), 1);
