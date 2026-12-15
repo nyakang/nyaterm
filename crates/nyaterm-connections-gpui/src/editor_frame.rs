@@ -143,6 +143,7 @@ pub fn connection_editor_frame<H: EditorFrameHost>(
             .full_width()
             .height(px(40.))
             .label_left()
+            .cursor_pointer()
             .tooltip(section.label())
             .selected(chrome.section == section)
             .on_click(cx.listener(move |this, _, window, cx| {
