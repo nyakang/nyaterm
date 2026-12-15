@@ -2592,6 +2592,45 @@
         "idleTimeout": "Le délai d'inactivité doit être compris entre 1 et 65535 secondes",
         "maxConnections": "Les connexions doivent être comprises entre 1 et %{max}"
       }
+    },
+    "ping": {
+      "title": "Ping",
+      "panel": {
+        "open": "Ping",
+        "openDesc": "Scanner un sous-réseau par lots",
+        "running": "En cours…",
+        "stopped": "Arrêté"
+      },
+      "header": {
+        "addSubnet": "+ Ajouter un sous-réseau",
+        "start": "Ping",
+        "stop": "Arrêter",
+        "continuous": "Continu",
+        "reachable": "Atteignable",
+        "timeout": "Délai expiré",
+        "total": "Total",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "count": "Nombre",
+        "interval": "Intervalle (ms)",
+        "timeout": "Délai (ms)",
+        "concurrency": "Concurrence",
+        "packetSize": "Taille du paquet (octets)"
+      },
+      "drawer": {
+        "formTarget": "Adresses cibles (une par ligne)\nCIDR / plage / IP unique",
+        "insertLocalIps": "Insérer les IP des interfaces locales",
+        "start": "Démarrer",
+        "cancel": "Annuler"
+      },
+      "grid": {
+        "pending": "en attente",
+        "reachableLow": "< 50 ms",
+        "reachableMid": "50–200 ms",
+        "reachableHigh": "200–500 ms",
+        "unreachable": "inatteignable"
+      }
     }
   },
   "otp": {

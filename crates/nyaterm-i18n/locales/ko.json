@@ -2592,6 +2592,45 @@
         "idleTimeout": "유휴 시간 제한은 1~65535초여야 합니다",
         "maxConnections": "연결 수는 1~%{max}여야 합니다"
       }
+    },
+    "ping": {
+      "title": "Ping",
+      "panel": {
+        "open": "Ping",
+        "openDesc": "서브넷의 호스트 도달 가능성을 일괄 스캔",
+        "running": "실행 중…",
+        "stopped": "중지됨"
+      },
+      "header": {
+        "addSubnet": "+ 서브넷 추가",
+        "start": "Ping",
+        "stop": "중지",
+        "continuous": "연속 모드",
+        "reachable": "도달",
+        "timeout": "시간 초과",
+        "total": "합계",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "count": "횟수",
+        "interval": "간격 (ms)",
+        "timeout": "시간 초과 (ms)",
+        "concurrency": "동시 실행 수",
+        "packetSize": "패킷 크기 (바이트)"
+      },
+      "drawer": {
+        "formTarget": "주소를 한 줄에 하나씩 입력\nCIDR / 범위 / 단일 IP 지원",
+        "insertLocalIps": "로컬 NIC IP 삽입",
+        "start": "시작",
+        "cancel": "취소"
+      },
+      "grid": {
+        "pending": "대기 중",
+        "reachableLow": "< 50 ms",
+        "reachableMid": "50–200 ms",
+        "reachableHigh": "200–500 ms",
+        "unreachable": "도달 불가"
+      }
     }
   },
   "otp": {

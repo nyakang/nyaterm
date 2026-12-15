@@ -101,6 +101,25 @@ impl ThemePalette {
         self.input
     }
 
+    /// Opaque mix of two theme colors; `amount` is the share of `tint`.
+    pub fn blend_color(base: u32, tint: u32, amount: f32) -> u32 {
+        blend_rgb(base, tint, amount)
+    }
+
+    /// Status fill derived from the theme rather than hard-coded colors: the
+    /// shell surface tinted toward `accent`, a border from the same accent, and
+    /// ordinary text re-checked against the resulting fill.
+    ///
+    /// Keeps the "tinted surface, accent border, readable label" relationship in
+    /// both light and dark palettes, including user-defined ones. Returns
+    /// `(background, border, text)`.
+    pub fn tinted_surface(self, accent: u32, weight: f32) -> (u32, u32, u32) {
+        let background = blend_rgb(self.surface, accent, weight.clamp(0.0, 1.0));
+        let border = ensure_contrast(accent, background, 2.0);
+        let text = ensure_contrast(self.text, background, 4.5);
+        (background, border, text)
+    }
+
     /// Opaque full-screen backdrop of the lock screen.
     ///
     /// It must hide private workspace content, so it stays fully opaque. The

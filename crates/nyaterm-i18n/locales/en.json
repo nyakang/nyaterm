@@ -2592,6 +2592,45 @@
         "idleTimeout": "Idle timeout must be between 1 and 65535 seconds",
         "maxConnections": "Connections must be between 1 and %{max}"
       }
+    },
+    "ping": {
+      "title": "Ping",
+      "panel": {
+        "open": "Ping",
+        "openDesc": "Scan a subnet for reachable hosts in batch",
+        "running": "Running…",
+        "stopped": "Stopped"
+      },
+      "header": {
+        "addSubnet": "+ Add Subnet",
+        "start": "Ping",
+        "stop": "Stop",
+        "continuous": "Continuous",
+        "reachable": "Reachable",
+        "timeout": "Timeout",
+        "total": "Total",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "count": "Count",
+        "interval": "Interval (ms)",
+        "timeout": "Timeout (ms)",
+        "concurrency": "Concurrency",
+        "packetSize": "Packet size (bytes)"
+      },
+      "drawer": {
+        "formTarget": "Target addresses (one per line)\nCIDR / range / single IP",
+        "insertLocalIps": "Insert local interface IPs",
+        "start": "Start",
+        "cancel": "Cancel"
+      },
+      "grid": {
+        "pending": "pending",
+        "reachableLow": "< 50 ms",
+        "reachableMid": "50–200 ms",
+        "reachableHigh": "200–500 ms",
+        "unreachable": "unreachable"
+      }
     }
   },
   "otp": {
