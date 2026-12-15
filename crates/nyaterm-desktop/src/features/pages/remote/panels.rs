@@ -111,7 +111,7 @@ impl NyaTermApp {
                         .entity(kind)
                         .clone()
                         .update(cx, |panel, cx| {
-                            panel.advance_network_clock(Instant::now(), cx)
+                            panel.advance_history_clock(Instant::now(), cx)
                         });
                 }
                 return true;
@@ -140,6 +140,11 @@ impl NyaTermApp {
             }
             A::ToggleCpu => self.toggle_stats_cpu_expanded(cx),
             A::ToggleMemory => self.remote_ops.toggle_stats_memory_expanded(),
+            A::ToggleDisks => {
+                if let Some(id) = self.session.active_id() {
+                    self.remote_ops.toggle_stats_disks(id);
+                }
+            }
             A::ToggleNetworkInterfaces => {
                 if let Some(id) = self.session.active_id().map(str::to_string) {
                     self.remote_ops.toggle_stats_network_interfaces(&id);
@@ -300,6 +305,20 @@ impl NyaTermApp {
         }
     }
 
+    pub(in crate::features) fn select_stats_disk(&mut self, value: &str, cx: &mut Context<Self>) {
+        let Some((token, mount)) = value.split_once(':') else {
+            return;
+        };
+        if token.parse::<u64>().ok() == Some(self.remote_panels.host_token.0)
+            && self.remote_panels.host_identity.as_ref()
+                == Some(&self.host_interaction_identity(cx))
+            && let Some(id) = self.session.active_id()
+            && self.remote_ops.select_stats_disk(id, mount)
+        {
+            self.flush_remote_panel_snapshots(cx);
+        }
+    }
+
     fn build_remote_monitor_snapshot(
         &mut self,
         kind: RemoteMonitorKind,
@@ -330,9 +349,27 @@ impl NyaTermApp {
                     !key.has_session,
                     cx,
                 );
+                let disk_value = |mount: &str| format!("{}:{mount}", key.host_identity.0);
+                let disk_options = state
+                    .data
+                    .iter()
+                    .flat_map(|stats| &stats.disks)
+                    .map(|disk| NyaSelectOption::new(disk_value(&disk.mount), disk.mount.clone()))
+                    .collect();
+                let disk_select = self.select_entity(
+                    "remote.stats.disk",
+                    disk_options,
+                    state
+                        .selected_disk
+                        .as_ref()
+                        .map(|disk| disk_value(&disk.mount)),
+                    !key.has_session || !state.is_trend(),
+                    cx,
+                );
                 RemoteMonitorData::Stats {
                     state,
                     network_select,
+                    disk_select,
                 }
             }
             RemoteMonitorKind::Gpu => {
@@ -803,6 +840,7 @@ mod tests {
             let RemoteMonitorData::Stats {
                 state,
                 network_select,
+                ..
             } = &snapshot.data
             else {
                 panic!("expected stats");
@@ -844,6 +882,7 @@ mod tests {
             let RemoteMonitorData::Stats {
                 state,
                 network_select,
+                ..
             } = &panel.test_snapshot().unwrap().data
             else {
                 panic!("expected stats");
@@ -963,6 +1002,14 @@ mod tests {
         let apply = |app: &mut NyaTermApp, count: usize| {
             let mut stats = RemoteStats::default();
             stats.network_sample_time.sampled_at = Some(now);
+            stats.disks = vec![nyaterm_remote_ops::stats::DiskInfo {
+                device: "root".into(),
+                mount: "/".into(),
+                total: 100,
+                available: 75,
+                use_percent: 25,
+                invalid_usage: false,
+            }];
             stats.networks = (0..count)
                 .map(|index| NetworkInfo {
                     nic: format!("eth{index:03}"),
@@ -1001,9 +1048,22 @@ mod tests {
             panels: vec![host_panel],
         });
         let vcx: &mut VisualTestContext = vcx;
+        vcx.simulate_resize(gpui::size(gpui::px(320.), gpui::px(1600.)));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            _ = window.draw(cx);
+        });
+        assert!(vcx.debug_bounds("stats-network-metrics").is_some());
+        assert!(vcx.debug_bounds("stats-network-chart-frame").is_none());
+        assert!(vcx.debug_bounds("stats-cpu-chart-frame").is_none());
+        assert!(vcx.debug_bounds("stats-memory-chart-frame").is_none());
+        assert!(vcx.debug_bounds("stats-disk-chart-frame").is_none());
         for theme in ["dark", "light"] {
             vcx.update(|_, cx| {
                 app.update(cx, |app, cx| {
+                    app.remote_ops.set_stats_view_mode(
+                        nyaterm_core::models::workspace_layout::StatsViewMode::Trend,
+                    );
                     app.settings.set_appearance_theme(theme.to_string());
                     app.sync_component_theme(cx);
                     app.flush_remote_panel_snapshots(cx);
@@ -1019,6 +1079,15 @@ mod tests {
                 let frame = vcx.debug_bounds("stats-network-chart-frame").unwrap();
                 let plot = vcx.debug_bounds("stats-network-chart-plot").unwrap();
                 let ticks = vcx.debug_bounds("stats-network-chart-ticks").unwrap();
+                for id in [
+                    "stats-cpu-chart-plot",
+                    "stats-memory-chart-plot",
+                    "stats-disk-chart-plot",
+                ] {
+                    let other = vcx.debug_bounds(id).unwrap();
+                    assert_eq!(other.left(), plot.left(), "{id} at {width}px");
+                    assert_eq!(other.right(), plot.right(), "{id} at {width}px");
+                }
                 let trigger = vcx
                     .debug_bounds("stats-network-interfaces-trigger")
                     .unwrap();
@@ -1115,20 +1184,20 @@ mod tests {
                 else {
                     panic!("stats")
                 };
-                let chart = state.network_chart.clone();
+                let chart = state.charts.network.clone();
                 let revision = panel.snapshot_revision();
-                panel.advance_network_clock(now + Duration::from_secs(12), cx);
+                panel.advance_history_clock(now + Duration::from_secs(12), cx);
                 let RemoteMonitorData::Stats { state, .. } = &panel.test_snapshot().unwrap().data
                 else {
                     panic!("stats")
                 };
-                assert!(Arc::ptr_eq(&chart, &state.network_chart));
+                assert!(Arc::ptr_eq(&chart, &state.charts.network));
                 assert_eq!(
                     revision,
                     panel.snapshot_revision(),
                     "a clock tick must not rebuild the data snapshot"
                 );
-                assert!(state.stale(panel.test_network_clock(), Duration::from_secs(3)));
+                assert!(state.stale(panel.test_history_clock(), Duration::from_secs(3)));
             });
         });
         toggle(vcx);

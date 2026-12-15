@@ -103,6 +103,7 @@ impl LocalStatsCollector {
         let total = self.system.total_memory();
         let available = self.system.available_memory();
         let memory = MemoryInfo {
+            invalid_usage: false,
             used: total.saturating_sub(available),
             available,
             // Not every OS distinguishes cache from free; "free" is the closest
@@ -146,6 +147,7 @@ impl LocalStatsCollector {
                 let total = disk.total_space();
                 let available = disk.available_space();
                 DiskInfo {
+                    invalid_usage: false,
                     device: disk.name().to_string_lossy().into_owned(),
                     mount: disk.mount_point().to_string_lossy().into_owned(),
                     total,
@@ -156,6 +158,19 @@ impl LocalStatsCollector {
             })
             .collect();
 
+        #[cfg(windows)]
+        let disks = {
+            let mut disks: Vec<DiskInfo> = disks;
+            if let Ok(drive) = std::env::var("SystemDrive") {
+                disks.sort_by_key(|disk| {
+                    !disk
+                        .mount
+                        .trim_end_matches(['/', '\\'])
+                        .eq_ignore_ascii_case(&drive)
+                });
+            }
+            disks
+        };
         let load = System::load_average();
         self.last_refresh = Some(now);
         let users = if collect_users {

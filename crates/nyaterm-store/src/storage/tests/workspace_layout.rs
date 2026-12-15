@@ -105,7 +105,9 @@ fn workspace_layout_saves_preserve_other_windows_and_all_session_data() {
     profiles.standard.panels.left_panel_width = 390;
     profiles.compact.panels.left_panel_width = 270;
     profiles.active_mode = BaseLayoutMode::Compact;
+    use nyaterm_core::models::workspace_layout::StatsViewMode;
     let ui = WorkspaceUiState {
+        stats_view_mode: StatsViewMode::Trend,
         layout_profiles: Some(profiles.clone()),
         ..a.ui.clone()
     };
@@ -114,6 +116,11 @@ fn workspace_layout_saves_preserve_other_windows_and_all_session_data() {
     let saved = store.load_workspace_restore_manifest().unwrap();
     assert_eq!(saved.workspaces[1], b);
     assert_eq!(saved.workspaces[0].sessions, a.sessions);
+    assert_eq!(saved.workspaces[0].ui.stats_view_mode, StatsViewMode::Trend);
+    assert_eq!(
+        saved.workspaces[1].ui.stats_view_mode,
+        StatsViewMode::Overview
+    );
     assert_eq!(saved.workspaces[0].ui.left_panel_width, 270);
     assert_eq!(saved.workspaces[0].ui.layout_profiles, Some(profiles));
     assert_eq!(

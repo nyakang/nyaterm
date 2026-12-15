@@ -551,6 +551,8 @@ impl NyaTermApp {
             #[cfg(test)]
             _test_config_dir: None,
         };
+        app.remote_ops
+            .set_stats_view_mode(workspace_ui.stats_view_mode.clone());
         app.restore_workspace_layout_profiles(workspace_ui.layout_profiles.clone());
         if skipped_connections > 0 {
             app.shell.set_status(

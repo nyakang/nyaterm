@@ -1,5 +1,6 @@
+use crate::history::{DiskKey, StatsCharts};
 use crate::models::{DockerTab, RemoteProcessSortDirection, RemoteProcessSortKey};
-use crate::network::NetworkChart;
+use nyaterm_core::models::workspace_layout::StatsViewMode;
 use nyaterm_remote_ops::ascend_npu::RemoteNpuOverview;
 use nyaterm_remote_ops::docker::{
     DockerComposeProject, DockerComposeService, DockerContainer, DockerContainerDetails,
@@ -80,7 +81,10 @@ pub struct ProcessPresentationState {
 #[derive(Clone)]
 pub struct StatsPresentationState {
     pub data: Option<Arc<RemoteStats>>,
-    pub network_chart: Arc<NetworkChart>,
+    pub view_mode: StatsViewMode,
+    pub charts: StatsCharts,
+    pub selected_disk: Option<DiskKey>,
+    pub disks_expanded: bool,
     pub network_interfaces_expanded: bool,
     pub last_success_at: Option<Instant>,
     pub selected_network_interface: Option<String>,
@@ -92,6 +96,19 @@ pub struct StatsPresentationState {
 }
 
 impl StatsPresentationState {
+    pub fn is_trend(&self) -> bool {
+        self.view_mode == StatsViewMode::Trend
+    }
+
+    pub fn selected_disk_info(&self) -> Option<&nyaterm_remote_ops::stats::DiskInfo> {
+        let selected = self.selected_disk.as_ref()?;
+        self.data
+            .as_ref()?
+            .disks
+            .iter()
+            .find(|disk| selected.matches(disk))
+    }
+
     pub fn stale(&self, now: Instant, interval: Duration) -> bool {
         self.error
             || self.last_success_at.is_some_and(|at| {

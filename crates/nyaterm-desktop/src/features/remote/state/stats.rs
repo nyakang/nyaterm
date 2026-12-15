@@ -7,10 +7,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
-mod network;
-#[cfg(test)]
-use network::NetworkHistorySample;
-use network::NetworkSessionState;
+mod history;
+use history::StatsSessionState;
+use nyaterm_core::models::workspace_layout::StatsViewMode;
+use nyaterm_remote_monitor_gpui::history::DiskKey;
 
 pub(in crate::features) enum StatsApplyOutcome {
     Ignored,
@@ -33,6 +33,7 @@ pub(super) struct StatsPaneState {
     sampler: Arc<RemoteStatsSampler>,
     job: RemoteJobState<StatsJobResult>,
     status: String,
+    pub(super) view_mode: StatsViewMode,
     cpu_expanded: bool,
     memory_expanded: bool,
     manual_job_id: Option<u64>,
@@ -43,7 +44,7 @@ pub(super) struct StatsPaneState {
     users_revision: u64,
     users_refresh_pending: bool,
     active_session_id: Option<String>,
-    network_sessions: HashMap<String, NetworkSessionState>,
+    sessions: HashMap<String, StatsSessionState>,
     selected_network_interfaces: HashMap<String, String>,
     snapshots: HashMap<String, Arc<RemoteStats>>,
     icon_probes: HashMap<String, IconProbe>,
@@ -99,13 +100,13 @@ impl StatsPaneState {
             self.warmup_retry_attempted = false;
         }
         self.activate_session(session_id);
-        self.record_network_sample(session_id, &stats);
+        self.record_stats_sample(session_id, &stats);
         self.snapshots
             .insert(session_id.to_string(), Arc::new(stats));
         self.touch();
     }
 
-    fn record_network_sample(&mut self, session_id: &str, stats: &RemoteStats) {
+    fn record_stats_sample(&mut self, session_id: &str, stats: &RemoteStats) {
         // A removed interface must not become selected again if it later reappears.
         if self
             .selected_network_interfaces
@@ -114,7 +115,7 @@ impl StatsPaneState {
         {
             self.selected_network_interfaces.remove(session_id);
         }
-        self.network_sessions
+        self.sessions
             .entry(session_id.to_string())
             .or_default()
             .record(
@@ -126,8 +127,8 @@ impl StatsPaneState {
         self.touch();
     }
 
-    fn record_network_failure(&mut self, session_id: &str) {
-        self.network_sessions
+    fn record_stats_failure(&mut self, session_id: &str) {
+        self.sessions
             .entry(session_id.to_string())
             .or_default()
             .fail(
@@ -143,10 +144,7 @@ impl StatsPaneState {
         if self.active_session_id.as_deref() != Some(session_id) {
             return false;
         }
-        let state = self
-            .network_sessions
-            .entry(session_id.to_string())
-            .or_default();
+        let state = self.sessions.entry(session_id.to_string()).or_default();
         state.expanded = !state.expanded;
         self.touch();
         true
@@ -160,12 +158,59 @@ impl StatsPaneState {
     }
 
     #[cfg(test)]
-    pub(super) fn active_network_history(&self) -> Arc<[NetworkHistorySample]> {
+    pub(super) fn active_network_history(
+        &self,
+    ) -> Vec<&nyaterm_remote_monitor_gpui::history::StatsHistorySample> {
         self.active_session_id
-            .as_deref()
-            .and_then(|session_id| self.network_sessions.get(session_id))
-            .map(|state| state.history.clone())
-            .unwrap_or_else(|| Arc::from([]))
+            .as_ref()
+            .and_then(|id| self.sessions.get(id))
+            .map(|state| state.history.iter().collect())
+            .unwrap_or_default()
+    }
+
+    pub(super) fn set_view_mode(&mut self, mode: StatsViewMode) {
+        if self.view_mode != mode {
+            self.view_mode = mode;
+            self.touch();
+        }
+    }
+
+    pub(super) fn toggle_disks(&mut self, id: &str) {
+        if self.active_session_id.as_deref() == Some(id)
+            && let Some(state) = self.sessions.get_mut(id)
+        {
+            state.disks_expanded = !state.disks_expanded;
+            self.touch();
+        }
+    }
+
+    pub(super) fn select_disk(&mut self, id: &str, mount: &str) -> bool {
+        if self.active_session_id.as_deref() != Some(id) {
+            return false;
+        }
+        let Some(disk) = self
+            .snapshots
+            .get(id)
+            .and_then(|stats| stats.disks.iter().find(|disk| disk.mount == mount))
+        else {
+            return false;
+        };
+        let Some(state) = self.sessions.get_mut(id) else {
+            return false;
+        };
+        if state
+            .selected_disk
+            .as_ref()
+            .is_some_and(|key| key.matches(disk))
+        {
+            return false;
+        }
+        state.selected_disk = Some(DiskKey::from(disk));
+        state
+            .charts
+            .select_disk(&state.history, state.selected_disk.as_ref());
+        self.touch();
+        true
     }
 
     pub(super) fn select_network_interface(
@@ -201,7 +246,7 @@ impl StatsPaneState {
                 self.selected_network_interfaces.remove(session_id);
             }
         }
-        if let Some(state) = self.network_sessions.get_mut(session_id) {
+        if let Some(state) = self.sessions.get_mut(session_id) {
             state.select(interface);
         }
         self.touch();
@@ -286,7 +331,7 @@ impl StatsPaneState {
     #[cfg(test)]
     pub(super) fn reset_refresh_failures(&mut self) {
         if let Some(id) = self.active_session_id.as_ref()
-            && let Some(network) = self.network_sessions.get_mut(id)
+            && let Some(network) = self.sessions.get_mut(id)
         {
             network.failures = 0;
         }
@@ -326,6 +371,7 @@ impl StatsPaneState {
         Self {
             job: RemoteJobState::new(),
             status: "start an SSH session to inspect remote stats".to_string(),
+            view_mode: StatsViewMode::default(),
             cpu_expanded: false,
             memory_expanded: false,
             manual_job_id: None,
@@ -335,7 +381,7 @@ impl StatsPaneState {
             users_revision: 0,
             users_refresh_pending: false,
             active_session_id: None,
-            network_sessions: HashMap::new(),
+            sessions: HashMap::new(),
             selected_network_interfaces: HashMap::new(),
             snapshots: HashMap::new(),
             icon_probes: HashMap::new(),
@@ -352,7 +398,7 @@ impl StatsPaneState {
     pub(super) fn clear_stats_sample(&mut self, session_id: &str) {
         self.icon_probes.remove(session_id);
         self.sampler.clear_session(session_id);
-        self.network_sessions.remove(session_id);
+        self.sessions.remove(session_id);
         self.selected_network_interfaces.remove(session_id);
         self.snapshots.remove(session_id);
         if self.job.is_pending_for(session_id) {
@@ -364,15 +410,20 @@ impl StatsPaneState {
     }
 
     pub(super) fn stats_presentation(&self) -> StatsPresentationState {
-        let network = self
+        let session = self
             .active_session_id
             .as_ref()
-            .and_then(|id| self.network_sessions.get(id));
-        let failures = network.map_or(0, |state| state.failures);
+            .and_then(|id| self.sessions.get(id));
+        let failures = session.map_or(0, |state| state.failures);
         StatsPresentationState {
-            network_chart: network.map(|state| state.chart.clone()).unwrap_or_default(),
-            network_interfaces_expanded: network.is_some_and(|state| state.expanded),
-            last_success_at: network.and_then(|state| state.last_success_at),
+            view_mode: self.view_mode.clone(),
+            charts: session
+                .map(|state| state.charts.clone())
+                .unwrap_or_default(),
+            selected_disk: session.and_then(|state| state.selected_disk.clone()),
+            disks_expanded: session.is_some_and(|state| state.disks_expanded),
+            network_interfaces_expanded: session.is_some_and(|state| state.expanded),
+            last_success_at: session.and_then(|state| state.last_success_at),
             data: self
                 .active_session_id
                 .as_deref()
@@ -402,8 +453,8 @@ impl StatsPaneState {
     #[cfg(test)]
     pub(super) fn record_stats_refresh_failure(&mut self) -> u8 {
         if let Some(id) = self.active_session_id.clone() {
-            self.record_network_failure(&id);
-            self.network_sessions[&id].failures
+            self.record_stats_failure(&id);
+            self.sessions[&id].failures
         } else {
             self.touch();
             0
@@ -446,12 +497,12 @@ impl StatsPaneState {
         }
         if active_session_id != Some(event.session_id.as_str()) {
             if let Ok(stats) = &event.result {
-                self.record_network_sample(&event.session_id, stats);
+                self.record_stats_sample(&event.session_id, stats);
                 self.snapshots
                     .insert(event.session_id.clone(), Arc::new(stats.clone()));
             }
             if event.result.is_err() {
-                self.record_network_failure(&event.session_id);
+                self.record_stats_failure(&event.session_id);
             }
             if probe_matches && let Ok(stats) = event.result {
                 return StatsApplyOutcome::IconProbeCompleted {
@@ -484,7 +535,7 @@ impl StatsPaneState {
                 }
             }
             Err(error) => {
-                self.record_network_failure(&event.session_id);
+                self.record_stats_failure(&event.session_id);
                 let status = format!("stats refresh failed: {error}");
                 self.set_status(status.clone());
                 StatsApplyOutcome::Failed { status }
@@ -538,6 +589,87 @@ mod tests {
     use crate::features::runtime_jobs::StatsJobResult;
     use nyaterm_remote_ops::stats::{NetworkInfo, NetworkSummaryInfo, RemoteStats};
     use std::time::Instant;
+
+    #[test]
+    fn switching_views_reuses_session_history_and_does_not_change_pending_jobs() {
+        use nyaterm_core::models::workspace_layout::StatsViewMode;
+        use std::sync::Arc;
+        let mut state = StatsPaneState::new();
+        let mut data = stats(&[]);
+        data.cpu.usage = Some(0.);
+        data.memory.used = 25;
+        data.memory.available = 75;
+        state.apply_data("a", data.clone());
+        state.toggle_cpu_expanded();
+        state.toggle_memory_expanded();
+        let before = state.stats_presentation();
+        assert!(!before.is_trend());
+        let ticket = state.begin_job("a".into(), true);
+        state.set_view_mode(StatsViewMode::Trend);
+        let after = state.stats_presentation();
+        assert!(after.is_trend() && after.cpu_expanded && after.memory_expanded);
+        assert!(Arc::ptr_eq(&before.charts.cpu, &after.charts.cpu));
+        assert_eq!(after.charts.cpu[0].value, Some(0.));
+        assert_eq!(after.charts.memory[0].value, Some(25.));
+        assert!(state.stats_manual_refreshing());
+        state.apply_stats_event(
+            StatsJobResult {
+                job_id: ticket.job_id,
+                session_id: "a".into(),
+                users_revision: 0,
+                result: Ok(data),
+            },
+            Some("a"),
+        );
+        assert_eq!(state.stats_presentation().charts.cpu.len(), 2);
+        state.set_view_mode(StatsViewMode::Overview);
+        assert!(!state.is_pending());
+        assert_eq!(state.stats_presentation().charts.cpu.len(), 2);
+    }
+
+    #[test]
+    fn disk_selection_tracks_devices_and_is_scoped_to_the_session() {
+        use nyaterm_remote_ops::stats::DiskInfo;
+        use std::sync::Arc;
+        let disk = |device: &str, mount: &str, use_percent| DiskInfo {
+            device: device.into(),
+            mount: mount.into(),
+            total: 100,
+            available: 40,
+            use_percent,
+            invalid_usage: false,
+        };
+        let mut state = StatsPaneState::new();
+        let mut data = stats(&[]);
+        data.disks = vec![disk("a", "/data", 33), disk("b", "/", 60)];
+        state.apply_data("a", data.clone());
+        let root = state.stats_presentation();
+        assert_eq!(root.charts.disk[0].value, Some(60.));
+        assert!(!state.select_disk("a", "/absent"));
+        assert!(state.select_disk("a", "/data"));
+        state.toggle_disks("a");
+        let selected = state.stats_presentation();
+        assert_eq!(selected.charts.disk[0].value, Some(33.));
+        assert!(Arc::ptr_eq(&root.charts.cpu, &selected.charts.cpu));
+        assert!(Arc::ptr_eq(&root.charts.network, &selected.charts.network));
+        state.apply_data("b", data.clone());
+        assert!(!state.select_disk("a", "/"));
+        assert!(!state.stats_presentation().disks_expanded);
+        state.activate_session("a");
+        assert!(state.stats_presentation().disks_expanded);
+        data.disks[0] = disk("new", "/data", 15);
+        state.apply_data("a", data.clone());
+        assert_eq!(state.stats_presentation().selected_disk.unwrap().mount, "/");
+        assert!(state.select_disk("a", "/data"));
+        let replaced = state.stats_presentation();
+        assert_eq!(replaced.charts.disk[0].value, None);
+        assert_eq!(replaced.charts.disk[1].value, Some(15.));
+        data.disks.clear();
+        state.apply_data("a", data);
+        assert!(state.stats_presentation().selected_disk.is_none());
+        state.clear_stats_sample("a");
+        assert!(state.stats_presentation().charts.cpu.is_empty());
+    }
 
     #[test]
     fn icon_probe_retries_once_after_delay_and_stays_finished_across_tab_switches() {
@@ -901,14 +1033,14 @@ mod tests {
         assert!(snapshot.stale(now + Duration::from_secs(10), Duration::from_secs(3)));
         assert!(!snapshot.stale(now + Duration::from_secs(10), Duration::from_secs(10)));
         assert!(Arc::ptr_eq(
-            &snapshot.network_chart,
-            &state.stats_presentation().network_chart
+            &snapshot.charts.network,
+            &state.stats_presentation().charts.network
         ));
         assert!(Arc::ptr_eq(
             snapshot.data.as_ref().unwrap(),
             state.stats_presentation().data.as_ref().unwrap()
         ));
-        state.record_network_failure("a");
+        state.record_stats_failure("a");
         assert!(
             state
                 .stats_presentation()

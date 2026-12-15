@@ -369,6 +369,7 @@ impl NyaTermApp {
             return;
         }
         match id {
+            "remote.stats.disk" => self.select_stats_disk(value, cx),
             "remote.stats.network" => self.select_stats_network_interface(value, cx),
             "workspace-layout-titlebar"
             | "workspace-layout-activity"
