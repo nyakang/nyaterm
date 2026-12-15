@@ -22,9 +22,9 @@ pub struct TerminalKeyMode {
     pub kitty_keyboard_report_associated_text: bool,
     /// Caps Lock for this physical event, independent of the generated text.
     pub kitty_keyboard_caps_lock: bool,
-    /// Send `ESC b`/`ESC f` for Alt+Left/Right (word back/forward) instead of the
-    /// xterm `ESC[1;3D`/`ESC[1;3C`. Ignored while the kitty protocol is active.
-    pub alt_arrows_word_jump: bool,
+    /// Encode Alt text from the layout key, including Kitty alternate and associated text.
+    /// Without Kitty reporting, also send `ESC b`/`ESC f` for Alt+Left/Right.
+    pub alt_as_meta: bool,
 }
 
 /// GPUI on macOS translates key_char without Caps Lock. Only fill in missing
@@ -160,7 +160,38 @@ pub fn terminal_key_bytes_with_mode(
             .map(|value| value.as_bytes().to_vec());
     }
 
-    None
+    let input = meta_key_text(keystroke, mode)?;
+    let mut bytes = Vec::with_capacity(input.len() + 1);
+    bytes.push(0x1b);
+    bytes.extend_from_slice(input.as_bytes());
+    Some(bytes)
+}
+
+// GPUI folds shifted punctuation into key but retains Shift for ASCII letters.
+// key_char can contain the macOS Option glyph even on a physical key release.
+fn meta_key_text(keystroke: &gpui::Keystroke, mode: TerminalKeyMode) -> Option<Cow<'_, str>> {
+    let modifiers = keystroke.modifiers;
+    if !mode.alt_as_meta
+        || !modifiers.alt
+        || modifiers.control
+        || modifiers.platform
+        || modifiers.function
+    {
+        return None;
+    }
+    let input = match keystroke.key.as_str() {
+        "space" => " ",
+        key if single_codepoint(key).is_some() => key,
+        _ => keystroke
+            .key_char
+            .as_deref()
+            .filter(|text| !text.is_empty())?,
+    };
+    Some(if modifiers.shift {
+        Cow::Owned(input.to_ascii_uppercase())
+    } else {
+        Cow::Borrowed(input)
+    })
 }
 
 pub fn terminal_key_release_bytes_with_mode(
@@ -201,7 +232,7 @@ fn alt_arrow_word_jump_bytes(
     keystroke: &gpui::Keystroke,
     mode: TerminalKeyMode,
 ) -> Option<Vec<u8>> {
-    if !mode.alt_arrows_word_jump
+    if !mode.alt_as_meta
         || !alt
         || shift
         || ctrl
@@ -306,13 +337,14 @@ fn kitty_key_bytes(
     let ctrl = keystroke.modifiers.control;
     let alt = keystroke.modifiers.alt;
     let shift = keystroke.modifiers.shift;
+    let meta_text = meta_key_text(keystroke, mode);
+    let key_char = meta_text.as_deref().or(keystroke.key_char.as_deref());
     let codepoint = match key {
         "escape" => Some(27),
         "enter" => Some(13),
         "tab" => Some(9),
         "backspace" => Some(127),
-        _ => single_codepoint(key)
-            .or_else(|| keystroke.key_char.as_deref().and_then(single_codepoint)),
+        _ => single_codepoint(key).or_else(|| key_char.and_then(single_codepoint)),
     }?;
 
     let named_ambiguous = matches!(key, "escape" | "enter" | "tab" | "backspace");
@@ -341,17 +373,14 @@ fn kitty_key_bytes(
         && event == KittyKeyEvent::Press
         && !ctrl
     {
-        keystroke
-            .key_char
-            .as_deref()
-            .and_then(kitty_text_codepoints)
+        key_char.and_then(kitty_text_codepoints)
     } else {
         None
     };
 
     let mut key_param = codepoint.to_string();
     if mode.kitty_keyboard_report_alternate_keys
-        && let Some(alternate) = kitty_alternate_key_param(keystroke, codepoint, key, shift)
+        && let Some(alternate) = kitty_alternate_key_param(key_char, codepoint, key, shift)
     {
         key_param.push_str(&alternate);
     }
@@ -382,7 +411,7 @@ fn single_codepoint(value: &str) -> Option<u32> {
 }
 
 fn kitty_alternate_key_param(
-    keystroke: &gpui::Keystroke,
+    key_char: Option<&str>,
     codepoint: u32,
     key: &str,
     shift: bool,
@@ -392,7 +421,7 @@ fn kitty_alternate_key_param(
     }
 
     let shifted = shift
-        .then(|| keystroke.key_char.as_deref().and_then(single_codepoint))
+        .then(|| key_char.and_then(single_codepoint))
         .flatten()
         .filter(|value| *value != codepoint);
     let base = single_codepoint(key).filter(|value| *value != codepoint || shifted.is_some());
