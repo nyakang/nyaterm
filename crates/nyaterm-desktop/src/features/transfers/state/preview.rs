@@ -546,18 +546,6 @@ impl TransferFeatureState {
         self.preview.window.finish_open(handle);
     }
 
-    pub(in crate::features) fn finish_preview_window_activation(
-        &mut self,
-        handle: NyaWindowHandle,
-        activated: bool,
-    ) -> bool {
-        self.preview.window.cancel_open();
-        if activated {
-            return false;
-        }
-        self.preview.window.clear_if(handle)
-    }
-
     pub(in crate::features) fn clear_preview_window_tracking(&mut self) -> bool {
         let changed = self.preview.window.is_open_or_pending();
         self.preview.window.clear();

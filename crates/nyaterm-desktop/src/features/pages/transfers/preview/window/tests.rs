@@ -102,3 +102,36 @@ fn markdown_preview_notifications_preserve_selection_but_tab_switches_retire_it(
     cx.run_until_parked();
     view.read_with(&cx, |view, _| assert!(view.markdown_preview.is_none()));
 }
+
+#[test]
+fn preview_reopens_in_one_request_after_window_removal() {
+    let directory = TestConfigDir::new("nyaterm-preview-reopen");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    cx.update(nyaterm_ui::init_components);
+    let app = test_app(&mut cx, directory.path());
+    let open = |cx: &mut TestAppContext| {
+        app.update(cx, |app, cx| {
+            if !app.transfer.preview_has_workspace() {
+                app.transfer.open_preview_tab(tab("first", "Preview"));
+            }
+            app.open_remote_file_preview_window(cx);
+        });
+        cx.run_until_parked();
+        app.read_with(cx, |app, _| app.transfer.preview_window().unwrap())
+    };
+    let first = open(&mut cx);
+    assert_eq!(first, open(&mut cx));
+    cx.update(|cx| {
+        first
+            .update(cx, |_, window, _| window.remove_window())
+            .unwrap()
+    });
+    let second = open(&mut cx);
+    assert_ne!(first, second);
+    app.update(&mut cx, |app, cx| {
+        app.close_transfer_preview_tab("first", cx)
+    });
+    cx.run_until_parked();
+    assert_ne!(second, open(&mut cx));
+}

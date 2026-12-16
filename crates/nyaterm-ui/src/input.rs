@@ -282,32 +282,14 @@ impl ComponentState {
         }
     }
 
-    fn select_all_with_cursor_at_end(&self, cx: &mut App) {
-        let end = self.value(cx).len();
+    fn set_selected_range(&self, range: std::ops::Range<usize>, cx: &mut App) {
         match self {
-            Self::Input(state) => {
-                state.update(cx, |state, cx| state.set_selected_range(0..end, cx))
-            }
+            Self::Input(state) => state.update(cx, |state, cx| state.set_selected_range(range, cx)),
             Self::Textarea(state) => {
-                state.update(cx, |state, cx| state.set_selected_range(0..end, cx))
+                state.update(cx, |state, cx| state.set_selected_range(range, cx))
             }
             Self::Editor(state) => {
-                state.update(cx, |state, cx| state.set_selected_range(0..end, cx))
-            }
-        }
-    }
-
-    fn move_cursor_to_end(&self, cx: &mut App) {
-        let end = self.value(cx).len();
-        match self {
-            Self::Input(state) => {
-                state.update(cx, |state, cx| state.set_selected_range(end..end, cx))
-            }
-            Self::Textarea(state) => {
-                state.update(cx, |state, cx| state.set_selected_range(end..end, cx))
-            }
-            Self::Editor(state) => {
-                state.update(cx, |state, cx| state.set_selected_range(end..end, cx))
+                state.update(cx, |state, cx| state.set_selected_range(range, cx))
             }
         }
     }
@@ -665,13 +647,22 @@ impl NyaInputState {
     pub fn select_all_with_cursor_at_end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.ensure_component(window, cx);
         state.focus(window, cx);
-        state.select_all_with_cursor_at_end(cx);
+        state.set_selected_range(0..state.value(cx).len(), cx);
+    }
+
+    /// Select a UTF-8 byte prefix, clamped to the current text.
+    pub fn select_prefix(&mut self, end: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let state = self.ensure_component(window, cx);
+        state.focus(window, cx);
+        let end = state.value(cx).floor_char_boundary(end);
+        state.set_selected_range(0..end, cx);
     }
 
     pub fn focus_with_cursor_at_end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.ensure_component(window, cx);
         state.focus(window, cx);
-        state.move_cursor_to_end(cx);
+        let end = state.value(cx).len();
+        state.set_selected_range(end..end, cx);
     }
 
     pub fn focus_handle(&self) -> FocusHandle {
