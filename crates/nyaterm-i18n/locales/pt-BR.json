@@ -2782,6 +2782,10 @@
         "reachableMid": "50–200 ms",
         "reachableHigh": "200–500 ms",
         "unreachable": "inalcançável"
+      },
+      "menu": {
+        "networkScan": "Varredura de rede",
+        "portScan": "Varredura de portas"
       }
     }
   },

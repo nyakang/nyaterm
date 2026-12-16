@@ -75,6 +75,9 @@ pub struct HostScanWindow {
     locale: String,
     /// Host waiting for the deep scan confirmation, if any.
     confirm_deep: Option<Ipv4Addr>,
+    /// Generation of the target request already applied to the drawer, so a
+    /// request pushed in from another tool is applied exactly once.
+    applied_target_request: u64,
     columns_scroll: ScrollHandle,
     rows_scroll: UniformListScrollHandle,
     /// Whether the fixed columns are wider than the viewport. Measured during
@@ -88,10 +91,20 @@ pub struct HostScanWindow {
 
 impl HostScanWindow {
     pub fn new(app: Entity<NyaTermApp>, chrome: ChildWindowChrome, cx: &mut Context<Self>) -> Self {
-        let app_subscription = cx.observe(&app, |this, _, cx| {
+        let app_subscription = cx.observe(&app, |this, app, cx| {
             this.sync_locale(cx);
+            this.apply_target_request(&app, cx);
             cx.notify();
         });
+        // A request that opened this window is already reflected by the seed
+        // targets, so it must not be applied a second time here.
+        let applied_target_request = app
+            .read(cx)
+            .networktools
+            .host_scan
+            .target_request
+            .as_ref()
+            .map_or(0, |(id, _)| *id);
         Self {
             app,
             focus: cx.focus_handle(),
@@ -101,6 +114,7 @@ impl HostScanWindow {
             focus_drawer_on_next_frame: false,
             locale: rust_i18n::locale().to_string(),
             confirm_deep: None,
+            applied_target_request,
             columns_scroll: ScrollHandle::new(),
             rows_scroll: UniformListScrollHandle::new(),
             horizontal_overflow: false,
@@ -132,6 +146,24 @@ impl HostScanWindow {
         cx.notify();
     }
 
+    /// Put a target chosen in another tool (the ping sweep) into the drawer
+    /// draft. The generation keeps a repeated app notification from overwriting
+    /// targets the user typed afterwards.
+    fn apply_target_request(&mut self, app: &Entity<NyaTermApp>, cx: &mut Context<Self>) {
+        let request = app.read(cx).networktools.host_scan.target_request.clone();
+        let Some((id, ip)) = request else {
+            return;
+        };
+        if id == self.applied_target_request {
+            return;
+        }
+        self.applied_target_request = id;
+        self.ensure_drawer(cx);
+        if let Some(form) = self.drawer.as_ref().map(|drawer| drawer.form.clone()) {
+            form.update(cx, |state, cx| state.set_content(&ip, cx));
+        }
+    }
+
     fn close_drawer(&mut self, cx: &mut Context<Self>) {
         if self.drawer_open {
             self.drawer_open = false;
@@ -146,9 +178,13 @@ impl HostScanWindow {
             return;
         }
         let stored = self.app.read(cx).networktools.host_scan.config.clone();
+        // Seed the draft with the last targets, so a host pushed in from another
+        // tool is visible here even when it started the scan before the drawer
+        // was ever opened.
+        let seed = self.app.read(cx).networktools.host_scan.targets.join("\n");
         let placeholder = t!("networktools.hostScan.drawer.formTarget").to_string();
         let form = cx.new(|cx| {
-            NyaInputState::new(cx, "")
+            NyaInputState::new(cx, seed)
                 .multi_line(Some(5))
                 .placeholder(placeholder)
         });

@@ -43,6 +43,39 @@ use nyaterm_transport::networktools::runtime::{
 
 const EVENT_CHANNEL_CAPACITY: usize = 4096;
 
+/// Start a run's elapsed clock from zero.
+fn start_elapsed_clock(started_at: &mut Option<Instant>, elapsed_ms: &mut u64) {
+    *started_at = Some(Instant::now());
+    *elapsed_ms = 0;
+}
+
+/// Advance a diagnostic run's elapsed clock by one pump tick.
+///
+/// The clock only moves while the run is live, so a finished scan keeps its
+/// final duration instead of drifting on between notifications. Returns whether
+/// the displayed value changed.
+fn tick_elapsed_clock(running: bool, started_at: Option<Instant>, elapsed_ms: &mut u64) -> bool {
+    if !running {
+        return false;
+    }
+    let Some(started) = started_at else {
+        return false;
+    };
+    let elapsed = started.elapsed().as_millis() as u64;
+    if elapsed == *elapsed_ms {
+        return false;
+    }
+    *elapsed_ms = elapsed;
+    true
+}
+
+/// Freeze a run's elapsed clock at its final duration.
+fn settle_elapsed_clock(started_at: &mut Option<Instant>, elapsed_ms: &mut u64) {
+    if let Some(started) = started_at.take() {
+        *elapsed_ms = started.elapsed().as_millis() as u64;
+    }
+}
+
 /// Editable snapshot of one service, keyed by that service in the draft maps.
 #[derive(Clone)]
 pub(in crate::features) enum NetworkToolDraft {
@@ -122,8 +155,13 @@ pub struct PingState {
     pub results: HashMap<String, PingResult>,
     pub continuous: bool,
     pub running: bool,
+    /// Duration of the current (or last) sweep. Refreshed on every pump tick
+    /// while the sweep runs, including inside a continuous round.
     pub last_elapsed_ms: u64,
     pub config: PingSweepConfig,
+    /// Start of the current sweep, so the elapsed clock keeps moving while the
+    /// run is still in flight instead of jumping to its value at the end.
+    started_at: Option<Instant>,
 }
 
 impl PingState {
@@ -142,6 +180,18 @@ impl PingState {
     pub fn finish_open(&mut self, handle: nyaterm_ui::NyaWindowHandle) {
         self.window.finish_open(handle);
     }
+    /// Start the elapsed clock for a fresh sweep.
+    pub fn start_clock(&mut self) {
+        start_elapsed_clock(&mut self.started_at, &mut self.last_elapsed_ms);
+    }
+    /// Advance the header clock while the sweep runs.
+    pub fn tick_elapsed(&mut self) -> bool {
+        tick_elapsed_clock(self.running, self.started_at, &mut self.last_elapsed_ms)
+    }
+    /// Freeze the clock at the run's final duration.
+    pub fn finish_clock(&mut self) {
+        settle_elapsed_clock(&mut self.started_at, &mut self.last_elapsed_ms);
+    }
     /// Ask the current runner to wind down; the worker stops at its next check.
     pub fn stop_runner(&self) {
         if let Some(runner) = self.runner.as_ref() {
@@ -154,6 +204,7 @@ impl PingState {
         self.stop_runner();
         self.runner = None;
         self.running = false;
+        self.finish_clock();
     }
 }
 
@@ -168,6 +219,7 @@ impl Clone for PingState {
             running: self.running,
             last_elapsed_ms: self.last_elapsed_ms,
             config: self.config.clone(),
+            started_at: self.started_at,
         }
     }
 }
@@ -293,6 +345,10 @@ pub struct HostScanState {
     pub elapsed_ms: u64,
     started_at: Option<Instant>,
     pub last_error: Option<String>,
+    /// Target pushed in from another tool, with a generation so an open window
+    /// applies each request exactly once.
+    pub target_request: Option<(u64, String)>,
+    target_request_seq: u64,
 }
 
 impl HostScanState {
@@ -310,6 +366,18 @@ impl HostScanState {
     }
     pub fn finish_open(&mut self, handle: NyaWindowHandle) {
         self.window.finish_open(handle);
+    }
+
+    /// Fill this tool's target draft with a host chosen elsewhere in the app.
+    pub fn request_target(&mut self, ip: &str) {
+        self.target_request_seq = self.target_request_seq.wrapping_add(1);
+        self.target_request = Some((self.target_request_seq, ip.to_string()));
+        self.targets = vec![ip.to_string()];
+    }
+
+    /// Advance the elapsed clock while the standard scan runs.
+    pub fn tick_elapsed(&mut self) -> bool {
+        tick_elapsed_clock(self.running, self.started_at, &mut self.elapsed_ms)
     }
 
     /// The live standard runner, for the event pump to drain.
@@ -337,9 +405,8 @@ impl HostScanState {
         self.rows = Arc::from(Vec::new());
         self.probed = 0;
         self.alive = 0;
-        self.elapsed_ms = 0;
         self.last_error = None;
-        self.started_at = Some(Instant::now());
+        start_elapsed_clock(&mut self.started_at, &mut self.elapsed_ms);
         self.runner = Some(runner);
         self.running = true;
         Ok(())
@@ -353,9 +420,7 @@ impl HostScanState {
             runner.stop();
         }
         self.running = false;
-        if let Some(started) = self.started_at.take() {
-            self.elapsed_ms = started.elapsed().as_millis() as u64;
-        }
+        settle_elapsed_clock(&mut self.started_at, &mut self.elapsed_ms);
         self.runner = None;
     }
 
@@ -452,17 +517,16 @@ impl HostScanState {
                 HostScanEvent::Done { deep } => {
                     if deep {
                         self.deep_runner = None;
-                        if let Some(ip) = self.deep_ip.take()
-                            && let Some(row) = self.pending.get_mut(&ip)
-                        {
+                        self.deep_ip = None;
+                        // The deep run is over, so no row may keep claiming
+                        // progress: a stale marker reads as a scan still running.
+                        for row in self.pending.values_mut() {
                             row.deep_progress = None;
                         }
                     } else {
                         self.runner = None;
                         self.running = false;
-                        if let Some(started) = self.started_at.take() {
-                            self.elapsed_ms = started.elapsed().as_millis() as u64;
-                        }
+                        settle_elapsed_clock(&mut self.started_at, &mut self.elapsed_ms);
                         // Whatever has not arrived by now never will: the run has
                         // ended and its channel is about to be dropped. Leaving a
                         // cell pending forever would claim a scan is still going.
@@ -566,6 +630,10 @@ pub struct PortScanState {
     /// The address the current (or last) run resolved its host to.
     pub target: Option<Ipv4Addr>,
     pub last_error: Option<String>,
+    /// Host pushed in from another tool, with a generation so an open window
+    /// applies each request exactly once.
+    pub host_request: Option<(u64, String)>,
+    host_request_seq: u64,
     started_at: Option<Instant>,
 }
 
@@ -589,6 +657,8 @@ impl Default for PortScanState {
             elapsed_ms: 0,
             target: None,
             last_error: None,
+            host_request: None,
+            host_request_seq: 0,
             started_at: None,
         }
     }
@@ -621,6 +691,30 @@ impl PortScanState {
     /// The live runner, for the event pump to drain.
     pub fn runner(&self) -> Option<&PortScanRunner> {
         self.runner.as_ref()
+    }
+
+    /// Fill the host field with an address chosen elsewhere in the app.
+    pub fn request_host(&mut self, host: &str) {
+        self.host_request_seq = self.host_request_seq.wrapping_add(1);
+        self.host_request = Some((self.host_request_seq, host.to_string()));
+        self.settings.last_host = host.to_string();
+    }
+
+    /// Advance the elapsed clock while the scan runs, so the header duration is
+    /// live instead of frozen at zero until the run ends.
+    pub fn tick_elapsed(&mut self) -> bool {
+        if !self.running {
+            return false;
+        }
+        let Some(started) = self.started_at else {
+            return false;
+        };
+        let elapsed = started.elapsed().as_millis() as u64;
+        if elapsed == self.elapsed_ms {
+            return false;
+        }
+        self.elapsed_ms = elapsed;
+        true
     }
 
     pub fn settings(&self) -> &PortScanSettings {
@@ -712,10 +806,9 @@ impl PortScanState {
         self.open = 0;
         self.closed = 0;
         self.filtered = 0;
-        self.elapsed_ms = 0;
         self.target = None;
         self.last_error = None;
-        self.started_at = Some(Instant::now());
+        start_elapsed_clock(&mut self.started_at, &mut self.elapsed_ms);
         self.runner = Some(runner);
         self.running = true;
         Ok(())
@@ -728,9 +821,7 @@ impl PortScanState {
             runner.stop();
         }
         self.running = false;
-        if let Some(started) = self.started_at.take() {
-            self.elapsed_ms = started.elapsed().as_millis() as u64;
-        }
+        settle_elapsed_clock(&mut self.started_at, &mut self.elapsed_ms);
         self.runner = None;
     }
 
@@ -832,17 +923,13 @@ impl PortScanState {
                 PortScanEvent::Done { .. } => {
                     self.runner = None;
                     self.running = false;
-                    if let Some(started) = self.started_at.take() {
-                        self.elapsed_ms = started.elapsed().as_millis() as u64;
-                    }
+                    settle_elapsed_clock(&mut self.started_at, &mut self.elapsed_ms);
                 }
                 PortScanEvent::Failed { message } => {
                     self.runner = None;
                     self.running = false;
                     self.last_error = Some(message);
-                    if let Some(started) = self.started_at.take() {
-                        self.elapsed_ms = started.elapsed().as_millis() as u64;
-                    }
+                    settle_elapsed_clock(&mut self.started_at, &mut self.elapsed_ms);
                 }
             }
         }
@@ -1461,6 +1548,34 @@ mod tests {
 
     fn state() -> NetworkToolsFeatureState {
         NetworkToolsFeatureState::new(NetworkToolsSettings::default())
+    }
+
+    #[test]
+    fn scan_elapsed_clock_advances_only_while_the_run_is_live() {
+        let mut host_scan = scan_state();
+        host_scan.running = true;
+        host_scan.started_at =
+            Some(std::time::Instant::now() - std::time::Duration::from_millis(400));
+        assert!(host_scan.tick_elapsed());
+        assert!(host_scan.elapsed_ms >= 400);
+
+        // A stopped run keeps its final value instead of drifting on.
+        host_scan.running = false;
+        let frozen = host_scan.elapsed_ms;
+        assert!(!host_scan.tick_elapsed());
+        assert_eq!(host_scan.elapsed_ms, frozen);
+    }
+
+    #[test]
+    fn a_requested_target_fills_the_draft_and_bumps_its_generation() {
+        let mut host_scan = scan_state();
+        assert!(host_scan.target_request.is_none());
+        host_scan.request_target("192.168.1.9");
+        assert_eq!(host_scan.targets, vec!["192.168.1.9".to_string()]);
+        let first = host_scan.target_request.clone().expect("request recorded");
+        host_scan.request_target("192.168.1.10");
+        let second = host_scan.target_request.clone().expect("request recorded");
+        assert!(second.0 > first.0);
     }
 
     #[test]

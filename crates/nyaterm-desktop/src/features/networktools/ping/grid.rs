@@ -1,11 +1,13 @@
 //! 5 档配色的 Ping 网格渲染组件。
 
+use std::rc::Rc;
+
 use gpui::{
-    Hsla, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
+    App, Hsla, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
     Window, div, px, rgb,
 };
 use nyaterm_transport::ping::PingResult;
-use nyaterm_ui::{NyaScrollable, NyaTooltip, ThemePalette};
+use nyaterm_ui::{NyaContextMenu, NyaMenuItem, NyaScrollable, NyaTooltip, ThemePalette};
 use rust_i18n::t;
 
 /// 5 档 cell 状态
@@ -105,15 +107,26 @@ fn cell_tooltip(result: Option<&PingResult>) -> Option<String> {
     Some(t!("networktools.ping.grid.unreachable").to_string())
 }
 
+/// Actions offered on a reachable cell's context menu. Both hand the address to
+/// the matching diagnostic tool, which owns its own window and scan.
+#[derive(Clone)]
+pub struct PingGridActions {
+    pub network_scan: Rc<dyn Fn(String, &mut App)>,
+    pub port_scan: Rc<dyn Fn(String, &mut App)>,
+}
+
 /// 渲染 Ping 网格，接受 owned 数据避免 lifetime 问题。
 pub fn render_ping_grid(
     window: &Window,
     palette: ThemePalette,
     targets: Vec<String>,
     results: Vec<(String, PingResult)>,
+    actions: &PingGridActions,
 ) -> impl IntoElement {
     let result_map: std::collections::HashMap<String, PingResult> = results.into_iter().collect();
     let cell_width = cell_width(window, &targets);
+    let network_scan = actions.network_scan.clone();
+    let port_scan = actions.port_scan.clone();
 
     let cells = targets
         .into_iter()
@@ -140,12 +153,28 @@ pub fn render_ping_grid(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(ip);
+                .child(ip.clone());
             if let Some(tooltip) = tooltip {
                 cell = cell
                     .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx));
             }
-            cell
+
+            // Only a host that answered is worth scanning; a pending or timed
+            // out cell gets no menu rather than two dead entries.
+            if !result.is_some_and(|result| result.success) {
+                return cell.into_any_element();
+            }
+            let scan_ip = ip.clone();
+            let scan_action = network_scan.clone();
+            let ports_ip = ip;
+            let ports_action = port_scan.clone();
+            let items = vec![
+                NyaMenuItem::action(t!("networktools.ping.menu.networkScan").to_string())
+                    .on_click(move |_, _, cx| scan_action(scan_ip.clone(), cx)),
+                NyaMenuItem::action(t!("networktools.ping.menu.portScan").to_string())
+                    .on_click(move |_, _, cx| ports_action(ports_ip.clone(), cx)),
+            ];
+            NyaContextMenu::new(cell, items).into_any_element()
         })
         .collect::<Vec<_>>();
 

@@ -2782,6 +2782,10 @@
         "reachableMid": "50–200 ms",
         "reachableHigh": "200–500 ms",
         "unreachable": "不可达"
+      },
+      "menu": {
+        "networkScan": "网络扫描",
+        "portScan": "端口扫描"
       }
     }
   },

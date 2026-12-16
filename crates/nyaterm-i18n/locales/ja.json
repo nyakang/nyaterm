@@ -2782,6 +2782,10 @@
         "reachableMid": "50–200 ms",
         "reachableHigh": "200–500 ms",
         "unreachable": "到達不可"
+      },
+      "menu": {
+        "networkScan": "ネットワークスキャン",
+        "portScan": "ポートスキャン"
       }
     }
   },
