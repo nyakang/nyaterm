@@ -2498,7 +2498,6 @@
         "ip": "Endereço IP",
         "mac": "MAC",
         "name": "Nome",
-        "otherPorts": "Outras portas",
         "deepScan": "Varredura completa"
       },
       "cell": {
@@ -2517,12 +2516,7 @@
       "openExisting": "Abrir a conexão existente %{name}",
       "openedExisting": "Conexão existente %{name} aberta",
       "deepScan": {
-        "start": "Varrer todas as portas",
-        "running": "Varrendo %{ip}",
-        "done": "Varrer de novo",
-        "cancel": "Cancelar a varredura completa",
-        "confirmTitle": "Varredura completa de portas",
-        "confirmBody": "Será aberta uma conexão em cada porta de 1 a 65535 de %{ip}. Isso deixa muitos registros no alvo e no firewall e pode levar minutos."
+        "open": "Varredura completa"
       },
       "empty": "Nenhum host ativo ainda. Se a sub-rede tem dispositivos, um firewall pode estar filtrando; confira o alvo e as opções de ICMP/porta."
     },

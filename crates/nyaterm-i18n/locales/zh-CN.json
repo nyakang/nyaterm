@@ -2498,7 +2498,6 @@
         "ip": "IP 地址",
         "mac": "MAC",
         "name": "名称",
-        "otherPorts": "其他端口",
         "deepScan": "深度扫描"
       },
       "cell": {
@@ -2517,12 +2516,7 @@
       "openExisting": "打开已有连接 %{name}",
       "openedExisting": "已打开已有连接 %{name}",
       "deepScan": {
-        "start": "扫描全部端口",
-        "running": "正在扫描 %{ip}",
-        "done": "重新扫描",
-        "cancel": "取消深度扫描",
-        "confirmTitle": "深度扫描全部端口",
-        "confirmBody": "将对 %{ip} 的 1-65535 端口逐个建立连接。这会在目标与防火墙上留下大量连接记录，可能需要数分钟。"
+        "open": "深度扫描"
       },
       "empty": "暂无存活主机。若网段内确有设备，可能被防火墙过滤，请确认目标与 ICMP／端口设置。"
     },

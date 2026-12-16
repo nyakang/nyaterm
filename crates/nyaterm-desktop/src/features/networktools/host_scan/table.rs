@@ -29,7 +29,6 @@ pub const IP_COLUMN_WIDTH: f32 = 120.;
 pub const MAC_COLUMN_WIDTH: f32 = 140.;
 pub const NAME_COLUMN_WIDTH: f32 = 200.;
 pub const PROTOCOL_COLUMN_WIDTH: f32 = 56.;
-pub const OTHER_PORTS_COLUMN_WIDTH: f32 = 110.;
 pub const DEEP_SCAN_COLUMN_WIDTH: f32 = 96.;
 /// Horizontal scrollbar gutter. The vertical bar owns this strip, so the
 /// horizontal one is inset by it (two separately positioned bars cannot use the
@@ -42,7 +41,6 @@ pub fn table_width() -> f32 {
         + MAC_COLUMN_WIDTH
         + NAME_COLUMN_WIDTH
         + PROTOCOL_COLUMN_WIDTH * host_scan_ports().len() as f32
-        + OTHER_PORTS_COLUMN_WIDTH
         + DEEP_SCAN_COLUMN_WIDTH
 }
 
@@ -66,10 +64,9 @@ pub struct HostScanRowActions {
     /// Opens the endpoint behind an open cell: the saved connection when one
     /// already targets it, the prefilled editor otherwise.
     pub add_connection: Rc<dyn Fn(HostScanTarget, &mut App)>,
-    pub deep_scan: Rc<dyn Fn(Ipv4Addr, &mut App)>,
-    /// Stops the deep scan running for this row. A full 65 535-port sweep can
-    /// take minutes, so the progress cell doubles as its cancel button.
-    pub cancel_deep_scan: Rc<dyn Fn(Ipv4Addr, &mut App)>,
+    /// Hands this row's address to the port scan tool, which is where a full
+    /// port sweep belongs now.
+    pub open_port_scan: Rc<dyn Fn(Ipv4Addr, &mut App)>,
     /// Saved connection name per scanned endpoint, so an open cell's tooltip can
     /// say "open <name>" instead of "create". Built by the window from the
     /// catalog with the same key the click compares.
@@ -141,11 +138,6 @@ pub fn header_row(palette: ThemePalette) -> AnyElement {
         ));
     }
     row.child(header_cell(
-        t!("networktools.hostScan.columns.otherPorts").to_string(),
-        OTHER_PORTS_COLUMN_WIDTH,
-        palette,
-    ))
-    .child(header_cell(
         t!("networktools.hostScan.columns.deepScan").to_string(),
         DEEP_SCAN_COLUMN_WIDTH,
         palette,
@@ -345,77 +337,14 @@ fn protocol_cell(
     }
 }
 
-/// The "other ports" cell: unknown before a deep scan, then the discovered
-/// count with the ports themselves in the tooltip.
-fn other_ports_cell(row: &HostScanRow, index: usize, palette: ThemePalette) -> AnyElement {
-    match row.other_ports.as_ref() {
-        Some(ports) if !ports.is_empty() => {
-            let tooltip = ports
-                .iter()
-                .map(u16::to_string)
-                .collect::<Vec<_>>()
-                .join(", ");
-            div()
-                .id(("host-scan-other", index))
-                .flex_none()
-                .h_full()
-                .w(px(OTHER_PORTS_COLUMN_WIDTH))
-                .px_2()
-                .flex()
-                .items_center()
-                .text_size(px(11.))
-                .text_color(rgb(palette.text))
-                .truncate()
-                .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
-                .child(ports.len().to_string())
-                .into_any_element()
-        }
-        Some(_) => text_cell("0".to_string(), OTHER_PORTS_COLUMN_WIDTH, palette),
-        None => unknown_cell(
-            ("host-scan-other", index),
-            OTHER_PORTS_COLUMN_WIDTH,
-            palette,
-            None,
-        ),
-    }
-}
-
-/// The deep scan cell: idle trigger, live progress, or the finished state.
+/// The deep scan cell: hands this host to the port scan tool, where a full
+/// port sweep has its own port group, progress and cancellation.
 fn deep_scan_cell(
     row: &HostScanRow,
     index: usize,
     palette: ThemePalette,
     actions: &HostScanRowActions,
 ) -> AnyElement {
-    if let Some((probed, total)) = row.deep_progress {
-        let ip = row.ip;
-        let actions = actions.clone();
-        return div()
-            .id(("host-scan-deep", index))
-            .flex_none()
-            .h_full()
-            .w(px(DEEP_SCAN_COLUMN_WIDTH))
-            .px_2()
-            .flex()
-            .items_center()
-            .cursor_pointer()
-            .text_size(px(11.))
-            .text_color(rgb(palette.text_muted))
-            .tooltip(|window, cx| {
-                NyaTooltip::new(t!("networktools.hostScan.deepScan.cancel").to_string())
-                    .build(window, cx)
-            })
-            .on_click(move |_, _, cx| {
-                (actions.cancel_deep_scan)(ip, cx);
-            })
-            .child(format!("{probed}/{total}"))
-            .into_any_element();
-    }
-    let label = if row.other_ports.is_some() {
-        t!("networktools.hostScan.deepScan.done")
-    } else {
-        t!("networktools.hostScan.deepScan.start")
-    };
     let ip = row.ip;
     let actions = actions.clone();
     div()
@@ -430,9 +359,9 @@ fn deep_scan_cell(
         .text_size(px(11.))
         .text_color(rgb(palette.link))
         .on_click(move |_, _, cx| {
-            (actions.deep_scan)(ip, cx);
+            (actions.open_port_scan)(ip, cx);
         })
-        .child(label.to_string())
+        .child(t!("networktools.hostScan.deepScan.open").to_string())
         .into_any_element()
 }
 
@@ -498,7 +427,6 @@ pub fn host_scan_row(
     }
 
     cells
-        .child(other_ports_cell(row, index, palette))
         .child(deep_scan_cell(row, index, palette, actions))
         .into_any_element()
 }

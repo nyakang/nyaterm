@@ -2498,7 +2498,6 @@
         "ip": "IP 주소",
         "mac": "MAC",
         "name": "이름",
-        "otherPorts": "기타 포트",
         "deepScan": "정밀 스캔"
       },
       "cell": {
@@ -2517,12 +2516,7 @@
       "openExisting": "기존 연결 %{name} 열기",
       "openedExisting": "기존 연결 %{name}을(를) 열었습니다",
       "deepScan": {
-        "start": "모든 포트 스캔",
-        "running": "%{ip} 스캔 중",
-        "done": "다시 스캔",
-        "cancel": "정밀 스캔 취소",
-        "confirmTitle": "모든 포트 정밀 스캔",
-        "confirmBody": "%{ip} 의 1~65535 포트에 차례로 연결합니다. 대상과 방화벽에 많은 연결 기록이 남고 몇 분이 걸릴 수 있습니다."
+        "open": "정밀 스캔"
       },
       "empty": "아직 응답한 호스트가 없습니다. 서브넷에 장치가 있다면 방화벽에서 차단되었을 수 있으니 대상과 ICMP/포트 설정을 확인하세요."
     },

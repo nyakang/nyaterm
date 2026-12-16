@@ -2498,7 +2498,6 @@
         "ip": "IP address",
         "mac": "MAC",
         "name": "Name",
-        "otherPorts": "Other ports",
         "deepScan": "Deep scan"
       },
       "cell": {
@@ -2517,12 +2516,7 @@
       "openExisting": "Open existing connection %{name}",
       "openedExisting": "Opened existing connection %{name}",
       "deepScan": {
-        "start": "Scan all ports",
-        "running": "Scanning %{ip}",
-        "done": "Scan again",
-        "cancel": "Cancel the deep scan",
-        "confirmTitle": "Deep scan every port",
-        "confirmBody": "Connects to ports 1-65535 on %{ip} one by one. This leaves many connection records on the target and its firewall, and can take minutes."
+        "open": "Deep scan"
       },
       "empty": "No live host yet. If the subnet does have devices, a firewall may be filtering them; check the target and the ICMP/port settings."
     },
