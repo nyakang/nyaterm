@@ -80,6 +80,19 @@ pub(crate) fn embedded_host_ready() -> bool {
     EMBEDDED_TAB_SURFACE && cfg!(any(windows, target_os = "macos", target_os = "linux"))
 }
 
+/// Whether this platform's helper can accept a certificate exception.
+///
+/// WebView2 and WKWebView scope an exception to a presented origin and
+/// fingerprint. WebKitGTK only exposes a host-wide exception, so the Linux
+/// helper does not support one yet and the UI must not offer the action.
+///
+/// This is the single place that decides the answer. When `Ready` starts
+/// carrying helper capabilities, consult them here and leave the platform
+/// default for helpers that do not advertise anything.
+pub(crate) fn platform_supports_certificate_exception() -> bool {
+    !cfg!(target_os = "linux")
+}
+
 /// One embedded browser tab.
 pub(crate) struct BrowserTab {
     pub instance: uuid::Uuid,
@@ -161,6 +174,9 @@ pub(crate) struct BrowserTab {
     /// Legacy certificate exception, scoped to the saved initial origin.
     /// Temporary acceptance instead binds a presented origin/fingerprint pair.
     pub allow_invalid_certificates: bool,
+    /// Whether the running helper can accept a one-time certificate exception.
+    /// Linux defaults to `false` until the helper advertises support.
+    pub certificate_exception_supported: bool,
     /// Identity and secret the page is signed in with, resolved from the
     /// connection. `None` means "the page has no credentials to answer with".
     pub credentials: Option<BrowserCredentials>,
@@ -238,6 +254,7 @@ impl BrowserTab {
             relay_generation: 0,
             relay_failed: false,
             allow_invalid_certificates: false,
+            certificate_exception_supported: platform_supports_certificate_exception(),
             credentials: None,
             credentials_sent: false,
             credentials_pending: false,
@@ -302,6 +319,32 @@ impl BrowserTab {
             .map(str::trim)
             .filter(|title| !title.is_empty())
             .unwrap_or(&self.name)
+    }
+
+    /// Address an external browser should receive for this tab.
+    ///
+    /// A failed navigation can leave `url` empty. The saved origin and the
+    /// start URL still identify the page the user asked for, so they are the
+    /// fallbacks instead of launching a browser with no address.
+    pub fn external_target(&self) -> Option<&str> {
+        [
+            self.url.as_str(),
+            self.origin_url.as_str(),
+            self.start_url.as_str(),
+        ]
+        .into_iter()
+        .find(|url| !url.trim().is_empty())
+    }
+
+    /// Whether the failure banner should offer a one-time certificate
+    /// exception. The view also requires a live helper.
+    pub fn offers_certificate_exception(&self) -> bool {
+        self.certificate.is_some()
+            && self
+                .error
+                .as_deref()
+                .is_some_and(nyaterm_browser::error::is_certificate_error)
+            && self.certificate_exception_supported
     }
 
     /// Whether the view can be shown, as opposed to merely existing.
@@ -436,6 +479,10 @@ impl BrowserFeature {
                     }
                     return true;
                 }
+                // A helper that started is the moment its capabilities are
+                // known. The pinned protocol does not carry them yet, so this
+                // currently restores the platform default.
+                tab.certificate_exception_supported = platform_supports_certificate_exception();
                 tab.error = None;
                 true
             }
@@ -459,7 +506,10 @@ impl BrowserFeature {
                 true
             }
             BrowserEvent::UrlChanged { url } => {
-                if tab.url == url {
+                // A failed load can report an empty URI. Keeping the last known
+                // address is what lets the toolbar, retry and external open
+                // still name the page the user asked for.
+                if url.is_empty() || tab.url == url {
                     return false;
                 }
                 tab.url = url;
@@ -479,7 +529,9 @@ impl BrowserFeature {
                 tab.loading = true;
                 tab.error = None;
                 tab.progress = 0.15;
-                tab.url = url;
+                if !url.is_empty() {
+                    tab.url = url;
+                }
                 true
             }
             BrowserEvent::LoadingFinished {
@@ -686,6 +738,64 @@ mod tests {
                 .open("same", "test", "https://example.test/")
                 .unwrap()
                 .instance
+        );
+    }
+
+    #[test]
+    fn an_empty_url_change_keeps_the_address_the_page_started_at() {
+        let mut tab = BrowserTab::new("test".into(), "https://10.11.5.69/".into());
+        BrowserFeature::apply_event(
+            &mut tab,
+            BrowserEvent::LoadingStarted {
+                navigation: 1,
+                url: "https://10.11.5.69/".into(),
+            },
+        );
+        assert!(!BrowserFeature::apply_event(
+            &mut tab,
+            BrowserEvent::UrlChanged { url: String::new() }
+        ));
+        assert_eq!(tab.url, "https://10.11.5.69/");
+    }
+
+    #[test]
+    fn certificate_exceptions_follow_the_engine_not_the_failure_alone() {
+        let mut tab = BrowserTab::new("test".into(), "https://10.11.5.69/".into());
+        tab.certificate = Some(("https://10.11.5.69".into(), "fingerprint".into()));
+        tab.error = Some(nyaterm_browser::error::CERTIFICATE_INVALID.into());
+
+        tab.certificate_exception_supported = true;
+        assert!(tab.offers_certificate_exception());
+        tab.certificate_exception_supported = false;
+        assert!(!tab.offers_certificate_exception());
+
+        tab.certificate_exception_supported = true;
+        tab.error = Some("cannot_connect".into());
+        assert!(!tab.offers_certificate_exception());
+        tab.error = Some(nyaterm_browser::error::CERTIFICATE_INVALID.into());
+        tab.certificate = None;
+        assert!(!tab.offers_certificate_exception());
+    }
+
+    #[test]
+    fn a_started_helper_restores_the_platform_certificate_capability() {
+        assert_eq!(
+            super::platform_supports_certificate_exception(),
+            !cfg!(target_os = "linux")
+        );
+        let mut tab = BrowserTab::new("test".into(), "https://10.11.5.69/".into());
+        tab.certificate_exception_supported = !super::platform_supports_certificate_exception();
+        assert!(BrowserFeature::apply_event(
+            &mut tab,
+            BrowserEvent::Ready {
+                protocol: nyaterm_browser::PROTOCOL_VERSION,
+                runtime: "test".into(),
+                scale_milli: 1000,
+            }
+        ));
+        assert_eq!(
+            tab.certificate_exception_supported,
+            super::platform_supports_certificate_exception()
         );
     }
 }
