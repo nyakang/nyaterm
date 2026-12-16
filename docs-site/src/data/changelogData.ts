@@ -10,6 +10,47 @@ export type ChangelogRelease = {
 
 const changelogReleasesEn: ChangelogRelease[] = [
   {
+    version: '[2.1.4] - 2026-12-16',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          '**Resource monitor:** Switch between Overview and Trend views, with historical CPU, memory, disk usage and network throughput charts; select disk mount points and network interfaces.',
+          '**Resource monitor:** Adjust the history window automatically to the sampling interval, with a minimum of 60 seconds.',
+        ],
+      },
+      {
+        title: 'Fixed',
+        items: [
+          '**SSH:** Avoid Dropbear disconnects during resource monitoring by sending the collection script over standard input.',
+          '**macOS terminal:** Honor Caps Lock in terminal input and Kitty keyboard reporting.',
+          '**macOS terminal:** Respect Option-as-Meta settings and distinguish Meta shortcuts from native Option character composition.',
+          '**Backup:** Keep inline errors, dialog, input focus and the selected import file when submitting an empty password by Enter or clicking the action; clear the error when editing resumes.',
+          '**Resource monitor:** Distinguish unavailable memory and disk readings from zero usage and leave gaps in charts for missing samples.',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          '**Connection editor:** Show a pointer cursor over navigation buttons.',
+          '**Resource monitor:** Refine resource cards and chart alignment; remember the selected view mode in the workspace layout.',
+        ],
+      },
+      {
+        title: 'Internationalization',
+        items: [
+          'Update resource-monitor and encrypted backup password labels in seven locale files.',
+        ],
+      },
+      {
+        title: 'Contributors',
+        items: [
+          '@cpf23333: Show inline errors for empty snapshot passwords (PR #1550).',
+        ],
+      },
+    ],
+  },
+  {
     version: '[2.1.3] - 2026-12-15',
     sections: [
       {
@@ -3171,6 +3212,47 @@ const changelogReleasesEn: ChangelogRelease[] = [
 ];
 
 const changelogReleasesZhCN: ChangelogRelease[] = [
+  {
+    version: '[2.1.4] - 2026-12-16',
+    sections: [
+      {
+        title: '新增功能',
+        items: [
+          '**资源监控：** 新增概览与趋势视图切换，支持查看 CPU、内存、磁盘使用率及网络速率历史曲线，并可选择磁盘挂载点与网卡。',
+          '**资源监控：** 历史曲线时间窗口随采样间隔自动调整，最短为 60 秒。',
+        ],
+      },
+      {
+        title: '问题修复',
+        items: [
+          '**SSH：** 修复 Dropbear 设备在资源监控采集时可能断开 SSH 连接的问题，改用标准输入传递采集脚本。',
+          '**macOS 终端：** 修复 Caps Lock 大写锁定状态处理，完善终端输入及 Kitty 键盘协议状态报告。',
+          '**macOS 终端：** 修复 Option 作为 Meta 的设置未被正确遵循的问题，区分 Meta 快捷键与原生 Option 字符组合输入。',
+          '**备份恢复：** 修复加密备份导入或导出时空密码经回车或点击确认提交后错误提示不稳定的问题；保留对话框、输入焦点和已选导入文件，重新输入时清除错误。',
+          '**资源监控：** 区分无效内存、磁盘采样与真实零使用率，缺失采样时在曲线上保留断点。',
+        ],
+      },
+      {
+        title: '界面与交互优化',
+        items: [
+          '**连接编辑器：** 导航按钮悬停时显示手型光标。',
+          '**资源监控：** 优化资源卡片与趋势图坐标对齐，在工作区布局中记住所选视图模式。',
+        ],
+      },
+      {
+        title: '文档与国际化',
+        items: [
+          '更新七种语言的资源监控界面及加密备份密码提示文案。',
+        ],
+      },
+      {
+        title: '贡献者',
+        items: [
+          '@cpf23333: 修复加密备份空密码的行内错误提示（PR #1550）。',
+        ],
+      },
+    ],
+  },
   {
     version: '[2.1.3] - 2026-12-15',
     sections: [
