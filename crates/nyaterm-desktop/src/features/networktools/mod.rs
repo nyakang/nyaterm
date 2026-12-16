@@ -131,11 +131,13 @@ impl NyaTermApp {
 
     fn drain_port_scan_events(&mut self) -> bool {
         let state = &mut self.networktools.port_scan;
-        let Some(runner) = state.runner() else {
-            return false;
-        };
-        let events = runner.take_events();
-        state.apply_events(events)
+        let events = state
+            .runner()
+            .map(|runner| runner.take_events())
+            .unwrap_or_default();
+        let changed = state.apply_events(events);
+        // Keep the header clock moving even on a tick with no port results.
+        state.tick_elapsed() || changed
     }
 
     fn drain_host_scan_events(&mut self) -> bool {
@@ -149,32 +151,31 @@ impl NyaTermApp {
         if let Some(runner) = state.deep_runner() {
             events.extend(runner.take_events());
         }
-        state.apply_events(events)
+        let changed = state.apply_events(events);
+        // Keep the header clock moving even on a tick with no host results.
+        state.tick_elapsed() || changed
     }
 
     fn drain_ping_events(&mut self, _cx: &mut Context<Self>) -> bool {
         let state = &mut self.networktools.ping;
+        let mut changed = state.tick_elapsed();
         let Some(runner) = state.runner.as_ref() else {
-            return false;
+            return changed;
         };
         let events = runner.take_events();
-        if events.is_empty() {
-            return false;
-        }
-        let mut changed = false;
         for event in events {
             match event {
                 PingEvent::Result(r) => {
                     state.results.insert(r.ip.clone(), r);
                     changed = true;
                 }
-                PingEvent::RoundDone(e) => {
-                    state.last_elapsed_ms = e.elapsed_ms;
-                    changed = true;
-                }
+                // The header clock is driven from the run start; a finished
+                // round must not pull it back to that round's duration.
+                PingEvent::RoundDone(_) => {}
                 PingEvent::BatchDone(_) => {
                     state.running = false;
                     state.runner = None;
+                    state.finish_clock();
                     changed = true;
                 }
             }
@@ -226,7 +227,7 @@ impl NyaTermApp {
                 state.continuous = continuous;
                 state.running = true;
                 state.runner = Some(runner);
-                state.last_elapsed_ms = 0;
+                state.start_clock();
             }
             Err(e) => {
                 tracing::warn!("ping sweep start failed: {e}");
@@ -240,6 +241,7 @@ impl NyaTermApp {
         let state = &mut self.networktools.ping;
         state.stop_runner();
         state.running = false;
+        state.finish_clock();
         cx.notify();
     }
 
@@ -316,6 +318,26 @@ impl NyaTermApp {
 
         let app = cx.entity();
         cx.defer(move |cx| open_port_scan_window_now(app, cx));
+    }
+
+    /// Open the network scan for one host seen by the ping sweep: fill its
+    /// target draft and start scanning right away. The window is raised when it
+    /// is already open, and the request reaches it through the state snapshot.
+    pub(in crate::features) fn open_host_scan_for(&mut self, ip: &str, cx: &mut Context<Self>) {
+        self.networktools.host_scan.request_target(ip);
+        self.open_host_scan_window(cx);
+        let config = self.networktools.host_scan.config.clone().sanitized();
+        self.begin_host_scan(vec![ip.to_string()], config, cx);
+    }
+
+    /// Open the port scan for one host seen by the ping sweep and fill its host
+    /// field. The scan itself waits for the user's port group choice.
+    pub(in crate::features) fn open_port_scan_for(&mut self, ip: &str, cx: &mut Context<Self>) {
+        self.networktools.port_scan.request_host(ip);
+        self.open_port_scan_window(cx);
+        // Wake an already-open window so it applies the request; a window that
+        // opens later seeds its field from the saved host instead.
+        cx.notify();
     }
 
     /// Start the port scan the window is configured for. The host, group and

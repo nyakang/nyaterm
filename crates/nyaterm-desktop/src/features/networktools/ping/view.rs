@@ -23,7 +23,7 @@ use crate::features::view_widgets::{
     child_window_root, focus_child_window_shell_if_idle,
 };
 
-use super::grid::render_ping_grid;
+use super::grid::{PingGridActions, render_ping_grid};
 
 const DRAWER_INPUT_HEIGHT: f32 = 140.0;
 const PARAM_FIELD_WIDTH: f32 = 112.0;
@@ -370,6 +370,22 @@ impl Render for PingWindow {
         let elapsed = ping_snap.last_elapsed_ms;
         let results_vec: Vec<(String, PingResult)> = ping_snap.results.into_iter().collect();
 
+        // ---- Reachable cell menu: hand the address to another diagnostic tool ----
+        let grid_actions = PingGridActions {
+            network_scan: {
+                let app = app_entity.clone();
+                Rc::new(move |ip: String, cx: &mut App| {
+                    app.update(cx, |app, cx| app.open_host_scan_for(&ip, cx));
+                })
+            },
+            port_scan: {
+                let app = app_entity.clone();
+                Rc::new(move |ip: String, cx: &mut App| {
+                    app.update(cx, |app, cx| app.open_port_scan_for(&ip, cx));
+                })
+            },
+        };
+
         let title = t!("networktools.ping.title").to_string();
         window.set_window_title(&title);
         focus_child_window_shell_if_idle(&self.focus, window, cx);
@@ -504,6 +520,7 @@ impl Render for PingWindow {
                     palette,
                     targets,
                     results_vec,
+                    &grid_actions,
                 )),
             ),
         );

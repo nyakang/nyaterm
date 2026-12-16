@@ -88,6 +88,9 @@ pub struct PortScanWindow {
     editor_error: Option<String>,
     /// Set when a full-range scan asked for confirmation.
     confirm_all: bool,
+    /// Generation of the host request already applied to the field, so a host
+    /// pushed in from another tool is applied exactly once.
+    applied_host_request: u64,
     /// Locale the input placeholders were built for.
     locale: String,
     rows_scroll: UniformListScrollHandle,
@@ -115,6 +118,15 @@ impl PortScanWindow {
                 groups_fingerprint(settings, &locale),
             )
         };
+        // A host request that opened this window is already reflected by the
+        // seeded field, so it must not be applied a second time here.
+        let applied_host_request = app
+            .read(cx)
+            .networktools
+            .port_scan
+            .host_request
+            .as_ref()
+            .map_or(0, |(id, _)| *id);
         let host_input = cx.new(|cx| {
             NyaInputState::new(cx, host)
                 .placeholder(t!("networktools.portScan.hostPlaceholder").to_string())
@@ -171,8 +183,9 @@ impl PortScanWindow {
                 this.confirm_all = false;
                 cx.notify();
             });
-        let app_subscription = cx.observe(&app, |this, _, cx| {
+        let app_subscription = cx.observe(&app, |this, app, cx| {
             this.sync_locale(cx);
+            this.apply_host_request(&app, cx);
             cx.notify();
         });
         // A single-line field reports Enter through `Submitted`; the port editor
@@ -198,6 +211,7 @@ impl PortScanWindow {
             editor_name,
             editor_error: None,
             confirm_all: false,
+            applied_host_request,
             locale,
             rows_scroll: UniformListScrollHandle::new(),
             _app_subscription: app_subscription,
@@ -235,6 +249,22 @@ impl PortScanWindow {
                 cx,
             );
         });
+    }
+
+    /// Put a host chosen in another tool (the ping sweep) into the host field.
+    /// The generation keeps later app notifications from overwriting what the
+    /// user typed afterwards.
+    fn apply_host_request(&mut self, app: &Entity<NyaTermApp>, cx: &mut Context<Self>) {
+        let request = app.read(cx).networktools.port_scan.host_request.clone();
+        let Some((id, host)) = request else {
+            return;
+        };
+        if id == self.applied_host_request {
+            return;
+        }
+        self.applied_host_request = id;
+        self.host_input
+            .update(cx, |state, cx| state.set_content(&host, cx));
     }
 
     /// Push what the form currently shows into the authoritative state, so the
