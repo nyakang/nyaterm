@@ -9,17 +9,25 @@
 //! Every mutable map here is keyed by [`NetworkToolKind`], so adding a service
 //! never shares a draft, window slot, error or transfer row with another one.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::net::Ipv4Addr;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, sync_channel};
+use std::time::Instant;
 
 use gpui::Task;
+use nyaterm_core::models::host_scan::host_scan_ports;
 use nyaterm_core::models::networktools::{
     FtpSettings, HttpSettings, NetworkToolsSettings, TftpSettings,
+};
+use nyaterm_transport::host_scan::{
+    HostScanConfig, HostScanEvent, HostScanHostUpdate, HostScanRunner,
 };
 use nyaterm_transport::networktools::{
     NetworkToolEvent, NetworkToolKind, NetworkToolStatus, TransferSnapshot,
 };
 use nyaterm_transport::ping::{PingResult, PingSweepConfig, PingSweepRunner};
+use nyaterm_transport::tcp_probe::PortState;
 use nyaterm_ui::{ChildWindowSlot, NyaWindowHandle};
 
 use super::common::form::BindOption;
@@ -158,6 +166,335 @@ impl Clone for PingState {
     }
 }
 
+/// One host in the scan table.
+///
+/// Only hosts that answered become rows. The protocol columns are the ports the
+/// scan probed; everything a deep scan finds beyond them is collected in
+/// `other_ports`, which stays `None` until a deep scan has actually run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostScanRow {
+    pub ip: Ipv4Addr,
+    /// Whether the host answered at all. Silent hosts are kept so the status
+    /// line can report how many were probed, but they are never displayed.
+    pub alive: bool,
+    pub mac: Option<String>,
+    pub hostname: Option<String>,
+    /// Probed protocol ports with their state, ascending by port.
+    pub ports: Vec<(u16, PortState)>,
+    /// Open ports a deep scan found that are not protocol columns.
+    pub other_ports: Option<Vec<u16>>,
+    /// `Some((probed, total))` while this host's deep scan is in flight.
+    pub deep_progress: Option<(u32, u32)>,
+    pub rtt_ms: Option<u64>,
+    /// The value is still being looked up, so the cell must not be drawn like a
+    /// final "there is none": the user cannot tell a slow answer from no answer
+    /// otherwise.
+    pub mac_pending: bool,
+    pub name_pending: bool,
+    pub ports_pending: bool,
+}
+
+impl HostScanRow {
+    /// A row for the first message about a host. `name_expected` mirrors whether
+    /// the run will ask for a reverse lookup, because only then is the name
+    /// pending rather than absent.
+    fn from_update(update: &HostScanHostUpdate, name_expected: bool) -> Self {
+        Self {
+            ip: update.ip,
+            alive: update.alive,
+            mac: update.mac.clone(),
+            hostname: update.hostname.clone(),
+            ports: update.ports.clone(),
+            other_ports: None,
+            deep_progress: None,
+            rtt_ms: update.rtt_ms,
+            mac_pending: update.mac.is_none(),
+            name_pending: update.alive && name_expected,
+            ports_pending: !update.complete,
+        }
+    }
+
+    /// Fold a later message about a host that already has a row: the partial
+    /// announcement of a live host, or the final result that completes it.
+    ///
+    /// Everything a deep scan and the resolvers own is preserved, so a running
+    /// deep scan or an answered name is never undone by a port result.
+    fn merge_scan(&mut self, update: &HostScanHostUpdate) {
+        self.alive |= update.alive;
+        if let Some(mac) = update.mac.clone() {
+            self.mac = Some(mac);
+            self.mac_pending = false;
+        }
+        if update.rtt_ms.is_some() {
+            self.rtt_ms = update.rtt_ms;
+        }
+        self.ports = update.ports.clone();
+        self.ports_pending = !update.complete;
+    }
+
+    pub fn port_state(&self, port: u16) -> Option<PortState> {
+        self.ports
+            .iter()
+            .find(|(probed, _)| *probed == port)
+            .map(|(_, state)| *state)
+    }
+
+    /// Fold a deep scan result into this row. A protocol port that the deep scan
+    /// found open wins over the earlier filtered state; everything else is an
+    /// "other port".
+    fn merge_deep(&mut self, update: &HostScanHostUpdate) {
+        let mut others = self.other_ports.take().unwrap_or_default();
+        for (port, state) in update.ports.iter() {
+            if !state.is_open() {
+                continue;
+            }
+            if let Some(entry) = self.ports.iter_mut().find(|(probed, _)| probed == port) {
+                entry.1 = PortState::Open;
+            } else if !others.contains(port) {
+                others.push(*port);
+            }
+        }
+        others.sort_unstable();
+        // A finished deep scan is recorded even when it found nothing, so the
+        // cell can tell "not scanned" from "scanned, nothing extra".
+        self.other_ports = Some(others);
+        self.deep_progress = None;
+    }
+}
+
+/// Network scan state.
+///
+/// The runner publishes events; this state folds them into rows. Rows are
+/// republished as one `Arc<[HostScanRow]>` snapshot so a 65 000-host sweep never
+/// deep-copies the table per frame.
+#[derive(Default)]
+pub struct HostScanState {
+    pub window: ChildWindowSlot,
+    runner: Option<HostScanRunner>,
+    deep_runner: Option<HostScanRunner>,
+    /// Every probed host, keyed for a stable IP order. Rows are the alive subset.
+    pending: BTreeMap<Ipv4Addr, HostScanRow>,
+    /// Alive rows in IP order; only the `Arc` is cloned when rendering.
+    pub rows: Arc<[HostScanRow]>,
+    pub targets: Vec<String>,
+    pub config: HostScanConfig,
+    pub running: bool,
+    /// The host a deep scan is currently running for.
+    pub deep_ip: Option<Ipv4Addr>,
+    /// Hosts that finished probing, and how many of them answered.
+    pub probed: usize,
+    pub alive: usize,
+    pub elapsed_ms: u64,
+    started_at: Option<Instant>,
+    pub last_error: Option<String>,
+}
+
+impl HostScanState {
+    pub fn is_open(&self) -> bool {
+        self.window.is_open()
+    }
+    pub fn is_open_or_pending(&self) -> bool {
+        self.window.is_open_or_pending()
+    }
+    pub fn begin_open(&mut self) -> bool {
+        self.window.begin_open()
+    }
+    pub fn cancel_open(&mut self) {
+        self.window.cancel_open();
+    }
+    pub fn finish_open(&mut self, handle: NyaWindowHandle) {
+        self.window.finish_open(handle);
+    }
+
+    /// The live standard runner, for the event pump to drain.
+    pub fn runner(&self) -> Option<&HostScanRunner> {
+        self.runner.as_ref()
+    }
+
+    /// The live deep-scan runner, for the event pump to drain.
+    pub fn deep_runner(&self) -> Option<&HostScanRunner> {
+        self.deep_runner.as_ref()
+    }
+
+    /// Start a standard scan. Any previous run is stopped first, so only one
+    /// standard runner exists at a time.
+    pub fn start(&mut self, targets: Vec<String>, config: HostScanConfig) -> Result<(), String> {
+        self.stop();
+        let ports = host_scan_ports()
+            .iter()
+            .map(|(port, _)| *port)
+            .collect::<Vec<_>>();
+        let runner = HostScanRunner::start(targets.clone(), ports, config.clone(), false)?;
+        self.targets = targets;
+        self.config = config;
+        self.pending.clear();
+        self.rows = Arc::from(Vec::new());
+        self.probed = 0;
+        self.alive = 0;
+        self.elapsed_ms = 0;
+        self.last_error = None;
+        self.started_at = Some(Instant::now());
+        self.runner = Some(runner);
+        self.running = true;
+        Ok(())
+    }
+
+    /// Stop the standard scan. Dropping the runner joins its workers, which
+    /// leave at their next task boundary, so this blocks for at most one probe
+    /// timeout.
+    pub fn stop(&mut self) {
+        if let Some(runner) = self.runner.as_ref() {
+            runner.stop();
+        }
+        self.running = false;
+        if let Some(started) = self.started_at.take() {
+            self.elapsed_ms = started.elapsed().as_millis() as u64;
+        }
+        self.runner = None;
+    }
+
+    /// Scan every port of one host that is already in the table.
+    ///
+    /// This is a separate run because it is slow, on demand and per row; its
+    /// results merge into the same row instead of replacing it.
+    pub fn start_deep(&mut self, ip: Ipv4Addr, config: HostScanConfig) -> Result<(), String> {
+        self.stop_deep();
+        let config = HostScanConfig {
+            // A deep scan is about ports: no ICMP, no names, and the widest
+            // pool with the shortest timeout so a full range stays bounded.
+            ping: false,
+            resolve_names: false,
+            concurrency: HostScanConfig::MAX_CONCURRENCY,
+            connect_timeout_ms: 300,
+            ..config
+        }
+        .sanitized();
+        let ports = (1..=u16::MAX).collect::<Vec<_>>();
+        let runner = HostScanRunner::start(vec![ip.to_string()], ports, config, true)?;
+        self.deep_runner = Some(runner);
+        self.deep_ip = Some(ip);
+        if let Some(row) = self.pending.get_mut(&ip) {
+            row.deep_progress = Some((0, u32::from(u16::MAX)));
+        }
+        self.rebuild_rows();
+        Ok(())
+    }
+
+    pub fn stop_deep(&mut self) {
+        if let Some(runner) = self.deep_runner.as_ref() {
+            runner.stop();
+        }
+        self.deep_runner = None;
+        if let Some(ip) = self.deep_ip.take()
+            && let Some(row) = self.pending.get_mut(&ip)
+        {
+            row.deep_progress = None;
+        }
+        self.rebuild_rows();
+    }
+
+    /// Fold a batch of runner events into the table. Returns whether anything
+    /// changed, so the caller can skip a repaint.
+    pub fn apply_events(&mut self, events: Vec<HostScanEvent>) -> bool {
+        if events.is_empty() {
+            return false;
+        }
+        let name_expected = self.config.resolve_names;
+        for event in events {
+            match event {
+                HostScanEvent::Host(update) => {
+                    let ip = update.ip;
+                    if update.deep {
+                        if let Some(row) = self.pending.get_mut(&ip) {
+                            row.merge_deep(&update);
+                        }
+                    } else if let Some(row) = self.pending.get_mut(&ip) {
+                        row.merge_scan(&update);
+                    } else {
+                        self.pending
+                            .insert(ip, HostScanRow::from_update(&update, name_expected));
+                    }
+                }
+                HostScanEvent::HostName { ip, hostname } => {
+                    if let Some(row) = self.pending.get_mut(&ip) {
+                        if row.hostname.is_none() {
+                            row.hostname = hostname;
+                        }
+                        // A negative answer is an answer: the cell stops being
+                        // pending even though it still shows a dash.
+                        row.name_pending = false;
+                    }
+                }
+                HostScanEvent::Neighbor { ip, mac } => {
+                    // The system only learns a neighbour address after it
+                    // answered an ARP request, so this is both the host's MAC
+                    // and proof it exists — the row may not have been projected
+                    // at all when its ports and ICMP stayed silent.
+                    if let Some(row) = self.pending.get_mut(&ip) {
+                        row.alive = true;
+                        row.mac = Some(mac);
+                        row.mac_pending = false;
+                    }
+                }
+                HostScanEvent::Progress {
+                    ip, probed, total, ..
+                } => {
+                    if let Some(row) = self.pending.get_mut(&ip) {
+                        row.deep_progress = Some((probed, total));
+                    }
+                }
+                HostScanEvent::Done { deep } => {
+                    if deep {
+                        self.deep_runner = None;
+                        if let Some(ip) = self.deep_ip.take()
+                            && let Some(row) = self.pending.get_mut(&ip)
+                        {
+                            row.deep_progress = None;
+                        }
+                    } else {
+                        self.runner = None;
+                        self.running = false;
+                        if let Some(started) = self.started_at.take() {
+                            self.elapsed_ms = started.elapsed().as_millis() as u64;
+                        }
+                        // Whatever has not arrived by now never will: the run has
+                        // ended and its channel is about to be dropped. Leaving a
+                        // cell pending forever would claim a scan is still going.
+                        for row in self.pending.values_mut() {
+                            row.mac_pending = false;
+                            row.name_pending = false;
+                            row.ports_pending = false;
+                        }
+                    }
+                }
+            }
+        }
+        self.rebuild_rows();
+        true
+    }
+
+    /// Republish the alive rows as one snapshot.
+    fn rebuild_rows(&mut self) {
+        self.probed = self.pending.len();
+        self.rows = self
+            .pending
+            .values()
+            .filter(|row| row.alive)
+            .cloned()
+            .collect::<Vec<_>>()
+            .into();
+        self.alive = self.rows.len();
+    }
+
+    /// Close the window and stop both runs.
+    pub fn close(&mut self) {
+        self.window.cancel_open();
+        self.window = ChildWindowSlot::default();
+        self.stop();
+        self.stop_deep();
+    }
+}
+
 pub(in crate::features) struct NetworkToolsFeatureState {
     settings: NetworkToolsSettings,
     /// Per-service editable snapshot, populated when its window opens.
@@ -183,6 +520,8 @@ pub(in crate::features) struct NetworkToolsFeatureState {
     status_messages: HashMap<NetworkToolKind, String>,
     // Ping sweep (diagnostic tool, not a listening service)
     pub ping: PingState,
+    // Network scan (diagnostic tool, not a listening service)
+    pub host_scan: HostScanState,
 }
 
 impl NetworkToolsFeatureState {
@@ -214,6 +553,7 @@ impl NetworkToolsFeatureState {
             root_dir_probes: HashMap::new(),
             status_messages,
             ping: PingState::default(),
+            host_scan: HostScanState::default(),
         }
     }
 
@@ -685,9 +1025,29 @@ impl Drop for NetworkToolsFeatureState {
 #[cfg(test)]
 mod tests {
     use nyaterm_core::models::networktools::{NetworkToolsSettings, TftpSettings};
+    use nyaterm_transport::host_scan::{HostScanEvent, HostScanHostUpdate};
     use nyaterm_transport::networktools::{NetworkToolKind, TransferDirection, TransferSnapshot};
+    use nyaterm_transport::tcp_probe::PortState;
+    use std::net::Ipv4Addr;
 
     use super::NetworkToolsFeatureState;
+
+    fn host_update(ip: Ipv4Addr, alive: bool, ports: Vec<(u16, PortState)>) -> HostScanHostUpdate {
+        HostScanHostUpdate {
+            ip,
+            alive,
+            rtt_ms: None,
+            mac: None,
+            hostname: None,
+            ports,
+            complete: true,
+            deep: false,
+        }
+    }
+
+    fn scan_state() -> super::HostScanState {
+        super::HostScanState::default()
+    }
 
     fn state() -> NetworkToolsFeatureState {
         NetworkToolsFeatureState::new(NetworkToolsSettings::default())
@@ -927,5 +1287,213 @@ mod tests {
         );
         state.apply_runtime_snapshot(snapshot);
         assert!(state.transfers(kind).is_empty());
+    }
+
+    #[test]
+    fn a_neighbour_entry_reveals_a_host_that_answered_no_probe() {
+        let mut scan = scan_state();
+        let ip = Ipv4Addr::new(10, 0, 0, 4);
+        scan.apply_events(vec![HostScanEvent::Host(host_update(
+            ip,
+            false,
+            vec![(22, PortState::Filtered)],
+        ))]);
+        assert!(scan.rows.is_empty(), "a silent host is not projected");
+
+        scan.apply_events(vec![HostScanEvent::Neighbor {
+            ip,
+            mac: "AA:BB:CC:DD:EE:FF".to_string(),
+        }]);
+        assert_eq!(scan.rows.len(), 1, "answering ARP proves the host exists");
+        assert_eq!(scan.rows[0].mac.as_deref(), Some("AA:BB:CC:DD:EE:FF"));
+
+        // The same entry reported twice changes nothing.
+        let unchanged = scan.apply_events(vec![HostScanEvent::Neighbor {
+            ip,
+            mac: "AA:BB:CC:DD:EE:FF".to_string(),
+        }]);
+        assert!(unchanged);
+        assert_eq!(scan.rows.len(), 1);
+    }
+
+    #[test]
+    fn a_neighbour_entry_for_an_unscanned_address_adds_no_row() {
+        let mut scan = scan_state();
+        scan.apply_events(vec![HostScanEvent::Neighbor {
+            ip: Ipv4Addr::new(10, 0, 0, 9),
+            mac: "AA:BB:CC:DD:EE:FF".to_string(),
+        }]);
+        assert!(scan.rows.is_empty());
+        assert_eq!(scan.probed, 0);
+    }
+
+    #[test]
+    fn a_provisional_host_keeps_its_cells_pending_until_the_results_arrive() {
+        let mut scan = scan_state();
+        let ip = Ipv4Addr::new(10, 0, 0, 6);
+        scan.apply_events(vec![HostScanEvent::Host(HostScanHostUpdate {
+            ports: vec![(22, PortState::Open)],
+            complete: false,
+            ..host_update(ip, true, Vec::new())
+        })]);
+        let row = &scan.rows[0];
+        assert!(row.ports_pending, "the remaining ports are still probing");
+        assert!(row.mac_pending, "no neighbour entry yet");
+        assert!(row.name_pending, "the resolver has not answered yet");
+
+        scan.apply_events(vec![
+            HostScanEvent::Host(host_update(
+                ip,
+                true,
+                vec![(22, PortState::Open), (80, PortState::Filtered)],
+            )),
+            HostScanEvent::HostName { ip, hostname: None },
+            HostScanEvent::Neighbor {
+                ip,
+                mac: "AA:BB:CC:DD:EE:FF".to_string(),
+            },
+        ]);
+        let row = &scan.rows[0];
+        assert!(!row.ports_pending);
+        assert!(
+            !row.name_pending,
+            "an address without a name is an answer, not a pending cell"
+        );
+        assert!(!row.mac_pending);
+        assert_eq!(row.mac.as_deref(), Some("AA:BB:CC:DD:EE:FF"));
+        assert_eq!(
+            row.ports.len(),
+            2,
+            "the final result replaces the partial one"
+        );
+    }
+
+    #[test]
+    fn ending_the_run_settles_every_pending_cell() {
+        let mut scan = scan_state();
+        let ip = Ipv4Addr::new(10, 0, 0, 7);
+        scan.apply_events(vec![HostScanEvent::Host(HostScanHostUpdate {
+            ports: vec![(22, PortState::Open)],
+            complete: false,
+            ..host_update(ip, true, Vec::new())
+        })]);
+        scan.apply_events(vec![HostScanEvent::Done { deep: false }]);
+        let row = &scan.rows[0];
+        assert!(!row.ports_pending && !row.mac_pending && !row.name_pending);
+        assert_eq!(row.mac, None, "no MAC found reads as unknown, not pending");
+        assert_eq!(row.hostname, None);
+    }
+
+    #[test]
+    fn scan_rows_keep_only_the_hosts_that_answered() {
+        let mut scan = scan_state();
+        assert!(scan.apply_events(vec![
+            HostScanEvent::Host(host_update(
+                Ipv4Addr::new(10, 0, 0, 2),
+                true,
+                vec![(22, PortState::Open)],
+            )),
+            HostScanEvent::Host(host_update(
+                Ipv4Addr::new(10, 0, 0, 1),
+                true,
+                vec![(22, PortState::Closed)],
+            )),
+            HostScanEvent::Host(host_update(
+                Ipv4Addr::new(10, 0, 0, 3),
+                false,
+                vec![(22, PortState::Filtered)],
+            )),
+        ]));
+        assert_eq!(scan.probed, 3, "a silent host is still counted as probed");
+        assert_eq!(scan.alive, 2);
+        assert_eq!(
+            scan.rows.iter().map(|row| row.ip).collect::<Vec<_>>(),
+            vec![Ipv4Addr::new(10, 0, 0, 1), Ipv4Addr::new(10, 0, 0, 2)],
+            "rows are IP ordered regardless of arrival order"
+        );
+    }
+
+    #[test]
+    fn a_late_name_fills_the_row_it_belongs_to() {
+        let mut scan = scan_state();
+        let ip = Ipv4Addr::new(10, 0, 0, 1);
+        scan.apply_events(vec![HostScanEvent::Host(host_update(
+            ip,
+            true,
+            vec![(22, PortState::Open)],
+        ))]);
+        assert_eq!(scan.rows[0].hostname, None);
+        scan.apply_events(vec![
+            HostScanEvent::HostName {
+                ip,
+                hostname: Some("build-01".to_string()),
+            },
+            HostScanEvent::HostName {
+                ip: Ipv4Addr::new(10, 0, 0, 9),
+                hostname: Some("elsewhere".to_string()),
+            },
+        ]);
+        assert_eq!(scan.rows[0].hostname.as_deref(), Some("build-01"));
+        assert_eq!(scan.rows.len(), 1, "an unknown address adds no row");
+    }
+
+    #[test]
+    fn a_deep_scan_lights_up_protocol_columns_and_collects_other_ports() {
+        let mut scan = scan_state();
+        let ip = Ipv4Addr::new(10, 0, 0, 1);
+        scan.apply_events(vec![HostScanEvent::Host(host_update(
+            ip,
+            true,
+            vec![(22, PortState::Filtered), (23, PortState::Filtered)],
+        ))]);
+        scan.apply_events(vec![HostScanEvent::Host(HostScanHostUpdate {
+            deep: true,
+            ports: vec![
+                (22, PortState::Open),
+                (443, PortState::Open),
+                (8080, PortState::Open),
+            ],
+            ..host_update(ip, true, Vec::new())
+        })]);
+
+        let row = &scan.rows[0];
+        assert_eq!(row.port_state(22), Some(PortState::Open));
+        assert_eq!(row.port_state(23), Some(PortState::Filtered));
+        assert_eq!(
+            row.other_ports.as_deref(),
+            Some([443u16, 8080].as_slice()),
+            "protocol ports stay in their column and the rest are collected"
+        );
+        assert_eq!(row.deep_progress, None, "a finished detail clears progress");
+    }
+
+    #[test]
+    fn deep_scan_progress_and_completion_clear_the_running_marker() {
+        let mut scan = scan_state();
+        let ip = Ipv4Addr::new(10, 0, 0, 1);
+        scan.apply_events(vec![HostScanEvent::Host(host_update(
+            ip,
+            true,
+            vec![(22, PortState::Open)],
+        ))]);
+        scan.apply_events(vec![HostScanEvent::Progress {
+            ip,
+            probed: 2048,
+            total: 65_535,
+            open_ports: 1,
+        }]);
+        assert_eq!(scan.rows[0].deep_progress, Some((2048, 65_535)));
+        scan.apply_events(vec![HostScanEvent::Done { deep: true }]);
+        assert_eq!(scan.rows[0].deep_progress, None);
+    }
+
+    #[test]
+    fn a_finished_standard_scan_stops_running_and_records_its_elapsed_time() {
+        let mut scan = scan_state();
+        scan.running = true;
+        scan.started_at = Some(std::time::Instant::now());
+        assert!(scan.apply_events(vec![HostScanEvent::Done { deep: false }]));
+        assert!(!scan.running);
+        assert!(scan.started_at.is_none());
     }
 }

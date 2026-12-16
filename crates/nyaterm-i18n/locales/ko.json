@@ -2464,6 +2464,68 @@
     "ungroupedConnections": "그룹 없음"
   },
   "networktools": {
+    "hostScan": {
+      "title": "네트워크 스캔",
+      "panel": {
+        "open": "네트워크 스캔",
+        "openDesc": "서브넷의 활성 호스트와 열린 서비스 검색"
+      },
+      "status": {
+        "running": "스캔 중…",
+        "idle": "중지됨"
+      },
+      "header": {
+        "addTargets": "+ 대상 추가",
+        "start": "스캔",
+        "stop": "중지",
+        "alive": "응답",
+        "probed": "검사",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "pingFirst": "ICMP 로도 확인",
+        "timeout": "포트 제한 시간 (ms)",
+        "targetTimeout": "ICMP 제한 시간 (ms)",
+        "concurrency": "동시 실행 수"
+      },
+      "drawer": {
+        "formTarget": "주소 목록 (한 줄에 하나)\nCIDR·범위·단일 IP 지원",
+        "insertLocalIps": "로컬 NIC IP 삽입",
+        "start": "시작",
+        "cancel": "취소"
+      },
+      "columns": {
+        "ip": "IP 주소",
+        "mac": "MAC",
+        "name": "이름",
+        "otherPorts": "기타 포트",
+        "deepScan": "정밀 스캔"
+      },
+      "cell": {
+        "closed": "연결 거부 (RST): 호스트는 살아 있음",
+        "filtered": "응답 없음: 방화벽에서 차단되었거나 도달 불가",
+        "pending": "검사 중…"
+      },
+      "name": {
+        "unresolved": "호스트 이름을 확인하지 못했습니다"
+      },
+      "mac": {
+        "unresolved": "이웃 테이블에 항목이 없습니다",
+        "hint": "2계층 다음 홉 주소: 같은 서브넷이면 호스트 자체, 아니면 게이트웨이의 MAC"
+      },
+      "addConnection": "%{protocol} 연결 만들기",
+      "openExisting": "기존 연결 %{name} 열기",
+      "openedExisting": "기존 연결 %{name}을(를) 열었습니다",
+      "deepScan": {
+        "start": "모든 포트 스캔",
+        "running": "%{ip} 스캔 중",
+        "done": "다시 스캔",
+        "cancel": "정밀 스캔 취소",
+        "confirmTitle": "모든 포트 정밀 스캔",
+        "confirmBody": "%{ip} 의 1~65535 포트에 차례로 연결합니다. 대상과 방화벽에 많은 연결 기록이 남고 몇 분이 걸릴 수 있습니다."
+      },
+      "empty": "아직 응답한 호스트가 없습니다. 서브넷에 장치가 있다면 방화벽에서 차단되었을 수 있으니 대상과 ICMP/포트 설정을 확인하세요."
+    },
     "common": {
       "panel": {
         "listening": "%{addr}에서 수신 중",

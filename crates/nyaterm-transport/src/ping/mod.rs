@@ -15,6 +15,9 @@ mod platform;
 mod sweep;
 
 pub use ip_parse::parse_targets;
+/// Shared with the network scan's liveness probe so both tools use one ICMP
+/// implementation.
+pub(crate) use platform::ping_one;
 pub use sweep::{
     PingBatchDone, PingEvent, PingResult, PingRoundDone, PingSweepConfig, PingSweepRunner,
     get_recommended_concurrency,
