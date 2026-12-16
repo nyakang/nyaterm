@@ -639,6 +639,8 @@ impl NyaTermApp {
         };
         let display_name = self.session.display_name_by_info(&session);
         self.ai.select_chat_mention(session.id, display_name);
+        let draft = self.ai.chat_prompt_draft().to_string();
+        self.reset_text_input("ai.chat.prompt", &draft, cx);
         self.defer_ai_panel_snapshot_flush(cx);
     }
 
@@ -705,24 +707,37 @@ impl NyaTermApp {
         event: &KeyDownEvent,
         cx: &mut Context<Self>,
     ) -> bool {
+        let keystroke = &event.keystroke;
+        if keystroke.modifiers.platform || keystroke.modifiers.alt || keystroke.modifiers.control {
+            return false;
+        }
+        // The textarea already emitted Submitted. Stop the propagated Enter
+        // before text input can insert a newline over the accepted completion.
+        if keystroke.key == "enter" && !keystroke.modifiers.shift {
+            return true;
+        }
+        self.handle_ai_prompt_key(&keystroke.key, cx)
+    }
+
+    pub(in crate::features::ai) fn handle_ai_prompt_key(
+        &mut self,
+        key: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.ai.chat_or_agent_is_running() || !self.ai.settings_enabled() {
             self.ai.hide_chat_mention();
             self.defer_ai_panel_snapshot_flush(cx);
             return false;
         }
-        let keystroke = &event.keystroke;
-        if keystroke.modifiers.platform || keystroke.modifiers.alt || keystroke.modifiers.control {
-            return false;
-        }
 
-        if self.note_key(&keystroke.key, cx) || self.skill_key(&keystroke.key, cx) {
+        if self.note_key(key, cx) || self.skill_key(key, cx) {
             return true;
         }
         // While the @-mention list is open it owns the keys that walk and pick;
         // the box keeps the text either way.
         if self.ai.chat_mention_is_open() {
             let candidate_count = self.ai_mention_candidates().len();
-            match keystroke.key.as_str() {
+            match key {
                 "escape" => {
                     self.ai.close_chat_mention();
                     self.defer_ai_panel_snapshot_flush(cx);
@@ -743,7 +758,7 @@ impl NyaTermApp {
         }
 
         // The input's Submitted event handles Enter after IME composition commits.
-        match keystroke.key.as_str() {
+        match key {
             "escape" => {
                 self.ai.blur_chat_prompt();
                 self.defer_ai_panel_snapshot_flush(cx);
