@@ -72,6 +72,7 @@ zip.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+async-io = "2"
 nyaterm-connections-gpui = { workspace = true, features = ["test-support"] }
 nyaterm-android = { workspace = true, features = ["test-support"] }
 nyaterm-agent-client = { workspace = true, features = ["test-support"] }

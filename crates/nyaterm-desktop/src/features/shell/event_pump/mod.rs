@@ -762,6 +762,10 @@ mod tests {
                 });
         });
         cx.run_until_parked();
+        // Parking GPUI only guarantees submission. Fence the real parser,
+        // then let the event pump consume its reply through the normal wake.
+        cx.read(|cx| app.read(cx).terminal.fence_frame_worker_for_test());
+        cx.run_until_parked();
 
         cx.update_entity(&app, |app, _| {
             assert!(
