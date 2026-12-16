@@ -155,7 +155,7 @@ impl NyaTermApp {
             let metadata = self.session.metadata(&session_id);
             let native_backend = metadata.is_some_and(|metadata| {
                 matches!(&metadata.launch_config, crate::models::SessionLaunchConfig::Rdp(config)
-                    if config.backend == nyaterm_remote_desktop::RdpBackend::Windows)
+                    if config.session.backend == nyaterm_remote_desktop::RdpBackend::Windows)
             });
             let source_connection_id =
                 metadata.and_then(|metadata| metadata.source_connection_id.clone());

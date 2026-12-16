@@ -890,6 +890,9 @@ pub(super) fn toggle_connection_editor_flag(
             editor.rdp_security.administrative_session =
                 !editor.rdp_security.administrative_session;
         }
+        ConnectionEditorToggle::RdpSwapControlCommand => {
+            editor.rdp_swap_control_command = !editor.rdp_swap_control_command;
+        }
         ConnectionEditorToggle::RdpRedirectDrives => {
             editor.rdp_redirection.drives = !editor.rdp_redirection.drives;
         }

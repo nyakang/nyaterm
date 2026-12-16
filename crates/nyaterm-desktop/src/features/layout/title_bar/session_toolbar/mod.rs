@@ -72,7 +72,8 @@ impl NyaTermApp {
             // follow the panel; fixed-size sessions hide the action entirely.
             if matches!(
                 &metadata.launch_config,
-                SessionLaunchConfig::Rdp(config) if config.display.mode == RdpDisplayMode::FitWindow
+                SessionLaunchConfig::Rdp(config)
+                    if config.session.display.mode == RdpDisplayMode::FitWindow
             ) {
                 context.capabilities.refit =
                     Some(state == Some(RemoteDesktopViewState::Connected) && !pending);

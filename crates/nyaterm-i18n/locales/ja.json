@@ -1485,6 +1485,8 @@
     "rdpUseNlaDesc": "接続時に NLA/CredSSP を要求します。NLA なしの TLS 接続を使用する場合にのみ無効にしてください。",
     "rdpAdministrativeSession": "管理セッションを要求",
     "rdpAdministrativeSessionDesc": "管理セッションを要求します。実際の割り当てはサーバーが決定します。",
+    "rdpSwapControlCommand": "Command と Control を入れ替える",
+    "rdpSwapControlCommandDesc": "この RDP セッション中、Command を Control として、Control を Windows キーとして送信します。",
     "rdpWidth": "幅",
     "vncClipboard": "クリップボード",
     "vncClipboardDesc": "Latin-1 テキストのクリップボード更新を同期します。",

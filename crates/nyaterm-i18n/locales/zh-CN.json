@@ -1485,6 +1485,8 @@
     "rdpUseNlaDesc": "连接时要求 NLA/CredSSP。仅在明确需要使用不带 NLA 的 TLS 连接时关闭。",
     "rdpAdministrativeSession": "请求管理会话",
     "rdpAdministrativeSessionDesc": "请求管理会话，实际会话分配由服务端决定。",
+    "rdpSwapControlCommand": "交换 Command 与 Control",
+    "rdpSwapControlCommandDesc": "RDP 会话期间把 Command 发送为 Control，把 Control 发送为 Windows 键。",
     "rdpWidth": "宽度",
     "vncClipboard": "剪贴板",
     "vncClipboardDesc": "同步 Latin-1 文本剪贴板更新。",

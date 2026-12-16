@@ -19,6 +19,7 @@ pub(super) fn restore(editor: &mut ConnectionEditorState, config: ConnectionType
             clipboard,
             redirection,
             reconnect,
+            swap_control_command,
         } => {
             editor.host = host;
             editor.port = port.to_string();
@@ -30,6 +31,7 @@ pub(super) fn restore(editor: &mut ConnectionEditorState, config: ConnectionType
             editor.rdp_clipboard = clipboard;
             editor.rdp_redirection = redirection;
             editor.rdp_reconnect = reconnect;
+            editor.rdp_swap_control_command = swap_control_command;
         }
         ConnectionType::Spice {
             endpoint,
@@ -108,6 +110,7 @@ pub(super) fn build(
                 clipboard: editor.rdp_clipboard.clone(),
                 redirection: editor.rdp_redirection.clone(),
                 reconnect: editor.rdp_reconnect.clone(),
+                swap_control_command: editor.rdp_swap_control_command,
             }
         }
         ConnectionKindTab::Spice => {

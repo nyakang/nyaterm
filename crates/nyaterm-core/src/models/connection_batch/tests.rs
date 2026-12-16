@@ -99,6 +99,7 @@ fn rdp_connection() -> SavedConnection {
             clipboard: Default::default(),
             reconnect: Default::default(),
             redirection: Default::default(),
+            swap_control_command: false,
         },
         ..ssh_connection()
     }

@@ -397,6 +397,8 @@ pub(crate) struct ConnectionEditorState {
     pub(crate) rdp_clipboard: nyaterm_core::RdpClipboardSettings,
     pub(crate) rdp_redirection: nyaterm_core::RdpRedirectionSettings,
     pub(crate) rdp_reconnect: nyaterm_core::RdpReconnectSettings,
+    /// Exchange the physical Command and Control keys on macOS.
+    pub(crate) rdp_swap_control_command: bool,
 
     pub(crate) spice: spice::SpiceEditorDraft,
     pub(crate) vnc_security: nyaterm_core::VncSecuritySettings,

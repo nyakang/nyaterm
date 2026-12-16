@@ -1485,6 +1485,8 @@
     "rdpUseNlaDesc": "Exiger NLA/CredSSP. Désactivez cette option uniquement pour utiliser TLS sans NLA.",
     "rdpAdministrativeSession": "Demander une session d’administration",
     "rdpAdministrativeSessionDesc": "Le serveur détermine l’attribution de la session d’administration.",
+    "rdpSwapControlCommand": "Inverser Command et Control",
+    "rdpSwapControlCommandDesc": "Envoyer Command comme Control et Control comme la touche Windows pendant cette session RDP.",
     "rdpWidth": "Largeur",
     "vncClipboard": "Presse-papiers",
     "vncClipboardDesc": "Synchroniser les mises à jour du presse-papiers texte Latin-1.",

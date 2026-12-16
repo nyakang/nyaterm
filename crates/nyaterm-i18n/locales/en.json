@@ -1485,6 +1485,8 @@
     "rdpUseNlaDesc": "Require NLA/CredSSP. Disable only when you intend to connect using TLS without NLA.",
     "rdpAdministrativeSession": "Request an administrative session",
     "rdpAdministrativeSessionDesc": "Request an administrative session; the server determines the session assignment.",
+    "rdpSwapControlCommand": "Swap Command and Control",
+    "rdpSwapControlCommandDesc": "Send Command as Control and Control as the Windows key while this RDP session is active.",
     "rdpWidth": "Width",
     "vncClipboard": "Clipboard",
     "vncClipboardDesc": "Synchronize Latin-1 text clipboard updates.",

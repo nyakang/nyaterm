@@ -65,7 +65,7 @@ impl NyaTermApp {
                         .is_some_and(|c| c.managed_clipboard)
                     && self.session.metadata(id).is_some_and(|m| {
                         matches!(&m.launch_config,
-                    crate::models::SessionLaunchConfig::Rdp(c) if c.redirection.clipboard)
+                    crate::models::SessionLaunchConfig::Rdp(c) if c.session.redirection.clipboard)
                     })
             })
         };

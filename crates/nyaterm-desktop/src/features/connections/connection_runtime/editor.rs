@@ -296,6 +296,7 @@ impl NyaTermApp {
             rdp_clipboard: RdpClipboardSettings::default(),
             rdp_redirection: nyaterm_core::RdpRedirectionSettings::default(),
             rdp_reconnect: RdpReconnectSettings::default(),
+            rdp_swap_control_command: false,
 
             vnc_security: VncSecuritySettings::default(),
             vnc_display: VncDisplaySettings::default(),
