@@ -67,6 +67,7 @@ struct AuthenticationRejected {
     methods: Vec<MethodKind>,
     partial_success: bool,
     password_accepted: bool,
+    password_sent: bool,
 }
 
 pub(super) async fn authenticate_ssh(
@@ -164,7 +165,9 @@ async fn authenticate_with_selection(
                 .map(SshAuthenticationMaterial::Password)
         });
     let mut methods = Vec::new();
-    if selection.is_none() {
+    // Probe `none` unless a key is configured. A configured password then knows
+    // whether the server offers keyboard-interactive before it is submitted.
+    if !matches!(selection, Some(SshAuthenticationMaterial::Key(_))) {
         let probe = tokio::time::timeout(
             Duration::from_secs(30),
             handle.authenticate_none(config.username.clone()),
@@ -264,11 +267,14 @@ async fn authenticate_with_selection(
             SshAuthenticationMaterial::Password(p) => Some(p.as_ref()),
             _ => None,
         };
-        let interactive_only = password.is_some()
-            && methods.contains(&MethodKind::KeyboardInteractive)
-            && !methods.contains(&MethodKind::Password);
+        // Like OpenSSH, send a password through keyboard-interactive when the
+        // server offers it, also when it offers the password method. Some PAM
+        // stacks (password plus a TOTP code) close the connection right after a
+        // keyboard-interactive login that follows a rejected password attempt.
+        let interactive_first =
+            password.is_some() && methods.contains(&MethodKind::KeyboardInteractive);
         let result = match &material {
-            SshAuthenticationMaterial::Password(_) if interactive_only => None,
+            SshAuthenticationMaterial::Password(_) if interactive_first => None,
             SshAuthenticationMaterial::Password(password) => {
                 Some(authenticate_password(handle, config, password).await?)
             }
@@ -351,6 +357,39 @@ async fn authenticate_with_selection(
                                 &mut completed_factors,
                             )
                             .await;
+                        }
+                        // Keyboard-interactive went first but did not ask for the
+                        // password, for example because the server rejected it at
+                        // once. Like OpenSSH, continue with the password method.
+                        if interactive_first
+                            && !rejection.password_sent
+                            && remaining.contains(&MethodKind::Password)
+                            && let Some(password) = password
+                        {
+                            if let Some(id) = &response_id {
+                                successful_responses.push(id.clone());
+                            }
+                            match authenticate_password(handle, config, password).await? {
+                                client::AuthResult::Success => return Ok(()),
+                                client::AuthResult::Failure {
+                                    remaining_methods,
+                                    partial_success,
+                                } => {
+                                    remaining = remaining_methods.iter().copied().collect();
+                                    if partial_success {
+                                        advance_authentication_factor(&mut completed_factors)?;
+                                        return finish_additional_authentication(
+                                            handle,
+                                            config,
+                                            remaining,
+                                            successful_responses,
+                                            &mut completed_factors,
+                                        )
+                                        .await;
+                                    }
+                                    successful_responses.clear();
+                                }
+                            }
                         }
                     }
                     Err(error) => return Err(error),
@@ -822,6 +861,7 @@ async fn finish_keyboard_interactive(
     .map_err(|_| anyhow::anyhow!("SSH keyboard-interactive authentication timed out"))??;
     let mut round = 0_u32;
     let mut password_used = false;
+    let mut password_sent = false;
     let mut password_accepted = false;
     let mut rejection_count = 0_u32;
 
@@ -867,6 +907,7 @@ async fn finish_keyboard_interactive(
                     methods: remaining_methods.iter().copied().collect(),
                     partial_success: primary_authenticated,
                     password_accepted,
+                    password_sent,
                 }
                 .into());
             }
@@ -883,6 +924,7 @@ async fn finish_keyboard_interactive(
                     current_password.filter(|_| should_auto_fill_password_prompts(&prompts))
                 {
                     password_used = true;
+                    password_sent = true;
                     vec![password.to_string()]
                 } else if config.auto_fill_otp && should_auto_fill_otp_prompts(&prompts) {
                     match request_otp_response(config, prompt_count)? {
