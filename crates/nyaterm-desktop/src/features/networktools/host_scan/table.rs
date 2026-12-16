@@ -84,7 +84,7 @@ pub struct HostScanRowActions {
 /// several themes point it at the background color. The hover fill uses the
 /// palette's hover token, which stays a stronger step than the stripe in both
 /// appearances.
-fn row_background(index: usize, palette: ThemePalette) -> u32 {
+pub fn row_background(index: usize, palette: ThemePalette) -> u32 {
     if index % 2 == 0 {
         return palette.bg;
     }

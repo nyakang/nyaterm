@@ -2526,6 +2526,96 @@
       },
       "empty": "아직 응답한 호스트가 없습니다. 서브넷에 장치가 있다면 방화벽에서 차단되었을 수 있으니 대상과 ICMP/포트 설정을 확인하세요."
     },
+    "portScan": {
+      "title": "포트 스캔",
+      "panel": {
+        "open": "포트 스캔",
+        "openDesc": "편집 가능한 포트 목록으로 단일 호스트를 스캔합니다"
+      },
+      "status": {
+        "running": "스캔 중…",
+        "idle": "중지됨"
+      },
+      "header": {
+        "start": "스캔 시작",
+        "stop": "중지",
+        "editPorts": "포트 편집",
+        "newGroup": "그룹 추가",
+        "ports": "포트 %{count}",
+        "open": "열림",
+        "closed": "닫힘",
+        "filtered": "필터됨",
+        "probed": "시도",
+        "elapsed": "%{ms} ms",
+        "worstCase": "최악 %{seconds}초"
+      },
+      "params": {
+        "timeout": "포트 시간 초과 (ms)",
+        "concurrency": "동시 실행 수",
+        "customPorts": "포트",
+        "showClosed": "닫힘 및 필터됨 표시"
+      },
+      "group": {
+        "common": "일반 포트",
+        "web": "웹 포트",
+        "database": "데이터베이스 포트",
+        "remoteAdmin": "원격 관리",
+        "all": "모든 포트",
+        "custom": "사용자 지정",
+        "fixedHint": "이 그룹의 포트는 편집할 수 없습니다. 모든 포트는 고정된 1-65535 범위이고 사용자 지정은 스캔할 때마다 입력합니다."
+      },
+      "hostPlaceholder": "호스트 이름 또는 IPv4 주소",
+      "custom": {
+        "placeholder": "80, 443, 8000-8100"
+      },
+      "state": {
+        "noPorts": "포트 없음"
+      },
+      "stateLabel": {
+        "open": "열림",
+        "closed": "닫힘",
+        "filtered": "필터됨"
+      },
+      "columns": {
+        "port": "포트",
+        "service": "서비스",
+        "state": "상태",
+        "action": "작업"
+      },
+      "cell": {
+        "open": "열림: 호스트가 핸드셰이크를 완료했습니다",
+        "closed": "닫힘: 호스트가 RST로 응답했습니다",
+        "filtered": "응답 없음: 방화벽에서 필터되었거나 도달할 수 없음",
+        "connect": "연결"
+      },
+      "editor": {
+        "title": "포트 편집",
+        "createTitle": "포트 그룹 추가",
+        "body": "%{group} 그룹만 변경되며 다른 그룹은 그대로 유지됩니다.",
+        "createBody": "새 그룹은 프리셋 뒤에 추가되며 나중에 삭제할 수 있습니다.",
+        "nameLabel": "이름",
+        "namePlaceholder": "그룹 이름",
+        "add": "추가",
+        "addPlaceholder": "포트 또는 범위, 예: 8080, 9000-9010",
+        "save": "저장",
+        "cancel": "취소",
+        "restoreDefaults": "기본값 복원",
+        "deleteGroup": "그룹 삭제",
+        "deleteFailed": "이 그룹은 삭제할 수 없습니다",
+        "nameRequired": "그룹에는 이름이 필요합니다",
+        "nameTaken": "같은 이름의 그룹이 이미 있습니다",
+        "empty": "그룹에는 포트가 하나 이상 필요합니다",
+        "notANumber": "포트 번호가 아닙니다: %{token}",
+        "outOfRange": "포트는 1-65535 범위여야 합니다: %{token}",
+        "reversed": "포트 범위 %{start}-%{end}의 끝 값이 시작 값보다 작습니다"
+      },
+      "all": {
+        "confirmTitle": "65535개 포트 모두 스캔",
+        "confirmBody": "%{count}개 포트, 최악의 경우 약 %{seconds}초가 걸립니다. 각 포트는 실제 연결 시도이며 대상 호스트와 방화벽에 기록될 수 있습니다.",
+        "start": "모든 포트 스캔"
+      },
+      "empty": "아직 열린 포트가 없습니다. 스캔을 시작하거나 \"닫힘 및 필터됨 표시\"를 켜서 모든 시도한 포트를 확인하세요."
+    },
     "common": {
       "panel": {
         "listening": "%{addr}에서 수신 중",

@@ -2526,6 +2526,96 @@
       },
       "empty": "尚無存活主機。若網段內確實有裝置，可能被防火牆過濾，請確認目標與 ICMP／連接埠設定。"
     },
+    "portScan": {
+      "title": "連接埠掃描",
+      "panel": {
+        "open": "連接埠掃描",
+        "openDesc": "對單一主機掃描可編輯的連接埠分組"
+      },
+      "status": {
+        "running": "掃描中…",
+        "idle": "已停止"
+      },
+      "header": {
+        "start": "開始掃描",
+        "stop": "停止",
+        "editPorts": "編輯連接埠",
+        "newGroup": "新增分組",
+        "ports": "連接埠 %{count}",
+        "open": "開放",
+        "closed": "關閉",
+        "filtered": "過濾",
+        "probed": "已探測",
+        "elapsed": "%{ms} ms",
+        "worstCase": "最壞耗時 %{seconds} 秒"
+      },
+      "params": {
+        "timeout": "連接埠逾時 (ms)",
+        "concurrency": "並行數",
+        "customPorts": "連接埠",
+        "showClosed": "顯示關閉與過濾"
+      },
+      "group": {
+        "common": "常用連接埠",
+        "web": "Web 連接埠",
+        "database": "資料庫連接埠",
+        "remoteAdmin": "遠端管理",
+        "all": "全部連接埠",
+        "custom": "自訂",
+        "fixedHint": "此分組的連接埠無法編輯：全部連接埠是固定的 1-65535 範圍，自訂於每次掃描時輸入。"
+      },
+      "hostPlaceholder": "主機名稱或 IPv4 位址",
+      "custom": {
+        "placeholder": "80, 443, 8000-8100"
+      },
+      "state": {
+        "noPorts": "無連接埠"
+      },
+      "stateLabel": {
+        "open": "開放",
+        "closed": "關閉",
+        "filtered": "過濾"
+      },
+      "columns": {
+        "port": "連接埠",
+        "service": "服務",
+        "state": "狀態",
+        "action": "操作"
+      },
+      "cell": {
+        "open": "開放：主機完成握手",
+        "closed": "關閉：主機回傳 RST",
+        "filtered": "無回應：被防火牆過濾或無法連線",
+        "connect": "連線"
+      },
+      "editor": {
+        "title": "編輯連接埠",
+        "createTitle": "新增連接埠分組",
+        "body": "僅修改 %{group} 分組，其他分組不受影響。",
+        "createBody": "新分組會排在預設分組之後，之後可以刪除。",
+        "nameLabel": "名稱",
+        "namePlaceholder": "分組名稱",
+        "add": "新增",
+        "addPlaceholder": "連接埠或範圍，例如 8080, 9000-9010",
+        "save": "儲存",
+        "cancel": "取消",
+        "restoreDefaults": "恢復預設",
+        "deleteGroup": "刪除分組",
+        "deleteFailed": "此分組無法刪除",
+        "nameRequired": "分組需要一個名稱",
+        "nameTaken": "已有同名分組",
+        "empty": "分組至少需要一個連接埠",
+        "notANumber": "不是連接埠號：%{token}",
+        "outOfRange": "連接埠必須介於 1-65535：%{token}",
+        "reversed": "連接埠範圍 %{start}-%{end} 的結束值小於起始值"
+      },
+      "all": {
+        "confirmTitle": "掃描全部 65535 個連接埠",
+        "confirmBody": "共 %{count} 個連接埠，最壞耗時約 %{seconds} 秒。每個連接埠都是一次真實連線，目標主機與防火牆可能記錄這些連線。",
+        "start": "掃描全部連接埠"
+      },
+      "empty": "尚無開放的連接埠。開始掃描，或開啟「顯示關閉與過濾」檢視全部已探測連接埠。"
+    },
     "common": {
       "panel": {
         "listening": "正在監聽 %{addr}",

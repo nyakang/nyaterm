@@ -194,6 +194,36 @@ impl NyaTermApp {
                         .child(t!("networktools.hostScan.panel.openDesc").to_string()),
                 )
                 .into_any_element(),
+            div()
+                .id("panel-tool-port-scan")
+                .w_full()
+                .min_w_0()
+                .px_2()
+                .py(px(6.))
+                .rounded_md()
+                .cursor_pointer()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .hover(move |style| style.bg(rgb(palette.hover)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_port_scan_window(cx);
+                }))
+                .child(
+                    div()
+                        .truncate()
+                        .text_sm()
+                        .text_color(rgb(palette.text))
+                        .child(t!("networktools.portScan.panel.open").to_string()),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_xs()
+                        .text_color(rgb(palette.text_muted))
+                        .child(t!("networktools.portScan.panel.openDesc").to_string()),
+                )
+                .into_any_element(),
         ];
 
         div()

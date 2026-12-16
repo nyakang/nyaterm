@@ -2526,6 +2526,96 @@
       },
       "empty": "稼働中のホストはまだありません。サブネットに機器がある場合は、ファイアウォールで遮断されている可能性があります。対象と ICMP／ポート設定を確認してください。"
     },
+    "portScan": {
+      "title": "ポートスキャン",
+      "panel": {
+        "open": "ポートスキャン",
+        "openDesc": "編集可能なポートカタログで単一ホストをスキャンします"
+      },
+      "status": {
+        "running": "スキャン中…",
+        "idle": "停止中"
+      },
+      "header": {
+        "start": "スキャン開始",
+        "stop": "停止",
+        "editPorts": "ポートを編集",
+        "newGroup": "グループを追加",
+        "ports": "ポート %{count}",
+        "open": "開放",
+        "closed": "閉鎖",
+        "filtered": "フィルタ",
+        "probed": "試行済み",
+        "elapsed": "%{ms} ms",
+        "worstCase": "最大 %{seconds} 秒"
+      },
+      "params": {
+        "timeout": "ポートタイムアウト (ms)",
+        "concurrency": "同時実行数",
+        "customPorts": "ポート",
+        "showClosed": "閉鎖とフィルタも表示"
+      },
+      "group": {
+        "common": "よく使うポート",
+        "web": "Web ポート",
+        "database": "データベースポート",
+        "remoteAdmin": "リモート管理",
+        "all": "全ポート",
+        "custom": "カスタム",
+        "fixedHint": "このグループのポートは編集できません。全ポートは固定の 1-65535 範囲で、カスタムはスキャンごとに入力します。"
+      },
+      "hostPlaceholder": "ホスト名または IPv4 アドレス",
+      "custom": {
+        "placeholder": "80, 443, 8000-8100"
+      },
+      "state": {
+        "noPorts": "ポートなし"
+      },
+      "stateLabel": {
+        "open": "開放",
+        "closed": "閉鎖",
+        "filtered": "フィルタ"
+      },
+      "columns": {
+        "port": "ポート",
+        "service": "サービス",
+        "state": "状態",
+        "action": "操作"
+      },
+      "cell": {
+        "open": "開放：ホストがハンドシェイクを完了しました",
+        "closed": "閉鎖：ホストが RST を返しました",
+        "filtered": "応答なし：ファイアウォールでフィルタ済みか到達不能",
+        "connect": "接続"
+      },
+      "editor": {
+        "title": "ポートを編集",
+        "createTitle": "ポートグループを追加",
+        "body": "%{group} グループのみ変更され、他のグループは影響を受けません。",
+        "createBody": "新しいグループはプリセットの後に追加され、後から削除できます。",
+        "nameLabel": "名前",
+        "namePlaceholder": "グループ名",
+        "add": "追加",
+        "addPlaceholder": "ポートまたは範囲（例: 8080, 9000-9010）",
+        "save": "保存",
+        "cancel": "キャンセル",
+        "restoreDefaults": "既定値に戻す",
+        "deleteGroup": "グループを削除",
+        "deleteFailed": "このグループは削除できません",
+        "nameRequired": "グループには名前が必要です",
+        "nameTaken": "同じ名前のグループが既にあります",
+        "empty": "グループには少なくとも 1 つのポートが必要です",
+        "notANumber": "ポート番号ではありません: %{token}",
+        "outOfRange": "ポートは 1-65535 の範囲で指定してください: %{token}",
+        "reversed": "ポート範囲 %{start}-%{end} の終了値が開始値より小さいです"
+      },
+      "all": {
+        "confirmTitle": "65535 ポートすべてをスキャン",
+        "confirmBody": "%{count} ポート、最大で約 %{seconds} 秒かかります。各ポートは実際の接続試行であり、対象ホストやファイアウォールに記録される場合があります。",
+        "start": "全ポートをスキャン"
+      },
+      "empty": "開放ポートはまだありません。スキャンを開始するか、「閉鎖とフィルタも表示」を有効にしてください。"
+    },
     "common": {
       "panel": {
         "listening": "%{addr} で待機中",

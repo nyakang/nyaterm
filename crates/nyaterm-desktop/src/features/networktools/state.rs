@@ -20,6 +20,9 @@ use nyaterm_core::models::host_scan::host_scan_ports;
 use nyaterm_core::models::networktools::{
     FtpSettings, HttpSettings, NetworkToolsSettings, TftpSettings,
 };
+use nyaterm_core::models::port_scan::{
+    PortScanGroup, PortScanGroupError, PortScanSettings, PortSpecError, port_service_name,
+};
 use nyaterm_transport::host_scan::{
     HostScanConfig, HostScanEvent, HostScanHostUpdate, HostScanRunner,
 };
@@ -27,6 +30,9 @@ use nyaterm_transport::networktools::{
     NetworkToolEvent, NetworkToolKind, NetworkToolStatus, TransferSnapshot,
 };
 use nyaterm_transport::ping::{PingResult, PingSweepConfig, PingSweepRunner};
+use nyaterm_transport::port_scan::{
+    PortScanConfig, PortScanEvent, PortScanRunner, recommended_concurrency,
+};
 use nyaterm_transport::tcp_probe::PortState;
 use nyaterm_ui::{ChildWindowSlot, NyaWindowHandle};
 
@@ -495,6 +501,390 @@ impl HostScanState {
     }
 }
 
+/// One row of the port scan results table.
+///
+/// The rows are a projection of the probed ports after the "only open ports"
+/// filter, so the table never has to know about the filter itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PortScanRow {
+    pub port: u16,
+    pub service: Option<&'static str>,
+    pub state: PortState,
+}
+
+/// Editable ports of one group, before they are saved.
+///
+/// `id` is `None` while a new group is being created, so the same editor serves
+/// "edit the ports of this group" and "create a group".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PortScanDraft {
+    pub id: Option<String>,
+    /// Name of a user group; empty for a preset, whose label comes from the
+    /// translation catalog.
+    pub name: String,
+    pub ports: Vec<u16>,
+}
+
+/// Fold a saved document into what the window and the runner actually use.
+///
+/// `0` in the concurrency field means "the user never chose one", so it is
+/// replaced by the scan runtime's recommendation — the same expression the host
+/// scan uses — instead of leaving the field showing a value the runner ignores.
+fn resolved_settings(settings: PortScanSettings) -> PortScanSettings {
+    let mut settings = settings.sanitized();
+    if settings.concurrency == 0 {
+        settings.concurrency = recommended_concurrency();
+    }
+    settings
+}
+
+/// Port scan state.
+///
+/// The saved settings are the authority for the catalogue, the selected group
+/// and the scan parameters; the probed states are the authority for the table.
+/// Rows are republished as one `Arc<[PortScanRow]>` snapshot so a full-range
+/// scan never deep-copies the table per frame.
+pub struct PortScanState {
+    pub window: ChildWindowSlot,
+    runner: Option<PortScanRunner>,
+    settings: PortScanSettings,
+    /// Group editor draft; `None` while the editor is closed.
+    pub draft: Option<PortScanDraft>,
+    /// Bumped on every edit, so a delayed save result cannot replace a newer
+    /// draft.
+    pub settings_revision: u64,
+    /// Every probed port of the current run, ascending.
+    states: BTreeMap<u16, PortState>,
+    /// Rows after the filter, for rendering.
+    pub rows: Arc<[PortScanRow]>,
+    pub total: u16,
+    pub open: usize,
+    pub closed: usize,
+    pub filtered: usize,
+    pub running: bool,
+    pub elapsed_ms: u64,
+    /// The address the current (or last) run resolved its host to.
+    pub target: Option<Ipv4Addr>,
+    pub last_error: Option<String>,
+    started_at: Option<Instant>,
+}
+
+impl Default for PortScanState {
+    /// Spelled out instead of derived: the derived version would leave the
+    /// worker count unset (`0`), and `new` builds on this default.
+    fn default() -> Self {
+        Self {
+            window: ChildWindowSlot::default(),
+            runner: None,
+            settings: resolved_settings(PortScanSettings::default()),
+            draft: None,
+            settings_revision: 0,
+            states: BTreeMap::new(),
+            rows: Arc::from(Vec::new()),
+            total: 0,
+            open: 0,
+            closed: 0,
+            filtered: 0,
+            running: false,
+            elapsed_ms: 0,
+            target: None,
+            last_error: None,
+            started_at: None,
+        }
+    }
+}
+
+impl PortScanState {
+    pub fn new(settings: PortScanSettings) -> Self {
+        Self {
+            settings: resolved_settings(settings),
+            ..Self::default()
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.window.is_open()
+    }
+    pub fn is_open_or_pending(&self) -> bool {
+        self.window.is_open_or_pending()
+    }
+    pub fn begin_open(&mut self) -> bool {
+        self.window.begin_open()
+    }
+    pub fn cancel_open(&mut self) {
+        self.window.cancel_open();
+    }
+    pub fn finish_open(&mut self, handle: NyaWindowHandle) {
+        self.window.finish_open(handle);
+    }
+
+    /// The live runner, for the event pump to drain.
+    pub fn runner(&self) -> Option<&PortScanRunner> {
+        self.runner.as_ref()
+    }
+
+    pub fn settings(&self) -> &PortScanSettings {
+        &self.settings
+    }
+
+    /// Replace the saved settings from storage. Always applied through
+    /// `sanitized`, so the window never shows a value the worker would clamp.
+    pub fn set_settings(&mut self, settings: PortScanSettings) {
+        self.settings = resolved_settings(settings);
+        self.rebuild_rows();
+    }
+
+    pub fn selected_group(&self) -> PortScanGroup {
+        self.settings.selected()
+    }
+
+    /// The ports a scan started now would probe.
+    pub fn scan_ports(&self) -> Result<Vec<u16>, PortSpecError> {
+        self.settings.scan_ports()
+    }
+
+    pub fn select_group(&mut self, id: &str) {
+        self.settings.select(id);
+        self.settings_revision = self.settings_revision.wrapping_add(1);
+    }
+
+    pub fn custom_input(&self) -> &str {
+        &self.settings.custom_input
+    }
+
+    pub fn set_custom_input(&mut self, value: String) {
+        self.settings.custom_input = value;
+    }
+
+    pub fn show_closed(&self) -> bool {
+        self.settings.show_closed
+    }
+
+    pub fn set_show_closed(&mut self, value: bool) {
+        self.settings.show_closed = value;
+        self.rebuild_rows();
+    }
+
+    pub fn connect_timeout_ms(&self) -> u64 {
+        self.settings.connect_timeout_ms
+    }
+
+    pub fn set_connect_timeout_ms(&mut self, value: u64) {
+        self.settings.connect_timeout_ms = value;
+    }
+
+    pub fn concurrency(&self) -> u32 {
+        self.settings.concurrency
+    }
+
+    pub fn set_concurrency(&mut self, value: u32) {
+        self.settings.concurrency = value;
+    }
+
+    pub fn host_input(&self) -> &str {
+        &self.settings.last_host
+    }
+
+    pub fn set_host_input(&mut self, value: String) {
+        self.settings.last_host = value;
+    }
+
+    pub fn probed(&self) -> usize {
+        self.states.len()
+    }
+
+    /// Start scanning the saved host with the selected group's ports. Any
+    /// previous run is stopped first, so only one runner exists at a time.
+    pub fn start(&mut self) -> Result<(), String> {
+        self.stop();
+        let ports = self
+            .settings
+            .scan_ports()
+            .map_err(|error| error.to_string())?;
+        let config = PortScanConfig {
+            connect_timeout_ms: self.settings.connect_timeout_ms,
+            concurrency: self.settings.concurrency,
+        };
+        let runner = PortScanRunner::start(self.settings.last_host.clone(), ports, config)?;
+        self.states.clear();
+        self.rows = Arc::from(Vec::new());
+        self.total = 0;
+        self.open = 0;
+        self.closed = 0;
+        self.filtered = 0;
+        self.elapsed_ms = 0;
+        self.target = None;
+        self.last_error = None;
+        self.started_at = Some(Instant::now());
+        self.runner = Some(runner);
+        self.running = true;
+        Ok(())
+    }
+
+    /// Stop the run. Dropping the runner joins its workers, which leave at
+    /// their next task boundary, so this blocks for at most one probe timeout.
+    pub fn stop(&mut self) {
+        if let Some(runner) = self.runner.as_ref() {
+            runner.stop();
+        }
+        self.running = false;
+        if let Some(started) = self.started_at.take() {
+            self.elapsed_ms = started.elapsed().as_millis() as u64;
+        }
+        self.runner = None;
+    }
+
+    /// Open the editor for a group, seeded with the ports it scans now.
+    pub fn begin_draft(&mut self, id: &str) {
+        let Some(group) = self.settings.group(id) else {
+            return;
+        };
+        if !group.is_editable() {
+            return;
+        }
+        self.settings_revision = self.settings_revision.wrapping_add(1);
+        self.draft = Some(PortScanDraft {
+            id: Some(id.to_string()),
+            name: group.user_name().unwrap_or_default().to_string(),
+            ports: self.settings.group_ports(id),
+        });
+    }
+
+    /// Open the editor for a group that does not exist yet.
+    pub fn begin_new_draft(&mut self) {
+        self.settings_revision = self.settings_revision.wrapping_add(1);
+        self.draft = Some(PortScanDraft {
+            id: None,
+            name: String::new(),
+            ports: Vec::new(),
+        });
+    }
+
+    pub fn set_draft_name(&mut self, name: String) {
+        if let Some(draft) = self.draft.as_mut() {
+            draft.name = name;
+        }
+    }
+
+    pub fn discard_draft(&mut self) {
+        self.draft = None;
+    }
+
+    /// Fold the draft into the saved groups and hand back the settings to
+    /// persist. A preset list that matches the defaults drops the override, so
+    /// a future default port still reaches a user who edited the group back. A
+    /// rejected draft stays open so the user can correct it.
+    pub fn commit_draft(&mut self) -> Result<Option<PortScanSettings>, PortScanGroupError> {
+        let Some(draft) = self.draft.clone() else {
+            return Ok(None);
+        };
+        let result = match draft.id.as_deref() {
+            Some(id) => {
+                self.settings.set_group_ports(id, draft.ports.clone());
+                Ok(())
+            }
+            None => self
+                .settings
+                .add_group(&draft.name, draft.ports.clone())
+                .map(|id| self.settings.select(&id)),
+        };
+        match result {
+            Ok(()) => {
+                self.draft = None;
+                self.settings_revision = self.settings_revision.wrapping_add(1);
+                self.rebuild_rows();
+                Ok(Some(self.settings.clone()))
+            }
+            Err(error) => {
+                self.draft = Some(draft);
+                Err(error)
+            }
+        }
+    }
+
+    /// Delete the user group the draft edits. Presets are never removed.
+    pub fn delete_draft_group(&mut self) -> Option<PortScanSettings> {
+        let id = self.draft.take()?.id?;
+        if !self.settings.remove_group(&id) {
+            return None;
+        }
+        self.settings_revision = self.settings_revision.wrapping_add(1);
+        Some(self.settings.clone())
+    }
+
+    /// Fold a batch of runner events into the table. Returns whether anything
+    /// changed, so the caller can skip a repaint.
+    pub fn apply_events(&mut self, events: Vec<PortScanEvent>) -> bool {
+        if events.is_empty() {
+            return false;
+        }
+        for event in events {
+            match event {
+                PortScanEvent::Resolved { host, total } => {
+                    self.target = Some(host);
+                    self.total = total;
+                }
+                PortScanEvent::Ports { entries } => {
+                    for (port, state) in entries {
+                        self.states.insert(port, state);
+                    }
+                }
+                PortScanEvent::Done { .. } => {
+                    self.runner = None;
+                    self.running = false;
+                    if let Some(started) = self.started_at.take() {
+                        self.elapsed_ms = started.elapsed().as_millis() as u64;
+                    }
+                }
+                PortScanEvent::Failed { message } => {
+                    self.runner = None;
+                    self.running = false;
+                    self.last_error = Some(message);
+                    if let Some(started) = self.started_at.take() {
+                        self.elapsed_ms = started.elapsed().as_millis() as u64;
+                    }
+                }
+            }
+        }
+        self.rebuild_rows();
+        true
+    }
+
+    /// Republish the counts and the filtered rows.
+    fn rebuild_rows(&mut self) {
+        self.open = 0;
+        self.closed = 0;
+        self.filtered = 0;
+        for state in self.states.values() {
+            match state {
+                PortState::Open => self.open += 1,
+                PortState::Closed => self.closed += 1,
+                PortState::Filtered => self.filtered += 1,
+            }
+        }
+        let show_closed = self.settings.show_closed;
+        self.rows = self
+            .states
+            .iter()
+            .filter(|(_, state)| show_closed || state.is_open())
+            .map(|(port, state)| PortScanRow {
+                port: *port,
+                service: port_service_name(*port),
+                state: *state,
+            })
+            .collect::<Vec<_>>()
+            .into();
+    }
+
+    /// Close the window, stop the run and drop an unsaved draft.
+    pub fn close(&mut self) {
+        self.window.cancel_open();
+        self.window = ChildWindowSlot::default();
+        self.stop();
+        self.draft = None;
+    }
+}
+
 pub(in crate::features) struct NetworkToolsFeatureState {
     settings: NetworkToolsSettings,
     /// Per-service editable snapshot, populated when its window opens.
@@ -522,6 +912,8 @@ pub(in crate::features) struct NetworkToolsFeatureState {
     pub ping: PingState,
     // Network scan (diagnostic tool, not a listening service)
     pub host_scan: HostScanState,
+    // Port scan (diagnostic tool, not a listening service)
+    pub port_scan: PortScanState,
 }
 
 impl NetworkToolsFeatureState {
@@ -535,6 +927,7 @@ impl NetworkToolsFeatureState {
                 None
             }
         };
+        let port_scan = PortScanState::new(settings.port_scan.clone());
         Self {
             settings,
             drafts: HashMap::new(),
@@ -554,7 +947,24 @@ impl NetworkToolsFeatureState {
             status_messages,
             ping: PingState::default(),
             host_scan: HostScanState::default(),
+            port_scan,
         }
+    }
+
+    /// Apply a finished save. A delayed result may only reach the port scan
+    /// tool when nothing has been edited since the save was requested, so a
+    /// group editor opened in the meantime keeps its draft.
+    pub(super) fn accept_saved_port_scan(
+        &mut self,
+        settings: PortScanSettings,
+        revision: u64,
+    ) -> bool {
+        self.settings.port_scan = settings.clone();
+        if self.port_scan.settings_revision != revision {
+            return false;
+        }
+        self.port_scan.set_settings(settings);
+        true
     }
 
     pub(super) fn is_busy(&self, kind: NetworkToolKind) -> bool {
@@ -1495,5 +1905,189 @@ mod tests {
         assert!(scan.apply_events(vec![HostScanEvent::Done { deep: false }]));
         assert!(!scan.running);
         assert!(scan.started_at.is_none());
+    }
+
+    fn port_scan_state() -> super::PortScanState {
+        super::PortScanState::new(nyaterm_core::models::port_scan::PortScanSettings::default())
+    }
+
+    #[test]
+    fn port_scan_rows_show_only_open_ports_until_asked_for_more() {
+        let mut scan = port_scan_state();
+        assert!(scan.apply_events(vec![
+            super::PortScanEvent::Resolved {
+                host: Ipv4Addr::LOCALHOST,
+                total: 3,
+            },
+            super::PortScanEvent::Ports {
+                entries: vec![
+                    (80, PortState::Filtered),
+                    (23, PortState::Closed),
+                    (22, PortState::Open),
+                ],
+            },
+        ]));
+
+        assert_eq!(scan.probed(), 3);
+        assert_eq!((scan.open, scan.closed, scan.filtered), (1, 1, 1));
+        assert_eq!(
+            scan.rows.iter().map(|row| row.port).collect::<Vec<_>>(),
+            vec![22],
+            "closed and filtered ports stay hidden by default"
+        );
+        assert_eq!(scan.rows[0].service, Some("ssh"));
+        assert_eq!(scan.target, Some(Ipv4Addr::LOCALHOST));
+
+        scan.set_show_closed(true);
+        assert_eq!(
+            scan.rows.iter().map(|row| row.port).collect::<Vec<_>>(),
+            vec![22, 23, 80],
+            "rows stay ascending by port"
+        );
+        assert_eq!(scan.rows[2].service, Some("http"));
+    }
+
+    #[test]
+    fn port_scan_done_and_failure_settle_the_run() {
+        let mut scan = port_scan_state();
+        scan.running = true;
+        scan.started_at = Some(std::time::Instant::now());
+        scan.apply_events(vec![super::PortScanEvent::Done { stopped: false }]);
+        assert!(!scan.running);
+        assert!(scan.started_at.is_none());
+        assert_eq!(scan.last_error, None);
+
+        let mut scan = port_scan_state();
+        scan.running = true;
+        scan.apply_events(vec![super::PortScanEvent::Failed {
+            message: "cannot resolve host: nas.lan".into(),
+        }]);
+        assert!(!scan.running);
+        assert_eq!(
+            scan.last_error.as_deref(),
+            Some("cannot resolve host: nas.lan")
+        );
+    }
+
+    #[test]
+    fn committing_a_preset_that_matches_the_defaults_drops_the_override() {
+        use nyaterm_core::models::port_scan::PortScanGroupKind;
+
+        let mut scan = port_scan_state();
+        scan.begin_draft("web");
+        scan.draft.as_mut().expect("draft opened").ports = vec![443, 8080];
+        let saved = scan
+            .commit_draft()
+            .expect("commit is accepted")
+            .expect("settings");
+        assert_eq!(saved.group_overrides.get("web"), Some(&vec![443, 8080]));
+        assert_eq!(scan.settings().group_ports("web"), vec![443, 8080]);
+
+        scan.begin_draft("web");
+        scan.draft.as_mut().expect("draft reopened").ports =
+            PortScanGroupKind::Web.default_ports().to_vec();
+        let saved = scan
+            .commit_draft()
+            .expect("commit is accepted")
+            .expect("settings");
+        assert!(
+            !saved.group_overrides.contains_key("web"),
+            "a list equal to the defaults keeps the shared preset"
+        );
+    }
+
+    #[test]
+    fn a_new_group_is_created_selected_and_persisted() {
+        let mut scan = port_scan_state();
+        scan.begin_new_draft();
+        scan.set_draft_name("  Lab  ".to_string());
+        scan.draft.as_mut().expect("draft opened").ports = vec![9000, 8000];
+        let saved = scan
+            .commit_draft()
+            .expect("commit is accepted")
+            .expect("settings");
+        let created = saved.custom_groups.first().expect("the group is saved");
+        assert_eq!(created.name, "Lab");
+        assert_eq!(created.ports, vec![8000, 9000]);
+        assert_eq!(scan.selected_group().user_name(), Some("Lab"));
+        assert!(scan.selected_group().is_deletable());
+        assert!(scan.draft.is_none());
+    }
+
+    #[test]
+    fn a_rejected_new_group_keeps_the_editor_open() {
+        let mut scan = port_scan_state();
+        scan.begin_new_draft();
+        scan.draft.as_mut().expect("draft opened").ports = vec![80];
+        let error = scan
+            .commit_draft()
+            .expect_err("a nameless group is refused");
+        assert_eq!(
+            error,
+            nyaterm_core::models::port_scan::PortScanGroupError::NameRequired
+        );
+        assert!(scan.draft.is_some(), "the user can fix the name");
+        assert!(
+            scan.settings().groups().len()
+                == nyaterm_core::models::port_scan::PortScanGroupKind::ALL.len()
+        );
+    }
+
+    #[test]
+    fn deleting_a_group_removes_it_and_falls_back_to_the_common_preset() {
+        let mut scan = port_scan_state();
+        scan.begin_new_draft();
+        scan.set_draft_name("lab".to_string());
+        scan.draft.as_mut().expect("draft opened").ports = vec![80];
+        scan.commit_draft().expect("commit is accepted");
+        assert!(scan.selected_group().is_deletable());
+
+        scan.begin_draft(&scan.selected_group().id().to_string());
+        let saved = scan.delete_draft_group().expect("the group is removed");
+        assert!(saved.custom_groups.is_empty());
+        assert_eq!(
+            scan.selected_group().id(),
+            nyaterm_core::models::port_scan::PortScanGroupKind::Common.id()
+        );
+    }
+
+    #[test]
+    fn only_editable_groups_open_an_editor() {
+        let mut scan = port_scan_state();
+        for id in ["all", "custom", "missing"] {
+            scan.begin_draft(id);
+            assert!(scan.draft.is_none(), "{id} must not open an editor");
+        }
+        scan.begin_draft("database");
+        assert!(scan.draft.is_some());
+    }
+
+    #[test]
+    fn a_stale_save_result_cannot_replace_newer_edits() {
+        use nyaterm_core::models::port_scan::PortScanSettings;
+
+        let mut state = state();
+        state.port_scan.begin_draft("web");
+        let stale_revision = state.port_scan.settings_revision;
+        // A newer edit supersedes the save that is still in flight.
+        state.port_scan.begin_draft("database");
+        let current_revision = state.port_scan.settings_revision;
+        assert_ne!(stale_revision, current_revision);
+
+        let mut saved = PortScanSettings::default();
+        saved.group = "web".to_string();
+        assert!(!state.accept_saved_port_scan(saved.clone(), stale_revision));
+        assert_eq!(
+            state
+                .port_scan
+                .draft
+                .as_ref()
+                .and_then(|draft| draft.id.as_deref()),
+            Some("database"),
+            "the newer draft keeps the editor open"
+        );
+
+        assert!(state.accept_saved_port_scan(saved, current_revision));
+        assert_eq!(state.port_scan.selected_group().id(), "web");
     }
 }

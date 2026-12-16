@@ -71,6 +71,7 @@ pub mod mosh;
 pub mod network_route;
 pub mod networktools;
 pub mod ping;
+pub mod port_scan;
 pub mod protocol_transfer;
 pub mod security_key;
 pub mod ssh_channel;

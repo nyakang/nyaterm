@@ -2526,6 +2526,96 @@
       },
       "empty": "No live host yet. If the subnet does have devices, a firewall may be filtering them; check the target and the ICMP/port settings."
     },
+    "portScan": {
+      "title": "Port Scan",
+      "panel": {
+        "open": "Port Scan",
+        "openDesc": "Scan one host against an editable port catalogue"
+      },
+      "status": {
+        "running": "Scanning…",
+        "idle": "Stopped"
+      },
+      "header": {
+        "start": "Start scan",
+        "stop": "Stop",
+        "editPorts": "Edit ports",
+        "newGroup": "New group",
+        "ports": "Ports %{count}",
+        "open": "open",
+        "closed": "closed",
+        "filtered": "filtered",
+        "probed": "Probed",
+        "elapsed": "%{ms} ms",
+        "worstCase": "worst case %{seconds} s"
+      },
+      "params": {
+        "timeout": "Port timeout (ms)",
+        "concurrency": "Concurrency",
+        "customPorts": "Ports",
+        "showClosed": "Show closed and filtered"
+      },
+      "group": {
+        "common": "Common ports",
+        "web": "Web ports",
+        "database": "Database ports",
+        "remoteAdmin": "Remote admin",
+        "all": "All ports",
+        "custom": "Custom",
+        "fixedHint": "This group's ports cannot be edited: all ports is the fixed 1-65535 range, and custom is typed per scan."
+      },
+      "hostPlaceholder": "Host name or IPv4 address",
+      "custom": {
+        "placeholder": "80, 443, 8000-8100"
+      },
+      "state": {
+        "noPorts": "no ports"
+      },
+      "stateLabel": {
+        "open": "Open",
+        "closed": "Closed",
+        "filtered": "Filtered"
+      },
+      "columns": {
+        "port": "Port",
+        "service": "Service",
+        "state": "State",
+        "action": "Action"
+      },
+      "cell": {
+        "open": "Open: the host completed the handshake",
+        "closed": "Closed: the host answered with RST",
+        "filtered": "No answer: filtered by a firewall or unreachable",
+        "connect": "Connect"
+      },
+      "editor": {
+        "title": "Edit ports",
+        "createTitle": "New port group",
+        "body": "Only the %{group} group changes; the other groups are untouched.",
+        "createBody": "The new group appears after the presets and can be deleted later.",
+        "nameLabel": "Name",
+        "namePlaceholder": "Group name",
+        "add": "Add",
+        "addPlaceholder": "Port or range, e.g. 8080, 9000-9010",
+        "save": "Save",
+        "cancel": "Cancel",
+        "restoreDefaults": "Restore defaults",
+        "deleteGroup": "Delete group",
+        "deleteFailed": "This group cannot be deleted",
+        "nameRequired": "A group needs a name",
+        "nameTaken": "Another group already uses that name",
+        "empty": "A group needs at least one port",
+        "notANumber": "Not a port number: %{token}",
+        "outOfRange": "Port must be between 1 and 65535: %{token}",
+        "reversed": "Port range %{start}-%{end} ends below its start"
+      },
+      "all": {
+        "confirmTitle": "Scan all 65535 ports",
+        "confirmBody": "%{count} ports, worst case about %{seconds} s. Every port is a real connection attempt, which the target and its firewall may log.",
+        "start": "Scan all ports"
+      },
+      "empty": "No open port yet. Start a scan, or switch on \"show closed and filtered\" to list every probed port."
+    },
     "common": {
       "panel": {
         "listening": "Listening on %{addr}",

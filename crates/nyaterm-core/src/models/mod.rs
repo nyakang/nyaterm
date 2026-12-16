@@ -6,6 +6,7 @@ pub mod host_scan;
 pub mod network;
 pub mod networktools;
 pub mod notes;
+pub mod port_scan;
 pub mod quick_commands;
 pub mod sessions;
 pub mod settings;

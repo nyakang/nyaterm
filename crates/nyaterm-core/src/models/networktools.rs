@@ -11,6 +11,11 @@ use std::net::IpAddr;
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 
+use super::port_scan::{
+    MAX_CONCURRENCY, MAX_CONNECT_TIMEOUT_MS, MIN_CONCURRENCY, MIN_CONNECT_TIMEOUT_MS,
+    PortScanSettings,
+};
+
 pub const DEFAULT_TFTP_BIND_ADDRESS: &str = "0.0.0.0";
 pub const DEFAULT_TFTP_PORT: u16 = 69;
 pub const DEFAULT_TFTP_BLOCK_SIZE: u16 = 512;
@@ -50,6 +55,10 @@ pub struct NetworkToolsSettings {
     pub ftp: FtpSettings,
     #[serde(default)]
     pub http: HttpSettings,
+    /// The port scan is a diagnostic tool, not a listening service, but its
+    /// edits belong to the same settings subtree.
+    #[serde(default)]
+    pub port_scan: PortScanSettings,
 }
 
 impl NetworkToolsSettings {
@@ -58,7 +67,8 @@ impl NetworkToolsSettings {
     pub fn validate(&self) -> Result<(), NetworkToolsSettingsError> {
         self.tftp.validate()?;
         self.ftp.validate()?;
-        self.http.validate()
+        self.http.validate()?;
+        self.port_scan.validate()
     }
 }
 
@@ -437,6 +447,9 @@ pub enum NetworkToolsSettingsError {
     InvalidPassivePorts,
     IncompleteLogin,
     NoLoginMethod,
+    InvalidPortScanTimeout,
+    InvalidPortScanConcurrency,
+    InvalidPortScanPorts,
 }
 
 impl fmt::Display for NetworkToolsSettingsError {
@@ -468,6 +481,18 @@ impl fmt::Display for NetworkToolsSettingsError {
             }
             Self::NoLoginMethod => {
                 f.write_str("enable anonymous access or set an FTP username and password")
+            }
+            Self::InvalidPortScanTimeout => write!(
+                f,
+                "port scan timeout must be between {MIN_CONNECT_TIMEOUT_MS} and \
+                 {MAX_CONNECT_TIMEOUT_MS} ms"
+            ),
+            Self::InvalidPortScanConcurrency => write!(
+                f,
+                "port scan concurrency must be between {MIN_CONCURRENCY} and {MAX_CONCURRENCY}"
+            ),
+            Self::InvalidPortScanPorts => {
+                f.write_str("port scan ports must be between 1 and 65535")
             }
         }
     }
@@ -598,6 +623,24 @@ mod tests {
         assert_eq!(settings.http, HttpSettings::default());
         assert!(!settings.http.directory_listing);
         settings.validate().expect("legacy documents stay valid");
+    }
+
+    #[test]
+    fn a_document_written_before_port_scan_existed_loads_the_default_catalogue() {
+        let settings: NetworkToolsSettings =
+            serde_json::from_str(r#"{"tftp":{"port":1069},"ftp":{"port":2121}}"#).unwrap();
+        assert_eq!(
+            settings.port_scan,
+            crate::models::port_scan::PortScanSettings::default()
+        );
+        settings.validate().expect("legacy documents stay valid");
+
+        let mut next = settings.clone();
+        next.port_scan.custom_input = "8080, 1024-1026".into();
+        let encoded = serde_json::to_string(&next).unwrap();
+        let decoded: NetworkToolsSettings = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded.port_scan.custom_input, "8080, 1024-1026");
+        decoded.validate().unwrap();
     }
 
     #[test]

@@ -13,6 +13,7 @@ mod host_scan;
 mod http;
 pub mod panel;
 pub mod ping;
+mod port_scan;
 mod save;
 mod state;
 mod tftp;
@@ -20,11 +21,15 @@ mod window;
 
 use host_scan::view::open_host_scan_window_now;
 use ping::view::open_ping_window_now;
+use port_scan::view::open_port_scan_window_now;
 
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use gpui::{AnyElement, Context};
+use nyaterm_core::models::networktools::NetworkToolsSettings;
+use nyaterm_core::models::port_scan::PortScanSettings;
+use nyaterm_store::StoreDomain;
 use nyaterm_transport::host_scan::HostScanConfig;
 use nyaterm_transport::networktools::{
     NetworkToolEvent, NetworkToolKind, TransferDirection, TransferOutcome,
@@ -118,9 +123,19 @@ impl NyaTermApp {
         // Ping sweep events share the same PUMP_INTERVAL for consistent UI updates.
         let ping_changed = self.drain_ping_events(cx);
         let scan_changed = self.drain_host_scan_events();
-        if changed || ping_changed || scan_changed {
+        let port_scan_changed = self.drain_port_scan_events();
+        if changed || ping_changed || scan_changed || port_scan_changed {
             cx.notify();
         }
+    }
+
+    fn drain_port_scan_events(&mut self) -> bool {
+        let state = &mut self.networktools.port_scan;
+        let Some(runner) = state.runner() else {
+            return false;
+        };
+        let events = runner.take_events();
+        state.apply_events(events)
     }
 
     fn drain_host_scan_events(&mut self) -> bool {
@@ -283,6 +298,87 @@ impl NyaTermApp {
 
     pub(in crate::features) fn stop_host_deep_scan(&mut self, cx: &mut Context<Self>) {
         self.networktools.host_scan.stop_deep();
+        cx.notify();
+    }
+
+    /// Open the port scan child window; raise it if it is already open.
+    pub(in crate::features) fn open_port_scan_window(&mut self, cx: &mut Context<Self>) {
+        self.ensure_networktools_pump(cx);
+
+        if self.networktools.port_scan.is_open() {
+            let app = cx.entity();
+            cx.defer(move |cx| open_port_scan_window_now(app, cx));
+            return;
+        }
+        if !self.networktools.port_scan.begin_open() {
+            return;
+        }
+
+        let app = cx.entity();
+        cx.defer(move |cx| open_port_scan_window_now(app, cx));
+    }
+
+    /// Start the port scan the window is configured for. The host, group and
+    /// parameters are also written back to storage, so reopening the tool
+    /// returns to the same scan.
+    pub(in crate::features) fn begin_port_scan(&mut self, cx: &mut Context<Self>) {
+        self.ensure_networktools_pump(cx);
+        match self.networktools.port_scan.start() {
+            Ok(()) => {
+                self.networktools.port_scan.last_error = None;
+                let settings = self.networktools.port_scan.settings().clone();
+                self.persist_port_scan_settings(settings, cx);
+            }
+            Err(error) => self.networktools.port_scan.last_error = Some(error),
+        }
+        cx.notify();
+    }
+
+    pub(in crate::features) fn stop_port_scan(&mut self, cx: &mut Context<Self>) {
+        self.networktools.port_scan.stop();
+        cx.notify();
+    }
+
+    /// Persist the catalogue edits and the scan parameters.
+    pub(in crate::features) fn persist_port_scan_settings(
+        &mut self,
+        next: PortScanSettings,
+        cx: &mut Context<Self>,
+    ) {
+        let revision = self.networktools.port_scan.settings_revision;
+        let queued = self.submit_store_request(
+            0,
+            nyaterm_store::store_mutation(StoreDomain::Settings, move |store| {
+                store.update_networktools_settings(|settings| settings.port_scan = next)
+            }),
+            move |this, event, cx| this.apply_port_scan_save_result(revision, event.outcome, cx),
+            cx,
+        );
+        if !queued {
+            self.networktools.port_scan.last_error =
+                Some(t!("networktools.common.status.saveFailed").to_string());
+            cx.notify();
+        }
+    }
+
+    fn apply_port_scan_save_result(
+        &mut self,
+        revision: u64,
+        outcome: Result<NetworkToolsSettings, nyaterm_store::StoreOperationError>,
+        cx: &mut Context<Self>,
+    ) {
+        match outcome {
+            Ok(settings) => {
+                self.networktools
+                    .accept_saved_port_scan(settings.port_scan, revision);
+            }
+            Err(error) => {
+                self.networktools.port_scan.last_error = Some(format!(
+                    "{}: {error}",
+                    t!("networktools.common.status.saveFailed")
+                ));
+            }
+        }
         cx.notify();
     }
 
