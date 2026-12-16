@@ -155,10 +155,73 @@ fn commit(cx: &mut VisualTestContext, app: &Entity<NyaTermApp>, text: &str) {
     });
 }
 
-#[cfg(target_os = "macos")]
+const MACOS: gpui::PlatformInfo = gpui::PlatformInfo {
+    os: gpui::OperatingSystem::Mac,
+    target: gpui::PlatformTarget::Native,
+};
+
+#[test]
+fn option_meta_reaches_plain_and_kitty_sessions_before_native_text_input() {
+    use gpui::InputHandler as _;
+
+    with_character_input_host(|cx, app, ids, peers| {
+        cx.set_platform_info(MACOS);
+        let mut handler = ElementInputHandler::new(gpui::Bounds::default(), app.clone());
+        cx.update(|_, cx| {
+            app.update(cx, |app, _| {
+                let protocol = &mut app
+                    .terminal
+                    .view
+                    .views
+                    .get_mut(&ids[0])
+                    .unwrap()
+                    .protocol_state;
+                protocol.kitty_keyboard_report_all_keys_as_esc = true;
+                protocol.kitty_keyboard_report_event_types = true;
+                protocol.kitty_keyboard_report_alternate_keys = true;
+                protocol.kitty_keyboard_report_associated_text = true;
+            });
+        });
+        for (chord, text, plain, kitty) in [
+            ("alt-c", "ç", "\x1bc", "\x1b[99;3:1;99u\x1b[99;3:3u"),
+            (
+                "alt-shift-c",
+                "Ç",
+                "\x1bC",
+                "\x1b[99:67:99;4:1;67u\x1b[99:67:99;4:3u",
+            ),
+        ] {
+            let mut event = character_event(chord, Some(text));
+            event.prefer_character_input = false;
+            cx.update(|window, cx| {
+                window.set_modifiers(event.keystroke.modifiers);
+                // GPUI queries the handler before dispatching KeyDown on macOS.
+                assert!(handler.prefers_ime_for_printable_keys(window, cx));
+                app.update(cx, |app, _| app.settings.toggle_alt_as_meta());
+                assert!(!handler.prefers_ime_for_printable_keys(window, cx));
+            });
+            assert!(!press(cx, event.clone()));
+            cx.update(|window, cx| {
+                window.dispatch_event(
+                    PlatformInput::KeyUp(KeyUpEvent {
+                        keystroke: event.keystroke,
+                    }),
+                    cx,
+                );
+                window.set_modifiers(gpui::Modifiers::default());
+                assert!(handler.prefers_ime_for_printable_keys(window, cx));
+                app.update(cx, |app, _| app.settings.toggle_alt_as_meta());
+            });
+            assert_wire(cx, app, &ids[..1], &mut peers[..1], kitty.as_bytes());
+            assert_wire(cx, app, &ids[1..], &mut peers[1..], plain.as_bytes());
+        }
+    });
+}
+
 #[test]
 fn option_layout_text_commits_once_without_kitty_releases_to_sync_peers() {
     with_character_input_host(|cx, app, ids, peers| {
+        cx.set_platform_info(MACOS);
         cx.update(|_, cx| {
             app.update(cx, |app, _| {
                 let protocol = &mut app
@@ -223,10 +286,10 @@ fn option_layout_text_commits_once_without_kitty_releases_to_sync_peers() {
     });
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn option_dead_key_waits_for_native_composition_and_meta_toggle_restores_shortcuts() {
     with_character_input_host(|cx, app, ids, peers| {
+        cx.set_platform_info(MACOS);
         for text in [None, Some(""), Some("´")] {
             let mut event = character_event("alt-e", text);
             event.prefer_character_input = false;

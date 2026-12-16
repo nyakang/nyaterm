@@ -265,6 +265,10 @@ impl NyaTermApp {
                     NyaInputEvent::Changed(text) => {
                         app.on_text_input_changed(subscription_id.clone(), text.clone(), cx);
                     }
+                    // Enter can deliver Submitted after the dialog validated the field.
+                    // Only an edit should clear the snapshot password error.
+                    NyaInputEvent::Submitted(_)
+                        if subscription_id.as_ref() == "snapshot-password.value" => {}
                     NyaInputEvent::Submitted(text) => {
                         app.on_text_input_changed(subscription_id.clone(), text.clone(), cx);
                         if let Some(host) = subscription_id.strip_prefix("tmux.command.") {

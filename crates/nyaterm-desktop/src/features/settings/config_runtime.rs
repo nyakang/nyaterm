@@ -17,6 +17,13 @@ use nyaterm_ui::NyaDialogWindowExt;
 use rust_i18n::t;
 use std::sync::Arc;
 
+fn snapshot_password_status(kind: SnapshotPasswordPromptKind) -> std::borrow::Cow<'static, str> {
+    match kind {
+        SnapshotPasswordPromptKind::Export => t!("settings.nyaExportPassword"),
+        SnapshotPasswordPromptKind::Import => t!("settings.nyaImportPassword"),
+    }
+}
+
 fn snapshot_password_prompt_title_key(kind: SnapshotPasswordPromptKind) -> &'static str {
     match kind {
         SnapshotPasswordPromptKind::Export => "runtimePrompt.snapshotExport",
@@ -83,12 +90,9 @@ impl NyaTermApp {
 
         self.forget_text_inputs("snapshot-password.");
         let field = self.text_input("snapshot-password.value", "", TextInputSetup::masked(), cx);
-        self.shell.set_status(match kind {
-            SnapshotPasswordPromptKind::Export => t!("settings.nyaExportPassword"),
-            SnapshotPasswordPromptKind::Import => t!("settings.nyaImportPassword"),
-        });
+        self.shell.set_status(snapshot_password_status(kind));
         self.settings
-            .set_store_message(t!("settings.nyaAwaitingMasterPassword"));
+            .set_store_message(t!("settings.nyaAwaitingPassword"));
         let title = t!(snapshot_password_prompt_title_key(kind));
         let generation = self.settings.snapshot_generation();
         let dialog = self.open_cancellable_form_dialog(
@@ -187,10 +191,14 @@ impl NyaTermApp {
         };
         let password: nyaterm_core::SecretString = state.value.trim().to_owned().into();
         if password.is_empty() {
+            let message = t!("settings.nyaPasswordRequired").to_string();
             self.settings.restore_snapshot_password_prompt(state.kind);
+            self.settings.fail_snapshot_validation(message.clone());
             self.reset_text_input("snapshot-password.value", "", cx);
-            self.shell
-                .set_status(t!("settings.nyaMasterPasswordRequired"));
+            let field =
+                self.text_input("snapshot-password.value", "", TextInputSetup::masked(), cx);
+            window.focus(&field.read(cx).focus_handle(), cx);
+            self.shell.set_status(message);
             cx.notify();
             return false;
         }
@@ -351,10 +359,16 @@ impl NyaTermApp {
         text: String,
         cx: &mut Context<Self>,
     ) {
-        if !self.settings.apply_snapshot_password_input(text) {
+        let restore_status = self
+            .settings
+            .snapshot_validation_error()
+            .is_some_and(|error| self.shell.status() == error);
+        let Some(kind) = self.settings.apply_snapshot_password_input(text) else {
             return;
+        };
+        if restore_status {
+            self.shell.set_status(snapshot_password_status(kind));
         }
-
         cx.notify();
     }
 
@@ -997,6 +1011,7 @@ impl NyaTermApp {
 #[cfg(test)]
 mod tests {
     use crate::features::test_support::app_with_visible_local_session;
+    use crate::models::SnapshotPasswordPromptKind;
     use crate::test_support::TestConfigDir;
     use gpui::{AppContext as _, IntoElement, Render, Styled as _, TestAppContext, div};
     use std::path::PathBuf;
@@ -1098,6 +1113,89 @@ mod tests {
                 assert!(app.settings.pending_portable_import_path().is_none());
                 assert!(app.settings.config_path_prompt_active());
             });
+        });
+    }
+
+    #[test]
+    fn empty_snapshot_password_keeps_import_dialog_and_file() {
+        check_empty_snapshot_password(SnapshotPasswordPromptKind::Import);
+    }
+
+    #[test]
+    fn empty_snapshot_password_keeps_export_dialog() {
+        check_empty_snapshot_password(SnapshotPasswordPromptKind::Export);
+    }
+
+    fn check_empty_snapshot_password(kind: SnapshotPasswordPromptKind) {
+        use nyaterm_ui::NyaDialogWindowExt as _;
+
+        let dir = TestConfigDir::new("nyaterm-empty-snapshot-password");
+        let mut cx = TestAppContext::single();
+        cx.update(|cx| cx.set_reduce_motion(true));
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, dir.path(), "local");
+        cx.update(nyaterm_ui::init_components);
+        let fixture = cx.new(|_| Host);
+        let (_, cx) =
+            cx.add_window_view(move |window, cx| nyaterm_ui::nya_root(fixture, window, cx));
+        let path =
+            (kind == SnapshotPasswordPromptKind::Import).then(|| dir.path().join("backup.nya"));
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| match kind {
+                SnapshotPasswordPromptKind::Import => {
+                    app.prompt_encrypted_portable_snapshot_import(window, cx)
+                }
+                SnapshotPasswordPromptKind::Export => {
+                    app.prompt_encrypted_portable_snapshot_export(window, cx)
+                }
+            });
+        });
+        if let Some(path) = &path {
+            cx.simulate_path_prompt_response(|_| Some(vec![path.clone()]));
+        }
+        cx.run_until_parked();
+        let prompt = app.read_with(cx, |app, _| app.shell.status().into_owned());
+        let field = app.read_with(cx, |app, _| {
+            app.existing_text_input("snapshot-password.value").unwrap()
+        });
+        let check_error = |cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                assert!(window.has_active_nya_dialog(cx));
+                let app = app.read(cx);
+                assert!(app.settings.snapshot_password_prompt_active());
+                assert!(!app.settings.snapshot_validating());
+                assert_eq!(app.settings.pending_portable_import_path(), path);
+                let required = rust_i18n::t!("settings.nyaPasswordRequired");
+                assert_eq!(
+                    app.settings.snapshot_validation_error(),
+                    Some(required.as_ref())
+                );
+                assert_eq!(app.shell.status(), required);
+                assert!(field.read(cx).component_focus_handle(cx).is_focused(window));
+                assert!(field.read(cx).value(cx).is_empty());
+            });
+        };
+
+        cx.simulate_keystrokes("enter");
+        check_error(cx);
+        cx.simulate_input("   ");
+        cx.run_until_parked();
+        app.read_with(cx, |app, _| {
+            assert_eq!(app.settings.snapshot_validation_error(), None);
+            assert_eq!(app.shell.status(), prompt);
+        });
+
+        let submit = cx.debug_bounds("nya-dialog-action-button").unwrap();
+        cx.simulate_click(submit.center(), gpui::Modifiers::default());
+        check_error(cx);
+        app.update(cx, |app, _| app.shell.set_status("newer status"));
+        cx.simulate_input("fixture");
+        cx.run_until_parked();
+        app.read_with(cx, |app, _| {
+            assert_eq!(app.settings.snapshot_validation_error(), None);
+            assert_eq!(app.settings.pending_portable_import_path(), path);
+            assert_eq!(app.shell.status(), "newer status");
         });
     }
 
