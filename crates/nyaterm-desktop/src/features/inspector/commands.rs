@@ -2,7 +2,7 @@ use rust_i18n::t;
 
 use gpui::{ClickEvent, Context, IntoElement, SharedString, div, prelude::*, px, rgb};
 use nyaterm_core::truncate_preview;
-use nyaterm_ui::{NyaIconButton, NyaScrollable, NyaTabItem, NyaTabs, NyaTabsVariant};
+use nyaterm_ui::{NyaIconButton, NyaScrollable, NyaTabItem, NyaTabs};
 
 use crate::features::NyaTermApp;
 use crate::features::session::state::command_history::{
@@ -38,8 +38,6 @@ impl NyaTermApp {
             .unwrap_or_default();
         let target = session_id.clone();
         let tabs = NyaTabs::new("command-history-filters")
-            .variant(NyaTabsVariant::Underline)
-            .full_width(true)
             .selected_index(selected)
             .items(filters.iter().map(|(_, item)| item.clone()))
             .on_select(cx.listener(move |this, index: &usize, _, cx| {
@@ -54,7 +52,7 @@ impl NyaTermApp {
             .flex_col()
             .overflow_hidden()
             .bg(rgb(palette.surface))
-            .child(div().flex_none().child(tabs));
+            .child(div().flex_none().px_3().pt_3().child(tabs));
         let body = div().flex_1().min_h_0();
         if history.is_empty() {
             return panel.child(body.child(crate::widgets::empty_panel_with_icon(
@@ -63,7 +61,7 @@ impl NyaTermApp {
                 "icons/history.svg",
             )));
         }
-        let mut rows = div().flex().flex_col().gap_1p5().p_2();
+        let mut rows = div().flex().flex_col().gap_1p5().px_3().py_2();
         for entry in history {
             let target = session_id.clone();
             let entry_id = entry.id.clone();
@@ -71,11 +69,11 @@ impl NyaTermApp {
             let preview_id = entry.id.clone();
             let copy_target = session_id.clone();
             let copy_id = entry.id.clone();
-            let source = match entry.source {
+            let source = (filter == CommandHistoryFilter::All).then(|| match entry.source {
                 CommandHistorySource::Manual => t!("panel.historyManual").to_string(),
                 CommandHistorySource::Ai => format!("AI · {}", t!("panel.historySent")),
                 CommandHistorySource::Mcp => format!("MCP · {}", t!("panel.historySent")),
-            };
+            });
             rows = rows.child(
                 div()
                     .id(SharedString::from(format!(
@@ -117,12 +115,14 @@ impl NyaTermApp {
                                         120,
                                     )),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(palette.text_muted))
-                                    .child(source),
-                            ),
+                            .when_some(source, |column, source| {
+                                column.child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .text_color(rgb(palette.text_dimmed))
+                                        .child(source),
+                                )
+                            }),
                     )
                     .child(
                         div()
