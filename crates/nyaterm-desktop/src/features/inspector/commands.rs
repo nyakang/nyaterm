@@ -1,8 +1,8 @@
 use rust_i18n::t;
 
-use gpui::{ClickEvent, Context, IntoElement, SharedString, div, prelude::*, px, rgb};
+use gpui::{ClickEvent, Context, IntoElement, SharedString, div, prelude::*, px, rgb, svg};
 use nyaterm_core::truncate_preview;
-use nyaterm_ui::{NyaButton, NyaButtonVariant, NyaScrollable};
+use nyaterm_ui::{NyaIconButton, NyaScrollable, NyaTabItem, NyaTabs, NyaTooltip};
 
 use crate::features::NyaTermApp;
 use crate::features::session::state::command_history::{
@@ -18,48 +18,50 @@ impl NyaTermApp {
         let session_id = self.session.active_id_owned().unwrap_or_default();
         let filter = self.session.command_history_filter(&session_id);
         let history = self.session.session_history_snapshot(&session_id);
-        let mut filters = div().flex().flex_wrap().gap_1().p_2();
-        for (id, value, label) in [
+        let filters = [
             (
-                "history-all",
                 CommandHistoryFilter::All,
-                t!("panel.historyAll"),
+                NyaTabItem::new(t!("panel.historyAll")),
             ),
             (
-                "history-manual",
                 CommandHistoryFilter::Manual,
-                t!("panel.historyManual"),
+                NyaTabItem::new(t!("panel.historyManual")),
             ),
             (
-                "history-automatic",
                 CommandHistoryFilter::Automatic,
-                t!("panel.historyAutomatic"),
+                NyaTabItem::new("AI").accessible_label(t!("panel.historyAutomatic")),
             ),
-        ] {
-            let target = session_id.clone();
-            filters = filters.child(
-                NyaButton::new(id, label)
-                    .small()
-                    .compact()
-                    .variant(if value == filter {
-                        NyaButtonVariant::Primary
-                    } else {
-                        NyaButtonVariant::Secondary
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.session.set_command_history_filter(&target, value);
-                        cx.notify();
-                    })),
-            );
-        }
-        let mut rows = div().flex().flex_col().gap_1().p_2();
+        ];
+        let selected = filters
+            .iter()
+            .position(|(value, _)| *value == filter)
+            .unwrap_or_default();
+        let target = session_id.clone();
+        let tabs = NyaTabs::new("command-history-filters")
+            .selected_index(selected)
+            .items(filters.iter().map(|(_, item)| item.clone()))
+            .on_select(cx.listener(move |this, index: &usize, _, cx| {
+                if let Some((value, _)) = filters.get(*index) {
+                    this.session.set_command_history_filter(&target, *value);
+                    cx.notify();
+                }
+            }));
+        let panel = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .bg(rgb(palette.surface))
+            .child(div().flex_none().px_3().pt_3().child(tabs));
+        let body = div().flex_1().min_h_0();
         if history.is_empty() {
-            rows = rows.child(crate::widgets::empty_panel_with_icon(
+            return panel.child(body.child(crate::widgets::empty_panel_with_icon(
                 t!("panel.noCommandsYet"),
                 palette,
                 "icons/history.svg",
-            ));
+            )));
         }
+        let mut rows = div().flex().flex_col().gap_1p5().px_3().py_2();
         for entry in history {
             let target = session_id.clone();
             let entry_id = entry.id.clone();
@@ -67,11 +69,6 @@ impl NyaTermApp {
             let preview_id = entry.id.clone();
             let copy_target = session_id.clone();
             let copy_id = entry.id.clone();
-            let source = match entry.source {
-                CommandHistorySource::Manual => t!("panel.historyManual").to_string(),
-                CommandHistorySource::Ai => format!("AI · {}", t!("panel.historySent")),
-                CommandHistorySource::Mcp => format!("MCP · {}", t!("panel.historySent")),
-            };
             rows = rows.child(
                 div()
                     .id(SharedString::from(format!(
@@ -79,11 +76,15 @@ impl NyaTermApp {
                         entry.id
                     )))
                     .px_2()
-                    .py_1()
-                    .rounded_sm()
+                    .h(px(34.))
+                    .rounded_md()
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .bg(rgb(palette.surface_elevated))
+                    .flex_none()
                     .flex()
-                    .flex_col()
-                    .gap_1()
+                    .items_center()
+                    .gap_2()
                     .cursor_pointer()
                     .hover(|this| this.bg(rgb(palette.hover)))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -93,36 +94,56 @@ impl NyaTermApp {
                     }))
                     .child(
                         div()
+                            .flex_1()
                             .min_w_0()
                             .font_family(crate::features::shell::gpui_code_font_family())
-                            .text_size(px(12.))
+                            .text_size(px(13.))
                             .text_color(rgb(palette.text))
-                            .overflow_hidden()
+                            .truncate()
                             .child(truncate_preview(
                                 &entry.command.replace(['\r', '\n', '\t'], " "),
                                 120,
                             )),
                     )
+                    .when(
+                        filter == CommandHistoryFilter::All
+                            && entry.source == CommandHistorySource::Ai,
+                        |row| {
+                            row.child(
+                                div()
+                                    .id("history-ai-source")
+                                    .flex_none()
+                                    .size(px(16.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        svg()
+                                            .path("icons/ai.svg")
+                                            .size(px(14.))
+                                            .text_color(rgb(palette.link)),
+                                    )
+                                    .tooltip(|window, cx| {
+                                        NyaTooltip::new(t!("panel.historyExecutedByAi"))
+                                            .build(window, cx)
+                                    }),
+                            )
+                        },
+                    )
                     .child(
                         div()
+                            .flex_none()
                             .flex()
                             .items_center()
                             .gap_1()
                             .child(
-                                div()
-                                    .flex_1()
-                                    .text_xs()
-                                    .text_color(rgb(palette.text_dimmed))
-                                    .child(source),
-                            )
-                            .child(
-                                NyaButton::new(
+                                NyaIconButton::new(
                                     SharedString::from(format!("history-preview-{}", entry.id)),
-                                    t!("panel.historyPreview"),
+                                    "icons/eye.svg",
                                 )
-                                .variant(NyaButtonVariant::Secondary)
-                                .small()
-                                .compact()
+                                .size(px(26.))
+                                .icon_size(px(15.))
+                                .tooltip(t!("panel.historyPreview"))
                                 .on_click(cx.listener(
                                     move |this, _, window, cx| {
                                         cx.stop_propagation();
@@ -136,13 +157,13 @@ impl NyaTermApp {
                                 )),
                             )
                             .child(
-                                NyaButton::new(
+                                NyaIconButton::new(
                                     SharedString::from(format!("history-copy-{}", entry.id)),
-                                    t!("common.copyToClipboard"),
+                                    "icons/copy.svg",
                                 )
-                                .variant(NyaButtonVariant::Secondary)
-                                .small()
-                                .compact()
+                                .size(px(26.))
+                                .icon_size(px(15.))
+                                .tooltip(t!("common.copyToClipboard"))
                                 .on_click(cx.listener(
                                     move |this, _, _, cx| {
                                         cx.stop_propagation();
@@ -153,20 +174,10 @@ impl NyaTermApp {
                     ),
             );
         }
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .bg(rgb(palette.surface))
-            .child(filters)
-            .child(
-                div()
-                    .id("command-history-list")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_scrollbar()
-                    .child(rows),
-            )
+        panel.child(
+            body.id("command-history-list")
+                .overflow_y_scrollbar()
+                .child(rows),
+        )
     }
 }
