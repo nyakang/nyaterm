@@ -339,7 +339,9 @@ impl NyaTermApp {
     ///
     /// The box is only rewritten when it still shows the address it was given:
     /// a user who is halfway through typing must not have the line replaced by a
-    /// redirect that was already in flight.
+    /// redirect that was already in flight. An empty address is never written:
+    /// a failed load reports one, and the box must keep the page the user was
+    /// trying to reach.
     pub(in crate::features) fn sync_browser_address(
         &mut self,
         id: &str,
@@ -349,7 +351,7 @@ impl NyaTermApp {
         let Some(tab) = self.browser.get_mut(id) else {
             return;
         };
-        if tab.address_shown == url {
+        if url.is_empty() || tab.address_shown == url {
             return;
         }
         tab.address_shown = url.to_string();
