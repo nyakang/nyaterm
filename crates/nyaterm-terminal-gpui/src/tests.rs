@@ -314,7 +314,7 @@ fn application_cursor_arrows_use_ss3() {
         kitty_keyboard_report_all_keys_as_esc: false,
         kitty_keyboard_report_associated_text: false,
         kitty_keyboard_caps_lock: false,
-        alt_arrows_word_jump: false,
+        alt_as_meta: false,
     };
     let event = key_event("up", None, mods(false, false, false));
     assert_eq!(
@@ -370,7 +370,7 @@ fn application_keypad_numpad_uses_ss3() {
         kitty_keyboard_report_all_keys_as_esc: false,
         kitty_keyboard_report_associated_text: false,
         kitty_keyboard_caps_lock: false,
-        alt_arrows_word_jump: false,
+        alt_as_meta: false,
     };
     let event = key_event("numpad5", Some("5"), mods(false, false, false));
     assert_eq!(
@@ -476,7 +476,7 @@ fn kitty_keyboard_disambiguates_text_and_ambiguous_keys() {
         kitty_keyboard_report_all_keys_as_esc: false,
         kitty_keyboard_report_associated_text: false,
         kitty_keyboard_caps_lock: false,
-        alt_arrows_word_jump: false,
+        alt_as_meta: false,
     };
 
     let event = key_event("a", Some("a"), mods(false, false, true));
@@ -521,7 +521,7 @@ fn kitty_keyboard_reports_event_types_and_all_keys() {
         kitty_keyboard_report_all_keys_as_esc: true,
         kitty_keyboard_report_associated_text: false,
         kitty_keyboard_caps_lock: false,
-        alt_arrows_word_jump: false,
+        alt_as_meta: false,
     };
 
     let event = key_event("x", Some("x"), mods(false, false, false));
@@ -567,7 +567,7 @@ fn kitty_keyboard_reports_alternate_keys_and_associated_text() {
         kitty_keyboard_report_all_keys_as_esc: true,
         kitty_keyboard_report_associated_text: true,
         kitty_keyboard_caps_lock: false,
-        alt_arrows_word_jump: false,
+        alt_as_meta: false,
     };
 
     let event = key_event("a", Some("A"), mods(true, false, false));
@@ -639,7 +639,7 @@ fn ctrl_minus_and_ctrl_underscore_send_unit_separator() {
 
 fn word_jump_mode() -> TerminalKeyMode {
     TerminalKeyMode {
-        alt_arrows_word_jump: true,
+        alt_as_meta: true,
         ..TerminalKeyMode::default()
     }
 }

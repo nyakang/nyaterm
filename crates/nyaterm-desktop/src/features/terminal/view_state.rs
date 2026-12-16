@@ -278,6 +278,11 @@ impl TerminalFeatureState {
         self.view.frame_pipeline.arm_event_wakes();
     }
 
+    #[cfg(test)]
+    pub(in crate::features) fn fence_frame_worker_for_test(&self) {
+        self.view.frame_pipeline.flush_for_test();
+    }
+
     pub(in crate::features) fn frame_queue_metrics(&self) -> TerminalFrameQueueMetrics {
         TerminalFrameQueueMetrics {
             command_count: self.view.frame_pipeline.queued_command_count(),

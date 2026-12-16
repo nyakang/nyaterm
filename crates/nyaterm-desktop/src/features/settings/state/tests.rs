@@ -493,7 +493,10 @@ fn settings_owner_admits_and_finishes_prompts_by_identity() {
 
     assert!(state.begin_snapshot_password_prompt(SnapshotPasswordPromptKind::Import));
     assert!(!state.begin_snapshot_password_prompt(SnapshotPasswordPromptKind::Export));
-    assert!(state.apply_snapshot_password_input("secret".to_string()));
+    assert_eq!(
+        state.apply_snapshot_password_input("secret".to_string()),
+        Some(SnapshotPasswordPromptKind::Import)
+    );
     let prompt = state.take_snapshot_password_prompt().expect("prompt");
     assert_eq!(prompt.kind, SnapshotPasswordPromptKind::Import);
     assert_eq!(prompt.value.expose_secret(), "secret");

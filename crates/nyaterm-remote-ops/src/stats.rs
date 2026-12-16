@@ -1,5 +1,6 @@
 use crate::host::HostTarget;
-use nyaterm_transport::ssh_execution::{RemoteCommandOutput, ensure_remote_command_success};
+use nyaterm_core::SecretString;
+use nyaterm_transport::ssh_execution::ensure_remote_command_success;
 use nyaterm_transport::{SshMultiplexHandle, SshSessionConfig};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Mutex;
@@ -166,12 +167,15 @@ impl Default for RemoteStatsOptions {
 }
 
 impl RemoteStatsOptions {
-    fn command(self) -> String {
+    // Dropbear can close the shared SSH connection for exec strings over 9000
+    // bytes. Send the complete shell command on stdin, including its arguments.
+    fn ssh_request(self) -> (&'static str, String) {
         // Only an internal boolean becomes a shell argument. No remote/user text.
-        format!(
-            "{SYSINFO_SCRIPT} nyaterm-stats {}",
+        let script = format!(
+            "exec {SYSINFO_SCRIPT} nyaterm-stats {}",
             u8::from(self.collect_logged_in_users)
-        )
+        );
+        ("sh -s", script)
     }
 }
 
@@ -963,7 +967,13 @@ impl RemoteStatsService {
         {
             anyhow::bail!("remote stats are disabled for this SSH profile");
         }
-        let output = self.exec_success(&options.command(), "Failed to fetch stats")?;
+        let (command, script) = options.ssh_request();
+        let output = self.target.run_raw(
+            command.to_owned(),
+            Some(SecretString::new(script)),
+            STATS_TIMEOUT,
+        )?;
+        let output = ensure_remote_command_success(output, "Failed to fetch stats")?;
         let parsed = parse_stats_output(&output.stdout)?;
         Ok(sampler.complete_snapshot_at(
             session_id,
@@ -971,14 +981,6 @@ impl RemoteStatsService {
             Instant::now(),
             options.network_interval,
         ))
-    }
-
-    fn exec_success(&self, command: &str, context: &str) -> anyhow::Result<RemoteCommandOutput> {
-        self.target.ensure_probes_allowed()?;
-        let output = self
-            .target
-            .run_raw(command.to_string(), None, STATS_TIMEOUT)?;
-        ensure_remote_command_success(output, context)
     }
 }
 /// `uname -s` names the kernel; people know the product.
@@ -2466,17 +2468,15 @@ printf "%s\n" "$os"
                     &format!("printf called >\"$NYATERM_WHO_CALLS\"\n{body}"),
                 );
             }
-            // Feed the command through stdin: Windows caps MSYS command-line
-            // arguments below the stats script length. Production still sends
-            // the same command through the SSH exec channel for the remote
-            // shell to parse.
-            let command = RemoteStatsOptions {
+            let (command, script) = RemoteStatsOptions {
                 collect_logged_in_users: enabled,
                 ..Default::default()
             }
-            .command();
+            .ssh_request();
+            assert_eq!(command, "sh -s");
+            assert!(command.len() <= 9000, "Dropbear exec limit exceeded");
             let mut child = Command::new(&shell)
-                .arg("-s")
+                .args(["-c", command])
                 .env("PATH", &bin)
                 .env("TMPDIR", dir.path())
                 .env("NYATERM_WHO_CALLS", &marker)
@@ -2489,7 +2489,7 @@ printf "%s\n" "$os"
                 .stdin
                 .take()
                 .unwrap()
-                .write_all(command.as_bytes())
+                .write_all(script.as_bytes())
                 .unwrap();
             let output = child.wait_with_output().unwrap();
             assert!(

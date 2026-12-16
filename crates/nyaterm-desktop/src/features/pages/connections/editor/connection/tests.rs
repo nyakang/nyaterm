@@ -2546,6 +2546,35 @@ fn connection_editor_test_button_probes_a_telnet_draft_without_saving(cx: &mut T
 }
 
 #[gpui::test]
+fn category_navigation_keeps_the_hand_cursor_across_each_button(cx: &mut TestAppContext) {
+    let test_dir = TestConfigDir::new("nyaterm-editor-navigation-cursor");
+    let (app, vcx) = hosted_editor(cx, test_dir.path(), 900., 680., 12.);
+    let nav = vcx.debug_bounds("connection-editor-navigation").unwrap();
+    // Move from the label into the empty part of the selected and next rows.
+    for y in [32., 76.] {
+        for x in [30., 130.] {
+            let position = nav.origin + point(px(x), px(y));
+            let assert_hand = |vcx: &VisualTestContext| {
+                vcx.cx.read(|cx| {
+                    assert_eq!(
+                        cx.debug_state()["windows"][0]["cursor_style"],
+                        "PointingHand",
+                        "at {position:?}"
+                    );
+                })
+            };
+            vcx.simulate_mouse_move(position, None, Modifiers::default());
+            assert_hand(vcx);
+            vcx.run_until_parked();
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_millis(800));
+            draw_editor(&app, vcx);
+            assert_hand(vcx);
+        }
+    }
+}
+
+#[gpui::test]
 fn category_navigation_preserves_input_entities_and_keyboard_focus(cx: &mut TestAppContext) {
     use crate::models::ConnectionEditorSection;
     let test_dir = TestConfigDir::new("nyaterm-editor-navigation-entities");

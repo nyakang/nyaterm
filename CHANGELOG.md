@@ -1,7 +1,7 @@
 # Changelog
 
 Notable changes are grouped by release tag. Unreleased entries, when present,
-cover changes after the latest tag, v2.1.3. Dates follow tagged commits;
+cover changes after the latest tag, v2.1.4. Dates follow tagged commits;
 a tag may exist before its GitHub Release is published.
 
 Version 2.x is the native GPUI desktop application. Version 1.x entries describe
@@ -11,6 +11,34 @@ are preserved from the original changelog and may retain historical release date
 
 The documentation site publishes the same releases in English and Simplified Chinese
 in `docs-site/src/data/changelogData.ts`; update both locations when preparing a release.
+
+## [2.1.4] - 2026-12-16
+
+### Added
+
+- **Resource monitor:** Switch between Overview and Trend views, with historical CPU, memory, disk usage and network throughput charts; select disk mount points and network interfaces.
+- **Resource monitor:** Adjust the history window automatically to the sampling interval, with a minimum of 60 seconds.
+
+### Fixed
+
+- **SSH:** Avoid Dropbear disconnects during resource monitoring by sending the collection script over standard input.
+- **macOS terminal:** Honor Caps Lock in terminal input and Kitty keyboard reporting.
+- **macOS terminal:** Respect Option-as-Meta settings and distinguish Meta shortcuts from native Option character composition.
+- **Backup:** Keep inline errors, dialog, input focus and the selected import file when submitting an empty password by Enter or clicking the action; clear the error when editing resumes.
+- **Resource monitor:** Distinguish unavailable memory and disk readings from zero usage and leave gaps in charts for missing samples.
+
+### Changed
+
+- **Connection editor:** Show a pointer cursor over navigation buttons.
+- **Resource monitor:** Refine resource cards and chart alignment; remember the selected view mode in the workspace layout.
+
+### Internationalization
+
+- Update resource-monitor and encrypted backup password labels in seven locale files.
+
+### Contributors
+
+- @cpf23333: Show inline errors for empty snapshot passwords (PR #1550).
 
 ## [2.1.3] - 2026-12-15
 
