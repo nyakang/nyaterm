@@ -10,13 +10,16 @@ use crate::features::pages::settings::panel::SettingsPanel;
 use crate::features::view_widgets::keyword_match_option_toggles;
 use crate::models::KeywordHighlightEditorField;
 use crate::models::KeywordMatchOption;
+use crate::models::terminal::keyword_highlights::KEYWORD_REGEX_ENGINE_SELECT_ID;
 use crate::theme::ThemePalette;
 use nyaterm_core::keyword_highlight_presets::{
     builtin_keyword_rule_ids, builtin_keyword_rule_is_specialized, builtin_keyword_rule_label,
     keyword_highlight_color_palette,
 };
+use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_ui::{
-    ColorSelect, NYA_FORM_CONTROL_HEIGHT_PX, NyaColorPickerEvent, NyaColorPickerState, NyaSwitch,
+    ColorSelect, NYA_FORM_CONTROL_HEIGHT_PX, NyaColorPickerEvent, NyaColorPickerState,
+    NyaSelectOption, NyaSwitch,
 };
 
 use super::super::{
@@ -229,6 +232,26 @@ impl SettingsPanel {
         keyword_highlight_static_input(palette, value, false, true, 96.).into_any_element()
     }
 
+    /// The selector that picks the regex engine of the user patterns.
+    ///
+    /// The automatic mode compiles a pattern with the linear engine and falls
+    /// back to the enhanced engine for the syntax the linear one rejects. The
+    /// linear only mode keeps the paint path on the linear engine.
+    fn keyword_regex_engine_choice(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let current = match self.settings.keyword_config().engine_policy {
+            RegexEnginePolicy::Auto => "auto",
+            RegexEnginePolicy::LinearOnly => "linear_only",
+        };
+        let options = vec![
+            NyaSelectOption::new("auto", t!("settings.keywordHighlightRegexEngineAuto")),
+            NyaSelectOption::new(
+                "linear_only",
+                t!("settings.keywordHighlightRegexEngineLinearOnly"),
+            ),
+        ];
+        self.settings_choice_control(KEYWORD_REGEX_ENGINE_SELECT_ID, options, current, cx)
+    }
+
     pub(in crate::features) fn keyword_highlights_settings_section(
         &mut self,
         cx: &mut Context<Self>,
@@ -301,6 +324,15 @@ impl SettingsPanel {
                                 this.toggle_line_role_highlights(cx);
                             }),
                         )),
+                ).into_any_element(), cx))
+                .child(settings_search_item("settings.keywordHighlightRegexEngine", settings_preference_toggle_row(
+                    palette,
+                    self.content_width,
+                    t!("settings.keywordHighlightRegexEngine"),
+                    Some(SharedString::from(
+                        t!("settings.keywordHighlightRegexEngineHint").to_string(),
+                    )),
+                    self.keyword_regex_engine_choice(cx),
                 ).into_any_element(), cx))
                 .child(
                         div()

@@ -166,12 +166,7 @@ mod tests {
     }
 
     fn compiled(pattern: &str, color: u32) -> Vec<CompiledKeywordRule> {
-        vec![CompiledKeywordRule {
-            regex: regex::Regex::new(pattern).unwrap(),
-            color,
-            background: None,
-            priority: 0,
-        }]
+        vec![CompiledKeywordRule::linear(pattern, color)]
     }
 
     #[test]

@@ -2,6 +2,7 @@ use rust_i18n::t;
 
 use gpui::{Context, KeyDownEvent, PathPromptOptions, SharedString, Window};
 use nyaterm_core::KeywordHighlightRule;
+use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_store::StoreDomain;
 
 use crate::features::{NyaTermApp, runtime_jobs::await_blocking_job, text_inputs::TextInputSetup};
@@ -29,6 +30,21 @@ impl NyaTermApp {
         self.terminal.apply_line_role_highlighting(enabled, cx);
         self.invalidate_paint_theme_caches();
         self.save_appearance_settings(cx);
+    }
+
+    /// Set which engines a user pattern may use.
+    ///
+    /// The policy decides which patterns compile at all, so the open terminals
+    /// have to hear about the change.
+    pub(in crate::features) fn set_keyword_engine_policy(
+        &mut self,
+        policy: RegexEnginePolicy,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.settings.set_keyword_engine_policy(policy) {
+            return;
+        }
+        self.save_keyword_highlights(cx);
     }
 
     pub(in crate::features) fn save_keyword_highlights(&mut self, cx: &mut Context<Self>) {
@@ -107,6 +123,8 @@ impl NyaTermApp {
                                             imported_rules: result.imported_rules,
                                             updated_rules: result.updated_rules,
                                             total_rules: result.total_rules,
+                                            skipped_rules: result.skipped_rules,
+                                            first_rejection: result.first_rejection,
                                         }
                                     }
                                     Err(error) => {
@@ -151,6 +169,8 @@ impl NyaTermApp {
                 imported_rules,
                 updated_rules,
                 total_rules,
+                skipped_rules,
+                first_rejection,
             } => {
                 // Adopt the persisted rules and their draft baseline together (#1449).
                 self.settings.adopt_imported_keyword_config(config);
@@ -158,9 +178,21 @@ impl NyaTermApp {
                 self.refresh_visible_terminal_surfaces(cx);
                 self.forget_text_inputs("keyword.highlight.");
                 self.request_settings_panel_refresh(cx);
-                self.shell.set_status(format!(
+                let mut status = format!(
                     "imported {imported_rules} keyword highlight rule(s), updated {updated_rules}, total {total_rules}"
-                ));
+                );
+                // A skipped rule would never match, so the user has to hear
+                // about it instead of wondering why it stays unhighlighted.
+                if skipped_rules > 0 {
+                    status.push_str(&format!(", skipped {skipped_rules}"));
+                    if let Some(rejection) = first_rejection {
+                        status.push_str(&format!(
+                            ": \"{}\" needs the enhanced regex engine, which the current engine policy disables: {}",
+                            rejection.rule_name, rejection.message
+                        ));
+                    }
+                }
+                self.shell.set_status(status);
                 self.settings
                     .update_store_status(self.shell.status().to_string(), true);
             }

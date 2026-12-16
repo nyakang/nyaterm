@@ -469,6 +469,10 @@ pub(crate) enum KeywordHighlightPathPromptResult {
         imported_rules: usize,
         updated_rules: usize,
         total_rules: usize,
+        /// Rules the import refused because a pattern does not compile.
+        skipped_rules: usize,
+        /// The first refused rule, so the status line can name it.
+        first_rejection: Option<nyaterm_core::KeywordHighlightImportRejection>,
     },
     Cancelled,
     Failed(String),

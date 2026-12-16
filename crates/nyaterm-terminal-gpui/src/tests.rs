@@ -116,12 +116,9 @@ fn reverse_hidden_text_uses_effective_background_with_and_without_keywords() {
     screen.advance(b"\x1b[31;44;7;8mSELECTED");
     let snapshot = screen.snapshot();
     let ansi = &snapshot.row(0).unwrap().styled_spans;
-    let rules = [crate::keywords::CompiledKeywordRule {
-        regex: regex::Regex::new("SELECTED").unwrap(),
-        color: 0xff2244,
-        background: None,
-        priority: 0,
-    }];
+    let rules = [crate::keywords::CompiledKeywordRule::linear(
+        "SELECTED", 0xff2244,
+    )];
     for compiled in [rules.as_slice(), &[]] {
         let spans = crate::ansi::ansi_to_highlight_spans_compiled(ansi, palette, compiled, false);
         assert_eq!(spans[0].color, Some(palette.terminal_ansi_color(1)));
@@ -187,6 +184,7 @@ fn buffer_matches_report_column_ranges() {
             whole_word: false,
         },
         10,
+        nyaterm_core::regex_engine::RegexEnginePolicy::Auto,
     )
     .expect("matches");
     assert_eq!(matches.len(), 2);

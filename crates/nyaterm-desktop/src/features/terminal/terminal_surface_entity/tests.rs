@@ -1426,6 +1426,7 @@ fn cancelling_pending_keyword_highlights_keeps_published_highlights() {
         nyaterm_terminal_gpui::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            engine_policy: nyaterm_core::regex_engine::RegexEnginePolicy::default(),
         },
     ));
     let highlights = Arc::new(precompute_terminal_keyword_highlights(
@@ -1475,6 +1476,7 @@ fn transient_empty_keyword_rules_keep_pending_highlights() {
         nyaterm_terminal_gpui::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            engine_policy: nyaterm_core::regex_engine::RegexEnginePolicy::default(),
         },
     )));
     surface.keyword_highlights = Some(Arc::new(precompute_terminal_keyword_highlights(
@@ -1505,6 +1507,7 @@ fn configured_empty_keyword_rules_clear_pending_highlights() {
         nyaterm_terminal_gpui::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            engine_policy: nyaterm_core::regex_engine::RegexEnginePolicy::default(),
         },
     )));
     surface.keyword_highlights = Some(Arc::new(precompute_terminal_keyword_highlights(
@@ -1543,6 +1546,7 @@ fn cached_keyword_highlighter_reuses_equal_rule_sets() {
         nyaterm_terminal_gpui::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            engine_policy: nyaterm_core::regex_engine::RegexEnginePolicy::default(),
         },
     ));
     let mut surface = TerminalSurface::new("session");
