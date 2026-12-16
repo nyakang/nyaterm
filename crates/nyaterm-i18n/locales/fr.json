@@ -2464,6 +2464,68 @@
     "ungroupedConnections": "Non groupé"
   },
   "networktools": {
+    "hostScan": {
+      "title": "Analyse réseau",
+      "panel": {
+        "open": "Analyse réseau",
+        "openDesc": "Détecter les hôtes actifs et les services ouverts d'un sous-réseau"
+      },
+      "status": {
+        "running": "Analyse en cours…",
+        "idle": "Arrêtée"
+      },
+      "header": {
+        "addTargets": "+ Ajouter des cibles",
+        "start": "Analyser",
+        "stop": "Arrêter",
+        "alive": "Actifs",
+        "probed": "Testés",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "pingFirst": "Sonder aussi en ICMP",
+        "timeout": "Délai port (ms)",
+        "targetTimeout": "Délai ICMP (ms)",
+        "concurrency": "Parallélisme"
+      },
+      "drawer": {
+        "formTarget": "Liste d'adresses, une par ligne\nCIDR, plages et adresses seules acceptés",
+        "insertLocalIps": "Insérer les IP locales",
+        "start": "Démarrer",
+        "cancel": "Annuler"
+      },
+      "columns": {
+        "ip": "Adresse IP",
+        "mac": "MAC",
+        "name": "Nom",
+        "otherPorts": "Autres ports",
+        "deepScan": "Analyse complète"
+      },
+      "cell": {
+        "closed": "Port refusé (RST) : l'hôte répond",
+        "filtered": "Aucune réponse : filtré par un pare-feu ou injoignable",
+        "pending": "Analyse en cours…"
+      },
+      "name": {
+        "unresolved": "Aucun nom d'hôte résolu"
+      },
+      "mac": {
+        "unresolved": "Aucune entrée de voisinage",
+        "hint": "Adresse de couche 2 du saut suivant : l'hôte lui-même sur le même sous-réseau, sinon la passerelle"
+      },
+      "addConnection": "Créer une connexion %{protocol}",
+      "openExisting": "Ouvrir la connexion existante %{name}",
+      "openedExisting": "Connexion existante %{name} ouverte",
+      "deepScan": {
+        "start": "Analyser tous les ports",
+        "running": "Analyse de %{ip}",
+        "done": "Relancer",
+        "cancel": "Annuler l'analyse approfondie",
+        "confirmTitle": "Analyser les 65 535 ports",
+        "confirmBody": "Une connexion sera ouverte sur chaque port de %{ip}. Cela laisse de nombreuses traces sur la cible et son pare-feu, et peut durer plusieurs minutes."
+      },
+      "empty": "Aucun hôte actif pour le moment. Si le sous-réseau contient des appareils, un pare-feu les filtre peut-être ; vérifiez la cible et les réglages ICMP/ports."
+    },
     "common": {
       "panel": {
         "listening": "En écoute sur %{addr}",

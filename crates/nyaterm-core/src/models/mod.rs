@@ -2,6 +2,7 @@ pub mod android;
 pub mod connection;
 pub mod connection_batch;
 pub mod credentials;
+pub mod host_scan;
 pub mod network;
 pub mod networktools;
 pub mod notes;

@@ -2464,6 +2464,68 @@
     "ungroupedConnections": "グループなし"
   },
   "networktools": {
+    "hostScan": {
+      "title": "ネットワークスキャン",
+      "panel": {
+        "open": "ネットワークスキャン",
+        "openDesc": "サブネット内の稼働ホストと開いているサービスを検出"
+      },
+      "status": {
+        "running": "スキャン中…",
+        "idle": "停止中"
+      },
+      "header": {
+        "addTargets": "+ 対象を追加",
+        "start": "スキャン",
+        "stop": "停止",
+        "alive": "応答あり",
+        "probed": "調査済み",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "pingFirst": "ICMP でも確認",
+        "timeout": "ポートタイムアウト (ms)",
+        "targetTimeout": "ICMP タイムアウト (ms)",
+        "concurrency": "同時実行数"
+      },
+      "drawer": {
+        "formTarget": "アドレス一覧（1 行に 1 件）\nCIDR・範囲・単一 IP に対応",
+        "insertLocalIps": "ローカル NIC の IP を挿入",
+        "start": "開始",
+        "cancel": "キャンセル"
+      },
+      "columns": {
+        "ip": "IP アドレス",
+        "mac": "MAC",
+        "name": "名前",
+        "otherPorts": "その他ポート",
+        "deepScan": "詳細スキャン"
+      },
+      "cell": {
+        "closed": "接続拒否 (RST)：ホストは稼働中",
+        "filtered": "応答なし：ファイアウォールで遮断、または到達不能",
+        "pending": "スキャン中…"
+      },
+      "name": {
+        "unresolved": "ホスト名を解決できません"
+      },
+      "mac": {
+        "unresolved": "近隣テーブルに項目がありません",
+        "hint": "レイヤー 2 のネクストホップ：同一サブネットならホスト自身、それ以外はゲートウェイの MAC"
+      },
+      "addConnection": "%{protocol} 接続を作成",
+      "openExisting": "既存の接続 %{name} を開く",
+      "openedExisting": "既存の接続 %{name} を開きました",
+      "deepScan": {
+        "start": "全ポートをスキャン",
+        "running": "%{ip} をスキャン中",
+        "done": "再スキャン",
+        "cancel": "詳細スキャンを中止",
+        "confirmTitle": "全ポートの詳細スキャン",
+        "confirmBody": "%{ip} の 1〜65535 番ポートへ順に接続します。対象とファイアウォールに多数の接続記録が残り、数分かかる場合があります。"
+      },
+      "empty": "稼働中のホストはまだありません。サブネットに機器がある場合は、ファイアウォールで遮断されている可能性があります。対象と ICMP／ポート設定を確認してください。"
+    },
     "common": {
       "panel": {
         "listening": "%{addr} で待機中",

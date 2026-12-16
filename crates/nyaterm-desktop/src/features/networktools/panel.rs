@@ -133,36 +133,68 @@ impl NyaTermApp {
         // Tools have no start/stop switch and no settings, so they are not
         // service rows. The row inherits the panel background and only tints it
         // on hover. Adding another tool means adding one row here.
-        let tool_rows = [div()
-            .id("panel-tool-ping")
-            .w_full()
-            .min_w_0()
-            .px_2()
-            .py(px(6.))
-            .rounded_md()
-            .cursor_pointer()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .hover(move |style| style.bg(rgb(palette.hover)))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.open_ping_window(cx);
-            }))
-            .child(
-                div()
-                    .truncate()
-                    .text_sm()
-                    .text_color(rgb(palette.text))
-                    .child(t!("networktools.ping.panel.open").to_string()),
-            )
-            .child(
-                div()
-                    .truncate()
-                    .text_xs()
-                    .text_color(rgb(palette.text_muted))
-                    .child(t!("networktools.ping.panel.openDesc").to_string()),
-            )
-            .into_any_element()];
+        let tool_rows = [
+            div()
+                .id("panel-tool-ping")
+                .w_full()
+                .min_w_0()
+                .px_2()
+                .py(px(6.))
+                .rounded_md()
+                .cursor_pointer()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .hover(move |style| style.bg(rgb(palette.hover)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_ping_window(cx);
+                }))
+                .child(
+                    div()
+                        .truncate()
+                        .text_sm()
+                        .text_color(rgb(palette.text))
+                        .child(t!("networktools.ping.panel.open").to_string()),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_xs()
+                        .text_color(rgb(palette.text_muted))
+                        .child(t!("networktools.ping.panel.openDesc").to_string()),
+                )
+                .into_any_element(),
+            div()
+                .id("panel-tool-host-scan")
+                .w_full()
+                .min_w_0()
+                .px_2()
+                .py(px(6.))
+                .rounded_md()
+                .cursor_pointer()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .hover(move |style| style.bg(rgb(palette.hover)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_host_scan_window(cx);
+                }))
+                .child(
+                    div()
+                        .truncate()
+                        .text_sm()
+                        .text_color(rgb(palette.text))
+                        .child(t!("networktools.hostScan.panel.open").to_string()),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_xs()
+                        .text_color(rgb(palette.text_muted))
+                        .child(t!("networktools.hostScan.panel.openDesc").to_string()),
+                )
+                .into_any_element(),
+        ];
 
         div()
             .size_full()

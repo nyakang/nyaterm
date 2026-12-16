@@ -2464,6 +2464,68 @@
     "ungroupedConnections": "Desagrupado"
   },
   "networktools": {
+    "hostScan": {
+      "title": "Varredura de rede",
+      "panel": {
+        "open": "Varredura de rede",
+        "openDesc": "Encontrar hosts ativos e serviços abertos na sub-rede"
+      },
+      "status": {
+        "running": "Varrendo…",
+        "idle": "Parada"
+      },
+      "header": {
+        "addTargets": "+ Adicionar alvos",
+        "start": "Varrer",
+        "stop": "Parar",
+        "alive": "Ativos",
+        "probed": "Testados",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "pingFirst": "Também testar com ICMP",
+        "timeout": "Tempo limite da porta (ms)",
+        "targetTimeout": "Tempo limite do ICMP (ms)",
+        "concurrency": "Concorrência"
+      },
+      "drawer": {
+        "formTarget": "Lista de endereços, um por linha\nAceita CIDR, intervalos e IP único",
+        "insertLocalIps": "Inserir IPs locais",
+        "start": "Iniciar",
+        "cancel": "Cancelar"
+      },
+      "columns": {
+        "ip": "Endereço IP",
+        "mac": "MAC",
+        "name": "Nome",
+        "otherPorts": "Outras portas",
+        "deepScan": "Varredura completa"
+      },
+      "cell": {
+        "closed": "Porta recusou a conexão (RST): o host está ativo",
+        "filtered": "Sem resposta: filtrada pelo firewall ou inacessível",
+        "pending": "Sondando…"
+      },
+      "name": {
+        "unresolved": "Nenhum nome de host resolvido"
+      },
+      "mac": {
+        "unresolved": "Sem entrada na tabela de vizinhos",
+        "hint": "Endereço da camada 2 do próximo salto: o próprio host na mesma sub-rede, senão o MAC do gateway"
+      },
+      "addConnection": "Criar conexão %{protocol}",
+      "openExisting": "Abrir a conexão existente %{name}",
+      "openedExisting": "Conexão existente %{name} aberta",
+      "deepScan": {
+        "start": "Varrer todas as portas",
+        "running": "Varrendo %{ip}",
+        "done": "Varrer de novo",
+        "cancel": "Cancelar a varredura completa",
+        "confirmTitle": "Varredura completa de portas",
+        "confirmBody": "Será aberta uma conexão em cada porta de 1 a 65535 de %{ip}. Isso deixa muitos registros no alvo e no firewall e pode levar minutos."
+      },
+      "empty": "Nenhum host ativo ainda. Se a sub-rede tem dispositivos, um firewall pode estar filtrando; confira o alvo e as opções de ICMP/porta."
+    },
     "common": {
       "panel": {
         "listening": "Ouvindo em %{addr}",

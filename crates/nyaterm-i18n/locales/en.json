@@ -2464,6 +2464,68 @@
     "ungroupedConnections": "Ungrouped"
   },
   "networktools": {
+    "hostScan": {
+      "title": "Network Scan",
+      "panel": {
+        "open": "Network Scan",
+        "openDesc": "Find live hosts and open services on a subnet"
+      },
+      "status": {
+        "running": "Scanning…",
+        "idle": "Stopped"
+      },
+      "header": {
+        "addTargets": "+ Add targets",
+        "start": "Scan",
+        "stop": "Stop",
+        "alive": "Alive",
+        "probed": "Probed",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "pingFirst": "Also probe with ICMP",
+        "timeout": "Port timeout (ms)",
+        "targetTimeout": "ICMP timeout (ms)",
+        "concurrency": "Concurrency"
+      },
+      "drawer": {
+        "formTarget": "Address list, one per line\nCIDR, ranges and single IPs are supported",
+        "insertLocalIps": "Insert local adapter IPs",
+        "start": "Start",
+        "cancel": "Cancel"
+      },
+      "columns": {
+        "ip": "IP address",
+        "mac": "MAC",
+        "name": "Name",
+        "otherPorts": "Other ports",
+        "deepScan": "Deep scan"
+      },
+      "cell": {
+        "closed": "Port refused the connection (RST): the host is up",
+        "filtered": "No answer: filtered by a firewall or unreachable",
+        "pending": "Probing…"
+      },
+      "name": {
+        "unresolved": "No host name could be resolved"
+      },
+      "mac": {
+        "unresolved": "No neighbour entry for this address",
+        "hint": "Layer-2 next hop: the host itself on the same subnet, otherwise the gateway's MAC"
+      },
+      "addConnection": "Create %{protocol} connection",
+      "openExisting": "Open existing connection %{name}",
+      "openedExisting": "Opened existing connection %{name}",
+      "deepScan": {
+        "start": "Scan all ports",
+        "running": "Scanning %{ip}",
+        "done": "Scan again",
+        "cancel": "Cancel the deep scan",
+        "confirmTitle": "Deep scan every port",
+        "confirmBody": "Connects to ports 1-65535 on %{ip} one by one. This leaves many connection records on the target and its firewall, and can take minutes."
+      },
+      "empty": "No live host yet. If the subnet does have devices, a firewall may be filtering them; check the target and the ICMP/port settings."
+    },
     "common": {
       "panel": {
         "listening": "Listening on %{addr}",

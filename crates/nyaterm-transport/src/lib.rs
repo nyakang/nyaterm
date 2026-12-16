@@ -64,6 +64,7 @@ pub mod adb_shell;
 pub mod browser_relay;
 pub mod connection_attempt;
 pub mod et;
+pub mod host_scan;
 #[cfg(windows)]
 pub mod local_conpty;
 pub mod mosh;
@@ -98,6 +99,7 @@ pub mod ssh_authentication;
 pub mod ssh_keys;
 mod ssh_mailbox;
 mod tcp_keepalive;
+pub mod tcp_probe;
 mod telnet_codec;
 mod telnet_input;
 mod telnet_prompts;

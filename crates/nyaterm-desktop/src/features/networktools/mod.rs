@@ -9,6 +9,7 @@
 
 mod common;
 mod ftp;
+mod host_scan;
 mod http;
 pub mod panel;
 pub mod ping;
@@ -17,11 +18,14 @@ mod state;
 mod tftp;
 mod window;
 
+use host_scan::view::open_host_scan_window_now;
 use ping::view::open_ping_window_now;
 
+use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use gpui::{AnyElement, Context};
+use nyaterm_transport::host_scan::HostScanConfig;
 use nyaterm_transport::networktools::{
     NetworkToolEvent, NetworkToolKind, TransferDirection, TransferOutcome,
 };
@@ -113,9 +117,24 @@ impl NyaTermApp {
         }
         // Ping sweep events share the same PUMP_INTERVAL for consistent UI updates.
         let ping_changed = self.drain_ping_events(cx);
-        if changed || ping_changed {
+        let scan_changed = self.drain_host_scan_events();
+        if changed || ping_changed || scan_changed {
             cx.notify();
         }
+    }
+
+    fn drain_host_scan_events(&mut self) -> bool {
+        let state = &mut self.networktools.host_scan;
+        // Drain both runs before folding: a `Done` event retires its runner, so
+        // the events must be collected while both are still borrowable.
+        let mut events = Vec::new();
+        if let Some(runner) = state.runner() {
+            events.extend(runner.take_events());
+        }
+        if let Some(runner) = state.deep_runner() {
+            events.extend(runner.take_events());
+        }
+        state.apply_events(events)
     }
 
     fn drain_ping_events(&mut self, _cx: &mut Context<Self>) -> bool {
@@ -206,6 +225,64 @@ impl NyaTermApp {
         let state = &mut self.networktools.ping;
         state.stop_runner();
         state.running = false;
+        cx.notify();
+    }
+
+    /// Open the network scan child window; raise it if it is already open.
+    pub(in crate::features) fn open_host_scan_window(&mut self, cx: &mut Context<Self>) {
+        self.ensure_networktools_pump(cx);
+
+        if self.networktools.host_scan.is_open() {
+            let app = cx.entity();
+            cx.defer(move |cx| open_host_scan_window_now(app, cx));
+            return;
+        }
+        if !self.networktools.host_scan.begin_open() {
+            return;
+        }
+
+        let app = cx.entity();
+        cx.defer(move |cx| open_host_scan_window_now(app, cx));
+    }
+
+    /// Start a network scan in the background.
+    pub(in crate::features) fn begin_host_scan(
+        &mut self,
+        targets: Vec<String>,
+        config: HostScanConfig,
+        cx: &mut Context<Self>,
+    ) {
+        self.ensure_networktools_pump(cx);
+        match self.networktools.host_scan.start(targets, config) {
+            Ok(()) => self.networktools.host_scan.last_error = None,
+            Err(error) => self.networktools.host_scan.last_error = Some(error),
+        }
+        cx.notify();
+    }
+
+    pub(in crate::features) fn stop_host_scan(&mut self, cx: &mut Context<Self>) {
+        self.networktools.host_scan.stop();
+        cx.notify();
+    }
+
+    /// Scan every port of one row's host. Slow, on demand and confirmed by the
+    /// caller before it reaches here.
+    pub(in crate::features) fn begin_host_deep_scan(
+        &mut self,
+        ip: Ipv4Addr,
+        cx: &mut Context<Self>,
+    ) {
+        self.ensure_networktools_pump(cx);
+        let config = self.networktools.host_scan.config.clone();
+        match self.networktools.host_scan.start_deep(ip, config) {
+            Ok(()) => self.networktools.host_scan.last_error = None,
+            Err(error) => self.networktools.host_scan.last_error = Some(error),
+        }
+        cx.notify();
+    }
+
+    pub(in crate::features) fn stop_host_deep_scan(&mut self, cx: &mut Context<Self>) {
+        self.networktools.host_scan.stop_deep();
         cx.notify();
     }
 

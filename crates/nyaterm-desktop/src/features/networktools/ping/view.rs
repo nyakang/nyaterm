@@ -41,13 +41,17 @@ fn number_options(min: u32, max: u32) -> NyaNumberInputOptions {
 /// One selectable local address: the adapter it belongs to, its IPv4, and the
 /// adapter's prefix length.
 #[derive(Clone, Debug)]
-struct LocalIpOption {
+pub(in crate::features) struct LocalIpOption {
     interface: String,
     address: std::net::Ipv4Addr,
     prefix: u8,
 }
 
 impl LocalIpOption {
+    pub(in crate::features) fn interface(&self) -> &str {
+        &self.interface
+    }
+
     /// What picking this adapter appends to the target list.
     ///
     /// A usable prefix becomes the normalized network address and prefix
@@ -57,7 +61,7 @@ impl LocalIpOption {
     /// to derive. The enumeration only exposes a prefix length, so a
     /// non-contiguous mask has already been reduced to its contiguous prefix by
     /// the OS before it reaches us; we never reconstruct mask bits ourselves.
-    fn network_target(&self) -> String {
+    pub(in crate::features) fn network_target(&self) -> String {
         if !(1..=31).contains(&self.prefix) {
             return self.address.to_string();
         }
@@ -330,7 +334,7 @@ fn param_field(
 
 /// Usable local IPv4 addresses: interfaces that can carry traffic, excluding
 /// loopback and the unspecified address, deduplicated across interfaces.
-fn usable_local_ipv4() -> Vec<LocalIpOption> {
+pub(in crate::features) fn usable_local_ipv4() -> Vec<LocalIpOption> {
     let mut seen = HashSet::new();
     nyaterm_remote_ops::local_network::local_interface_addresses()
         .into_iter()

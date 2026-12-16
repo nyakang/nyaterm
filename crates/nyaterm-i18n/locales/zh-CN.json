@@ -2464,6 +2464,68 @@
     "ungroupedConnections": "未分组"
   },
   "networktools": {
+    "hostScan": {
+      "title": "网络扫描",
+      "panel": {
+        "open": "网络扫描",
+        "openDesc": "发现网段内在线主机与开放服务"
+      },
+      "status": {
+        "running": "扫描中…",
+        "idle": "已停止"
+      },
+      "header": {
+        "addTargets": "+ 添加目标",
+        "start": "开始扫描",
+        "stop": "停止",
+        "alive": "存活",
+        "probed": "已探测",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "pingFirst": "同时 ICMP 探测",
+        "timeout": "端口超时 (ms)",
+        "targetTimeout": "ICMP 超时 (ms)",
+        "concurrency": "并发数"
+      },
+      "drawer": {
+        "formTarget": "请输入地址列表（一行一条）\n支持 CIDR / 范围 / 单个 IP",
+        "insertLocalIps": "插入本机网卡 IP",
+        "start": "开始",
+        "cancel": "取消"
+      },
+      "columns": {
+        "ip": "IP 地址",
+        "mac": "MAC",
+        "name": "名称",
+        "otherPorts": "其他端口",
+        "deepScan": "深度扫描"
+      },
+      "cell": {
+        "closed": "端口拒绝连接（RST），主机在线",
+        "filtered": "无响应：被防火墙过滤或不可达",
+        "pending": "正在探测…"
+      },
+      "name": {
+        "unresolved": "未能解析主机名"
+      },
+      "mac": {
+        "unresolved": "邻居表中没有该地址",
+        "hint": "二层下一跳地址：同一网段即主机本身，跨网段时是网关的 MAC"
+      },
+      "addConnection": "新建 %{protocol} 连接",
+      "openExisting": "打开已有连接 %{name}",
+      "openedExisting": "已打开已有连接 %{name}",
+      "deepScan": {
+        "start": "扫描全部端口",
+        "running": "正在扫描 %{ip}",
+        "done": "重新扫描",
+        "cancel": "取消深度扫描",
+        "confirmTitle": "深度扫描全部端口",
+        "confirmBody": "将对 %{ip} 的 1-65535 端口逐个建立连接。这会在目标与防火墙上留下大量连接记录，可能需要数分钟。"
+      },
+      "empty": "暂无存活主机。若网段内确有设备，可能被防火墙过滤，请确认目标与 ICMP／端口设置。"
+    },
     "common": {
       "panel": {
         "listening": "正在监听 %{addr}",
