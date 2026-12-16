@@ -2767,6 +2767,7 @@
     "historyInputChanged": "O terminal ou a entrada mudou, ou a colagem segura está indisponível. Reabra o comando ou copie-o.",
     "historyManual": "Manual",
     "historyPreview": "Revisar comando",
+    "historyExecutedByAi": "Executado pela IA",
     "historySent": "Enviado",
     "activeSessions": "Sessões",
     "notes": "Notas",

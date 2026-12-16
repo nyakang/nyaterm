@@ -1,8 +1,8 @@
 use rust_i18n::t;
 
-use gpui::{ClickEvent, Context, IntoElement, SharedString, div, prelude::*, px, rgb};
+use gpui::{ClickEvent, Context, IntoElement, SharedString, div, prelude::*, px, rgb, svg};
 use nyaterm_core::truncate_preview;
-use nyaterm_ui::{NyaIconButton, NyaScrollable, NyaTabItem, NyaTabs};
+use nyaterm_ui::{NyaIconButton, NyaScrollable, NyaTabItem, NyaTabs, NyaTooltip};
 
 use crate::features::NyaTermApp;
 use crate::features::session::state::command_history::{
@@ -69,11 +69,6 @@ impl NyaTermApp {
             let preview_id = entry.id.clone();
             let copy_target = session_id.clone();
             let copy_id = entry.id.clone();
-            let source = (filter == CommandHistoryFilter::All).then(|| match entry.source {
-                CommandHistorySource::Manual => t!("panel.historyManual").to_string(),
-                CommandHistorySource::Ai => format!("AI · {}", t!("panel.historySent")),
-                CommandHistorySource::Mcp => format!("MCP · {}", t!("panel.historySent")),
-            });
             rows = rows.child(
                 div()
                     .id(SharedString::from(format!(
@@ -81,7 +76,7 @@ impl NyaTermApp {
                         entry.id
                     )))
                     .px_2()
-                    .py_1p5()
+                    .h(px(34.))
                     .rounded_md()
                     .border_1()
                     .border_color(rgb(palette.border))
@@ -101,28 +96,39 @@ impl NyaTermApp {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .child(
+                            .font_family(crate::features::shell::gpui_code_font_family())
+                            .text_size(px(13.))
+                            .text_color(rgb(palette.text))
+                            .truncate()
+                            .child(truncate_preview(
+                                &entry.command.replace(['\r', '\n', '\t'], " "),
+                                120,
+                            )),
+                    )
+                    .when(
+                        filter == CommandHistoryFilter::All
+                            && entry.source == CommandHistorySource::Ai,
+                        |row| {
+                            row.child(
                                 div()
-                                    .font_family(crate::features::shell::gpui_code_font_family())
-                                    .text_size(px(13.))
-                                    .text_color(rgb(palette.text))
-                                    .truncate()
-                                    .child(truncate_preview(
-                                        &entry.command.replace(['\r', '\n', '\t'], " "),
-                                        120,
-                                    )),
+                                    .id("history-ai-source")
+                                    .flex_none()
+                                    .size(px(16.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        svg()
+                                            .path("icons/ai.svg")
+                                            .size(px(14.))
+                                            .text_color(rgb(palette.link)),
+                                    )
+                                    .tooltip(|window, cx| {
+                                        NyaTooltip::new(t!("panel.historyExecutedByAi"))
+                                            .build(window, cx)
+                                    }),
                             )
-                            .when_some(source, |column, source| {
-                                column.child(
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(rgb(palette.text_dimmed))
-                                        .child(source),
-                                )
-                            }),
+                        },
                     )
                     .child(
                         div()
