@@ -2956,6 +2956,7 @@
     "historyInputChanged": "終端或輸入已變更，或目前不支援安全填入。請重新開啟命令或複製內容。",
     "historyManual": "手動",
     "historyPreview": "檢視命令",
+    "historyExecutedByAi": "由 AI 執行",
     "historySent": "已傳送",
     "activeSessions": "活動工作階段",
     "notes": "筆記",

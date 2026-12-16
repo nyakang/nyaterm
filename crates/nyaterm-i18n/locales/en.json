@@ -2956,6 +2956,7 @@
     "historyInputChanged": "The terminal or input changed, or safe paste is unavailable. Reopen the command or copy it.",
     "historyManual": "Manual",
     "historyPreview": "Review command",
+    "historyExecutedByAi": "Executed by AI",
     "historySent": "Sent",
     "activeSessions": "Sessions",
     "notes": "Notes",
