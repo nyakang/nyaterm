@@ -7,7 +7,8 @@ use gpui::{
     VisualTestContext, Window, deferred, div, point, px, rgb,
 };
 
-use super::{compact_app, compact_draw};
+use super::{compact_app, compact_draw, compact_host};
+use crate::features::NyaTermApp;
 use crate::features::ai::panel::AiPanel;
 use crate::test_support::{TestAppCleanup, TestConfigDir};
 
@@ -311,4 +312,137 @@ fn models_with_no_configurable_effort_hide_the_reasoning_control() {
     compact_draw(&app, vcx);
     assert!(vcx.debug_bounds("ai-model-control").is_some());
     assert!(vcx.debug_bounds("ai-reasoning-control").is_none());
+}
+
+fn focus_prompt(app: &Entity<NyaTermApp>, vcx: &mut VisualTestContext, text: &str) {
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            // Avoid refreshing the fixture catalog from disk when seeding the prompt.
+            app.ai.set_chat_prompt_draft(text.into());
+            app.reset_text_input("ai.chat.prompt", text, cx);
+            app.flush_ai_panel_snapshot(cx);
+        });
+    });
+    compact_draw(app, vcx);
+    vcx.update(|window, cx| {
+        let field = app.read(cx).existing_text_input("ai.chat.prompt").unwrap();
+        field.update(cx, |field, cx| field.focus_with_cursor_at_end(window, cx));
+    });
+    compact_draw(app, vcx);
+}
+
+#[test]
+fn skill_picker_arrows_wrap_and_enter_or_tab_completes_without_sending() {
+    use nyaterm_core::{AiAgentKind, AiMode, ai::skills::Skill};
+
+    let root = TestConfigDir::new("nyaterm-skill-picker-keys");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, vcx) = compact_host(&mut cx, root.path());
+    app.update(vcx, |app, _| {
+        app.ai
+            .set_chat_run_mode(AiMode::Agent, AiAgentKind::Nyaterm);
+        app.ai.skills.set_test_catalog(vec![
+            Skill::parse("---\nname: alpha\ndescription: first\n---\nsteps").unwrap(),
+            Skill::parse("---\nname: beta\ndescription: second\n---\nsteps").unwrap(),
+        ]);
+    });
+    for accept in ["enter", "tab"] {
+        focus_prompt(&app, vcx, "/");
+        for (key, expected) in [("down", 1), ("down", 0), ("up", 1)] {
+            vcx.simulate_keystrokes(key);
+            compact_draw(&app, vcx);
+            app.read_with(vcx, |app, cx| {
+                let snapshot = app.ai_panel.read(cx).snapshot().unwrap();
+                assert!(snapshot.mention_open);
+                assert_eq!(snapshot.mention_index, expected, "{key}");
+                assert_eq!(snapshot.prompt_input.read(cx).value(cx), "/");
+            });
+        }
+        vcx.simulate_keystrokes(accept);
+        compact_draw(&app, vcx);
+        app.read_with(vcx, |app, cx| {
+            let snapshot = app.ai_panel.read(cx).snapshot().unwrap();
+            assert!(!snapshot.mention_open);
+            assert_eq!(app.ai.chat_prompt_draft(), "/beta ", "{accept}");
+            assert_eq!(snapshot.prompt_input.read(cx).value(cx), "/beta ");
+            assert!(app.ai.chat_messages().is_empty());
+        });
+    }
+}
+
+#[test]
+fn note_picker_tab_attaches_highlighted_note_and_closed_picker_allows_caret_movement() {
+    let root = TestConfigDir::new("nyaterm-note-picker-keys");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, vcx) = compact_host(&mut cx, root.path());
+    app.update(vcx, |app, _| {
+        for (index, name) in ["first", "second"].into_iter().enumerate() {
+            app.notes.upsert_note(nyaterm_core::NoteSummary {
+                id: name.into(),
+                title: name.into(),
+                parent_id: None,
+                sort_order: index as i64,
+                revision: 0,
+                created_at_ms: 0,
+                updated_at_ms: 0,
+                extra: Default::default(),
+            });
+        }
+    });
+    focus_prompt(&app, vcx, "a\nb #");
+    vcx.simulate_keystrokes("down tab");
+    compact_draw(&app, vcx);
+    app.read_with(vcx, |app, _| {
+        assert_eq!(app.ai.note_refs(), &[("second".into(), "second".into())]);
+        assert_eq!(app.ai.chat_prompt_draft(), "a\nb ");
+    });
+
+    focus_prompt(&app, vcx, "a\nb #");
+    vcx.simulate_keystrokes("escape");
+    compact_draw(&app, vcx);
+    vcx.simulate_keystrokes("up");
+    vcx.simulate_input("x");
+    compact_draw(&app, vcx);
+    app.read_with(vcx, |app, _| {
+        assert_eq!(app.ai.chat_prompt_draft(), "ax\nb #")
+    });
+}
+
+#[test]
+fn session_picker_enter_selects_the_session_highlighted_by_down() {
+    use crate::models::{SessionLaunchConfig, SessionRuntimeMetadata};
+
+    let root = TestConfigDir::new("nyaterm-session-picker-keys");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, vcx) = compact_host(&mut cx, root.path());
+    app.update(vcx, |app, _| {
+        for id in ["first", "second"] {
+            app.session.register_session_metadata(
+                id,
+                SessionRuntimeMetadata {
+                    temporary_encoding: None,
+                    confirmed_ssh_runtime_mode: None,
+                    pending_ssh_startup_command: None,
+                    ssh_config: None,
+                    ssh_multiplex_key: None,
+                    source_connection_id: None,
+                    ai_execution_profile: nyaterm_core::AiExecutionProfile::Posix,
+                    launch_config: SessionLaunchConfig::Local(Default::default()),
+                    disconnected: false,
+                },
+            );
+        }
+    });
+    focus_prompt(&app, vcx, "check @");
+    vcx.simulate_keystrokes("down enter");
+    compact_draw(&app, vcx);
+    app.read_with(vcx, |app, cx| {
+        assert_eq!(app.ai.chat_target_session_ids(), &["second"]);
+        let snapshot = app.ai_panel.read(cx).snapshot().unwrap();
+        assert_eq!(snapshot.prompt_input.read(cx).value(cx), "check ");
+        assert!(!snapshot.mention_open);
+    });
 }
