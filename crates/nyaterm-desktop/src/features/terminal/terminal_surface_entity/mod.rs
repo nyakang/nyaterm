@@ -285,6 +285,10 @@ pub(in crate::features) struct TerminalSurface {
     /// Immutable projection of the rules owned by the session view.
     session_keyword_rules: Arc<Vec<nyaterm_core::models::KeywordHighlightRule>>,
     keyword_highlights_enabled: bool,
+    /// Which engines a user pattern may use. The policy decides which
+    /// patterns compile at all, so a change of it invalidates the cached
+    /// rows like a change of a rule does.
+    keyword_engine_policy: nyaterm_core::regex_engine::RegexEnginePolicy,
     keyword_config_key: Option<u64>,
     #[cfg(test)]
     keyword_config_key_computations: usize,
@@ -437,6 +441,7 @@ impl TerminalSurface {
             keyword_rules: empty_terminal_keyword_rules(),
             session_keyword_rules: Arc::new(Vec::new()),
             keyword_highlights_enabled: true,
+            keyword_engine_policy: nyaterm_core::regex_engine::RegexEnginePolicy::default(),
             keyword_config_key: None,
             #[cfg(test)]
             keyword_config_key_computations: 0,
@@ -1722,7 +1727,27 @@ impl TerminalSurface {
         TerminalKeywordHighlightConfig {
             line_roles: self.line_roles,
             ansi: self.palette.terminal_ansi,
+            engine_policy: self.keyword_engine_policy,
         }
+    }
+
+    /// Receive the engine policy of the user patterns.
+    ///
+    /// The policy decides which patterns compile, so a change of it drops the
+    /// compiled matcher and the cached rows.
+    pub(in crate::features) fn set_keyword_engine_policy(
+        &mut self,
+        policy: nyaterm_core::regex_engine::RegexEnginePolicy,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.keyword_engine_policy == policy {
+            return false;
+        }
+        self.keyword_engine_policy = policy;
+        self.invalidate_keyword_highlight_config();
+        self.schedule_keyword_highlights(true, self.keyword_highlight_output_pressure, cx);
+        cx.notify();
+        true
     }
 
     /// True when the terminal background is dark; matches

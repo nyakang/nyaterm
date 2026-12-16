@@ -152,12 +152,7 @@ fn keyword_colors_are_corrected_after_both_keyword_style_paths() {
         text: "ERROR".into(),
         style: CellStyle::default(),
     }];
-    let rules = [CompiledKeywordRule {
-        regex: regex::Regex::new("ERROR").unwrap(),
-        color: palette.terminal_bg,
-        background: None,
-        priority: 0,
-    }];
+    let rules = [CompiledKeywordRule::linear("ERROR", palette.terminal_bg)];
     let ranges = [TerminalKeywordRange {
         start_col: 0,
         end_col: 5,

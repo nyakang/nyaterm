@@ -28,6 +28,7 @@ fn single_snapshot_colours_the_input_row_and_the_output_row() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let mut screen = TerminalScreen::new(40, 3);
@@ -75,6 +76,7 @@ fn colors(line: &str, input: bool) -> Vec<Option<u32>> {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let context = SemanticContext {
@@ -113,6 +115,7 @@ fn typed_command_colours_without_integration() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-light").terminal_ansi,
+            ..Default::default()
         },
     );
     let context = SemanticContext {
@@ -146,6 +149,7 @@ fn typed_command_colours_when_integration_lacks_input_columns() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-light").terminal_ansi,
+            ..Default::default()
         },
     );
     let context = SemanticContext {
@@ -176,6 +180,7 @@ fn brackets_and_pipes_are_coloured() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-light").terminal_ansi,
+            ..Default::default()
         },
     );
     let context = SemanticContext {
@@ -200,6 +205,7 @@ fn docker_compose_header_stays_plain() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-light").terminal_ansi,
+            ..Default::default()
         },
     );
     let context = SemanticContext {
@@ -255,6 +261,7 @@ fn shell_variables_colour_without_integration() {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles,
                 ansi: nyaterm_ui::theme_palette("github-light").terminal_ansi,
+                ..Default::default()
             },
         );
         let context = SemanticContext {
@@ -284,6 +291,7 @@ fn line_roles_work_without_shell_integration() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let context = SemanticContext {
@@ -314,6 +322,7 @@ fn line_roles_colour_socket_state_and_disk_usage() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let context = SemanticContext {
@@ -394,6 +403,7 @@ fn output_options_require_a_standalone_start_and_keep_help_flags() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     for text in ["foo-bar", "foo--bar", "file/-flag", "key=-flag", "(--flag)"] {
@@ -416,6 +426,7 @@ fn output_options_require_a_standalone_start_and_keep_help_flags() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let matches = disabled.ranges("--all", &SemanticContext::default(), &[]);
@@ -504,6 +515,7 @@ fn ping_sequence_counters_highlight_single_digits_without_coloring_the_field_nam
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         let color = parse_hex_rgb(builtin_keyword_rule_swatch("builtin-number", dark)).unwrap();
@@ -536,6 +548,7 @@ fn ping_sequence_single_digit_exception_respects_boundaries_context_and_number_s
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     for line in [
@@ -590,7 +603,8 @@ fn ping_sequence_single_digit_exception_respects_boundaries_context_and_number_s
             &disabled,
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
-                ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi
+                ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             }
         )
         .ranges(line, &SemanticContext::default(), &[])
@@ -628,6 +642,7 @@ fn numeric_literals_and_durations_keep_their_complete_ranges_in_both_themes() {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         for (id, tokens) in [
@@ -676,6 +691,7 @@ fn numeric_boundaries_reject_names_and_incomplete_literals_without_single_digit_
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     for token in [
@@ -723,6 +739,7 @@ fn operators_yield_to_signed_numeric_tokens_and_respect_category_switches() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     for (line, start, end, id) in [
@@ -759,6 +776,7 @@ fn operators_yield_to_signed_numeric_tokens_and_respect_category_switches() {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         for (token, enabled, id) in [
@@ -831,6 +849,7 @@ fn ping_ps_and_ls_keep_specialized_tokens_and_existing_number_colors() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let palette = nyaterm_ui::theme_palette("github-dark");
@@ -861,6 +880,7 @@ fn signed_numbers_preserve_whole_token_conflicts_with_specialized_and_user_rules
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         assert_eq!(
@@ -874,6 +894,7 @@ fn signed_numbers_preserve_whole_token_conflicts_with_specialized_and_user_rules
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let context = SemanticContext::default();
@@ -972,6 +993,7 @@ fn ipv6_candidates_require_rust_address_validation() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     for token in [
@@ -1013,6 +1035,7 @@ fn datetime_formats_preserve_valid_time_ranges() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     for token in [
@@ -1094,6 +1117,7 @@ fn snapshot_colors(snapshot: &TerminalSnapshot) -> Vec<Option<u32>> {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let highlights = precompute_terminal_keyword_highlights(
@@ -1235,6 +1259,7 @@ fn whole_strings_survive_soft_wrap_and_precompute_cancellation_does_not_publish(
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let mut groups = 0;
@@ -1260,6 +1285,7 @@ fn unchanged_text_semantic_changes_invalidate_reuse_and_stale_results() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let mut screen = TerminalScreen::new(30, 2);
@@ -1339,6 +1365,7 @@ fn whole_match_ties_are_deterministic_and_user_marks_cut_builtin_ranges() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let line = "ERROR 192.168.1.1 128MiB 2026-10-07";
@@ -1351,7 +1378,8 @@ fn whole_match_ties_are_deterministic_and_user_marks_cut_builtin_ranges() {
             &rules,
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
-                ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi
+                ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             }
         )
         .ranges(line, &context, &[])
@@ -1376,6 +1404,7 @@ fn whole_match_ties_are_deterministic_and_user_marks_cut_builtin_ranges() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let mut screen = TerminalScreen::new(40, 1);
@@ -1446,6 +1475,7 @@ fn category_switches_disable_structured_children_and_light_colors_remain_distinc
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let line = "cat /tmp \"ERROR\n%s\"";
@@ -1595,6 +1625,7 @@ fn line_role_cost_benchmark() {
                 crate::keywords::TerminalKeywordHighlightConfig {
                     line_roles: false,
                     ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                    ..Default::default()
                 },
             );
             let on_h = compile_terminal_keyword_highlighter(
@@ -1602,6 +1633,7 @@ fn line_role_cost_benchmark() {
                 crate::keywords::TerminalKeywordHighlightConfig {
                     line_roles: true,
                     ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                    ..Default::default()
                 },
             );
             for h in [&off_h, &on_h] {
@@ -1670,6 +1702,7 @@ fn line_role_cost_benchmark() {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: false,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         let on_h = compile_terminal_keyword_highlighter(
@@ -1677,6 +1710,7 @@ fn line_role_cost_benchmark() {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         let mut deltas = Vec::new();
@@ -1728,6 +1762,7 @@ fn palette_coloured_rules_keep_their_own_child_colours() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
 
@@ -1766,6 +1801,7 @@ fn semantic_precompute_benchmark() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let palette = nyaterm_ui::theme_palette("github-dark");
@@ -1824,6 +1860,7 @@ fn prompt_prefix_survives_the_row_leaving_the_live_input_state() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let line = "[root@nginx-wan ~]# ";

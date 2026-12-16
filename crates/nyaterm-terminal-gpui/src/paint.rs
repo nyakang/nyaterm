@@ -888,6 +888,7 @@ mod tests {
     };
     use crate::keywords::{CompiledKeywordRule, compile_keyword_rules};
     use crate::types::{TerminalHighlightSpan, TerminalKeywordRange};
+    use nyaterm_core::regex_engine::RegexEnginePolicy;
 
     fn plain_span(text: &str) -> TerminalHighlightSpan {
         TerminalHighlightSpan {
@@ -914,12 +915,7 @@ mod tests {
     }
 
     fn compiled(pattern: &str, color: u32) -> Vec<CompiledKeywordRule> {
-        vec![CompiledKeywordRule {
-            regex: regex::Regex::new(pattern).unwrap(),
-            color,
-            background: None,
-            priority: 0,
-        }]
+        vec![CompiledKeywordRule::linear(pattern, color)]
     }
 
     #[test]
@@ -1219,7 +1215,7 @@ mod tests {
         let palette = nyaterm_ui::theme_palette("github-dark");
         let line = "Welcome to Ubuntu 24.04.4 LTS\n * Documentation: https://help.ubuntu.com\n * Management: https://landscape.canonical.com\n * Support: https://ubuntu.com/pro";
         let rules = nyaterm_core::get_builtin_keyword_rules(true);
-        let compiled = compile_keyword_rules(&rules);
+        let compiled = compile_keyword_rules(&rules, RegexEnginePolicy::Auto);
         let urls = [
             "https://help.ubuntu.com",
             "https://landscape.canonical.com",

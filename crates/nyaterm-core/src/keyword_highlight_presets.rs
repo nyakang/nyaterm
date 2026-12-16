@@ -1218,6 +1218,20 @@ mod tests {
     }
 
     #[test]
+    fn a_chosen_engine_policy_survives_the_serialization_round_trip() {
+        use crate::models::settings::KeywordHighlightConfig;
+        use crate::regex_engine::RegexEnginePolicy;
+        let config = KeywordHighlightConfig {
+            engine_policy: RegexEnginePolicy::LinearOnly,
+            ..KeywordHighlightConfig::default()
+        };
+        let value = serde_json::to_value(&config).unwrap();
+        assert_eq!(value["engine_policy"], "linear_only");
+        let restored: KeywordHighlightConfig = serde_json::from_value(value).unwrap();
+        assert_eq!(restored.engine_policy, RegexEnginePolicy::LinearOnly);
+    }
+
+    #[test]
     fn status_presets_use_explicit_literals_without_consuming_boundaries() {
         use super::{BuiltinKeywordMatcher, builtin_keyword_matcher};
         let rules = get_builtin_keyword_rules(true);

@@ -23,6 +23,8 @@ use gpui::{
     px, rgb, rgba,
 };
 use nyaterm_core::KeywordHighlightRule;
+use nyaterm_core::regex_engine::RegexEngineKind;
+use nyaterm_terminal_gpui::keywords::validation::KeywordPatternDiagnostic;
 use nyaterm_ui::{
     ChildWindowSlot, ColorSelect, IconName, NyaButton, NyaButtonVariant, NyaColorPickerEvent,
     NyaColorPickerState, NyaIcon, NyaInputEvent, NyaInputShell, NyaInputState, NyaList,
@@ -535,6 +537,27 @@ impl KeywordHighlightWindow {
             .find(|rule| rule.id == *id)
     }
 
+    /// True when one of the selected rule's patterns only compiles on the
+    /// enhanced engine.
+    ///
+    /// The badge explains why such a rule matches slower than the others,
+    /// instead of leaving the syntax unexplained.
+    fn selected_rule_uses_enhanced_engine(&self, cx: &Context<Self>) -> bool {
+        let Some(rule) = self.selected_rule() else {
+            return false;
+        };
+        let policy = self.app.read(cx).settings.keyword_config().engine_policy;
+        nyaterm_terminal_gpui::keywords::validation::keyword_pattern_engines(
+            &rule.patterns,
+            rule.case_sensitive,
+            rule.whole_word,
+            rule.use_regex,
+            policy,
+        )
+        .iter()
+        .any(|entry| entry.engine == RegexEngineKind::Enhanced)
+    }
+
     /// Global edits and session inputs still awaiting acceptance need a close guard.
     /// Valid session edits have already been applied and are not rolled back.
     fn dirty(&self) -> bool {
@@ -715,7 +738,7 @@ impl KeywordHighlightWindow {
                     "terminalCtx.invalidRulePattern",
                     name = rule.name,
                     line = error.line,
-                    error = error.message
+                    error = pattern_error_detail(&error)
                 )
                 .to_string()
             })
@@ -737,9 +760,14 @@ impl KeywordHighlightWindow {
         cx: &mut Context<Self>,
     ) {
         let task_id = id.clone();
+        // The engine policy decides which patterns compile, so the validation
+        // has to use the same one as the paint path.
+        let engine_policy = self.app.read(cx).settings.keyword_config().engine_policy;
         let task = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
-            let error = cx.background_spawn(async move { input.validate() }).await;
+            let error = cx
+                .background_spawn(async move { input.validate(engine_policy) })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 if this.closed
                     || !this.session_alive
@@ -1113,6 +1141,9 @@ impl KeywordHighlightWindow {
         self.saving = true;
         self.validation_generation = self.validation_generation.wrapping_add(1);
         let generation = self.validation_generation;
+        // The engine policy decides which patterns compile, so the validation
+        // has to use the same one as the paint path.
+        let engine_policy = self.app.read(cx).settings.keyword_config().engine_policy;
         self.seed_inputs(cx);
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -1125,6 +1156,7 @@ impl KeywordHighlightWindow {
                                 case_sensitive,
                                 whole_word,
                                 use_regex,
+                                engine_policy,
                             )
                             .into_iter()
                             .next()
@@ -1143,8 +1175,13 @@ impl KeywordHighlightWindow {
                     this.detail = true;
                     this.focus_pattern = true;
                     this.error = Some(
-                        t!("terminalCtx.invalidRulePattern", name = name, line = error.line, error = error.message)
-                            .to_string(),
+                        t!(
+                            "terminalCtx.invalidRulePattern",
+                            name = name,
+                            line = error.line,
+                            error = pattern_error_detail(&error)
+                        )
+                        .to_string(),
                     );
                     this.seed_inputs(cx);
                     cx.notify();
@@ -1477,12 +1514,24 @@ impl KeywordHighlightWindow {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(
-                    div()
+                .child({
+                    let label = div()
                         .text_xs()
                         .text_color(rgb(palette.text_muted))
-                        .child(t!("settings.keywordHighlightRulePatterns")),
-                )
+                        .child(t!("settings.keywordHighlightRulePatterns"));
+                    if !self.selected_rule_uses_enhanced_engine(cx) {
+                        label
+                    } else {
+                        div().flex().items_center().gap_2().child(label).child(
+                            pattern_engine_badge(
+                                palette,
+                                "keyword-pattern-engine-badge",
+                                t!("settings.keywordHighlightEnhancedEngineBadge"),
+                                t!("settings.keywordHighlightEnhancedEngineBadgeHint"),
+                            ),
+                        )
+                    }
+                })
                 .child({
                     let editor = cx.entity().downgrade();
                     let mut patterns = NyaInputShell::new("keyword-field-1", &self.inputs[1])
@@ -1928,6 +1977,23 @@ fn popup_footer_button(
         .on_click(on_click)
 }
 
+/// The detail of a rejected pattern.
+///
+/// A pattern that only compiles on the enhanced engine carries an extra
+/// sentence, because the plain complaint of the linear engine does not tell
+/// the user that the pattern itself is fine.
+fn pattern_error_detail(error: &KeywordPatternDiagnostic) -> String {
+    if error.needs_enhanced {
+        format!(
+            "{} {}",
+            error.message,
+            t!("terminalCtx.invalidRulePatternNeedsEnhanced")
+        )
+    } else {
+        error.message.clone()
+    }
+}
+
 /// A single-line validation notice. The full diagnostic stays in a tooltip so
 /// a long regex error neither wraps nor pushes the form layout around.
 ///
@@ -1957,6 +2023,40 @@ fn pattern_error_notice(
             .build(window, cx)
         })
         .child(flat)
+}
+
+/// A small marker that names the engine a rule runs on.
+///
+/// The caller passes the id because the badge appears next to the pattern
+/// label, and tooltip hover state is tracked per id.
+fn pattern_engine_badge(
+    palette: ThemePalette,
+    id: &'static str,
+    label: impl Into<SharedString>,
+    hint: impl Into<SharedString>,
+) -> impl IntoElement {
+    let label: SharedString = label.into();
+    let hint: SharedString = hint.into();
+    div()
+        .id(id)
+        .rounded_md()
+        .border_1()
+        .border_color(rgb(palette.border))
+        .px_1()
+        .py_1()
+        .text_xs()
+        .text_color(rgb(palette.text_muted))
+        .tooltip(move |window, cx| {
+            let text = hint.clone();
+            NyaTooltip::element(move |_, _| {
+                div()
+                    .max_w(px(280.))
+                    .whitespace_normal()
+                    .child(text.clone())
+            })
+            .build(window, cx)
+        })
+        .child(label)
 }
 
 /// Warning notice shown next to the cancel button when a close attempt would

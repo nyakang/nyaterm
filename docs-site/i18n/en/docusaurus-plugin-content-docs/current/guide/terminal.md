@@ -189,6 +189,39 @@ You can define your own rules with:
 - One matching pattern per line
 - An option to continue matching across wrapped lines
 
+#### Supported regex syntax
+
+Patterns in custom rules are regular expressions by default. The engine is picked **automatically**: the standard linear engine compiles first and the enhanced engine is only used as a fallback, so everything listed below works without a switch.
+
+The standard engine covers the usual subset: character classes, quantifiers, anchors, groups, capture groups, named groups, Unicode properties (`\p{...}`), possessive quantifiers (`a*+`), and the line boundaries `\b{start}` / `\b{end}`.
+
+The enhanced engine adds:
+
+| Syntax | Example | Notes |
+|---|---|---|
+| Look-around | `(?<=ERROR )\w+` | Lookahead and lookbehind, including variable-length lookbehind |
+| Backreferences | `\1`, `\k<name>`, `\k<-1>`, `(?P=name)` | The standard engine supports none of them |
+| Atomic groups | `(?>...)` | Avoids backtracking |
+| Conditionals and assertions | `(?(1)yes\|no)`, `\K`, `\G` | Match position control |
+| Newlines and control | `\R`, `\N`, `(*FAIL)` | Line breaks and control verbs |
+| Define blocks | `(?(DEFINE)...)` | Defines reusable subpatterns |
+
+A few things to keep in mind:
+
+- Look-around only affects the **start** of a match. `(?<=ERROR )\w+` colors the word after `ERROR ` and leaves `ERROR` itself uncolored — exactly what the standard engine cannot express.
+- The enhanced engine is a backtracking engine and matches more slowly than the standard one. The rule editor marks patterns that only compile on the enhanced engine with an **Enhanced engine** badge.
+- Backtracking is bounded: when a pattern exceeds the step limit, that line is treated as "no match" and the scan stops, so painting never stalls.
+- The enhanced engine does **not** support branch reset `(?|...)`, quoting blocks `\Q...\E`, grapheme clusters `\X`, duplicate names `(?J)`, control verbs such as `(*SKIP)`, `(*PRUNE)`, `(*THEN)` and `(*COMMIT)`, callouts `(?C...)`, or positional recursion `(?1)` / `(?0)`. A pattern using them is rejected and the rule editor reports the diagnostic.
+
+#### Regex engine setting
+
+**Settings → Terminal → Custom Rules** has a **Regex engine** option:
+
+- **Automatic (recommended)**: falls back as described above, and most rules never need to think about it.
+- **Standard engine only**: disables the enhanced engine. Useful when tracking down a rule that works but feels slow. Look-around patterns then report an explicit error instead of silently doing nothing.
+
+The Ctrl+F search inside the terminal still uses the standard engine and does **not** support look-around. The enhanced engine currently applies to keyword highlighting only.
+
 #### Import custom highlight rules
 
 In **Settings → Terminal → Custom Rules**, click **Import** to import custom highlight rules from a JSON file.
@@ -199,6 +232,7 @@ Imports merge into your existing rules and do not clear the list:
 - Rules with new `id` values are appended
 - Empty `id` values are generated automatically
 - Rules with an empty `name` or no valid `patterns` are skipped
+- Rules whose patterns do not compile under the current engine policy are skipped, and the import result names the rule and the reason; if every rule is rejected, the import fails with an explanation
 
 The recommended JSON shape is below. A top-level rules array is also supported.
 
