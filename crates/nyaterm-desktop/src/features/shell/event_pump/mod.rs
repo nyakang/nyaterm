@@ -606,10 +606,7 @@ mod tests {
         GithubGistAuthEvent, GithubGistAuthJobEvent, SessionLaunchConfig, SessionRuntimeMetadata,
     };
 
-    use super::helpers::{
-        SESSION_EVENT_DRAIN_CONNECT_SETTLE_OUTPUT_BUDGET, SESSION_EVENT_DRAIN_IDLE_OUTPUT_BUDGET,
-        TERMINAL_FRAME_APPLY_PRESSURE_INTERVAL,
-    };
+    use super::helpers::{SESSION_EVENT_DRAIN_BATCH, TERMINAL_FRAME_APPLY_PRESSURE_INTERVAL};
 
     const SESSION_ID: &str = "event-pump-session";
 
@@ -860,29 +857,21 @@ mod tests {
     /// The other route to a stranded tail: the drain hit a budget rather than the
     /// end of the queue, so no further push is coming to wake anyone.
     ///
-    /// Queue more than the idle budget and enter connect settling explicitly:
-    /// an asynchronously arriving first frame can otherwise change the budget
-    /// mid-test. The task must notice and come back on
-    /// `TERMINAL_FRAME_APPLY_PRESSURE_INTERVAL` -- this is the pacing the runtime
-    /// tick used to provide, which this change keeps rather than removes. If
-    /// `runtime_data_plane_wake_delay` returned `None` while work remained, the
-    /// clock advance below would change nothing.
+    /// Exceed the event count limit without sending output to a frame worker
+    /// whose wake could mask a missing timer. The count limit is the same
+    /// during settling, under output pressure and at idle.
     #[test]
     fn a_drain_cut_short_by_its_budget_comes_back_on_the_pacing_interval() {
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let app = quiet_app_with_visible_session(&mut cx);
-        let output_bytes = 2 * SESSION_EVENT_DRAIN_IDLE_OUTPUT_BUDGET;
         cx.update_entity(&app, |app, cx| {
-            app.enter_connect_settle();
             app.start_runtime_data_plane_drain(cx);
-            // Twice the idle output budget, so one cycle cannot reach the tail.
-            let chunk = vec![b'x'; SESSION_EVENT_DRAIN_IDLE_OUTPUT_BUDGET / 2];
-            for _ in 0..4 {
+            for i in 0..SESSION_EVENT_DRAIN_BATCH {
                 app.session
-                    .push_event_bridge_ui_event_for_test(SessionEvent::Output {
+                    .push_event_bridge_ui_event_for_test(SessionEvent::CwdChanged {
                         session_id: SESSION_ID.to_string(),
-                        data: chunk.clone(),
+                        cwd: format!("/srv/batch-{i}"),
                     });
             }
             app.session
@@ -892,24 +881,27 @@ mod tests {
                 });
         });
         cx.run_until_parked();
-        cx.update_entity(&app, |app, _| {
-            assert_ne!(
-                app.session.cwd(SESSION_ID),
-                Some("/srv/beyond-the-budget"),
-                "the output budget should have stopped this cycle short of the tail, \
-                 or this test is not exercising the paced path"
-            );
+        let remaining = |app: &NyaTermApp| {
+            app.session.pending_event_count() + app.session.event_bridge_queued_event_count()
+        };
+        let mut queued = cx.update_entity(&app, |app, _| {
+            assert_eq!(app.session.event_bridge_queued_event_count(), 1);
+            assert_ne!(app.session.cwd(SESSION_ID), Some("/srv/beyond-the-budget"));
+            remaining(app)
         });
 
-        // Nothing will push again. Only the task's own re-arm can finish the queue.
-        // Settling drains only 4 KiB per cycle; advancing GPUI's clock does not
-        // expire the real-time settling window. Leave one cycle for the tail.
-        let paced_cycles =
-            output_bytes.div_ceil(SESSION_EVENT_DRAIN_CONNECT_SETTLE_OUTPUT_BUDGET) + 1;
-        for _ in 0..paced_cycles {
+        // The wall budget can yield after any event. Require progress on
+        // every timer tick, even if a cycle only processes one event.
+        while queued > 0 {
             cx.executor()
                 .advance_clock(TERMINAL_FRAME_APPLY_PRESSURE_INTERVAL);
             cx.run_until_parked();
+            let next = cx.update_entity(&app, |app, _| remaining(app));
+            assert!(
+                next < queued,
+                "paced drain stalled with {queued} events left"
+            );
+            queued = next;
         }
         cx.update_entity(&app, |app, _| {
             assert_eq!(
