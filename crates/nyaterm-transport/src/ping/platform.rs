@@ -236,7 +236,7 @@ mod unix_icmp {
     fn resolve_v4(target: &str) -> Result<Ipv4Addr, String> {
         let with_port = format!("{}:0", target);
         match with_port.to_socket_addrs() {
-            Ok(mut iter) => {
+            Ok(iter) => {
                 for addr in iter {
                     if let std::net::SocketAddr::V4(v4) = addr {
                         return Ok(*v4.ip());
