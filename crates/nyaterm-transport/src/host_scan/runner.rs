@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use super::hostname;
@@ -26,9 +26,10 @@ use crate::tcp_probe::{PortState, probe_port};
 const DEEP_SCAN_DEADLINE: Duration = Duration::from_secs(180);
 /// Deep scans report progress once per this many probed ports.
 const PROGRESS_INTERVAL: u32 = 1024;
-/// Concurrent reverse lookups. Each one holds a thread while the system
-/// resolver blocks, so the number is capped independently of the port workers.
-const MAX_NAME_LOOKUPS: usize = 32;
+/// Reverse lookups run on their own pool: every lookup owns up to three
+/// protocol threads, and a queue keeps a large subnet from creating one thread
+/// per host. The number bounds concurrency only; every host still gets a lookup.
+const NAME_WORKERS: usize = 32;
 /// How often the neighbour table is re-read while hosts complete. A row shows its
 /// MAC as soon as the system learned it instead of only when the run ends.
 const NEIGHBOR_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
@@ -271,6 +272,75 @@ struct Aggregate {
     announced: bool,
 }
 
+/// Queue feeding the reverse-lookup pool.
+///
+/// The pool exists so a subnet of any size gets every name looked up once,
+/// instead of the first N hosts claiming a fixed budget. Closing wakes the
+/// workers only after the queue is empty, so no enqueued lookup is skipped.
+#[derive(Default)]
+struct NameJobs {
+    queue: Mutex<Vec<Ipv4Addr>>,
+    wake: Condvar,
+    closed: AtomicBool,
+}
+
+impl NameJobs {
+    fn push(&self, ip: Ipv4Addr) {
+        if let Ok(mut queue) = self.queue.lock() {
+            queue.push(ip);
+            self.wake.notify_one();
+        }
+    }
+
+    /// Stop accepting work. The flag is set under the queue lock so a worker
+    /// cannot miss the wake-up between checking `closed` and waiting.
+    fn close(&self) {
+        if let Ok(_queue) = self.queue.lock() {
+            self.closed.store(true, Ordering::SeqCst);
+            self.wake.notify_all();
+        }
+    }
+}
+
+/// Take addresses from the queue and publish their names until it is closed and
+/// drained. `HostName` is sent by the worker itself, so a name computed while
+/// the run is finishing can never lose a race with `Done` and be dropped.
+fn name_worker(jobs: Arc<NameJobs>, events: mpsc::Sender<HostScanEvent>, timeout: Duration) {
+    loop {
+        let ip = {
+            let Ok(mut queue) = jobs.queue.lock() else {
+                return;
+            };
+            loop {
+                if let Some(ip) = queue.pop() {
+                    break ip;
+                }
+                if jobs.closed.load(Ordering::SeqCst) {
+                    return;
+                }
+                queue = match jobs.wake.wait(queue) {
+                    Ok(queue) => queue,
+                    Err(_) => return,
+                };
+            }
+        };
+        let late_events = events.clone();
+        let hostname = hostname::reverse_lookup(
+            ip,
+            timeout,
+            Some(Box::new(move |late_name| {
+                // The resolver's fallback can outlive the scan: publish the name
+                // whenever it lands, the row is still on screen.
+                let _ = late_events.send(HostScanEvent::HostName {
+                    ip,
+                    hostname: Some(late_name),
+                });
+            })),
+        );
+        let _ = events.send(HostScanEvent::HostName { ip, hostname });
+    }
+}
+
 fn run(
     targets: Vec<String>,
     ports: Vec<u16>,
@@ -359,7 +429,28 @@ fn run(
             announced: false,
         })
         .collect();
-    let name_lookups = Arc::new(AtomicUsize::new(0));
+    // Names are resolved by a small pool fed from this queue. Every alive host
+    // is enqueued exactly once, no matter how many hosts the target list holds.
+    let name_jobs = (!deep && config.resolve_names).then(|| {
+        let jobs = Arc::new(NameJobs::default());
+        let timeout = Duration::from_millis(config.name_timeout_ms);
+        for _ in 0..NAME_WORKERS.min(hosts.len()).max(1) {
+            let jobs = Arc::clone(&jobs);
+            let events = events.clone();
+            std::thread::spawn(move || name_worker(jobs, events, timeout));
+        }
+        jobs
+    });
+    let mut requested_names: HashSet<Ipv4Addr> = HashSet::new();
+    // One enqueue per host; the pool bounds how many run at once, never whether
+    // a host is looked up at all.
+    let mut request_name = |ip: Ipv4Addr| {
+        if let Some(jobs) = name_jobs.as_ref()
+            && requested_names.insert(ip)
+        {
+            jobs.push(ip);
+        }
+    };
     // MACs already published per host, so the post-run neighbour refresh only
     // reports entries the table did not have when the row went out.
     let mut published_mac: Vec<Option<String>> = vec![None; hosts.len()];
@@ -375,6 +466,9 @@ fn run(
                 let Some(mac) = neighbors.get(ip) else {
                     continue;
                 };
+                // A neighbour entry is the only sign of life a host that drops
+                // every probe leaves; it still deserves a name.
+                request_name(*ip);
                 if published_mac[index].as_deref() == Some(mac.as_str()) {
                     continue;
                 }
@@ -416,9 +510,12 @@ fn run(
         // The moment the host proves it exists, say so. Waiting for the whole
         // port list would keep a discovered host invisible for as long as its
         // slowest (filtered) port takes, and the table could not tell "still
-        // probing" from "nothing answered".
+        // probing" from "nothing answered". Its name lookup starts here too, so
+        // resolution overlaps the remaining port probes instead of queueing
+        // behind them.
         if !deep && aggregate.reachable && !aggregate.announced {
             aggregate.announced = true;
+            request_name(ip);
             let mut known = aggregate.ports.clone();
             known.sort_unstable_by_key(|(port, _)| *port);
             let _ = events.send(HostScanEvent::Host(HostScanHostUpdate {
@@ -437,7 +534,10 @@ fn run(
             continue;
         }
 
-        let alive = aggregate.reachable;
+        // A host that drops every probe still exists when the stack already has
+        // its ARP entry; those rows appear through the neighbour event, so they
+        // count as alive here for the name lookup and for the name cell.
+        let alive = aggregate.reachable || neighbors.contains_key(&ip);
         let mut states = std::mem::take(&mut aggregate.ports);
         states.sort_unstable_by_key(|(port, _)| *port);
         if deep {
@@ -456,22 +556,10 @@ fn run(
             deep,
         }));
 
-        // Names arrive after the row does: a resolver that blocks for its whole
-        // deadline must not hold back the rest of the table.
-        if alive && config.resolve_names {
-            let claimed = name_lookups.fetch_add(1, Ordering::SeqCst);
-            if claimed < MAX_NAME_LOOKUPS {
-                let events = events.clone();
-                let name_lookups = Arc::clone(&name_lookups);
-                let timeout = Duration::from_millis(config.name_timeout_ms);
-                std::thread::spawn(move || {
-                    let hostname = hostname::reverse_lookup(ip, timeout);
-                    name_lookups.fetch_sub(1, Ordering::SeqCst);
-                    let _ = events.send(HostScanEvent::HostName { ip, hostname });
-                });
-            } else {
-                name_lookups.fetch_sub(1, Ordering::SeqCst);
-            }
+        // Names arrive after the row does: the lookup is queued now and its
+        // answer may land after this run reported itself finished.
+        if alive {
+            request_name(ip);
         }
     }
 
@@ -491,6 +579,7 @@ fn run(
             let Some(mac) = learned.get(ip) else {
                 continue;
             };
+            request_name(*ip);
             if published_mac[index].as_deref() == Some(mac.as_str()) {
                 continue;
             }
@@ -519,19 +608,18 @@ fn run(
                 }
                 asked += 1;
                 if let Some(mac) = neighbors::probe_mac(*ip) {
+                    request_name(*ip);
                     let _ = events.send(HostScanEvent::Neighbor { ip: *ip, mac });
                 }
             }
         }
     }
 
-    // Names report through this channel from their own threads. Waiting for the
-    // outstanding ones (bounded) is what lets a pending name cell turn into
-    // "no name" before the window stops draining the channel: a lookup that
-    // overruns its deadline is abandoned, and the run ending closes the cell.
-    let name_deadline = Instant::now() + Duration::from_millis(config.name_timeout_ms + 500);
-    while name_lookups.load(Ordering::SeqCst) > 0 && Instant::now() < name_deadline {
-        std::thread::sleep(Duration::from_millis(10));
+    // The queue stops accepting work, but the pool keeps draining it: a name
+    // that is still being resolved lands on its row after `Done`, so the scan
+    // status never has to wait for the slowest resolver.
+    if let Some(jobs) = name_jobs.as_ref() {
+        jobs.close();
     }
 
     let _ = events.send(HostScanEvent::Done { deep });

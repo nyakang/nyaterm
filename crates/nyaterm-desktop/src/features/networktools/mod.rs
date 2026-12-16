@@ -23,7 +23,6 @@ use host_scan::view::open_host_scan_window_now;
 use ping::view::open_ping_window_now;
 use port_scan::view::open_port_scan_window_now;
 
-use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use gpui::{AnyElement, Context};
@@ -142,15 +141,10 @@ impl NyaTermApp {
 
     fn drain_host_scan_events(&mut self) -> bool {
         let state = &mut self.networktools.host_scan;
-        // Drain both runs before folding: a `Done` event retires its runner, so
-        // the events must be collected while both are still borrowable.
-        let mut events = Vec::new();
-        if let Some(runner) = state.runner() {
-            events.extend(runner.take_events());
-        }
-        if let Some(runner) = state.deep_runner() {
-            events.extend(runner.take_events());
-        }
+        let events = state
+            .runner()
+            .map(|runner| runner.take_events())
+            .unwrap_or_default();
         let changed = state.apply_events(events);
         // Keep the header clock moving even on a tick with no host results.
         state.tick_elapsed() || changed
@@ -279,27 +273,6 @@ impl NyaTermApp {
 
     pub(in crate::features) fn stop_host_scan(&mut self, cx: &mut Context<Self>) {
         self.networktools.host_scan.stop();
-        cx.notify();
-    }
-
-    /// Scan every port of one row's host. Slow, on demand and confirmed by the
-    /// caller before it reaches here.
-    pub(in crate::features) fn begin_host_deep_scan(
-        &mut self,
-        ip: Ipv4Addr,
-        cx: &mut Context<Self>,
-    ) {
-        self.ensure_networktools_pump(cx);
-        let config = self.networktools.host_scan.config.clone();
-        match self.networktools.host_scan.start_deep(ip, config) {
-            Ok(()) => self.networktools.host_scan.last_error = None,
-            Err(error) => self.networktools.host_scan.last_error = Some(error),
-        }
-        cx.notify();
-    }
-
-    pub(in crate::features) fn stop_host_deep_scan(&mut self, cx: &mut Context<Self>) {
-        self.networktools.host_scan.stop_deep();
         cx.notify();
     }
 

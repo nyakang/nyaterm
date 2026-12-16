@@ -2498,7 +2498,6 @@
         "ip": "Adresse IP",
         "mac": "MAC",
         "name": "Nom",
-        "otherPorts": "Autres ports",
         "deepScan": "Analyse complète"
       },
       "cell": {
@@ -2517,12 +2516,7 @@
       "openExisting": "Ouvrir la connexion existante %{name}",
       "openedExisting": "Connexion existante %{name} ouverte",
       "deepScan": {
-        "start": "Analyser tous les ports",
-        "running": "Analyse de %{ip}",
-        "done": "Relancer",
-        "cancel": "Annuler l'analyse approfondie",
-        "confirmTitle": "Analyser les 65 535 ports",
-        "confirmBody": "Une connexion sera ouverte sur chaque port de %{ip}. Cela laisse de nombreuses traces sur la cible et son pare-feu, et peut durer plusieurs minutes."
+        "open": "Analyse complète"
       },
       "empty": "Aucun hôte actif pour le moment. Si le sous-réseau contient des appareils, un pare-feu les filtre peut-être ; vérifiez la cible et les réglages ICMP/ports."
     },

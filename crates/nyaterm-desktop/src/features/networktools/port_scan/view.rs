@@ -550,7 +550,7 @@ impl Render for PortScanWindow {
             let state = &self.app.read(cx).networktools.port_scan;
             (state.open, state.closed, state.filtered)
         };
-        let elapsed = self.app.read(cx).networktools.port_scan.elapsed_ms;
+        let elapsed = self.app.read(cx).networktools.port_scan.elapsed_now();
         let last_error = self.app.read(cx).networktools.port_scan.last_error.clone();
         let target = self.app.read(cx).networktools.port_scan.target;
         let show_closed = self.app.read(cx).networktools.port_scan.show_closed();

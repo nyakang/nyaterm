@@ -1,8 +1,8 @@
 //! Host scan child window.
 //!
 //! The window owns presentation only: it reads the row snapshot the state
-//! publishes, and every mutation goes through `NyaTermApp` (start/stop, deep
-//! scan, create connection). Nothing here touches the network stack.
+//! publishes, and every mutation goes through `NyaTermApp` (start/stop, open
+//! port scan, create connection). Nothing here touches the network stack.
 
 use std::net::Ipv4Addr;
 use std::rc::Rc;
@@ -36,8 +36,6 @@ use super::table::{
 
 const DRAWER_INPUT_HEIGHT: f32 = 110.0;
 const PARAM_FIELD_WIDTH: f32 = 112.0;
-/// Height of the confirmation strip shown before a deep scan starts.
-const CONFIRM_HEIGHT: f32 = 96.0;
 
 fn rgb_hex(n: u32) -> Hsla {
     Hsla::from(rgb(n))
@@ -73,8 +71,6 @@ pub struct HostScanWindow {
     focus_drawer_on_next_frame: bool,
     /// Locale the drawer's placeholder was built for.
     locale: String,
-    /// Host waiting for the deep scan confirmation, if any.
-    confirm_deep: Option<Ipv4Addr>,
     /// Generation of the target request already applied to the drawer, so a
     /// request pushed in from another tool is applied exactly once.
     applied_target_request: u64,
@@ -113,7 +109,6 @@ impl HostScanWindow {
             drawer_open: false,
             focus_drawer_on_next_frame: false,
             locale: rust_i18n::locale().to_string(),
-            confirm_deep: None,
             applied_target_request,
             columns_scroll: ScrollHandle::new(),
             rows_scroll: UniformListScrollHandle::new(),
@@ -309,29 +304,6 @@ impl HostScanWindow {
         });
         cx.notify();
     }
-
-    /// Ask the user before a deep scan: a full port sweep creates a lot of real
-    /// connections on the target and may trip its IDS.
-    fn request_deep_scan(&mut self, ip: Ipv4Addr, cx: &mut Context<Self>) {
-        self.confirm_deep = Some(ip);
-        cx.notify();
-    }
-
-    fn confirm_deep_scan(&mut self, cx: &mut Context<Self>) {
-        let Some(ip) = self.confirm_deep.take() else {
-            return;
-        };
-        let app = self.app.clone();
-        app.update(cx, |app, cx| app.begin_host_deep_scan(ip, cx));
-        cx.notify();
-    }
-
-    fn cancel_deep_scan(&mut self, cx: &mut Context<Self>) {
-        self.confirm_deep = None;
-        let app = self.app.clone();
-        app.update(cx, |app, cx| app.stop_host_deep_scan(cx));
-        cx.notify();
-    }
 }
 
 impl Focusable for HostScanWindow {
@@ -366,11 +338,10 @@ impl Render for HostScanWindow {
         let running = self.app.read(cx).networktools.host_scan.running;
         let probed = self.app.read(cx).networktools.host_scan.probed;
         let alive = self.app.read(cx).networktools.host_scan.alive;
-        let elapsed = self.app.read(cx).networktools.host_scan.elapsed_ms;
+        let elapsed = self.app.read(cx).networktools.host_scan.elapsed_now();
         let ping_enabled = self.app.read(cx).networktools.host_scan.config.ping;
         let last_error = self.app.read(cx).networktools.host_scan.last_error.clone();
         let has_targets = !self.app.read(cx).networktools.host_scan.targets.is_empty();
-        let deep_ip = self.app.read(cx).networktools.host_scan.deep_ip;
 
         let title = t!("networktools.hostScan.title").to_string();
         window.set_window_title(&title);
@@ -501,16 +472,10 @@ impl Render for HostScanWindow {
                     },
                 )
             },
-            deep_scan: {
-                let window_entity = self_entity.clone();
+            open_port_scan: {
+                let app = app_entity.clone();
                 Rc::new(move |ip: Ipv4Addr, cx: &mut App| {
-                    window_entity.update(cx, |this, cx| this.request_deep_scan(ip, cx));
-                })
-            },
-            cancel_deep_scan: {
-                let window_entity = self_entity.clone();
-                Rc::new(move |_: Ipv4Addr, cx: &mut App| {
-                    window_entity.update(cx, |this, cx| this.cancel_deep_scan(cx));
+                    app.update(cx, |app, cx| app.open_port_scan_for(&ip.to_string(), cx));
                 })
             },
             existing: Rc::new(
@@ -796,93 +761,6 @@ impl Render for HostScanWindow {
                         ),
                 )
                 .child(drawer_view);
-        }
-
-        // === Deep scan confirmation ===
-        if let Some(ip) = self.confirm_deep {
-            let se_confirm = self_entity.clone();
-            let se_cancel = self_entity.clone();
-            let body = t!(
-                "networktools.hostScan.deepScan.confirmBody",
-                ip = ip.to_string()
-            );
-            content = content.child(
-                div()
-                    .id("host-scan-deep-confirm")
-                    .occlude()
-                    .absolute()
-                    .left(px(12.0))
-                    .right(px(12.0))
-                    .bottom(px(12.0))
-                    .min_h(px(CONFIRM_HEIGHT))
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.0))
-                    .p(px(14.0))
-                    .rounded(px(8.0))
-                    .border_1()
-                    .border_color(rgb_hex(palette.warning))
-                    .bg(rgb_hex(palette.surface_elevated))
-                    .shadow(vec![
-                        BoxShadow::new(px(0.), px(6.), rgba(palette.shadow).into())
-                            .blur_radius(px(20.)),
-                    ])
-                    .child(
-                        div()
-                            .text_size(px(13.0))
-                            .text_color(rgb_hex(palette.text))
-                            .child(t!("networktools.hostScan.deepScan.confirmTitle").to_string()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(rgb_hex(palette.text_muted))
-                            .child(body.to_string()),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(
-                                NyaButton::new(
-                                    "host-scan-deep-confirm-yes",
-                                    t!("networktools.hostScan.deepScan.start").to_string(),
-                                )
-                                .variant(NyaButtonVariant::Primary)
-                                .on_click(move |_, _, cx| {
-                                    se_confirm.update(cx, |this, cx| this.confirm_deep_scan(cx));
-                                }),
-                            )
-                            .child(
-                                NyaButton::new(
-                                    "host-scan-deep-confirm-no",
-                                    t!("networktools.hostScan.drawer.cancel").to_string(),
-                                )
-                                .variant(NyaButtonVariant::Secondary)
-                                .on_click(move |_, _, cx| {
-                                    se_cancel.update(cx, |this, cx| {
-                                        this.confirm_deep = None;
-                                        cx.notify();
-                                    });
-                                }),
-                            )
-                            .when_some(deep_ip, |this, ip| {
-                                this.child(
-                                    div()
-                                        .text_size(px(11.0))
-                                        .text_color(rgb_hex(palette.text_dimmed))
-                                        .child(
-                                            t!(
-                                                "networktools.hostScan.deepScan.running",
-                                                ip = ip.to_string()
-                                            )
-                                            .to_string(),
-                                        ),
-                                )
-                            }),
-                    ),
-            );
         }
 
         // ---- Window close: header button, ctrl-w/escape, and the OS close path ----

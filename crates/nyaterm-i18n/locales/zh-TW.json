@@ -2498,7 +2498,6 @@
         "ip": "IP 位址",
         "mac": "MAC",
         "name": "名稱",
-        "otherPorts": "其他連接埠",
         "deepScan": "深度掃描"
       },
       "cell": {
@@ -2517,12 +2516,7 @@
       "openExisting": "開啟既有連線 %{name}",
       "openedExisting": "已開啟既有連線 %{name}",
       "deepScan": {
-        "start": "掃描全部連接埠",
-        "running": "正在掃描 %{ip}",
-        "done": "重新掃描",
-        "cancel": "取消深度掃描",
-        "confirmTitle": "深度掃描全部連接埠",
-        "confirmBody": "將對 %{ip} 的 1-65535 連接埠逐一連線。這會在目標與防火牆留下大量連線紀錄，可能需要數分鐘。"
+        "open": "深度掃描"
       },
       "empty": "尚無存活主機。若網段內確實有裝置，可能被防火牆過濾，請確認目標與 ICMP／連接埠設定。"
     },
