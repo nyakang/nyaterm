@@ -3483,10 +3483,12 @@ mod tests {
         let mut cx = TestAppContext::single();
         let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
         let (app, vcx) = hosted_file_browser(&mut cx, test_dir.path());
-        let entry = super::super::tests_support::browser_entry(7);
+        let mut entry = super::super::tests_support::browser_entry(7);
+        let stem_len = entry.name.len();
+        entry.name.push_str(".py");
+        entry.path.push_str(".py");
         let key = entry.identity_key();
-        let initial_name = entry.name.clone();
-        let input_id = "transfer.rename./remote/entry-0007";
+        let input_id = "transfer.rename./remote/entry-0007.py";
 
         vcx.update(|_, cx| {
             app.update(cx, |app, cx| {
@@ -3498,7 +3500,7 @@ mod tests {
         });
         draw_path_fixture(vcx);
         let row = vcx
-            .debug_bounds("transfer-browser-entry-/remote/entry-0007")
+            .debug_bounds("transfer-browser-entry-/remote/entry-0007.py")
             .expect("selected file row");
         vcx.simulate_mouse_move(row.center(), None, Modifiers::none());
         draw_path_fixture(vcx);
@@ -3543,8 +3545,22 @@ mod tests {
                 .component_state()
                 .expect("inline rename uses a single-line input");
 
-            assert_eq!(component.read(cx).selected_range(), 0..initial_name.len());
-            assert_eq!(component.read(cx).cursor(), initial_name.len());
+            assert_eq!(component.read(cx).selected_range(), 0..stem_len);
+            assert_eq!(component.read(cx).cursor(), stem_len);
+        });
+        vcx.simulate_keystrokes(if cfg!(target_os = "macos") {
+            "cmd-a backspace backspace"
+        } else {
+            "ctrl-a backspace backspace"
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let app = app.read(cx);
+            assert!(app.transfer.rename_dialog_is_open());
+            assert_eq!(app.transfer.browser_view().path, "/remote");
+            let field = app.existing_text_input(input_id).unwrap();
+            assert!(field.read(cx).value(cx).is_empty());
+            assert!(field.read(cx).component_focus_handle(cx).is_focused(window));
         });
     }
 

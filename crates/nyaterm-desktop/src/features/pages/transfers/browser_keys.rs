@@ -52,7 +52,10 @@ impl NyaTermApp {
             cx.stop_propagation();
             return;
         }
-        // The path field owns all editing keys, including clipboard shortcuts.
+        // The input can propagate Backspace at offset zero. Never navigate while editing.
+        if self.transfer.rename_dialog_is_open() {
+            return;
+        }
         if self.transfer.browser_view().path_editing || self.transfer.browser_view().search_expanded
         {
             return;
@@ -87,16 +90,7 @@ impl NyaTermApp {
             }
         }
 
-        // Once the search field owns focus, editing keys must not fall through to
-        // the browser shortcuts below. In particular, printable keys would
-        // otherwise recreate the field from a one-character seed on every press.
-        if self.transfer.browser_view().search_expanded {
-            return;
-        }
-
-        if !self.transfer.rename_dialog_is_open()
-            && let Some(text) = transfer_browser_search_text_for_key(event)
-        {
+        if let Some(text) = transfer_browser_search_text_for_key(event) {
             cx.stop_propagation();
             self.focus_transfer_browser_search(Some(text), window, cx);
             return;

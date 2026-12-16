@@ -99,12 +99,10 @@ impl NyaTermApp {
             window.focus(self.ai.chat_focus(), cx);
             dirty = true;
         }
-        if let Some(input_id) = self.transfer.pending_rename_input_id()
+        if let Some((input_id, end)) = self.transfer.pending_rename_focus()
             && let Some(field) = self.existing_text_input(&input_id)
         {
-            field.update(cx, |field, cx| {
-                field.select_all_with_cursor_at_end(window, cx)
-            });
+            field.update(cx, |field, cx| field.select_prefix(end, window, cx));
             self.transfer.finish_rename_focus();
             dirty = true;
         }
