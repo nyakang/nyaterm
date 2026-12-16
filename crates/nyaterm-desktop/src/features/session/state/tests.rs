@@ -1114,7 +1114,7 @@ fn remote_desktop_metadata(connection_id: &str) -> SessionRuntimeMetadata {
         ssh_multiplex_key: None,
         source_connection_id: Some(connection_id.to_string()),
         ai_execution_profile: AiExecutionProfile::Posix,
-        launch_config: SessionLaunchConfig::Rdp(rdp_session_config("rdp")),
+        launch_config: SessionLaunchConfig::Rdp(rdp_session_config("rdp").into()),
         disconnected: false,
     }
 }

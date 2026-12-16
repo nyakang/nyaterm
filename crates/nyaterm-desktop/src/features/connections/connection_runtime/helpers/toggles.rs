@@ -24,6 +24,8 @@ pub(in crate::features) enum ConnectionEditorToggle {
     PostLogin,
     RdpUseNla,
     RdpAdministrativeSession,
+    /// Exchange the physical Command and Control keys on macOS.
+    RdpSwapControlCommand,
     RdpRedirectDrives,
     RdpRedirectDriveLetter(char),
     RdpCustomDriveToggled,

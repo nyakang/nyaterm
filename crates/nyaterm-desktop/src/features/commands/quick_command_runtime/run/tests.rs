@@ -943,24 +943,27 @@ fn helper_backed_and_disconnected_sessions_are_never_terminal_sync_targets() {
         app.session
             .metadata_mut(&fixture.ids[1])
             .unwrap()
-            .launch_config = SessionLaunchConfig::Rdp(nyaterm_remote_desktop::RdpSessionConfig {
-            relay: None,
-            backend: Default::default(),
-            windows_authentication: None,
-            name: "RDP".into(),
-            host: "127.0.0.1".into(),
-            port: 3389,
-            username: String::new(),
-            domain: String::new(),
-            password: None,
-            use_nla: false,
-            certificate_policy: Default::default(),
-            administrative_session: false,
-            display: Default::default(),
-            clipboard: Default::default(),
-            reconnect: Default::default(),
-            redirection: Default::default(),
-        });
+            .launch_config = SessionLaunchConfig::Rdp(
+            nyaterm_remote_desktop::RdpSessionConfig {
+                relay: None,
+                backend: Default::default(),
+                windows_authentication: None,
+                name: "RDP".into(),
+                host: "127.0.0.1".into(),
+                port: 3389,
+                username: String::new(),
+                domain: String::new(),
+                password: None,
+                use_nla: false,
+                certificate_policy: Default::default(),
+                administrative_session: false,
+                display: Default::default(),
+                clipboard: Default::default(),
+                reconnect: Default::default(),
+                redirection: Default::default(),
+            }
+            .into(),
+        );
         app.session
             .metadata_mut(&fixture.ids[2])
             .unwrap()

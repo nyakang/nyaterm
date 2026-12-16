@@ -1485,6 +1485,8 @@
     "rdpUseNlaDesc": "연결 시 NLA/CredSSP를 요구합니다. NLA 없는 TLS 연결을 사용하려는 경우에만 끄세요.",
     "rdpAdministrativeSession": "관리 세션 요청",
     "rdpAdministrativeSessionDesc": "관리 세션을 요청합니다. 실제 세션 할당은 서버가 결정합니다.",
+    "rdpSwapControlCommand": "Command와 Control 바꾸기",
+    "rdpSwapControlCommandDesc": "이 RDP 세션 동안 Command를 Control로, Control을 Windows 키로 전송합니다.",
     "rdpWidth": "너비",
     "vncClipboard": "클립보드 사용",
     "vncClipboardDesc": "Latin-1 텍스트 클립보드 업데이트를 동기화합니다.",

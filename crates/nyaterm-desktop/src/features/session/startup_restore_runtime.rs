@@ -701,7 +701,7 @@ impl NyaTermApp {
                 else {
                     return false;
                 };
-                config.normalize_backend_settings();
+                config.session.normalize_backend_settings();
                 self.remote_desktop.insert_disconnected(session_id.clone());
                 self.register_session(
                     &session_id,

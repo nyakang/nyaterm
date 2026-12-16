@@ -1485,6 +1485,8 @@
     "rdpUseNlaDesc": "連線時要求 NLA/CredSSP。僅在明確需要使用不含 NLA 的 TLS 連線時關閉。",
     "rdpAdministrativeSession": "請求管理工作階段",
     "rdpAdministrativeSessionDesc": "請求管理工作階段，實際分配由伺服器決定。",
+    "rdpSwapControlCommand": "交換 Command 與 Control",
+    "rdpSwapControlCommandDesc": "RDP 工作階段期間將 Command 傳送為 Control，將 Control 傳送為 Windows 鍵。",
     "rdpWidth": "寬度",
     "vncClipboard": "啟用剪貼簿",
     "vncClipboardDesc": "同步 Latin-1 文字剪貼簿更新。",

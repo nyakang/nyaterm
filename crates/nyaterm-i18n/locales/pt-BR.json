@@ -1485,6 +1485,8 @@
     "rdpUseNlaDesc": "Exigir NLA/CredSSP. Desative apenas se quiser conectar usando TLS sem NLA.",
     "rdpAdministrativeSession": "Solicite uma sessão administrativa",
     "rdpAdministrativeSessionDesc": "Solicite uma sessão administrativa; o servidor determina a atribuição da sessão.",
+    "rdpSwapControlCommand": "Trocar Command e Control",
+    "rdpSwapControlCommandDesc": "Enviar Command como Control e Control como a tecla Windows durante esta sessão RDP.",
     "rdpWidth": "Largura",
     "vncClipboard": "Área de transferência",
     "vncClipboardDesc": "Sincronize as atualizações da área de transferência de texto do Latin-1.",

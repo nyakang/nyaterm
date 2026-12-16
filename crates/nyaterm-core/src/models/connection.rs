@@ -706,6 +706,13 @@ pub enum ConnectionType {
         redirection: RdpRedirectionSettings,
         #[serde(default)]
         reconnect: RdpReconnectSettings,
+        /// Exchange the physical Command and Control keys while an RDP session
+        /// runs on macOS, so the Command chord reaches the guest as Control.
+        ///
+        /// The flag is kept on every platform because the setting travels with
+        /// the connection through cloud sync; only macOS offers the switch.
+        #[serde(default, skip_serializing_if = "is_false")]
+        swap_control_command: bool,
     },
     Spice {
         endpoint: crate::spice::settings::SpiceEndpoint,
@@ -1401,6 +1408,67 @@ where
             .map(|number| number.clamp(4, 64) as u32)
             .or_else(|| value.as_u64().map(|number| number.clamp(4, 64) as u32))
     }))
+}
+
+#[cfg(test)]
+mod rdp_swap_control_command_compatibility_tests {
+    use super::ConnectionType;
+
+    fn legacy_record() -> serde_json::Value {
+        serde_json::json!({
+            "type": "rdp",
+            "host": "desktop.example.com",
+            "port": 3389,
+            "username": "operator",
+            "domain": "ACME",
+            "backend": "builtin",
+            "security": {},
+            "display": {},
+            "clipboard": {},
+            "redirection": {},
+            "reconnect": {}
+        })
+    }
+
+    #[test]
+    fn a_record_written_before_the_setting_decodes_with_the_exchange_off() {
+        let config: ConnectionType = serde_json::from_value(legacy_record()).expect("RDP record");
+        let ConnectionType::Rdp {
+            swap_control_command,
+            ..
+        } = config
+        else {
+            panic!("RDP record");
+        };
+        assert!(!swap_control_command);
+    }
+
+    #[test]
+    fn the_exchange_is_only_written_when_it_is_enabled() {
+        let mut record = legacy_record();
+        record["swap_control_command"] = serde_json::json!(true);
+        let config: ConnectionType = serde_json::from_value(record).expect("RDP record");
+        let ConnectionType::Rdp {
+            swap_control_command,
+            ..
+        } = &config
+        else {
+            panic!("RDP record");
+        };
+        assert!(*swap_control_command);
+
+        let value = serde_json::to_value(&config).expect("RDP record");
+        assert_eq!(value["swap_control_command"], serde_json::json!(true));
+
+        let mut disabled = legacy_record();
+        disabled["swap_control_command"] = serde_json::json!(false);
+        let config: ConnectionType = serde_json::from_value(disabled).expect("RDP record");
+        let value = serde_json::to_value(&config).expect("RDP record");
+        assert!(
+            value.get("swap_control_command").is_none(),
+            "the default must not be written back to disk"
+        );
+    }
 }
 
 #[cfg(test)]

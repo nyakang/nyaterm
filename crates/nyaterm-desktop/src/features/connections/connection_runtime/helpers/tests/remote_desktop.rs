@@ -128,6 +128,9 @@ fn connection_editor_round_trip_preserves_rdp_settings_and_auth_mode() {
             clipboard: expected_clipboard.clone(),
             reconnect: expected_reconnect.clone(),
             redirection: expected_redirection.clone(),
+            // The macOS key exchange is the one setting the editor owns
+            // directly instead of through a nested settings struct.
+            swap_control_command: true,
         },
         group_id: None,
         description: None,
@@ -159,6 +162,10 @@ fn connection_editor_round_trip_preserves_rdp_settings_and_auth_mode() {
     assert_eq!(editor.domain, "ACME");
     assert_eq!(editor.auth_mode, "none");
     assert_eq!(editor.rdp_backend, expected_backend);
+    assert!(
+        editor.rdp_swap_control_command,
+        "the key exchange must survive the round trip"
+    );
 
     let mut invalid = editor.clone();
     invalid.username.clear();
@@ -197,6 +204,7 @@ fn connection_editor_round_trip_preserves_rdp_settings_and_auth_mode() {
         clipboard,
         redirection,
         reconnect,
+        swap_control_command,
     } = saved.config
     else {
         panic!("expected RDP connection");
@@ -212,6 +220,7 @@ fn connection_editor_round_trip_preserves_rdp_settings_and_auth_mode() {
     assert_eq!(clipboard, expected_clipboard);
     assert_eq!(reconnect, expected_reconnect);
     assert_eq!(redirection, expected_redirection);
+    assert!(swap_control_command);
     assert_eq!(saved.auth.expect("auth settings").mode, "none");
     assert_eq!(saved.recording, Some(expected_recording));
 }

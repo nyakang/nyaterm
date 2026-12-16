@@ -140,7 +140,7 @@ fn same_saved_remote_desktop_hands_each_route_to_its_own_tab_without_stealing_se
                 .filter_map(|session| {
                     let metadata = app.session.metadata(&session.id)?;
                     let relay = match &metadata.launch_config {
-                        SessionLaunchConfig::Rdp(config) => config.relay.as_ref(),
+                        SessionLaunchConfig::Rdp(config) => config.session.relay.as_ref(),
                         SessionLaunchConfig::Vnc(config) => config.relay.as_ref(),
                         _ => None,
                     }?;
