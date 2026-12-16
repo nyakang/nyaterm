@@ -2526,6 +2526,96 @@
       },
       "empty": "暂无存活主机。若网段内确有设备，可能被防火墙过滤，请确认目标与 ICMP／端口设置。"
     },
+    "portScan": {
+      "title": "端口扫描",
+      "panel": {
+        "open": "端口扫描",
+        "openDesc": "对单台主机扫描可编辑的端口分组"
+      },
+      "status": {
+        "running": "扫描中…",
+        "idle": "已停止"
+      },
+      "header": {
+        "start": "开始扫描",
+        "stop": "停止",
+        "editPorts": "编辑端口",
+        "newGroup": "新建分组",
+        "ports": "端口 %{count}",
+        "open": "开放",
+        "closed": "关闭",
+        "filtered": "过滤",
+        "probed": "已探测",
+        "elapsed": "%{ms} ms",
+        "worstCase": "最坏耗时 %{seconds} 秒"
+      },
+      "params": {
+        "timeout": "端口超时 (ms)",
+        "concurrency": "并发数",
+        "customPorts": "端口",
+        "showClosed": "显示关闭与过滤"
+      },
+      "group": {
+        "common": "常用端口",
+        "web": "Web 端口",
+        "database": "数据库端口",
+        "remoteAdmin": "远程管理",
+        "all": "全部端口",
+        "custom": "自定义",
+        "fixedHint": "该分组的端口不可编辑：全部端口是固定的 1-65535 范围，自定义在每次扫描时输入。"
+      },
+      "hostPlaceholder": "主机名或 IPv4 地址",
+      "custom": {
+        "placeholder": "80, 443, 8000-8100"
+      },
+      "state": {
+        "noPorts": "无端口"
+      },
+      "stateLabel": {
+        "open": "开放",
+        "closed": "关闭",
+        "filtered": "过滤"
+      },
+      "columns": {
+        "port": "端口",
+        "service": "服务",
+        "state": "状态",
+        "action": "操作"
+      },
+      "cell": {
+        "open": "开放：主机完成了握手",
+        "closed": "关闭：主机返回 RST",
+        "filtered": "无响应：被防火墙过滤或不可达",
+        "connect": "连接"
+      },
+      "editor": {
+        "title": "编辑端口",
+        "createTitle": "新建端口分组",
+        "body": "仅修改 %{group} 分组，其他分组不受影响。",
+        "createBody": "新分组会排在预设分组之后，之后可以删除。",
+        "nameLabel": "名称",
+        "namePlaceholder": "分组名称",
+        "add": "添加",
+        "addPlaceholder": "端口或范围，例如 8080, 9000-9010",
+        "save": "保存",
+        "cancel": "取消",
+        "restoreDefaults": "恢复默认",
+        "deleteGroup": "删除分组",
+        "deleteFailed": "该分组不可删除",
+        "nameRequired": "分组需要一个名称",
+        "nameTaken": "已有同名分组",
+        "empty": "分组至少需要一个端口",
+        "notANumber": "不是端口号：%{token}",
+        "outOfRange": "端口必须在 1-65535 之间：%{token}",
+        "reversed": "端口范围 %{start}-%{end} 的结束值小于起始值"
+      },
+      "all": {
+        "confirmTitle": "扫描全部 65535 个端口",
+        "confirmBody": "共 %{count} 个端口，最坏耗时约 %{seconds} 秒。每个端口都是一次真实连接，目标主机与防火墙可能记录这些连接。",
+        "start": "扫描全部端口"
+      },
+      "empty": "暂无开放端口。开始扫描，或打开「显示关闭与过滤」查看全部已探测端口。"
+    },
     "common": {
       "panel": {
         "listening": "正在监听 %{addr}",

@@ -2526,6 +2526,96 @@
       },
       "empty": "Aucun hôte actif pour le moment. Si le sous-réseau contient des appareils, un pare-feu les filtre peut-être ; vérifiez la cible et les réglages ICMP/ports."
     },
+    "portScan": {
+      "title": "Analyse de ports",
+      "panel": {
+        "open": "Analyse de ports",
+        "openDesc": "Analyse un hôte sur un catalogue de ports modifiable"
+      },
+      "status": {
+        "running": "Analyse en cours…",
+        "idle": "Arrêtée"
+      },
+      "header": {
+        "start": "Lancer l'analyse",
+        "stop": "Arrêter",
+        "editPorts": "Modifier les ports",
+        "newGroup": "Nouveau groupe",
+        "ports": "Ports %{count}",
+        "open": "ouverts",
+        "closed": "fermés",
+        "filtered": "filtrés",
+        "probed": "Sondés",
+        "elapsed": "%{ms} ms",
+        "worstCase": "pire cas %{seconds} s"
+      },
+      "params": {
+        "timeout": "Délai du port (ms)",
+        "concurrency": "Concurrence",
+        "customPorts": "Ports",
+        "showClosed": "Afficher fermés et filtrés"
+      },
+      "group": {
+        "common": "Ports courants",
+        "web": "Ports web",
+        "database": "Ports de bases de données",
+        "remoteAdmin": "Administration distante",
+        "all": "Tous les ports",
+        "custom": "Personnalisé",
+        "fixedHint": "Les ports de ce groupe ne sont pas modifiables : tous les ports est la plage fixe 1-65535 et personnalisé se saisit à chaque analyse."
+      },
+      "hostPlaceholder": "Nom d'hôte ou adresse IPv4",
+      "custom": {
+        "placeholder": "80, 443, 8000-8100"
+      },
+      "state": {
+        "noPorts": "aucun port"
+      },
+      "stateLabel": {
+        "open": "Ouvert",
+        "closed": "Fermé",
+        "filtered": "Filtré"
+      },
+      "columns": {
+        "port": "Port",
+        "service": "Service",
+        "state": "État",
+        "action": "Action"
+      },
+      "cell": {
+        "open": "Ouvert : l'hôte a terminé la poignée de main",
+        "closed": "Fermé : l'hôte a répondu par RST",
+        "filtered": "Sans réponse : filtré par un pare-feu ou injoignable",
+        "connect": "Connecter"
+      },
+      "editor": {
+        "title": "Modifier les ports",
+        "createTitle": "Nouveau groupe de ports",
+        "body": "Seul le groupe %{group} change ; les autres groupes restent intacts.",
+        "createBody": "Le nouveau groupe apparaît après les préréglages et peut être supprimé ensuite.",
+        "nameLabel": "Nom",
+        "namePlaceholder": "Nom du groupe",
+        "add": "Ajouter",
+        "addPlaceholder": "Port ou plage, par ex. 8080, 9000-9010",
+        "save": "Enregistrer",
+        "cancel": "Annuler",
+        "restoreDefaults": "Rétablir les valeurs par défaut",
+        "deleteGroup": "Supprimer le groupe",
+        "deleteFailed": "Ce groupe ne peut pas être supprimé",
+        "nameRequired": "Un groupe doit avoir un nom",
+        "nameTaken": "Un autre groupe porte déjà ce nom",
+        "empty": "Un groupe doit contenir au moins un port",
+        "notANumber": "Ce n'est pas un numéro de port : %{token}",
+        "outOfRange": "Le port doit être compris entre 1 et 65535 : %{token}",
+        "reversed": "La plage %{start}-%{end} se termine avant son début"
+      },
+      "all": {
+        "confirmTitle": "Analyser les 65535 ports",
+        "confirmBody": "%{count} ports, pire cas environ %{seconds} s. Chaque port est une véritable tentative de connexion, que la cible et son pare-feu peuvent journaliser.",
+        "start": "Analyser tous les ports"
+      },
+      "empty": "Aucun port ouvert pour l'instant. Lancez une analyse, ou activez « afficher fermés et filtrés » pour lister tous les ports sondés."
+    },
     "common": {
       "panel": {
         "listening": "En écoute sur %{addr}",
