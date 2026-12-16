@@ -2956,6 +2956,7 @@
     "historyInputChanged": "Le terminal ou la saisie a changé, ou le collage sécurisé est indisponible. Rouvrez la commande ou copiez-la.",
     "historyManual": "Manuel",
     "historyPreview": "Vérifier la commande",
+    "historyExecutedByAi": "Exécutée par l’IA",
     "historySent": "Envoyée",
     "activeSessions": "Sessions",
     "notes": "Notes",
