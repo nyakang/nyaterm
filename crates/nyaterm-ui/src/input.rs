@@ -123,7 +123,7 @@ struct MaskToggleBindings;
 impl gpui::Global for MaskToggleBindings {}
 
 /// Keep all input presentations on the wrapper's authoritative mask state.
-fn configure_secret_input(
+fn configure_single_line_input(
     input: Input,
     owner: Entity<NyaInputState>,
     presentation: SecretInputPresentation,
@@ -136,7 +136,10 @@ fn configure_secret_input(
         masked,
         disabled,
     } = presentation;
-    let input = input.when_some(kind.content_type(), |input, kind| input.content_type(kind));
+    // Cover the padding outside the editor hitbox. Suffix controls override this cursor.
+    let input = input
+        .when(!disabled, |input| input.cursor_text())
+        .when_some(kind.content_type(), |input, kind| input.content_type(kind));
     if kind.initially_masked() || kind == NyaInputKind::OneTimeCode {
         let toggle = Rc::new(
             move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
@@ -930,7 +933,7 @@ impl Render for NyaInputState {
         }
         self.focused = self.focus.is_focused(window) || component_focus.is_focused(window);
         match state {
-            ComponentState::Input(state) => configure_secret_input(
+            ComponentState::Input(state) => configure_single_line_input(
                 Input::new(&state)
                     .bg(input_surface_color(cx))
                     .disabled(self.disabled)
@@ -1056,7 +1059,7 @@ impl RenderOnce for NyaInput {
         let focus_state = state.clone();
         let composition_state = state.clone();
         let input = match state {
-            ComponentState::Input(state) => configure_secret_input(
+            ComponentState::Input(state) => configure_single_line_input(
                 Input::new(&state)
                     .xsmall()
                     .when_some(self.font_size, |this, font_size| {
@@ -1510,7 +1513,7 @@ impl RenderOnce for NyaInputShell {
                             .child(Icon::new(IconName::Search).small()),
                     );
                 }
-                input = configure_secret_input(
+                input = configure_single_line_input(
                     input,
                     owner.clone(),
                     SecretInputPresentation {
@@ -1989,6 +1992,36 @@ mod tests {
             };
             div().w(px(320.)).h(px(36.)).child(input)
         }
+    }
+
+    #[gpui::test]
+    fn single_line_cursor_covers_padding_but_excludes_controls_and_disabled_fields(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(gpui_kit::init);
+        let (fixture, cx) = cx.add_window_view(|_, cx| SecretInputFixture::new(0, cx));
+        cx.run_until_parked();
+        let bounds = cx.debug_bounds("secret-input").unwrap();
+        let button = cx.debug_bounds("nya-input-mask-toggle").unwrap();
+        let cursor = |cx: &mut VisualTestContext, position| {
+            cx.simulate_mouse_move(position, None, Default::default());
+            cx.run_until_parked();
+            cx.cx
+                .update(|app| app.debug_state()["windows"][0]["cursor_style"].clone())
+        };
+        let padding = point(bounds.left() + px(2.), bounds.center().y);
+        for position in [
+            point(bounds.left() + px(20.), bounds.center().y),
+            bounds.center(),
+            padding,
+        ] {
+            assert_eq!(cursor(cx, position), "IBeam", "{position:?}");
+        }
+        assert_ne!(cursor(cx, button.center()), "IBeam");
+        let field = fixture.read_with(cx, |fixture, _| fixture.field.clone());
+        field.update(cx, |field, cx| field.set_disabled(true, cx));
+        cx.run_until_parked();
+        assert_ne!(cursor(cx, padding), "IBeam");
     }
 
     #[gpui::test]
