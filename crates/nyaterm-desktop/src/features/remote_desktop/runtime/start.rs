@@ -169,7 +169,7 @@ impl NyaTermApp {
             return;
         }
         #[cfg(windows)]
-        if config.backend == RdpBackend::Windows {
+        if config.session.backend == RdpBackend::Windows {
             if let Some(session) = self.remote_desktop.sessions.get_mut(session_id) {
                 session.native_rdp_config = Some(config.session);
                 session.state = nyaterm_remote_desktop::RemoteDesktopViewState::Connecting;
