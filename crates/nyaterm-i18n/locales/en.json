@@ -5624,7 +5624,16 @@
     "reconnectPasswordFailed": "Remote Desktop reconnect could not load the saved password: %{error}",
     "viewOnlyNoInput": "VNC view-only mode does not accept input",
     "rdpRouteUnavailable": "The original RDP route is no longer available; reconnect using the saved connection to rebuild its proxy or SSH route",
-    "reconnectingAfterSleep": "Reconnecting remote sessions after sleep"
+    "reconnectingAfterSleep": "Reconnecting remote sessions after sleep",
+    "nativeTakenOver": "The remote session was taken over by another connection.",
+    "nativeTimedOut": "The remote session timed out.",
+    "nativeLoggedOff": "The remote session was logged off.",
+    "nativeDenied": "The server denied the remote connection.",
+    "nativeTakenOverByServer": "The server ended the remote session; it may have been taken over by another connection.",
+    "nativeEndedByRemoteUser": "The remote session was ended by the remote user.",
+    "nativeEndedUnexpectedly": "The remote session ended unexpectedly.",
+    "nativeDisconnectedReason": "The remote session was disconnected (reason %{code}).",
+    "nativeEndedReason": "The remote session ended (reason %{code})."
   },
   "updater": {
     "packageAuthorizing": "Waiting for system authorization or installing the update…",
