@@ -5,7 +5,7 @@
 //! 支持一次性扫描和持续循环扫描两种模式。
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Instant;
 
 use super::platform::ping_one;
@@ -55,6 +55,35 @@ fn effective_workers(concurrency: u32, target_count: usize) -> usize {
     workers.min(target_count.max(1))
 }
 
+/// A stop must wake both the coordinator and workers sleeping between attempts.
+#[derive(Default)]
+struct Cancellation {
+    cancelled: Mutex<bool>,
+    wake: Condvar,
+}
+
+impl Cancellation {
+    fn cancel(&self) {
+        *self.cancelled.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.wake.notify_all();
+    }
+
+    fn cancelled(&self) -> bool {
+        *self.cancelled.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn wait(&self, millis: u64) -> bool {
+        let guard = self.cancelled.lock().unwrap_or_else(|e| e.into_inner());
+        let (cancelled, _) = self
+            .wake
+            .wait_timeout_while(guard, std::time::Duration::from_millis(millis), |flag| {
+                !*flag
+            })
+            .unwrap_or_else(|e| e.into_inner());
+        *cancelled
+    }
+}
+
 /// 每个目标执行 count 次 ping，聚合：
 /// success = 至少一次通；latency_ms = 成功次均值
 ///
@@ -65,6 +94,7 @@ fn ping_target_aggregated(
     interval_ms: u64,
     timeout_ms: u64,
     data_size: u32,
+    stop: &Cancellation,
 ) -> PingResult {
     let count = count.max(1);
     let mut total_latency: u64 = 0;
@@ -75,8 +105,8 @@ fn ping_target_aggregated(
             success_count += 1;
             total_latency += lat;
         }
-        if c + 1 < count {
-            std::thread::sleep(std::time::Duration::from_millis(interval_ms.max(1)));
+        if c + 1 < count && stop.wait(interval_ms.max(1)) {
+            break;
         }
     }
 
@@ -95,11 +125,8 @@ fn ping_target_aggregated(
 fn run_ping_round(
     targets: Arc<Vec<String>>,
     workers: usize,
-    count: u32,
-    interval_ms: u64,
-    timeout_ms: u64,
-    data_size: u32,
-    stop: Option<Arc<AtomicBool>>,
+    config: &PingSweepConfig,
+    stop: Arc<Cancellation>,
     on_result: Arc<dyn Fn(PingResult) + Send + Sync>,
 ) {
     // One shared cursor hands out target indices, so each target is probed
@@ -111,14 +138,12 @@ fn run_ping_round(
             let targets = Arc::clone(&targets);
             let next = Arc::clone(&next);
             let stop = stop.clone();
+            let config = config.clone();
             let on_result = Arc::clone(&on_result);
 
             std::thread::spawn(move || {
                 loop {
-                    if stop
-                        .as_ref()
-                        .is_some_and(|flag| flag.load(Ordering::SeqCst))
-                    {
+                    if stop.cancelled() {
                         break;
                     }
                     let Some(target) = targets.get(next.fetch_add(1, Ordering::SeqCst)) else {
@@ -126,10 +151,11 @@ fn run_ping_round(
                     };
                     on_result(ping_target_aggregated(
                         target,
-                        count,
-                        interval_ms,
-                        timeout_ms,
-                        data_size,
+                        config.count,
+                        config.interval_ms,
+                        config.timeout_ms,
+                        config.data_size,
+                        &stop,
                     ));
                 }
             })
@@ -216,10 +242,10 @@ impl PingSweepConfig {
 /// 批量并发扫描 Runner。
 ///
 /// Desktop 侧持有唯一实例，通过 `take_events()` 定时 drain 事件，
-/// 通过 `stop()` 停止持续扫描。
+/// 通过 `stop()` 取消当前任务。
 pub struct PingSweepRunner {
     rx: Mutex<mpsc::Receiver<PingEvent>>,
-    stop: Arc<AtomicBool>,
+    stop: Arc<Cancellation>,
     running: Arc<AtomicBool>,
     join_handles: Mutex<Vec<std::thread::JoinHandle<()>>>,
 }
@@ -239,7 +265,7 @@ impl PingSweepRunner {
         let config = config.sanitized();
 
         let (tx, rx) = mpsc::channel();
-        let stop = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(Cancellation::default());
         let running = Arc::new(AtomicBool::new(true));
         let workers = effective_workers(config.concurrency, targets.len());
         let targets_arc = Arc::new(targets);
@@ -259,17 +285,14 @@ impl PingSweepRunner {
         let join_handle = std::thread::spawn(move || {
             if continuous {
                 let interval = config.interval_ms;
-                while !stop_for_loop.load(Ordering::SeqCst) {
+                while !stop_for_loop.cancelled() {
                     let round_start = Instant::now();
 
                     run_ping_round(
                         Arc::clone(&targets_arc),
                         workers,
-                        config.count,
-                        config.interval_ms,
-                        config.timeout_ms,
-                        config.data_size,
-                        Some(Arc::clone(&stop_for_loop)),
+                        &config,
+                        Arc::clone(&stop_for_loop),
                         Arc::clone(&on_result),
                     );
 
@@ -278,10 +301,9 @@ impl PingSweepRunner {
                         elapsed_ms: round_elapsed,
                     }));
 
-                    if stop_for_loop.load(Ordering::SeqCst) {
+                    if stop_for_loop.wait(interval) {
                         break;
                     }
-                    std::thread::sleep(std::time::Duration::from_millis(interval));
                 }
             } else {
                 let round_start = Instant::now();
@@ -289,11 +311,8 @@ impl PingSweepRunner {
                 run_ping_round(
                     Arc::clone(&targets_arc),
                     workers,
-                    config.count,
-                    config.interval_ms,
-                    config.timeout_ms,
-                    config.data_size,
-                    None,
+                    &config,
+                    Arc::clone(&stop_for_loop),
                     Arc::clone(&on_result),
                 );
 
@@ -321,9 +340,9 @@ impl PingSweepRunner {
         Ok(runner)
     }
 
-    /// 请求停止持续扫描。一次性扫描会自然结束。
+    /// 取消任务，并唤醒仍在等待的线程。
     pub fn stop(&self) {
-        self.stop.store(true, Ordering::SeqCst);
+        self.stop.cancel();
     }
 
     pub fn is_running(&self) -> bool {
@@ -344,7 +363,7 @@ impl PingSweepRunner {
 
 impl Drop for PingSweepRunner {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
+        self.stop.cancel();
         if let Ok(mut handles) = self.join_handles.lock() {
             for h in handles.drain(..) {
                 let _ = h.join();
@@ -361,6 +380,16 @@ impl Drop for PingSweepRunner {
 mod tests {
     use super::{PingEvent, PingSweepConfig, PingSweepRunner, effective_workers};
     use std::time::Instant;
+
+    #[test]
+    fn cancellation_wakes_waiters_and_remains_set() {
+        let stop = std::sync::Arc::new(super::Cancellation::default());
+        let waiter = stop.clone();
+        let thread = std::thread::spawn(move || waiter.wait(5000));
+        stop.cancel();
+        assert!(thread.join().unwrap());
+        assert!(stop.wait(1));
+    }
 
     #[test]
     fn recommended_workers_caps_to_target_count() {
