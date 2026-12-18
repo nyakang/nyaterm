@@ -120,7 +120,7 @@ pub(super) fn network_group_editor_content(
         |this, error| {
             this.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(0xfda4af))
                     .child(error),
             )

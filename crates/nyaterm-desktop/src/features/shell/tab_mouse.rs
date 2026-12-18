@@ -118,8 +118,8 @@ impl Render for SessionTabDragPreview {
             .child(
                 div()
                     .min_w(px(12.))
-                    .text_size(px(11.))
-                    .font_weight(FontWeight(700.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(rgb(self.payload.preview_text_muted))
                     .child(format!("{}", self.payload.order_index + 1)),
             )
@@ -127,7 +127,7 @@ impl Render for SessionTabDragPreview {
                 div()
                     .min_w_0()
                     .flex_1()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .font_weight(FontWeight(600.))
                     .text_color(rgb(self.payload.preview_text))
                     .overflow_hidden()
@@ -210,7 +210,7 @@ fn session_tab_hover_card_row(
             div()
                 .w(px(76.))
                 .flex_none()
-                .text_size(px(12.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.text_muted))
                 .child(label),
         )
@@ -218,7 +218,7 @@ fn session_tab_hover_card_row(
             div()
                 .min_w_0()
                 .flex_1()
-                .text_size(px(12.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.text))
                 .overflow_hidden()
                 .whitespace_nowrap()
@@ -260,8 +260,8 @@ impl Render for SessionTabTooltip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut body = div().flex().flex_col().gap_1().child(
             div()
-                .text_size(px(12.))
-                .font_weight(FontWeight(700.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(rgb(0xe5edf7))
                 .child(self.title.clone()),
         );
@@ -277,7 +277,7 @@ impl Render for SessionTabTooltip {
                     div()
                         .min_w_0()
                         .flex_1()
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(0x8f98aa))
                         .overflow_hidden()
                         .child(line.clone()),
@@ -295,7 +295,7 @@ impl Render for SessionTabTooltip {
                             .items_center()
                             .justify_center()
                             .rounded_sm()
-                            .text_size(px(10.))
+                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                             .text_color(rgb(0x8f98aa))
                             .hover(|style| style.bg(rgb(0x334155)).text_color(rgb(0xe5edf7)))
                             .cursor_pointer()

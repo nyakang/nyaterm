@@ -120,7 +120,7 @@ impl NyaTermApp {
                                                 )
                                                 .child(
                                                     div()
-                                                        .text_size(px(10.))
+                                                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                                         .text_color(if entry.enabled {
                                                             rgb(palette.success)
                                                         } else {
@@ -141,7 +141,7 @@ impl NyaTermApp {
                                                 .child(
                                                     div()
                                                         .min_w_0()
-                                                        .text_size(px(10.))
+                                                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                                         .text_color(rgb(palette.text_dimmed))
                                                         .overflow_hidden()
                                                         .child(truncate_preview(&metadata.username, 28)),
@@ -190,7 +190,7 @@ impl NyaTermApp {
                                                             .font_family(
                                                                 crate::features::shell::gpui_code_font_family(),
                                                             )
-                                                            .text_size(px(10.))
+                                                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                                             .text_color(rgb(palette.text_muted))
                                                             .child(truncate_preview(&secret, 28)),
                                                     )

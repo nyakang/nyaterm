@@ -47,7 +47,7 @@ impl NyaTermApp {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(t!("settings.privateKey")),
                     )
@@ -75,7 +75,7 @@ impl NyaTermApp {
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.input))
                     .font_family(crate::features::shell::gpui_code_font_family())
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .when_else(
                         loading,
@@ -415,7 +415,7 @@ impl NyaTermApp {
                             .when(!protected, |card| {
                                 card.child(
                                     div()
-                                        .text_size(px(11.))
+                                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                         .text_color(rgb(palette.text_muted))
                                         .child(t!("securityAuth.keyFileWarning")),
                                 )
@@ -478,7 +478,7 @@ impl NyaTermApp {
                         })
                         .child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .text_color(rgb(palette.text_muted))
                                 .child(t!("sshAuth.securityKeyImportHelp")),
                         ),
@@ -683,7 +683,7 @@ impl NyaTermApp {
                     .child(
                         div()
                             .font_family(crate::features::shell::gpui_code_font_family())
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(NyaSelectableText::new(
                                 "ssh-fingerprint",
@@ -733,7 +733,7 @@ impl NyaTermApp {
                             .p_2p5()
                             .bg(rgb(palette.input))
                             .font_family(crate::features::shell::gpui_code_font_family())
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text))
                             .child(NyaSelectableText::new("ssh-public", summary.public_key)),
                     ),
@@ -763,7 +763,7 @@ impl NyaTermApp {
                     )
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(t!("securityAuth.keyFileWarning")),
                     ),

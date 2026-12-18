@@ -536,7 +536,7 @@ impl NyaTermApp {
                                             .flex_1()
                                             .child(
                                                 div()
-                                                    .text_size(px(10.))
+                                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                                     .text_color(rgb(palette.text_muted))
                                                     .child(category_label_text),
                                             )
@@ -561,7 +561,7 @@ impl NyaTermApp {
                                             .child(
                                                 div().flex().items_center().gap_2().child(
                                                     div()
-                                                        .text_size(px(10.))
+                                                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                                         .text_color(rgb(palette.text_muted))
                                                         .child(color_tag_label),
                                                 ),
@@ -606,7 +606,7 @@ impl NyaTermApp {
                                             .gap_2()
                                             .child(
                                                 div()
-                                                    .text_size(px(10.))
+                                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                                     .text_color(rgb(palette.text_muted))
                                                     .child(pin_label),
                                             )
@@ -623,7 +623,7 @@ impl NyaTermApp {
                                 div()
                                     .child(
                                         div()
-                                            .text_size(px(10.))
+                                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                             .text_color(rgb(palette.text_muted))
                                             .child(execution_mode_label),
                                     )
@@ -641,7 +641,7 @@ impl NyaTermApp {
                                                         .flex_1()
                                                         .child(
                                                             div()
-                                                                .text_size(px(10.))
+                                                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                                                 .text_color(rgb(palette.text_muted))
                                                                 .child(t!("serialSend.sendMode")),
                                                         )
@@ -660,7 +660,7 @@ impl NyaTermApp {
                                                         .flex_1()
                                                         .child(
                                                             div()
-                                                                .text_size(px(10.))
+                                                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                                                 .text_color(rgb(palette.text_muted))
                                                                 .child(t!("serialSend.interval")),
                                                         )
@@ -678,7 +678,7 @@ impl NyaTermApp {
                                                                 this.child(
                                                                     div()
                                                                         .mt_1()
-                                                                        .text_size(px(10.))
+                                                                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                                                         .text_color(rgb(
                                                                             palette.danger,
                                                                         ))
@@ -692,7 +692,7 @@ impl NyaTermApp {
                                     .child(
                                         div()
                                             .mt_1()
-                                            .text_size(px(10.))
+                                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                             .text_color(rgb(palette.text_muted))
                                             .child(if editor.execution_mode == "segmented" {
                                                 t!("quickCommands.segmentedSendHint")
@@ -806,7 +806,7 @@ fn quick_command_category_choice(
         .items_center()
         .justify_between()
         .gap_2()
-        .text_size(px(13.))
+        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
         .text_color(if selected || create {
             rgb(palette.link)
         } else {
@@ -817,7 +817,7 @@ fn quick_command_category_choice(
         .when(highlighted, |this| {
             this.child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child("Enter ↵"),
             )

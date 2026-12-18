@@ -113,7 +113,7 @@ fn network_metric(
                 .flex()
                 .items_center()
                 .gap_1()
-                .text_size(px(10.))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_muted))
                 .child(mono_icon(arrow, color, 11.))
                 .child(label),
@@ -121,8 +121,8 @@ fn network_metric(
         .child(
             div()
                 .font_family(gpui_code_font_family())
-                .text_size(px(13.))
-                .font_weight(FontWeight(700.))
+                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(color)
                 .child(rate_text(value)),
         )
@@ -162,7 +162,7 @@ fn network_history_chart(
                 .items_center()
                 .justify_between()
                 .gap_1()
-                .text_size(px(10.))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_dimmed))
                 .child(
                     div()
@@ -241,7 +241,7 @@ fn network_interfaces(
                             .ml_auto()
                             .whitespace_nowrap()
                             .text_right()
-                            .text_size(px(10.))
+                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                             .text_color(rgb(palette.text_dimmed))
                             .child(axis.recent()),
                     )
@@ -269,7 +269,7 @@ fn network_interface_rates(
         return div()
             .debug_selector(|| "stats-network-empty".to_string())
             .py_1()
-            .text_size(px(11.))
+            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
             .text_color(rgb(palette.text_dimmed))
             .child(t!("resourceMonitor.noNetworkInterfaces").to_string());
     };
@@ -277,7 +277,7 @@ fn network_interface_rates(
         div()
             .flex()
             .gap_1()
-            .text_size(px(10.))
+            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
             .text_color(rgb(palette.text_muted))
             .child(
                 div()
@@ -373,7 +373,7 @@ fn network_interface_row(
         .flex()
         .items_center()
         .gap_1()
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .rounded_sm()
         .when(selected == Some(network.nic.as_str()), |row| {
             row.bg(rgb(palette.surface)).font_weight(FontWeight(600.))

@@ -48,11 +48,11 @@ impl RenderOnce for ConnectionDetailsHoverCard {
                     let selector = format!("connection-detail-description-{}", self.connection_id);
                     this.debug_selector(move || selector.clone())
                         .whitespace_normal()
-                        .line_height(px(16.))
+                        .line_height(gpui::rems(1.))
                         .line_clamp(3)
                         .text_ellipsis()
                 })
-                .text_size(px(11.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(self.palette.text))
                 .when(!is_description && row.multiline, |this| {
                     this.whitespace_normal()
@@ -132,7 +132,7 @@ impl RenderOnce for ConnectionDetailsHoverCard {
                     .into_any_element()
             };
             let label = div()
-                .text_size(px(11.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(self.palette.text_dimmed))
                 .child(row.label.clone());
             grid = grid.child(

@@ -106,7 +106,7 @@ pub fn reasoning_content(
             div()
                 .flex()
                 .justify_between()
-                .text_size(px(10.))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_muted))
                 .child(labels.first().cloned().unwrap_or_default())
                 .child(labels.last().cloned().unwrap_or_default()),

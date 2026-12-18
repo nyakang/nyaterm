@@ -26,7 +26,7 @@ impl Render for TransferDragPreview {
                     .border_color(rgb(self.palette.primary))
                     .bg(rgb(self.palette.surface_elevated))
                     .shadow_lg()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                     .text_color(rgb(self.palette.text))
                     .child(nyaterm_ui::icons::mono_icon(
                         "icons/fe/download.svg",

@@ -1,8 +1,6 @@
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use crate::features::pages::settings::settings_preference_rows;
-use gpui::{
-    Context, IntoElement, KeyDownEvent, MouseButton, SharedString, div, prelude::*, px, rgb,
-};
+use gpui::{Context, IntoElement, KeyDownEvent, MouseButton, SharedString, div, prelude::*, rgb};
 use nyaterm_core::models::window_material::WindowMaterial;
 use nyaterm_ui::{NyaSelectOption, NyaSlider};
 use rust_i18n::t;
@@ -134,7 +132,7 @@ impl SettingsPanel {
                 .child(
                     div()
                         .flex_none()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(format!("{value}%")),
                 ),

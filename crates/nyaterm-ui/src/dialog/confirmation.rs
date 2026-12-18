@@ -7,6 +7,7 @@ use gpui::{
 use gpui_kit::component::ActiveTheme as _;
 
 use crate::tooltip::NyaTooltip;
+use crate::typography::{UI_BODY_REMS, UI_COMPACT_REMS};
 
 #[derive(Clone, IntoElement)]
 pub struct ConfirmationBody {
@@ -68,7 +69,7 @@ impl RenderOnce for ConfirmationBody {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .text_size(px(14.))
+            .text_size(UI_BODY_REMS)
             .line_height(relative(1.5))
             .text_color(theme.foreground)
             .child(
@@ -105,7 +106,7 @@ impl RenderOnce for ConfirmationBody {
                         .items_start()
                         .gap(px(12.))
                         .min_w_0()
-                        .text_size(px(13.))
+                        .text_size(UI_COMPACT_REMS)
                         .child(
                             div()
                                 .flex_none()
@@ -135,7 +136,7 @@ impl RenderOnce for ConfirmationBody {
         if let Some(note) = self.note {
             body = body.child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(UI_COMPACT_REMS)
                     .text_color(theme.muted_foreground)
                     .child(note),
             );

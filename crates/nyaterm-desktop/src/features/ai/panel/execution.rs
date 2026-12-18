@@ -75,7 +75,7 @@ impl AiPanel {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .child(if summary.status == AiActivityStatus::Running {
                         running_indicator(format!("ai-execution-running-{id}"), rgb(palette.link))
                             .into_any_element()
@@ -120,7 +120,7 @@ impl AiPanel {
                             .text_ellipsis()
                             .whitespace_nowrap()
                             .overflow_hidden()
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(
                                 if summary.status == AiActivityStatus::NeedsApproval {
                                     palette.warning
@@ -196,7 +196,7 @@ impl AiPanel {
                         .flex()
                         .items_center()
                         .gap_1()
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(color))
                         .child(div().flex_none().w(px(12.)).child(marker))
                         .child(

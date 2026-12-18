@@ -74,7 +74,7 @@ pub fn layout_editor(
                 .child(
                     div()
                         .max_w_full()
-                        .text_size(px(12.))
+                        .text_size(crate::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(labels.hint),
                 )
@@ -99,7 +99,7 @@ pub fn layout_editor(
                 .bg(rgb(palette.input))
                 .rounded_md()
                 .border_1()
-                .border_color(rgb(palette.border))
+                .border_color(rgba(palette.card_border_rgba()))
                 .overflow_hidden()
                 .flex()
                 .flex_col()
@@ -138,7 +138,7 @@ pub fn layout_editor(
                         .gap_2()
                         .when(index + 1 < count, |el| {
                             el.border_b_1()
-                                .border_color(rgba((palette.border << 8) | 0x66))
+                                .border_color(rgba(palette.divider_border_rgba()))
                         })
                         .drag_over::<LayoutDrag>(move |el, drag, _, _| {
                             if drag.scope == scope && drag.id != id {
@@ -191,7 +191,7 @@ pub fn layout_editor(
                                 .child(
                                     div()
                                         .truncate()
-                                        .text_size(px(13.))
+                                        .text_size(crate::typography::UI_COMPACT_REMS)
                                         .text_color(rgb(palette.text))
                                         .child(row.label),
                                 ),

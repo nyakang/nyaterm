@@ -432,7 +432,7 @@ fn docker_menu_item(
         .px_3()
         .flex()
         .items_center()
-        .text_size(px(12.))
+        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
         .text_color(if disabled {
             rgb(palette.border)
         } else {

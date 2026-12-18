@@ -107,7 +107,7 @@ impl NyaTermApp {
                     .child(nyaterm_app_icon(palette, 96.))
                     .child(
                         div()
-                            .text_size(px(18.))
+                            .text_size(nyaterm_ui::typography::UI_PAGE_TITLE_REMS)
                             .font_weight(FontWeight(700.))
                             .text_color(rgb(palette.text))
                             .child(nyaterm_core::app_identity::AppFlavor::current().display_name()),

@@ -184,7 +184,7 @@ impl Render for DuplicatePromptDialogContent {
             .child(
                 div()
                     .text_xs()
-                    .line_height(px(17.))
+                    .line_height(gpui::rems(1.0625))
                     .text_color(rgb(self.palette.text_muted))
                     .child(description),
             )
@@ -196,7 +196,7 @@ impl Render for DuplicatePromptDialogContent {
                     .px_2()
                     .py_1()
                     .font_family(crate::features::shell::gpui_code_font_family())
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(self.palette.text_muted))
                     .child(self.prompt.request.target_path.clone()),
             )

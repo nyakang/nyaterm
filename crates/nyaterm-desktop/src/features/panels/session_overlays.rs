@@ -520,7 +520,7 @@ impl NyaTermApp {
             .when(command_draft.trim().is_empty(), |this| {
                 this.child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.danger))
                         .child(t!("tabCtx.commandRequired")),
                 )

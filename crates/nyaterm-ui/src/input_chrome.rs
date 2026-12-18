@@ -6,7 +6,7 @@ pub fn ordinary_input_shell_border_color(palette: crate::ThemePalette, focused: 
     rgb(if focused {
         palette.focus_ring
     } else {
-        palette.border
+        palette.control_border_rgb()
     })
 }
 

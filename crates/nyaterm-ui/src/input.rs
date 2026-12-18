@@ -1629,7 +1629,7 @@ impl RenderOnce for NyaInputShell {
                 } else {
                     height.unwrap_or(px(168.)).into()
                 })
-                .text_size(px(14.))
+                .text_size(crate::typography::UI_BODY_REMS)
                 .into_any_element(),
         };
 

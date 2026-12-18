@@ -454,7 +454,7 @@ impl PluginPanel {
             .items_center()
             .gap_1()
             .min_w_0()
-            .text_size(px(11.))
+            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
             .text_color(rgb(palette.text_muted))
             .child(div().size(px(6.)).flex_none().rounded_full().bg(rgb(tone)))
             .child(div().truncate().child(status(entry, self.discover)));
@@ -492,11 +492,11 @@ impl PluginPanel {
             .gap(px(2.))
             .child(
                 div()
-                    .text_size(px(14.))
+                    .text_size(nyaterm_ui::typography::UI_BODY_REMS)
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(
                         NyaButton::new(format!("details-{id}"), entry.name.clone())
-                            .text_size(px(14.))
+                            .text_size(nyaterm_ui::typography::UI_BODY_REMS)
                             .font_weight(FontWeight::SEMIBOLD)
                             .small()
                             .compact()
@@ -513,7 +513,7 @@ impl PluginPanel {
                 body.child(
                     div()
                         .truncate()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(entry.description.clone()),
                 )
@@ -569,7 +569,7 @@ impl PluginPanel {
                     }))
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(
                                 progress
@@ -585,7 +585,7 @@ impl PluginPanel {
         if let Some(error) = &entry.error {
             row = row.child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.danger))
                     .child(native_error_message(error)),
             );
@@ -723,7 +723,7 @@ impl PluginPanel {
                     .px_2()
                     .pt_2()
                     .pb_1()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(div().flex_1().child(label))
                     .child(rows.len().to_string())

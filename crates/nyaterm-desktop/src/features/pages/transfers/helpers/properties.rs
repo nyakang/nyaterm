@@ -74,7 +74,7 @@ pub(in crate::features::pages::transfers) fn property_section_heading(
     let label: SharedString = label.into();
     div()
         .mb_3()
-        .text_size(px(10.))
+        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
         .font_weight(FontWeight(800.))
         .text_color(rgb(palette.text_muted))
         .child(label.to_ascii_uppercase())

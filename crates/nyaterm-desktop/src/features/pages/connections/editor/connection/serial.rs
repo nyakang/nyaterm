@@ -114,7 +114,7 @@ fn serial_baud_picker(
                 } else {
                     rgb(palette.input)
                 })
-                .text_size(px(10.))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .cursor_pointer()
                 .hover(|this| this.bg(rgb(palette.hover)))
                 .child(preset)
@@ -214,7 +214,7 @@ fn serial_baud_picker(
                         .when(!valid, |this| {
                             this.child(
                                 div()
-                                    .text_size(px(10.))
+                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                     .text_color(rgb(palette.danger))
                                     .child(t!(
                                         "dialog.baudRateInvalid",
@@ -351,7 +351,7 @@ fn serial_settings(
             |this| {
                 this.child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(t!("dialog.askAtConnectHint")),
                 )

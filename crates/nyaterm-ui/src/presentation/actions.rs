@@ -1,9 +1,7 @@
 //! Shared visual construction; callers retain action routing.
 use crate::icons::{color_icon, mono_icon};
 use crate::{NyaTooltip, ThemePalette};
-use gpui::{
-    Div, FontWeight, IntoElement, SharedString, Stateful, div, prelude::*, px, rgb, rgba, svg,
-};
+use gpui::{Div, IntoElement, SharedString, Stateful, div, prelude::*, px, rgb, rgba, svg};
 
 #[inline(never)]
 pub fn quick_command_toolbar_button(
@@ -80,14 +78,14 @@ pub fn import_source_card(
             div()
                 .max_w_full()
                 .text_xs()
-                .font_weight(FontWeight(700.))
+                .font_weight(crate::typography::UI_WEIGHT_HEADING)
                 .text_color(rgb(palette.text))
                 .child(label),
         )
         .child(
             div()
                 .max_w_full()
-                .text_size(px(10.))
+                .text_size(crate::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_dimmed))
                 .child(hint),
         )

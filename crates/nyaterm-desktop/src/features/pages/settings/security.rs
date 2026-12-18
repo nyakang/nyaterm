@@ -3,7 +3,7 @@ use crate::features::pages::settings::settings_preference_rows;
 use crate::features::pages::settings::settings_preference_toggle_row;
 use rust_i18n::t;
 
-use gpui::{Context, IntoElement, SharedString, div, prelude::*, px, rgb};
+use gpui::{Context, IntoElement, SharedString, div, prelude::*, rgb};
 use nyaterm_ui::NyaSelectOption;
 
 use crate::features::pages::settings::panel::SettingsPanel;
@@ -98,7 +98,7 @@ impl SettingsPanel {
                             |this| {
                                 this.child(
                                     div()
-                                        .text_size(px(12.))
+                                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                         .text_color(rgb(palette.text_muted))
                                         .child(master_set_label),
                                 )

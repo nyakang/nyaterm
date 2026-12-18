@@ -249,7 +249,7 @@ impl NyaTermApp {
         Some(
             div()
                 .flex_none()
-                .text_size(px(11.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(self.theme_palette().text_dimmed))
                 .child(text)
                 .into_any_element(),
@@ -560,7 +560,7 @@ impl NyaTermApp {
                 div()
                     .px_4()
                     .py_8()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_dimmed))
                     .child(t!("quickCommands.noCommandsFound"))
                     .into_any_element(),

@@ -595,8 +595,8 @@ impl NyaTermApp {
                                             .py(px(1.))
                                             .rounded_sm()
                                             .bg(rgb(palette.hover))
-                                            .text_size(px(10.))
-                                            .font_weight(FontWeight(700.))
+                                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                            .font_weight(FontWeight::MEDIUM)
                                             .text_color(rgb(palette.text_dimmed))
                                             .child(kind),
                                     ),
@@ -606,8 +606,8 @@ impl NyaTermApp {
                                     .w_full()
                                     .min_w_0()
                                     .font_family(crate::features::shell::gpui_code_font_family())
-                                    .text_size(px(10.))
-                                    .line_height(px(14.))
+                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                    .line_height(gpui::rems(0.875))
                                     .text_color(rgb(palette.text_dimmed))
                                     .child(session_id_text),
                             ),

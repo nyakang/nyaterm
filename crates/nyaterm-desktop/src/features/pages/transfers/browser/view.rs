@@ -79,14 +79,14 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                         .child(
                             div()
                                 .mt_1()
-                                .text_size(px(12.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .text_color(rgb(palette.text_muted))
                                 .child(title),
                         )
                         .when_some(description, |this, description| {
                             this.child(
                                 div()
-                                    .text_size(px(11.))
+                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                     .text_color(rgb(palette.text_dimmed))
                                     .child(description),
                             )
@@ -172,7 +172,7 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                     .items_center()
                     .justify_center()
                     .rounded_sm()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .cursor_pointer()
                     .hover(move |this| {
@@ -234,7 +234,7 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                         .justify_center()
                         .px_4()
                         .py_8()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_dimmed))
                         .child(t!("fileExplorer.loading")),
                 )
@@ -266,12 +266,12 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                             .gap_1()
                             .child(if let Some(error) = browser.error.as_deref() {
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                     .text_color(rgb(palette.danger))
                                     .child(truncate_preview(error, 120))
                             } else {
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                     .text_color(rgb(palette.text_muted))
                                     .child(t!("fileExplorer.emptyDirectory"))
                             }),
@@ -289,7 +289,7 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                         .justify_center()
                         .px_4()
                         .py_8()
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_dimmed))
                         .child(t!("fileExplorer.noSearchResults")),
                 )
@@ -593,7 +593,7 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                             .flex()
                             .items_center()
                             .gap_3()
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .when(browser.loading, |this| this.child(format!("{} · {}", t!("fileExplorer.loading"), browser.all_entries.len())))
                             .when_some(browser.error.as_ref(), |this, error| this.child(truncate_preview(error, 120)))

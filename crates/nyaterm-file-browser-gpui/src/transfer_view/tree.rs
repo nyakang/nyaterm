@@ -1,9 +1,8 @@
 use super::actions::{BrowserAction, BrowserPath, BrowserViewHost, middle_click_path};
 use super::models::{InlineRename, RowDragDecorator, TransferTreePresentation, TransferTreeRow};
 use gpui::{
-    AnyElement, App, Bounds, BoxShadow, Context, FontWeight, IntoElement, KeyDownEvent,
-    MouseButton, Pixels, Point, SharedString, UniformListDecoration, Window, div, prelude::*, px,
-    rgb, svg,
+    AnyElement, App, Bounds, BoxShadow, Context, IntoElement, KeyDownEvent, MouseButton, Pixels,
+    Point, SharedString, UniformListDecoration, Window, div, prelude::*, px, rgb, svg,
 };
 use nyaterm_files::file_browser::{FileBrowserBackendKind, file_browser_parent};
 use nyaterm_files::sftp::{SftpFileEntry, SftpFileType};
@@ -79,7 +78,7 @@ pub fn transfer_tree_row<H: BrowserViewHost>(
         } else {
             gpui::rgba(0)
         })
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(if is_selected {
             rgb(palette.primary)
         } else {
@@ -334,7 +333,7 @@ impl UniformListDecoration for TreePositionHint {
                     .border_1()
                     .border_color(rgb(self.palette.border))
                     .bg(rgb(self.palette.surface))
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(self.palette.text_muted))
                     .child(
                         svg()
@@ -373,7 +372,7 @@ fn transfer_tree_hover_card(
         .flex()
         .flex_col()
         .gap_2()
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(rgb(palette.text))
         .child(
             div()
@@ -383,8 +382,8 @@ fn transfer_tree_hover_card(
                 .child(
                     div()
                         .w_full()
-                        .text_size(px(12.))
-                        .font_weight(FontWeight(600.))
+                        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                        .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
                         .child(details.name.clone()),
                 )
                 .child(
@@ -393,7 +392,7 @@ fn transfer_tree_hover_card(
                             .px_1()
                             .rounded_sm()
                             .bg(rgb(palette.hover))
-                            .text_size(px(10.))
+                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(details.kind.clone()),
                     ),

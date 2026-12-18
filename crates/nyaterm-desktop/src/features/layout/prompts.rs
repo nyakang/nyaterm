@@ -249,7 +249,7 @@ impl NyaTermApp {
                         .border_color(rgba((palette.danger << 8) | 0x80))
                         .bg(rgba((palette.danger << 8) | 0x1a))
                         .p_2()
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.danger))
                         .child(t!("settings.hostKeyVerifyWarning")),
                 )
@@ -490,7 +490,7 @@ impl NyaTermApp {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(keyboard_interactive_prompt_label(&field.prompt, index)),
                     )
@@ -542,7 +542,7 @@ impl NyaTermApp {
                         .gap_2()
                         .child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .text_color(rgb(palette.text_muted))
                                 .child(t!("otp.currentCode")),
                         )
@@ -553,7 +553,7 @@ impl NyaTermApp {
                                 .border_color(rgb(palette.border))
                                 .px_2()
                                 .py(px(2.))
-                                .text_size(px(9.))
+                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                 .font_weight(FontWeight(600.))
                                 .text_color(rgb(palette.text_muted))
                                 .child(otp_type_label),
@@ -562,7 +562,7 @@ impl NyaTermApp {
                 .child(
                     div()
                         .font_family(crate::features::shell::gpui_code_font_family())
-                        .text_size(px(18.))
+                        .text_size(nyaterm_ui::typography::UI_TITLE_REMS)
                         .font_weight(FontWeight(600.))
                         .text_color(rgb(palette.text))
                         .child(display_code),
@@ -570,7 +570,7 @@ impl NyaTermApp {
             if is_totp && has_code {
                 otp_panel = otp_panel.child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(if remaining <= 5 {
                             palette.warning
                         } else {

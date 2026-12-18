@@ -130,7 +130,7 @@ fn resource_disk_row(
                         .min_w_0()
                         .flex_1()
                         .font_family(nyaterm_ui::presentation::gpui_code_font_family())
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                         .font_weight(FontWeight(600.))
                         .text_color(rgb(palette.text))
                         .overflow_hidden()
@@ -139,8 +139,8 @@ fn resource_disk_row(
                 .child(
                     div()
                         .font_family(nyaterm_ui::presentation::gpui_code_font_family())
-                        .text_size(px(12.))
-                        .font_weight(FontWeight(700.))
+                        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(usage_color(palette, ratio))
                         .child(format_resource_percent(use_percent)),
                 ),
@@ -155,7 +155,7 @@ fn resource_disk_row(
                 .child(
                     div()
                         .font_family(nyaterm_ui::presentation::gpui_code_font_family())
-                        .text_size(px(10.))
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                         .text_color(rgb(palette.text_dimmed))
                         .child(format_resource_bytes(total)),
                 )

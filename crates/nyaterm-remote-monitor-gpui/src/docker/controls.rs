@@ -225,7 +225,7 @@ fn docker_tab_button(
         } else {
             rgb(palette.text_muted)
         })
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .font_weight(if active {
             FontWeight(600.)
         } else {
@@ -251,7 +251,7 @@ fn docker_tab_menu_item(
         .px_3()
         .flex()
         .items_center()
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(if disabled {
             rgb(palette.text_dimmed)
         } else {

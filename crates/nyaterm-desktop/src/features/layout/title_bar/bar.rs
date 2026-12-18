@@ -3,7 +3,8 @@ use rust_i18n::t;
 
 use crate::window_chrome::WindowChrome;
 use gpui::{
-    Context, IntoElement, MouseButton, Window, WindowControlArea, div, prelude::*, px, rgb, svg,
+    Context, IntoElement, MouseButton, Window, WindowControlArea, div, prelude::*, px, rgb, rgba,
+    svg,
 };
 use nyaterm_transport::SessionKind;
 use nyaterm_ui::NyaDropdownMenu;
@@ -137,7 +138,7 @@ impl NyaTermApp {
             .items_center()
             .justify_between()
             .border_b_1()
-            .border_color(rgb(palette.border))
+            .border_color(rgba(palette.hairline_border_rgba()))
             .bg(self.shell_surface_color(palette.surface))
             .child(
                 div()
@@ -439,7 +440,7 @@ impl NyaTermApp {
                         .flex_col()
                         .gap(px(2.))
                         .font_family("monospace")
-                        .text_size(px(10.))
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                         .child(
                             div()
                                 .flex()
@@ -534,7 +535,7 @@ impl NyaTermApp {
                 .child(
                     div()
                         .flex_none()
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(match hardware.mode {
                             HeaderStatusMode::Gpu => "GPU",

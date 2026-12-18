@@ -47,7 +47,7 @@ pub(super) fn terminal_ctx_item_with_icon(
         .items_center()
         .justify_between()
         .gap_3()
-        .text_size(px(12.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(rgb(palette.text))
         .cursor_pointer()
         .hover(|this| this.bg(rgb(palette.hover)))
@@ -56,7 +56,7 @@ pub(super) fn terminal_ctx_item_with_icon(
     if let Some(shortcut) = shortcut {
         row = row.child(
             div()
-                .text_size(px(10.))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_dimmed))
                 .child(shortcut),
         );

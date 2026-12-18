@@ -85,8 +85,8 @@ impl Render for ConnectionDragPreview {
                         div()
                             .min_w_0()
                             .flex_1()
-                            .text_size(px(12.))
-                            .font_weight(FontWeight(600.))
+                            .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                            .font_weight(nyaterm_ui::typography::UI_WEIGHT_ACTIVE)
                             .text_color(rgb(0xe5edf7))
                             .flex()
                             .flex_col()
@@ -94,7 +94,7 @@ impl Render for ConnectionDragPreview {
                             .when_some(destination, |row, label| {
                                 row.child(
                                     div()
-                                        .text_size(px(10.))
+                                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                         .font_weight(FontWeight(400.))
                                         .child(truncate_preview(&label, 32)),
                                 )

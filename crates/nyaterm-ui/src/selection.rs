@@ -347,7 +347,7 @@ impl RenderOnce for NyaCheckbox {
                 gpui::div()
                     .flex_none()
                     .whitespace_nowrap()
-                    .text_size(px(11.))
+                    .text_size(crate::typography::UI_MICRO_REMS)
                     .text_color(cx.theme().muted_foreground)
                     .child(detail),
             );
@@ -870,6 +870,7 @@ impl Render for NyaSelectState {
         self.sync_component(window, cx);
         Select::new(&state)
             .with_size(form_control_size())
+            .text_size(crate::typography::UI_BODY_REMS)
             .h(px(
                 crate::sizing::window_ui_metrics(window, cx).form_control_height()
             ))
@@ -947,6 +948,7 @@ impl RenderOnce for NyaSelect {
         let input_surface = input_surface_color(cx);
         let select = Select::new(&state)
             .with_size(form_control_size())
+            .text_size(crate::typography::UI_BODY_REMS)
             .h(px(metrics.form_control_height()))
             .appearance(appearance)
             .when(appearance, |this| this.bg(input_surface))
@@ -974,6 +976,7 @@ impl RenderOnce for NyaSelect {
                         .bottom_0()
                         .left(px(12.))
                         .right(px(32.))
+                        .text_size(crate::typography::UI_BODY_REMS)
                         .flex()
                         .items_center()
                         .min_w_0()

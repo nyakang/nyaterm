@@ -439,7 +439,7 @@ impl RemoteFilePreviewWindow {
                     .py_1()
                     .border_r_1()
                     .border_color(rgb(palette.border))
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .font_weight(gpui::FontWeight(700.))
                     .text_color(rgb(palette.text))
                     .cursor_pointer()
@@ -510,7 +510,7 @@ impl RemoteFilePreviewWindow {
                 div()
                     .px_2()
                     .py_1()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(t!("filePreview.rowsTruncated").to_string()),
             );
@@ -593,7 +593,7 @@ impl RemoteFilePreviewWindow {
             .border_t_1()
             .border_color(rgb(palette.border))
             .bg(rgb(palette.surface))
-            .text_size(px(11.))
+            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
             .text_color(rgb(palette.text_muted))
             .child(
                 div()

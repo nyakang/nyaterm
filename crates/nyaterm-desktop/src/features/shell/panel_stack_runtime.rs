@@ -1190,7 +1190,7 @@ impl NyaTermApp {
             return Some(
                 div()
                     .flex_none()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(self.theme_palette().text_dimmed))
                     .child(count.to_string())
                     .into_any_element(),
@@ -1558,7 +1558,9 @@ impl NyaTermApp {
                                                     .flex()
                                                     .items_center()
                                                     .gap_2()
-                                                    .text_size(px(11.))
+                                                    .text_size(
+                                                        nyaterm_ui::typography::UI_CAPTION_REMS,
+                                                    )
                                                     .text_color(rgb(palette.danger))
                                                     .cursor_pointer()
                                                     .hover(|this| this.bg(rgb(palette.hover)))

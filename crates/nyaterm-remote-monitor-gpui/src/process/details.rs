@@ -112,7 +112,7 @@ pub(crate) fn process_details(
                         .flex_col()
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                                 .font_weight(FontWeight(600.))
                                 .text_color(rgb(palette.text))
                                 .whitespace_normal()
@@ -121,7 +121,7 @@ pub(crate) fn process_details(
                         .child(
                             div()
                                 .font_family(nyaterm_ui::presentation::gpui_code_font_family())
-                                .text_size(px(10.))
+                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                 .text_color(rgb(palette.text_dimmed))
                                 .whitespace_normal()
                                 .child(format!(
@@ -140,8 +140,8 @@ pub(crate) fn process_details(
                         .rounded_md()
                         .border_1()
                         .border_color(state_color)
-                        .text_size(px(10.))
-                        .font_weight(FontWeight(700.))
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(state_color)
                         .child(process.state.clone()),
                 ),
@@ -167,8 +167,8 @@ pub(crate) fn process_details(
                         .w_full()
                         .whitespace_normal()
                         .font_family(nyaterm_ui::presentation::gpui_code_font_family())
-                        .text_size(px(10.))
-                        .line_height(px(14.))
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                        .line_height(gpui::rems(1.))
                         .text_color(rgb(palette.text_muted))
                         .child(command),
                 )
@@ -246,7 +246,7 @@ fn process_metric(
         .flex_col()
         .child(
             div()
-                .text_size(px(9.))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_muted))
                 .whitespace_normal()
                 .child(label),
@@ -254,8 +254,8 @@ fn process_metric(
         .child(
             div()
                 .font_family(nyaterm_ui::presentation::gpui_code_font_family())
-                .text_size(px(11.))
-                .font_weight(FontWeight(700.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(color)
                 .whitespace_normal()
                 .child(value),

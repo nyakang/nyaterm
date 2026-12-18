@@ -105,12 +105,16 @@ impl SettingsPanel {
             )
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(hint),
             )
             .when(settings.transport == McpTransport::Stdio, |this| {
-                this.child(div().text_size(px(12.)).child(t!("ai.mcp.setup.stdioHint")))
+                this.child(
+                    div()
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                        .child(t!("ai.mcp.setup.stdioHint")),
+                )
             })
             .child(
                 div()
@@ -142,7 +146,7 @@ impl SettingsPanel {
                             .p_3()
                             .rounded_md()
                             .bg(rgb(palette.surface))
-                            .text_size(px(12.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .font_family("monospace")
                             .overflow_scrollbar()
                             .child(preview.unwrap_or_else(|error| error)),
@@ -151,7 +155,7 @@ impl SettingsPanel {
             .when(settings.transport == McpTransport::StreamableHttp, |this| {
                 this.child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(t!("ai.mcp.setup.maskedHint")),
                 )

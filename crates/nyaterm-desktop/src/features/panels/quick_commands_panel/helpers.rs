@@ -96,8 +96,8 @@ fn quick_command_execution_badge(
         .border_1()
         .border_color(rgba((palette.border << 8) | 0x66))
         .bg(rgba((palette.bg << 8) | 0x59))
-        .text_size(px(10.))
-        .line_height(px(16.))
+        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+        .line_height(gpui::rems(1.0))
         .text_color(rgb(palette.text_muted))
         .child(
             svg()

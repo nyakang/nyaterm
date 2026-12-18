@@ -102,8 +102,8 @@ pub fn saved_connection_row_with_metrics(
                     .child(view.icon)
                     .child(
                         div()
-                            .text_size(px(12.))
-                            .font_weight(FontWeight(500.))
+                            .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                            .font_weight(FontWeight::NORMAL)
                             .text_color(if selected {
                                 rgb(palette.link)
                             } else {
@@ -164,12 +164,12 @@ pub fn saved_connection_row_with_metrics(
 fn connection_tags(id: &str, tags: &[String], palette: ThemePalette) -> Div {
     let badge = || {
         div()
-            .h(px(16.))
+            .h(gpui::rems(1.))
             .px(px(4.))
             .rounded(px(4.))
             .border_1()
-            .border_color(rgb(palette.border))
-            .text_size(px(10.))
+            .border_color(rgba(palette.card_border_rgba()))
+            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
             .text_color(rgb(palette.text_dimmed))
             .flex()
             .items_center()

@@ -97,7 +97,7 @@ pub(in crate::features) fn quick_command_detail_card(
                                     .flex()
                                     .items_center()
                                     .gap(px(4.))
-                                    .text_size(px(10.))
+                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                     .font_weight(FontWeight(600.))
                                     .text_color(rgb(palette.link))
                                     .child(
@@ -127,7 +127,7 @@ pub(in crate::features) fn quick_command_detail_card(
                     this.child(
                         div()
                             .text_xs()
-                            .line_height(px(18.))
+                            .line_height(gpui::rems(1.125))
                             .text_color(rgb(palette.text_muted))
                             .child(description),
                     )
@@ -148,8 +148,8 @@ pub(in crate::features) fn quick_command_detail_card(
                                 .p(px(10.))
                                 .when(copy_button.is_some(), |this| this.pr(px(36.)))
                                 .font_family(crate::features::shell::gpui_code_font_family())
-                                .text_size(px(11.))
-                                .line_height(px(17.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                                .line_height(gpui::rems(1.0625))
                                 .text_color(rgb(palette.text))
                                 .child(command.command.clone())
                                 .overflow_y_scrollbar(),

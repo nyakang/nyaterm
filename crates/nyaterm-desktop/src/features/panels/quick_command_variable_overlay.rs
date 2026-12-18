@@ -88,7 +88,7 @@ impl NyaTermApp {
                     .gap_1()
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .truncate()
                             .child(variable_name),
@@ -173,7 +173,7 @@ impl NyaTermApp {
                                     .p_2()
                                     .child(
                                         div()
-                                            .text_size(px(10.))
+                                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                             .text_color(rgb(palette.text_muted))
                                             .child(t!("quickCommands.preview")),
                                     )
@@ -186,7 +186,7 @@ impl NyaTermApp {
                                                 crate::features::shell::gpui_code_font_family(),
                                             )
                                             .text_xs()
-                                            .line_height(px(18.))
+                                            .line_height(gpui::rems(1.125))
                                             .text_color(rgb(palette.text_muted))
                                             .child(if preview.trim().is_empty() {
                                                 t!("quickCommands.emptyCommand").to_string()

@@ -265,7 +265,7 @@ impl NyaTermApp {
             .max_h(px(120.))
             .overflow_y_scrollbar()
             .text_sm()
-            .line_height(px(20.))
+            .line_height(gpui::rems(1.25))
             .whitespace_normal()
             .text_color(rgb(palette.text))
             .child(source.clone());
@@ -281,7 +281,7 @@ impl NyaTermApp {
             .max_h(px(200.))
             .overflow_y_scrollbar()
             .text_sm()
-            .line_height(px(20.))
+            .line_height(gpui::rems(1.25))
             .whitespace_normal()
             .text_color(rgb(palette.text));
         if pending {
@@ -312,14 +312,14 @@ impl NyaTermApp {
                         .py(px(2.))
                         .rounded_sm()
                         .bg(rgb(palette.surface))
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(provider_label),
                 ),
             )
             .child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(source_label),
             )
@@ -331,14 +331,14 @@ impl NyaTermApp {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(translated_label),
                     )
                     .when_some(detected_label, |this, label| {
                         this.child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .text_color(rgb(palette.text_dimmed))
                                 .child(label),
                         )

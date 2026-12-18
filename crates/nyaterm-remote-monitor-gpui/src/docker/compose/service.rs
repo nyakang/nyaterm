@@ -62,7 +62,7 @@ pub(super) fn docker_compose_services_panel(
                     div()
                         .min_w_0()
                         .flex_1()
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.danger))
                         .overflow_hidden()
                         .child(labels.service_load_failed.clone()),
@@ -98,7 +98,7 @@ pub(super) fn docker_compose_services_panel(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                     .text_color(rgb(palette.text_dimmed))
                     .child(labels.no_services.clone()),
             );
@@ -128,7 +128,7 @@ pub(super) fn docker_compose_services_panel(
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(11.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.text_muted))
                 .child(labels.loading_services.clone()),
         );
