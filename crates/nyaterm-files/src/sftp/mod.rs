@@ -1743,13 +1743,14 @@ impl SftpService {
             let remote_path_bytes = remote_file_path_bytes(&codec, &remote_path)?;
             let session = factory.open().await?;
             let result = async {
-                let target = editor_save_target(&session.sftp, remote_path_bytes.clone()).await?;
-                let target_display = if target == remote_path_bytes {
-                    remote_path.display_path.clone()
-                } else {
-                    codec.decode_path_lossy(&target)
-                };
-                let remote_path_bytes = target;
+                let (remote_path_bytes, target_display) =
+                    match editor_save_link_target(&session.sftp, &remote_path_bytes).await? {
+                        Some(target) => {
+                            let display = codec.decode_path_lossy(&target);
+                            (target, display)
+                        }
+                        None => (remote_path_bytes, remote_path.display_path),
+                    };
                 let mut temporary_path = remote_path_bytes.clone();
                 temporary_path.extend_from_slice(
                     format!(".nyaterm-edit-{}", uuid::Uuid::new_v4().simple()).as_bytes(),
@@ -1828,11 +1829,9 @@ impl SftpService {
                         }
                     }
 
-                    let replacement_attrs = session
-                        .sftp
-                        .metadata_bytes(remote_path_bytes.clone())
-                        .await
-                        .map_err(|error| editor_save_error("check replacement target", error))?;
+                    // STAT would follow a link installed while the upload was in progress.
+                    let replacement_attrs =
+                        editor_replacement_attrs(&session.sftp, &remote_path_bytes).await?;
                     let replacement_metadata = RemoteTextMetadata {
                         size: replacement_attrs.size.unwrap_or(0),
                         modified_at: Some(u64::from(replacement_attrs.mtime.unwrap_or(0))),
@@ -3233,14 +3232,44 @@ fn editor_save_error(
 /// Saving replaces the file by renaming a temporary copy over it. Renaming over
 /// a symbolic link would replace the link itself with a regular file, so the
 /// save goes to the file the link resolves to instead.
-async fn editor_save_target(sftp: &SftpSession, path: Vec<u8>) -> anyhow::Result<Vec<u8>> {
-    match sftp.symlink_metadata_bytes(path.clone()).await {
-        Ok(attrs) if attrs.file_type() == russh_sftp::protocol::FileType::Symlink => sftp
-            .canonicalize_bytes(path)
-            .await
-            .map_err(|error| editor_save_error("resolve symbolic link", error)),
-        _ => Ok(path),
+async fn editor_save_link_target(
+    sftp: &SftpSession,
+    path: &[u8],
+) -> anyhow::Result<Option<Vec<u8>>> {
+    use russh_sftp::protocol::FileType;
+
+    let attrs = sftp
+        .symlink_metadata_bytes(path)
+        .await
+        .map_err(|error| editor_save_error("inspect save target", error))?;
+    match attrs.file_type() {
+        FileType::File => Ok(None),
+        FileType::Symlink => {
+            let target = sftp
+                .canonicalize_bytes(path)
+                .await
+                .map_err(|error| editor_save_error("resolve symbolic link", error))?;
+            // Some servers only normalize the pathname in REALPATH.
+            editor_replacement_attrs(sftp, &target).await?;
+            Ok(Some(target))
+        }
+        _ => anyhow::bail!("Remote save refused: cannot verify a regular file target"),
     }
+}
+
+async fn editor_replacement_attrs(
+    sftp: &SftpSession,
+    path: &[u8],
+) -> anyhow::Result<russh_sftp::protocol::FileAttributes> {
+    let attrs = sftp
+        .symlink_metadata_bytes(path)
+        .await
+        .map_err(|error| editor_save_error("check replacement target", error))?;
+    anyhow::ensure!(
+        attrs.file_type().is_file(),
+        "Remote save refused: cannot verify a regular file target"
+    );
+    Ok(attrs)
 }
 
 fn posix_rename_unsupported(error: &russh_sftp::client::error::Error) -> bool {
