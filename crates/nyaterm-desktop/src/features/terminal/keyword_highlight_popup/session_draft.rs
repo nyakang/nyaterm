@@ -88,6 +88,12 @@ impl SessionValidation {
         state
     }
 
+    /// Retain applied baselines. Pending and previously rejected edits need
+    /// fresh generations so late results cannot apply under a different policy.
+    pub(super) fn invalidate_unapplied(&mut self) {
+        self.entries.retain(|_, entry| entry.result == Some(None));
+    }
+
     /// Return only changed matching inputs. Cosmetic changes reuse validation.
     pub(super) fn reconcile(
         &mut self,
@@ -226,6 +232,25 @@ mod tests {
         assert!(state.valid(&rules[0].id));
         state.reconcile(&[]);
         assert!(!state.finish(&new.0, new.1, None));
+    }
+
+    #[test]
+    fn policy_change_retries_rejected_edits_and_discards_stale_results() {
+        let rules = [KeywordHighlightRule {
+            patterns: vec!["(?<=prefix)word".into()],
+            use_regex: true,
+            ..rule()
+        }];
+        let mut state = SessionValidation::default();
+        let (id, old, input) = state.reconcile(&rules).pop().unwrap();
+        assert!(state.finish(&id, old, input.validate(RegexEnginePolicy::LinearOnly)));
+        assert!(state.has_unapplied());
+        state.invalidate_unapplied();
+        let (_, new, input) = state.reconcile(&rules).pop().unwrap();
+        assert!(!state.finish(&id, old, None));
+        assert!(input.uses_enhanced_engine(RegexEnginePolicy::Auto));
+        assert!(state.finish(&id, new, input.validate(RegexEnginePolicy::Auto)));
+        assert!(state.valid(&id));
     }
 
     #[test]
