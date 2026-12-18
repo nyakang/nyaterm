@@ -90,6 +90,14 @@ With synchronized input, or with **Send to all sessions**, every session receive
 
 Values you fill into the variable prompt are sent literally: their backslashes are never interpreted as escapes or pauses. Only a `\p` written in the template pauses.
 
+### Command sender and post-login commands
+
+In text mode, open the **…** menu at the bottom right of the command sender and select **Interpret escapes**. For SSH, Mosh, or ET, turn on the same option in the post-login settings. Both switches default to off. Each sender tab keeps its own choice, and the post-login choice is saved with the connection. Neither expands template variables.
+
+In packet mode with a zero send interval, `pwd\r\pwhoami\r` sends the second command one second after the first. Each `\p` adds one second to the configured interval. Post-login commands also respect the initial login delay and add a final carriage return unless the script ends in CR or LF.
+
+An actual line break after `\r\p` is ignored. An explicit `\n` still sends LF. For paths or shell commands containing backslashes, leave interpretation off or use `\\` for a literal backslash.
+
 ## Categories, search, sorting, and view modes
 
 The Quick Commands panel supports these management patterns:

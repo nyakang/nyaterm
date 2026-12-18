@@ -689,3 +689,28 @@ fn browser_publications_upgrade_and_never_downgrade_after_deletion() {
     receiver.merge(&deleted).unwrap();
     assert_eq!(receiver.fixed_snapshot().unwrap().schema, 6);
 }
+
+#[test]
+fn fixed_publication_round_trips_post_login_escape_preference() {
+    use crate::protocol::PublishedReplica;
+    let (mut a, _, baseline) = seeded();
+    let mut updated = baseline.clone();
+    let login =
+        json!({"enabled":true,"command":r"one\r\ptwo","delay_ms":500,"interpret_escapes":true});
+    updated.insert(
+        &SyncResourceId::new("connection", "a"),
+        "post_login",
+        &login,
+    );
+    a.capture(&baseline.values, &updated, &SyncScope::default())
+        .unwrap();
+    let publication = PublishedReplica::fixed(Uuid::new_v4(), 1, &a.snapshot()).unwrap();
+    publication.validate_fixed().unwrap();
+    assert!(
+        publication
+            .replica
+            .values
+            .values()
+            .any(|v| v.decode().unwrap() == login)
+    );
+}

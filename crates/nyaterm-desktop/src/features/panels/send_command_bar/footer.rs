@@ -10,29 +10,12 @@ use crate::features::NyaTermApp;
 use crate::send_command::SendCommandDataType;
 
 impl NyaTermApp {
-    pub(super) fn send_command_bar_footer(
-        &mut self,
+    pub(super) fn send_command_payload_menu(
+        &self,
         state: &SendCommandBarViewState,
         cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
+    ) -> Vec<NyaMenuItem> {
         let tab_id = state.send.tab_id;
-        let palette = state.palette;
-        let active_sending = state.is_sending;
-        let displayed_run = self.send_command.run_id();
-        let tabs = self.send_command_tabs(state, cx);
-        let compact = matches!(
-            state.density,
-            SendCommandDensity::Compact | SendCommandDensity::Minimal
-        );
-        let target_label = if compact {
-            state.target_summary.clone()
-        } else if state.is_sending {
-            format!("{} · {}", state.target_summary, state.progress_label)
-        } else if state.validation_error {
-            format!("{} · {}", state.status, state.target_summary)
-        } else {
-            format!("{} · {}", state.target_summary, state.status)
-        };
         let text_mode = state.send.data_type == SendCommandDataType::Text;
         let hex = state.send.hex.clone();
         let valid_utf8 = hex.read(cx).document().pending_nibble().is_none()
@@ -84,7 +67,21 @@ impl NyaTermApp {
                 }))
         };
         let mut menu = vec![conversion];
-        if !text_mode {
+        if text_mode {
+            let interpret_escapes = state.send.interpret_escapes;
+            menu.push(
+                NyaMenuItem::action(t!("dialog.interpretEscapes"))
+                    .checked(interpret_escapes)
+                    .tooltip(t!("dialog.escapeHint"))
+                    .disabled(state.is_sending)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.send_command.active_id() == tab_id {
+                            this.send_command.set_interpret_escapes(!interpret_escapes);
+                            cx.notify();
+                        }
+                    })),
+            );
+        } else {
             menu.push(
                 NyaMenuItem::action(t!("serialSend.pasteUtf8")).on_click(cx.listener(
                     move |this, _, window, cx| {
@@ -117,6 +114,33 @@ impl NyaTermApp {
                     cx.notify();
                 })),
         );
+        menu
+    }
+
+    pub(super) fn send_command_bar_footer(
+        &mut self,
+        state: &SendCommandBarViewState,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let tab_id = state.send.tab_id;
+        let palette = state.palette;
+        let active_sending = state.is_sending;
+        let displayed_run = self.send_command.run_id();
+        let tabs = self.send_command_tabs(state, cx);
+        let compact = matches!(
+            state.density,
+            SendCommandDensity::Compact | SendCommandDensity::Minimal
+        );
+        let target_label = if compact {
+            state.target_summary.clone()
+        } else if state.is_sending {
+            format!("{} · {}", state.target_summary, state.progress_label)
+        } else if state.validation_error {
+            format!("{} · {}", state.status, state.target_summary)
+        } else {
+            format!("{} · {}", state.target_summary, state.status)
+        };
+        let menu = self.send_command_payload_menu(state, cx);
         div()
             .id("send-command.footer")
             .debug_selector(|| "send-command.footer".into())

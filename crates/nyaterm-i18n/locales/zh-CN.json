@@ -1618,6 +1618,8 @@
     "portInvalid": "端口必须在 1 到 65535 之间",
     "postLoginCommand": "登录后执行命令",
     "postLoginCommandContent": "命令内容",
+    "interpretEscapes": "解析转义符",
+    "escapeHint": "\\r 回车、\\n 换行、\\t 制表、\\p 额外暂停 1 秒、\\\\ 反斜杠",
     "postLoginCommandDesc": "SSH 登录并打开 Shell 后自动发送命令",
     "postLoginCommandRequired": "请输入登录后要执行的命令",
     "postLoginDelay": "执行延迟",

@@ -1618,6 +1618,8 @@
     "portInvalid": "Le port doit être compris entre 1 et 65535",
     "postLoginCommand": "Commandes après connexion",
     "postLoginCommandContent": "Commande",
+    "interpretEscapes": "Interpréter les échappements",
+    "escapeHint": "\\r retour chariot, \\n saut de ligne, \\t tabulation, \\p pause supplémentaire de 1 s, \\\\ barre oblique inverse",
     "postLoginCommandDesc": "Envoyer automatiquement des commandes après la connexion SSH et le démarrage du shell",
     "postLoginCommandRequired": "Saisissez une commande après connexion",
     "postLoginDelay": "Délai",

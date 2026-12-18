@@ -261,3 +261,23 @@ fn newline_normalization_does_not_turn_a_real_blank_line_into_script_layout() {
         b"one\r\rnext\r"
     );
 }
+
+#[test]
+fn packet_batching_preserves_text_boundaries_and_arbitrary_hex_bytes() {
+    let mut text = SendCommandPlan::text(
+        r"abc中\pnext",
+        SendCommandMode::Packet,
+        SendCommandLineEnding::Cr,
+        TextInterpretation::Script,
+        Duration::ZERO,
+    );
+    assert_eq!(text.next_batch(4).unwrap().bytes, b"abc");
+    assert_eq!(text.next_batch(4).unwrap().bytes, "中".as_bytes());
+    let next = text.next_batch(4).unwrap();
+    assert_eq!(next.delay, Duration::from_secs(1));
+    assert_eq!(next.bytes, b"next");
+    let mut hex =
+        SendCommandPlan::hex("80 80 80 80 80", SendCommandMode::Packet, Duration::ZERO).unwrap();
+    assert_eq!(hex.next_batch(4).unwrap().bytes, [0x80; 4]);
+    assert_eq!(hex.next_batch(4).unwrap().bytes, [0x80]);
+}

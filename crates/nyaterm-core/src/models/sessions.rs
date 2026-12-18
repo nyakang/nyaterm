@@ -8,6 +8,8 @@ use super::{
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 pub struct ConnectionPostLogin {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub interpret_escapes: bool,
     #[serde(default)]
     pub enabled: bool,
     #[serde(default)]
