@@ -131,7 +131,7 @@ impl SettingsPanel {
         body = body
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(t!("ai.mcp.activity.description")),
             )
@@ -211,19 +211,27 @@ impl SettingsPanel {
                     .border_1()
                     .border_color(rgb(palette.border))
                     .rounded_md()
-                    .child(div().text_size(px(12.)).child(format!(
-                        "{} · {}",
-                        row.client.as_deref().unwrap_or("—"),
-                        target
-                    )))
-                    .child(div().text_size(px(12.)).child(format!(
-                        "{} · {}",
-                        row.tool.as_deref().unwrap_or("—"),
-                        t!(&event_key)
-                    )))
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                            .child(format!(
+                                "{} · {}",
+                                row.client.as_deref().unwrap_or("—"),
+                                target
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                            .child(format!(
+                                "{} · {}",
+                                row.tool.as_deref().unwrap_or("—"),
+                                t!(&event_key)
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(result_color))
                             .child(format!(
                                 "{} · {} · {}",

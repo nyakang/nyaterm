@@ -2,8 +2,8 @@ use super::actions::{BrowserAction, BrowserPath, BrowserViewHost, middle_click_p
 use super::models::{InlineRename, RowDragDecorator, TransferBrowserColumnWidths};
 use crate::formatting::{format_browser_file_size, format_permissions_octal, format_sftp_modified};
 use gpui::{
-    ClickEvent, Context, FontWeight, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, SharedString, div, prelude::*, px, rgb,
+    ClickEvent, Context, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, SharedString, div, prelude::*, px, rgb,
 };
 use nyaterm_files::sftp::{SftpFileEntry, SftpFileType};
 use nyaterm_ui::icons::transfer_entry_icon;
@@ -63,7 +63,7 @@ pub fn transfer_browser_parent_entry_row<H: BrowserViewHost>(
                 .items_center()
                 .gap_2()
                 .px_2()
-                .text_size(px(12.))
+                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                 .text_color(rgb(palette.text))
                 .child(transfer_entry_icon(palette, "..", true, false, false))
                 .child(".."),
@@ -93,7 +93,7 @@ fn transfer_browser_text_cell(
         .flex_none()
         .px_2()
         .truncate()
-        .text_xs()
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(rgb(palette.text_muted))
         .child(value)
 }
@@ -171,8 +171,8 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
         .flex()
         .flex_col()
         .gap_2()
-        .text_size(px(12.))
-        .line_height(px(18.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+        .line_height(gpui::rems(1.125))
         .text_color(rgb(palette.text))
         .child(
             div()
@@ -180,8 +180,8 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
                 .pb_2()
                 .border_b_1()
                 .border_color(rgb(palette.border))
-                .text_size(px(13.))
-                .font_weight(FontWeight(600.))
+                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
                 .whitespace_normal()
                 .child(entry.name.clone()),
         )
@@ -320,7 +320,7 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
                 .items_center()
                 .gap_2()
                 .px_2()
-                .text_size(px(12.))
+                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                 .text_color(if is_marked_or_selected {
                     rgb(palette.primary)
                 } else {
@@ -424,7 +424,7 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
                 .flex_none()
                 .px_2()
                 .truncate()
-                .text_xs()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .font_family(gpui_code_font_family())
                 .text_color(rgb(palette.text_muted))
                 .child(modified_display),
@@ -436,7 +436,7 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
                 .px_2()
                 .truncate()
                 .text_right()
-                .text_xs()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.text_muted))
                 .child(size_display),
         )
@@ -446,7 +446,7 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
                 .flex_none()
                 .px_2()
                 .truncate()
-                .text_xs()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .font_family(gpui_code_font_family())
                 .text_color(rgb(palette.text_muted))
                 .child(permissions_display),
@@ -457,7 +457,7 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
                 .flex_none()
                 .px_2()
                 .truncate()
-                .text_xs()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.text_muted))
                 .child(if entry.owner.is_empty() {
                     "-".to_string()
@@ -471,7 +471,7 @@ pub fn transfer_browser_entry_row<H: BrowserViewHost>(
                 .flex_none()
                 .px_2()
                 .truncate()
-                .text_xs()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.text_muted))
                 .child(if entry.group.is_empty() {
                     "-".to_string()

@@ -1,4 +1,4 @@
-use gpui::{Context, FontWeight, IntoElement, div, prelude::*, px, rgb};
+use gpui::{Context, FontWeight, IntoElement, div, prelude::*, rgb};
 use nyaterm_remote_ops::stats::RemoteStats;
 use nyaterm_ui::ThemePalette;
 use nyaterm_ui::presentation::resource_progress_bar;
@@ -94,15 +94,15 @@ pub(super) fn card(
                                         .gap_2()
                                         .child(
                                             div()
-                                                .text_size(px(11.))
+                                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                                 .text_color(rgb(palette.text_muted))
                                                 .child(cpu_average_label),
                                         )
                                         .child(
                                             div()
                                                 .font_family(gpui_code_font_family())
-                                                .text_size(px(13.))
-                                                .font_weight(FontWeight(700.))
+                                                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                                                .font_weight(FontWeight::MEDIUM)
                                                 .text_color(usage_color(
                                                     palette,
                                                     cpu_usage.unwrap_or(0.) / 100.,
@@ -120,7 +120,7 @@ pub(super) fn card(
                                         .font_family(
                                             nyaterm_ui::presentation::gpui_code_font_family(),
                                         )
-                                        .text_size(px(10.))
+                                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                         .text_color(rgb(palette.text_dimmed))
                                         .child(if cpu_usage.is_some() {
                                             format!("{}C", stats.cpu.cores)

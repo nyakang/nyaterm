@@ -217,7 +217,7 @@ impl NyaTermApp {
                 div()
                     .px_3()
                     .py_2()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(t!("sessionQuickSwitcher.noSessions")),
             );
@@ -481,7 +481,7 @@ impl NyaTermApp {
                                 .ml(px(8.))
                                 .min_w_0()
                                 .flex_1()
-                                .text_size(px(12.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .flex()
                                 .items_center()
                                 .gap(px(6.))
@@ -530,7 +530,7 @@ impl NyaTermApp {
                     .px_3()
                     .flex()
                     .items_center()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .font_weight(FontWeight(600.))
                     .text_color(rgb(palette.text_muted))
                     .child(t!("terminal.openTabs")),
@@ -604,7 +604,7 @@ impl NyaTermApp {
                 div()
                     .min_w_0()
                     .flex_1()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text))
                     .child(all_sessions_label),
             )
@@ -670,7 +670,7 @@ impl NyaTermApp {
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text))
                             .child(new_session_label),
                     ),
@@ -683,8 +683,8 @@ impl NyaTermApp {
                 div()
                     .px_3()
                     .py_1()
-                    .text_size(px(10.))
-                    .font_weight(FontWeight(700.))
+                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(rgb(palette.text_dimmed))
                     .child(shell_sessions_label),
             );
@@ -693,7 +693,7 @@ impl NyaTermApp {
                 div()
                     .px_3()
                     .py_1()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_dimmed))
                     .child(no_shell_sessions_label),
             );
@@ -719,8 +719,8 @@ impl NyaTermApp {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .text_size(px(10.))
-                    .font_weight(FontWeight(700.))
+                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(rgb(palette.text_dimmed))
                     .child(
                         svg()
@@ -735,7 +735,7 @@ impl NyaTermApp {
                 div()
                     .px_3()
                     .py_1()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_dimmed))
                     .child(no_recent_sessions_label),
             );
@@ -808,7 +808,7 @@ impl NyaTermApp {
                     .px_3()
                     .flex()
                     .items_center()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_dimmed))
                     .child(no_saved_sessions_label),
             );
@@ -942,7 +942,7 @@ impl NyaTermApp {
                     .min_w_0()
                     .flex_1()
                     .overflow_hidden()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text))
                     .child(truncate_preview(&group.name, 30)),
             )
@@ -1017,7 +1017,7 @@ impl NyaTermApp {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text))
                     .child(label),
             )
@@ -1114,7 +1114,7 @@ impl NyaTermApp {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text))
                     .child(label),
             )

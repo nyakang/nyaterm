@@ -52,7 +52,7 @@ pub(in crate::features::pages::tunnels) fn proxy_network_row(
                 .flex_col()
                 .child(
                     div()
-                        .text_size(px(14.))
+                        .text_size(nyaterm_ui::typography::UI_BODY_REMS)
                         .font_weight(FontWeight(600.))
                         .text_color(rgb(palette.text))
                         .truncate()
@@ -61,7 +61,7 @@ pub(in crate::features::pages::tunnels) fn proxy_network_row(
                 .child(
                     div()
                         .mt(px(1.))
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(proxy_protocol_label(&proxy.protocol)),
                 )
@@ -69,7 +69,7 @@ pub(in crate::features::pages::tunnels) fn proxy_network_row(
                     div()
                         .mt(px(1.))
                         .font_family(crate::features::shell::gpui_code_font_family())
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_dimmed))
                         .truncate()
                         .child(truncate_preview(&address, 92)),

@@ -527,7 +527,7 @@ impl NyaTermApp {
             NyaButton::new(id, label)
                 .variant(NyaButtonVariant::Ghost)
                 .height(px(22.))
-                .text_size(px(12.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         };
         let mut actions = Vec::new();
         if editable {

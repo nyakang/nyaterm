@@ -182,7 +182,7 @@ fn local_terminal(
                             .child(
                                 div()
                                     .mt_1()
-                                    .text_size(px(10.))
+                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                     .text_color(rgb(palette.text_muted))
                                     .child(t!("dialog.dynamicTabTitleDesc")),
                             )
@@ -192,7 +192,7 @@ fn local_terminal(
                                     this.child(
                                         div()
                                             .mt_1()
-                                            .text_size(px(10.))
+                                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                             .text_color(rgb(palette.warning))
                                             .child(t!("dialog.dynamicTabTitleCustomArgsHint")),
                                     )

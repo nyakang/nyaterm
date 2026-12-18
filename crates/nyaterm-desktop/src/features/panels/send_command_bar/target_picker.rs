@@ -80,7 +80,7 @@ impl NyaTermApp {
             let mut button = NyaButton::new(format!("send-command.target-mode-{index}"), name)
                 .variant(NyaButtonVariant::Ghost)
                 .height(px(28.))
-                .text_size(px(12.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .full_width()
                 .label_left()
                 .selected(is_active)
@@ -139,7 +139,7 @@ impl NyaTermApp {
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(11.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .font_weight(FontWeight(600.))
                                 .text_color(rgb(palette.text_muted))
                                 .child(t!("serialSend.chooseSessions")),
@@ -151,7 +151,7 @@ impl NyaTermApp {
                                     .px_1p5()
                                     .rounded(px(99.))
                                     .bg(rgb(palette.surface))
-                                    .text_size(px(10.))
+                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                     .font_weight(FontWeight(600.))
                                     .text_color(rgb(palette.primary))
                                     .child(selected_count.to_string()),
@@ -240,7 +240,7 @@ impl NyaTermApp {
             list = list.child(
                 div()
                     .px_2()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .child(t!("serialSend.noTarget")),
             );
         }
@@ -357,8 +357,8 @@ impl NyaTermApp {
                         .px_1p5()
                         .rounded(px(99.))
                         .bg(rgba((palette.warning << 8) | 0x24))
-                        .text_size(px(10.))
-                        .line_height(px(14.))
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                        .line_height(gpui::rems(0.875))
                         .font_weight(FontWeight(600.))
                         .text_color(rgb(palette.warning))
                         .child(format!("×{}", state.target_count)),

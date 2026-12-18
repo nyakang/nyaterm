@@ -4,9 +4,10 @@ use gpui::{
 };
 
 use super::menu_item_body;
+use crate::typography::{UI_COMPACT_REMS, resolve_rems};
 use crate::{NyaTooltip, ThemePalette};
 
-pub(super) const ITEM_TEXT: Pixels = px(12.);
+pub(super) const ITEM_TEXT: Rems = UI_COMPACT_REMS;
 pub(super) const ITEM_ICON: Pixels = px(16.);
 pub(super) const ICON_SLOT: Pixels = px(24.);
 pub(super) const ITEM_GAP: Rems = rems(0.5);
@@ -80,10 +81,11 @@ impl<'a> FittedMenuRows<'a> {
     ) -> Stateful<Div> {
         let mut run = self.window.text_style().to_run(label.len());
         run.font = self.font.clone();
+        let text_size = resolve_rems(ITEM_TEXT, self.window);
         let text = self
             .window
             .text_system()
-            .shape_line(label.clone(), ITEM_TEXT, &[run], None);
+            .shape_line(label.clone(), text_size, &[run], None);
         let rem = self.window.rem_size();
         let gap = ITEM_GAP.to_pixels(rem);
         let mut required = text.width + (gap + Self::PADDING.to_pixels(rem) + Self::BORDER) * 2.;

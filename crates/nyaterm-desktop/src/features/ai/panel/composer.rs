@@ -284,7 +284,7 @@ impl AiPanel {
             .when(snapshot.file_action_ready, |this| {
                 this.child(
                     div()
-                        .text_size(px(10.))
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                         .text_color(rgb(palette.warning))
                         .child(t!("ai.fileActionReady")),
                 )

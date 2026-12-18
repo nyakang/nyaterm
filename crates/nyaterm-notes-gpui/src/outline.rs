@@ -93,7 +93,7 @@ pub fn outline_with_metrics(
                 .flex()
                 .items_center()
                 .px_3()
-                .text_size(px(12.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .child(t!("notes.outline").to_string()),
         )
         .child(
@@ -118,7 +118,7 @@ pub fn outline_with_metrics(
                                     .flex()
                                     .items_center()
                                     .px_2()
-                                    .text_size(px(12.))
+                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                     .text_color(rgb(palette.text_muted))
                                     .child(t!("notes.outlineEmpty").to_string()),
                             )
@@ -141,7 +141,7 @@ pub fn outline_with_metrics(
                                         .height(px(metrics.note_row_height()))
                                         .full_width()
                                         .label_left()
-                                        .text_size(px(12.))
+                                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                         .selected(selected.or(active) == Some(index))
                                         .tooltip(label)
                                         .on_click(move |_, window, cx| {

@@ -179,6 +179,6 @@ impl NyaTermApp {
         {
             body = body.child(div().text_xs().text_color(rgb(palette.danger)).child(error));
         }
-        body.text_size(px(12.))
+        body.text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
     }
 }

@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, IntoElement, div, prelude::*, rgb};
 use nyaterm_ai_gpui::messages::{ActivityThoughtPart, activity_thought_parts, show_activity_step};
 use nyaterm_ai_gpui::tool_call::{
     ToolCallHeader, command_surface, output_disclosure, tool_call_header,
@@ -346,8 +346,8 @@ impl AiPanel {
             .flex()
             .flex_col()
             .gap_2()
-            .text_size(px(12.))
-            .line_height(px(18.))
+            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+            .line_height(gpui::rems(1.125))
             .child(tool_call_header(ToolCallHeader {
                 id: format!("ai-step-header-{index}"),
                 title: if step.command.is_some() {
@@ -416,7 +416,7 @@ impl AiPanel {
         if step.exit_code.is_some_and(|code| code != 0) {
             card = card.child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.danger))
                     .child(self.selectable_text(owner.clone(), "exit-code", false, cx)),
             );

@@ -97,7 +97,7 @@ impl NyaTermApp {
                             .flex_1()
                             .min_w_0()
                             .font_family(crate::features::shell::gpui_code_font_family())
-                            .text_size(px(13.))
+                            .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                             .text_color(rgb(palette.text))
                             .truncate()
                             .child(truncate_preview(

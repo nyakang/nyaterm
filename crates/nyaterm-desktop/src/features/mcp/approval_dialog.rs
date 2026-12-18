@@ -262,7 +262,7 @@ impl NyaTermApp {
                     .rounded_md()
                     .bg(rgb(palette.bg))
                     .font_family(gpui_code_font_family())
-                    .text_size(px(13.))
+                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                     .child(
                         NyaSelectableText::from_state(&current.text)
                             .style(NyaTextStyle::default().foreground(palette.text)),

@@ -4,7 +4,7 @@ use crate::theme::ThemePalette;
 use crate::widgets::{small_button, status_pill};
 use gpui::{
     Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Window, div,
-    prelude::*, px, rgb,
+    prelude::*, rgb,
 };
 use nyaterm_remote_ops::docker::{DockerContainer, DockerContainerDetails};
 use nyaterm_ui::{NyaButton, NyaDialogHandle, NyaDialogWindowExt};
@@ -469,8 +469,8 @@ fn docker_detail_line(
                 .min_w_0()
                 .whitespace_normal()
                 .font_family(gpui_code_font_family())
-                .text_size(px(12.))
-                .line_height(px(18.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .line_height(gpui::rems(1.125))
                 .text_color(rgb(palette.text))
                 .child(if value.trim().is_empty() {
                     "-".to_string()

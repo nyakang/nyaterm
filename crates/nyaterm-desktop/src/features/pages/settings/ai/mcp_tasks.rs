@@ -91,10 +91,14 @@ impl SettingsPanel {
                                 .with_app(cx, |app, cx| app.select_background_task(id.clone(), cx));
                         })),
                     )
-                    .child(div().text_size(px(12.)).child(job.command))
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                            .child(job.command),
+                    )
+                    .child(
+                        div()
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(format!("{} · {timestamp}", job.client)),
                     ),
@@ -134,23 +138,31 @@ impl SettingsPanel {
                 );
             body = body
                 .child(controls)
-                .child(div().text_size(px(12.)).child(format!(
-                        "{}: {} · {}: {}",
-                        t!("ai.mcp.tasks.exitCode"),
-                        detail
-                            .exit_code
-                            .map_or_else(|| "—".into(), |code| code.to_string()),
-                        t!("ai.mcp.tasks.stopState"),
-                        stop_label(&detail.stop_state)
-                    )))
-                .child(div().text_size(px(12.)).child(format!(
-                    "{}: {}",
-                    t!("ai.mcp.tasks.processState"),
-                    process_label(detail.process_state)
-                )))
                 .child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                        .child(format!(
+                            "{}: {} · {}: {}",
+                            t!("ai.mcp.tasks.exitCode"),
+                            detail
+                                .exit_code
+                                .map_or_else(|| "—".into(), |code| code.to_string()),
+                            t!("ai.mcp.tasks.stopState"),
+                            stop_label(&detail.stop_state)
+                        )),
+                )
+                .child(
+                    div()
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                        .child(format!(
+                            "{}: {}",
+                            t!("ai.mcp.tasks.processState"),
+                            process_label(detail.process_state)
+                        )),
+                )
+                .child(
+                    div()
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(t!("ai.mcp.tasks.independentTerminal")),
                 )
@@ -165,7 +177,7 @@ impl SettingsPanel {
                         .child(
                             div()
                                 .font_family("monospace")
-                                .text_size(px(12.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .child(detail.output),
                         ),
                 );

@@ -93,7 +93,7 @@ impl NyaTermApp {
                         palette.border
                     }))
                     .bg(rgb(palette.input_surface()))
-                    .text_size(px(14.))
+                    .text_size(nyaterm_ui::typography::UI_BODY_REMS)
                     .text_color(rgb(palette.text))
                     .cursor_text()
                     .on_click(move |_, window, cx| {
@@ -107,7 +107,7 @@ impl NyaTermApp {
                             .flex_1()
                             .h_full()
                             .overflow_hidden()
-                            .child(NyaInput::new(&password_input).text_size(px(14.))),
+                            .child(NyaInput::new(&password_input)),
                     ),
             )
             // Reserve one line so rejection does not shift the form.
@@ -115,7 +115,7 @@ impl NyaTermApp {
                 div()
                     .debug_selector(|| "lock-screen-status".to_string())
                     .min_h(px(18.))
-                    .line_height(px(18.))
+                    .line_height(gpui::rems(1.125))
                     .text_xs()
                     .text_color(rgb(if status_is_error {
                         danger_text
@@ -159,7 +159,7 @@ impl NyaTermApp {
                         .full_width()
                         .height(px(LOCK_SCREEN_CONTROL_HEIGHT))
                         .text_color(rgb(on_primary_text))
-                        .text_size(px(14.))
+                        .text_size(nyaterm_ui::typography::UI_BODY_REMS)
                         .font_weight(FontWeight(600.))
                         .when(unlock_busy, |button| {
                             button.icon("icons/conn/spinner-arc.svg")
@@ -339,7 +339,9 @@ impl NyaTermApp {
                                             .text_center()
                                             .child(
                                                 div()
-                                                    .text_size(px(20.))
+                                                    .text_size(
+                                                        nyaterm_ui::typography::UI_PAGE_TITLE_REMS,
+                                                    )
                                                     .font_weight(FontWeight(600.))
                                                     .text_color(rgb(palette.text))
                                                     .child(t!("lockScreen.title")),
@@ -350,8 +352,10 @@ impl NyaTermApp {
                                                         .debug_selector(|| {
                                                             "lock-screen-idle-message".to_string()
                                                         })
-                                                        .text_size(px(14.))
-                                                        .line_height(px(20.))
+                                                        .text_size(
+                                                            nyaterm_ui::typography::UI_BODY_REMS,
+                                                        )
+                                                        .line_height(gpui::rems(1.25))
                                                         .text_color(rgb(muted_text))
                                                         .child(t!("lockScreen.message")),
                                                 )

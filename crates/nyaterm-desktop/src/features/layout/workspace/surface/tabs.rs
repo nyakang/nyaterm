@@ -117,7 +117,7 @@ impl NyaTermApp {
             .gap_2()
             .relative()
             .border_r_1()
-            .border_color(rgb(palette.border))
+            .border_color(rgba(palette.hairline_border_rgba()))
             .when(!active && !self.workspace_title_tabs_integrated(), |this| {
                 this.border_b_1()
             })
@@ -155,8 +155,8 @@ impl NyaTermApp {
             .child(
                 div()
                     .min_w(px(12.))
-                    .text_size(px(11.))
-                    .font_weight(FontWeight(700.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(rgb(palette.text_muted))
                     .child(format!("{tab_number}")),
             )
@@ -164,11 +164,11 @@ impl NyaTermApp {
                 div()
                     .min_w_0()
                     .flex_1()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                     .font_weight(if active {
-                        FontWeight(600.)
+                        nyaterm_ui::typography::UI_WEIGHT_ACTIVE
                     } else {
-                        FontWeight(500.)
+                        FontWeight::NORMAL
                     })
                     .text_color(if active {
                         rgb(palette.text)
@@ -305,7 +305,7 @@ impl NyaTermApp {
             .gap_2()
             .relative()
             .border_r_1()
-            .border_color(rgb(palette.border))
+            .border_color(rgba(palette.hairline_border_rgba()))
             .when(!active && !self.workspace_title_tabs_integrated(), |this| {
                 this.border_b_1()
             })
@@ -362,8 +362,8 @@ impl NyaTermApp {
             .child(
                 div()
                     .min_w(px(12.))
-                    .text_size(px(11.))
-                    .font_weight(FontWeight(700.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(rgb(palette.text_muted))
                     .child(format!("{tab_number}")),
             )
@@ -371,11 +371,11 @@ impl NyaTermApp {
                 div()
                     .min_w_0()
                     .flex_1()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                     .font_weight(if active {
-                        FontWeight(600.)
+                        nyaterm_ui::typography::UI_WEIGHT_ACTIVE
                     } else {
-                        FontWeight(500.)
+                        FontWeight::NORMAL
                     })
                     .text_color(rgb(accent))
                     .overflow_hidden()
@@ -629,7 +629,7 @@ impl NyaTermApp {
             .gap(px(6.))
             .relative()
             .border_r_1()
-            .border_color(rgb(palette.border))
+            .border_color(rgba(palette.hairline_border_rgba()))
             .when(send_preview, |el| {
                 el.child(
                     div()
@@ -776,8 +776,8 @@ impl NyaTermApp {
             .child(
                 div()
                     .min_w(px(12.))
-                    .text_size(px(11.))
-                    .font_weight(FontWeight(500.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(rgb(palette.text_dimmed))
                     .child(format!("{tab_number}")),
             )
@@ -791,11 +791,11 @@ impl NyaTermApp {
                         .min_w_0()
                         .flex_1()
                         .max_w(px(160.))
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                         .font_weight(if is_active {
-                            FontWeight(700.)
+                            nyaterm_ui::typography::UI_WEIGHT_ACTIVE
                         } else {
-                            FontWeight(500.)
+                            FontWeight::NORMAL
                         })
                         .text_color(if is_disconnected {
                             rgb(palette.text_dimmed)
@@ -860,7 +860,7 @@ impl NyaTermApp {
                     .items_center()
                     .justify_center()
                     .rounded_sm()
-                    .text_size(px(10.))
+                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                     .text_color(rgb(palette.text_muted))
                     .when(!is_active && !is_locked, |this| {
                         this.opacity(0.)

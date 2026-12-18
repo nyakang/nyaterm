@@ -1972,7 +1972,7 @@ fn popup_footer_button(
             NyaButtonVariant::Secondary
         })
         .height(px(32.))
-        .text_size(px(12.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .disabled(disabled)
         .on_click(on_click)
 }
@@ -2080,7 +2080,7 @@ fn unsaved_changes_notice(
         .border_1()
         .border_color(rgba((palette.warning << 8) | 0x66))
         .bg(rgba((palette.warning << 8) | 0x1f))
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(rgb(palette.warning))
         .cursor_pointer()
         .hover(move |this| this.bg(rgba((palette.warning << 8) | 0x33)))

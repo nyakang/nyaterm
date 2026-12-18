@@ -237,7 +237,7 @@ impl SettingsPanel {
                 if index > 0 {
                     key_display = key_display.child(
                         div()
-                            .text_size(px(10.))
+                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child("/"),
                     );
@@ -257,7 +257,7 @@ impl SettingsPanel {
             };
             key_display = key_display.child(
                 div()
-                    .text_size(px(10.))
+                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                     .font_weight(FontWeight(600.))
                     .text_color(key_color)
                     .child(label),
@@ -300,7 +300,7 @@ impl SettingsPanel {
                             .gap_2()
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                                     .font_weight(FontWeight::NORMAL)
                                     .text_color(rgb(palette.text))
                                     .overflow_hidden()
@@ -309,7 +309,7 @@ impl SettingsPanel {
                             .when(is_custom && !is_disabled, |this| {
                                 this.child(
                                     div()
-                                        .text_size(px(10.))
+                                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                         .font_weight(FontWeight(600.))
                                         .text_color(rgb(0xbc8cff))
                                         .child(custom_label),
@@ -331,7 +331,7 @@ impl SettingsPanel {
                     .when_some(issue.clone(), |this, message| {
                         this.child(
                             div()
-                                .text_size(px(10.))
+                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                 .text_color(rgb(palette.danger))
                                 .child(message),
                         )
@@ -410,7 +410,7 @@ impl SettingsPanel {
                 this.child(
                     div()
                         .w_full()
-                        .text_size(px(10.))
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(t!("settings.keybindingsAddPrompt")),
                 )
@@ -419,7 +419,7 @@ impl SettingsPanel {
                 this.child(
                     div()
                         .w_full()
-                        .text_size(px(10.))
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(indexed_hint),
                 )

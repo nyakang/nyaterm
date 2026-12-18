@@ -2,7 +2,7 @@ use rust_i18n::t;
 
 use gpui::{
     AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div,
-    prelude::FluentBuilder as _, px, rgb,
+    prelude::FluentBuilder as _, rgb,
 };
 
 use crate::features::{NyaTermApp, text_inputs::TextInputSetup};
@@ -95,7 +95,7 @@ impl NyaTermApp {
             .when_some(hint, |this, hint| {
                 this.child(
                     div()
-                        .text_size(px(10.))
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                         .text_color(rgb(palette.text_dimmed))
                         .child(hint),
                 )
@@ -103,7 +103,7 @@ impl NyaTermApp {
             .when_some(error, |this, error| {
                 this.child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.danger))
                         .child(error),
                 )

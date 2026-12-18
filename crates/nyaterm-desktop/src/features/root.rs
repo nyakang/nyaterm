@@ -1273,7 +1273,7 @@ impl NyaTermApp {
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(
                         div()
-                            .text_size(px(16.))
+                            .text_size(nyaterm_ui::typography::UI_TITLE_REMS)
                             .text_color(rgb(palette.danger))
                             .child(t!("ai.fullAccess.confirmTitle")),
                     )

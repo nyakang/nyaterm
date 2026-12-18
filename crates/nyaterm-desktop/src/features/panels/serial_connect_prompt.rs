@@ -127,7 +127,7 @@ impl NyaTermApp {
             div()
                 .text_xs()
                 .text_color(rgb(palette.text_muted))
-                .line_height(px(16.))
+                .line_height(gpui::rems(1.0))
                 .child(t!(
                     "serialPrompt.description",
                     name = connection_name.as_str()
@@ -183,7 +183,7 @@ impl NyaTermApp {
                 group = group
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_dimmed))
                             .child(t!("serialPrompt.manualPortHint")),
                     )
@@ -222,7 +222,7 @@ impl NyaTermApp {
             .when_some(load_error, |this, error| {
                 this.child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.danger))
                         .child(format!("{}: {error}", t!("dialog.serialPortsLoadFailed"))),
                 )
@@ -230,7 +230,7 @@ impl NyaTermApp {
             .when_some(reconnect_error, |this, error| {
                 this.child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.danger))
                         .child(error),
                 )
@@ -238,7 +238,7 @@ impl NyaTermApp {
             .when_some(error_key, |this, key| {
                 this.child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.danger))
                         .child(t!(key)),
                 )

@@ -1,4 +1,4 @@
-use gpui::{AnyElement, App, IntoElement, div, prelude::*, px, rgb};
+use gpui::{AnyElement, App, IntoElement, div, prelude::*, rgb};
 use nyaterm_core::capabilities::AgentApprovalDecision;
 use nyaterm_mcp_protocol::tool;
 use nyaterm_ui::{NyaButton, NyaButtonVariant, ThemePalette, presentation::gpui_code_font_family};
@@ -56,7 +56,7 @@ pub fn acp_approval_card(
         .border_1()
         .border_color(rgb(palette.warning))
         .bg(rgb(palette.surface))
-        .text_size(px(12.))
+        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
         .child(
             div()
                 .text_color(rgb(palette.warning))
@@ -105,7 +105,7 @@ pub fn native_approval_card(
         .border_1()
         .border_color(rgb(accent))
         .bg(rgb(palette.surface))
-        .text_size(px(12.))
+        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
         .child(
             div()
                 .text_color(rgb(accent))

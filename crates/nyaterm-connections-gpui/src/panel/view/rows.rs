@@ -254,7 +254,7 @@ pub(crate) fn connection_inline_group_editor_row(
             this.child(
                 div()
                     .flex_none()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.danger))
                     .child(error),
             )

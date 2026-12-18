@@ -66,7 +66,7 @@ pub fn path_candidates(
         .border_color(rgb(palette.border))
         .bg(rgb(palette.input_surface()))
         .text_color(rgb(palette.text))
-        .text_size(px(13.))
+        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
         .child(
             div()
                 .id("path-completion-body")

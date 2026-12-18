@@ -71,8 +71,8 @@ pub(super) fn security_type_chip(
         .flex()
         .items_center()
         .rounded_sm()
-        .text_size(px(10.))
-        .font_weight(FontWeight(700.))
+        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+        .font_weight(FontWeight::MEDIUM)
         .when(!disabled, |this| this.cursor_pointer())
         .text_color(if selected {
             rgb(palette.success)

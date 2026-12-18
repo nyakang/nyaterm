@@ -3,7 +3,7 @@ use rust_i18n::t;
 use gpui::{
     Context, FontWeight, div,
     prelude::{FluentBuilder, ParentElement, Styled},
-    px, rgb,
+    rgb,
 };
 use nyaterm_ui::NyaSwitch;
 
@@ -57,7 +57,7 @@ pub(super) fn connection_editor_recording_section(
                         .child(
                             div()
                                 .mt_1()
-                                .text_size(px(10.))
+                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                 .text_color(rgb(palette.text_muted))
                                 .child(t!("dialog.connectionRecordingDesc")),
                         ),
@@ -105,7 +105,7 @@ pub(super) fn connection_editor_recording_section(
                             .child(
                                 div()
                                     .mt_1()
-                                    .text_size(px(10.))
+                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                     .text_color(rgb(palette.text_muted))
                                     .child(t!("dialog.recordingAutoStartDesc")),
                             ),

@@ -20,6 +20,7 @@ use gpui_kit::component::{
 
 use crate::button::NyaButtonVariant;
 use crate::tooltip::NyaTooltip;
+use crate::typography::UI_MICRO_REMS;
 
 type MenuClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 type MenuOpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
@@ -71,45 +72,60 @@ pub fn nya_popup_menu_is_active(window: &Window, cx: &mut App) -> bool {
 fn submenu_direction_probe_width(
     items: &[NyaMenuItem],
     parent_min_width: Option<Pixels>,
+    metrics: crate::sizing::UiMetrics,
     pointer_x: Pixels,
     window_width: Pixels,
 ) -> Option<Pixels> {
+    let scaled_width = |width: Option<Pixels>| {
+        px(metrics.menu_default_width(width.map(f32::from).unwrap_or(NYA_MENU_WIDTH)))
+    };
     let child_width = items
         .iter()
         .filter_map(|item| item.children().map(|_| item.submenu_min_width))
-        .map(|width| width.unwrap_or(px(NYA_MENU_WIDTH)))
+        .map(scaled_width)
         .max_by(|left, right| f32::from(*left).total_cmp(&f32::from(*right)))?;
-    let parent_width = parent_min_width.unwrap_or(px(NYA_MENU_WIDTH));
+    let parent_width = scaled_width(parent_min_width);
     let parent_and_child = parent_width + child_width - px(NYA_SUBMENU_OVERLAP);
     (pointer_x + parent_and_child > window_width).then_some(parent_and_child)
 }
 
 fn nya_popup_menu_appearance(metrics: crate::sizing::UiMetrics) -> PopupMenuAppearance {
     PopupMenuAppearance::new()
-        .row_height(px(metrics.choose(28., 24.)))
-        .font_size(px(12.))
-        .icon_size(px(16.))
+        .row_height(px(metrics.menu_row_height()))
+        .font_size(px(metrics.menu_font_size()))
+        .icon_size(px(metrics.menu_icon_size()))
         .icon_slot_width(px(NYA_MENU_ICON_SLOT_WIDTH))
         .horizontal_padding(px(metrics.padding()))
         .item_gap(px(metrics.choose(NYA_MENU_ITEM_GAP, 4.)))
-        .content_padding(px(4.))
-        .row_gap(px(0.))
+        .content_padding(px(5.))
+        .row_gap(px(1.))
         .separator_thickness(px(1.))
         .separator_vertical_margin(px(4.))
-        .separator_horizontal_margin(px(0.))
+        .separator_horizontal_margin(px(4.))
         .disabled_opacity(0.5)
-        .item_radius(px(4.))
+        .item_radius(px(5.))
 }
 
+#[cfg(test)]
 fn resolved_menu_widths(
     min_width: Option<Pixels>,
     max_width: Option<Pixels>,
 ) -> (Option<Pixels>, Option<Pixels>) {
+    resolved_menu_widths_for_metrics(min_width, max_width, crate::sizing::UiMetrics::default())
+}
+
+fn resolved_menu_widths_for_metrics(
+    min_width: Option<Pixels>,
+    max_width: Option<Pixels>,
+    metrics: crate::sizing::UiMetrics,
+) -> (Option<Pixels>, Option<Pixels>) {
     if min_width.is_none() && max_width.is_none() {
-        let width = px(NYA_MENU_WIDTH);
+        let width = px(metrics.menu_default_width(NYA_MENU_WIDTH));
         (Some(width), Some(width))
     } else {
-        (min_width, max_width)
+        let scaled_min = min_width.map(|w| px(metrics.menu_default_width(f32::from(w))));
+        let scaled_max = max_width.map(|w| px(metrics.menu_default_width(f32::from(w))));
+        (scaled_min, scaled_max)
     }
 }
 
@@ -132,12 +148,11 @@ pub(crate) fn style_nya_popup_menu(
         .entry(window.window_handle().window_id())
         .or_default()
         .push(entry);
-    let (min_width, max_width) = resolved_menu_widths(min_width, max_width);
-    menu.appearance(nya_popup_menu_appearance(crate::sizing::window_ui_metrics(
-        window, cx,
-    )))
-    .when_some(min_width, |menu, width| menu.min_w(width))
-    .when_some(max_width, |menu, width| menu.max_w(width))
+    let metrics = crate::sizing::window_ui_metrics(window, cx);
+    let (min_width, max_width) = resolved_menu_widths_for_metrics(min_width, max_width, metrics);
+    menu.appearance(nya_popup_menu_appearance(metrics))
+        .when_some(min_width, |menu, width| menu.min_w(width))
+        .when_some(max_width, |menu, width| menu.max_w(width))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -525,7 +540,7 @@ impl NyaMenuItem {
                                             div()
                                                 .w_full()
                                                 .text_center()
-                                                .text_size(px(10.))
+                                                .text_size(UI_MICRO_REMS)
                                                 .child(label),
                                         ),
                                 );
@@ -766,7 +781,7 @@ impl NyaMenuItem {
                         this.child(
                             div()
                                 .flex_none()
-                                .text_xs()
+                                .text_size(crate::typography::UI_CAPTION_REMS)
                                 .text_color(cx.theme().muted_foreground)
                                 .child(shortcut),
                         )
@@ -775,7 +790,7 @@ impl NyaMenuItem {
                         this.child(
                             div()
                                 .flex_none()
-                                .text_size(px(10.))
+                                .text_size(UI_MICRO_REMS)
                                 .text_color(rgb(color))
                                 .child(label),
                         )
@@ -1213,6 +1228,7 @@ where
                 let direction_probe_width = submenu_direction_probe_width(
                     &items,
                     min_width,
+                    crate::sizing::window_ui_metrics(window, cx),
                     window.mouse_position().x,
                     window.bounds().size.width,
                 );
@@ -1626,18 +1642,35 @@ mod tests {
             vec![NyaMenuItem::action("Category")],
         )];
 
+        // A 500px viewport fits both menus at the baseline, but not at 125%.
+        let large = crate::sizing::UiMetrics::default().with_ui_font_size(20);
+        assert_eq!(
+            submenu_direction_probe_width(&items, None, large, px(48.), px(500.)),
+            Some(px(542.))
+        );
+        assert_eq!(
+            submenu_direction_probe_width(&items, None, Default::default(), px(48.), px(500.)),
+            None
+        );
+
         // Matches the reported narrow-window geometry: the menu opens around
         // x=48 in a 381px content area, where two 220px menus cannot fit right.
         assert_eq!(
-            submenu_direction_probe_width(&items, None, px(48.), px(381.)),
+            submenu_direction_probe_width(&items, None, Default::default(), px(48.), px(381.)),
             Some(px(432.))
         );
         assert_eq!(
-            submenu_direction_probe_width(&items, None, px(48.), px(900.)),
+            submenu_direction_probe_width(&items, None, Default::default(), px(48.), px(900.)),
             None
         );
         assert_eq!(
-            submenu_direction_probe_width(&[NyaMenuItem::action("Open")], None, px(360.), px(381.)),
+            submenu_direction_probe_width(
+                &[NyaMenuItem::action("Open")],
+                None,
+                Default::default(),
+                px(360.),
+                px(381.)
+            ),
             None
         );
     }
@@ -1653,11 +1686,11 @@ mod tests {
                 })
                 .collect();
             assert_eq!(
-                submenu_direction_probe_width(&items, None, px(48.), px(381.)),
+                submenu_direction_probe_width(&items, None, Default::default(), px(48.), px(381.)),
                 Some(px(452.))
             );
             assert_eq!(
-                submenu_direction_probe_width(&items, None, px(48.), px(900.)),
+                submenu_direction_probe_width(&items, None, Default::default(), px(48.), px(900.)),
                 None
             );
         }
@@ -1676,11 +1709,23 @@ mod tests {
         ];
 
         assert_eq!(
-            submenu_direction_probe_width(&items, Some(px(160.)), px(48.), px(381.)),
+            submenu_direction_probe_width(
+                &items,
+                Some(px(160.)),
+                Default::default(),
+                px(48.),
+                px(381.)
+            ),
             None
         );
         assert_eq!(
-            submenu_direction_probe_width(&items, Some(px(160.)), px(48.), px(370.)),
+            submenu_direction_probe_width(
+                &items,
+                Some(px(160.)),
+                Default::default(),
+                px(48.),
+                px(370.)
+            ),
             Some(px(328.))
         );
         assert_eq!(

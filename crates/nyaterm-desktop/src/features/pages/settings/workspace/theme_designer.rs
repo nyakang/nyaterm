@@ -291,7 +291,7 @@ impl SettingsPanel {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(14.))
+                    .text_size(nyaterm_ui::typography::UI_BODY_REMS)
                     .font_weight(FontWeight(600.))
                     .child(t!("themeDesigner.manage")),
             )
@@ -355,7 +355,7 @@ impl SettingsPanel {
                 div()
                     .px_2()
                     .py_1()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_dimmed))
                     .child(t!("themeDesigner.mineEmpty")),
             );
@@ -394,7 +394,7 @@ impl SettingsPanel {
                 div()
                     .px_2()
                     .pt_2()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.warning))
                     .child(diagnostic.clone()),
             );
@@ -558,7 +558,7 @@ impl SettingsPanel {
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(15.))
+                    .text_size(nyaterm_ui::typography::UI_SUBTITLE_REMS)
                     .font_weight(FontWeight(600.))
                     .child(theme.name.clone()),
             )
@@ -691,7 +691,7 @@ impl SettingsPanel {
         for warning in warnings {
             block = block.child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.warning))
                     .child(warning),
             );
@@ -719,13 +719,13 @@ impl SettingsPanel {
             .bg(rgb(palette.surface))
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                     .font_weight(FontWeight(600.))
                     .child(t!("themeDesigner.readOnlyTitle")),
             )
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(t!("themeDesigner.readOnly")),
             )
@@ -862,7 +862,7 @@ impl SettingsPanel {
             .min_w_0()
             .child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(if invalid {
                         palette.danger
                     } else {
@@ -894,7 +894,7 @@ impl SettingsPanel {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(if invalid {
                         palette.danger
                     } else {
@@ -972,7 +972,7 @@ impl SettingsPanel {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(status_color))
                     .child(status),
             );
@@ -1137,13 +1137,13 @@ impl SettingsPanel {
                         .shadow_lg()
                         .child(
                             div()
-                                .text_size(px(14.))
+                                .text_size(nyaterm_ui::typography::UI_BODY_REMS)
                                 .font_weight(FontWeight(600.))
                                 .child(title),
                         )
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .text_color(rgb(palette.text_muted))
                                 .child(body),
                         )
@@ -1213,7 +1213,7 @@ fn list_heading(palette: ThemePalette, label: impl Into<SharedString>) -> impl I
         .px_2()
         .pt_1()
         .pb_1()
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .font_weight(FontWeight(600.))
         .text_color(rgb(palette.text_dimmed))
         .child(label.into())
@@ -1239,14 +1239,14 @@ fn tag(palette: ThemePalette, label: impl Into<SharedString>, color: u32) -> imp
         .rounded_sm()
         .border_1()
         .border_color(rgba((palette.border << 8) | 0xcc))
-        .text_size(px(10.))
+        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
         .text_color(rgb(color))
         .child(label.into())
 }
 
 fn invalid_hint(palette: ThemePalette) -> impl IntoElement {
     div()
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(rgb(palette.danger))
         .child(t!("themeDesigner.invalidColor"))
 }
@@ -1273,7 +1273,7 @@ fn field_group(
         .w_full()
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .font_weight(FontWeight(600.))
                 .text_color(rgb(palette.text_muted))
                 .child(title.into()),
@@ -1294,7 +1294,7 @@ fn theme_preview(p: ThemePalette, name: &str) -> AnyElement {
         .border_color(rgb(p.border))
         .bg(rgb(p.bg))
         .text_color(rgb(p.text))
-        .text_size(px(12.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .shadow(vec![
             BoxShadow::new(px(0.), px(2.), rgba(p.shadow).into()).blur_radius(px(8.)),
         ])
@@ -1402,7 +1402,7 @@ fn theme_preview(p: ThemePalette, name: &str) -> AnyElement {
                             div()
                                 .flex()
                                 .gap_2()
-                                .text_size(px(11.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .child(div().text_color(rgb(p.success)).child(label("success")))
                                 .child(div().text_color(rgb(p.warning)).child(label("warning")))
                                 .child(div().text_color(rgb(p.danger)).child(label("danger"))),
@@ -1421,7 +1421,7 @@ fn theme_preview(p: ThemePalette, name: &str) -> AnyElement {
         .bg(rgb(p.terminal_bg))
         .text_color(rgb(p.terminal_fg))
         .font_family(crate::features::shell::gpui_code_font_family())
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .child(
             div()
                 .flex()
