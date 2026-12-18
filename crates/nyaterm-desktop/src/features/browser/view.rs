@@ -880,6 +880,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         if let Some(tab) = self.browser.get_mut(id)
+            && tab.offers_certificate_exception()
             && let Some((origin, fingerprint)) = tab.certificate.clone()
             && let Some(helper) = tab.helper.as_ref()
             && helper
