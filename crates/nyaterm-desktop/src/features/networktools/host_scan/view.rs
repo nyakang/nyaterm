@@ -10,7 +10,7 @@ use std::rc::Rc;
 use gpui::{
     App, AppContext as _, BoxShadow, Context, Entity, FocusHandle, Focusable, Hsla,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled, Subscription,
-    UniformListScrollHandle, Window, div, prelude::*, px, rgb, rgba, uniform_list,
+    UniformListScrollHandle, Window, div, px, rgb, rgba, uniform_list,
 };
 use nyaterm_transport::host_scan::HostScanConfig;
 use nyaterm_transport::ping::parse_targets;

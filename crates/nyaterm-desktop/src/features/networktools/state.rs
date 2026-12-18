@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::time::Instant;
 
+use crate::thread_owner::BackgroundCleanup;
 use gpui::Task;
 use nyaterm_core::models::host_scan::host_scan_ports;
 use nyaterm_core::models::networktools::{
@@ -42,6 +43,16 @@ use nyaterm_transport::networktools::runtime::{
 };
 
 const EVENT_CHANNEL_CAPACITY: usize = 4096;
+
+/// Each run owns its event receiver. Removing the slot immediately retires
+/// that generation, even if a worker sends a last event during cancellation.
+fn retire<T: Send + 'static>(slot: &mut Option<(T, BackgroundCleanup)>, cancel: fn(&T)) {
+    if let Some((runner, cleanup)) = slot.take() {
+        cancel(&runner);
+        // The transport destructor joins worker threads, which can still be in I/O.
+        cleanup.submit(move || drop(runner));
+    }
+}
 
 /// Start a run's elapsed clock from zero.
 fn start_elapsed_clock(started_at: &mut Option<Instant>, elapsed_ms: &mut u64) {
@@ -158,7 +169,7 @@ struct ConfigWindowEntry {
 #[derive(Default)]
 pub struct PingState {
     pub window: ChildWindowSlot,
-    pub runner: Option<PingSweepRunner>,
+    pub runner: Option<(PingSweepRunner, BackgroundCleanup)>,
     pub targets: Vec<String>,
     pub results: HashMap<String, PingResult>,
     pub continuous: bool,
@@ -200,19 +211,15 @@ impl PingState {
     pub fn finish_clock(&mut self) {
         settle_elapsed_clock(&mut self.started_at, &mut self.last_elapsed_ms);
     }
-    /// Ask the current runner to wind down; the worker stops at its next check.
-    pub fn stop_runner(&self) {
-        if let Some(runner) = self.runner.as_ref() {
-            runner.stop();
-        }
+    pub fn stop_runner(&mut self) {
+        retire(&mut self.runner, PingSweepRunner::stop);
+        self.running = false;
+        self.finish_clock();
     }
     pub fn close(&mut self) {
         self.window.cancel_open();
         self.window = ChildWindowSlot::default();
         self.stop_runner();
-        self.runner = None;
-        self.running = false;
-        self.finish_clock();
     }
 }
 
@@ -306,7 +313,7 @@ impl HostScanRow {
 #[derive(Default)]
 pub struct HostScanState {
     pub window: ChildWindowSlot,
-    runner: Option<HostScanRunner>,
+    runner: Option<(HostScanRunner, BackgroundCleanup)>,
     /// Every probed host, keyed for a stable IP order. Rows are the alive subset.
     pending: BTreeMap<Ipv4Addr, HostScanRow>,
     /// Alive rows in IP order; only the `Arc` is cloned when rendering.
@@ -357,7 +364,7 @@ impl HostScanState {
 
     /// The live runner, for the event pump to drain.
     pub fn runner(&self) -> Option<&HostScanRunner> {
-        self.runner.as_ref()
+        self.runner.as_ref().map(|(runner, _)| runner)
     }
 
     /// Elapsed time to display: live while the run is in flight, final after it
@@ -369,7 +376,12 @@ impl HostScanState {
 
     /// Start a standard scan. Any previous run is stopped first, so only one
     /// standard runner exists at a time.
-    pub fn start(&mut self, targets: Vec<String>, config: HostScanConfig) -> Result<(), String> {
+    pub fn start(
+        &mut self,
+        targets: Vec<String>,
+        config: HostScanConfig,
+        cleanup: BackgroundCleanup,
+    ) -> Result<(), String> {
         self.stop();
         let ports = host_scan_ports()
             .iter()
@@ -384,21 +396,15 @@ impl HostScanState {
         self.alive = 0;
         self.last_error = None;
         start_elapsed_clock(&mut self.started_at, &mut self.elapsed_ms);
-        self.runner = Some(runner);
+        self.runner = Some((runner, cleanup));
         self.running = true;
         Ok(())
     }
 
-    /// Stop the standard scan. Dropping the runner joins its workers, which
-    /// leave at their next task boundary, so this blocks for at most one probe
-    /// timeout.
     pub fn stop(&mut self) {
-        if let Some(runner) = self.runner.as_ref() {
-            runner.stop();
-        }
+        retire(&mut self.runner, HostScanRunner::stop);
         self.running = false;
         settle_elapsed_clock(&mut self.started_at, &mut self.elapsed_ms);
-        self.runner = None;
     }
 
     /// Fold a batch of runner events into the table. Returns whether anything
@@ -541,7 +547,7 @@ fn resolved_settings(settings: PortScanSettings) -> PortScanSettings {
 /// scan never deep-copies the table per frame.
 pub struct PortScanState {
     pub window: ChildWindowSlot,
-    runner: Option<PortScanRunner>,
+    runner: Option<(PortScanRunner, BackgroundCleanup)>,
     settings: PortScanSettings,
     /// Group editor draft; `None` while the editor is closed.
     pub draft: Option<PortScanDraft>,
@@ -621,7 +627,7 @@ impl PortScanState {
 
     /// The live runner, for the event pump to drain.
     pub fn runner(&self) -> Option<&PortScanRunner> {
-        self.runner.as_ref()
+        self.runner.as_ref().map(|(runner, _)| runner)
     }
 
     /// Fill the host field with an address chosen elsewhere in the app.
@@ -715,7 +721,7 @@ impl PortScanState {
 
     /// Start scanning the saved host with the selected group's ports. Any
     /// previous run is stopped first, so only one runner exists at a time.
-    pub fn start(&mut self) -> Result<(), String> {
+    pub fn start(&mut self, cleanup: BackgroundCleanup) -> Result<(), String> {
         self.stop();
         let ports = self
             .settings
@@ -735,20 +741,15 @@ impl PortScanState {
         self.target = None;
         self.last_error = None;
         start_elapsed_clock(&mut self.started_at, &mut self.elapsed_ms);
-        self.runner = Some(runner);
+        self.runner = Some((runner, cleanup));
         self.running = true;
         Ok(())
     }
 
-    /// Stop the run. Dropping the runner joins its workers, which leave at
-    /// their next task boundary, so this blocks for at most one probe timeout.
     pub fn stop(&mut self) {
-        if let Some(runner) = self.runner.as_ref() {
-            runner.stop();
-        }
+        retire(&mut self.runner, PortScanRunner::stop);
         self.running = false;
         settle_elapsed_clock(&mut self.started_at, &mut self.elapsed_ms);
-        self.runner = None;
     }
 
     /// Open the editor for a group, seeded with the ports it scans now.
@@ -847,15 +848,11 @@ impl PortScanState {
                     }
                 }
                 PortScanEvent::Done { .. } => {
-                    self.runner = None;
-                    self.running = false;
-                    settle_elapsed_clock(&mut self.started_at, &mut self.elapsed_ms);
+                    self.stop();
                 }
                 PortScanEvent::Failed { message } => {
-                    self.runner = None;
-                    self.running = false;
+                    self.stop();
                     self.last_error = Some(message);
-                    settle_elapsed_clock(&mut self.started_at, &mut self.elapsed_ms);
                 }
             }
         }
@@ -906,6 +903,7 @@ pub(in crate::features) struct NetworkToolsFeatureState {
     draft_backups: HashMap<NetworkToolKind, NetworkToolDraft>,
     config_windows: HashMap<NetworkToolKind, ConfigWindowEntry>,
     runtime: Option<NetworkToolsRuntime>,
+    cleanup: Option<BackgroundCleanup>,
     statuses: HashMap<NetworkToolKind, NetworkToolStatus>,
     generations: HashMap<NetworkToolKind, u64>,
     pending_operations: HashSet<NetworkToolKind>,
@@ -947,6 +945,7 @@ impl NetworkToolsFeatureState {
             draft_backups: HashMap::new(),
             config_windows: HashMap::new(),
             runtime,
+            cleanup: None,
             statuses: HashMap::new(),
             generations: HashMap::new(),
             pending_operations: HashSet::new(),
@@ -1072,7 +1071,20 @@ impl NetworkToolsFeatureState {
             .is_some_and(|revision| self.config_matches(kind, revision))
     }
 
+    pub(super) fn cleanup(&mut self, cx: &gpui::App) -> BackgroundCleanup {
+        self.cleanup
+            .get_or_insert_with(|| BackgroundCleanup::new(cx.background_executor().clone()))
+            .clone()
+    }
+
+    pub(in crate::features) fn take_cleanup(&mut self) -> Option<BackgroundCleanup> {
+        self.cleanup.take()
+    }
+
     pub(in crate::features) fn take_shutdown(&mut self) -> Option<std::thread::JoinHandle<()>> {
+        self.ping.stop_runner();
+        self.host_scan.stop();
+        self.port_scan.stop();
         // Disconnect before joining: reliable lifecycle sends may be waiting
         // for capacity while the UI is already closing.
         self.events.take();
@@ -1474,6 +1486,30 @@ mod tests {
 
     fn state() -> NetworkToolsFeatureState {
         NetworkToolsFeatureState::new(NetworkToolsSettings::default())
+    }
+
+    #[gpui::test]
+    fn retiring_a_run_disconnects_the_ui_before_background_cleanup(cx: &mut gpui::TestAppContext) {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+        struct Worker(Arc<AtomicBool>, Arc<AtomicBool>);
+        impl Drop for Worker {
+            fn drop(&mut self) {
+                self.1.store(true, Ordering::Release);
+            }
+        }
+        let cleanup = crate::thread_owner::BackgroundCleanup::new(cx.background_executor.clone());
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let dropped = Arc::new(AtomicBool::new(false));
+        let mut slot = Some((Worker(cancelled.clone(), dropped.clone()), cleanup.clone()));
+        super::retire(&mut slot, |worker| worker.0.store(true, Ordering::Release));
+        assert!(slot.is_none());
+        assert!(cancelled.load(Ordering::Acquire));
+        assert!(!dropped.load(Ordering::Acquire));
+        cx.foreground_executor().block_test(cleanup.drain());
+        assert!(dropped.load(Ordering::Acquire));
     }
 
     #[test]
