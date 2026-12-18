@@ -59,6 +59,11 @@ pub(in crate::features) struct OverlayFlags {
     quick_variable_open: bool,
     activity_menu_open: bool,
     modal_child_open: bool,
+    /// A dragged tab is previewing a dock zone over a pane.
+    ///
+    /// The preview is painted by this window, so a native page below it has to
+    /// step aside for the duration of the drag.
+    tab_dock_drop_open: bool,
     #[cfg(windows)]
     header_menu_open: bool,
     #[cfg(windows)]
@@ -99,6 +104,7 @@ impl OverlayFlags {
             quick_variable_open,
             activity_menu_open,
             modal_child_open,
+            tab_dock_drop_open,
             #[cfg(windows)]
             header_menu_open,
             #[cfg(windows)]
@@ -131,6 +137,7 @@ impl OverlayFlags {
             quick_variable_open,
             activity_menu_open,
             modal_child_open,
+            tab_dock_drop_open,
             #[cfg(windows)]
             header_menu_open,
             #[cfg(windows)]
@@ -940,6 +947,7 @@ impl NyaTermApp {
             quick_variable_open: self.commands.quick_variable_prompt().is_some(),
             activity_menu_open: self.shell.activity_bar_context_menu().is_some(),
             modal_child_open: self.modal_child_window_is_open_or_pending(),
+            tab_dock_drop_open: self.shell.terminal_window_drop_active(),
             #[cfg(windows)]
             header_menu_open: self.shell.header_status_menu_is_open(),
             #[cfg(windows)]
@@ -1619,6 +1627,32 @@ mod tests {
     use crate::models::{SessionLaunchConfig, SessionRuntimeMetadata, TabDockEdge, TabDockZone};
 
     use super::{fit_wallpaper_tile_size, wallpaper_tile_grid};
+
+    #[test]
+    fn a_dock_preview_hides_the_native_surface_under_it() {
+        use crate::features::test_support::app_with_visible_local_session;
+        use crate::models::TabDockZone;
+        use nyaterm_core::test_support::TestTempDir;
+        let root = TestTempDir::new("nyaterm-dock-preview-overlay");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, root.path(), "local");
+        app.update(&mut cx, |app, cx| {
+            assert!(!app.root_overlay_visibility(cx).obscures_native_surface());
+            // A page hosted as a native child cannot be painted over, so the
+            // drop preview drawn above it would be invisible. The zone holder
+            // only needs to name a leaf for this question.
+            assert!(
+                app.shell
+                    .set_terminal_window_drop("leaf-a".into(), TabDockZone::Center)
+            );
+            assert!(app.shell.terminal_window_drop_active());
+            assert!(app.root_overlay_visibility(cx).obscures_native_surface());
+            // Moving off the pane, dropping, or cancelling brings the page back.
+            assert!(app.shell.clear_terminal_window_drop());
+            assert!(!app.root_overlay_visibility(cx).obscures_native_surface());
+        });
+    }
 
     #[test]
     fn paste_review_and_terminal_actions_share_the_overlay_snapshot() {
