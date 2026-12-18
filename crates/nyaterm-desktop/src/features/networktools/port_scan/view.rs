@@ -365,7 +365,7 @@ impl PortScanWindow {
         let text = self.editor_input.read(cx).value(cx);
         let app = self.app.clone();
         let result = app.update(cx, |app, _| {
-            let Some(draft) = app.networktools.port_scan.draft.as_mut() else {
+            let Some(draft) = app.networktools.port_scan.edit_draft() else {
                 return Ok(());
             };
             add_ports(&mut draft.ports, &text)
@@ -385,7 +385,7 @@ impl PortScanWindow {
     fn remove_editor_port(&mut self, port: u16, cx: &mut Context<Self>) {
         let app = self.app.clone();
         app.update(cx, |app, _| {
-            if let Some(draft) = app.networktools.port_scan.draft.as_mut() {
+            if let Some(draft) = app.networktools.port_scan.edit_draft() {
                 remove_port(&mut draft.ports, port);
             }
         });
@@ -405,7 +405,7 @@ impl PortScanWindow {
             let Some(kind) = kind else {
                 return;
             };
-            if let Some(draft) = app.networktools.port_scan.draft.as_mut() {
+            if let Some(draft) = app.networktools.port_scan.edit_draft() {
                 restore_defaults(&mut draft.ports, kind);
             }
         });

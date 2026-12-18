@@ -339,7 +339,7 @@ impl NyaTermApp {
         next: PortScanSettings,
         cx: &mut Context<Self>,
     ) {
-        let revision = self.networktools.port_scan.settings_revision;
+        let revision = self.networktools.port_scan.advance_revision();
         let queued = self.submit_store_request(
             0,
             nyaterm_store::store_mutation(StoreDomain::Settings, move |store| {
@@ -361,6 +361,9 @@ impl NyaTermApp {
         outcome: Result<NetworkToolsSettings, nyaterm_store::StoreOperationError>,
         cx: &mut Context<Self>,
     ) {
+        if revision != self.networktools.port_scan.settings_revision {
+            return;
+        }
         match outcome {
             Ok(settings) => {
                 self.networktools
