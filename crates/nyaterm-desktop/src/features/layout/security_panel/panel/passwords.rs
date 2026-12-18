@@ -8,7 +8,7 @@ use crate::theme::ThemePalette;
 use crate::widgets::empty_panel;
 
 use super::drag::{security_drag_handle, security_sortable_row};
-use super::{security_auth_body_base, security_tab_toolbar};
+use super::security_auth_body_base;
 use crate::models::SecurityAuthTab;
 
 impl NyaTermApp {
@@ -19,23 +19,21 @@ impl NyaTermApp {
     ) -> gpui::Stateful<gpui::Div> {
         let compact = self.security_list_compact();
         let mut body = security_auth_body_base("security-passwords-body");
-        body = body.child(security_tab_toolbar(
-            palette,
-            t!("passwordManager.title"),
-            "security-add-password",
-            t!("passwordManager.add"),
-            self.security.password_editor().is_none(),
-            cx.listener(|this, _, window, cx| {
-                this.open_security_password_editor(None, window, cx);
-            }),
-        ));
-        if self.security.passwords().is_empty() {
-            body = body.child(empty_panel(
-                t!("passwordManager.noPasswords"),
-                self.theme_palette(),
+        let entries =
+            self.filtered_security_entries(self.security.passwords(), cx, |entry, matches| {
+                matches(&entry.name) || matches(&entry.username)
+            });
+        if entries.is_empty() {
+            return body.child(empty_panel(
+                if self.security.passwords().is_empty() {
+                    t!("passwordManager.noPasswords")
+                } else {
+                    t!("securityAuth.noMatches")
+                },
+                palette,
             ));
-        } else {
-            let entries = self.security.passwords().to_vec();
+        }
+        {
             let entry_count = entries.len();
             let mut rows = div()
                 .rounded_md()

@@ -76,6 +76,9 @@ impl NyaTermApp {
                     if !main_window && !editor_window {
                         return false;
                     }
+                    if main_window && this.try_focus_security_search(&event.keystroke, window, cx) {
+                        return true;
+                    }
                     let Some(invocation) = crate::shortcuts::resolve_shortcut_invocation(
                         &event.keystroke,
                         &event.context_stack,

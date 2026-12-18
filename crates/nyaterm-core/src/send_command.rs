@@ -138,6 +138,7 @@ pub fn parse_send_command_hex(value: &str) -> Result<Vec<u8>, String> {
 /// A shared payload plus line/pause boundaries, never one allocation per character.
 #[derive(Clone)]
 pub struct SendCommandPlan {
+    data_type: SendCommandDataType,
     bytes: Arc<[u8]>,
     lines: Arc<[usize]>,
     newlines: Arc<[(usize, usize)]>,
@@ -273,6 +274,7 @@ impl SendCommandPlan {
         lines.sort_unstable();
         lines.dedup();
         Self {
+            data_type: SendCommandDataType::Text,
             bytes: bytes.into(),
             lines: lines.into(),
             newlines: newlines.into(),
@@ -291,6 +293,7 @@ impl SendCommandPlan {
     pub fn hex(text: &str, mode: SendCommandMode, interval: Duration) -> Result<Self, String> {
         let bytes: Arc<[u8]> = parse_send_command_hex(text)?.into();
         Ok(Self {
+            data_type: SendCommandDataType::Hex,
             lines: vec![bytes.len()].into(),
             bytes,
             newlines: Arc::from([]),
@@ -318,6 +321,7 @@ impl SendCommandPlan {
             lines.push(bytes.len());
         }
         Self {
+            data_type: SendCommandDataType::Text,
             bytes: bytes.into(),
             lines: lines.into(),
             newlines: Arc::from([]),
@@ -330,6 +334,13 @@ impl SendCommandPlan {
             newline: 0,
             first: true,
             pending: None,
+        }
+    }
+
+    pub fn statistics(&self) -> SendCommandStatistics {
+        SendCommandStatistics {
+            bytes: self.bytes.len(),
+            units: self.unit_count() as usize,
         }
     }
 
@@ -357,7 +368,8 @@ impl SendCommandPlan {
             let available = limit - result.bytes.len();
             if current.end - current.start > available {
                 let mut split = current.start + available;
-                if !matches!(self.mode, SendCommandMode::Byte | SendCommandMode::Packet) {
+                if self.data_type == SendCommandDataType::Text && self.mode != SendCommandMode::Byte
+                {
                     while split > current.start
                         && self
                             .bytes

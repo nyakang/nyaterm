@@ -303,7 +303,7 @@ impl NyaTermApp {
             terminal_frame_pipeline.clone(),
             Some(recording_writer),
             settings.interaction_default_encoding.clone(),
-            settings.terminal_scrollback_lines.clamp(100, 100_000) as usize,
+            settings.terminal_scrollback_limit(),
         );
         stores.startup_restore.update(cx, |store, _| {
             store.set_loaded_open_tabs(open_tabs);
@@ -455,6 +455,7 @@ impl NyaTermApp {
                 security_secrets_unlocked,
                 "security ready".to_string(),
                 SecurityFeatureFocus {
+                    panel: cx.focus_handle(),
                     key_editor: cx.focus_handle(),
                     otp_editor: cx.focus_handle(),
                     password_editor: cx.focus_handle(),

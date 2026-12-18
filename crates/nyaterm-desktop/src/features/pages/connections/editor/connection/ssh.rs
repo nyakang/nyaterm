@@ -1161,6 +1161,24 @@ fn ssh_post_login(
                     fields,
                     cx,
                 ))
+                .child(editor_switch_row(
+                    palette,
+                    "connection-editor-post-login-escapes",
+                    t!("dialog.interpretEscapes"),
+                    editor.post_login_interpret_escapes,
+                    cx.listener(|this, _, _, cx| {
+                        this.toggle_connection_editor_flag(
+                            ConnectionEditorToggle::PostLoginInterpretEscapes,
+                            cx,
+                        );
+                    }),
+                ))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(gpui::rgb(palette.text_muted))
+                        .child(t!("dialog.escapeHint")),
+                )
                 .child(editor_stepper_field(
                     palette,
                     t!("dialog.postLoginDelay"),

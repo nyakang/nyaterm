@@ -9,7 +9,7 @@ use crate::theme::ThemePalette;
 use crate::widgets::empty_panel;
 
 use super::drag::{security_drag_handle, security_sortable_row};
-use super::{security_auth_body_base, security_tab_toolbar};
+use super::security_auth_body_base;
 use crate::models::SecurityAuthTab;
 
 impl NyaTermApp {
@@ -20,20 +20,21 @@ impl NyaTermApp {
     ) -> gpui::Stateful<gpui::Div> {
         let compact = self.security_list_compact();
         let mut body = security_auth_body_base("security-keys-body");
-        body = body.child(security_tab_toolbar(
-            palette,
-            t!("securityAuth.keyManagement"),
-            "security-add-key",
-            t!("securityAuth.addKey"),
-            self.security.key_editor().is_none(),
-            cx.listener(|this, _, window, cx| {
-                this.open_security_key_editor(None, window, cx);
-            }),
-        ));
-        if self.security.ssh_keys().is_empty() {
-            body = body.child(empty_panel(t!("securityAuth.noKeys"), self.theme_palette()));
-        } else {
-            let entries = self.security.ssh_keys().to_vec();
+        let entries =
+            self.filtered_security_entries(self.security.ssh_keys(), cx, |entry, matches| {
+                matches(&entry.name)
+            });
+        if entries.is_empty() {
+            return body.child(empty_panel(
+                if self.security.ssh_keys().is_empty() {
+                    t!("securityAuth.noKeys")
+                } else {
+                    t!("securityAuth.noMatches")
+                },
+                palette,
+            ));
+        }
+        {
             let entry_count = entries.len();
             let mut rows = div()
                 .rounded_md()

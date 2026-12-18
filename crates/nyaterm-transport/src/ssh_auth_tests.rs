@@ -31,6 +31,9 @@ enum Scenario {
     RestartFactor,
     IndependentInteractive,
     InteractiveOnly,
+    PasswordOrInteractive,
+    SilentInteractive,
+    OtpThenPassword,
     KeyPassword,
     KeyInteractivePassword,
     InteractivePassword,
@@ -64,6 +67,13 @@ impl server::Handler for Peer {
                 Scenario::InteractiveOnly | Scenario::InteractivePassword
             ) {
                 &[MethodKind::KeyboardInteractive]
+            } else if matches!(
+                self.scenario,
+                Scenario::PasswordOrInteractive
+                    | Scenario::SilentInteractive
+                    | Scenario::OtpThenPassword
+            ) {
+                &[MethodKind::Password, MethodKind::KeyboardInteractive]
             } else if matches!(
                 self.scenario,
                 Scenario::KeyOnly
@@ -101,14 +111,16 @@ impl server::Handler for Peer {
             {
                 server::Auth::Accept
             }
-            Scenario::InteractivePassword
+            Scenario::InteractivePassword | Scenario::OtpThenPassword
                 if self.interactive_factor > 0 && password == "second" =>
             {
                 server::Auth::Accept
             }
             Scenario::RepeatedPassword => reject(&[MethodKind::Password], true),
             Scenario::AlternatingFactors => reject(&[MethodKind::KeyboardInteractive], true),
-            Scenario::Password if password == "new" => server::Auth::Accept,
+            Scenario::Password | Scenario::SilentInteractive if password == "new" => {
+                server::Auth::Accept
+            }
             Scenario::SwitchKey => reject(&[MethodKind::PublicKey], false),
             Scenario::PasswordFallback
             | Scenario::RejectOtp
@@ -188,6 +200,13 @@ impl server::Handler for Peer {
         _: &str,
         response: Option<server::Response<'_>>,
     ) -> Result<server::Auth, Self::Error> {
+        if matches!(self.scenario, Scenario::SilentInteractive) {
+            self.seen.lock().unwrap().push("interactive".into());
+            return Ok(reject(
+                &[MethodKind::Password, MethodKind::KeyboardInteractive],
+                false,
+            ));
+        }
         if let Some(mut response) = response {
             let value = response.next().unwrap();
             let value = String::from_utf8(value.to_vec()).unwrap();
@@ -203,7 +222,10 @@ impl server::Handler for Peer {
             {
                 return Ok(reject(&[MethodKind::Password], true));
             }
-            if matches!(self.scenario, Scenario::InteractivePassword) && value == "new" {
+            if matches!(
+                (self.scenario, value.as_str()),
+                (Scenario::InteractivePassword, "new") | (Scenario::OtpThenPassword, "test-code")
+            ) {
                 self.interactive_factor += 1;
                 return Ok(reject(&[MethodKind::Password], true));
             }
@@ -220,7 +242,9 @@ impl server::Handler for Peer {
             Ok(
                 if matches!(
                     self.scenario,
-                    Scenario::PasswordFallback | Scenario::InteractiveOnly
+                    Scenario::PasswordFallback
+                        | Scenario::InteractiveOnly
+                        | Scenario::PasswordOrInteractive
                 ) && value == "new"
                     || matches!(self.scenario, Scenario::KeyOtp) && value == "test-code"
                     || matches!(
@@ -241,6 +265,7 @@ impl server::Handler for Peer {
                     if matches!(
                         self.scenario,
                         Scenario::KeyOtp
+                            | Scenario::OtpThenPassword
                             | Scenario::KeyOtpReject
                             | Scenario::IndependentInteractive
                     ) {
@@ -450,7 +475,10 @@ async fn configured_password_counts_towards_three_attempts_and_updates_reason() 
     )
     .await;
     assert!(!success);
-    assert_eq!(seen.len(), 3);
+    assert_eq!(
+        seen,
+        ["none", "password:old", "password:wrong1", "password:wrong2"]
+    );
     let requests = provider.requests.lock().unwrap();
     assert_eq!(
         requests
@@ -484,6 +512,135 @@ async fn interactive_only_server_does_not_receive_an_unsupported_password_submis
         *provider.completions.lock().unwrap(),
         [Some(vec!["response-1".into()])]
     );
+}
+
+#[tokio::test]
+async fn password_goes_through_keyboard_interactive_when_the_server_offers_both() {
+    let (success, provider, seen) =
+        run(Scenario::PasswordOrInteractive, None, vec![password("new")]).await;
+    assert!(success);
+    assert_eq!(seen, ["none", "interactive:new"]);
+    assert_eq!(
+        *provider.completions.lock().unwrap(),
+        [Some(vec!["response-1".into()])]
+    );
+}
+
+#[tokio::test]
+async fn configured_password_goes_through_keyboard_interactive_when_the_server_offers_both() {
+    let (success, provider, seen) =
+        run(Scenario::PasswordOrInteractive, Some("new"), Vec::new()).await;
+    assert!(success);
+    assert_eq!(seen, ["none", "interactive:new"]);
+    assert!(provider.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn configured_password_uses_the_password_method_when_keyboard_interactive_asks_nothing() {
+    let (success, provider, seen) = run(Scenario::SilentInteractive, Some("new"), Vec::new()).await;
+    assert!(success);
+    assert_eq!(seen, ["none", "interactive", "password:new"]);
+    assert!(provider.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn runtime_password_uses_the_password_method_when_keyboard_interactive_asks_nothing() {
+    let (success, provider, seen) =
+        run(Scenario::SilentInteractive, None, vec![password("new")]).await;
+    assert!(success);
+    assert_eq!(seen, ["none", "interactive", "password:new"]);
+    assert_eq!(provider.requests.lock().unwrap().len(), 1);
+    assert_eq!(
+        *provider.completions.lock().unwrap(),
+        [Some(vec!["response-1".into()])]
+    );
+}
+
+#[tokio::test]
+async fn otp_first_uses_configured_password_without_a_credential_prompt_provider() {
+    struct TestOtp;
+    impl crate::SshOtpProvider for TestOtp {
+        fn request_otp_code(&self, _: &str) -> Result<Option<String>, String> {
+            Ok(Some("test-code".into()))
+        }
+    }
+    let config = SshSessionConfig {
+        password: Some("second".into()),
+        otp_id: Some("fixture".into()),
+        auto_fill_otp: true,
+        otp_provider: Some(Arc::new(TestOtp)),
+        ..Default::default()
+    };
+    let (success, _, seen) =
+        run_with_config(Scenario::OtpThenPassword, config, vec![], false, None).await;
+    assert!(success);
+    assert_eq!(seen, ["none", "interactive:test-code", "password:second"]);
+}
+
+#[tokio::test]
+async fn otp_first_preserves_the_runtime_password_save_request() {
+    let (success, provider, seen) =
+        run(Scenario::OtpThenPassword, None, vec![password("second")]).await;
+    assert!(success);
+    assert_eq!(seen, ["none", "interactive:test-code", "password:second"]);
+    assert_eq!(provider.requests.lock().unwrap().len(), 1);
+    assert_eq!(
+        *provider.completions.lock().unwrap(),
+        [Some(vec!["response-1".into()])]
+    );
+}
+
+#[tokio::test]
+async fn otp_first_retries_only_the_rejected_password_without_saving_it() {
+    let (success, provider, seen) = run(
+        Scenario::OtpThenPassword,
+        None,
+        vec![password("wrong"), password("second")],
+    )
+    .await;
+    assert!(success);
+    assert_eq!(
+        seen,
+        [
+            "none",
+            "interactive:test-code",
+            "password:wrong",
+            "password:second"
+        ]
+    );
+    let requests = provider.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].stage, SshAuthenticationStage::AdditionalFactor);
+    assert_eq!(requests[1].prompt.attempt, 2);
+    assert_eq!(
+        requests[1].prompt.reason,
+        SshCredentialPromptReason::PasswordRejected
+    );
+    assert!(requests[1].accepted_response_ids.is_empty());
+    assert_eq!(*provider.completions.lock().unwrap(), [Some(vec![])]);
+}
+
+#[tokio::test]
+async fn otp_first_counts_the_configured_password_towards_three_attempts() {
+    let (success, provider, seen) = run(
+        Scenario::OtpThenPassword,
+        Some("wrong1"),
+        vec![password("wrong2"), password("wrong3"), password("second")],
+    )
+    .await;
+    assert!(!success);
+    assert_eq!(
+        seen,
+        [
+            "none",
+            "interactive:test-code",
+            "password:wrong1",
+            "password:wrong2",
+            "password:wrong3"
+        ]
+    );
+    assert_eq!(provider.requests.lock().unwrap().len(), 2);
+    assert_eq!(*provider.completions.lock().unwrap(), [None]);
 }
 
 #[tokio::test]

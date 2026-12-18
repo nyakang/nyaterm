@@ -319,7 +319,7 @@ fn settings_owner_clamps_terminal_and_remote_transitions() {
     state.summary.ui_process_manager_interval = 3;
     state.summary.ui_docker_manager_interval = 120;
 
-    state.set_terminal_scrollback_lines(0);
+    state.set_terminal_scrollback_lines(1);
     state.set_terminal_keep_alive_interval(700);
     state.set_remote_stats_interval(0);
     state.set_process_manager_interval(0);

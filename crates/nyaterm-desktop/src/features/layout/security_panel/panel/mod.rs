@@ -1,14 +1,10 @@
 use rust_i18n::t;
 
-use gpui::{
-    App, ClickEvent, Context, FontWeight, IntoElement, SharedString, Window, div, prelude::*, px,
-    rgb,
-};
+use gpui::{Context, IntoElement, KeyDownEvent, MouseButton, div, prelude::*, px};
 use nyaterm_ui::{NyaScrollable, NyaTabItem, NyaTabs};
 
 use crate::features::NyaTermApp;
 use crate::models::{NavItem, PanelSide, SecurityAuthTab};
-use crate::theme::ThemePalette;
 
 mod credentials;
 mod drag;
@@ -16,6 +12,7 @@ mod keys;
 mod known_hosts;
 mod otp;
 mod passwords;
+mod search;
 
 const SECURITY_LIST_HORIZONTAL_PADDING: f32 = 24.;
 const SECURITY_LIST_COMPACT_BREAKPOINT: f32 = 224.;
@@ -67,12 +64,27 @@ impl NyaTermApp {
             }));
 
         div()
+            .track_focus(&self.security.panel_focus)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    if !this.security.panel_focus.contains_focused(window, cx) {
+                        window.focus(&this.security.panel_focus, cx);
+                    }
+                }),
+            )
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.try_focus_security_search(&event.keystroke, window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .size_full()
             .relative()
             .flex()
             .flex_col()
             .bg(self.shell_transparent_color(palette.surface))
             .child(div().px_3().pt_3().pb_0().flex().flex_col().child(tabs))
+            .child(self.security_toolbar(cx))
             .child(body)
             .when(
                 matches!(
@@ -128,40 +140,8 @@ fn security_auth_body_base(id: &'static str) -> gpui::Stateful<gpui::Div> {
         .flex_col()
         .gap_2()
         .px_3()
-        .pt_3()
+        .pt_2()
         .pb_3()
-}
-
-fn security_tab_toolbar(
-    palette: ThemePalette,
-    title: impl Into<SharedString>,
-    add_id: impl Into<String>,
-    add_label: impl Into<SharedString>,
-    enabled: bool,
-    on_add: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> gpui::Div {
-    let title: SharedString = title.into();
-    let add_label: SharedString = add_label.into();
-    div()
-        .flex_none()
-        .h(px(28.))
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .child(
-            div()
-                .text_xs()
-                .font_weight(FontWeight(600.))
-                .text_color(rgb(palette.text))
-                .child(title),
-        )
-        .child(
-            nyaterm_ui::NyaIconButton::new(add_id.into(), "icons/plus.svg")
-                .tooltip(add_label)
-                .disabled(!enabled)
-                .on_click(on_add),
-        )
 }
 
 #[cfg(test)]

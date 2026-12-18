@@ -58,8 +58,47 @@ struct SendCommandTab {
 struct SendCommandComposerState {
     text_draft: String,
     text_statistics: TextSendStatistics,
+    script_statistics: std::cell::RefCell<
+        Vec<(
+            SendCommandMode,
+            SendCommandLineEnding,
+            SendCommandStatistics,
+        )>,
+    >,
     provenance: DraftProvenance,
     hex: Entity<NyaHexEditorState>,
+}
+
+impl SendCommandComposerState {
+    fn set_text(&mut self, text: String) {
+        self.text_statistics = TextSendStatistics::from_text(&text);
+        self.script_statistics.get_mut().clear();
+        self.text_draft = text;
+    }
+
+    fn script_statistics(
+        &self,
+        mode: SendCommandMode,
+        ending: SendCommandLineEnding,
+    ) -> SendCommandStatistics {
+        use nyaterm_core::send_command::{SendCommandPlan, TextInterpretation};
+
+        // Mixed serial and shell targets can use different endings in the same frame.
+        let mut cache = self.script_statistics.borrow_mut();
+        if let Some((_, _, stats)) = cache.iter().find(|(m, e, _)| (*m, *e) == (mode, ending)) {
+            return *stats;
+        }
+        let stats = SendCommandPlan::text(
+            &self.text_draft,
+            mode,
+            ending,
+            TextInterpretation::Script,
+            std::time::Duration::ZERO,
+        )
+        .statistics();
+        cache.push((mode, ending, stats));
+        stats
+    }
 }
 
 /// How the payload is interpreted and delivered.
@@ -67,6 +106,7 @@ struct SendCommandComposerState {
 struct SendCommandOptionsState {
     data_type: SendCommandDataType,
     text_mode: SendCommandMode,
+    interpret_escapes: bool,
     hex_mode: SendCommandMode,
     line_ending: SendCommandLineEnding,
     target: SendCommandTarget,
@@ -98,6 +138,7 @@ pub(in crate::features) struct SendCommandPresentationState {
     pub hex: Entity<NyaHexEditorState>,
     pub viewport_width: f32,
     pub data_type: SendCommandDataType,
+    pub interpret_escapes: bool,
     pub mode: SendCommandMode,
     pub line_ending: SendCommandLineEnding,
     pub target: SendCommandTarget,
@@ -172,6 +213,7 @@ impl SendCommandFeatureState {
             hex: self.active().composer.hex.clone(),
             viewport_width: self.viewport_width,
             data_type: self.active().options.data_type,
+            interpret_escapes: self.active().options.interpret_escapes,
             mode: self.active().options.mode(),
             line_ending: self.active().options.line_ending,
             target: self.active().options.target.clone(),
@@ -222,8 +264,7 @@ impl SendCommandFeatureState {
         let text = std::str::from_utf8(self.active().composer.hex.read(cx).document().bytes())
             .map_err(|_| ())?
             .to_owned();
-        self.active_mut().composer.text_statistics = TextSendStatistics::from_text(&text);
-        self.active_mut().composer.text_draft = text.to_string();
+        self.active_mut().composer.set_text(text);
         self.active_mut().composer.provenance = DraftProvenance::default();
         self.set_data_type(SendCommandDataType::Text);
         Ok(())
@@ -273,8 +314,7 @@ impl SendCommandFeatureState {
     pub(in crate::features) fn clear_draft(&mut self, cx: &mut App) {
         match self.active_mut().options.data_type {
             SendCommandDataType::Text => {
-                self.active_mut().composer.text_draft.clear();
-                self.active_mut().composer.text_statistics = TextSendStatistics::default();
+                self.active_mut().composer.set_text(String::new());
                 self.active_mut().composer.provenance = DraftProvenance::default();
             }
             SendCommandDataType::Hex => self
@@ -318,8 +358,7 @@ impl SendCommandFeatureState {
         if self.active_mut().composer.text_draft != text {
             self.active_mut().composer.provenance.edit(text.is_empty());
         }
-        self.active_mut().composer.text_statistics = TextSendStatistics::from_text(&text);
-        self.active_mut().composer.text_draft = text;
+        self.active_mut().composer.set_text(text);
     }
 
     pub(in crate::features) fn fill_plugin_draft(
@@ -333,8 +372,7 @@ impl SendCommandFeatureState {
             .composer
             .provenance
             .fill(origin, replace, empty);
-        self.active_mut().composer.text_statistics = TextSendStatistics::from_text(&text);
-        self.active_mut().composer.text_draft = text;
+        self.active_mut().composer.set_text(text);
     }
 
     pub(in crate::features) fn draft_for_send(&self, append_enter: bool, cx: &App) -> String {
@@ -394,10 +432,14 @@ impl SendCommandFeatureState {
                 },
             })
         } else {
-            Ok(self.active().composer.text_statistics.for_delivery(
-                self.active().options.mode(),
-                crate::send_command::target_line_ending(kind, self.active().options.line_ending),
-            ))
+            let tab = self.active();
+            let ending = crate::send_command::target_line_ending(kind, tab.options.line_ending);
+            let mode = tab.options.mode();
+            Ok(if tab.options.interpret_escapes {
+                tab.composer.script_statistics(mode, ending)
+            } else {
+                tab.composer.text_statistics.for_delivery(mode, ending)
+            })
         }
     }
 
@@ -424,7 +466,11 @@ impl SendCommandFeatureState {
                     session_kind,
                     self.active().options.line_ending,
                 ),
-                TextInterpretation::Plain,
+                if self.active().options.interpret_escapes {
+                    TextInterpretation::Script
+                } else {
+                    TextInterpretation::Plain
+                },
                 interval,
             )),
         }
@@ -668,14 +714,22 @@ impl SendCommandFeatureState {
         Some(self.reset_default_interval())
     }
 
+    pub(in crate::features) fn set_interpret_escapes(&mut self, enabled: bool) {
+        if !self.active_is_sending() && self.active().options.data_type == SendCommandDataType::Text
+        {
+            self.active_mut().options.interpret_escapes = enabled;
+        }
+    }
+
     pub(in crate::features) fn set_mode(&mut self, mode: SendCommandMode) -> Option<String> {
         if self.active_is_sending() {
             return None;
         }
         match (self.active_mut().options.data_type, mode) {
-            (SendCommandDataType::Text, SendCommandMode::Line | SendCommandMode::Character) => {
-                self.active_mut().options.text_mode = mode
-            }
+            (
+                SendCommandDataType::Text,
+                SendCommandMode::Packet | SendCommandMode::Line | SendCommandMode::Character,
+            ) => self.active_mut().options.text_mode = mode,
             (SendCommandDataType::Hex, SendCommandMode::Byte | SendCommandMode::Packet) => {
                 self.active_mut().options.hex_mode = mode
             }
@@ -756,7 +810,7 @@ impl SendCommandOptionsState {
     fn apply_default_interval(&mut self) {
         self.interval_ms = match (self.data_type, self.mode()) {
             (SendCommandDataType::Hex, SendCommandMode::Byte) => 20,
-            (SendCommandDataType::Hex, _) => 0,
+            (_, SendCommandMode::Packet) | (SendCommandDataType::Hex, _) => 0,
             (SendCommandDataType::Text, SendCommandMode::Line) => 1_000,
             (SendCommandDataType::Text, _) => 20,
         };

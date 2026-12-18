@@ -53,6 +53,7 @@ fn directory_inheritance_requires_an_ordinary_known_shell_without_post_login_com
         assert!(!supports_directory_inheritance(&config, dialect));
     }
     config.post_login = Some(ConnectionPostLogin {
+        interpret_escapes: false,
         enabled: true,
         command: "tmux attach".into(),
         delay_ms: 0,
@@ -107,6 +108,7 @@ fn duplicate_and_multiplex_freeze_source_directory_and_keep_explicit_commands() 
                                 unreachable!()
                             };
                             config.post_login = Some(ConnectionPostLogin {
+                                interpret_escapes: false,
                                 enabled: true,
                                 command: "sudo -i".into(),
                                 delay_ms: 0,

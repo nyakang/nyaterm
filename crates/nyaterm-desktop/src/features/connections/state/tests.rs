@@ -2612,6 +2612,7 @@ fn connection_editor_state_with_secret_draft() -> ConnectionEditorState {
         telnet_auto_login_failure_prompt_regex: String::new(),
         telnet_auto_login_max_retries: "0".to_string(),
         post_login_enabled: false,
+        post_login_interpret_escapes: false,
         post_login_command: String::new(),
         post_login_delay_ms: "1000".to_string(),
         recording: None,

@@ -28,6 +28,7 @@ pub(in crate::features) struct SecurityFeatureState {
     credential_access_generation: u64,
     password_send_sequence: u64,
     pending_password_send: Option<u64>,
+    pub(in crate::features) panel_focus: FocusHandle,
     auth_tab: SecurityAuthTab,
     editors: SecurityEditorState,
     revealed: SecurityRevealedState,
@@ -89,6 +90,7 @@ impl SecurityCatalogState {
 
 /// Focus handles the security panel needs at construction time.
 pub(in crate::features) struct SecurityFeatureFocus {
+    pub panel: FocusHandle,
     pub key_editor: FocusHandle,
     pub otp_editor: FocusHandle,
     pub password_editor: FocusHandle,
@@ -208,6 +210,7 @@ impl SecurityFeatureState {
             credential_access_generation: 0,
             password_send_sequence: 0,
             pending_password_send: None,
+            panel_focus: focus.panel,
             auth_tab: SecurityAuthTab::Keys,
             editors: SecurityEditorState {
                 key: None,
@@ -480,6 +483,10 @@ impl SecurityFeatureState {
 
     pub(in crate::features) fn unlock_error(&self) -> Option<&str> {
         self.unlock.error.as_deref()
+    }
+
+    pub(in crate::features) fn pending_unlock_action(&self) -> Option<&SecurityUnlockAction> {
+        self.unlock.pending_action.as_ref()
     }
 
     pub(in crate::features) fn set_pending_unlock_action(
@@ -1608,6 +1615,7 @@ mod tests {
             true,
             "ready".to_string(),
             SecurityFeatureFocus {
+                panel: focus(),
                 key_editor: focus(),
                 otp_editor: focus(),
                 password_editor: focus(),

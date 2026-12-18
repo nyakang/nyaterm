@@ -366,6 +366,7 @@ pub(in crate::features) fn batch_field_in_kind(
         | BatchFieldKey::X11
         | BatchFieldKey::AgentForwarding
         | BatchFieldKey::PostLoginEnabled
+        | BatchFieldKey::PostLoginInterpretEscapes
         | BatchFieldKey::PostLoginCommand
         | BatchFieldKey::PostLoginDelay
         | BatchFieldKey::SshAlgorithmMode
@@ -1222,6 +1223,17 @@ pub(in crate::features) fn field_display_value(
                     .post_login
                     .as_ref()
                     .is_some_and(|login| login.enabled),
+            ))
+        }
+        BatchFieldKey::PostLoginInterpretEscapes => {
+            if !is_ssh {
+                return None;
+            }
+            Some(bool_text(
+                connection
+                    .post_login
+                    .as_ref()
+                    .is_some_and(|login| login.interpret_escapes),
             ))
         }
         BatchFieldKey::PostLoginCommand => {

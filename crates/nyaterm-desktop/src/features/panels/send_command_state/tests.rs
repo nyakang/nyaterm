@@ -447,3 +447,48 @@ fn concurrent_send_tabs_keep_progress_cancel_and_stale_completion_independent() 
         assert!(!state.is_sending());
     });
 }
+
+#[test]
+fn script_statistics_follow_mode_target_and_tab_draft() {
+    use nyaterm_transport::SessionKind;
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = send_command_state(&cx);
+    cx.update(|cx| {
+        let first = state.active_id();
+        state.apply_draft("a\\r\\p\n中\\t".into());
+        assert!(!state.presentation(cx).interpret_escapes);
+        state.set_interpret_escapes(true);
+        for mode in [
+            SendCommandMode::Packet,
+            SendCommandMode::Line,
+            SendCommandMode::Character,
+        ] {
+            state.set_mode(mode).unwrap();
+            for kind in [SessionKind::Ssh, SessionKind::Serial] {
+                let stats = state.payload_statistics(Some(kind), cx).unwrap();
+                let plan = state
+                    .build_plan(&state.draft_for_send(false, cx), Some(kind), cx)
+                    .unwrap();
+                assert_eq!(stats, plan.statistics());
+                assert_eq!(
+                    stats.bytes,
+                    if mode == SendCommandMode::Line {
+                        if kind == SessionKind::Serial { 8 } else { 7 }
+                    } else {
+                        6
+                    }
+                );
+            }
+        }
+        state.apply_draft(r"\n".into());
+        assert_eq!(state.payload_statistics(None, cx).unwrap().bytes, 1);
+        state.duplicate_tab(first, cx).unwrap();
+        assert!(state.presentation(cx).interpret_escapes);
+        state.add_tab(cx);
+        assert!(!state.presentation(cx).interpret_escapes);
+        state.switch_tab(first);
+        state.set_interpret_escapes(false);
+        assert_eq!(state.payload_statistics(None, cx).unwrap().bytes, 2);
+    });
+}

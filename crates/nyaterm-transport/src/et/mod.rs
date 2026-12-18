@@ -68,11 +68,7 @@ impl EtTransport {
         let worker_events = events.clone();
         let id = info.id.clone();
         let worker_cancel = cancel.clone();
-        let post_login = config
-            .ssh
-            .post_login
-            .clone()
-            .filter(|command| command.enabled && !command.command.trim().is_empty());
+        let post_login = config.ssh.post_login.clone();
         let login_handle = handle.clone();
         let worker = nyaterm_core::runtime::worker::spawn(format!("et-{}", info.id), move || {
             let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
@@ -82,32 +78,30 @@ impl EtTransport {
             runtime.block_on(async move {
                 let delivery = async {
                     let mut ready_tx = Some(ready_tx);
-                    let mut post_login = post_login;
+                    let mut post_login = crate::post_login::PostLogin::new(post_login);
                     let mut login_deadline = None;
                     loop {
                         let event = tokio::select! {
                             _ = worker_cancel.cancelled() => break,
                             event = output.recv() => event,
                             _ = async { if let Some(deadline) = login_deadline { tokio::time::sleep_until(deadline).await } else { std::future::pending::<()>().await } } => {
-                                if let Some(command) = post_login.take() {
-                                    let mut text = command.command.replace("\r\n", "\r").replace('\n', "\r"); if !text.ends_with('\r') { text.push('\r'); }
-                                    if login_handle.write(text.as_bytes()).is_err() {
-                                        worker_events.push_async(SessionEvent::Notice { session_id: id.clone(), notice: SessionNotice::EtInputRejected }).await;
-                                    }
+                                if login_handle.write(&post_login.take_bytes()).is_err() {
+                                    post_login.cancel();
+                                    worker_events.push_async(SessionEvent::Notice { session_id: id.clone(), notice: SessionNotice::EtInputRejected }).await;
                                 }
-                                login_deadline = None;
+                                login_deadline = post_login.delay().map(|delay| tokio::time::Instant::now() + delay);
                                 continue;
                             }
                         };
                         let Some(event) = event else { break; };
                         let mapped = match event {
                             Event::Online => {
-                                if let Some(tx) = ready_tx.take() { let _ = tx.send(Ok(())); if let Some(command) = &post_login { login_deadline = Some(tokio::time::Instant::now() + Duration::from_millis(command.delay_ms)); } }
+                                if let Some(tx) = ready_tx.take() { let _ = tx.send(Ok(())); login_deadline = post_login.delay().map(|delay| tokio::time::Instant::now() + delay); }
                                 SessionEvent::Notice { session_id: id.clone(), notice: SessionNotice::EtNetwork { online: true } }
                             }
                             Event::Output(data) => SessionEvent::Output { session_id: id.clone(), data },
                             Event::Reconnecting => SessionEvent::Notice { session_id: id.clone(), notice: SessionNotice::EtNetwork { online: false } },
-                            Event::HistoryReset => { post_login = None; login_deadline = None; SessionEvent::Notice { session_id: id.clone(), notice: SessionNotice::EtHistoryReset } },
+                            Event::HistoryReset => { post_login.cancel(); login_deadline = None; SessionEvent::Notice { session_id: id.clone(), notice: SessionNotice::EtHistoryReset } },
                             Event::Failed(error) => {
                                 if let Some(tx) = ready_tx.take() { let _ = tx.send(Err(error.to_string())); }
                                 SessionEvent::Exited { session_id: id.clone(), reason: error.to_string() }

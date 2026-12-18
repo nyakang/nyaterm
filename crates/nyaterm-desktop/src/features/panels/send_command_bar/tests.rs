@@ -985,3 +985,38 @@ fn command_send_bar_exposes_shortcut_hints_broadcast_state_and_wheel_tab_scroll(
         assert!(broadcast_state.action_hint.contains(send_shortcut()));
     });
 }
+
+#[test]
+fn command_send_payload_menu_toggles_escapes_only_for_idle_text_tabs() {
+    use crate::features::test_support::{
+        app_with_visible_local_session, session_focus_test_window,
+    };
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let root = TestTempDir::new("nyaterm-send-escape-menu");
+    let app = app_with_visible_local_session(&mut cx, root.path(), "local");
+    let escape_item = |app: &NyaTermApp, cx: &mut Context<NyaTermApp>| {
+        let state = app.send_command_bar_view_state(cx);
+        app.send_command_payload_menu(&state, cx)
+            .into_iter()
+            .find(|item| item.test_label() == rust_i18n::t!("dialog.interpretEscapes").as_ref())
+    };
+    let handler = app.update(&mut cx, |app, cx| {
+        app.sync_component_theme(cx);
+        let item = escape_item(app, cx).unwrap();
+        assert!(!item.test_checked());
+        item.test_on_click().cloned().unwrap()
+    });
+    let window = session_focus_test_window(&mut cx, &app);
+    window.update(|window, cx| handler(&gpui::ClickEvent::default(), window, cx));
+    app.update(&mut cx, |app, cx| {
+        assert!(escape_item(app, cx).unwrap().test_checked());
+        app.send_command.set_data_type(SendCommandDataType::Hex);
+        assert!(escape_item(app, cx).is_none());
+        app.send_command.set_data_type(SendCommandDataType::Text);
+        app.send_command.begin_send(1);
+        let item = escape_item(app, cx).unwrap();
+        assert!(item.test_checked());
+        assert!(item.test_presentation().3);
+    });
+}

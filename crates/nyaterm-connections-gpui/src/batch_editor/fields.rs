@@ -63,6 +63,7 @@ pub enum BatchFieldKey {
     X11,
     AgentForwarding,
     PostLoginEnabled,
+    PostLoginInterpretEscapes,
     PostLoginCommand,
     PostLoginDelay,
     SshAlgorithmMode,
@@ -220,6 +221,7 @@ impl BatchFieldKey {
             Self::X11 => "x11",
             Self::AgentForwarding => "agent-forwarding",
             Self::PostLoginEnabled => "post-login-enabled",
+            Self::PostLoginInterpretEscapes => "post-login-interpret-escapes",
             Self::PostLoginCommand => "post-login-command",
             Self::PostLoginDelay => "post-login-delay",
             Self::SshAlgorithmMode => "ssh-algorithm-mode",
@@ -389,6 +391,7 @@ impl BatchFieldKey {
             Self::X11 => "dialog.x11Forwarding",
             Self::AgentForwarding => "dialog.sshAgentForwarding",
             Self::PostLoginEnabled => "dialog.enabled",
+            Self::PostLoginInterpretEscapes => "dialog.interpretEscapes",
             Self::PostLoginCommand => "dialog.postLoginCommandContent",
             Self::PostLoginDelay => "dialog.postLoginDelay",
             Self::SshAlgorithmMode => "dialog.algorithmMode",
@@ -518,6 +521,7 @@ impl BatchFieldKey {
                 | Self::X11
                 | Self::AgentForwarding
                 | Self::PostLoginEnabled
+                | Self::PostLoginInterpretEscapes
                 | Self::RdpUseNla
                 | Self::RdpAdminSession
                 | Self::OtpAutoFill
@@ -561,7 +565,7 @@ impl BatchFieldKey {
 
 /// Fields the batch editor writes. Each one keeps its connection-editor
 /// position; the connection editor labels stay in place for the rest.
-pub const EDITABLE_FIELDS: [BatchFieldKey; 145] = [
+pub const EDITABLE_FIELDS: [BatchFieldKey; 146] = [
     BatchFieldKey::EtServerPath,
     BatchFieldKey::MoshServerPath,
     BatchFieldKey::EtTcpHost,
@@ -605,6 +609,7 @@ pub const EDITABLE_FIELDS: [BatchFieldKey; 145] = [
     BatchFieldKey::X11,
     BatchFieldKey::AgentForwarding,
     BatchFieldKey::PostLoginEnabled,
+    BatchFieldKey::PostLoginInterpretEscapes,
     BatchFieldKey::PostLoginCommand,
     BatchFieldKey::PostLoginDelay,
     BatchFieldKey::SshAlgorithmMode,
@@ -809,9 +814,10 @@ impl BatchFieldKey {
             | Self::AgentStoredKeys
             | Self::AgentPolicy
             | Self::AgentEndpoints => ConnectionEditorSection::Forwarding,
-            Self::PostLoginEnabled | Self::PostLoginCommand | Self::PostLoginDelay => {
-                ConnectionEditorSection::PostLogin
-            }
+            Self::PostLoginEnabled
+            | Self::PostLoginInterpretEscapes
+            | Self::PostLoginCommand
+            | Self::PostLoginDelay => ConnectionEditorSection::PostLogin,
             Self::SshAlgorithmMode
             | Self::SshKex
             | Self::SshCiphers

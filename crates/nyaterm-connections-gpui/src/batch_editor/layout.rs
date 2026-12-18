@@ -307,6 +307,10 @@ const SSH_POST_LOGIN: &[BatchRowSpec] = &[
     ),
     row(
         BatchRowLayout::Stack,
+        &[spec(BatchFieldKey::PostLoginInterpretEscapes)],
+    ),
+    row(
+        BatchRowLayout::Stack,
         &[spec(BatchFieldKey::PostLoginCommand)],
     ),
     row(

@@ -303,19 +303,23 @@ impl NyaTermApp {
         remote_path: String,
         cx: &mut Context<Self>,
     ) {
-        if !matches!(
-            kind,
-            TransferPathPromptKind::UploadFile
-                | TransferPathPromptKind::UploadDirectory
-                | TransferPathPromptKind::UploadDirectoryContents
-        ) {
-            self.report_browser_transfer_error(
-                "upload",
-                &FileTransferEntryError::InvalidDestination.into(),
-                cx,
-            );
-            return;
-        }
+        let (files, status) = match kind {
+            TransferPathPromptKind::UploadFile => (true, t!("fileExplorer.uploadSelectingFiles")),
+            TransferPathPromptKind::UploadDirectory => {
+                (false, t!("fileExplorer.uploadSelectingDirectories"))
+            }
+            TransferPathPromptKind::UploadDirectoryContents => {
+                (false, t!("fileExplorer.uploadSelectingDirectoryContents"))
+            }
+            TransferPathPromptKind::DownloadDirectory => {
+                self.report_browser_transfer_error(
+                    "upload",
+                    &FileTransferEntryError::InvalidDestination.into(),
+                    cx,
+                );
+                return;
+            }
+        };
         if self.transfer.path_prompt_is_open() {
             self.report_browser_transfer_error(
                 "path-picker",
@@ -342,21 +346,16 @@ impl NyaTermApp {
             self.sftp_transfer_options(),
         );
 
-        let options = match kind {
-            TransferPathPromptKind::UploadFile => PathPromptOptions {
-                files: true,
-                directories: false,
-                multiple: true,
-                prompt: Some(SharedString::from("Select upload files")),
-            },
-            TransferPathPromptKind::UploadDirectory
-            | TransferPathPromptKind::UploadDirectoryContents => PathPromptOptions {
-                files: false,
-                directories: true,
-                multiple: true,
-                prompt: Some(SharedString::from("Select upload directories")),
-            },
-            TransferPathPromptKind::DownloadDirectory => unreachable!(),
+        let prompt = if files {
+            t!("fileExplorer.uploadSelectFiles")
+        } else {
+            t!("fileExplorer.uploadSelectDirectories")
+        };
+        let options = PathPromptOptions {
+            files,
+            directories: !files,
+            multiple: true,
+            prompt: Some(prompt.into()),
         };
         let remote_path = if remote_path == "/" {
             remote_path
@@ -372,14 +371,7 @@ impl NyaTermApp {
             return;
         }
         let receiver = cx.prompt_for_paths(options);
-        self.shell.set_status(match kind {
-            TransferPathPromptKind::UploadFile => "selecting upload file".to_string(),
-            TransferPathPromptKind::UploadDirectory => "selecting upload directories".to_string(),
-            TransferPathPromptKind::UploadDirectoryContents => {
-                "selecting upload directory contents".to_string()
-            }
-            TransferPathPromptKind::DownloadDirectory => unreachable!(),
-        });
+        self.shell.set_status(status);
         let pending = PendingBrowserUpload {
             kind,
             remote_path,
@@ -523,21 +515,10 @@ impl NyaTermApp {
         if !self.transfer.finish_path_prompt(kind) {
             return;
         }
-        // 同一次延迟发布读取回调结束后的最终状态，也覆盖空选择的提前返回。
         self.defer_transfer_panel_snapshot_flush(cx);
         let source_session_id = session_id.clone();
         self.with_transfer_browser_session(source_session_id.as_deref(), |this| match result {
-            TransferPathPromptResult::Selected(paths) => {
-                if paths.is_empty() {
-                    let status = if kind == TransferPathPromptKind::UploadDirectoryContents {
-                        t!("fileExplorer.uploadFolderContentsEmpty").to_string()
-                    } else {
-                        "upload selection cancelled".to_string()
-                    };
-                    this.shell.set_status(status.clone());
-                    this.transfer.browser.status = status;
-                    return;
-                }
+            TransferPathPromptResult::Selected(paths) if !paths.is_empty() => {
                 let fallback = match kind {
                     TransferPathPromptKind::UploadFile => "uploaded_file",
                     TransferPathPromptKind::UploadDirectory => "uploaded_folder",
@@ -556,9 +537,16 @@ impl NyaTermApp {
                     cx,
                 );
             }
-            TransferPathPromptResult::Cancelled => {
-                this.shell.set_status("path picker cancelled".to_string());
-                this.transfer.browser.status = "upload selection cancelled".to_string();
+            TransferPathPromptResult::Selected(_) | TransferPathPromptResult::Cancelled => {
+                let status = if matches!(result, TransferPathPromptResult::Selected(_))
+                    && kind == TransferPathPromptKind::UploadDirectoryContents
+                {
+                    t!("fileExplorer.uploadFolderContentsEmpty")
+                } else {
+                    t!("fileExplorer.uploadSelectionCancelled")
+                };
+                this.shell.set_status(status.as_ref());
+                this.transfer.set_browser_status(status);
             }
             TransferPathPromptResult::Failed(_) => {
                 this.report_transfer_entry_error(
@@ -1019,12 +1007,24 @@ mod tests {
             "/device",
         );
         app.update(&mut cx, |app, cx| {
-            for result in [
-                TransferPathPromptResult::Failed("sensitive picker details".into()),
-                TransferPathPromptResult::Cancelled,
+            for (kind, result, expected) in [
+                (
+                    TransferPathPromptKind::UploadFile,
+                    TransferPathPromptResult::Failed("sensitive picker details".into()),
+                    None,
+                ),
+                (
+                    TransferPathPromptKind::UploadDirectoryContents,
+                    TransferPathPromptResult::Cancelled,
+                    Some(rust_i18n::t!("fileExplorer.uploadSelectionCancelled")),
+                ),
+                (
+                    TransferPathPromptKind::UploadDirectoryContents,
+                    TransferPathPromptResult::Selected(Vec::new()),
+                    Some(rust_i18n::t!("fileExplorer.uploadFolderContentsEmpty")),
+                ),
             ] {
                 let session = app.browser_transfer_session().unwrap();
-                let kind = TransferPathPromptKind::UploadFile;
                 assert!(app.transfer.begin_path_prompt(kind));
                 app.apply_transfer_browser_upload_path_prompt_result(
                     super::PendingBrowserUpload {
@@ -1037,6 +1037,10 @@ mod tests {
                     result,
                     cx,
                 );
+                if let Some(expected) = expected {
+                    assert_eq!(app.shell.status(), expected.as_ref());
+                    assert_eq!(app.transfer.browser.status, expected.as_ref());
+                }
                 assert!(!app.transfer.browser.status.contains("sensitive"));
                 assert!(app.transfer.transfer_jobs().is_empty());
             }
