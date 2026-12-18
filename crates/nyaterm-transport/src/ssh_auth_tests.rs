@@ -31,6 +31,8 @@ enum Scenario {
     RestartFactor,
     IndependentInteractive,
     InteractiveOnly,
+    PasswordOrInteractive,
+    SilentInteractive,
     KeyPassword,
     KeyInteractivePassword,
     InteractivePassword,
@@ -64,6 +66,11 @@ impl server::Handler for Peer {
                 Scenario::InteractiveOnly | Scenario::InteractivePassword
             ) {
                 &[MethodKind::KeyboardInteractive]
+            } else if matches!(
+                self.scenario,
+                Scenario::PasswordOrInteractive | Scenario::SilentInteractive
+            ) {
+                &[MethodKind::Password, MethodKind::KeyboardInteractive]
             } else if matches!(
                 self.scenario,
                 Scenario::KeyOnly
@@ -108,7 +115,9 @@ impl server::Handler for Peer {
             }
             Scenario::RepeatedPassword => reject(&[MethodKind::Password], true),
             Scenario::AlternatingFactors => reject(&[MethodKind::KeyboardInteractive], true),
-            Scenario::Password if password == "new" => server::Auth::Accept,
+            Scenario::Password | Scenario::SilentInteractive if password == "new" => {
+                server::Auth::Accept
+            }
             Scenario::SwitchKey => reject(&[MethodKind::PublicKey], false),
             Scenario::PasswordFallback
             | Scenario::RejectOtp
@@ -188,6 +197,13 @@ impl server::Handler for Peer {
         _: &str,
         response: Option<server::Response<'_>>,
     ) -> Result<server::Auth, Self::Error> {
+        if matches!(self.scenario, Scenario::SilentInteractive) {
+            self.seen.lock().unwrap().push("interactive".into());
+            return Ok(reject(
+                &[MethodKind::Password, MethodKind::KeyboardInteractive],
+                false,
+            ));
+        }
         if let Some(mut response) = response {
             let value = response.next().unwrap();
             let value = String::from_utf8(value.to_vec()).unwrap();
@@ -220,7 +236,9 @@ impl server::Handler for Peer {
             Ok(
                 if matches!(
                     self.scenario,
-                    Scenario::PasswordFallback | Scenario::InteractiveOnly
+                    Scenario::PasswordFallback
+                        | Scenario::InteractiveOnly
+                        | Scenario::PasswordOrInteractive
                 ) && value == "new"
                     || matches!(self.scenario, Scenario::KeyOtp) && value == "test-code"
                     || matches!(
@@ -450,7 +468,10 @@ async fn configured_password_counts_towards_three_attempts_and_updates_reason() 
     )
     .await;
     assert!(!success);
-    assert_eq!(seen.len(), 3);
+    assert_eq!(
+        seen,
+        ["none", "password:old", "password:wrong1", "password:wrong2"]
+    );
     let requests = provider.requests.lock().unwrap();
     assert_eq!(
         requests
@@ -480,6 +501,48 @@ async fn interactive_only_server_does_not_receive_an_unsupported_password_submis
         run(Scenario::InteractiveOnly, None, vec![password("new")]).await;
     assert!(success);
     assert_eq!(seen, ["none", "interactive:new"]);
+    assert_eq!(
+        *provider.completions.lock().unwrap(),
+        [Some(vec!["response-1".into()])]
+    );
+}
+
+#[tokio::test]
+async fn password_goes_through_keyboard_interactive_when_the_server_offers_both() {
+    let (success, provider, seen) =
+        run(Scenario::PasswordOrInteractive, None, vec![password("new")]).await;
+    assert!(success);
+    assert_eq!(seen, ["none", "interactive:new"]);
+    assert_eq!(
+        *provider.completions.lock().unwrap(),
+        [Some(vec!["response-1".into()])]
+    );
+}
+
+#[tokio::test]
+async fn configured_password_goes_through_keyboard_interactive_when_the_server_offers_both() {
+    let (success, provider, seen) =
+        run(Scenario::PasswordOrInteractive, Some("new"), Vec::new()).await;
+    assert!(success);
+    assert_eq!(seen, ["none", "interactive:new"]);
+    assert!(provider.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn configured_password_uses_the_password_method_when_keyboard_interactive_asks_nothing() {
+    let (success, provider, seen) = run(Scenario::SilentInteractive, Some("new"), Vec::new()).await;
+    assert!(success);
+    assert_eq!(seen, ["none", "interactive", "password:new"]);
+    assert!(provider.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn runtime_password_uses_the_password_method_when_keyboard_interactive_asks_nothing() {
+    let (success, provider, seen) =
+        run(Scenario::SilentInteractive, None, vec![password("new")]).await;
+    assert!(success);
+    assert_eq!(seen, ["none", "interactive", "password:new"]);
+    assert_eq!(provider.requests.lock().unwrap().len(), 1);
     assert_eq!(
         *provider.completions.lock().unwrap(),
         [Some(vec!["response-1".into()])]
