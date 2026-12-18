@@ -258,3 +258,10 @@ opt-level = 1
 ssh-key = { git = "https://github.com/nyakang/ssh-key", rev = "7d6fba6714fe8ad6e0109d5843a79fbd80b5b467" }
 suppaftp = { git = "https://github.com/nyakang/suppaftp", rev = "8d8ea39d79579b80111f2050aff17dcbce02b303" }
 alacritty_terminal = { git = "https://github.com/nyakang/alacritty", rev = "df680099a3843f3878ca173648e2e99cb665d166" }
+
+# TEMPORARY local override while the `Blur` browser command added on branch
+# `nyaterm-browser-focus` of nyaterm-plugins is not pushed. Delete this block and
+# bump the pinned `nyaterm-native-protocol` revision instead once it is.
+[patch."https://github.com/nyakang/nyaterm-plugins"]
+nyaterm-native-protocol = { path = "../nyaterm-plugins/native/crates/nyaterm-native-protocol" }
+
