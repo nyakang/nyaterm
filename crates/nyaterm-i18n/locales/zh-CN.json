@@ -1485,6 +1485,8 @@
     "rdpUseNlaDesc": "连接时要求 NLA/CredSSP。仅在明确需要使用不带 NLA 的 TLS 连接时关闭。",
     "rdpAdministrativeSession": "请求管理会话",
     "rdpAdministrativeSessionDesc": "请求管理会话，实际会话分配由服务端决定。",
+    "rdpSwapControlCommand": "交换 Command 与 Control",
+    "rdpSwapControlCommandDesc": "RDP 会话期间把 Command 发送为 Control，把 Control 发送为 Windows 键。",
     "rdpWidth": "宽度",
     "vncClipboard": "剪贴板",
     "vncClipboardDesc": "同步 Latin-1 文本剪贴板更新。",
@@ -2464,6 +2466,152 @@
     "ungroupedConnections": "未分组"
   },
   "networktools": {
+    "hostScan": {
+      "title": "网络扫描",
+      "panel": {
+        "open": "网络扫描",
+        "openDesc": "发现网段内在线主机与开放服务"
+      },
+      "status": {
+        "running": "扫描中…",
+        "idle": "已停止"
+      },
+      "header": {
+        "addTargets": "+ 添加目标",
+        "start": "开始扫描",
+        "stop": "停止",
+        "alive": "存活",
+        "probed": "已探测",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "pingFirst": "同时 ICMP 探测",
+        "timeout": "端口超时 (ms)",
+        "targetTimeout": "ICMP 超时 (ms)",
+        "concurrency": "并发数"
+      },
+      "drawer": {
+        "formTarget": "请输入地址列表（一行一条）\n支持 CIDR / 范围 / 单个 IP",
+        "insertLocalIps": "插入本机网卡 IP",
+        "start": "开始",
+        "cancel": "取消"
+      },
+      "columns": {
+        "ip": "IP 地址",
+        "mac": "MAC",
+        "name": "名称",
+        "deepScan": "深度扫描"
+      },
+      "cell": {
+        "closed": "端口拒绝连接（RST），主机在线",
+        "filtered": "无响应：被防火墙过滤或不可达",
+        "pending": "正在探测…"
+      },
+      "name": {
+        "unresolved": "未能解析主机名"
+      },
+      "mac": {
+        "unresolved": "邻居表中没有该地址",
+        "hint": "二层下一跳地址：同一网段即主机本身，跨网段时是网关的 MAC"
+      },
+      "addConnection": "新建 %{protocol} 连接",
+      "openExisting": "打开已有连接 %{name}",
+      "openedExisting": "已打开已有连接 %{name}",
+      "deepScan": {
+        "open": "深度扫描"
+      },
+      "empty": "暂无存活主机。若网段内确有设备，可能被防火墙过滤，请确认目标与 ICMP／端口设置。"
+    },
+    "portScan": {
+      "title": "端口扫描",
+      "panel": {
+        "open": "端口扫描",
+        "openDesc": "对单台主机扫描可编辑的端口分组"
+      },
+      "status": {
+        "running": "扫描中…",
+        "idle": "已停止"
+      },
+      "header": {
+        "start": "开始扫描",
+        "stop": "停止",
+        "editPorts": "编辑端口",
+        "newGroup": "新建分组",
+        "ports": "端口 %{count}",
+        "open": "开放",
+        "closed": "关闭",
+        "filtered": "过滤",
+        "probed": "已探测",
+        "elapsed": "%{ms} ms",
+        "worstCase": "最坏耗时 %{seconds} 秒"
+      },
+      "params": {
+        "timeout": "端口超时 (ms)",
+        "concurrency": "并发数",
+        "customPorts": "端口",
+        "showClosed": "显示关闭与过滤"
+      },
+      "group": {
+        "common": "常用端口",
+        "web": "Web 端口",
+        "database": "数据库端口",
+        "remoteAdmin": "远程管理",
+        "all": "全部端口",
+        "custom": "自定义",
+        "fixedHint": "该分组的端口不可编辑：全部端口是固定的 1-65535 范围，自定义在每次扫描时输入。"
+      },
+      "hostPlaceholder": "主机名或 IPv4 地址",
+      "custom": {
+        "placeholder": "80, 443, 8000-8100"
+      },
+      "state": {
+        "noPorts": "无端口"
+      },
+      "stateLabel": {
+        "open": "开放",
+        "closed": "关闭",
+        "filtered": "过滤"
+      },
+      "columns": {
+        "port": "端口",
+        "service": "服务",
+        "state": "状态",
+        "action": "操作"
+      },
+      "cell": {
+        "open": "开放：主机完成了握手",
+        "closed": "关闭：主机返回 RST",
+        "filtered": "无响应：被防火墙过滤或不可达",
+        "connect": "连接"
+      },
+      "editor": {
+        "title": "编辑端口",
+        "createTitle": "新建端口分组",
+        "body": "仅修改 %{group} 分组，其他分组不受影响。",
+        "createBody": "新分组会排在预设分组之后，之后可以删除。",
+        "nameLabel": "名称",
+        "namePlaceholder": "分组名称",
+        "add": "添加",
+        "addPlaceholder": "端口或范围，例如 8080, 9000-9010",
+        "save": "保存",
+        "cancel": "取消",
+        "restoreDefaults": "恢复默认",
+        "deleteGroup": "删除分组",
+        "deleteFailed": "该分组不可删除",
+        "nameRequired": "分组需要一个名称",
+        "nameTaken": "已有同名分组",
+        "empty": "分组至少需要一个端口",
+        "notANumber": "不是端口号：%{token}",
+        "outOfRange": "端口必须在 1-65535 之间：%{token}",
+        "reversed": "端口范围 %{start}-%{end} 的结束值小于起始值"
+      },
+      "all": {
+        "confirmTitle": "扫描全部 65535 个端口",
+        "confirmBody": "共 %{count} 个端口，最坏耗时约 %{seconds} 秒。每个端口都是一次真实连接，目标主机与防火墙可能记录这些连接。",
+        "start": "扫描全部端口"
+      },
+      "empty": "暂无开放端口。开始扫描，或打开「显示关闭与过滤」查看全部已探测端口。"
+    },
     "common": {
       "panel": {
         "listening": "正在监听 %{addr}",
@@ -2591,6 +2739,49 @@
         "timeout": "读写超时必须在 1 到 255 秒之间",
         "idleTimeout": "空闲超时必须在 1 到 65535 秒之间",
         "maxConnections": "连接数必须在 1 到 %{max} 之间"
+      }
+    },
+    "ping": {
+      "title": "Ping",
+      "panel": {
+        "open": "Ping",
+        "openDesc": "批量扫描网段可达性",
+        "running": "运行中…",
+        "stopped": "已停止"
+      },
+      "header": {
+        "addSubnet": "+ 添加网段",
+        "start": "Ping",
+        "stop": "停止",
+        "continuous": "连续模式",
+        "reachable": "可达",
+        "timeout": "超时",
+        "total": "总",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "count": "次数",
+        "interval": "间隔 (ms)",
+        "timeout": "超时 (ms)",
+        "concurrency": "并发数",
+        "packetSize": "包大小 (字节)"
+      },
+      "drawer": {
+        "formTarget": "请输入地址列表（一行一条）\n支持 CIDR / 范围 / 单个IP",
+        "insertLocalIps": "插入本机网卡 IP",
+        "start": "开始",
+        "cancel": "取消"
+      },
+      "grid": {
+        "pending": "待检测",
+        "reachableLow": "< 50 ms",
+        "reachableMid": "50–200 ms",
+        "reachableHigh": "200–500 ms",
+        "unreachable": "不可达"
+      },
+      "menu": {
+        "networkScan": "网络扫描",
+        "portScan": "端口扫描"
       }
     }
   },
@@ -4250,16 +4441,21 @@
     "keywordHighlightBuiltinNote": "可单独开启或关闭，随当前主题自动切换配色。自定义规则可覆盖内置规则的颜色。",
     "keywordHighlightBuiltinRules": "内置规则",
     "keywordHighlightDarkPalette": "夜间主题配色",
+    "keywordHighlightEnhancedEngineBadge": "增强引擎",
+    "keywordHighlightEnhancedEngineBadgeHint": "该模式使用了标准引擎不支持的语法，因此由速度较慢的增强引擎匹配。",
     "keywordHighlightImport": "导入",
+    "keywordHighlightImportCancelled": "已取消导入",
     "keywordHighlightImportDesc": "从 NyaTerm JSON 文件导入自定义高亮规则。",
     "keywordHighlightImportDocs": "文档",
     "keywordHighlightImportFailed": "导入高亮规则失败：%{error}",
     "keywordHighlightImportJson": "JSON",
     "keywordHighlightImportJsonHint": ".json",
     "keywordHighlightImportMergeHint": "相同 id 的规则会更新，新 id 会追加。",
+    "keywordHighlightImportSkipped": "跳过 %{count} 条",
     "keywordHighlightImportSuccess": "已导入 %{imported} 条规则，更新 %{updated} 条，共 %{total} 条。",
     "keywordHighlightImportTitle": "导入高亮规则",
     "keywordHighlightImporting": "正在导入…",
+    "keywordHighlightInvalidRegex": "正则表达式无效",
     "keywordHighlightLightPalette": "日间主题配色",
     "keywordHighlightNewRule": "新建规则",
     "keywordHighlightNoRules": "暂无自定义规则，点击 + 添加。",
@@ -4267,6 +4463,10 @@
     "keywordHighlightPatternCount_one": "%{count} 个模式",
     "keywordHighlightPatternCount_other": "%{count} 个模式",
     "keywordHighlightPickColor": "点击打开取色板",
+    "keywordHighlightRegexEngine": "正则引擎",
+    "keywordHighlightRegexEngineAuto": "自动（推荐）",
+    "keywordHighlightRegexEngineHint": "自动模式优先使用线性引擎，仅在线性引擎不支持的语法上回退到增强引擎。增强引擎支持环视（如 (?<=ERROR)）与反向引用，但匹配速度较慢。",
+    "keywordHighlightRegexEngineLinearOnly": "仅标准引擎",
     "keywordHighlightRuleColor": "颜色",
     "keywordHighlightRuleName": "规则名称",
     "keywordHighlightRuleNamePlaceholder": "例如：我的关键词",
@@ -5230,6 +5430,7 @@
     "readHistoryChanged": "历史内容已变化，阅读位置已调整；输入仍暂停。",
     "ruleConflict": "规则已被其他窗口修改。请重新加载后再编辑。",
     "invalidRulePattern": "规则“%{name}”的第 %{line} 行模式无效：%{error}",
+    "invalidRulePatternNeedsEnhanced": "该模式需要增强引擎，但当前的引擎策略仅允许标准引擎。",
     "invalidRuleColor": "颜色必须为 6 位十六进制值。",
     "ruleSessionClosed": "目标会话已关闭，无法保存会话规则。",
     "ruleInherited": "继承自全局",
@@ -5993,6 +6194,7 @@
     "helperExited": "浏览器进程意外退出。",
     "addressPlaceholder": "输入地址",
     "addressInvalid": "无法打开该地址：%{error}",
+    "noAddress": "当前没有可打开的地址，请先重试页面或输入地址。",
     "find": "在页面中查找",
     "findPlaceholder": "在此页面查找",
     "findNext": "下一个匹配",
@@ -6010,6 +6212,7 @@
     "usageBudget": "预算 %{budget}",
     "budgetEvicted": "为控制内嵌页面数量，已停止最久未使用的页面。",
     "errorCertificate": "此站点的证书不受信任（自签名、已过期或域名不匹配），页面被拦截。若这是内网设备，请在连接设置里勾选「信任不受信任的证书」，保存后回到标签页点重试。",
+    "errorCertificateSystemTrust": "Linux 版内嵌浏览器使用系统证书信任库校验服务器证书。此证书不受信任或与访问地址不匹配，当前平台无法为单个站点添加例外。请改用名称匹配且由受信任 CA 签发的证书，或在系统浏览器中打开。",
     "errorHostNotFound": "域名解析失败：找不到这台主机。请检查地址拼写、DNS 或代理设置。",
     "errorCannotConnect": "无法连接到服务器：连接被拒绝、被重置或已断开。请确认设备在线、端口可访问，并核对协议——只输入主机名时按 https 打开，设备只有 80 端口时请写 http://。",
     "errorTimeout": "连接超时：服务器没有在预期时间内响应。",

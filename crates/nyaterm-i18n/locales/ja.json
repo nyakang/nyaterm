@@ -1485,6 +1485,8 @@
     "rdpUseNlaDesc": "接続時に NLA/CredSSP を要求します。NLA なしの TLS 接続を使用する場合にのみ無効にしてください。",
     "rdpAdministrativeSession": "管理セッションを要求",
     "rdpAdministrativeSessionDesc": "管理セッションを要求します。実際の割り当てはサーバーが決定します。",
+    "rdpSwapControlCommand": "Command と Control を入れ替える",
+    "rdpSwapControlCommandDesc": "この RDP セッション中、Command を Control として、Control を Windows キーとして送信します。",
     "rdpWidth": "幅",
     "vncClipboard": "クリップボード",
     "vncClipboardDesc": "Latin-1 テキストのクリップボード更新を同期します。",
@@ -2464,6 +2466,152 @@
     "ungroupedConnections": "グループなし"
   },
   "networktools": {
+    "hostScan": {
+      "title": "ネットワークスキャン",
+      "panel": {
+        "open": "ネットワークスキャン",
+        "openDesc": "サブネット内の稼働ホストと開いているサービスを検出"
+      },
+      "status": {
+        "running": "スキャン中…",
+        "idle": "停止中"
+      },
+      "header": {
+        "addTargets": "+ 対象を追加",
+        "start": "スキャン",
+        "stop": "停止",
+        "alive": "応答あり",
+        "probed": "調査済み",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "pingFirst": "ICMP でも確認",
+        "timeout": "ポートタイムアウト (ms)",
+        "targetTimeout": "ICMP タイムアウト (ms)",
+        "concurrency": "同時実行数"
+      },
+      "drawer": {
+        "formTarget": "アドレス一覧（1 行に 1 件）\nCIDR・範囲・単一 IP に対応",
+        "insertLocalIps": "ローカル NIC の IP を挿入",
+        "start": "開始",
+        "cancel": "キャンセル"
+      },
+      "columns": {
+        "ip": "IP アドレス",
+        "mac": "MAC",
+        "name": "名前",
+        "deepScan": "詳細スキャン"
+      },
+      "cell": {
+        "closed": "接続拒否 (RST)：ホストは稼働中",
+        "filtered": "応答なし：ファイアウォールで遮断、または到達不能",
+        "pending": "スキャン中…"
+      },
+      "name": {
+        "unresolved": "ホスト名を解決できません"
+      },
+      "mac": {
+        "unresolved": "近隣テーブルに項目がありません",
+        "hint": "レイヤー 2 のネクストホップ：同一サブネットならホスト自身、それ以外はゲートウェイの MAC"
+      },
+      "addConnection": "%{protocol} 接続を作成",
+      "openExisting": "既存の接続 %{name} を開く",
+      "openedExisting": "既存の接続 %{name} を開きました",
+      "deepScan": {
+        "open": "詳細スキャン"
+      },
+      "empty": "稼働中のホストはまだありません。サブネットに機器がある場合は、ファイアウォールで遮断されている可能性があります。対象と ICMP／ポート設定を確認してください。"
+    },
+    "portScan": {
+      "title": "ポートスキャン",
+      "panel": {
+        "open": "ポートスキャン",
+        "openDesc": "編集可能なポートカタログで単一ホストをスキャンします"
+      },
+      "status": {
+        "running": "スキャン中…",
+        "idle": "停止中"
+      },
+      "header": {
+        "start": "スキャン開始",
+        "stop": "停止",
+        "editPorts": "ポートを編集",
+        "newGroup": "グループを追加",
+        "ports": "ポート %{count}",
+        "open": "開放",
+        "closed": "閉鎖",
+        "filtered": "フィルタ",
+        "probed": "試行済み",
+        "elapsed": "%{ms} ms",
+        "worstCase": "最大 %{seconds} 秒"
+      },
+      "params": {
+        "timeout": "ポートタイムアウト (ms)",
+        "concurrency": "同時実行数",
+        "customPorts": "ポート",
+        "showClosed": "閉鎖とフィルタも表示"
+      },
+      "group": {
+        "common": "よく使うポート",
+        "web": "Web ポート",
+        "database": "データベースポート",
+        "remoteAdmin": "リモート管理",
+        "all": "全ポート",
+        "custom": "カスタム",
+        "fixedHint": "このグループのポートは編集できません。全ポートは固定の 1-65535 範囲で、カスタムはスキャンごとに入力します。"
+      },
+      "hostPlaceholder": "ホスト名または IPv4 アドレス",
+      "custom": {
+        "placeholder": "80, 443, 8000-8100"
+      },
+      "state": {
+        "noPorts": "ポートなし"
+      },
+      "stateLabel": {
+        "open": "開放",
+        "closed": "閉鎖",
+        "filtered": "フィルタ"
+      },
+      "columns": {
+        "port": "ポート",
+        "service": "サービス",
+        "state": "状態",
+        "action": "操作"
+      },
+      "cell": {
+        "open": "開放：ホストがハンドシェイクを完了しました",
+        "closed": "閉鎖：ホストが RST を返しました",
+        "filtered": "応答なし：ファイアウォールでフィルタ済みか到達不能",
+        "connect": "接続"
+      },
+      "editor": {
+        "title": "ポートを編集",
+        "createTitle": "ポートグループを追加",
+        "body": "%{group} グループのみ変更され、他のグループは影響を受けません。",
+        "createBody": "新しいグループはプリセットの後に追加され、後から削除できます。",
+        "nameLabel": "名前",
+        "namePlaceholder": "グループ名",
+        "add": "追加",
+        "addPlaceholder": "ポートまたは範囲（例: 8080, 9000-9010）",
+        "save": "保存",
+        "cancel": "キャンセル",
+        "restoreDefaults": "既定値に戻す",
+        "deleteGroup": "グループを削除",
+        "deleteFailed": "このグループは削除できません",
+        "nameRequired": "グループには名前が必要です",
+        "nameTaken": "同じ名前のグループが既にあります",
+        "empty": "グループには少なくとも 1 つのポートが必要です",
+        "notANumber": "ポート番号ではありません: %{token}",
+        "outOfRange": "ポートは 1-65535 の範囲で指定してください: %{token}",
+        "reversed": "ポート範囲 %{start}-%{end} の終了値が開始値より小さいです"
+      },
+      "all": {
+        "confirmTitle": "65535 ポートすべてをスキャン",
+        "confirmBody": "%{count} ポート、最大で約 %{seconds} 秒かかります。各ポートは実際の接続試行であり、対象ホストやファイアウォールに記録される場合があります。",
+        "start": "全ポートをスキャン"
+      },
+      "empty": "開放ポートはまだありません。スキャンを開始するか、「閉鎖とフィルタも表示」を有効にしてください。"
+    },
     "common": {
       "panel": {
         "listening": "%{addr} で待機中",
@@ -2591,6 +2739,49 @@
         "timeout": "I/O タイムアウトは 1〜255 秒にしてください",
         "idleTimeout": "アイドルタイムアウトは 1〜65535 秒にしてください",
         "maxConnections": "接続数は 1〜%{max} にしてください"
+      }
+    },
+    "ping": {
+      "title": "Ping",
+      "panel": {
+        "open": "Ping",
+        "openDesc": "サブネットの到達可能性を一括スキャン",
+        "running": "実行中…",
+        "stopped": "停止済み"
+      },
+      "header": {
+        "addSubnet": "+ サブネット追加",
+        "start": "Ping",
+        "stop": "停止",
+        "continuous": "連続モード",
+        "reachable": "到達",
+        "timeout": "タイムアウト",
+        "total": "合計",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "count": "回数",
+        "interval": "間隔 (ms)",
+        "timeout": "タイムアウト (ms)",
+        "concurrency": "同時実行数",
+        "packetSize": "パケットサイズ (バイト)"
+      },
+      "drawer": {
+        "formTarget": "アドレスを一行ずつ入力\nCIDR / 範囲 / 単一 IP 対応",
+        "insertLocalIps": "ローカル NIC の IP を挿入",
+        "start": "開始",
+        "cancel": "キャンセル"
+      },
+      "grid": {
+        "pending": "未検査",
+        "reachableLow": "< 50 ms",
+        "reachableMid": "50–200 ms",
+        "reachableHigh": "200–500 ms",
+        "unreachable": "到達不可"
+      },
+      "menu": {
+        "networkScan": "ネットワークスキャン",
+        "portScan": "ポートスキャン"
       }
     }
   },
@@ -4250,16 +4441,21 @@
     "keywordHighlightBuiltinNote": "個別に切り替え可能で、現在のテーマに合わせて調整されます。カスタムルールがこれらより優先されます。",
     "keywordHighlightBuiltinRules": "組み込み",
     "keywordHighlightDarkPalette": "ダークテーマのパレット",
+    "keywordHighlightEnhancedEngineBadge": "拡張エンジン",
+    "keywordHighlightEnhancedEngineBadgeHint": "このパターンは線形エンジンが受け付けない構文を使うため、処理速度の遅い拡張エンジンで照合されます。",
     "keywordHighlightImport": "インポート",
+    "keywordHighlightImportCancelled": "インポートをキャンセルしました",
     "keywordHighlightImportDesc": "NyaTerm JSON ファイルからカスタムハイライトルールをインポートします。",
     "keywordHighlightImportDocs": "ドキュメント",
     "keywordHighlightImportFailed": "ハイライトルールのインポートに失敗しました: %{error}",
     "keywordHighlightImportJson": "JSON",
     "keywordHighlightImportJsonHint": ".json",
     "keywordHighlightImportMergeHint": "同じ id のルールは更新され、新しい id は追加されます。",
+    "keywordHighlightImportSkipped": "%{count} 件スキップ",
     "keywordHighlightImportSuccess": "%{imported} 件のルールをインポート、%{updated} 件を更新、合計 %{total} 件。",
     "keywordHighlightImportTitle": "ハイライトルールをインポート",
     "keywordHighlightImporting": "インポート中…",
+    "keywordHighlightInvalidRegex": "無効な正規表現",
     "keywordHighlightLightPalette": "ライトテーマのパレット",
     "keywordHighlightNewRule": "新しいルール",
     "keywordHighlightNoRules": "カスタムルールはまだありません。+ をクリックして追加してください。",
@@ -4267,6 +4463,10 @@
     "keywordHighlightPatternCount_one": "%{count} 個のパターン",
     "keywordHighlightPatternCount_other": "%{count} 個のパターン",
     "keywordHighlightPickColor": "色を選択",
+    "keywordHighlightRegexEngine": "正規表現エンジン",
+    "keywordHighlightRegexEngineAuto": "自動（推奨）",
+    "keywordHighlightRegexEngineHint": "自動モードはまず線形エンジンを使い、線形エンジンが対応しない構文のときだけ拡張エンジンにフォールバックします。拡張エンジンは (?<=ERROR) のような後読みや後方参照に対応できますが、線形エンジンより低速です。",
+    "keywordHighlightRegexEngineLinearOnly": "標準エンジンのみ",
     "keywordHighlightRuleColor": "色",
     "keywordHighlightRuleName": "ルール名",
     "keywordHighlightRuleNamePlaceholder": "例: My Keyword",
@@ -5230,6 +5430,7 @@
     "readHistoryChanged": "履歴が変更されたため、閲覧位置を調整しました。入力は引き続き停止中です。",
     "ruleConflict": "別の画面でルールが変更されました。再読み込みしてから編集してください。",
     "invalidRulePattern": "ルール「%{name}」のパターン %{line} 行目：%{error}",
+    "invalidRulePatternNeedsEnhanced": "このパターンには拡張エンジンが必要ですが、現在のエンジン設定では標準エンジンしか使用できません。",
     "invalidRuleColor": "色は 6 桁の 16 進数で指定してください。",
     "ruleSessionClosed": "対象のセッションは終了しました。セッションルールを保存できません。",
     "ruleInherited": "グローバルから継承",
@@ -5993,6 +6194,7 @@
     "helperExited": "ブラウザープロセスが予期せず終了しました。",
     "addressPlaceholder": "アドレスを入力",
     "addressInvalid": "このアドレスを開けません: %{error}",
+    "noAddress": "開くアドレスがまだありません。ページを再試行するか、アドレスを入力してください。",
     "find": "ページ内を検索",
     "findPlaceholder": "このページ内を検索",
     "findNext": "次の一致",
@@ -6010,6 +6212,7 @@
     "usageBudget": "上限 %{budget}",
     "budgetEvicted": "埋め込みページ数の上限を守るため、最も長く使われていないページを停止しました。",
     "errorCertificate": "このサイトの証明書は信頼されていないため（自己署名・期限切れ・名前の不一致）、ページがブロックされました。社内ネットワークの機器であれば、接続設定で「信頼されていない証明書を許可」を有効にして保存し、タブで再試行してください。",
+    "errorCertificateSystemTrust": "Linux の内蔵ブラウザーはシステムの信頼ストアでサーバー証明書を検証します。この証明書は信頼されていないかアドレスと一致せず、このプラットフォームではサイト単位の例外を追加できません。一致する名前を持つ信頼された CA 発行の証明書を使用するか、システムブラウザーで開いてください。",
     "errorHostNotFound": "ホスト名を解決できません。アドレス、DNS、プロキシ設定を確認してください。",
     "errorCannotConnect": "サーバーに接続できません。接続が拒否・リセット・切断されました。機器が稼働中でポートに到達できるか、またプロトコルも確認してください（ホスト名だけなら https、80 番ポートだけの機器は http:// を明記）。",
     "errorTimeout": "接続がタイムアウトしました。サーバーが時間内に応答していません。",

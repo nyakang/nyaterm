@@ -18,6 +18,22 @@ use crate::action_links::{ActionLinkAction, ActionLinkTarget};
 use super::event_wake::{ANY_INTEREST, EventWake};
 pub(crate) use nyaterm_connections_gpui::models::{ConnectionEditorSection, ConnectionKindTab};
 
+/// Values a caller outside the connection feature needs to prefill.
+///
+/// Only the basic-info fields are nameable here: session parameters, credentials
+/// and the save/connect behaviour still come from the editor's own defaults, so a
+/// prefilled editor is the same draft a user would get from "new connection".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ConnectionEditorSeed {
+    pub(crate) kind: ConnectionKindTab,
+    /// Host address for every kind except `Browser`.
+    pub(crate) host: Option<String>,
+    /// Full URL for `Browser`, which has no host field of its own.
+    pub(crate) url: Option<String>,
+    pub(crate) port: Option<u16>,
+    pub(crate) name: Option<String>,
+}
+
 /// Logical drive letters currently present on this machine (Windows only).
 /// Shared by the drive picker and its toggle handler so an explicit selection
 /// never contains drives the user cannot see in the editor.
@@ -381,6 +397,8 @@ pub(crate) struct ConnectionEditorState {
     pub(crate) rdp_clipboard: nyaterm_core::RdpClipboardSettings,
     pub(crate) rdp_redirection: nyaterm_core::RdpRedirectionSettings,
     pub(crate) rdp_reconnect: nyaterm_core::RdpReconnectSettings,
+    /// Exchange the physical Command and Control keys on macOS.
+    pub(crate) rdp_swap_control_command: bool,
 
     pub(crate) spice: spice::SpiceEditorDraft,
     pub(crate) vnc_security: nyaterm_core::VncSecuritySettings,

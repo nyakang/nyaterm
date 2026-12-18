@@ -425,6 +425,7 @@ fn editor(group_id: Option<&str>, pending_group_name: Option<&str>) -> Connectio
         rdp_clipboard: Default::default(),
         rdp_redirection: Default::default(),
         rdp_reconnect: Default::default(),
+        rdp_swap_control_command: false,
 
         vnc_security: Default::default(),
         vnc_display: Default::default(),

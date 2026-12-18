@@ -67,7 +67,7 @@ nyaterm-et = { path = "crates/nyaterm-et" }
 nyaterm-mosh = { path = "crates/nyaterm-mosh" }
 nyaterm-browser = { path = "crates/nyaterm-browser" }
 nyaterm-x11 = { path = "crates/nyaterm-x11" }
-nyaterm-native-protocol = { git = "https://github.com/nyakang/nyaterm-plugins", rev = "61248839e4d923f4b4275ef6f935cae67dbd8ee7" }
+nyaterm-native-protocol = { git = "https://github.com/nyakang/nyaterm-plugins", rev = "2c5f2db3105f25ef7bded2c45dffd8f04688fbc6" }
 agent-client-protocol = { version = "=5.5.1", features = ["unstable_auth_status"] }
 blocking = "1"
 nyaterm-remote-monitor-gpui = { path = "crates/nyaterm-remote-monitor-gpui" }
@@ -101,6 +101,7 @@ crypto_secretbox = "0.1"
 dirs = "6"
 encoding_rs = "0.8"
 flate2 = "1.1"
+fancy-regex = "0.21"
 futures = "0.3"
 genai = { version = "=0.7.3", default-features = false, features = ["rustls-tls", "system-proxy"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "query", "stream", "socks", "system-proxy"] }
@@ -163,7 +164,7 @@ rmcp = "=3.1.4"
 rustls = { version = "0.23.43", default-features = false, features = ["aws_lc_rs", "std"] }
 rustls-native-certs = "0.8.4"
 tokio-rustls = "0.26.5"
-russh = { git = "https://github.com/nyakang/russh", rev = "244babda80c36fc248c988c88f8614f55df68fbe", features = ["des", "dsa"] }
+russh = { git = "https://github.com/nyakang/russh", rev = "4e622284c33c9f66d7537de64f381c317c09d76b", features = ["des", "dsa"] }
 russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "47b921570c0342f5de5b8094fe0ab6a3f01f87e5" }
 rusty-leveldb = "4.0"
 rust-embed = { version = "8.11", features = ["include-exclude", "debug-embed"] }

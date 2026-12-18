@@ -27,7 +27,8 @@ impl NyaTermApp {
                     || (session.redirection.target.is_none() && !session.redirection.pending
                         && self.session.metadata(session_id).is_some_and(|metadata| {
                             matches!(&metadata.launch_config, crate::models::SessionLaunchConfig::Rdp(config)
-                                if config.host == request.host && config.port == request.port)
+                                if config.session.host == request.host
+                                    && config.session.port == request.port)
                         })))
                 && session.redirection.certificate_request_id.as_deref() == Some(request.request_id.as_str())
         }) && self.remote_desktop.manager.certificate_is_pending(session_id, &request.request_id)
@@ -157,7 +158,8 @@ impl NyaTermApp {
                     || (session.redirection.target.is_none() && !session.redirection.pending
                         && self.session.metadata(session_id).is_some_and(|metadata| {
                             matches!(&metadata.launch_config, crate::models::SessionLaunchConfig::Rdp(config)
-                                if config.host == request.host && config.port == request.port)
+                                if config.session.host == request.host
+                                    && config.session.port == request.port)
                         })))
         }) && self.remote_desktop.manager.certificate_is_pending(session_id, &request.request_id);
         if !valid {
@@ -174,7 +176,9 @@ impl NyaTermApp {
             .session
             .metadata(session_id)
             .and_then(|metadata| match &metadata.launch_config {
-                crate::models::SessionLaunchConfig::Rdp(config) => Some(config.certificate_policy),
+                crate::models::SessionLaunchConfig::Rdp(config) => {
+                    Some(config.session.certificate_policy)
+                }
                 _ => None,
             })
             .unwrap_or(RdpCertificatePolicy::Prompt);

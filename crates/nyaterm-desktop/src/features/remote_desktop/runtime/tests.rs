@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 use gpui::Modifiers;
 use nyaterm_core::ConnectionAuth;
 use nyaterm_remote_desktop::{
-    CursorPosition, RdpError, RdpErrorKind, RdpServerCapabilities, RemoteDesktopViewState,
-    VncServerCapabilities, VncSessionState,
+    CursorPosition, KeyMapper, RdpError, RdpErrorKind, RdpInputEvent, RdpServerCapabilities,
+    RemoteDesktopViewState, VncServerCapabilities, VncSessionState,
 };
 use nyaterm_remote_desktop::{
     VncError, VncErrorKind, VncRuntimeEvent, VncSecurityConfig, VncSecurityMode, VncSessionConfig,
@@ -17,7 +17,7 @@ use super::{
     record_remote_cursor_position_if_sent, remote_committed_text_supported,
     remote_cursor_repaint_interval, remote_desktop_authentication_disabled,
     remote_desktop_frame_interval, remote_desktop_password_id, remote_desktop_periodic_delay,
-    remote_modifier_transitions, remote_state_clears_input,
+    remote_modifier_transitions, remote_state_clears_input, swap_control_and_platform,
     vnc_auth_failure_accepts_password_prompt, vnc_capabilities_for_state, vnc_input_allowed,
     vnc_keysym_for_key, vnc_retry_requires_password,
 };
@@ -55,7 +55,7 @@ fn session_toolbar_remote_actions_follow_runtime_state_and_backend_capabilities(
             view_only: true,
         };
         for config in [
-            SessionLaunchConfig::Rdp(fit_window_rdp_config("RDP fixture")),
+            SessionLaunchConfig::Rdp(fit_window_rdp_config("RDP fixture").into()),
             SessionLaunchConfig::Vnc(vnc),
         ] {
             let is_rdp = matches!(config, SessionLaunchConfig::Rdp(_));
@@ -87,7 +87,7 @@ fn session_toolbar_remote_actions_follow_runtime_state_and_backend_capabilities(
             assert!(!app.title_menu_command_enabled(&fullscreen, cx));
         }
         app.session.metadata_mut("remote").unwrap().launch_config =
-            SessionLaunchConfig::Rdp(fit_window_rdp_config("RDP fixture"));
+            SessionLaunchConfig::Rdp(fit_window_rdp_config("RDP fixture").into());
         app.remote_desktop.insert_disconnected("remote".into());
         app.remote_desktop.fullscreen_session = Some("remote".into());
         assert!(
@@ -112,7 +112,7 @@ fn saved_rdp_retry_rebuilds_target_and_drops_previous_inline_password() {
         let mut old = fit_window_rdp_config("Old");
         old.password = Some("old-fixture-password".into());
         let metadata = app.session.metadata_mut("rdp").unwrap();
-        metadata.launch_config = SessionLaunchConfig::Rdp(old);
+        metadata.launch_config = SessionLaunchConfig::Rdp(old.into());
         metadata.source_connection_id = Some("saved".into());
         metadata.disconnected = true;
         let saved = serde_json::from_value(serde_json::json!({
@@ -127,11 +127,11 @@ fn saved_rdp_retry_rebuilds_target_and_drops_previous_inline_password() {
         else {
             panic!("RDP");
         };
-        assert_eq!(config.host, "127.0.0.2");
-        assert_eq!(config.port, 3391);
-        assert_eq!(config.username, "updated-user");
-        assert!(config.password.is_none());
-        assert!(config.relay.is_none());
+        assert_eq!(config.session.host, "127.0.0.2");
+        assert_eq!(config.session.port, 3391);
+        assert_eq!(config.session.username, "updated-user");
+        assert!(config.session.password.is_none());
+        assert!(config.session.relay.is_none());
         assert_eq!(app.session.session_order_len(), 1);
     });
 }
@@ -166,7 +166,8 @@ fn saved_rdp_retry_keeps_the_password_entered_in_its_prompt() {
         app.update(cx, |app, cx| {
             app.shell.remember_main_window(handle);
             let metadata = app.session.metadata_mut("rdp").unwrap();
-            metadata.launch_config = SessionLaunchConfig::Rdp(fit_window_rdp_config("Saved"));
+            metadata.launch_config =
+                SessionLaunchConfig::Rdp(fit_window_rdp_config("Saved").into());
             metadata.source_connection_id = Some("saved".into());
             metadata.disconnected = true;
             let saved = serde_json::from_value(serde_json::json!({
@@ -199,7 +200,7 @@ fn saved_rdp_retry_keeps_the_password_entered_in_its_prompt() {
         else {
             panic!("RDP");
         };
-        assert_eq!(config.password.as_deref(), Some("pass"));
+        assert_eq!(config.session.password.as_deref(), Some("pass"));
         assert_eq!(
             app.read(cx).remote_desktop.sessions["rdp"].start_token,
             request_id
@@ -220,7 +221,7 @@ fn deleted_saved_remote_desktop_cancels_automatic_reconnect() {
     let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
     app.update(&mut cx, |app, cx| {
         let metadata = app.session.metadata_mut("rdp").unwrap();
-        metadata.launch_config = SessionLaunchConfig::Rdp(fit_window_rdp_config("Old"));
+        metadata.launch_config = SessionLaunchConfig::Rdp(fit_window_rdp_config("Old").into());
         metadata.source_connection_id = Some("deleted".into());
         metadata.disconnected = true;
         app.remote_desktop.insert_disconnected("rdp".into());
@@ -369,7 +370,7 @@ fn a_drawn_connecting_tab_hands_its_panel_to_the_connect() {
         root.path(),
         session_id,
     );
-    let config = fit_window_rdp_config("panel");
+    let config: crate::models::session::RdpLaunchConfig = fit_window_rdp_config("panel").into();
     cx.update_entity(&app, |app, cx| {
         app.sync_component_theme(cx);
         app.session.metadata_mut(session_id).unwrap().launch_config =
@@ -471,7 +472,7 @@ fn an_unmeasured_panel_holds_the_connect_and_the_first_measurement_sizes_it() {
         root.path(),
         session_id,
     );
-    let config = fit_window_rdp_config("deferred");
+    let config: crate::models::session::RdpLaunchConfig = fit_window_rdp_config("deferred").into();
     app.update(&mut cx, |app, cx| {
         app.session.metadata_mut(session_id).unwrap().launch_config =
             SessionLaunchConfig::Rdp(config.clone());
@@ -1152,6 +1153,88 @@ fn modifier_transitions_press_in_order_release_in_reverse_and_toggle_capslock() 
 }
 
 #[test]
+fn saved_command_exchange_only_affects_macos_sessions() {
+    let mut config =
+        crate::models::session::RdpLaunchConfig::new(fit_window_rdp_config("keys"), true);
+    assert!(config.swap_control_command);
+    assert_eq!(
+        config.swaps_control_and_command(),
+        cfg!(target_os = "macos")
+    );
+    config.swap_control_command = false;
+    assert!(!config.swaps_control_and_command());
+}
+
+#[test]
+fn command_control_exchange_swaps_the_platform_and_control_modifiers() {
+    let command = Modifiers {
+        platform: true,
+        ..Default::default()
+    };
+    let swapped = swap_control_and_platform(command);
+    assert!(swapped.control);
+    assert!(!swapped.platform);
+
+    // The exchange is its own inverse, so a release travels under the same
+    // modifier the press announced.
+    assert_eq!(swap_control_and_platform(swapped), command);
+
+    let pressed = remote_modifier_transitions(Modifiers::default(), swapped, None, None);
+    assert_eq!(
+        pressed
+            .iter()
+            .map(|transition| (transition.key, transition.pressed))
+            .collect::<Vec<_>>(),
+        vec![("control", true)],
+        "the Command key must reach the guest as Control"
+    );
+
+    let released = remote_modifier_transitions(swapped, Modifiers::default(), None, None);
+    assert_eq!(
+        released
+            .iter()
+            .map(|transition| (transition.key, transition.pressed))
+            .collect::<Vec<_>>(),
+        vec![("control", false)]
+    );
+
+    // The physical Control key takes the Windows role in the same exchange.
+    let physical_control = Modifiers {
+        control: true,
+        ..Default::default()
+    };
+    let swapped_control = swap_control_and_platform(physical_control);
+    assert!(swapped_control.platform);
+    assert!(!swapped_control.control);
+    let pressed = remote_modifier_transitions(Modifiers::default(), swapped_control, None, None);
+    assert_eq!(
+        pressed
+            .iter()
+            .map(|transition| (transition.key, transition.pressed))
+            .collect::<Vec<_>>(),
+        vec![("platform", true)]
+    );
+}
+
+/// Without the exchange the Command key keeps its Windows meaning, which is
+/// what the other macOS RDP clients send.
+#[test]
+fn command_chord_keeps_its_windows_meaning_without_the_exchange() {
+    let command = Modifiers {
+        platform: true,
+        ..Default::default()
+    };
+    let pressed = remote_modifier_transitions(Modifiers::default(), command, None, None);
+    assert_eq!(
+        pressed
+            .iter()
+            .map(|transition| (transition.key, transition.pressed))
+            .collect::<Vec<_>>(),
+        vec![("platform", true)]
+    );
+}
+
+#[test]
 fn vnc_capability_cache_only_survives_connected_state() {
     let supported = Some(VncServerCapabilities {
         committed_unicode_keysyms: true,
@@ -1661,9 +1744,10 @@ fn unsupported_activex_never_queues_a_helper_or_waits_for_layout_on_start_or_ret
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "unsupported");
     app.update(&mut cx, |app, cx| {
-        let mut config = fit_window_rdp_config("unsupported");
-        config.backend = RdpBackend::Windows;
-        config.windows_authentication = Some("future-auth".into());
+        let mut config: crate::models::session::RdpLaunchConfig =
+            fit_window_rdp_config("unsupported").into();
+        config.session.backend = RdpBackend::Windows;
+        config.session.windows_authentication = Some("future-auth".into());
         for relay in [
             None,
             Some(nyaterm_core::connection_route::RelayEndpoint {
@@ -1671,7 +1755,7 @@ fn unsupported_activex_never_queues_a_helper_or_waits_for_layout_on_start_or_ret
                 token: "12345678901234567890123456789012".into(),
             }),
         ] {
-            config.relay = relay.map(Into::into);
+            config.session.relay = relay.map(Into::into);
             app.session
                 .metadata_mut("unsupported")
                 .unwrap()
@@ -1712,11 +1796,16 @@ fn native_shutdown_cancels_pending_initialization_and_rejects_late_launches() {
         root.path(),
         "pending-native",
     );
-    let mut config = fit_window_rdp_config("pending-native");
-    config.backend = RdpBackend::Windows;
-    config.windows_authentication = Some("system".into());
-    config.clipboard.mode = nyaterm_remote_desktop::RdpClipboardMode::Disabled;
-    config.backend.validate_config(&config).unwrap();
+    let mut config: crate::models::session::RdpLaunchConfig =
+        fit_window_rdp_config("pending-native").into();
+    config.session.backend = RdpBackend::Windows;
+    config.session.windows_authentication = Some("system".into());
+    config.session.clipboard.mode = nyaterm_remote_desktop::RdpClipboardMode::Disabled;
+    config
+        .session
+        .backend
+        .validate_config(&config.session)
+        .unwrap();
     cx.update_entity(&app, |app, cx| {
         app.remote_desktop
             .insert_connecting("pending-native".into());
@@ -1788,10 +1877,11 @@ fn legacy_native_settings_are_normalized_before_start_launch_and_retry() {
             RdpClipboardMode::TextOnly,
             RdpClipboardMode::TextAndFiles,
         ] {
-            let mut config = fit_window_rdp_config("legacy-native");
-            config.backend = RdpBackend::Windows;
-            config.clipboard.mode = mode;
-            config.password = Some("offline-fixture".into());
+            let mut config: crate::models::session::RdpLaunchConfig =
+                fit_window_rdp_config("legacy-native").into();
+            config.session.backend = RdpBackend::Windows;
+            config.session.clipboard.mode = mode;
+            config.session.password = Some("offline-fixture".into());
             app.session
                 .metadata_mut("legacy-native")
                 .unwrap()
@@ -1803,8 +1893,14 @@ fn legacy_native_settings_are_normalized_before_start_launch_and_retry() {
                 .as_ref()
                 .unwrap()
                 .0;
-            assert_eq!(deferred.clipboard.mode, RdpClipboardMode::TextAndFiles);
-            assert_eq!(deferred.windows_authentication.as_deref(), Some("system"));
+            assert_eq!(
+                deferred.session.clipboard.mode,
+                RdpClipboardMode::TextAndFiles
+            );
+            assert_eq!(
+                deferred.session.windows_authentication.as_deref(),
+                Some("system")
+            );
             app.launch_rdp_runtime("legacy-native", config, cx);
             let native = app.remote_desktop.sessions["legacy-native"]
                 .native_rdp_config
@@ -1820,8 +1916,14 @@ fn legacy_native_settings_are_normalized_before_start_launch_and_retry() {
             else {
                 panic!("RDP metadata");
             };
-            assert_eq!(launch.clipboard.mode, RdpClipboardMode::TextAndFiles);
-            assert_eq!(launch.windows_authentication.as_deref(), Some("system"));
+            assert_eq!(
+                launch.session.clipboard.mode,
+                RdpClipboardMode::TextAndFiles
+            );
+            assert_eq!(
+                launch.session.windows_authentication.as_deref(),
+                Some("system")
+            );
             let session = &app.remote_desktop.sessions["legacy-native"];
             assert_eq!(session.state, RemoteDesktopViewState::Connecting);
             assert!(session.error.is_none());
@@ -1849,9 +1951,10 @@ fn builtin_legacy_clipboard_modes_enable_full_clipboard_before_start_and_retry()
             RdpClipboardMode::TextOnly,
             RdpClipboardMode::TextAndFiles,
         ] {
-            let mut config = fit_window_rdp_config("legacy-builtin");
-            config.clipboard.mode = mode;
-            config.password = Some("offline-fixture".into());
+            let mut config: crate::models::session::RdpLaunchConfig =
+                fit_window_rdp_config("legacy-builtin").into();
+            config.session.clipboard.mode = mode;
+            config.session.password = Some("offline-fixture".into());
             app.session
                 .metadata_mut("legacy-builtin")
                 .unwrap()
@@ -1864,7 +1967,10 @@ fn builtin_legacy_clipboard_modes_enable_full_clipboard_before_start_and_retry()
                 .as_ref()
                 .unwrap()
                 .0;
-            assert_eq!(deferred.clipboard.mode, RdpClipboardMode::TextAndFiles);
+            assert_eq!(
+                deferred.session.clipboard.mode,
+                RdpClipboardMode::TextAndFiles
+            );
             app.remote_desktop
                 .insert_disconnected("legacy-builtin".into());
             app.retry_rdp_runtime("legacy-builtin", cx);
@@ -1876,13 +1982,19 @@ fn builtin_legacy_clipboard_modes_enable_full_clipboard_before_start_and_retry()
             else {
                 panic!("RDP metadata");
             };
-            assert_eq!(launch.clipboard.mode, RdpClipboardMode::TextAndFiles);
+            assert_eq!(
+                launch.session.clipboard.mode,
+                RdpClipboardMode::TextAndFiles
+            );
             let deferred = &app.remote_desktop.sessions["legacy-builtin"]
                 .deferred_start
                 .as_ref()
                 .unwrap()
                 .0;
-            assert_eq!(deferred.clipboard.mode, RdpClipboardMode::TextAndFiles);
+            assert_eq!(
+                deferred.session.clipboard.mode,
+                RdpClipboardMode::TextAndFiles
+            );
             assert!(app.remote_desktop.manager.state("legacy-builtin").is_none());
         }
     });
@@ -1899,15 +2011,16 @@ fn temporary_rdp_retry_rejects_a_stale_relay_without_falling_back_to_direct() {
     let _cleanup = TestAppCleanup::new(&cx);
     let app = app_with_visible_local_session(&mut cx, root.path(), "rdp");
     app.update(&mut cx, |app, cx| {
-        let mut config = fit_window_rdp_config("Broker");
-        config.relay = Some(
+        let mut config: crate::models::session::RdpLaunchConfig =
+            fit_window_rdp_config("Broker").into();
+        config.session.relay = Some(
             nyaterm_core::connection_route::RelayEndpoint {
                 address: "127.0.0.1:12345".parse().unwrap(),
                 token: "0123456789abcdef0123456789abcdef".into(),
             }
             .into(),
         );
-        let original_host = config.host.clone();
+        let original_host = config.session.host.clone();
         app.session.metadata_mut("rdp").unwrap().launch_config = SessionLaunchConfig::Rdp(config);
         app.remote_desktop.insert_disconnected("rdp".into());
         app.restart_rdp_runtime("rdp", true, cx);
@@ -1926,8 +2039,8 @@ fn temporary_rdp_retry_rejects_a_stale_relay_without_falling_back_to_direct() {
         else {
             panic!("RDP")
         };
-        assert_eq!(config.host, original_host);
-        assert!(config.relay.is_some());
+        assert_eq!(config.session.host, original_host);
+        assert!(config.session.relay.is_some());
     });
 }
 
@@ -1959,4 +2072,106 @@ fn a_browser_tab_keeps_the_shared_frame_clock_alive() {
             "the clock may stop once the last native surface is gone"
         );
     });
+}
+
+/// A Command chord must reach the guest as Ctrl+C once the exchange is on.
+///
+/// The guest receives the modifier press and the letter key as separate scan
+/// code events, so the whole chord is asserted on the mapper that produces
+/// them: Control down, the letter, the letter up, Control up.
+#[test]
+fn an_exchanged_command_chord_reaches_the_guest_as_ctrl_c() {
+    let mut mapper = KeyMapper::default();
+    let mut scan_codes = Vec::new();
+
+    // Command down: macOS reports the platform modifier, the exchange turns it
+    // into Control.
+    let command = Modifiers {
+        platform: true,
+        ..Default::default()
+    };
+    let exchanged = swap_control_and_platform(command);
+    for transition in remote_modifier_transitions(Modifiers::default(), exchanged, None, None) {
+        scan_codes.push(mapper_event(
+            &mut mapper,
+            transition.key,
+            transition.pressed,
+        ));
+    }
+
+    // The letter key follows while Command is held.
+    scan_codes.push(mapper.key_down("c", false).expect("letter down"));
+    scan_codes.push(mapper.key_up("c").expect("letter up"));
+
+    // Command up releases Control again.
+    for transition in remote_modifier_transitions(exchanged, Modifiers::default(), None, None) {
+        scan_codes.push(mapper_event(
+            &mut mapper,
+            transition.key,
+            transition.pressed,
+        ));
+    }
+
+    assert_eq!(
+        scan_codes
+            .into_iter()
+            .map(|event| match event {
+                RdpInputEvent::KeyDown { scan_code, .. } => (scan_code, true),
+                RdpInputEvent::KeyUp { scan_code, .. } => (scan_code, false),
+                other => panic!("unexpected input event {other:?}"),
+            })
+            .collect::<Vec<_>>(),
+        vec![(0x1d, true), (0x2e, true), (0x2e, false), (0x1d, false)],
+        "the guest must see Ctrl+C"
+    );
+}
+
+/// Without the exchange the same chord stays a Windows chord, matching the
+/// other macOS RDP clients.
+#[test]
+fn an_unchanged_command_chord_reaches_the_guest_as_win_c() {
+    let mut mapper = KeyMapper::default();
+    let mut scan_codes = Vec::new();
+
+    let command = Modifiers {
+        platform: true,
+        ..Default::default()
+    };
+    for transition in remote_modifier_transitions(Modifiers::default(), command, None, None) {
+        scan_codes.push(mapper_event(
+            &mut mapper,
+            transition.key,
+            transition.pressed,
+        ));
+    }
+    scan_codes.push(mapper.key_down("c", false).expect("letter down"));
+    scan_codes.push(mapper.key_up("c").expect("letter up"));
+    for transition in remote_modifier_transitions(command, Modifiers::default(), None, None) {
+        scan_codes.push(mapper_event(
+            &mut mapper,
+            transition.key,
+            transition.pressed,
+        ));
+    }
+
+    assert_eq!(
+        scan_codes
+            .into_iter()
+            .map(|event| match event {
+                RdpInputEvent::KeyDown { scan_code, .. } => (scan_code, true),
+                RdpInputEvent::KeyUp { scan_code, .. } => (scan_code, false),
+                other => panic!("unexpected input event {other:?}"),
+            })
+            .collect::<Vec<_>>(),
+        vec![(0x5b, true), (0x2e, true), (0x2e, false), (0x5b, false)],
+        "the guest must see Win+C"
+    );
+}
+
+fn mapper_event(mapper: &mut KeyMapper, key: &str, pressed: bool) -> RdpInputEvent {
+    if pressed {
+        mapper.key_down(key, false).expect("modifier down")
+    } else {
+        mapper.key_up(key).expect("modifier up")
+    }
 }

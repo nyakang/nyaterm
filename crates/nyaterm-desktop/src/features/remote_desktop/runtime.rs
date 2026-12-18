@@ -49,6 +49,8 @@ use input::remote_cursor_repaint_interval;
 #[cfg(test)]
 use input::remote_modifier_transitions;
 #[cfg(test)]
+use input::swap_control_and_platform;
+#[cfg(test)]
 use input::vnc_input_allowed;
 #[cfg(test)]
 use input::vnc_keysym_for_key;

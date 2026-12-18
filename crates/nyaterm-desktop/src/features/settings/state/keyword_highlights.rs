@@ -4,6 +4,7 @@ use super::SettingsFeatureState;
 use crate::models::KeywordHighlightEditorField;
 use crate::models::KeywordMatchOption;
 use gpui::FocusHandle;
+use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_core::{KeywordHighlightConfig, KeywordHighlightRule};
 
 pub(super) struct KeywordHighlightSettingsState {
@@ -30,6 +31,18 @@ impl SettingsFeatureState {
     pub(in crate::features) fn toggle_keyword_highlights(&mut self) -> bool {
         self.keyword_config.enabled = !self.keyword_config.enabled;
         self.keyword_config.enabled
+    }
+
+    /// Set which engines a user pattern may use.
+    pub(in crate::features) fn set_keyword_engine_policy(
+        &mut self,
+        policy: RegexEnginePolicy,
+    ) -> bool {
+        if self.keyword_config.engine_policy == policy {
+            return false;
+        }
+        self.keyword_config.engine_policy = policy;
+        true
     }
     pub(in crate::features) fn toggle_keyword_highlight_builtin(&mut self, rule_id: String) {
         let enabled = self

@@ -1485,6 +1485,8 @@
     "rdpUseNlaDesc": "Exigir NLA/CredSSP. Desative apenas se quiser conectar usando TLS sem NLA.",
     "rdpAdministrativeSession": "Solicite uma sessão administrativa",
     "rdpAdministrativeSessionDesc": "Solicite uma sessão administrativa; o servidor determina a atribuição da sessão.",
+    "rdpSwapControlCommand": "Trocar Command e Control",
+    "rdpSwapControlCommandDesc": "Enviar Command como Control e Control como a tecla Windows durante esta sessão RDP.",
     "rdpWidth": "Largura",
     "vncClipboard": "Área de transferência",
     "vncClipboardDesc": "Sincronize as atualizações da área de transferência de texto do Latin-1.",
@@ -2464,6 +2466,152 @@
     "ungroupedConnections": "Desagrupado"
   },
   "networktools": {
+    "hostScan": {
+      "title": "Varredura de rede",
+      "panel": {
+        "open": "Varredura de rede",
+        "openDesc": "Encontrar hosts ativos e serviços abertos na sub-rede"
+      },
+      "status": {
+        "running": "Varrendo…",
+        "idle": "Parada"
+      },
+      "header": {
+        "addTargets": "+ Adicionar alvos",
+        "start": "Varrer",
+        "stop": "Parar",
+        "alive": "Ativos",
+        "probed": "Testados",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "pingFirst": "Também testar com ICMP",
+        "timeout": "Tempo limite da porta (ms)",
+        "targetTimeout": "Tempo limite do ICMP (ms)",
+        "concurrency": "Concorrência"
+      },
+      "drawer": {
+        "formTarget": "Lista de endereços, um por linha\nAceita CIDR, intervalos e IP único",
+        "insertLocalIps": "Inserir IPs locais",
+        "start": "Iniciar",
+        "cancel": "Cancelar"
+      },
+      "columns": {
+        "ip": "Endereço IP",
+        "mac": "MAC",
+        "name": "Nome",
+        "deepScan": "Varredura completa"
+      },
+      "cell": {
+        "closed": "Porta recusou a conexão (RST): o host está ativo",
+        "filtered": "Sem resposta: filtrada pelo firewall ou inacessível",
+        "pending": "Sondando…"
+      },
+      "name": {
+        "unresolved": "Nenhum nome de host resolvido"
+      },
+      "mac": {
+        "unresolved": "Sem entrada na tabela de vizinhos",
+        "hint": "Endereço da camada 2 do próximo salto: o próprio host na mesma sub-rede, senão o MAC do gateway"
+      },
+      "addConnection": "Criar conexão %{protocol}",
+      "openExisting": "Abrir a conexão existente %{name}",
+      "openedExisting": "Conexão existente %{name} aberta",
+      "deepScan": {
+        "open": "Varredura completa"
+      },
+      "empty": "Nenhum host ativo ainda. Se a sub-rede tem dispositivos, um firewall pode estar filtrando; confira o alvo e as opções de ICMP/porta."
+    },
+    "portScan": {
+      "title": "Varredura de portas",
+      "panel": {
+        "open": "Varredura de portas",
+        "openDesc": "Varre um host com um catálogo de portas editável"
+      },
+      "status": {
+        "running": "Varrendo…",
+        "idle": "Parada"
+      },
+      "header": {
+        "start": "Iniciar varredura",
+        "stop": "Parar",
+        "editPorts": "Editar portas",
+        "newGroup": "Novo grupo",
+        "ports": "Portas %{count}",
+        "open": "abertas",
+        "closed": "fechadas",
+        "filtered": "filtradas",
+        "probed": "Testadas",
+        "elapsed": "%{ms} ms",
+        "worstCase": "pior caso %{seconds} s"
+      },
+      "params": {
+        "timeout": "Tempo limite da porta (ms)",
+        "concurrency": "Concorrência",
+        "customPorts": "Portas",
+        "showClosed": "Mostrar fechadas e filtradas"
+      },
+      "group": {
+        "common": "Portas comuns",
+        "web": "Portas web",
+        "database": "Portas de banco de dados",
+        "remoteAdmin": "Administração remota",
+        "all": "Todas as portas",
+        "custom": "Personalizado",
+        "fixedHint": "As portas deste grupo não podem ser editadas: todas as portas é o intervalo fixo 1-65535 e personalizado é digitado a cada varredura."
+      },
+      "hostPlaceholder": "Nome do host ou endereço IPv4",
+      "custom": {
+        "placeholder": "80, 443, 8000-8100"
+      },
+      "state": {
+        "noPorts": "sem portas"
+      },
+      "stateLabel": {
+        "open": "Aberta",
+        "closed": "Fechada",
+        "filtered": "Filtrada"
+      },
+      "columns": {
+        "port": "Porta",
+        "service": "Serviço",
+        "state": "Estado",
+        "action": "Ação"
+      },
+      "cell": {
+        "open": "Aberta: o host concluiu o handshake",
+        "closed": "Fechada: o host respondeu com RST",
+        "filtered": "Sem resposta: filtrada por firewall ou inalcançável",
+        "connect": "Conectar"
+      },
+      "editor": {
+        "title": "Editar portas",
+        "createTitle": "Novo grupo de portas",
+        "body": "Somente o grupo %{group} muda; os demais grupos ficam intactos.",
+        "createBody": "O novo grupo aparece depois dos predefinidos e pode ser removido depois.",
+        "nameLabel": "Nome",
+        "namePlaceholder": "Nome do grupo",
+        "add": "Adicionar",
+        "addPlaceholder": "Porta ou faixa, ex. 8080, 9000-9010",
+        "save": "Salvar",
+        "cancel": "Cancelar",
+        "restoreDefaults": "Restaurar padrões",
+        "deleteGroup": "Excluir grupo",
+        "deleteFailed": "Este grupo não pode ser excluído",
+        "nameRequired": "Um grupo precisa de um nome",
+        "nameTaken": "Outro grupo já usa esse nome",
+        "empty": "Um grupo precisa de pelo menos uma porta",
+        "notANumber": "Não é um número de porta: %{token}",
+        "outOfRange": "A porta deve estar entre 1 e 65535: %{token}",
+        "reversed": "A faixa %{start}-%{end} termina antes do início"
+      },
+      "all": {
+        "confirmTitle": "Varrer todas as 65535 portas",
+        "confirmBody": "%{count} portas, pior caso cerca de %{seconds} s. Cada porta é uma tentativa real de conexão, que o destino e seu firewall podem registrar.",
+        "start": "Varrer todas as portas"
+      },
+      "empty": "Nenhuma porta aberta ainda. Inicie uma varredura ou ative \"mostrar fechadas e filtradas\" para listar todas as portas testadas."
+    },
     "common": {
       "panel": {
         "listening": "Ouvindo em %{addr}",
@@ -2591,6 +2739,49 @@
         "timeout": "O tempo limite de E/S deve ficar entre 1 e 255 segundos",
         "idleTimeout": "O tempo limite ocioso deve ficar entre 1 e 65535 segundos",
         "maxConnections": "As conexões devem ficar entre 1 e %{max}"
+      }
+    },
+    "ping": {
+      "title": "Ping",
+      "panel": {
+        "open": "Ping",
+        "openDesc": "Verificar a alcançabilidade de hosts em uma sub-rede",
+        "running": "Executando…",
+        "stopped": "Parado"
+      },
+      "header": {
+        "addSubnet": "+ Adicionar sub-rede",
+        "start": "Ping",
+        "stop": "Parar",
+        "continuous": "Contínuo",
+        "reachable": "Alcançável",
+        "timeout": "Tempo esgotado",
+        "total": "Total",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "count": "Contagem",
+        "interval": "Intervalo (ms)",
+        "timeout": "Tempo limite (ms)",
+        "concurrency": "Concorrência",
+        "packetSize": "Tamanho do pacote (bytes)"
+      },
+      "drawer": {
+        "formTarget": "Endereços alvo (um por linha)\nCIDR / intervalo / IP único",
+        "insertLocalIps": "Inserir IPs das interfaces locais",
+        "start": "Iniciar",
+        "cancel": "Cancelar"
+      },
+      "grid": {
+        "pending": "pendente",
+        "reachableLow": "< 50 ms",
+        "reachableMid": "50–200 ms",
+        "reachableHigh": "200–500 ms",
+        "unreachable": "inalcançável"
+      },
+      "menu": {
+        "networkScan": "Varredura de rede",
+        "portScan": "Varredura de portas"
       }
     }
   },
@@ -4250,16 +4441,21 @@
     "keywordHighlightBuiltinNote": "Pode ser alternado individualmente e adaptado ao tema atual. Suas regras personalizadas as substituem.",
     "keywordHighlightBuiltinRules": "Integrados",
     "keywordHighlightDarkPalette": "Paleta de tema escuro",
+    "keywordHighlightEnhancedEngineBadge": "Motor estendido",
+    "keywordHighlightEnhancedEngineBadgeHint": "Este padrão usa sintaxe que o motor linear rejeita, então é avaliado pelo motor estendido, mais lento.",
     "keywordHighlightImport": "Importar",
+    "keywordHighlightImportCancelled": "Importação cancelada",
     "keywordHighlightImportDesc": "Importe regras de destaque personalizadas de um arquivo JSON do NyaTerm.",
     "keywordHighlightImportDocs": "Documentos",
     "keywordHighlightImportFailed": "Falha ao importar regras de destaque: %{error}",
     "keywordHighlightImportJson": "JSON",
     "keywordHighlightImportJsonHint": ".json",
     "keywordHighlightImportMergeHint": "Regras com o mesmo id são atualizadas; novos IDs são anexados.",
+    "keywordHighlightImportSkipped": "%{count} ignorado",
     "keywordHighlightImportSuccess": "Regras %{imported} importadas, %{updated} atualizadas, %{total} total.",
     "keywordHighlightImportTitle": "Importar regras de destaque",
     "keywordHighlightImporting": "Importando…",
+    "keywordHighlightInvalidRegex": "Expressão regular inválida",
     "keywordHighlightLightPalette": "Paleta de tema claro",
     "keywordHighlightNewRule": "Nova regra",
     "keywordHighlightNoRules": "Ainda não há regras personalizadas. Clique em + para adicionar um.",
@@ -4267,6 +4463,10 @@
     "keywordHighlightPatternCount_one": "Padrão de %{count}",
     "keywordHighlightPatternCount_other": "%{count} padrões",
     "keywordHighlightPickColor": "Escolha a cor",
+    "keywordHighlightRegexEngine": "Motor regex",
+    "keywordHighlightRegexEngineAuto": "Automático (recomendado)",
+    "keywordHighlightRegexEngineHint": "O modo automático prefere o motor linear e só recorre ao motor avançado para a sintaxe que o motor linear recusa. O motor avançado aceita lookaround como (?<=ERROR) e referências retroativas, mas é mais lento.",
+    "keywordHighlightRegexEngineLinearOnly": "Somente motor padrão",
     "keywordHighlightRuleColor": "Cor",
     "keywordHighlightRuleName": "Nome da regra",
     "keywordHighlightRuleNamePlaceholder": "por exemplo Minha palavra-chave",
@@ -5230,6 +5430,7 @@
     "readHistoryChanged": "A histórico mudou. Posição de leitura ajustada; a entrada permanece pausada.",
     "ruleConflict": "Regras alteradas em outro editor. Recarregue antes de editar novamente.",
     "invalidRulePattern": "Regra “%{name}”, linha padrão %{line}: %{error}",
+    "invalidRulePatternNeedsEnhanced": "Este padrão precisa do motor estendido, mas a política de motor atual permite apenas o motor padrão.",
     "invalidRuleColor": "As cores devem conter seis dígitos hexadecimais.",
     "ruleSessionClosed": "A sessão de destino foi fechada. As regras de sessão não podem ser salvas.",
     "ruleInherited": "Herdado",
@@ -5993,6 +6194,7 @@
     "helperExited": "O processo do navegador foi encerrado inesperadamente.",
     "addressPlaceholder": "Digite um endereço",
     "addressInvalid": "Não é possível abrir este endereço: %{error}",
+    "noAddress": "Ainda não há um endereço para abrir. Tente a página novamente ou digite um endereço.",
     "find": "Localizar na página",
     "findPlaceholder": "Localizar nesta página",
     "findNext": "Próxima ocorrência",
@@ -6010,6 +6212,7 @@
     "usageBudget": "limite %{budget}",
     "budgetEvicted": "A página usada há mais tempo foi parada para respeitar o limite de páginas embutidas.",
     "errorCertificate": "O certificado deste site não é confiável (autoassinado, expirado ou de outro nome), então a página foi bloqueada. Para um equipamento da sua rede, ative “Confiar em certificados não confiáveis” nas configurações da conexão, salve e clique em tentar novamente na aba.",
+    "errorCertificateSystemTrust": "O navegador integrado no Linux verifica certificados de servidor com o repositório de confiança do sistema. Este certificado não é confiável ou não corresponde ao endereço, e esta plataforma não permite exceção por site. Use um certificado com o nome correto emitido por uma CA confiável ou abra a página no navegador do sistema.",
     "errorHostNotFound": "O nome do host não foi resolvido. Verifique o endereço, o DNS e o proxy.",
     "errorCannotConnect": "Não foi possível alcançar o servidor: conexão recusada, reiniciada ou encerrada. Verifique se o equipamento está ligado, se a porta está acessível e qual é o esquema — um host sozinho abre em https, e um equipamento só na porta 80 exige http://.",
     "errorTimeout": "Tempo de conexão esgotado: o servidor não respondeu a tempo.",

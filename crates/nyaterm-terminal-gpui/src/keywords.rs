@@ -5,6 +5,9 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
+use nyaterm_core::regex_engine::{
+    CompiledPattern, PatternMatch, RegexEnginePolicy, RegexLimits, RegexScan,
+};
 use nyaterm_core::{KeywordHighlightScope, ResolvedKeywordHighlightRule};
 use nyaterm_terminal::{TerminalSnapshot, TerminalSnapshotRow, terminal_cell_col_for_byte_index};
 
@@ -19,10 +22,26 @@ pub(super) type CompiledKeywordRules = Vec<CompiledKeywordRule>;
 
 #[derive(Debug)]
 pub(super) struct CompiledKeywordRule {
-    pub(super) regex: regex::Regex,
+    pub(super) pattern: CompiledPattern,
     pub(super) color: u32,
     pub(super) background: Option<u32>,
     pub(super) priority: usize,
+}
+
+#[cfg(test)]
+impl CompiledKeywordRule {
+    /// A rule that matches with the linear engine.
+    ///
+    /// The tests that do not care about the engine should not repeat the
+    /// whole struct literal.
+    pub(super) fn linear(pattern: &str, color: u32) -> Self {
+        Self {
+            pattern: CompiledPattern::compile_linear(pattern).expect("the pattern compiles"),
+            color,
+            background: None,
+            priority: 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -39,6 +58,10 @@ struct CompiledLiteralKeywordRule {
 pub struct TerminalKeywordHighlightConfig {
     pub line_roles: bool,
     pub ansi: [u32; 16],
+    /// Which engines a user pattern may use. The policy belongs into the
+    /// configuration because it decides which patterns compile at all, so a
+    /// change of it has to invalidate the cached rows.
+    pub engine_policy: RegexEnginePolicy,
 }
 
 impl Default for TerminalKeywordHighlightConfig {
@@ -46,6 +69,7 @@ impl Default for TerminalKeywordHighlightConfig {
         Self {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            engine_policy: RegexEnginePolicy::default(),
         }
     }
 }
@@ -1186,15 +1210,15 @@ fn keyword_layer_matches(
                             .any(|byte| matches!(byte, b'k' | b'K' | b's' | b'S'))
                     })
                     .filter_map(|rule| {
-                        regex::Regex::new(&keyword_pattern_source(
+                        CompiledPattern::compile_linear(&keyword_pattern_source(
                             &rule.pattern,
                             false,
                             false,
                             false,
                         ))
                         .ok()
-                        .map(|regex| CompiledKeywordRule {
-                            regex,
+                        .map(|pattern| CompiledKeywordRule {
+                            pattern,
                             color: rule.color,
                             background: rule.background,
                             priority: rule.priority,
@@ -1259,7 +1283,7 @@ fn pending_regex_match(
     line: &str,
     cursor: usize,
 ) -> Option<PendingKeywordMatch> {
-    find_next_non_empty_match(&rule.regex, line, cursor).map(|(start, end)| PendingKeywordMatch {
+    find_next_non_empty_match(&rule.pattern, line, cursor).map(|(start, end)| PendingKeywordMatch {
         start,
         end,
         color: rule.color,
@@ -1275,7 +1299,7 @@ pub(super) fn keyword_matches_compiled(
     let mut pending = compiled
         .iter()
         .map(|rule| {
-            find_next_non_empty_match(&rule.regex, line, 0).map(|(start, end)| {
+            find_next_non_empty_match(&rule.pattern, line, 0).map(|(start, end)| {
                 PendingKeywordMatch {
                     start,
                     end,
@@ -1293,7 +1317,7 @@ pub(super) fn keyword_matches_compiled(
         for (rule, candidate) in compiled.iter().zip(pending.iter_mut()) {
             if candidate.is_some_and(|candidate| candidate.start < cursor) {
                 *candidate =
-                    find_next_non_empty_match(&rule.regex, line, cursor).map(|(start, end)| {
+                    find_next_non_empty_match(&rule.pattern, line, cursor).map(|(start, end)| {
                         PendingKeywordMatch {
                             start,
                             end,
@@ -1353,19 +1377,24 @@ fn keyword_match_is_better(candidate: PendingKeywordMatch, current: PendingKeywo
 }
 
 fn find_next_non_empty_match(
-    regex: &regex::Regex,
+    pattern: &CompiledPattern,
     line: &str,
     start: usize,
 ) -> Option<(usize, usize)> {
     let mut cursor = start;
     while cursor < line.len() {
-        let found = regex.find_at(line, cursor)?;
-        let start = found.start();
-        let end = found.end();
-        if end > start {
-            return Some((start, end));
+        match pattern.scan_from(line, cursor) {
+            RegexScan::Match(range) => {
+                if range.end > range.start {
+                    return Some((range.start, range.end));
+                }
+                cursor = next_char_boundary(line, range.start)?;
+            }
+            RegexScan::NoMatch => return None,
+            // The enhanced engine gave up on this line. The rest of the line
+            // stays unhighlighted instead of blocking the scan.
+            RegexScan::Limit => return None,
         }
-        cursor = next_char_boundary(line, start)?;
     }
     None
 }
@@ -1385,7 +1414,7 @@ pub fn compile_terminal_keyword_highlighter(
     rules: &[ResolvedKeywordHighlightRule],
     config: TerminalKeywordHighlightConfig,
 ) -> TerminalKeywordHighlighter {
-    let layers = compile_keyword_rule_sets(rules);
+    let layers = compile_keyword_rule_sets(rules, config.engine_policy);
     TerminalKeywordHighlighter {
         config,
         rules_key: terminal_keyword_highlight_config_key(rules, config),
@@ -1532,8 +1561,9 @@ pub(super) fn keyword_highlight_spans_compiled(
 #[cfg(test)]
 pub(super) fn compile_keyword_rules(
     rules: &[ResolvedKeywordHighlightRule],
+    policy: RegexEnginePolicy,
 ) -> CompiledKeywordRules {
-    compile_keyword_rules_with_filter(rules, |_| true)
+    compile_keyword_rules_with_filter(rules, |_| true, policy)
 }
 
 /// Compile the user rules of every layer separately.
@@ -1541,7 +1571,10 @@ pub(super) fn compile_keyword_rules(
 /// Each layer gets its own automaton. A single leftmost-longest automaton
 /// would let a longer global pattern shadow a session pattern that starts at
 /// the same place, which is exactly the conflict the layers exist to resolve.
-fn compile_keyword_rule_sets(rules: &[ResolvedKeywordHighlightRule]) -> CompiledKeywordLayers {
+fn compile_keyword_rule_sets(
+    rules: &[ResolvedKeywordHighlightRule],
+    policy: RegexEnginePolicy,
+) -> CompiledKeywordLayers {
     let mut session = Vec::new();
     let mut global = Vec::new();
     for rule in rules {
@@ -1554,12 +1587,15 @@ fn compile_keyword_rule_sets(rules: &[ResolvedKeywordHighlightRule]) -> Compiled
         }
     }
     CompiledKeywordLayers {
-        session: compile_keyword_layer(&session),
-        global: compile_keyword_layer(&global),
+        session: compile_keyword_layer(&session, policy),
+        global: compile_keyword_layer(&global, policy),
     }
 }
 
-fn compile_keyword_layer(rules: &[&ResolvedKeywordHighlightRule]) -> CompiledKeywordLayer {
+fn compile_keyword_layer(
+    rules: &[&ResolvedKeywordHighlightRule],
+    policy: RegexEnginePolicy,
+) -> CompiledKeywordLayer {
     let mut regex_rules = Vec::new();
     let mut literal_rules = Vec::new();
     for (priority, rule) in rules
@@ -1608,6 +1644,7 @@ fn compile_keyword_layer(rules: &[&ResolvedKeywordHighlightRule]) -> CompiledKey
             background,
             priority,
             rule,
+            policy,
             &mut regex_rules,
         );
     }
@@ -1643,6 +1680,7 @@ fn compile_keyword_layer(rules: &[&ResolvedKeywordHighlightRule]) -> CompiledKey
 fn compile_keyword_rules_with_filter(
     rules: &[ResolvedKeywordHighlightRule],
     include: impl Fn(&[String]) -> bool,
+    policy: RegexEnginePolicy,
 ) -> CompiledKeywordRules {
     let mut compiled = Vec::new();
     for rule in rules.iter().filter(|rule| rule.enabled) {
@@ -1662,7 +1700,15 @@ fn compile_keyword_rules_with_filter(
             continue;
         }
         let priority = compiled.len();
-        compile_keyword_regex_alternatives(alts, color, background, priority, rule, &mut compiled);
+        compile_keyword_regex_alternatives(
+            alts,
+            color,
+            background,
+            priority,
+            rule,
+            policy,
+            &mut compiled,
+        );
     }
     compiled
 }
@@ -1673,6 +1719,7 @@ fn compile_keyword_regex_alternatives(
     background: Option<u32>,
     priority: usize,
     rule: &ResolvedKeywordHighlightRule,
+    policy: RegexEnginePolicy,
     out: &mut CompiledKeywordRules,
 ) {
     // Each line is an independent candidate in the leftmost/longest choice.
@@ -1681,13 +1728,22 @@ fn compile_keyword_regex_alternatives(
     for alt in alts {
         let source =
             keyword_pattern_source(&alt, rule.case_sensitive, rule.whole_word, rule.use_regex);
-        if let Ok(regex) = regex::Regex::new(&source) {
-            out.push(CompiledKeywordRule {
-                regex,
+        match CompiledPattern::compile(&source, policy, RegexLimits::highlight()) {
+            Ok(pattern) => out.push(CompiledKeywordRule {
+                pattern,
                 color,
                 background,
                 priority,
-            });
+            }),
+            Err(error) => {
+                // Compiler diagnostics may repeat the user's expression. Keep
+                // them in the editor and log only non-sensitive categories.
+                tracing::debug!(
+                    engine = ?error.engine,
+                    needs_enhanced = error.needs_enhanced,
+                    "keyword highlight pattern skipped"
+                );
+            }
         }
     }
 }
@@ -1743,6 +1799,7 @@ pub fn terminal_buffer_matches(
     query: &str,
     flags: &TerminalSearchFlags,
     limit: usize,
+    policy: RegexEnginePolicy,
 ) -> Result<Vec<TerminalBufferMatch>, String> {
     if query.trim().is_empty() || limit == 0 {
         return Ok(Vec::new());
@@ -1754,14 +1811,23 @@ pub fn terminal_buffer_matches(
         } else {
             format!("(?i){query}")
         };
-        let regex = regex::Regex::new(&pattern).map_err(|error| error.to_string())?;
+        // The search compiles the pattern like the highlight does, so a query
+        // with look-around behaves the same in both places.
+        let compiled = CompiledPattern::compile(&pattern, policy, RegexLimits::search())
+            .map_err(|error| error.message)?;
         for (line_index, line) in output.lines().enumerate() {
-            for found in regex.find_iter(line) {
-                if flags.whole_word && !is_whole_word_match(line, found.start(), found.end()) {
+            for found in compiled.find_iter(line) {
+                let range = match found {
+                    PatternMatch::Match(range) => range,
+                    // The enhanced engine gave up on this line. The rest of
+                    // the line stays unmatched.
+                    PatternMatch::Limit => break,
+                };
+                if flags.whole_word && !is_whole_word_match(line, range.start, range.end) {
                     continue;
                 }
-                let start_col = terminal_cell_col_for_byte_index(line, found.start());
-                let end_col = terminal_cell_col_for_byte_index(line, found.end());
+                let start_col = terminal_cell_col_for_byte_index(line, range.start);
+                let end_col = terminal_cell_col_for_byte_index(line, range.end);
                 matches.push(TerminalBufferMatch {
                     line_index,
                     start_col,
@@ -1872,6 +1938,7 @@ mod tests {
     use crate::semantic::SemanticContext;
     use crate::types::TerminalKeywordRange;
     use nyaterm_core::KEYWORD_HIGHLIGHT_QUICK_COLORS;
+    use nyaterm_core::regex_engine::{RegexEnginePolicy, RegexScan};
 
     /// A rule in the given layer.
     fn scoped_rule(
@@ -2102,18 +2169,21 @@ mod tests {
 
     #[test]
     fn explicit_rule_background_overrides_quick_highlight_background() {
-        let compiled = compile_keyword_rules(&[ResolvedKeywordHighlightRule {
-            id: "custom".into(),
-            name: "Custom".into(),
-            patterns: vec!["error".into()],
-            color: "#fff0ee".into(),
-            background: Some("#123456".into()),
-            enabled: true,
-            case_sensitive: false,
-            whole_word: false,
-            use_regex: true,
-            scope: KeywordHighlightScope::Global,
-        }]);
+        let compiled = compile_keyword_rules(
+            &[ResolvedKeywordHighlightRule {
+                id: "custom".into(),
+                name: "Custom".into(),
+                patterns: vec!["error".into()],
+                color: "#fff0ee".into(),
+                background: Some("#123456".into()),
+                enabled: true,
+                case_sensitive: false,
+                whole_word: false,
+                use_regex: true,
+                scope: KeywordHighlightScope::Global,
+            }],
+            RegexEnginePolicy::Auto,
+        );
         let spans = keyword_highlight_spans_compiled("an error occurred", &compiled);
         let highlighted = spans
             .iter()
@@ -2126,18 +2196,21 @@ mod tests {
             "explicit rule background wins over quick-highlight lookup"
         );
 
-        let compiled_no_bg = compile_keyword_rules(&[ResolvedKeywordHighlightRule {
-            id: "custom".into(),
-            name: "Custom".into(),
-            patterns: vec!["error".into()],
-            color: "#fff0ee".into(),
-            background: None,
-            enabled: true,
-            case_sensitive: false,
-            whole_word: false,
-            use_regex: true,
-            scope: KeywordHighlightScope::Global,
-        }]);
+        let compiled_no_bg = compile_keyword_rules(
+            &[ResolvedKeywordHighlightRule {
+                id: "custom".into(),
+                name: "Custom".into(),
+                patterns: vec!["error".into()],
+                color: "#fff0ee".into(),
+                background: None,
+                enabled: true,
+                case_sensitive: false,
+                whole_word: false,
+                use_regex: true,
+                scope: KeywordHighlightScope::Global,
+            }],
+            RegexEnginePolicy::Auto,
+        );
         let spans = keyword_highlight_spans_compiled("an error occurred", &compiled_no_bg);
         let highlighted = spans
             .iter()
@@ -2265,9 +2338,9 @@ mod tests {
         while cursor < line.len() {
             let mut best: Option<(usize, usize, u32)> = None;
             for rule in compiled {
-                if let Some(found) = rule.regex.find_at(line, cursor) {
-                    let start = found.start();
-                    let end = found.end();
+                if let RegexScan::Match(found) = rule.pattern.scan_from(line, cursor) {
+                    let start = found.start;
+                    let end = found.end;
                     if end <= start {
                         continue;
                     }
@@ -2296,10 +2369,8 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(priority, (pattern, color))| CompiledKeywordRule {
-                regex: regex::Regex::new(pattern).unwrap(),
-                color: *color,
-                background: None,
                 priority,
+                ..CompiledKeywordRule::linear(pattern, *color)
             })
             .collect()
     }
@@ -2324,6 +2395,67 @@ mod tests {
         );
         assert_eq!(spans[1].color, Some(2));
         assert_eq!(spans[3].color, Some(1));
+    }
+
+    /// A rule whose pattern uses a look behind only matches the part behind
+    /// the look behind, which the linear engine cannot express at all.
+    #[test]
+    fn a_rule_with_a_look_behind_highlights_only_the_matched_part() {
+        let rules = vec![ResolvedKeywordHighlightRule {
+            id: "after-error".to_string(),
+            name: "After error".to_string(),
+            patterns: vec!["(?<=ERROR )\\w+".to_string()],
+            color: "#ff2244".to_string(),
+            background: None,
+            enabled: true,
+            case_sensitive: true,
+            whole_word: false,
+            use_regex: true,
+            scope: KeywordHighlightScope::Global,
+        }];
+        let highlighter = compile_terminal_keyword_highlighter(
+            &rules,
+            TerminalKeywordHighlightConfig {
+                engine_policy: RegexEnginePolicy::Auto,
+                ..Default::default()
+            },
+        );
+
+        assert_eq!(
+            keyword_matches_highlighter("an ERROR here", &highlighter),
+            vec![(9, 13, 0xff2244)],
+            "only the word behind the look behind is highlighted"
+        );
+    }
+
+    /// The linear only policy keeps the pattern out of the layer, so the
+    /// rule stops highlighting instead of matching with another engine.
+    #[test]
+    fn the_linear_only_policy_drops_a_rule_that_needs_the_enhanced_engine() {
+        let rules = vec![ResolvedKeywordHighlightRule {
+            id: "after-error".to_string(),
+            name: "After error".to_string(),
+            patterns: vec!["(?<=ERROR )\\w+".to_string()],
+            color: "#ff2244".to_string(),
+            background: None,
+            enabled: true,
+            case_sensitive: true,
+            whole_word: false,
+            use_regex: true,
+            scope: KeywordHighlightScope::Global,
+        }];
+        let highlighter = compile_terminal_keyword_highlighter(
+            &rules,
+            TerminalKeywordHighlightConfig {
+                engine_policy: RegexEnginePolicy::LinearOnly,
+                ..Default::default()
+            },
+        );
+
+        assert!(
+            keyword_matches_highlighter("an ERROR here", &highlighter).is_empty(),
+            "the pattern does not compile on the linear engine"
+        );
     }
 
     #[test]
@@ -2749,10 +2881,8 @@ mod tests {
                 .into_iter()
                 .enumerate()
                 .map(|(priority, (pattern, color))| CompiledKeywordRule {
-                    regex: regex::Regex::new(pattern).unwrap(),
-                    color,
-                    background: None,
                     priority,
+                    ..CompiledKeywordRule::linear(pattern, color)
                 })
                 .collect::<Vec<_>>();
 
@@ -2809,6 +2939,7 @@ mod tests {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
 
@@ -2832,7 +2963,7 @@ mod tests {
             use_regex: true,
             scope: KeywordHighlightScope::Global,
         }];
-        let compiled = compile_keyword_rules(&rules);
+        let compiled = compile_keyword_rules(&rules, RegexEnginePolicy::Auto);
 
         assert_eq!(compiled.len(), 1);
         assert_eq!(
@@ -2845,7 +2976,7 @@ mod tests {
     #[ignore]
     fn keyword_highlight_benchmark() {
         let rules = nyaterm_core::get_builtin_keyword_rules(true);
-        let compiled = compile_keyword_rules(&rules);
+        let compiled = compile_keyword_rules(&rules, RegexEnginePolicy::Auto);
         let cases = [
             (
                 "no-match",
@@ -2970,6 +3101,7 @@ mod tests {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         let palette = nyaterm_ui::theme_palette("github-dark");
@@ -3065,6 +3197,7 @@ mod tests {
                 crate::keywords::TerminalKeywordHighlightConfig {
                     line_roles: true,
                     ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                    ..Default::default()
                 },
             ),
             nyaterm_ui::theme_palette("github-dark"),
@@ -3221,6 +3354,7 @@ mod tests {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
 
@@ -3266,6 +3400,7 @@ mod tests {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         let palette = nyaterm_ui::theme_palette("github-dark");
@@ -3316,6 +3451,7 @@ mod tests {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         let palette = nyaterm_ui::theme_palette("github-dark");
@@ -3370,6 +3506,7 @@ mod tests {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         let highlights = precompute_terminal_keyword_highlights(
@@ -3407,6 +3544,7 @@ mod tests {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         let palette = nyaterm_ui::theme_palette("github-dark");
@@ -3459,6 +3597,7 @@ mod tests {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         let palette = nyaterm_ui::theme_palette("github-dark");
@@ -3510,6 +3649,7 @@ mod tests {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         let highlights = precompute_terminal_keyword_highlights(
@@ -3559,6 +3699,7 @@ mod tests {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         let palette = nyaterm_ui::theme_palette("github-dark");
@@ -3602,6 +3743,7 @@ mod tests {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         let palette = nyaterm_ui::theme_palette("github-dark");
@@ -3641,6 +3783,7 @@ mod tests {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         let palette = nyaterm_ui::theme_palette("github-dark");
@@ -3702,6 +3845,7 @@ mod tests {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         let highlights = precompute_terminal_keyword_highlights(
@@ -3800,6 +3944,7 @@ mod tests {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         let highlights = precompute_terminal_keyword_highlights(
@@ -3856,6 +4001,7 @@ mod tests {
             crate::keywords::TerminalKeywordHighlightConfig {
                 line_roles: true,
                 ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+                ..Default::default()
             },
         );
         let palette = nyaterm_ui::theme_palette("github-dark");
@@ -3887,7 +4033,8 @@ mod tests {
             whole_word: false,
         };
 
-        let matches = terminal_buffer_matches("e\u{301}x", "x", &flags, 10).unwrap();
+        let matches =
+            terminal_buffer_matches("e\u{301}x", "x", &flags, 10, RegexEnginePolicy::Auto).unwrap();
 
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].start_col, 1);
@@ -3902,7 +4049,8 @@ mod tests {
             whole_word: false,
         };
 
-        let matches = terminal_buffer_matches("界x", "x", &flags, 10).unwrap();
+        let matches =
+            terminal_buffer_matches("界x", "x", &flags, 10, RegexEnginePolicy::Auto).unwrap();
 
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].start_col, 2);
@@ -3917,7 +4065,8 @@ mod tests {
             whole_word: false,
         };
 
-        let matches = terminal_buffer_matches("e\u{301}x", "x", &flags, 10).unwrap();
+        let matches =
+            terminal_buffer_matches("e\u{301}x", "x", &flags, 10, RegexEnginePolicy::Auto).unwrap();
 
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].start_col, 1);
@@ -3932,7 +4081,8 @@ mod tests {
             whole_word: false,
         };
 
-        let matches = terminal_buffer_matches("界x", "x", &flags, 10).unwrap();
+        let matches =
+            terminal_buffer_matches("界x", "x", &flags, 10, RegexEnginePolicy::Auto).unwrap();
 
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].start_col, 2);

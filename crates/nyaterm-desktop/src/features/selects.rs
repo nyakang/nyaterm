@@ -7,6 +7,7 @@
 use super::NyaTermApp;
 use super::ai::AiFullAccessSetting;
 use crate::features::shell::TabMouseActionTarget;
+use crate::models::terminal::keyword_highlights::KEYWORD_REGEX_ENGINE_SELECT_ID;
 use crate::models::{ConnectionEditorSelect, HeaderStatusMode};
 use crate::send_command::{SendCommandLineEnding, SendCommandMode};
 use crate::temporary_ssh_link::TemporaryLinkProtocol;
@@ -14,6 +15,7 @@ use gpui::{
     App, AppContext, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Subscription, Window, div, px,
 };
+use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_core::{
     AiAgentKind, AiPermissionMode, CodexThreadMode, ExistingFileBehavior, ExternalMcpSessionScope,
     McpTerminalDisplayMode, RecordingMode, RecordingRotationPolicy, RiskLevel,
@@ -292,6 +294,15 @@ impl NyaTermApp {
         if id == "security-otp-algorithm" {
             self.security.set_otp_algorithm(value);
             cx.notify();
+            return;
+        }
+
+        if id == KEYWORD_REGEX_ENGINE_SELECT_ID {
+            let policy = match value {
+                "linear_only" => RegexEnginePolicy::LinearOnly,
+                _ => RegexEnginePolicy::Auto,
+            };
+            self.set_keyword_engine_policy(policy, cx);
             return;
         }
 

@@ -3236,6 +3236,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fancy-regex"
+version = "0.21.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4c0c707940e9d2a4b631e00c38ca68e562893adadfb411ec81e4dad22e052f2"
+dependencies = [
+ "bit-set 0.8.0",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6421,7 +6432,7 @@ dependencies = [
  "base64 0.22.1",
  "bytecount",
  "email_address",
- "fancy-regex",
+ "fancy-regex 0.16.2",
  "fraction",
  "idna",
  "itoa",
@@ -7790,6 +7801,7 @@ dependencies = [
  "csscolorparser",
  "dirs 6.0.0",
  "encoding_rs",
+ "fancy-regex 0.21.0",
  "flate2",
  "futures",
  "glob",
@@ -8090,7 +8102,7 @@ dependencies = [
 [[package]]
 name = "nyaterm-native-protocol"
 version = "1.0.0"
-source = "git+https://github.com/nyakang/nyaterm-plugins?rev=61248839e4d923f4b4275ef6f935cae67dbd8ee7#61248839e4d923f4b4275ef6f935cae67dbd8ee7"
+source = "git+https://github.com/nyakang/nyaterm-plugins?rev=2c5f2db3105f25ef7bded2c45dffd8f04688fbc6#2c5f2db3105f25ef7bded2c45dffd8f04688fbc6"
 dependencies = [
  "serde",
  "serde_json",
@@ -9271,7 +9283,7 @@ dependencies = [
 [[package]]
 name = "pageant"
 version = "0.2.5"
-source = "git+https://github.com/nyakang/russh?rev=244babda80c36fc248c988c88f8614f55df68fbe#244babda80c36fc248c988c88f8614f55df68fbe"
+source = "git+https://github.com/nyakang/russh?rev=4e622284c33c9f66d7537de64f381c317c09d76b#4e622284c33c9f66d7537de64f381c317c09d76b"
 dependencies = [
  "base16ct 1.0.0",
  "byteorder",
@@ -11056,7 +11068,7 @@ checksum = "5d79b4b604167921892e84afbbaad9d5ad74e091bf6c511d9dbfb0593f09fabd"
 [[package]]
 name = "russh"
 version = "0.66.1"
-source = "git+https://github.com/nyakang/russh?rev=244babda80c36fc248c988c88f8614f55df68fbe#244babda80c36fc248c988c88f8614f55df68fbe"
+source = "git+https://github.com/nyakang/russh?rev=4e622284c33c9f66d7537de64f381c317c09d76b#4e622284c33c9f66d7537de64f381c317c09d76b"
 dependencies = [
  "aes 0.9.3",
  "aws-lc-rs",
@@ -11129,7 +11141,7 @@ dependencies = [
 [[package]]
 name = "russh-cryptovec"
 version = "0.66.0"
-source = "git+https://github.com/nyakang/russh?rev=244babda80c36fc248c988c88f8614f55df68fbe#244babda80c36fc248c988c88f8614f55df68fbe"
+source = "git+https://github.com/nyakang/russh?rev=4e622284c33c9f66d7537de64f381c317c09d76b#4e622284c33c9f66d7537de64f381c317c09d76b"
 dependencies = [
  "log",
  "nix 0.31.3",
@@ -11160,7 +11172,7 @@ dependencies = [
 [[package]]
 name = "russh-util"
 version = "0.66.0"
-source = "git+https://github.com/nyakang/russh?rev=244babda80c36fc248c988c88f8614f55df68fbe#244babda80c36fc248c988c88f8614f55df68fbe"
+source = "git+https://github.com/nyakang/russh?rev=4e622284c33c9f66d7537de64f381c317c09d76b#4e622284c33c9f66d7537de64f381c317c09d76b"
 dependencies = [
  "tokio",
  "wasm-bindgen",

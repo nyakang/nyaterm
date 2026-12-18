@@ -23,6 +23,8 @@ use gpui::{
     px, rgb, rgba,
 };
 use nyaterm_core::KeywordHighlightRule;
+use nyaterm_core::regex_engine::RegexEnginePolicy;
+use nyaterm_terminal_gpui::keywords::validation::KeywordPatternDiagnostic;
 use nyaterm_ui::{
     ChildWindowSlot, ColorSelect, IconName, NyaButton, NyaButtonVariant, NyaColorPickerEvent,
     NyaColorPickerState, NyaIcon, NyaInputEvent, NyaInputShell, NyaInputState, NyaList,
@@ -331,6 +333,9 @@ struct KeywordHighlightWindow {
     global: Vec<KeywordHighlightRule>,
     /// Session draft; only validated matching inputs reach the terminal.
     session: Vec<KeywordHighlightRule>,
+    badge_task: Option<Task<()>>,
+    engine_policy: RegexEnginePolicy,
+    enhanced_badge: bool,
     session_validation: SessionValidation,
     session_tasks: HashMap<String, Task<()>>,
     pending_save: Option<bool>,
@@ -368,6 +373,7 @@ impl KeywordHighlightWindow {
     ) -> Self {
         let root = app.read(cx);
         let global = root.settings.keyword_config().rules.clone();
+        let engine_policy = root.settings.keyword_config().engine_policy;
         let session = root
             .session_keyword_rules(&session_id)
             .unwrap_or_default()
@@ -408,6 +414,18 @@ impl KeywordHighlightWindow {
                 root.settings.summary().ui_font_family.clone(),
                 root.settings.summary().ui_font_size,
             );
+            if this.engine_policy != root.settings.keyword_config().engine_policy {
+                this.engine_policy = root.settings.keyword_config().engine_policy;
+                this.refresh_engine_badge(cx);
+                if alive && !this.closed {
+                    this.session_validation.invalidate_unapplied();
+                    for (id, generation, input) in this.session_validation.reconcile(&this.session)
+                    {
+                        this.start_session_validation(id, generation, input, Duration::ZERO, cx);
+                    }
+                }
+                cx.notify();
+            }
             if this.palette != palette
                 || this.session_alive != alive
                 || this.appearance != appearance
@@ -437,6 +455,9 @@ impl KeywordHighlightWindow {
             session_id,
             base_global: global.clone(),
             global,
+            badge_task: None,
+            engine_policy,
+            enhanced_badge: false,
             session_validation: SessionValidation::from_applied(&session),
             session,
             session_tasks: HashMap::new(),
@@ -535,6 +556,36 @@ impl KeywordHighlightWindow {
             .find(|rule| rule.id == *id)
     }
 
+    // Debounce expensive pattern compilation and cancel the old result on
+    // selection, input or policy changes. Render only reads the finished flag.
+    fn refresh_engine_badge(&mut self, cx: &mut Context<Self>) {
+        self.badge_task = None;
+        self.enhanced_badge = false;
+        // A store callback can reseed inputs while the root is mutably borrowed.
+        let policy = self.engine_policy;
+        let Some(rule) = self
+            .selected_rule()
+            .filter(|rule| rule.use_regex && policy == RegexEnginePolicy::Auto)
+        else {
+            return;
+        };
+        let input = MatchInput::from(rule);
+        self.badge_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(200))
+                .await;
+            let enhanced = cx
+                .background_spawn(async move { input.uses_enhanced_engine(policy) })
+                .await;
+            let _ = this.update(cx, |editor, cx| {
+                if !editor.closed && enhanced {
+                    editor.enhanced_badge = true;
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
     /// Global edits and session inputs still awaiting acceptance need a close guard.
     /// Valid session edits have already been applied and are not rolled back.
     fn dirty(&self) -> bool {
@@ -556,6 +607,7 @@ impl KeywordHighlightWindow {
     }
 
     fn seed_inputs(&mut self, cx: &mut Context<Self>) {
+        self.refresh_engine_badge(cx);
         let rule = self
             .selected_rule()
             .cloned()
@@ -696,6 +748,7 @@ impl KeywordHighlightWindow {
     /// Record a change and push it to the right place: session rules are
     /// written to the session right away, global rules stay in the draft.
     fn after_change(&mut self, scope: RuleScope, _id: &str, cx: &mut Context<Self>) {
+        self.refresh_engine_badge(cx);
         match scope {
             RuleScope::Session => self.commit_session(cx),
             RuleScope::Global => {
@@ -715,7 +768,7 @@ impl KeywordHighlightWindow {
                     "terminalCtx.invalidRulePattern",
                     name = rule.name,
                     line = error.line,
-                    error = error.message
+                    error = pattern_error_detail(error)
                 )
                 .to_string()
             })
@@ -737,9 +790,14 @@ impl KeywordHighlightWindow {
         cx: &mut Context<Self>,
     ) {
         let task_id = id.clone();
+        // The engine policy decides which patterns compile, so the validation
+        // has to use the same one as the paint path.
+        let engine_policy = self.engine_policy;
         let task = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
-            let error = cx.background_spawn(async move { input.validate() }).await;
+            let error = cx
+                .background_spawn(async move { input.validate(engine_policy) })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 if this.closed
                     || !this.session_alive
@@ -1113,6 +1171,9 @@ impl KeywordHighlightWindow {
         self.saving = true;
         self.validation_generation = self.validation_generation.wrapping_add(1);
         let generation = self.validation_generation;
+        // The engine policy decides which patterns compile, so the validation
+        // has to use the same one as the paint path.
+        let engine_policy = self.engine_policy;
         self.seed_inputs(cx);
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -1125,6 +1186,7 @@ impl KeywordHighlightWindow {
                                 case_sensitive,
                                 whole_word,
                                 use_regex,
+                                engine_policy,
                             )
                             .into_iter()
                             .next()
@@ -1138,13 +1200,22 @@ impl KeywordHighlightWindow {
                     return;
                 }
                 this.saving = false;
+                if this.engine_policy != engine_policy {
+                    this.persist_global(close_after, cx);
+                    return;
+                }
                 if let Some((id, name, error)) = error {
                     this.selected = Some(id);
                     this.detail = true;
                     this.focus_pattern = true;
                     this.error = Some(
-                        t!("terminalCtx.invalidRulePattern", name = name, line = error.line, error = error.message)
-                            .to_string(),
+                        t!(
+                            "terminalCtx.invalidRulePattern",
+                            name = name,
+                            line = error.line,
+                            error = pattern_error_detail(&error)
+                        )
+                        .to_string(),
                     );
                     this.seed_inputs(cx);
                     cx.notify();
@@ -1477,12 +1548,24 @@ impl KeywordHighlightWindow {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(
-                    div()
+                .child({
+                    let label = div()
                         .text_xs()
                         .text_color(rgb(palette.text_muted))
-                        .child(t!("settings.keywordHighlightRulePatterns")),
-                )
+                        .child(t!("settings.keywordHighlightRulePatterns"));
+                    if !self.enhanced_badge {
+                        label
+                    } else {
+                        div().flex().items_center().gap_2().child(label).child(
+                            pattern_engine_badge(
+                                palette,
+                                "keyword-pattern-engine-badge",
+                                t!("settings.keywordHighlightEnhancedEngineBadge"),
+                                t!("settings.keywordHighlightEnhancedEngineBadgeHint"),
+                            ),
+                        )
+                    }
+                })
                 .child({
                     let editor = cx.entity().downgrade();
                     let mut patterns = NyaInputShell::new("keyword-field-1", &self.inputs[1])
@@ -1928,6 +2011,23 @@ fn popup_footer_button(
         .on_click(on_click)
 }
 
+/// The detail of a rejected pattern.
+///
+/// A pattern that only compiles on the enhanced engine carries an extra
+/// sentence, because the plain complaint of the linear engine does not tell
+/// the user that the pattern itself is fine.
+fn pattern_error_detail(error: &KeywordPatternDiagnostic) -> String {
+    if error.needs_enhanced {
+        format!(
+            "{} {}",
+            error.message,
+            t!("terminalCtx.invalidRulePatternNeedsEnhanced")
+        )
+    } else {
+        error.message.clone()
+    }
+}
+
 /// A single-line validation notice. The full diagnostic stays in a tooltip so
 /// a long regex error neither wraps nor pushes the form layout around.
 ///
@@ -1957,6 +2057,40 @@ fn pattern_error_notice(
             .build(window, cx)
         })
         .child(flat)
+}
+
+/// A small marker that names the engine a rule runs on.
+///
+/// The caller passes the id because the badge appears next to the pattern
+/// label, and tooltip hover state is tracked per id.
+fn pattern_engine_badge(
+    palette: ThemePalette,
+    id: &'static str,
+    label: impl Into<SharedString>,
+    hint: impl Into<SharedString>,
+) -> impl IntoElement {
+    let label: SharedString = label.into();
+    let hint: SharedString = hint.into();
+    div()
+        .id(id)
+        .rounded_md()
+        .border_1()
+        .border_color(rgb(palette.border))
+        .px_1()
+        .py_1()
+        .text_xs()
+        .text_color(rgb(palette.text_muted))
+        .tooltip(move |window, cx| {
+            let text = hint.clone();
+            NyaTooltip::element(move |_, _| {
+                div()
+                    .max_w(px(280.))
+                    .whitespace_normal()
+                    .child(text.clone())
+            })
+            .build(window, cx)
+        })
+        .child(label)
 }
 
 /// Warning notice shown next to the cancel button when a close attempt would

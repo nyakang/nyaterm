@@ -1485,6 +1485,8 @@
     "rdpUseNlaDesc": "Require NLA/CredSSP. Disable only when you intend to connect using TLS without NLA.",
     "rdpAdministrativeSession": "Request an administrative session",
     "rdpAdministrativeSessionDesc": "Request an administrative session; the server determines the session assignment.",
+    "rdpSwapControlCommand": "Swap Command and Control",
+    "rdpSwapControlCommandDesc": "Send Command as Control and Control as the Windows key while this RDP session is active.",
     "rdpWidth": "Width",
     "vncClipboard": "Clipboard",
     "vncClipboardDesc": "Synchronize Latin-1 text clipboard updates.",
@@ -2464,6 +2466,152 @@
     "ungroupedConnections": "Ungrouped"
   },
   "networktools": {
+    "hostScan": {
+      "title": "Network Scan",
+      "panel": {
+        "open": "Network Scan",
+        "openDesc": "Find live hosts and open services on a subnet"
+      },
+      "status": {
+        "running": "Scanning…",
+        "idle": "Stopped"
+      },
+      "header": {
+        "addTargets": "+ Add targets",
+        "start": "Scan",
+        "stop": "Stop",
+        "alive": "Alive",
+        "probed": "Probed",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "pingFirst": "Also probe with ICMP",
+        "timeout": "Port timeout (ms)",
+        "targetTimeout": "ICMP timeout (ms)",
+        "concurrency": "Concurrency"
+      },
+      "drawer": {
+        "formTarget": "Address list, one per line\nCIDR, ranges and single IPs are supported",
+        "insertLocalIps": "Insert local adapter IPs",
+        "start": "Start",
+        "cancel": "Cancel"
+      },
+      "columns": {
+        "ip": "IP address",
+        "mac": "MAC",
+        "name": "Name",
+        "deepScan": "Deep scan"
+      },
+      "cell": {
+        "closed": "Port refused the connection (RST): the host is up",
+        "filtered": "No answer: filtered by a firewall or unreachable",
+        "pending": "Probing…"
+      },
+      "name": {
+        "unresolved": "No host name could be resolved"
+      },
+      "mac": {
+        "unresolved": "No neighbour entry for this address",
+        "hint": "Layer-2 next hop: the host itself on the same subnet, otherwise the gateway's MAC"
+      },
+      "addConnection": "Create %{protocol} connection",
+      "openExisting": "Open existing connection %{name}",
+      "openedExisting": "Opened existing connection %{name}",
+      "deepScan": {
+        "open": "Deep scan"
+      },
+      "empty": "No live host yet. If the subnet does have devices, a firewall may be filtering them; check the target and the ICMP/port settings."
+    },
+    "portScan": {
+      "title": "Port Scan",
+      "panel": {
+        "open": "Port Scan",
+        "openDesc": "Scan one host against an editable port catalogue"
+      },
+      "status": {
+        "running": "Scanning…",
+        "idle": "Stopped"
+      },
+      "header": {
+        "start": "Start scan",
+        "stop": "Stop",
+        "editPorts": "Edit ports",
+        "newGroup": "New group",
+        "ports": "Ports %{count}",
+        "open": "open",
+        "closed": "closed",
+        "filtered": "filtered",
+        "probed": "Probed",
+        "elapsed": "%{ms} ms",
+        "worstCase": "worst case %{seconds} s"
+      },
+      "params": {
+        "timeout": "Port timeout (ms)",
+        "concurrency": "Concurrency",
+        "customPorts": "Ports",
+        "showClosed": "Show closed and filtered"
+      },
+      "group": {
+        "common": "Common ports",
+        "web": "Web ports",
+        "database": "Database ports",
+        "remoteAdmin": "Remote admin",
+        "all": "All ports",
+        "custom": "Custom",
+        "fixedHint": "This group's ports cannot be edited: all ports is the fixed 1-65535 range, and custom is typed per scan."
+      },
+      "hostPlaceholder": "Host name or IPv4 address",
+      "custom": {
+        "placeholder": "80, 443, 8000-8100"
+      },
+      "state": {
+        "noPorts": "no ports"
+      },
+      "stateLabel": {
+        "open": "Open",
+        "closed": "Closed",
+        "filtered": "Filtered"
+      },
+      "columns": {
+        "port": "Port",
+        "service": "Service",
+        "state": "State",
+        "action": "Action"
+      },
+      "cell": {
+        "open": "Open: the host completed the handshake",
+        "closed": "Closed: the host answered with RST",
+        "filtered": "No answer: filtered by a firewall or unreachable",
+        "connect": "Connect"
+      },
+      "editor": {
+        "title": "Edit ports",
+        "createTitle": "New port group",
+        "body": "Only the %{group} group changes; the other groups are untouched.",
+        "createBody": "The new group appears after the presets and can be deleted later.",
+        "nameLabel": "Name",
+        "namePlaceholder": "Group name",
+        "add": "Add",
+        "addPlaceholder": "Port or range, e.g. 8080, 9000-9010",
+        "save": "Save",
+        "cancel": "Cancel",
+        "restoreDefaults": "Restore defaults",
+        "deleteGroup": "Delete group",
+        "deleteFailed": "This group cannot be deleted",
+        "nameRequired": "A group needs a name",
+        "nameTaken": "Another group already uses that name",
+        "empty": "A group needs at least one port",
+        "notANumber": "Not a port number: %{token}",
+        "outOfRange": "Port must be between 1 and 65535: %{token}",
+        "reversed": "Port range %{start}-%{end} ends below its start"
+      },
+      "all": {
+        "confirmTitle": "Scan all 65535 ports",
+        "confirmBody": "%{count} ports, worst case about %{seconds} s. Every port is a real connection attempt, which the target and its firewall may log.",
+        "start": "Scan all ports"
+      },
+      "empty": "No open port yet. Start a scan, or switch on \"show closed and filtered\" to list every probed port."
+    },
     "common": {
       "panel": {
         "listening": "Listening on %{addr}",
@@ -2591,6 +2739,49 @@
         "timeout": "I/O timeout must be between 1 and 255 seconds",
         "idleTimeout": "Idle timeout must be between 1 and 65535 seconds",
         "maxConnections": "Connections must be between 1 and %{max}"
+      }
+    },
+    "ping": {
+      "title": "Ping",
+      "panel": {
+        "open": "Ping",
+        "openDesc": "Scan a subnet for reachable hosts in batch",
+        "running": "Running…",
+        "stopped": "Stopped"
+      },
+      "header": {
+        "addSubnet": "+ Add Subnet",
+        "start": "Ping",
+        "stop": "Stop",
+        "continuous": "Continuous",
+        "reachable": "Reachable",
+        "timeout": "Timeout",
+        "total": "Total",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "count": "Count",
+        "interval": "Interval (ms)",
+        "timeout": "Timeout (ms)",
+        "concurrency": "Concurrency",
+        "packetSize": "Packet size (bytes)"
+      },
+      "drawer": {
+        "formTarget": "Target addresses (one per line)\nCIDR / range / single IP",
+        "insertLocalIps": "Insert local interface IPs",
+        "start": "Start",
+        "cancel": "Cancel"
+      },
+      "grid": {
+        "pending": "pending",
+        "reachableLow": "< 50 ms",
+        "reachableMid": "50–200 ms",
+        "reachableHigh": "200–500 ms",
+        "unreachable": "unreachable"
+      },
+      "menu": {
+        "networkScan": "Network Scan",
+        "portScan": "Port Scan"
       }
     }
   },
@@ -4250,16 +4441,21 @@
     "keywordHighlightBuiltinNote": "Can be toggled individually and adapt to the current theme. Your custom rules override these.",
     "keywordHighlightBuiltinRules": "Built-ins",
     "keywordHighlightDarkPalette": "Dark theme palette",
+    "keywordHighlightEnhancedEngineBadge": "Enhanced engine",
+    "keywordHighlightEnhancedEngineBadgeHint": "This pattern uses syntax the linear engine rejects, so it runs on the slower enhanced engine.",
     "keywordHighlightImport": "Import",
+    "keywordHighlightImportCancelled": "Import cancelled",
     "keywordHighlightImportDesc": "Import custom highlight rules from a NyaTerm JSON file.",
     "keywordHighlightImportDocs": "Docs",
     "keywordHighlightImportFailed": "Failed to import highlight rules: %{error}",
     "keywordHighlightImportJson": "JSON",
     "keywordHighlightImportJsonHint": ".json",
     "keywordHighlightImportMergeHint": "Rules with the same id are updated; new ids are appended.",
+    "keywordHighlightImportSkipped": "%{count} skipped",
     "keywordHighlightImportSuccess": "Imported %{imported} rules, updated %{updated}, %{total} total.",
     "keywordHighlightImportTitle": "Import Highlight Rules",
     "keywordHighlightImporting": "Importing…",
+    "keywordHighlightInvalidRegex": "Invalid regular expression",
     "keywordHighlightLightPalette": "Light theme palette",
     "keywordHighlightNewRule": "New Rule",
     "keywordHighlightNoRules": "No custom rules yet. Click + to add one.",
@@ -4267,6 +4463,10 @@
     "keywordHighlightPatternCount_one": "%{count} pattern",
     "keywordHighlightPatternCount_other": "%{count} patterns",
     "keywordHighlightPickColor": "Pick color",
+    "keywordHighlightRegexEngine": "Regex engine",
+    "keywordHighlightRegexEngineAuto": "Automatic (recommended)",
+    "keywordHighlightRegexEngineHint": "The automatic mode prefers the linear engine and only falls back to the enhanced engine for syntax the linear one rejects. The enhanced engine supports look-around such as (?<=ERROR) and backreferences, but it matches slower.",
+    "keywordHighlightRegexEngineLinearOnly": "Standard engine only",
     "keywordHighlightRuleColor": "Color",
     "keywordHighlightRuleName": "Rule Name",
     "keywordHighlightRuleNamePlaceholder": "e.g. My Keyword",
@@ -5230,6 +5430,7 @@
     "readHistoryChanged": "History changed. Reading position adjusted; input remains paused.",
     "ruleConflict": "Rules changed in another editor. Reload before editing again.",
     "invalidRulePattern": "Rule “%{name}”, pattern line %{line}: %{error}",
+    "invalidRulePatternNeedsEnhanced": "This pattern needs the enhanced engine, but the current engine policy allows the standard engine only.",
     "invalidRuleColor": "Colors must contain six hexadecimal digits.",
     "ruleSessionClosed": "The target session has closed. Session rules cannot be saved.",
     "ruleInherited": "Inherited",
@@ -5993,6 +6194,7 @@
     "helperExited": "The browser process stopped unexpectedly.",
     "addressPlaceholder": "Enter an address",
     "addressInvalid": "That address cannot be opened: %{error}",
+    "noAddress": "There is no address to open yet. Retry the page or enter an address.",
     "find": "Find in page",
     "findPlaceholder": "Find on this page",
     "findNext": "Next match",
@@ -6010,6 +6212,7 @@
     "usageBudget": "budget %{budget}",
     "budgetEvicted": "The least recently used page was stopped to stay within the embedded-page budget.",
     "errorCertificate": "This site's certificate is not trusted (self-signed, expired or issued for another name), so the page was blocked. For a device on your own network, enable “Trust untrusted certificates” in the connection settings, save, and press retry on the tab.",
+    "errorCertificateSystemTrust": "The embedded browser on Linux verifies server certificates with the system trust store. This certificate is not trusted or does not match the address, and this platform cannot add a per-site exception. Use a certificate with a matching name issued by a trusted CA, or open the page in the system browser.",
     "errorHostNotFound": "The host name did not resolve. Check the address, DNS and proxy settings.",
     "errorCannotConnect": "Cannot reach the server: the connection was refused, reset or closed. Check that the device is online and its port is reachable, and check the scheme — a bare host opens over https, so a device serving only port 80 needs an explicit http://.",
     "errorTimeout": "The connection timed out: the server did not answer in time.",

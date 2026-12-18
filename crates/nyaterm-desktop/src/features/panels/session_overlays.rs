@@ -548,8 +548,8 @@ mod tests {
         let app = app_with_visible_local_session(cx, root, "remote");
         cx.update_entity(&app, |app, cx| {
             app.sync_component_theme(cx);
-            app.session.metadata_mut("remote").unwrap().launch_config =
-                SessionLaunchConfig::Rdp(RdpSessionConfig {
+            app.session.metadata_mut("remote").unwrap().launch_config = SessionLaunchConfig::Rdp(
+                RdpSessionConfig {
                     relay: None,
                     backend: Default::default(),
                     windows_authentication: None,
@@ -566,7 +566,9 @@ mod tests {
                     clipboard: Default::default(),
                     reconnect: Default::default(),
                     redirection: Default::default(),
-                });
+                }
+                .into(),
+            );
         });
         app
     }

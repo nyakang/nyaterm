@@ -428,24 +428,27 @@ fn rdp_and_vnc_restore_focus_the_remote_surface() {
             begin_restore(app, cx);
             app.remote_desktop.insert_disconnected("remote".into());
             app.session.metadata_mut("remote").unwrap().launch_config = if protocol == "rdp" {
-                SessionLaunchConfig::Rdp(RdpSessionConfig {
-                    relay: None,
-                    backend: Default::default(),
-                    windows_authentication: None,
-                    name: "RDP".into(),
-                    host: "example.test".into(),
-                    port: 3389,
-                    username: String::new(),
-                    domain: String::new(),
-                    password: None,
-                    use_nla: true,
-                    certificate_policy: Default::default(),
-                    administrative_session: false,
-                    display: Default::default(),
-                    clipboard: Default::default(),
-                    reconnect: Default::default(),
-                    redirection: Default::default(),
-                })
+                SessionLaunchConfig::Rdp(
+                    RdpSessionConfig {
+                        relay: None,
+                        backend: Default::default(),
+                        windows_authentication: None,
+                        name: "RDP".into(),
+                        host: "example.test".into(),
+                        port: 3389,
+                        username: String::new(),
+                        domain: String::new(),
+                        password: None,
+                        use_nla: true,
+                        certificate_policy: Default::default(),
+                        administrative_session: false,
+                        display: Default::default(),
+                        clipboard: Default::default(),
+                        reconnect: Default::default(),
+                        redirection: Default::default(),
+                    }
+                    .into(),
+                )
             } else {
                 SessionLaunchConfig::Vnc(VncSessionConfig {
                     username: String::new(),

@@ -31,6 +31,8 @@ struct FailureContext<'a> {
     challenge: Option<&'a str>,
     /// The identity that was actually sent, so a refusal can name it.
     username: Option<&'a str>,
+    /// Whether this tab's helper can accept a one-time certificate exception.
+    certificate_exception_supported: bool,
 }
 
 /// The sentence a page-load failure deserves.
@@ -53,8 +55,14 @@ fn browser_error_text(error: &str, context: FailureContext<'_>) -> String {
     }
     // A certificate failure has exactly one useful answer, and it is an action:
     // the connection has to accept the certificate before the page can open.
+    // Engines without a scoped exception can only point at the system trust
+    // store, because offering an action that cannot work is worse than none.
     if web_error::is_certificate_error(error) {
-        return t!("browser.errorCertificate").to_string();
+        return if context.certificate_exception_supported {
+            t!("browser.errorCertificate").to_string()
+        } else {
+            t!("browser.errorCertificateSystemTrust").to_string()
+        };
     }
     match error {
         "host_name_not_resolved" => t!("browser.errorHostNotFound").to_string(),
@@ -113,11 +121,10 @@ impl NyaTermApp {
         // ordinary reload is the right action and the fastest one.
         let failed = !live;
         let certificate = tab.certificate.clone();
-        let certificate_error = live
-            && certificate.is_some()
-            && error_code
-                .as_deref()
-                .is_some_and(nyaterm_browser::error::is_certificate_error);
+        // The action only exists where the engine can scope the exception. On
+        // Linux the helper refuses one, so the banner explains the system trust
+        // store instead of offering a button that cannot work.
+        let certificate_error = live && tab.offers_certificate_exception();
         // An authentication failure that this build cannot answer has one way
         // forward, and it is the system browser: it can use the Windows account
         // that a stored password could never stand in for.
@@ -131,6 +138,7 @@ impl NyaTermApp {
             has_credentials: tab.credentials.is_some(),
             challenge: tab.auth_scheme.as_deref(),
             username: login.as_deref(),
+            certificate_exception_supported: tab.certificate_exception_supported,
         };
         let error = error_code.map(|error| browser_error_text(&error, failure));
         // The page area is what a failure replaces. The address bar above it is
@@ -871,16 +879,8 @@ impl NyaTermApp {
         id: &str,
         cx: &mut Context<Self>,
     ) {
-        if cfg!(target_os = "linux") {
-            if let Some(tab) = self.browser.get_mut(id) {
-                tab.certificate = None;
-                tab.loading = false;
-                tab.error = Some("This browser requires a certificate trusted by the system. Install the server's private CA in the system trust store.".into());
-            }
-            cx.notify();
-            return;
-        }
         if let Some(tab) = self.browser.get_mut(id)
+            && tab.offers_certificate_exception()
             && let Some((origin, fingerprint)) = tab.certificate.clone()
             && let Some(helper) = tab.helper.as_ref()
             && helper
@@ -925,7 +925,15 @@ impl NyaTermApp {
                 nyaterm_core::browser::host_platform(),
                 nyaterm_browser::macos_major_version(),
             );
-        let url = tab.url.clone();
+        // A failed load can leave the page address empty; the saved origin or
+        // start URL is still what the user asked for. With neither, say so
+        // instead of spawning a launcher that can only fail.
+        let target = tab.external_target().map(str::to_string);
+        let Some(url) = target else {
+            self.shell.set_status(t!("browser.noAddress").to_string());
+            cx.notify();
+            return;
+        };
         // Same rule as the connection start path: never call `ShellExecuteW`
         // from the UI thread, because it pumps messages and can re-enter the
         // application while this click handler still holds it.
@@ -988,8 +996,10 @@ fn browser_phys_rect(bounds: Bounds<gpui::Pixels>, scale: f32) -> PhysicalRect {
 
 #[cfg(test)]
 mod tests {
-    use super::browser_phys_rect;
+    use super::{FailureContext, browser_error_text, browser_phys_rect};
+    use crate::features::browser::BrowserTab;
     use gpui::{Bounds, point, px, size};
+    use rust_i18n::t;
 
     #[test]
     fn the_viewport_is_reported_in_physical_pixels() {
@@ -1009,5 +1019,36 @@ mod tests {
         );
         assert_eq!((rect.width, rect.height), (0, 0));
         assert!(rect.is_empty());
+    }
+
+    #[test]
+    fn a_failed_page_falls_back_to_its_saved_address_for_external_open() {
+        let mut tab = BrowserTab::new("test".into(), String::new());
+        assert_eq!(tab.external_target(), None);
+        tab.origin_url = "https://10.11.5.69".into();
+        tab.start_url = "https://10.11.5.69/".into();
+        assert_eq!(tab.external_target(), Some("https://10.11.5.69"));
+        tab.origin_url.clear();
+        assert_eq!(tab.external_target(), Some("https://10.11.5.69/"));
+    }
+
+    #[test]
+    fn certificate_advice_matches_whether_an_exception_can_be_scoped() {
+        let unsupported = FailureContext {
+            certificate_exception_supported: false,
+            ..Default::default()
+        };
+        assert_eq!(
+            browser_error_text(nyaterm_browser::error::CERTIFICATE_INVALID, unsupported),
+            t!("browser.errorCertificateSystemTrust").to_string()
+        );
+        let supported = FailureContext {
+            certificate_exception_supported: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            browser_error_text(nyaterm_browser::error::CERTIFICATE_INVALID, supported),
+            t!("browser.errorCertificate").to_string()
+        );
     }
 }

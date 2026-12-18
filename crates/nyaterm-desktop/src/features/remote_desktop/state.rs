@@ -10,16 +10,19 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::models::event_wake::{ANY_INTEREST, EventWake};
+use crate::models::session::RdpLaunchConfig;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Bounds, DynamicTexture, FocusHandle, Pixels,
     Subscription, Window,
 };
+#[cfg(windows)]
+use nyaterm_remote_desktop::RdpSessionConfig;
 use nyaterm_remote_desktop::{
     CertificatePromptReason, ClipboardTracker, CursorPosition, CursorShape, KeyMapper,
     RdpCapability, RdpCertificateRequest, RdpDisplayMetrics, RdpError, RdpErrorKind,
-    RdpServerCapabilities, RdpSessionConfig, RdpSessionManager, RemoteDesktopError,
-    RemoteDesktopViewState, VncServerCapabilities, VncSessionManager,
+    RdpServerCapabilities, RdpSessionManager, RemoteDesktopError, RemoteDesktopViewState,
+    VncServerCapabilities, VncSessionManager,
 };
 
 pub(in crate::features) struct RemoteDesktopFeatureState {
@@ -159,7 +162,7 @@ pub(super) struct RemoteDesktopSessionState {
     /// This is the launch request, not a second copy of the live configuration:
     /// it is taken by whoever starts the helper, and it is dropped if the tab
     /// goes away first.
-    pub(super) deferred_start: Option<(RdpSessionConfig, Instant)>,
+    pub(super) deferred_start: Option<(RdpLaunchConfig, Instant)>,
     pub(super) reconnect_attempts: u32,
     pub(super) reconnect_at: Option<Instant>,
     /// View state captured when the OS suspended. Resume uses it to decide
@@ -270,7 +273,7 @@ impl RemoteDesktopFeatureState {
             .filter_map(|session| {
                 session.native_rdp_config = None;
                 if session.deferred_start.as_ref().is_some_and(|(config, _)| {
-                    config.backend == nyaterm_remote_desktop::RdpBackend::Windows
+                    config.session.backend == nyaterm_remote_desktop::RdpBackend::Windows
                 }) {
                     session.deferred_start = None;
                 }

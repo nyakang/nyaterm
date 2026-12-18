@@ -76,6 +76,7 @@
       "security": "local",
       "display": "local",
       "redirection": "local",
+      "swap_control_command": "local",
       "clipboard": "local",
       "reconnect": "local",
       "shared": "local",

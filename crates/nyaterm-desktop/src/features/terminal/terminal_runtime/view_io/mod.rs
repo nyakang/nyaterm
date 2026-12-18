@@ -820,8 +820,10 @@ impl NyaTermApp {
         };
         let rules = view.keyword_highlights.snapshot();
         let enabled = self.settings.keyword_config().enabled;
+        let policy = self.settings.keyword_config().engine_policy;
         surface.update(cx, |surface, cx| {
             surface.set_keyword_highlight_source(enabled, rules, cx);
+            surface.set_keyword_engine_policy(policy, cx);
         });
     }
 

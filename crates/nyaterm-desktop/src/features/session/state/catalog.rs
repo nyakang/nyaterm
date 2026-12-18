@@ -139,11 +139,11 @@ pub(super) fn session_info_from_metadata(
         },
         SessionLaunchConfig::Rdp(config) => SessionInfo {
             id: session_id.to_string(),
-            name: config.name.clone(),
+            name: config.session.name.clone(),
             kind: SessionKind::Rdp,
             working_dir: None,
-            cols: u16::try_from(config.display.width).unwrap_or(u16::MAX),
-            rows: u16::try_from(config.display.height).unwrap_or(u16::MAX),
+            cols: u16::try_from(config.session.display.width).unwrap_or(u16::MAX),
+            rows: u16::try_from(config.session.display.height).unwrap_or(u16::MAX),
         },
         SessionLaunchConfig::Spice(config) => SessionInfo {
             id: session_id.to_string(),
@@ -947,7 +947,9 @@ impl SessionFeatureState {
                 config.parity,
                 config.stop_bits
             )),
-            SessionLaunchConfig::Rdp(config) => Some(format!("{}:{}", config.host, config.port)),
+            SessionLaunchConfig::Rdp(config) => {
+                Some(format!("{}:{}", config.session.host, config.session.port))
+            }
             SessionLaunchConfig::Vnc(config) => Some(format!("{}:{}", config.host, config.port)),
             SessionLaunchConfig::Spice(config) => config
                 .public_endpoint()

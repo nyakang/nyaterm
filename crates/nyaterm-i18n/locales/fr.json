@@ -1485,6 +1485,8 @@
     "rdpUseNlaDesc": "Exiger NLA/CredSSP. Désactivez cette option uniquement pour utiliser TLS sans NLA.",
     "rdpAdministrativeSession": "Demander une session d’administration",
     "rdpAdministrativeSessionDesc": "Le serveur détermine l’attribution de la session d’administration.",
+    "rdpSwapControlCommand": "Inverser Command et Control",
+    "rdpSwapControlCommandDesc": "Envoyer Command comme Control et Control comme la touche Windows pendant cette session RDP.",
     "rdpWidth": "Largeur",
     "vncClipboard": "Presse-papiers",
     "vncClipboardDesc": "Synchroniser les mises à jour du presse-papiers texte Latin-1.",
@@ -2464,6 +2466,152 @@
     "ungroupedConnections": "Non groupé"
   },
   "networktools": {
+    "hostScan": {
+      "title": "Analyse réseau",
+      "panel": {
+        "open": "Analyse réseau",
+        "openDesc": "Détecter les hôtes actifs et les services ouverts d'un sous-réseau"
+      },
+      "status": {
+        "running": "Analyse en cours…",
+        "idle": "Arrêtée"
+      },
+      "header": {
+        "addTargets": "+ Ajouter des cibles",
+        "start": "Analyser",
+        "stop": "Arrêter",
+        "alive": "Actifs",
+        "probed": "Testés",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "pingFirst": "Sonder aussi en ICMP",
+        "timeout": "Délai port (ms)",
+        "targetTimeout": "Délai ICMP (ms)",
+        "concurrency": "Parallélisme"
+      },
+      "drawer": {
+        "formTarget": "Liste d'adresses, une par ligne\nCIDR, plages et adresses seules acceptés",
+        "insertLocalIps": "Insérer les IP locales",
+        "start": "Démarrer",
+        "cancel": "Annuler"
+      },
+      "columns": {
+        "ip": "Adresse IP",
+        "mac": "MAC",
+        "name": "Nom",
+        "deepScan": "Analyse complète"
+      },
+      "cell": {
+        "closed": "Port refusé (RST) : l'hôte répond",
+        "filtered": "Aucune réponse : filtré par un pare-feu ou injoignable",
+        "pending": "Analyse en cours…"
+      },
+      "name": {
+        "unresolved": "Aucun nom d'hôte résolu"
+      },
+      "mac": {
+        "unresolved": "Aucune entrée de voisinage",
+        "hint": "Adresse de couche 2 du saut suivant : l'hôte lui-même sur le même sous-réseau, sinon la passerelle"
+      },
+      "addConnection": "Créer une connexion %{protocol}",
+      "openExisting": "Ouvrir la connexion existante %{name}",
+      "openedExisting": "Connexion existante %{name} ouverte",
+      "deepScan": {
+        "open": "Analyse complète"
+      },
+      "empty": "Aucun hôte actif pour le moment. Si le sous-réseau contient des appareils, un pare-feu les filtre peut-être ; vérifiez la cible et les réglages ICMP/ports."
+    },
+    "portScan": {
+      "title": "Analyse de ports",
+      "panel": {
+        "open": "Analyse de ports",
+        "openDesc": "Analyse un hôte sur un catalogue de ports modifiable"
+      },
+      "status": {
+        "running": "Analyse en cours…",
+        "idle": "Arrêtée"
+      },
+      "header": {
+        "start": "Lancer l'analyse",
+        "stop": "Arrêter",
+        "editPorts": "Modifier les ports",
+        "newGroup": "Nouveau groupe",
+        "ports": "Ports %{count}",
+        "open": "ouverts",
+        "closed": "fermés",
+        "filtered": "filtrés",
+        "probed": "Sondés",
+        "elapsed": "%{ms} ms",
+        "worstCase": "pire cas %{seconds} s"
+      },
+      "params": {
+        "timeout": "Délai du port (ms)",
+        "concurrency": "Concurrence",
+        "customPorts": "Ports",
+        "showClosed": "Afficher fermés et filtrés"
+      },
+      "group": {
+        "common": "Ports courants",
+        "web": "Ports web",
+        "database": "Ports de bases de données",
+        "remoteAdmin": "Administration distante",
+        "all": "Tous les ports",
+        "custom": "Personnalisé",
+        "fixedHint": "Les ports de ce groupe ne sont pas modifiables : tous les ports est la plage fixe 1-65535 et personnalisé se saisit à chaque analyse."
+      },
+      "hostPlaceholder": "Nom d'hôte ou adresse IPv4",
+      "custom": {
+        "placeholder": "80, 443, 8000-8100"
+      },
+      "state": {
+        "noPorts": "aucun port"
+      },
+      "stateLabel": {
+        "open": "Ouvert",
+        "closed": "Fermé",
+        "filtered": "Filtré"
+      },
+      "columns": {
+        "port": "Port",
+        "service": "Service",
+        "state": "État",
+        "action": "Action"
+      },
+      "cell": {
+        "open": "Ouvert : l'hôte a terminé la poignée de main",
+        "closed": "Fermé : l'hôte a répondu par RST",
+        "filtered": "Sans réponse : filtré par un pare-feu ou injoignable",
+        "connect": "Connecter"
+      },
+      "editor": {
+        "title": "Modifier les ports",
+        "createTitle": "Nouveau groupe de ports",
+        "body": "Seul le groupe %{group} change ; les autres groupes restent intacts.",
+        "createBody": "Le nouveau groupe apparaît après les préréglages et peut être supprimé ensuite.",
+        "nameLabel": "Nom",
+        "namePlaceholder": "Nom du groupe",
+        "add": "Ajouter",
+        "addPlaceholder": "Port ou plage, par ex. 8080, 9000-9010",
+        "save": "Enregistrer",
+        "cancel": "Annuler",
+        "restoreDefaults": "Rétablir les valeurs par défaut",
+        "deleteGroup": "Supprimer le groupe",
+        "deleteFailed": "Ce groupe ne peut pas être supprimé",
+        "nameRequired": "Un groupe doit avoir un nom",
+        "nameTaken": "Un autre groupe porte déjà ce nom",
+        "empty": "Un groupe doit contenir au moins un port",
+        "notANumber": "Ce n'est pas un numéro de port : %{token}",
+        "outOfRange": "Le port doit être compris entre 1 et 65535 : %{token}",
+        "reversed": "La plage %{start}-%{end} se termine avant son début"
+      },
+      "all": {
+        "confirmTitle": "Analyser les 65535 ports",
+        "confirmBody": "%{count} ports, pire cas environ %{seconds} s. Chaque port est une véritable tentative de connexion, que la cible et son pare-feu peuvent journaliser.",
+        "start": "Analyser tous les ports"
+      },
+      "empty": "Aucun port ouvert pour l'instant. Lancez une analyse, ou activez « afficher fermés et filtrés » pour lister tous les ports sondés."
+    },
     "common": {
       "panel": {
         "listening": "En écoute sur %{addr}",
@@ -2591,6 +2739,49 @@
         "timeout": "Le délai d'E/S doit être compris entre 1 et 255 secondes",
         "idleTimeout": "Le délai d'inactivité doit être compris entre 1 et 65535 secondes",
         "maxConnections": "Les connexions doivent être comprises entre 1 et %{max}"
+      }
+    },
+    "ping": {
+      "title": "Ping",
+      "panel": {
+        "open": "Ping",
+        "openDesc": "Scanner un sous-réseau par lots",
+        "running": "En cours…",
+        "stopped": "Arrêté"
+      },
+      "header": {
+        "addSubnet": "+ Ajouter un sous-réseau",
+        "start": "Ping",
+        "stop": "Arrêter",
+        "continuous": "Continu",
+        "reachable": "Atteignable",
+        "timeout": "Délai expiré",
+        "total": "Total",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "count": "Nombre",
+        "interval": "Intervalle (ms)",
+        "timeout": "Délai (ms)",
+        "concurrency": "Concurrence",
+        "packetSize": "Taille du paquet (octets)"
+      },
+      "drawer": {
+        "formTarget": "Adresses cibles (une par ligne)\nCIDR / plage / IP unique",
+        "insertLocalIps": "Insérer les IP des interfaces locales",
+        "start": "Démarrer",
+        "cancel": "Annuler"
+      },
+      "grid": {
+        "pending": "en attente",
+        "reachableLow": "< 50 ms",
+        "reachableMid": "50–200 ms",
+        "reachableHigh": "200–500 ms",
+        "unreachable": "inatteignable"
+      },
+      "menu": {
+        "networkScan": "Analyse réseau",
+        "portScan": "Analyse de ports"
       }
     }
   },
@@ -4250,16 +4441,21 @@
     "keywordHighlightBuiltinNote": "Peuvent être activées individuellement et s'adaptent au thème actuel. Vos règles personnalisées les remplacent.",
     "keywordHighlightBuiltinRules": "Intégrées",
     "keywordHighlightDarkPalette": "Palette du thème sombre",
+    "keywordHighlightEnhancedEngineBadge": "Moteur étendu",
+    "keywordHighlightEnhancedEngineBadgeHint": "Ce motif utilise une syntaxe que le moteur linéaire refuse, il est donc évalué par le moteur étendu, plus lent.",
     "keywordHighlightImport": "Importer",
+    "keywordHighlightImportCancelled": "Importation annulée",
     "keywordHighlightImportDesc": "Importer des règles de coloration personnalisées depuis un fichier JSON NyaTerm.",
     "keywordHighlightImportDocs": "Documentation",
     "keywordHighlightImportFailed": "Échec de l'import des règles de coloration : %{error}",
     "keywordHighlightImportJson": "JSON",
     "keywordHighlightImportJsonHint": ".json",
     "keywordHighlightImportMergeHint": "Les règles ayant le même identifiant sont mises à jour ; les nouveaux identifiants sont ajoutés.",
+    "keywordHighlightImportSkipped": "%{count} ignorées",
     "keywordHighlightImportSuccess": "%{imported} règles importées, %{updated} mises à jour, %{total} au total.",
     "keywordHighlightImportTitle": "Importer des règles de coloration",
     "keywordHighlightImporting": "Import en cours…",
+    "keywordHighlightInvalidRegex": "Expression régulière invalide",
     "keywordHighlightLightPalette": "Palette du thème clair",
     "keywordHighlightNewRule": "Nouvelle règle",
     "keywordHighlightNoRules": "Aucune règle personnalisée pour l'instant. Cliquez sur + pour en ajouter une.",
@@ -4267,6 +4463,10 @@
     "keywordHighlightPatternCount_one": "%{count} motif",
     "keywordHighlightPatternCount_other": "%{count} motifs",
     "keywordHighlightPickColor": "Choisir une couleur",
+    "keywordHighlightRegexEngine": "Moteur regex",
+    "keywordHighlightRegexEngineAuto": "Automatique (recommandé)",
+    "keywordHighlightRegexEngineHint": "Le mode automatique privilégie le moteur linéaire et ne bascule vers le moteur enrichi que pour la syntaxe que le moteur linéaire refuse. Le moteur enrichi prend en charge la recherche autour comme (?<=ERROR) et les références arrière, mais il est plus lent.",
+    "keywordHighlightRegexEngineLinearOnly": "Moteur standard uniquement",
     "keywordHighlightRuleColor": "Couleur",
     "keywordHighlightRuleName": "Nom de la règle",
     "keywordHighlightRuleNamePlaceholder": "ex. Mon mot-clé",
@@ -5230,6 +5430,7 @@
     "readHistoryChanged": "Historique modifié. Position de lecture ajustée ; saisie toujours suspendue.",
     "ruleConflict": "Les règles ont été modifiées ailleurs. Rechargez-les avant de continuer.",
     "invalidRulePattern": "Règle « %{name} », ligne de motif %{line} : %{error}",
+    "invalidRulePatternNeedsEnhanced": "Ce motif nécessite le moteur étendu, mais la politique de moteur actuelle n'autorise que le moteur standard.",
     "invalidRuleColor": "Les couleurs doivent contenir six chiffres hexadécimaux.",
     "ruleSessionClosed": "La session cible est fermée. Impossible d’enregistrer ses règles.",
     "ruleInherited": "Héritée",
@@ -5993,6 +6194,7 @@
     "helperExited": "Le processus du navigateur s'est arrêté de façon inattendue.",
     "addressPlaceholder": "Saisissez une adresse",
     "addressInvalid": "Cette adresse ne peut pas être ouverte : %{error}",
+    "noAddress": "Aucune adresse à ouvrir pour l'instant. Relancez la page ou saisissez une adresse.",
     "find": "Rechercher dans la page",
     "findPlaceholder": "Rechercher dans cette page",
     "findNext": "Occurrence suivante",
@@ -6010,6 +6212,7 @@
     "usageBudget": "limite %{budget}",
     "budgetEvicted": "La page la moins récemment utilisée a été arrêtée pour respecter la limite de pages intégrées.",
     "errorCertificate": "Le certificat de ce site n'est pas fiable (auto-signé, expiré ou émis pour un autre nom), la page a donc été bloquée. Pour un équipement de votre réseau, activez « Accepter les certificats non fiables » dans les réglages de la connexion, enregistrez, puis relancez depuis l'onglet.",
+    "errorCertificateSystemTrust": "Le navigateur intégré sous Linux vérifie les certificats serveur avec le magasin de confiance du système. Ce certificat n'est pas fiable ou ne correspond pas à l'adresse, et cette plateforme ne permet pas d'exception par site. Utilisez un certificat portant le bon nom et signé par une AC de confiance, ou ouvrez la page dans le navigateur système.",
     "errorHostNotFound": "Le nom d'hôte n'a pas pu être résolu. Vérifiez l'adresse, le DNS et le proxy.",
     "errorCannotConnect": "Serveur injoignable : connexion refusée, réinitialisée ou fermée. Vérifiez que l'équipement est en ligne et que son port est accessible, ainsi que le schéma — un hôte seul s'ouvre en https, un équipement limité au port 80 exige http://.",
     "errorTimeout": "Délai de connexion dépassé : le serveur n'a pas répondu à temps.",

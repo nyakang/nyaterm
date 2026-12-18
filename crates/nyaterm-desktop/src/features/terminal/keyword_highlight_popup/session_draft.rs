@@ -2,6 +2,7 @@
 use std::collections::{HashMap, HashSet};
 
 use nyaterm_core::KeywordHighlightRule;
+use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_terminal_gpui::keywords::validation::{
     KeywordPatternDiagnostic, validate_keyword_highlight_patterns,
 };
@@ -26,6 +27,18 @@ impl From<&KeywordHighlightRule> for MatchInput {
 }
 
 impl MatchInput {
+    pub(super) fn uses_enhanced_engine(&self, policy: RegexEnginePolicy) -> bool {
+        nyaterm_terminal_gpui::keywords::validation::keyword_pattern_engines(
+            &self.patterns,
+            self.case_sensitive,
+            self.whole_word,
+            self.use_regex,
+            policy,
+        )
+        .iter()
+        .any(|entry| entry.engine == nyaterm_core::regex_engine::RegexEngineKind::Enhanced)
+    }
+
     fn matches(&self, rule: &KeywordHighlightRule) -> bool {
         self.patterns == rule.patterns
             && self.case_sensitive == rule.case_sensitive
@@ -33,12 +46,13 @@ impl MatchInput {
             && self.use_regex == rule.use_regex
     }
 
-    pub(super) fn validate(&self) -> Option<KeywordPatternDiagnostic> {
+    pub(super) fn validate(&self, policy: RegexEnginePolicy) -> Option<KeywordPatternDiagnostic> {
         validate_keyword_highlight_patterns(
             &self.patterns,
             self.case_sensitive,
             self.whole_word,
             self.use_regex,
+            policy,
         )
         .into_iter()
         .next()
@@ -72,6 +86,12 @@ impl SessionValidation {
             );
         }
         state
+    }
+
+    /// Retain applied baselines. Pending and previously rejected edits need
+    /// fresh generations so late results cannot apply under a different policy.
+    pub(super) fn invalidate_unapplied(&mut self) {
+        self.entries.retain(|_, entry| entry.result == Some(None));
     }
 
     /// Return only changed matching inputs. Cosmetic changes reuse validation.
@@ -171,6 +191,7 @@ impl SessionValidation {
 mod tests {
     use super::SessionValidation;
     use nyaterm_core::KeywordHighlightRule;
+    use nyaterm_core::regex_engine::RegexEnginePolicy;
 
     fn rule() -> KeywordHighlightRule {
         KeywordHighlightRule {
@@ -191,7 +212,7 @@ mod tests {
         let jobs = state.reconcile(&rules);
         assert_eq!(jobs.len(), 1);
         let (id, generation, input) = &jobs[0];
-        assert!(state.finish(id, *generation, input.validate()));
+        assert!(state.finish(id, *generation, input.validate(RegexEnginePolicy::Auto)));
         rules[0].name = "renamed again".into();
         assert!(state.reconcile(&rules).is_empty());
         assert!(state.error(&rules).is_some());
@@ -205,12 +226,31 @@ mod tests {
         let old = state.reconcile(&rules).pop().unwrap();
         rules[0].patterns = vec!["warning".into()];
         let new = state.reconcile(&rules).pop().unwrap();
-        assert!(!state.finish(&old.0, old.1, old.2.validate()));
+        assert!(!state.finish(&old.0, old.1, old.2.validate(RegexEnginePolicy::Auto)));
         assert!(state.has_pending());
-        assert!(state.finish(&new.0, new.1, new.2.validate()));
+        assert!(state.finish(&new.0, new.1, new.2.validate(RegexEnginePolicy::Auto)));
         assert!(state.valid(&rules[0].id));
         state.reconcile(&[]);
         assert!(!state.finish(&new.0, new.1, None));
+    }
+
+    #[test]
+    fn policy_change_retries_rejected_edits_and_discards_stale_results() {
+        let rules = [KeywordHighlightRule {
+            patterns: vec!["(?<=prefix)word".into()],
+            use_regex: true,
+            ..rule()
+        }];
+        let mut state = SessionValidation::default();
+        let (id, old, input) = state.reconcile(&rules).pop().unwrap();
+        assert!(state.finish(&id, old, input.validate(RegexEnginePolicy::LinearOnly)));
+        assert!(state.has_unapplied());
+        state.invalidate_unapplied();
+        let (_, new, input) = state.reconcile(&rules).pop().unwrap();
+        assert!(!state.finish(&id, old, None));
+        assert!(input.uses_enhanced_engine(RegexEnginePolicy::Auto));
+        assert!(state.finish(&id, new, input.validate(RegexEnginePolicy::Auto)));
+        assert!(state.valid(&id));
     }
 
     #[test]

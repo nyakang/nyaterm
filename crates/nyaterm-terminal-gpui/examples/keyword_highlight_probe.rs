@@ -16,6 +16,7 @@ fn highlighter(rules: &[ResolvedKeywordHighlightRule], roles: bool) -> TerminalK
         nyaterm_terminal_gpui::TerminalKeywordHighlightConfig {
             line_roles: roles,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     )
 }
