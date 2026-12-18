@@ -13,7 +13,6 @@ use nyaterm_remote_desktop::{
     VncRuntimeEvent, VncServerCapabilities, VncSessionState,
 };
 use nyaterm_store::StoreDomain;
-#[cfg(windows)]
 use nyaterm_ui::NyaDialogWindowExt as _;
 use std::time::{Duration, Instant};
 
