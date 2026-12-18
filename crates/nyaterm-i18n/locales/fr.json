@@ -4660,7 +4660,7 @@
     "terminalTaskbarFlash": "Faire clignoter l’icône de la barre des tâches",
     "terminalTaskbarFlashDesc": "Faire clignoter l’icône si le terminal sonne quand la fenêtre est en arrière-plan.",
     "scrollbackLines": "Historique de défilement (lignes)",
-    "scrollbackLinesDesc": "Nombre de lignes conservées en mémoire pour le défilement vers le haut.",
+    "scrollbackLinesDesc": "Saisissez inf (∞) pour un historique illimité. La mémoire utilisée augmente avec le volume de sortie.",
     "search": "Rechercher",
     "searchEngineActions": "Plus d'actions",
     "security": "Sécurité",
