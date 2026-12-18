@@ -11,8 +11,8 @@ mod common;
 mod ftp;
 mod host_scan;
 mod http;
-pub mod panel;
-pub mod ping;
+mod panel;
+mod ping;
 mod port_scan;
 mod save;
 mod state;
@@ -153,7 +153,7 @@ impl NyaTermApp {
     fn drain_ping_events(&mut self, _cx: &mut Context<Self>) -> bool {
         let state = &mut self.networktools.ping;
         let mut changed = state.tick_elapsed();
-        let Some(runner) = state.runner.as_ref() else {
+        let Some((runner, _)) = state.runner.as_ref() else {
             return changed;
         };
         let events = runner.take_events();
@@ -167,9 +167,7 @@ impl NyaTermApp {
                 // round must not pull it back to that round's duration.
                 PingEvent::RoundDone(_) => {}
                 PingEvent::BatchDone(_) => {
-                    state.running = false;
-                    state.runner = None;
-                    state.finish_clock();
+                    state.stop_runner();
                     changed = true;
                 }
             }
@@ -206,6 +204,7 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         self.ensure_networktools_pump(cx);
+        let cleanup = self.networktools.cleanup(cx);
         let state = &mut self.networktools.ping;
         // Store the clamped values so the window shows exactly what the worker runs.
         let config = config.sanitized();
@@ -220,7 +219,7 @@ impl NyaTermApp {
                 state.config = config;
                 state.continuous = continuous;
                 state.running = true;
-                state.runner = Some(runner);
+                state.runner = Some((runner, cleanup));
                 state.start_clock();
             }
             Err(e) => {
@@ -234,8 +233,6 @@ impl NyaTermApp {
     pub(in crate::features) fn stop_ping_sweep(&mut self, cx: &mut Context<Self>) {
         let state = &mut self.networktools.ping;
         state.stop_runner();
-        state.running = false;
-        state.finish_clock();
         cx.notify();
     }
 
@@ -264,7 +261,8 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) {
         self.ensure_networktools_pump(cx);
-        match self.networktools.host_scan.start(targets, config) {
+        let cleanup = self.networktools.cleanup(cx);
+        match self.networktools.host_scan.start(targets, config, cleanup) {
             Ok(()) => self.networktools.host_scan.last_error = None,
             Err(error) => self.networktools.host_scan.last_error = Some(error),
         }
@@ -318,7 +316,8 @@ impl NyaTermApp {
     /// returns to the same scan.
     pub(in crate::features) fn begin_port_scan(&mut self, cx: &mut Context<Self>) {
         self.ensure_networktools_pump(cx);
-        match self.networktools.port_scan.start() {
+        let cleanup = self.networktools.cleanup(cx);
+        match self.networktools.port_scan.start(cleanup) {
             Ok(()) => {
                 self.networktools.port_scan.last_error = None;
                 let settings = self.networktools.port_scan.settings().clone();
