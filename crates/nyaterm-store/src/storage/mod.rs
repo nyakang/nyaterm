@@ -1309,11 +1309,19 @@ impl ConnectionStore {
             &["terminal", "keyword_highlight_builtin_rules"],
             serde_json::to_value(&config.builtin_rules)?,
         );
-        set_nested_json_value(
-            &mut value,
-            &["terminal", "keyword_highlights_engine_policy"],
-            serde_json::to_value(&config.engine_policy)?,
-        );
+        // An older client sees a missing or future policy as Auto. Preserve
+        // either representation when only the rules were edited.
+        let path = &["terminal", "keyword_highlights_engine_policy"];
+        let current = json_path(&value, path)
+            .and_then(|raw| serde_json::from_value::<RegexEnginePolicy>(raw.clone()).ok())
+            .unwrap_or_default();
+        if current != config.engine_policy {
+            set_nested_json_value(
+                &mut value,
+                path,
+                serde_json::to_value(config.engine_policy)?,
+            );
+        }
         let rules = config
             .rules
             .iter()
