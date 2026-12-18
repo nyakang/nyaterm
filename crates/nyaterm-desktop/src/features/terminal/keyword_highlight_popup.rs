@@ -334,7 +334,7 @@ struct KeywordHighlightWindow {
     /// Session draft; only validated matching inputs reach the terminal.
     session: Vec<KeywordHighlightRule>,
     badge_task: Option<Task<()>>,
-    badge_policy: RegexEnginePolicy,
+    engine_policy: RegexEnginePolicy,
     enhanced_badge: bool,
     session_validation: SessionValidation,
     session_tasks: HashMap<String, Task<()>>,
@@ -373,6 +373,7 @@ impl KeywordHighlightWindow {
     ) -> Self {
         let root = app.read(cx);
         let global = root.settings.keyword_config().rules.clone();
+        let engine_policy = root.settings.keyword_config().engine_policy;
         let session = root
             .session_keyword_rules(&session_id)
             .unwrap_or_default()
@@ -413,8 +414,16 @@ impl KeywordHighlightWindow {
                 root.settings.summary().ui_font_family.clone(),
                 root.settings.summary().ui_font_size,
             );
-            if this.badge_policy != root.settings.keyword_config().engine_policy {
+            if this.engine_policy != root.settings.keyword_config().engine_policy {
+                this.engine_policy = root.settings.keyword_config().engine_policy;
                 this.refresh_engine_badge(cx);
+                if alive && !this.closed {
+                    this.session_validation.invalidate_unapplied();
+                    for (id, generation, input) in this.session_validation.reconcile(&this.session)
+                    {
+                        this.start_session_validation(id, generation, input, Duration::ZERO, cx);
+                    }
+                }
                 cx.notify();
             }
             if this.palette != palette
@@ -447,7 +456,7 @@ impl KeywordHighlightWindow {
             base_global: global.clone(),
             global,
             badge_task: None,
-            badge_policy: RegexEnginePolicy::default(),
+            engine_policy,
             enhanced_badge: false,
             session_validation: SessionValidation::from_applied(&session),
             session,
@@ -552,8 +561,8 @@ impl KeywordHighlightWindow {
     fn refresh_engine_badge(&mut self, cx: &mut Context<Self>) {
         self.badge_task = None;
         self.enhanced_badge = false;
-        let policy = self.app.read(cx).settings.keyword_config().engine_policy;
-        self.badge_policy = policy;
+        // A store callback can reseed inputs while the root is mutably borrowed.
+        let policy = self.engine_policy;
         let Some(rule) = self
             .selected_rule()
             .filter(|rule| rule.use_regex && policy == RegexEnginePolicy::Auto)
@@ -759,7 +768,7 @@ impl KeywordHighlightWindow {
                     "terminalCtx.invalidRulePattern",
                     name = rule.name,
                     line = error.line,
-                    error = pattern_error_detail(&error)
+                    error = pattern_error_detail(error)
                 )
                 .to_string()
             })
@@ -783,7 +792,7 @@ impl KeywordHighlightWindow {
         let task_id = id.clone();
         // The engine policy decides which patterns compile, so the validation
         // has to use the same one as the paint path.
-        let engine_policy = self.app.read(cx).settings.keyword_config().engine_policy;
+        let engine_policy = self.engine_policy;
         let task = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
             let error = cx
@@ -1164,7 +1173,7 @@ impl KeywordHighlightWindow {
         let generation = self.validation_generation;
         // The engine policy decides which patterns compile, so the validation
         // has to use the same one as the paint path.
-        let engine_policy = self.app.read(cx).settings.keyword_config().engine_policy;
+        let engine_policy = self.engine_policy;
         self.seed_inputs(cx);
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -1191,6 +1200,10 @@ impl KeywordHighlightWindow {
                     return;
                 }
                 this.saving = false;
+                if this.engine_policy != engine_policy {
+                    this.persist_global(close_after, cx);
+                    return;
+                }
                 if let Some((id, name, error)) = error {
                     this.selected = Some(id);
                     this.detail = true;
