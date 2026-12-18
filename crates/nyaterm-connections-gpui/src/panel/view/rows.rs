@@ -185,9 +185,10 @@ pub(crate) fn connection_section(
             div()
                 .min_w_0()
                 .flex_1()
-                .text_xs()
-                .font_weight(FontWeight(500.))
-                .text_color(rgb(palette.text_muted))
+                // Same size as connection names; weight carries the hierarchy.
+                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(palette.text))
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
@@ -197,7 +198,7 @@ pub(crate) fn connection_section(
         .child(
             div()
                 .flex_none()
-                .text_xs()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(if editor_error.is_some() {
                     palette.danger
                 } else {
@@ -305,7 +306,7 @@ fn connection_group_editor_input_box(
             div()
                 .min_w_0()
                 .flex_1()
-                .text_xs()
+                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                 .text_color(rgb(palette.text))
                 .child(NyaInput::new(&field)),
         )
