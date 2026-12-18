@@ -92,7 +92,7 @@ impl NyaTermApp {
         }
         if !self.settings.begin_keyword_highlight_path_prompt() {
             self.shell
-                .set_status("keyword highlight import picker is already open".to_string());
+                .set_status(t!("settings.keywordHighlightImporting").to_string());
             cx.notify();
             return;
         }
@@ -100,13 +100,15 @@ impl NyaTermApp {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(SharedString::from("Import keyword highlight JSON")),
+            prompt: Some(SharedString::from(
+                t!("settings.keywordHighlightImportTitle").to_string(),
+            )),
         };
         let store = self.store_blocking_client();
         let scheduler = self.blocking_jobs.clone();
         let receiver = cx.prompt_for_paths(options);
         self.shell
-            .set_status("selecting keyword highlight import file".to_string());
+            .set_status(t!("settings.keywordHighlightImportTitle").to_string());
         cx.spawn(async move |this, cx| {
             let result = match receiver.await {
                 Ok(Ok(Some(paths))) => match paths.into_iter().next() {
@@ -178,38 +180,43 @@ impl NyaTermApp {
                 self.refresh_visible_terminal_surfaces(cx);
                 self.forget_text_inputs("keyword.highlight.");
                 self.request_settings_panel_refresh(cx);
-                let mut status = format!(
-                    "imported {imported_rules} keyword highlight rule(s), updated {updated_rules}, total {total_rules}"
-                );
-                // A skipped rule would never match, so the user has to hear
-                // about it instead of wondering why it stays unhighlighted.
+                let mut status = t!(
+                    "settings.keywordHighlightImportSuccess",
+                    imported = imported_rules,
+                    updated = updated_rules,
+                    total = total_rules
+                )
+                .to_string();
                 if skipped_rules > 0 {
-                    status.push_str(&format!(", skipped {skipped_rules}"));
+                    status.push(' ');
+                    status.push_str(&t!(
+                        "settings.keywordHighlightImportSkipped",
+                        count = skipped_rules
+                    ));
                     if let Some(rejection) = first_rejection {
-                        status.push_str(&format!(
-                            ": \"{}\" needs the enhanced regex engine, which the current engine policy disables: {}",
-                            rejection.rule_name, rejection.message
-                        ));
+                        let reason = if rejection.needs_enhanced {
+                            t!("terminalCtx.invalidRulePatternNeedsEnhanced")
+                        } else {
+                            t!("settings.keywordHighlightInvalidRegex")
+                        };
+                        status.push_str(&format!(" ({} — {reason})", rejection.rule_name));
                     }
                 }
                 self.shell.set_status(status);
                 self.settings
                     .update_store_status(self.shell.status().to_string(), true);
             }
-            KeywordHighlightPathPromptResult::Cancelled => {
+            KeywordHighlightPathPromptResult::Cancelled
+            | KeywordHighlightPathPromptResult::Closed => {
                 self.shell
-                    .set_status("keyword highlight import cancelled".to_string());
+                    .set_status(t!("settings.keywordHighlightImportCancelled").to_string());
             }
             KeywordHighlightPathPromptResult::Failed(error) => {
-                self.shell
-                    .set_status(format!("keyword highlight import failed: {error}"));
+                self.shell.set_status(
+                    t!("settings.keywordHighlightImportFailed", error = error).to_string(),
+                );
                 self.settings
                     .update_store_status(self.shell.status().to_string(), false);
-            }
-            KeywordHighlightPathPromptResult::Closed => {
-                self.shell.set_status(
-                    "keyword highlight import picker closed before returning".to_string(),
-                );
             }
         }
     }
