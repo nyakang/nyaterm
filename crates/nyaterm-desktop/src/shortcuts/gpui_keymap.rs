@@ -18,6 +18,17 @@ use gpui::{
     Action, App, Global, KeyBinding, KeyBindingContextPredicate, KeyContext, Keystroke, Modifiers,
 };
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Bumped on every keymap rebuild so consumers (notably the browser's owned-key
+/// set) can notice a rebinding without subscribing to the settings store.
+static KEYMAP_REVISION: AtomicU64 = AtomicU64::new(0);
+
+/// Current keymap revision, used to resend runtime state derived from bindings.
+pub(crate) fn keymap_revision() -> u64 {
+    KEYMAP_REVISION.load(Ordering::Relaxed)
+}
+
 struct ShortcutKeymapGlobal {
     baseline: Vec<KeyBinding>,
     #[allow(dead_code)] // Kept as the authoritative runtime resolution snapshot.
@@ -51,6 +62,7 @@ pub(crate) fn rebuild_keymap(overrides: &HashMap<String, String>, cx: &mut App) 
     cx.bind_keys(bindings);
     crate::features::init_protection_key_bindings(cx);
     cx.set_global(ShortcutKeymapGlobal { baseline, resolved });
+    KEYMAP_REVISION.fetch_add(1, Ordering::Relaxed);
     crate::app_shell::native_menu::keymap_changed(cx);
 }
 
@@ -61,6 +73,12 @@ pub(crate) fn resolve_shortcut_invocation(
 ) -> Option<ShortcutInvocation> {
     let keymap = cx.try_global::<ShortcutKeymapGlobal>()?;
     resolve_invocation(&keymap.resolved, keystroke, context_stack)
+}
+
+/// The resolved keymap snapshot, for building the browser's owned-key set.
+pub(crate) fn resolved_keymap(cx: &App) -> Option<&ResolvedKeymap> {
+    cx.try_global::<ShortcutKeymapGlobal>()
+        .map(|keymap| &keymap.resolved)
 }
 
 pub(super) fn gpui_bindings(resolved: &ResolvedKeymap, cx: &App) -> Vec<KeyBinding> {

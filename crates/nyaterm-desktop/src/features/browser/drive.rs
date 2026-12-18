@@ -299,9 +299,9 @@ impl NyaTermApp {
         // or closing a tab mutates the very map being iterated.
         let mut shortcuts: Vec<(u32, u32)> = Vec::new();
         for id in ids {
-            let visible = window_visible
-                && active.as_deref()
-                    == Some(WorkspaceTabId::Browser(id.clone()).layout_key().as_str());
+            let is_active = active.as_deref()
+                == Some(WorkspaceTabId::Browser(id.clone()).layout_key().as_str());
+            let visible = window_visible && is_active;
             let Some(tab) = self.browser.get_mut(&id) else {
                 continue;
             };
@@ -348,6 +348,10 @@ impl NyaTermApp {
                         tab.navigation = 0;
                         tab.initialized = false;
                         tab.credentials_sent = false;
+                        // A new helper advertises its own capabilities.
+                        tab.focus_release_supported = false;
+                        tab.accelerator_policy_supported = false;
+                        tab.accelerators_revision = u64::MAX;
                         tab.sync.forget();
                         tab.evicted = false;
                         dirty = true;
@@ -396,6 +400,19 @@ impl NyaTermApp {
                 .map(|_| BrowserCommand::SetZoom {
                     factor: tab.zoom_factor(),
                 });
+            // The helper owns the keyboard once the page is focused, so it has
+            // to know which combinations belong to the application. Resend on
+            // every keymap rebuild. An empty set is meaningful (hand every key
+            // back to the page), but a helper that has not advertised the
+            // capability never sees the foreign command.
+            let revision = crate::shortcuts::keymap_revision();
+            let accelerators = (tab.accelerator_policy_supported
+                && tab.accelerators_revision != revision)
+                .then(|| {
+                    let keys = crate::shortcuts::browser_accelerators(cx);
+                    tab.accelerators_revision = revision;
+                    BrowserCommand::SetAccelerators { keys }
+                });
             // Event-driven: `plan_surface` returns `None` on every frame that
             // changed nothing, which is the whole point of not copying the
             // remote-desktop frame driver.
@@ -403,9 +420,14 @@ impl NyaTermApp {
             let surface =
                 BrowserFeature::plan_surface(tab, scale_milli, visible && tab.error.is_none(), now);
             dirty |= was_visible != tab.visible;
-            let commands: Vec<BrowserCommand> = credentials
+            // A page that leaves the screen must hand the platform keyboard back
+            // before the terminal behind it starts receiving keys.
+            let blur = tab.focus_release(was_visible, is_active);
+            let commands: Vec<BrowserCommand> = blur
                 .into_iter()
+                .chain(credentials)
                 .chain(initialize)
+                .chain(accelerators)
                 .chain(zoom)
                 .chain(surface.into_iter().flat_map(|state| {
                     let bounds = BrowserCommand::SetBounds { rect: state.rect };
@@ -456,16 +478,19 @@ impl NyaTermApp {
         // the keymap. Running the same actions keeps the shortcut behaving the
         // same whether a terminal or a web console is in front.
         for (key, modifiers) in shortcuts {
-            let shift = modifiers & nyaterm_browser::protocol::modifier::SHIFT != 0;
-            match key {
-                // VK_TAB
-                0x09 => {
-                    self.select_relative_session(if shift { -1 } else { 1 }, cx);
-                    self.focus_active_workspace_surface(window, cx);
-                }
-                // VK_W
-                0x57 => self.close_active_session(window, cx),
-                _ => {}
+            // The helper took this combination from the page because it is in
+            // the application's owned set. Resolve it through the same keymap a
+            // terminal key would use, so a rebound shortcut runs its configured
+            // action here too. A combination unbound by a concurrent keymap
+            // rebuild is dropped rather than guessed.
+            if let Some(invocation) = crate::shortcuts::resolve_accelerator(key, modifiers, cx) {
+                // Whatever the action does, the application is about to need the
+                // keyboard: the quick switch opens a text field, a menu takes
+                // arrows, and a dialog takes everything. The page still holds the
+                // Win32 focus at this point, so an overlay opened without this
+                // would receive no keystrokes at all.
+                focus_browser_chrome(window);
+                self.execute_shortcut_invocation(invocation, window, cx);
             }
         }
         if dirty {

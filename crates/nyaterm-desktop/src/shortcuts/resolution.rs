@@ -294,7 +294,7 @@ pub(crate) fn conflicting_shortcut(
     }
     None
 }
-fn expanded_chords(
+pub(crate) fn expanded_chords(
     definition: &ShortcutDefinition,
     binding: &ShortcutBinding,
 ) -> Vec<ShortcutChord> {

@@ -95,10 +95,16 @@ impl NyaTermApp {
     ) {
         if let Some(key) = self.active_workspace_tab() {
             match crate::models::WorkspaceTabId::from_layout_key(&key) {
-                // The page owns its own keyboard focus; activating the tab is
-                // all the application can do, and `activate_browser_tab` already
-                // forwards focus to the helper.
-                crate::models::WorkspaceTabId::Browser(_) => {}
+                // The page owns the keyboard inside its own child window, so
+                // returning to it means asking the host to take the platform
+                // focus back; a terminal needs nothing beyond the GPUI focus the
+                // caller installs. A tab without a live helper keeps the old
+                // fallthrough, so its own chrome can still be typed into.
+                crate::models::WorkspaceTabId::Browser(id) => {
+                    if self.focus_browser_page(&id) {
+                        return;
+                    }
+                }
                 crate::models::WorkspaceTabId::Editor(id) => {
                     if let Some(view) = self.transfer.workspace_editor_view(&id) {
                         view.update(cx, |view, cx| view.focus(window, cx));

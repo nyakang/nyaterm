@@ -29,7 +29,8 @@ use nyaterm_core::runtime::wake::{ANY_INTEREST, EventWake};
 use nyaterm_ui::NyaInputState;
 
 use nyaterm_browser::{
-    BrowserEvent, BrowserHelper, DEFAULT_HEARTBEAT, PhysicalRect, SurfaceState, SurfaceSync,
+    BrowserCommand, BrowserEvent, BrowserHelper, DEFAULT_HEARTBEAT, PhysicalRect, SurfaceState,
+    SurfaceSync,
 };
 use nyaterm_core::browser::BrowserOpenMode;
 
@@ -175,6 +176,17 @@ pub(crate) struct BrowserTab {
     /// Whether the running helper can accept a one-time certificate exception.
     /// Linux defaults to `false` until the helper advertises support.
     pub certificate_exception_supported: bool,
+    /// Whether the running helper can take the keyboard focus back out of the
+    /// page. A helper that does not advertise this keeps the Win32 focus in its
+    /// webview after the tab is hidden, so the command must not be sent to it.
+    pub focus_release_supported: bool,
+    /// Whether the running helper accepts `SetAccelerators`. An older helper
+    /// treats an unknown command as fatal, so the policy is only sent when the
+    /// capability is advertised in `Ready`.
+    pub accelerator_policy_supported: bool,
+    /// The keymap revision last sent to the running helper. Keymap rebuilds
+    /// bump the revision so a rebound shortcut reaches an already-open tab.
+    pub accelerators_revision: u64,
     /// Identity and secret the page is signed in with, resolved from the
     /// connection. `None` means "the page has no credentials to answer with".
     pub credentials: Option<BrowserCredentials>,
@@ -253,6 +265,9 @@ impl BrowserTab {
             relay_failed: false,
             allow_invalid_certificates: false,
             certificate_exception_supported: false,
+            focus_release_supported: false,
+            accelerator_policy_supported: false,
+            accelerators_revision: u64::MAX,
             credentials: None,
             credentials_sent: false,
             credentials_pending: false,
@@ -349,6 +364,27 @@ impl BrowserTab {
     #[cfg(any(windows, test))]
     pub fn is_displayable(&self) -> bool {
         self.helper.is_some() && self.error.is_none() && !self.rect.is_empty()
+    }
+
+    /// The focus release owed now that the pane has stopped being shown.
+    ///
+    /// A webview is a real native child window, so the page holds the platform
+    /// keyboard focus while it is on screen — `Focus` puts it there and a click
+    /// in the page does too — and hiding the view does not move it back out.
+    /// The terminal that becomes active then receives no keystrokes at all,
+    /// which reads as "typing stopped working". The release is therefore keyed
+    /// to the pane going away rather than to who last asked for the keyboard.
+    ///
+    /// `was_visible` is the state before this frame's layout pass, which is what
+    /// makes the release happen once per switch instead of on every frame. A
+    /// still-active tab that merely stopped being shown — the window was
+    /// minimised or covered — keeps the focus, because nothing else can take the
+    /// keyboard from it and restoring the window must not need a click. A helper
+    /// that did not advertise `focus_release` may treat an unknown command as
+    /// fatal, so it is never sent one.
+    pub fn focus_release(&self, was_visible: bool, is_active: bool) -> Option<BrowserCommand> {
+        (was_visible && !self.visible && !is_active && self.focus_release_supported)
+            .then_some(BrowserCommand::Blur)
     }
 }
 
@@ -483,7 +519,16 @@ impl BrowserFeature {
                     }
                     return true;
                 }
+                // A helper that started is the moment its capabilities are
+                // known, so every negotiated feature is read from `Ready` rather
+                // than assumed from the platform.
                 tab.certificate_exception_supported = supports_certificate_exception(&capabilities);
+                tab.focus_release_supported = capabilities.iter().any(|capability| {
+                    capability == nyaterm_browser::protocol::capability::FOCUS_RELEASE
+                });
+                tab.accelerator_policy_supported = capabilities.iter().any(|capability| {
+                    capability == nyaterm_browser::protocol::capability::ACCELERATOR_POLICY
+                });
                 tab.error = None;
                 true
             }
@@ -802,6 +847,100 @@ mod tests {
             assert_eq!(tab.certificate_exception_supported, expected);
             assert!(tab.certificate.is_none());
         }
+    }
+
+    #[test]
+    fn only_a_helper_that_advertises_focus_release_is_asked_to_blur() {
+        let mut tab = BrowserTab::new("test".into(), "https://10.11.5.69/".into());
+        assert!(!tab.focus_release_supported);
+        for (capabilities, expected) in [
+            (Vec::new(), false),
+            (
+                vec![nyaterm_browser::protocol::capability::FOCUS_RELEASE.to_string()],
+                true,
+            ),
+        ] {
+            BrowserFeature::apply_event(
+                &mut tab,
+                BrowserEvent::Ready {
+                    protocol: nyaterm_browser::PROTOCOL_VERSION,
+                    runtime: "test".into(),
+                    scale_milli: 1000,
+                    capabilities,
+                },
+            );
+            assert_eq!(tab.focus_release_supported, expected);
+        }
+    }
+
+    #[test]
+    fn accelerator_policy_is_only_sent_to_a_helper_that_advertises_it() {
+        let mut tab = BrowserTab::new("test".into(), "https://10.11.5.69/".into());
+        assert!(!tab.accelerator_policy_supported);
+        for (capabilities, expected) in [
+            (Vec::new(), false),
+            (
+                vec![nyaterm_browser::protocol::capability::ACCELERATOR_POLICY.to_string()],
+                true,
+            ),
+        ] {
+            BrowserFeature::apply_event(
+                &mut tab,
+                BrowserEvent::Ready {
+                    protocol: nyaterm_browser::PROTOCOL_VERSION,
+                    runtime: "test".into(),
+                    scale_milli: 1000,
+                    capabilities,
+                },
+            );
+            assert_eq!(tab.accelerator_policy_supported, expected);
+        }
+    }
+
+    #[test]
+    fn a_pane_that_leaves_the_screen_releases_the_keyboard_once() {
+        use nyaterm_browser::BrowserCommand;
+
+        let mut tab = BrowserTab::new("test".into(), "https://10.11.5.69/".into());
+        tab.focus_release_supported = true;
+
+        // A tab that stays in front owns the keyboard: the page needs it.
+        tab.visible = true;
+        assert_eq!(tab.focus_release(true, true), None);
+
+        // A click in the page also takes the keyboard, so the release cannot
+        // depend on the application having sent `Focus` itself.
+        tab.visible = false;
+        assert_eq!(tab.focus_release(true, false), Some(BrowserCommand::Blur));
+        // Once hidden there is nothing left to release on the following frames.
+        assert_eq!(tab.focus_release(false, false), None);
+
+        // A tab that was never shown never had the keyboard.
+        assert_eq!(tab.focus_release(false, false), None);
+    }
+
+    #[test]
+    fn a_minimised_window_keeps_the_keyboard_in_its_page() {
+        let mut tab = BrowserTab::new("test".into(), "https://10.11.5.69/".into());
+        tab.focus_release_supported = true;
+        tab.visible = true;
+
+        // Minimising hides the pane while the tab stays active. Nothing else can
+        // take the keyboard during that time, and restoring the window must keep
+        // typing in the page instead of requiring a click.
+        tab.visible = false;
+        assert_eq!(tab.focus_release(true, true), None);
+    }
+
+    #[test]
+    fn a_helper_without_focus_release_is_never_sent_the_command() {
+        let mut tab = BrowserTab::new("test".into(), "https://10.11.5.69/".into());
+        assert!(!tab.focus_release_supported);
+
+        // An older helper treats an unknown command as fatal, so a pane that goes
+        // away is simply not released.
+        tab.visible = false;
+        assert_eq!(tab.focus_release(true, false), None);
     }
 }
 
