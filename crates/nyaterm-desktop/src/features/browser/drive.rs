@@ -6,6 +6,7 @@
 //! own compositor, so unlike a remote framebuffer there is nothing to push while
 //! it sits still — and a hidden tab sends nothing at all.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -20,7 +21,7 @@ use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::browser::{BrowserFeature, BrowserTab};
-use crate::models::WorkspaceTabId;
+use crate::models::{TerminalWindowNode, WorkspaceTabId};
 
 /// Initial surface size used before the first layout pass reports real bounds.
 const PLACEHOLDER_BOUNDS: PhysicalRect = PhysicalRect::new(0, 0, 1024, 720);
@@ -261,6 +262,28 @@ impl NyaTermApp {
         }
     }
 
+    /// Workspace tab keys whose content is on screen right now.
+    ///
+    /// A split paints one tab per leaf and a zoomed pane paints only its own,
+    /// so the focused tab is not the only one that has to be shown: a page in
+    /// the pane the user is not typing into is still visible. A session tab the
+    /// shell hides is not on screen even when it is its leaf's active tab.
+    fn displayed_workspace_tabs(&self) -> HashSet<String> {
+        if self.shell.pane_focus_mode() {
+            return self.active_workspace_tab().into_iter().collect();
+        }
+        let Some(root) = self.shell.terminal_window_tree_ref() else {
+            return self.active_workspace_tab().into_iter().collect();
+        };
+        let mut keys = HashSet::new();
+        collect_displayed_tab_keys(root, &mut keys);
+        keys.retain(|key| match WorkspaceTabId::from_layout_key(key) {
+            WorkspaceTabId::Session(id) => !self.shell.session_tab_is_hidden(&id),
+            _ => true,
+        });
+        keys
+    }
+
     /// Ensures every tab has a live helper and a correct viewport.
     ///
     /// Driven from the shared frame event on every platform that can parent a
@@ -297,6 +320,10 @@ impl NyaTermApp {
         let scale_milli = (window.scale_factor() * 1000.).round().clamp(100., 5000.) as u32;
         let window_visible = window.is_visible() && !obscured;
         let active = self.active_workspace_tab();
+        // A split paints one tab per pane, so being on screen is not the same
+        // as being focused: the page in the pane the user is not typing into
+        // still has to be shown.
+        let displayed = self.displayed_workspace_tabs();
         let wake = self.browser.wake_handle();
         let shutting_down = self.browser.shutting_down;
 
@@ -308,9 +335,9 @@ impl NyaTermApp {
         // travels with the key so the keyboard can be taken back from that page.
         let mut shortcuts: Vec<(String, u32, u32)> = Vec::new();
         for id in ids {
-            let is_active = active.as_deref()
-                == Some(WorkspaceTabId::Browser(id.clone()).layout_key().as_str());
-            let visible = window_visible && is_active;
+            let key = WorkspaceTabId::Browser(id.clone()).layout_key();
+            let is_focused = active.as_deref() == Some(key.as_str());
+            let visible = window_visible && displayed.contains(&key);
             let Some(tab) = self.browser.get_mut(&id) else {
                 continue;
             };
@@ -367,6 +394,8 @@ impl NyaTermApp {
                         tab.accelerators_revision = u64::MAX;
                         tab.sync.forget();
                         tab.evicted = false;
+                        // A new page has no keyboard until something focuses it.
+                        tab.keyboard = false;
                         dirty = true;
                     }
                     Err(nyaterm_browser::HelperError::Budget) => {}
@@ -433,9 +462,14 @@ impl NyaTermApp {
             let surface =
                 BrowserFeature::plan_surface(tab, scale_milli, visible && tab.error.is_none(), now);
             dirty |= was_visible != tab.visible;
-            // A page that leaves the screen must hand the platform keyboard back
-            // before the terminal behind it starts receiving keys.
-            let blur = tab.focus_release(was_visible, is_active);
+            // Whether the page should own the keyboard is a separate question
+            // from whether it is on screen: two panes are visible at once and
+            // exactly one of them takes keystrokes.
+            let keyboard = next_page_keyboard(is_focused, window_visible, tab.keyboard);
+            let had_keyboard = std::mem::replace(&mut tab.keyboard, keyboard);
+            // A page that stops owning the keys must hand the platform keyboard
+            // back before the pane in front of the user starts receiving them.
+            let blur = tab.focus_release(had_keyboard, keyboard);
             let commands: Vec<BrowserCommand> = blur
                 .into_iter()
                 .chain(credentials)
@@ -541,6 +575,31 @@ impl NyaTermApp {
     }
 }
 
+/// Whether the page should own the platform keyboard after this layout pass.
+///
+/// A split shows two panes at once and exactly one of them takes keystrokes,
+/// so focus — not visibility — decides. A minimised, hidden, or covered window
+/// keeps whatever answer it had: nothing else can take the keys then, and
+/// restoring the window must not need a click in the page.
+fn next_page_keyboard(is_focused: bool, window_visible: bool, had_keyboard: bool) -> bool {
+    is_focused && (window_visible || had_keyboard)
+}
+
+/// Collects the active tab of every leaf, which is what each pane paints.
+fn collect_displayed_tab_keys(node: &TerminalWindowNode, keys: &mut HashSet<String>) {
+    match node {
+        TerminalWindowNode::Leaf { active_tab_id, .. } => {
+            if let Some(id) = active_tab_id.as_deref() {
+                keys.insert(id.to_string());
+            }
+        }
+        TerminalWindowNode::Split { first, second, .. } => {
+            collect_displayed_tab_keys(first, keys);
+            collect_displayed_tab_keys(second, keys);
+        }
+    }
+}
+
 /// The parent handle a webview can be parented to, if this window exposes one
 /// and the platform can host native children at all.
 ///
@@ -639,7 +698,7 @@ pub(in crate::features) fn focus_browser_chrome(window: &Window) {
 
 #[cfg(test)]
 mod scheduling_tests {
-    use crate::features::browser::drive::{SurfaceContext, SurfaceSchedule};
+    use crate::features::browser::drive::{SurfaceContext, SurfaceSchedule, next_page_keyboard};
 
     fn visible() -> SurfaceContext {
         SurfaceContext {
@@ -648,6 +707,25 @@ mod scheduling_tests {
             obscured: false,
             scale_milli: 1000,
         }
+    }
+
+    #[test]
+    fn only_the_focused_pane_owns_the_keyboard() {
+        // The focused pane with a window on screen takes the keys.
+        assert!(next_page_keyboard(true, true, false));
+        // A split keeps the other pane on screen without the keys.
+        assert!(!next_page_keyboard(false, true, true));
+        assert!(!next_page_keyboard(false, true, false));
+    }
+
+    #[test]
+    fn a_minimised_window_keeps_the_keyboard_in_its_page() {
+        // Minimising hides the pane while the page stays focused. Nothing else
+        // can take the keys during that time, and restoring the window must keep
+        // typing in the page instead of requiring a click.
+        assert!(next_page_keyboard(true, false, true));
+        // A page that never had the keyboard does not gain it from being hidden.
+        assert!(!next_page_keyboard(true, false, false));
     }
 
     #[test]
