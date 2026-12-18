@@ -161,6 +161,10 @@ pub(crate) struct RdpLaunchConfig {
 }
 
 impl RdpLaunchConfig {
+    pub(crate) fn swaps_control_and_command(&self) -> bool {
+        cfg!(target_os = "macos") && self.swap_control_command
+    }
+
     pub(crate) fn new(session: RdpSessionConfig, swap_control_command: bool) -> Self {
         Self {
             session,

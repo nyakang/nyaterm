@@ -731,7 +731,7 @@ impl NyaTermApp {
         self.session.metadata(session_id).is_some_and(|metadata| {
             matches!(
                 &metadata.launch_config,
-                crate::models::SessionLaunchConfig::Rdp(config) if config.swap_control_command
+                crate::models::SessionLaunchConfig::Rdp(config) if config.swaps_control_and_command()
             )
         })
     }
