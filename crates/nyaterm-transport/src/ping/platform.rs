@@ -105,7 +105,7 @@ mod icmp_ffi {
         data_size: u32,
     ) -> Result<Option<u64>, io::Error> {
         let handle = unsafe { IcmpCreateFile() };
-        if handle.is_null() {
+        if handle.is_null() || handle == std::ptr::without_provenance_mut(usize::MAX) {
             return Err(io::Error::last_os_error());
         }
 
@@ -139,9 +139,11 @@ mod icmp_ffi {
 
             if ret > 0 {
                 let reply_ptr = reply_buf.as_ptr() as *const ICMP_ECHO_REPLY;
-                let status = unsafe { (*reply_ptr).Status };
+                // The byte buffer does not promise the alignment of ICMP_ECHO_REPLY.
+                let reply = unsafe { reply_ptr.read_unaligned() };
+                let status = reply.Status;
                 if status == IP_SUCCESS {
-                    let rtt = unsafe { (*reply_ptr).RoundTripTime };
+                    let rtt = reply.RoundTripTime;
                     return Ok(Some(rtt as u64));
                 }
                 return Ok(None);
@@ -167,55 +169,10 @@ mod unix_icmp {
     use std::net::ToSocketAddrs;
     use std::time::Instant;
 
-    #[repr(C)]
-    pub struct sockaddr_in {
-        pub sin_family: u16,
-        pub sin_port: u16,
-        pub sin_addr: u32,
-        pub sin_zero: [u8; 8],
-    }
-
-    #[repr(C)]
-    pub struct timeval {
-        pub tv_sec: i64,
-        pub tv_usec: i64,
-    }
-
-    unsafe extern "C" {
-        fn socket(domain: i32, ty: i32, protocol: i32) -> i32;
-        fn sendto(
-            fd: i32,
-            buf: *const std::ffi::c_void,
-            len: usize,
-            flags: i32,
-            dest: *const sockaddr_in,
-            addrlen: u32,
-        ) -> isize;
-        fn recvfrom(
-            fd: i32,
-            buf: *mut std::ffi::c_void,
-            len: usize,
-            flags: i32,
-            src: *mut sockaddr_in,
-            addrlen: *mut u32,
-        ) -> isize;
-        fn setsockopt(
-            fd: i32,
-            level: i32,
-            optname: i32,
-            optval: *const std::ffi::c_void,
-            optlen: u32,
-        ) -> i32;
-        fn close(fd: i32) -> i32;
-        fn getpid() -> i32;
-    }
-
-    const AF_INET: i32 = 2;
-    const SOCK_DGRAM: i32 = 2;
-    const SOCK_RAW: i32 = 3;
-    const IPPROTO_ICMP: i32 = 1;
-    const SOL_SOCKET: i32 = 1;
-    const SO_RCVTIMEO: i32 = 20;
+    use socket2::{Domain, Protocol, Socket, Type};
+    use std::io::Read;
+    use std::net::SocketAddrV4;
+    use std::time::Duration;
 
     fn icmp_checksum(data: &[u8]) -> u16 {
         let mut sum: u32 = 0;
@@ -266,132 +223,52 @@ mod unix_icmp {
         timeout_ms: u64,
         data_size: u32,
     ) -> Result<Option<u64>, io::Error> {
-        let pid = unsafe { getpid() } as u16;
-        let ident = pid;
+        // Let the OS encode sockaddr and timeval. In particular, storing a
+        // big-endian integer in native memory reverses the destination on x86.
+        let (mut socket, datagram) =
+            match Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::ICMPV4)) {
+                Ok(socket) => (socket, true),
+                Err(_) => (
+                    Socket::new(Domain::IPV4, Type::RAW, Some(Protocol::ICMPV4))?,
+                    false,
+                ),
+            };
+        socket.set_read_timeout(Some(Duration::from_millis(timeout_ms.max(1))))?;
+        // A connected datagram socket only receives replies from this peer.
+        socket.connect(&SocketAddrV4::new(target, 0).into())?;
         let seq = 1u16;
-        let payload_size = data_size.min(1472) as usize;
-
-        let fd = unsafe { socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP) };
-        let fd = if fd < 0 {
-            let raw_fd = unsafe { socket(AF_INET, SOCK_RAW, IPPROTO_ICMP) };
-            if raw_fd < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            raw_fd
+        // Linux assigns its own identifier to a ping socket. Keep validating
+        // the identifier rather than accepting any packet with the same sequence.
+        let ident = if cfg!(target_os = "linux") && datagram {
+            socket
+                .local_addr()?
+                .as_socket_ipv4()
+                .ok_or_else(|| io::Error::other("invalid local IPv4 address"))?
+                .port()
         } else {
-            fd
+            std::process::id() as u16
         };
-
-        let result = do_icmp_ping(fd, target, timeout_ms, ident, seq, payload_size);
-        unsafe {
-            close(fd);
+        let packet = build_echo_request(ident, seq, data_size.min(1472) as usize);
+        let start = Instant::now();
+        if socket.send(&packet)? != packet.len() {
+            return Err(io::Error::other("truncated echo request"));
         }
-        result
-    }
-
-    fn do_icmp_ping(
-        fd: i32,
-        target: Ipv4Addr,
-        timeout_ms: u64,
-        ident: u16,
-        seq: u16,
-        payload_size: usize,
-    ) -> Result<Option<u64>, io::Error> {
-        let result = (|| -> Result<Option<u64>, io::Error> {
-            let tv_sec = (timeout_ms / 1000) as i64;
-            let tv_usec = ((timeout_ms % 1000) * 1000) as i64;
-            let timeout = timeval {
-                tv_sec,
-                tv_usec: if tv_usec == 0 && timeout_ms > 0 {
-                    1000
-                } else {
-                    tv_usec
-                },
-            };
-            let ret = unsafe {
-                setsockopt(
-                    fd,
-                    SOL_SOCKET,
-                    SO_RCVTIMEO,
-                    &timeout as *const timeval as *const std::ffi::c_void,
-                    std::mem::size_of::<timeval>() as u32,
-                )
-            };
-            if ret != 0 {
-                return Err(io::Error::last_os_error());
+        let mut reply = [0u8; 1500];
+        match socket.read(&mut reply) {
+            Ok(n) if n >= 8 && reply[..2] == [0, 0] && reply[4..8] == packet[4..8] => {
+                Ok(Some(start.elapsed().as_millis() as u64))
             }
-
-            let ip_bytes = target.octets();
-            let dest = sockaddr_in {
-                sin_family: AF_INET as u16,
-                sin_port: 0,
-                sin_addr: u32::from_be_bytes(ip_bytes),
-                sin_zero: [0u8; 8],
-            };
-
-            let packet = build_echo_request(ident, seq, payload_size);
-
-            let send_start = Instant::now();
-            let sent = unsafe {
-                sendto(
-                    fd,
-                    packet.as_ptr() as *const std::ffi::c_void,
-                    packet.len(),
-                    0,
-                    &dest,
-                    std::mem::size_of::<sockaddr_in>() as u32,
-                )
-            };
-            if sent < 0 {
-                return Err(io::Error::last_os_error());
+            Ok(_) => Ok(None),
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                ) =>
+            {
+                Ok(None)
             }
-            if sent as usize != packet.len() {
-                return Err(io::Error::new(io::ErrorKind::Other, "sendto truncated"));
-            }
-
-            let mut recv_buf = vec![0u8; 1500];
-            let mut src_addr = sockaddr_in {
-                sin_family: 0,
-                sin_port: 0,
-                sin_addr: 0,
-                sin_zero: [0u8; 8],
-            };
-            let mut addrlen = std::mem::size_of::<sockaddr_in>() as u32;
-
-            let recv_n = unsafe {
-                recvfrom(
-                    fd,
-                    recv_buf.as_mut_ptr() as *mut std::ffi::c_void,
-                    recv_buf.len(),
-                    0,
-                    &mut src_addr,
-                    &mut addrlen,
-                )
-            };
-
-            if recv_n < 0 {
-                return Ok(None);
-            }
-
-            let elapsed = send_start.elapsed().as_millis() as u64;
-
-            if recv_n < 8 {
-                return Ok(None);
-            }
-
-            let icmp_type = recv_buf[0];
-            let icmp_code = recv_buf[1];
-            let reply_ident = u16::from_be_bytes([recv_buf[4], recv_buf[5]]);
-            let reply_seq = u16::from_be_bytes([recv_buf[6], recv_buf[7]]);
-
-            if icmp_type == 0 && icmp_code == 0 && reply_ident == ident && reply_seq == seq {
-                return Ok(Some(elapsed));
-            }
-
-            Ok(None)
-        })();
-
-        result
+            Err(err) => Err(err),
+        }
     }
 
     pub fn ping_one_native(
