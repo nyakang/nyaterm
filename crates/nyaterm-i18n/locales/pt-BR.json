@@ -2133,7 +2133,15 @@
     "uploadFolderContents": "Carregar conteúdo da pasta",
     "uploadFolderContentsEmpty": "A pasta selecionada não contém itens para upload.",
     "uploadOnce": "Carregar uma vez",
-    "uploadPrompt": "Arquivo remoto alterado. Carregar alterações?"
+    "uploadPrompt": "Arquivo remoto alterado. Carregar alterações?",
+    "uploadFilesHint": "Envia um ou mais arquivos para a pasta remota atual.",
+    "uploadFolderHint": "Envia a pasta selecionada e seu conteúdo.",
+    "uploadFolderContentsHint": "Envia todo o conteúdo da pasta selecionada, incluindo subpastas, sem a pasta em si.",
+    "uploadSelectFiles": "Selecionar arquivos para envio",
+    "uploadSelectDirectories": "Selecionar pastas para envio",
+    "uploadSelectingFiles": "Selecionando arquivos para envio…",
+    "uploadSelectingDirectories": "Selecionando pastas para envio…",
+    "uploadSelectingDirectoryContents": "Selecionando o conteúdo da pasta para envio…"
   },
   "fileManager": {
     "queueDetails": "Detalhes da transferência",

@@ -2133,7 +2133,15 @@
     "uploadFolderContents": "上傳資料夾內容",
     "uploadFolderContentsEmpty": "所選資料夾中沒有可上傳的內容。",
     "uploadOnce": "上傳一次",
-    "uploadPrompt": "遠端檔案已修改，是否上傳變更？"
+    "uploadPrompt": "遠端檔案已修改，是否上傳變更？",
+    "uploadFilesHint": "將一個或多個檔案上傳到目前遠端目錄。",
+    "uploadFolderHint": "上傳所選資料夾及其內容。",
+    "uploadFolderContentsHint": "上傳所選資料夾內的所有內容（包括子資料夾），但不包含所選資料夾本身。",
+    "uploadSelectFiles": "選擇要上傳的檔案",
+    "uploadSelectDirectories": "選擇要上傳的資料夾",
+    "uploadSelectingFiles": "正在選擇要上傳的檔案…",
+    "uploadSelectingDirectories": "正在選擇要上傳的資料夾…",
+    "uploadSelectingDirectoryContents": "正在選擇要上傳的資料夾內容…"
   },
   "fileManager": {
     "queueDetails": "傳輸詳情",

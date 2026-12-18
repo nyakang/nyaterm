@@ -1,5 +1,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{
     Context, Entity, InteractiveElement as _, IntoElement, Modifiers, MouseButton,
@@ -7,7 +8,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, TestAppContext, TouchPhase, VisualTestContext,
     Window, div, point, prelude::FluentBuilder as _, px,
 };
-use nyaterm_ui::{NyaScrollable, overlay::full_window_overlay_layer};
+use nyaterm_ui::{NyaScrollable, NyaTooltip, overlay::full_window_overlay_layer};
 
 use super::menu_input_boundary;
 
@@ -213,6 +214,55 @@ fn modal_menu_keeps_inside_clicks_and_outside_click_only_dismisses(cx: &mut Test
     cx.simulate_click(outside, Modifiers::none());
     assert_eq!(observed.down.get(), 1);
     assert_eq!(observed.clicked.get(), 1);
+}
+
+struct TooltipMenuFixture {
+    built: Rc<Cell<usize>>,
+}
+
+impl Render for TooltipMenuFixture {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let built = self.built.clone();
+        div().size_full().relative().child(menu_input_boundary(
+            div()
+                .id("tooltip-floating-menu")
+                .absolute()
+                .top(px(20.))
+                .left(px(20.))
+                .w(px(180.))
+                .h(px(100.))
+                .child(
+                    div()
+                        .id("tooltip-menu-item")
+                        .debug_selector(|| "tooltip-menu-item".into())
+                        .w_full()
+                        .h(px(30.))
+                        .tooltip(move |window, cx| {
+                            built.set(built.get() + 1);
+                            NyaTooltip::new("scope hint").build(window, cx)
+                        }),
+                ),
+        ))
+    }
+}
+
+#[gpui::test]
+fn tooltip_inside_sealed_menu_is_scheduled(cx: &mut TestAppContext) {
+    cx.update(nyaterm_ui::init_components);
+    let built = Rc::new(Cell::new(0));
+    let observed = built.clone();
+    let (_, cx) = cx.add_window_view(move |_, _| TooltipMenuFixture { built: observed });
+    draw(cx);
+    let item = cx.debug_bounds("tooltip-menu-item").unwrap();
+    cx.simulate_mouse_move(item.center(), None, Modifiers::none());
+    draw(cx);
+    cx.executor().advance_clock(Duration::from_millis(600));
+    cx.run_until_parked();
+    draw(cx);
+    assert!(
+        built.get() > 0,
+        "sealed menu should still schedule tooltips"
+    );
 }
 
 #[gpui::test]

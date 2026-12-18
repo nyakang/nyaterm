@@ -2133,7 +2133,15 @@
     "uploadFolderContents": "上传文件夹内容",
     "uploadFolderContentsEmpty": "所选文件夹中没有可上传的内容。",
     "uploadOnce": "上传一次",
-    "uploadPrompt": "远程文件已修改，是否上传更改？"
+    "uploadPrompt": "远程文件已修改，是否上传更改？",
+    "uploadFilesHint": "将一个或多个文件上传到当前远程目录。",
+    "uploadFolderHint": "上传所选文件夹及其内容。",
+    "uploadFolderContentsHint": "上传所选文件夹内的所有内容（包括子文件夹），但不包含所选文件夹本身。",
+    "uploadSelectFiles": "选择要上传的文件",
+    "uploadSelectDirectories": "选择要上传的文件夹",
+    "uploadSelectingFiles": "正在选择要上传的文件…",
+    "uploadSelectingDirectories": "正在选择要上传的文件夹…",
+    "uploadSelectingDirectoryContents": "正在选择要上传的文件夹内容…"
   },
   "fileManager": {
     "queueDetails": "传输详情",

@@ -2133,7 +2133,15 @@
     "uploadFolderContents": "フォルダーの内容をアップロード",
     "uploadFolderContentsEmpty": "選択したフォルダーにアップロードできる項目がありません。",
     "uploadOnce": "1 回だけアップロード",
-    "uploadPrompt": "リモートファイルが変更されました。変更をアップロードしますか？"
+    "uploadPrompt": "リモートファイルが変更されました。変更をアップロードしますか？",
+    "uploadFilesHint": "選択したファイルを現在のリモートフォルダーにアップロードします。",
+    "uploadFolderHint": "選択したフォルダーとその内容をアップロードします。",
+    "uploadFolderContentsHint": "選択したフォルダー内のすべての内容（サブフォルダーを含む）をアップロードし、フォルダー自体は含めません。",
+    "uploadSelectFiles": "アップロードするファイルを選択",
+    "uploadSelectDirectories": "アップロードするフォルダーを選択",
+    "uploadSelectingFiles": "アップロードするファイルを選択中…",
+    "uploadSelectingDirectories": "アップロードするフォルダーを選択中…",
+    "uploadSelectingDirectoryContents": "アップロードするフォルダーの内容を選択中…"
   },
   "fileManager": {
     "queueDetails": "転送の詳細",
