@@ -3654,6 +3654,8 @@
     "wrongPassword": "비밀번호가 틀렸습니다. 다시 시도하세요."
   },
   "securityAuth": {
+    "search": "%{title} 검색…",
+    "noMatches": "일치하는 항목이 없습니다",
     "generateKey": "SSH 키 쌍 생성",
     "exportKey": "SSH 키 내보내기",
     "keyComment": "공개 키 설명 (선택 사항)",

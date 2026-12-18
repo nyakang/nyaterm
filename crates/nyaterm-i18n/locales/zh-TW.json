@@ -3654,6 +3654,8 @@
     "wrongPassword": "主密碼錯誤，請重試。"
   },
   "securityAuth": {
+    "search": "搜尋 %{title}…",
+    "noMatches": "無符合項目",
     "generateKey": "產生 SSH 金鑰組",
     "exportKey": "匯出 SSH 金鑰",
     "keyComment": "公開金鑰註解（選填）",

@@ -18,66 +18,27 @@ impl NyaTermApp {
         let compact = self.security_list_compact();
         let loading = self.security.known_hosts_loading();
         let busy = self.security.known_hosts_busy();
-        let entries = self.security.known_hosts().to_vec();
-        let mut body = security_auth_body_base("security-known-hosts-body").child(
-            div()
-                .flex_none()
-                .h(px(28.))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    div()
-                        .text_xs()
-                        .font_weight(FontWeight(600.))
-                        .text_color(rgb(palette.text))
-                        .child(t!("securityAuth.knownHostsTitle").to_string()),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            nyaterm_ui::NyaIconButton::new(
-                                "security-known-hosts-refresh",
-                                "icons/fe/refresh.svg",
-                            )
-                            .tooltip(t!("common.refresh"))
-                            .disabled(loading || busy)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.refresh_security_known_hosts(cx);
-                            })),
-                        )
-                        .child(
-                            nyaterm_ui::NyaIconButton::new(
-                                "security-known-hosts-clear",
-                                "icons/delete.svg",
-                            )
-                            .tooltip(t!("securityAuth.clearKnownHosts"))
-                            .disabled(loading || busy)
-                            .on_click(cx.listener(
-                                |this, _, window, cx| {
-                                    this.request_clear_security_known_hosts(window, cx);
-                                },
-                            )),
-                        ),
-                ),
-        );
-
+        let body = security_auth_body_base("security-known-hosts-body");
+        let entries =
+            self.filtered_security_entries(self.security.known_hosts(), cx, |entry, matches| {
+                matches(&entry.host_identifier)
+                    || entry.host_patterns.iter().any(|pattern| matches(pattern))
+                    || matches(&entry.fingerprint)
+                    || matches(&entry.key_type)
+                    || entry.marker.as_deref().is_some_and(matches)
+            });
         if entries.is_empty() {
-            body = body.child(empty_panel(
+            return body.child(empty_panel(
                 if loading {
                     t!("common.loading")
-                } else {
+                } else if self.security.known_hosts().is_empty() {
                     t!("securityAuth.noKnownHosts")
+                } else {
+                    t!("securityAuth.noMatches")
                 },
-                self.theme_palette(),
+                palette,
             ));
-            return body;
         }
-
         let entry_count = entries.len();
         let mut rows = div()
             .rounded_md()

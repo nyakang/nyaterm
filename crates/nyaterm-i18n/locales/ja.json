@@ -3654,6 +3654,8 @@
     "wrongPassword": "パスワードが違います。もう一度お試しください。"
   },
   "securityAuth": {
+    "search": "%{title}を検索…",
+    "noMatches": "一致する項目がありません",
     "generateKey": "SSH 鍵ペアを生成",
     "exportKey": "SSH 鍵をエクスポート",
     "keyComment": "公開鍵のコメント（任意）",
