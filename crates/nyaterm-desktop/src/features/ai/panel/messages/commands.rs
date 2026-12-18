@@ -64,8 +64,8 @@ impl AiPanel {
             .flex()
             .flex_col()
             .gap(px(6.))
-            .text_size(px(12.))
-            .line_height(px(18.))
+            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+            .line_height(gpui::rems(1.125))
             .text_color(rgb(palette.text))
             .child(tool_call_header(ToolCallHeader {
                 id: format!("ai-command-header-{key}"),
@@ -80,7 +80,7 @@ impl AiPanel {
             block = block.child(
                 div()
                     .min_w_0()
-                    .text_size(px(10.))
+                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(self.selectable_text(owner.clone(), "target-label", false, cx)),
             );
@@ -164,7 +164,7 @@ impl AiPanel {
             if step.exit_code.is_some_and(|code| code != 0) {
                 block = block.child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.danger))
                         .child(self.selectable_text(owner.clone(), "exit-code", false, cx)),
                 );
@@ -258,8 +258,8 @@ impl AiPanel {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .text_size(px(11.))
-                .line_height(px(16.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .line_height(gpui::rems(1.0))
                 .text_color(rgb(palette.text_muted));
             for purpose in [
                 "explanation",

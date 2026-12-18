@@ -2,8 +2,8 @@
 //! command cards share the border, padding, and status color.
 
 use gpui::{
-    AnyElement, App, ClickEvent, ClipboardItem, Div, FontWeight, IntoElement, RenderOnce,
-    SharedString, Transformation, Window, div, percentage, prelude::*, px, rgb, svg,
+    AnyElement, App, ClickEvent, ClipboardItem, Div, IntoElement, RenderOnce, SharedString,
+    Transformation, Window, div, percentage, prelude::*, px, rgb, svg,
 };
 use nyaterm_core::ai::RiskLevel;
 use rust_i18n::t;
@@ -120,9 +120,9 @@ pub fn tool_call_header(view: ToolCallHeader) -> AnyElement {
                 .text_ellipsis()
                 .whitespace_nowrap()
                 .overflow_hidden()
-                .text_size(px(12.))
-                .line_height(px(18.))
-                .font_weight(FontWeight(600.))
+                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                .line_height(gpui::rems(1.1875))
+                .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
                 .text_color(rgb(palette.text))
                 .child(view.title),
         );
@@ -140,8 +140,8 @@ pub fn tool_call_header(view: ToolCallHeader) -> AnyElement {
                 .flex_none()
                 .px_1()
                 .rounded_sm()
-                .text_size(px(10.))
-                .line_height(px(16.))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                .line_height(gpui::rems(1.))
                 .text_color(rgb(color))
                 .bg(rgb(color).opacity(0.12))
                 .child(label),
@@ -204,8 +204,8 @@ pub fn tool_call_header(view: ToolCallHeader) -> AnyElement {
                 .flex()
                 .items_center()
                 .gap_1()
-                .text_size(px(10.))
-                .line_height(px(16.))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                .line_height(gpui::rems(1.))
                 .text_color(rgb(color))
                 .child(status_icon)
                 .child(div().min_w_0().child(t!(view.phase.label_key()))),
@@ -221,7 +221,7 @@ pub fn command_surface(palette: ThemePalette, expanded: bool) -> Div {
         .rounded_sm()
         .px_2()
         .py_1()
-        .text_size(px(12.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .line_height(px(COMMAND_LINE_HEIGHT))
         .text_color(rgb(palette.text))
         .bg(rgb(palette.input_surface()))
@@ -261,8 +261,8 @@ pub fn output_disclosure(
         .flex()
         .items_center()
         .gap_1()
-        .text_size(px(11.))
-        .line_height(px(16.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+        .line_height(gpui::rems(1.0625))
         .text_color(rgb(palette.text_muted))
         .child(
             svg()

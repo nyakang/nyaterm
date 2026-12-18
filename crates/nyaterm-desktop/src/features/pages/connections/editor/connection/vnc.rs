@@ -216,7 +216,7 @@ fn vnc_security(
                     .border_color(rgb(palette.warning))
                     .bg(rgba((palette.warning << 8) | 0x18))
                     .p_2()
-                    .text_size(px(10.))
+                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                     .text_color(rgb(palette.warning))
                     .child(t!("dialog.vncUnencryptedWarning")),
             )

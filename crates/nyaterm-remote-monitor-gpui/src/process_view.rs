@@ -380,7 +380,7 @@ pub(crate) fn processes_panel(
                 .child(
                     div()
                         .flex_none()
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(count_label),
                 ),

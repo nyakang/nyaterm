@@ -1293,7 +1293,7 @@ fn build_title_menu_bar(
                     .unwrap_or_default()
             },
         )
-        .min_width(px(220.))
+        .min_width(px(if menu == TitleMenu::Help { 180. } else { 220. }))
         .on_open(move |_, cx| {
             _ = open_app.update(cx, |app, cx| {
                 app.prepare_title_menu(cx);

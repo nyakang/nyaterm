@@ -70,13 +70,13 @@ pub(super) fn percent_chart(
                 .items_center()
                 .justify_between()
                 .gap_x_2()
-                .text_size(px(11.))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_muted))
                 .child(
                     div()
                         .font_family(gpui_code_font_family())
                         .font_weight(FontWeight(700.))
-                        .text_size(px(14.))
+                        .text_size(nyaterm_ui::typography::UI_BODY_REMS)
                         .text_color(usage_color(palette, current.unwrap_or_default() / 100.))
                         .child(text),
                 )
@@ -116,7 +116,7 @@ pub(super) fn chart_frame(
         .justify_between()
         .font_family(gpui_code_font_family())
         .text_right()
-        .text_size(px(9.))
+        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
         .text_color(rgb(palette.text_dimmed))
         .children(labels.into_iter().map(|value| div().child(value)));
     div()
@@ -151,7 +151,7 @@ pub(super) fn chart_frame(
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .text_size(px(10.))
+                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                     .text_color(rgb(palette.text_dimmed))
                                     .child(t!("resourceMonitor.collectingHistory").to_string()),
                             )
@@ -166,7 +166,7 @@ pub(super) fn chart_frame(
                 .px(px(1.))
                 .flex()
                 .gap(px(4.))
-                .text_size(px(9.))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_dimmed))
                 .child(div().w(px(AXIS_WIDTH)).flex_none())
                 .child(

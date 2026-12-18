@@ -156,7 +156,7 @@ fn upload_menu_item(
         .items_center()
         .gap_2()
         .cursor_pointer()
-        .text_size(px(12.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(rgb(palette.text))
         .hover(|this| {
             this.bg(rgb(palette.surface_elevated))

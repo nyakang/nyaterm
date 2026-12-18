@@ -91,7 +91,7 @@ pub(in crate::features::pages::tunnels) fn tunnel_section(
                 .border_color(rgb(palette.border))
                 .px_2()
                 .py_2()
-                .text_size(px(11.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.text_muted))
                 .child(t!("network.groupEmpty")),
         );
@@ -254,7 +254,7 @@ pub(in crate::features::pages::tunnels) fn tunnel_section(
                             div()
                                 .rounded_full()
                                 .px_1()
-                                .text_size(px(10.))
+                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                 .text_color(rgb(palette.text_muted))
                                 .bg(rgba((palette.text_muted << 8) | 0x1f))
                                 .child(item_count.to_string()),
@@ -267,7 +267,7 @@ pub(in crate::features::pages::tunnels) fn tunnel_section(
                             this.child(
                                 div()
                                     .flex_none()
-                                    .text_size(px(10.))
+                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                     .text_color(rgb(palette.text_muted))
                                     .child(t!(
                                         "network.batchProgress",

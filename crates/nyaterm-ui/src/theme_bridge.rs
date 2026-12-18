@@ -96,15 +96,18 @@ pub fn apply_component_theme(
     });
     cx.set_global(InputSurfaceColor(color(palette.input_surface())));
 
+    let control_border = color(palette.control_border_rgb());
     let component_theme = Theme::global_mut(cx);
     component_theme.mode = mode;
     component_theme.font_family = ui_font_family;
     component_theme.font_size = ui_font_size;
+    component_theme.radius = px(6.);
+    component_theme.radius_lg = px(8.);
     component_theme.colors.background = color(palette.bg);
     component_theme.colors.foreground = color(palette.text);
     component_theme.colors.muted = color(palette.surface_elevated);
     component_theme.colors.muted_foreground = color(palette.text_muted);
-    component_theme.colors.border = color(palette.border);
+    component_theme.colors.border = control_border;
     component_theme.colors.button = color(palette.surface_elevated);
     component_theme.colors.button_active = color(palette.hover);
     component_theme.colors.button_foreground = color(palette.text);
@@ -135,7 +138,7 @@ pub fn apply_component_theme(
     component_theme.colors.button_info_hover = color(palette.primary_hover);
     component_theme.colors.group_box = color(palette.surface);
     component_theme.colors.group_box_foreground = color(palette.text);
-    component_theme.colors.input = color(palette.border);
+    component_theme.colors.input = control_border;
     component_theme.colors.caret = color(palette.focus_ring);
     component_theme.colors.primary = color(palette.primary);
     component_theme.colors.primary_hover = color(palette.primary_hover);
@@ -176,7 +179,7 @@ pub fn apply_component_theme(
     component_theme.colors.sidebar = color(palette.surface);
     component_theme.colors.sidebar_accent = color(palette.hover);
     component_theme.colors.sidebar_accent_foreground = color(palette.text);
-    component_theme.colors.sidebar_border = color(palette.border);
+    component_theme.colors.sidebar_border = control_border;
     component_theme.colors.sidebar_foreground = color(palette.text);
     component_theme.colors.sidebar_primary = color(palette.primary);
     component_theme.colors.sidebar_primary_foreground = color(palette.on_primary);
@@ -192,9 +195,9 @@ pub fn apply_component_theme(
     component_theme.colors.warning_active = color(palette.warning);
     component_theme.colors.warning_foreground = color(palette.on_primary);
     component_theme.colors.title_bar = color(palette.surface);
-    component_theme.colors.title_bar_border = color(palette.border);
+    component_theme.colors.title_bar_border = control_border;
     component_theme.colors.status_bar = color(palette.surface);
-    component_theme.colors.status_bar_border = color(palette.border);
+    component_theme.colors.status_bar_border = control_border;
     component_theme.colors.selection = color(palette.terminal_selection);
     component_theme.colors.scrollbar = transparent_black();
     component_theme.colors.scrollbar_thumb = color(palette.scroll_thumb);
@@ -248,8 +251,19 @@ pub fn apply_component_theme(
     // keeps whatever projection the last `Theme::change` built - which happens
     // only on a light/dark flip, from the built-in palette rather than ours.
     Theme::sync_base(cx);
-    gpui_base::Theme::global_mut(cx).tokens.shadow =
-        gpui_base::ShadowTokens::elevations(gpui::rgba(palette.shadow).into());
+    let color: Hsla = gpui::rgba(palette.shadow).into();
+    let mut shadows = gpui_base::ShadowTokens::elevations(color);
+    if !palette.is_high_contrast() {
+        // Share the palette's opacity between the contact and ambient shadows.
+        for layers in [&mut shadows.md, &mut shadows.lg] {
+            layers[0].color.a *= 0.65;
+            layers[0].blur_radius *= 1.25;
+            let mut contact = shadows.sm[0].clone();
+            contact.color.a *= 0.35;
+            layers.push(contact);
+        }
+    }
+    gpui_base::Theme::global_mut(cx).tokens.shadow = shadows;
     refresh_nya_root_fonts(ui_font, cx);
     // The assignments above changed the component colors but requested no
     // repaint: `Theme::change` runs only on a light/dark flip, so a same-mode

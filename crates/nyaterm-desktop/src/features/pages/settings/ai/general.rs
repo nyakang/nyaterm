@@ -358,7 +358,7 @@ impl SettingsPanel {
             .child(params)
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(t!("ai.terminalOutputLinesDesc")),
             )
@@ -373,7 +373,7 @@ impl SettingsPanel {
                     .gap_2()
                     .child(
                         div()
-                            .text_size(px(14.))
+                            .text_size(nyaterm_ui::typography::UI_BODY_REMS)
                             .text_color(rgb(palette.text))
                             .child(t!("ai.agentCustomInstructions")),
                     )
@@ -382,7 +382,7 @@ impl SettingsPanel {
                     ))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(t!("ai.agentCustomInstructionsDesc")),
                     )

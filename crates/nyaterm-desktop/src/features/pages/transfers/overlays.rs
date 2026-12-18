@@ -199,7 +199,7 @@ fn transfer_job_menu_button(
         .flex()
         .items_center()
         .rounded_sm()
-        .text_size(px(12.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(if enabled {
             rgb(palette.text)
         } else {

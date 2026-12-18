@@ -419,8 +419,8 @@ impl AiPanel {
                                     .relative()
                                     // Same optical-center nudge as the message footer.
                                     .top(px(2.))
-                                    .text_size(px(10.))
-                                    .line_height(px(20.))
+                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                    .line_height(gpui::rems(1.25))
                                     .text_color(rgb(palette.text).opacity(0.8))
                                     .child(lang),
                             )
@@ -470,7 +470,9 @@ impl AiPanel {
             .min_w_0()
             .w_full()
             .when(answer, |element| {
-                element.text_size(px(14.)).line_height(px(22.))
+                element
+                    .text_size(nyaterm_ui::typography::UI_BODY_REMS)
+                    .line_height(px(22.))
             })
             .child(content);
         let panel = cx.weak_entity();

@@ -1,7 +1,7 @@
 use crate::features::pages::settings::global_search::item as settings_search_item;
 use rust_i18n::t;
 
-use gpui::{AnyElement, Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, FontWeight, IntoElement, SharedString, div, prelude::*, rgb};
 use nyaterm_core::truncate_preview;
 
 use crate::features::pages::settings::panel::SettingsPanel;
@@ -452,7 +452,7 @@ impl SettingsPanel {
                                 .child(
                                     div()
                                         .font_family(crate::features::shell::gpui_code_font_family())
-                                        .text_size(px(18.))
+                                        .text_size(nyaterm_ui::typography::UI_TITLE_REMS)
                                         .font_weight(FontWeight(600.))
                                         .text_color(rgb(palette.text))
                                         .child(code),
@@ -499,7 +499,7 @@ impl SettingsPanel {
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .text_size(px(12.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .when_some(login, |this, login| {
                                 this.child(

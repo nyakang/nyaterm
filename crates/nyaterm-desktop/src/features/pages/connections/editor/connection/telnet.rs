@@ -291,7 +291,7 @@ fn telnet_compatibility(
                     ))
                     .child(
                         div()
-                            .text_size(px(10.))
+                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(t!("dialog.telnetKeepAliveIntervalDesc")),
                     ),

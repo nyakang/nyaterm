@@ -43,6 +43,15 @@ impl UiMetrics {
         self
     }
 
+    pub const fn ui_font_size(self) -> u16 {
+        self.ui_font_size
+    }
+
+    /// Scales a baseline pixel measurement proportionally to `ui_font_size / 16`.
+    pub fn scale_px(self, base_at_16: f32) -> f32 {
+        base_at_16 * (self.ui_font_size as f32 / 16.0)
+    }
+
     const fn text_height(self, baseline: f32, lines: u16) -> f32 {
         if self.ui_font_size > 16 {
             baseline + (((self.ui_font_size - 16) as u32) * 3).div_ceil(2) as f32 * lines as f32
@@ -129,6 +138,30 @@ impl UiMetrics {
     }
     pub const fn accelerator_row_height(self) -> f32 {
         self.text_height(self.choose(72., 64.), 2)
+    }
+
+    pub const fn menu_row_height(self) -> f32 {
+        self.text_height(self.choose(30., 26.), 1)
+    }
+
+    pub fn menu_font_size(self) -> f32 {
+        f32::from(crate::typography::UI_COMPACT_REMS.to_pixels(gpui::px(self.ui_font_size as f32)))
+    }
+
+    pub fn menu_icon_size(self) -> f32 {
+        if self.ui_font_size > 16 {
+            self.scale_px(16.).round()
+        } else {
+            16.
+        }
+    }
+
+    pub fn menu_default_width(self, base_width: f32) -> f32 {
+        if self.ui_font_size > 16 {
+            self.scale_px(base_width).round()
+        } else {
+            base_width
+        }
     }
 
     /// Larger user fonts take precedence over the density's baseline height.

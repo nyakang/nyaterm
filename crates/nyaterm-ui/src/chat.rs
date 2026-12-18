@@ -75,8 +75,8 @@ impl RenderOnce for NyaDisclosure {
                     .flex()
                     .items_center()
                     .gap(px(3.))
-                    .text_size(px(11.))
-                    .line_height(px(16.))
+                    .text_size(crate::typography::UI_MICRO_REMS)
+                    .line_height(gpui::rems(1.))
                     .group_hover(hover_group, move |style| style.text_color(foreground))
                     .child(caret)
                     .child(self.label),

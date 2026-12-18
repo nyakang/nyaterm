@@ -547,7 +547,7 @@ impl SettingsPanel {
                             ))
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                                     .font_weight(FontWeight(500.))
                                     .text_color(rgb(palette.text))
                                     .child(t!("settings.actionLinksMatchers")),
@@ -697,7 +697,7 @@ fn terminal_settings_field_meta(
                 .flex()
                 .items_center()
                 .gap_1()
-                .text_size(px(13.))
+                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                 .font_weight(FontWeight(500.))
                 .text_color(rgb(palette.text))
                 .child(label)
@@ -712,7 +712,7 @@ fn terminal_settings_field_meta(
         .child(
             div()
                 .mt_1()
-                .text_size(px(11.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.text_dimmed))
                 .child(desc),
         )

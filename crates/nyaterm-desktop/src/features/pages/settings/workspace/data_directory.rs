@@ -46,13 +46,13 @@ impl SettingsPanel {
 
         let pending_line = restart_pending.then(|| {
             div()
-                .text_size(px(12.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.warning))
                 .child(t!("settings.dataDirectoryRestartRequired"))
         });
         let notice_line = notice.map(|notice| {
             div()
-                .text_size(px(12.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.danger))
                 .child(SharedString::from(format!(
                     "{} {}",
@@ -62,7 +62,7 @@ impl SettingsPanel {
         });
         let sync_line = sync_client.map(|client| {
             div()
-                .text_size(px(12.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.warning))
                 .child(SharedString::from(
                     t!(
@@ -75,7 +75,7 @@ impl SettingsPanel {
         let confirm_block =
             choice.map(|choice| self.data_directory_confirm_block(palette, choice, cx));
         let auto_hint = div()
-            .text_size(px(12.))
+            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
             .text_color(rgb(palette.text_muted))
             .child(SharedString::from(
                 t!(
@@ -118,7 +118,7 @@ impl SettingsPanel {
                                         div()
                                             .min_w_0()
                                             .truncate()
-                                            .text_size(px(12.))
+                                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                             .text_color(rgb(palette.text))
                                             .child(path),
                                     ),
@@ -179,20 +179,20 @@ impl SettingsPanel {
             .py_3()
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                     .font_weight(gpui::FontWeight(600.))
                     .text_color(rgb(palette.text))
                     .child(title.to_string()),
             )
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(description.to_string()),
             )
             .children(sync_warning.map(|warning| {
                 div()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.warning))
                     .child(warning)
             }))

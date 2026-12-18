@@ -208,7 +208,7 @@ impl NyaTermApp {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .child(title),
             )
             .child(

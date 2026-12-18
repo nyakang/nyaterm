@@ -35,7 +35,7 @@ pub(in crate::features::pages::transfers) fn transfer_queue_view(
                     .justify_center()
                     .px_3()
                     .py_6()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_dimmed))
                     .child(t!("fileExplorer.connectToSession")),
             );
@@ -47,7 +47,7 @@ pub(in crate::features::pages::transfers) fn transfer_queue_view(
                     .justify_center()
                     .px_3()
                     .py_6()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_dimmed))
                     .child(t!("fileTransfer.noTransfers")),
             );

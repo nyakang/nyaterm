@@ -210,7 +210,7 @@ impl SettingsPanel {
             .gap_1()
             .child(
                 div()
-                    .text_size(px(14.))
+                    .text_size(nyaterm_ui::typography::UI_BODY_REMS)
                     .font_weight(FontWeight::SEMIBOLD)
                     .overflow_hidden()
                     .text_ellipsis()
@@ -219,14 +219,14 @@ impl SettingsPanel {
             .when(profile.name != strategy, |this| {
                 this.child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(strategy.to_owned()),
                 )
             })
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(if presentation.warning {
                         palette.warning
                     } else {
@@ -237,7 +237,7 @@ impl SettingsPanel {
         if editor.dirty.contains(&id) {
             summary = summary.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(t!("settings.unappliedChanges")),
             );
@@ -264,7 +264,7 @@ impl SettingsPanel {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .text_size(px(12.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .child(
                                 div()
                                     .debug_selector({
@@ -341,7 +341,7 @@ impl SettingsPanel {
         if profile.strategy.manages_local_tools() {
             card = card.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(t!("ai.acp.localToolsHint")),
             );
@@ -469,7 +469,7 @@ impl SettingsPanel {
                 .pt_3()
                 .border_t_1()
                 .border_color(rgb(palette.border))
-                .text_size(px(12.));
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS);
             if profile.strategy.manages_local_tools() {
                 installation = installation.child(t!("ai.acp.genericInstall"));
             } else {
@@ -536,14 +536,14 @@ impl SettingsPanel {
             if !state.auth_methods.is_empty() || state.logout {
                 card = card.child(account).child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(t!("ai.acp.accountImmediate")),
                 );
             } else if state.authenticated != Some(true) {
                 card = card.child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(t!("ai.acp.cliLoginHint")),
                 );
@@ -593,7 +593,11 @@ impl SettingsPanel {
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(div().text_size(px(12.)).child(t!("ai.acp.deleteHint")))
+                    .child(
+                        div()
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                            .child(t!("ai.acp.deleteHint")),
+                    )
                     .child(
                         NyaButton::new(format!("acp-confirm-delete-{id}"), t!("ai.acp.delete"))
                             .form_control()

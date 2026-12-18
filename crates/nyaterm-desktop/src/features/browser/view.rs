@@ -454,7 +454,7 @@ impl NyaTermApp {
                     .items_center()
                     .justify_center()
                     .rounded(px(4.))
-                    .text_size(px(10.))
+                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                     .text_color(rgb(palette.text_muted))
                     .cursor_pointer()
                     .hover(move |this| this.bg(rgb(palette.hover)))
@@ -503,7 +503,7 @@ impl NyaTermApp {
             .items_center()
             .justify_center()
             .rounded(px(4.))
-            .text_size(px(13.))
+            .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
             .text_color(rgb(if enabled { color } else { palette.text_dimmed }));
         if enabled {
             button = button.cursor_pointer();
@@ -533,7 +533,7 @@ impl NyaTermApp {
             .items_center()
             .gap_1()
             .rounded(px(4.))
-            .text_size(px(10.))
+            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
             .text_color(rgb(if usage.at_budget() {
                 palette.warning
             } else {
@@ -622,7 +622,7 @@ impl NyaTermApp {
         if let Some(found) = found {
             row = row.child(
                 div()
-                    .text_size(px(10.))
+                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                     .text_color(rgb(if found {
                         palette.text_dimmed
                     } else {

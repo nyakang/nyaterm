@@ -16,6 +16,7 @@ use gpui_kit::component::{
 use crate::NyaMenuItem;
 use crate::NyaScrollable;
 use crate::menu::style_nya_popup_menu;
+use crate::typography::UI_COMPACT_REMS;
 
 const KEY_CONTEXT: &str = "NyaAppMenuBar";
 
@@ -393,10 +394,19 @@ impl Render for NyaAppMenuEntry {
             .child(
                 Button::new("menu")
                     .small()
+                    .px_2()
                     .py_0p5()
                     .compact()
                     .ghost()
-                    .label(label)
+                    .h(gpui::rems(1.75))
+                    .accessibility_label(label.clone())
+                    // Button sets a size on its inner label container, overriding the root.
+                    .child(
+                        div()
+                            .debug_selector(|| "title-menu-label".into())
+                            .text_size(UI_COMPACT_REMS)
+                            .child(label),
+                    )
                     .selected(is_selected)
                     .on_mouse_down(
                         MouseButton::Left,
@@ -539,6 +549,85 @@ mod tests {
                 }
             },
         )
+    }
+
+    #[gpui::test]
+    fn menu_and_form_layouts_follow_the_window_font(cx: &mut TestAppContext) {
+        use crate::presentation::forms::settings_form_row_body;
+        use crate::sizing::{UiMetrics, publish_window_metrics};
+        use crate::{
+            NyaSelect, NyaSelectOption, NyaSelectState, apply_component_theme, theme_palette,
+        };
+
+        struct Fixture {
+            bar: Entity<NyaAppMenuBar>,
+            select: Entity<NyaSelectState>,
+        }
+        impl Render for Fixture {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let metrics =
+                    UiMetrics::default().with_ui_font_size(f32::from(window.rem_size()) as u16);
+                publish_window_metrics(window, metrics, cx);
+                let select = div()
+                    .debug_selector(|| "font-select".into())
+                    .w(px(240.))
+                    .h(px(metrics.form_control_height()))
+                    .child(NyaSelect::new(&self.select));
+                div()
+                    .w(px(640.))
+                    .flex()
+                    .flex_col()
+                    .child(self.bar.clone())
+                    .child(settings_form_row_body(
+                        theme_palette("github-light"),
+                        "Font".into(),
+                        None,
+                        select.into_any_element(),
+                        240.,
+                    ))
+            }
+        }
+        cx.update(gpui_kit::init);
+        let (_, cx) = cx.add_window_view(|_, cx| Fixture {
+            bar: NyaAppMenuBar::new([menu("file", Rc::new(Cell::new(0)), false)], cx),
+            select: cx.new(|cx| {
+                NyaSelectState::new(
+                    cx,
+                    vec![NyaSelectOption::new("font", "Font")],
+                    Some("font".into()),
+                )
+            }),
+        });
+        for size in [14, 16, 20, 24] {
+            let rem = px(size as f32);
+            let metrics = UiMetrics::default().with_ui_font_size(size);
+            cx.update(|window, cx| {
+                apply_component_theme(
+                    theme_palette("github-light"),
+                    gpui::font("Microsoft YaHei UI"),
+                    rem,
+                    cx,
+                );
+                window.set_rem_size(rem);
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+            let trigger = cx.debug_bounds("title-menu-label").unwrap().size.height;
+            let label = cx.debug_bounds("settings-form-label").unwrap().size.height;
+            let control = cx.debug_bounds("font-select").unwrap().size.height;
+            // GPUI rounds both edges independently when snapping to device pixels.
+            assert!(
+                (f32::from(trigger) - metrics.menu_font_size() * 1.25).abs() <= 1.,
+                "{size}: {trigger:?}"
+            );
+            assert!(
+                (f32::from(label) - size as f32 * 0.875 * 1.5).abs() <= 1.,
+                "{size}: {label:?}"
+            );
+            assert!(trigger < px(metrics.menu_row_height()));
+            assert!(label < control);
+            assert_eq!(control, px(metrics.form_control_height()));
+        }
     }
 
     #[gpui::test]

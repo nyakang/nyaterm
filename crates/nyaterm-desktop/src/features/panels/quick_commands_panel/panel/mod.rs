@@ -228,7 +228,7 @@ impl NyaTermApp {
                         .gap_2()
                         .text_xs()
                         .text_color(rgb(palette.text_muted))
-                        .line_height(px(18.))
+                        .line_height(gpui::rems(1.125))
                         .opacity(0.72)
                         .child(
                             svg()
@@ -329,15 +329,15 @@ impl NyaTermApp {
                     .gap_2()
                     .child(
                         div()
-                            .text_size(px(11.))
-                            .font_weight(FontWeight(700.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(palette.text_muted))
                             .child(t!("panel.quickCommands")),
                     )
                     .when(total_commands > 0, |this| {
                         this.child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .text_color(rgb(palette.text_dimmed))
                                 .child(if visible_commands == total_commands {
                                     total_commands.to_string()
@@ -427,10 +427,17 @@ impl NyaTermApp {
                                 t!("serialSend.stop"),
                                 cx.listener(|this, _, _, cx| this.stop_quick_command_sends(cx)),
                             ))
-                            .child(div().text_size(px(11.)).child(t!(
-                                "serialSend.shellProgressCompleted",
-                                count = self.commands.staged_send_progress().unwrap_or_default()
-                            )))
+                            .child(
+                                div()
+                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                                    .child(t!(
+                                        "serialSend.shellProgressCompleted",
+                                        count = self
+                                            .commands
+                                            .staged_send_progress()
+                                            .unwrap_or_default()
+                                    )),
+                            )
                     })
                     .child(quick_command_toolbar_icon_button(
                         palette,
@@ -810,7 +817,7 @@ fn quick_command_ai_popover_button(
                                 })
                                 .child(
                                     div()
-                                        .text_size(px(12.))
+                                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                         .font_weight(FontWeight(600.))
                                         .text_color(rgb(palette.text))
                                         .child(button_label),
@@ -839,7 +846,7 @@ fn quick_command_ai_popover_button(
                                             .flex()
                                             .items_center()
                                             .gap_1()
-                                            .text_size(px(11.))
+                                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                             .font_weight(FontWeight(600.))
                                             .text_color(if prompt.trim().is_empty() {
                                                 rgb(palette.text_dimmed)

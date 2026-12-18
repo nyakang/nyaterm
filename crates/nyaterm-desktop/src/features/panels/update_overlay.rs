@@ -221,7 +221,7 @@ fn update_heading(
         .pr(px(28.))
         .child(
             div()
-                .text_size(px(18.))
+                .text_size(nyaterm_ui::typography::UI_TITLE_REMS)
                 .font_weight(FontWeight(700.))
                 .text_color(rgb(palette.text))
                 .child(title),

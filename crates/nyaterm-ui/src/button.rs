@@ -64,7 +64,7 @@ pub struct NyaButton {
     width: Option<Pixels>,
     radius: Option<Pixels>,
     text_color: Option<Hsla>,
-    text_size: Option<Pixels>,
+    text_size: Option<gpui::AbsoluteLength>,
     font_family: Option<SharedString>,
     font_weight: Option<FontWeight>,
     small: bool,
@@ -174,8 +174,8 @@ impl NyaButton {
         self
     }
 
-    pub fn text_size(mut self, size: Pixels) -> Self {
-        self.text_size = Some(size);
+    pub fn text_size(mut self, size: impl Into<gpui::AbsoluteLength>) -> Self {
+        self.text_size = Some(size.into());
         self
     }
 
@@ -376,9 +376,10 @@ impl NyaButton {
             button = button.h(gpui::px(metrics.form_control_height()));
         }
         if self.form_control {
+            let rem = window.rem_size();
             let height = gpui::px(self.text_size.map_or_else(
                 || metrics.form_control_height(),
-                |size| metrics.form_control_height_for_line(f32::from(size) * 1.5),
+                |size| metrics.form_control_height_for_line(f32::from(size.to_pixels(rem)) * 1.5),
             ));
             button = button
                 .with_size(form_control_size())

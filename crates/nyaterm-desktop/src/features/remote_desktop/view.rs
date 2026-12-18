@@ -198,7 +198,7 @@ impl NyaTermApp {
                 .bg(rgb(0x000000))
                 .child(
                     div()
-                        .text_size(px(14.))
+                        .text_size(nyaterm_ui::typography::UI_BODY_REMS)
                         .font_weight(FontWeight(600.))
                         .text_color(rgb(palette.danger))
                         .child(t!("remoteDesktop.connectionFailed")),
@@ -208,7 +208,7 @@ impl NyaTermApp {
                         .max_w(px(520.))
                         .px_6()
                         .text_center()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_dimmed))
                         .child(format_remote_desktop_error(&error, auth_disabled)),
                 )
@@ -240,7 +240,7 @@ impl NyaTermApp {
                                 div()
                                     .max_w(px(520.))
                                     .px_6()
-                                    .text_size(px(11.))
+                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                     .text_color(rgb(palette.text_dimmed))
                                     // Selectable, because the protocol reason is exactly what
                                     // gets pasted into a bug report; the window root turns
@@ -399,7 +399,7 @@ impl NyaTermApp {
                 .bg(rgb(0x000000))
                 .child(
                     div()
-                        .text_size(px(14.))
+                        .text_size(nyaterm_ui::typography::UI_BODY_REMS)
                         .font_weight(FontWeight(600.))
                         .text_color(rgb(palette.text))
                         .child(t!("remoteDesktop.disconnected")),
@@ -960,7 +960,7 @@ impl NyaTermApp {
             .bg(rgb(0x000000))
             .child(
                 div()
-                    .text_size(px(15.))
+                    .text_size(nyaterm_ui::typography::UI_SUBTITLE_REMS)
                     .font_weight(FontWeight(600.))
                     .text_color(rgb(palette.warning))
                     .child(title),
@@ -968,7 +968,7 @@ impl NyaTermApp {
             .child(
                 div()
                     .max_w(px(620.))
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_dimmed))
                     .child(detail),
             )
@@ -1040,14 +1040,14 @@ impl NyaTermApp {
             .bg(rgb(0x000000))
             .child(
                 div()
-                    .text_size(px(14.))
+                    .text_size(nyaterm_ui::typography::UI_BODY_REMS)
                     .font_weight(FontWeight(600.))
                     .text_color(rgb(palette.text))
                     .child(title),
             )
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_dimmed))
                     .child(detail),
             )

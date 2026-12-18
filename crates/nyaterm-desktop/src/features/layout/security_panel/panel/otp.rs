@@ -142,8 +142,8 @@ impl NyaTermApp {
                                 div()
                                     .flex_none()
                                     .font_family(crate::features::shell::gpui_code_font_family())
-                                    .text_size(px(10.))
-                                    .font_weight(FontWeight(700.))
+                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                    .font_weight(FontWeight::MEDIUM)
                                     .text_color(rgb(if is_totp {
                                         palette.link
                                     } else {
@@ -154,7 +154,7 @@ impl NyaTermApp {
                     )
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .overflow_hidden()
                             .child(truncate_preview(&entry.username, 34)),
@@ -290,7 +290,7 @@ impl NyaTermApp {
                                 .when(is_totp, |this| {
                                     this.child(
                                         div()
-                                            .text_size(px(10.))
+                                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                             .text_color(rgb(palette.text_muted))
                                             .child(format!("{remaining}s")),
                                     )

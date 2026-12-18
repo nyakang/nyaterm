@@ -58,7 +58,7 @@ fn ai_provider_row(
                 .w(px(145.))
                 .max_w_full()
                 .min_w_0()
-                .text_size(px(13.))
+                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                 .text_color(rgb(palette.text))
                 .child(label.into()),
         )

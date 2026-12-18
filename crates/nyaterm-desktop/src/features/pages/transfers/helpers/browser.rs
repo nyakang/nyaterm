@@ -68,7 +68,7 @@ pub(in crate::features::pages::transfers) fn sort_header_cell(
         } else {
             state.header_bg
         })
-        .text_size(px(10.))
+        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
         .font_weight(FontWeight(800.))
         .text_color(if is_active {
             rgb(palette.link)
