@@ -6,7 +6,7 @@ use gpui::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     px, rgb, svg,
 };
-use nyaterm_ui::NyaScrollable;
+use nyaterm_ui::{NyaScrollable, NyaTooltip};
 
 use crate::features::NyaTermApp;
 use crate::models::{TransferBrowserUploadMenuState, TransferPathPromptKind};
@@ -97,6 +97,7 @@ impl NyaTermApp {
                             "transfer-browser-upload-menu-files",
                             "icons/fe/upload.svg",
                             t!("fileExplorer.upload"),
+                            t!("fileExplorer.uploadFilesHint"),
                             cx.listener(|this, _, _, cx| {
                                 this.close_transfer_browser_upload_menu(cx);
                                 this.prompt_transfer_browser_upload_path(
@@ -110,6 +111,7 @@ impl NyaTermApp {
                             "transfer-browser-upload-menu-folder",
                             "icons/fe/upload-folder.svg",
                             t!("fileExplorer.uploadFolder"),
+                            t!("fileExplorer.uploadFolderHint"),
                             cx.listener(|this, _, _, cx| {
                                 this.close_transfer_browser_upload_menu(cx);
                                 this.prompt_transfer_browser_upload_path(
@@ -123,6 +125,7 @@ impl NyaTermApp {
                             "transfer-browser-upload-menu-folder-contents",
                             "icons/fe/upload-folder.svg",
                             t!("fileExplorer.uploadFolderContents"),
+                            t!("fileExplorer.uploadFolderContentsHint"),
                             cx.listener(|this, _, _, cx| {
                                 this.close_transfer_browser_upload_menu(cx);
                                 this.prompt_transfer_browser_upload_path(
@@ -141,9 +144,11 @@ fn upload_menu_item(
     id: impl Into<String>,
     icon_path: &'static str,
     label: impl Into<SharedString>,
+    tooltip: impl Into<String>,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let label: SharedString = label.into();
+    let tooltip = tooltip.into();
     let id = SharedString::from(id.into());
     div()
         .id(id.clone())
@@ -158,6 +163,7 @@ fn upload_menu_item(
         .cursor_pointer()
         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(rgb(palette.text))
+        .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
         .hover(|this| {
             this.bg(rgb(palette.surface_elevated))
                 .text_color(rgb(0xffffff))

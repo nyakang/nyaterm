@@ -2133,7 +2133,15 @@
     "uploadFolderContents": "폴더 내용 업로드",
     "uploadFolderContentsEmpty": "선택한 폴더에 업로드할 항목이 없습니다.",
     "uploadOnce": "한 번만 업로드",
-    "uploadPrompt": "원격 파일이 변경되었습니다. 변경 사항을 업로드할까요?"
+    "uploadPrompt": "원격 파일이 변경되었습니다. 변경 사항을 업로드할까요?",
+    "uploadFilesHint": "선택한 파일을 현재 원격 폴더에 업로드합니다.",
+    "uploadFolderHint": "선택한 폴더와 그 내용을 업로드합니다.",
+    "uploadFolderContentsHint": "선택한 폴더 안의 모든 내용(하위 폴더 포함)을 업로드하며 폴더 자체는 포함하지 않습니다.",
+    "uploadSelectFiles": "업로드할 파일 선택",
+    "uploadSelectDirectories": "업로드할 폴더 선택",
+    "uploadSelectingFiles": "업로드할 파일 선택 중…",
+    "uploadSelectingDirectories": "업로드할 폴더 선택 중…",
+    "uploadSelectingDirectoryContents": "업로드할 폴더 내용 선택 중…"
   },
   "fileManager": {
     "queueDetails": "전송 세부 정보",

@@ -342,19 +342,27 @@ impl NyaTermApp {
             self.sftp_transfer_options(),
         );
 
+        let select_prompt = match kind {
+            TransferPathPromptKind::UploadFile => t!("fileExplorer.uploadSelectFiles"),
+            TransferPathPromptKind::UploadDirectory
+            | TransferPathPromptKind::UploadDirectoryContents => {
+                t!("fileExplorer.uploadSelectDirectories")
+            }
+            TransferPathPromptKind::DownloadDirectory => unreachable!(),
+        };
         let options = match kind {
             TransferPathPromptKind::UploadFile => PathPromptOptions {
                 files: true,
                 directories: false,
                 multiple: true,
-                prompt: Some(SharedString::from("Select upload files")),
+                prompt: Some(SharedString::from(select_prompt.to_string())),
             },
             TransferPathPromptKind::UploadDirectory
             | TransferPathPromptKind::UploadDirectoryContents => PathPromptOptions {
                 files: false,
                 directories: true,
                 multiple: true,
-                prompt: Some(SharedString::from("Select upload directories")),
+                prompt: Some(SharedString::from(select_prompt.to_string())),
             },
             TransferPathPromptKind::DownloadDirectory => unreachable!(),
         };
@@ -373,10 +381,14 @@ impl NyaTermApp {
         }
         let receiver = cx.prompt_for_paths(options);
         self.shell.set_status(match kind {
-            TransferPathPromptKind::UploadFile => "selecting upload file".to_string(),
-            TransferPathPromptKind::UploadDirectory => "selecting upload directories".to_string(),
+            TransferPathPromptKind::UploadFile => {
+                t!("fileExplorer.uploadSelectingFiles").to_string()
+            }
+            TransferPathPromptKind::UploadDirectory => {
+                t!("fileExplorer.uploadSelectingDirectories").to_string()
+            }
             TransferPathPromptKind::UploadDirectoryContents => {
-                "selecting upload directory contents".to_string()
+                t!("fileExplorer.uploadSelectingDirectoryContents").to_string()
             }
             TransferPathPromptKind::DownloadDirectory => unreachable!(),
         });
