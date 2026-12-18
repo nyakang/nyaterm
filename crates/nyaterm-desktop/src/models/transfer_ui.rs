@@ -136,6 +136,7 @@ pub(crate) struct TransferRenameState {
     pub(crate) old_path: String,
     pub(crate) raw_path_token: Option<String>,
     pub(crate) initial_name: String,
+    pub(crate) selection_end: usize,
     pub(crate) value: String,
 }
 

@@ -1226,13 +1226,14 @@ fn transfer_file_ops_track_real_rename_input_focus_and_creation_options() {
         old_path: "/srv/old".to_string(),
         raw_path_token: None,
         initial_name: "old".to_string(),
+        selection_end: 3,
         value: "old".to_string(),
     });
     transfer.schedule_rename_focus();
     assert!(transfer.rename_focus_is_pending());
     assert_eq!(
-        transfer.pending_rename_input_id().as_deref(),
-        Some("transfer.rename./srv/old")
+        transfer.pending_rename_focus(),
+        Some(("transfer.rename./srv/old".to_string(), 3))
     );
     transfer.finish_rename_focus();
     assert!(!transfer.rename_focus_is_pending());
@@ -1240,7 +1241,7 @@ fn transfer_file_ops_track_real_rename_input_focus_and_creation_options() {
     transfer.close_rename_dialog();
     assert!(!transfer.rename_dialog_is_open());
     assert!(!transfer.rename_focus_is_pending());
-    assert!(transfer.pending_rename_input_id().is_none());
+    assert!(transfer.pending_rename_focus().is_none());
     transfer.close_rename_dialog();
     assert!(!transfer.rename_dialog_is_open());
     assert!(!transfer.rename_focus_is_pending());
