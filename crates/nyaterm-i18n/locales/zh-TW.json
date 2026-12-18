@@ -2141,7 +2141,8 @@
     "uploadSelectDirectories": "選擇要上傳的資料夾",
     "uploadSelectingFiles": "正在選擇要上傳的檔案…",
     "uploadSelectingDirectories": "正在選擇要上傳的資料夾…",
-    "uploadSelectingDirectoryContents": "正在選擇要上傳的資料夾內容…"
+    "uploadSelectingDirectoryContents": "正在選擇要上傳的資料夾內容…",
+    "uploadSelectionCancelled": "已取消選取上傳項目。"
   },
   "fileManager": {
     "queueDetails": "傳輸詳情",

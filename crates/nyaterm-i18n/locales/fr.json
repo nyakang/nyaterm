@@ -2141,7 +2141,8 @@
     "uploadSelectDirectories": "Sélectionner les dossiers à envoyer",
     "uploadSelectingFiles": "Sélection des fichiers à envoyer…",
     "uploadSelectingDirectories": "Sélection des dossiers à envoyer…",
-    "uploadSelectingDirectoryContents": "Sélection du contenu du dossier à envoyer…"
+    "uploadSelectingDirectoryContents": "Sélection du contenu du dossier à envoyer…",
+    "uploadSelectionCancelled": "Sélection des éléments à envoyer annulée."
   },
   "fileManager": {
     "queueDetails": "Détails du transfert",

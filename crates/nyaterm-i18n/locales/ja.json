@@ -2141,7 +2141,8 @@
     "uploadSelectDirectories": "アップロードするフォルダーを選択",
     "uploadSelectingFiles": "アップロードするファイルを選択中…",
     "uploadSelectingDirectories": "アップロードするフォルダーを選択中…",
-    "uploadSelectingDirectoryContents": "アップロードするフォルダーの内容を選択中…"
+    "uploadSelectingDirectoryContents": "アップロードするフォルダーの内容を選択中…",
+    "uploadSelectionCancelled": "アップロード対象の選択をキャンセルしました。"
   },
   "fileManager": {
     "queueDetails": "転送の詳細",
