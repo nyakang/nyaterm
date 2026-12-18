@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use nyaterm_core::models::networktools::NetworkToolsSettings;
+use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_core::{
     AiSettings, AssetMetadata, ConnectionType, CredentialCrypto, CredentialCryptoError, Group,
     KeywordHighlightConfig, KeywordHighlightImportResult, KeywordHighlightRule,
@@ -57,7 +58,8 @@ use self::config_backup::{
     validate_config_backup_source, write_portable_snapshot_file,
 };
 use self::keyword_highlights::{
-    merge_keyword_highlight_rules, normalize_keyword_highlight_rule, parse_keyword_highlight_import,
+    keyword_highlight_import_error, merge_keyword_highlight_rules,
+    normalize_keyword_highlight_rule, parse_keyword_highlight_import,
 };
 use self::known_hosts::replace_known_hosts_text_in_txn;
 pub use self::known_hosts::{
@@ -1268,6 +1270,12 @@ impl ConnectionStore {
             .map(serde_json::from_value::<std::collections::HashMap<String, bool>>)
             .transpose()?
             .unwrap_or_default();
+        // The policy serializes itself, so the stored name and the enum
+        // cannot drift apart.
+        let engine_policy = json_path(&value, &["terminal", "keyword_highlights_engine_policy"])
+            .cloned()
+            .and_then(|value| serde_json::from_value::<RegexEnginePolicy>(value).ok())
+            .unwrap_or_default();
         Ok(KeywordHighlightConfig {
             enabled: json_bool(&value, &["terminal", "keyword_highlights_enabled"], false),
             across_wrapped_lines: json_bool(
@@ -1276,6 +1284,7 @@ impl ConnectionStore {
                 false,
             ),
             builtin_rules,
+            engine_policy,
             rules,
         })
     }
@@ -1300,6 +1309,19 @@ impl ConnectionStore {
             &["terminal", "keyword_highlight_builtin_rules"],
             serde_json::to_value(&config.builtin_rules)?,
         );
+        // An older client sees a missing or future policy as Auto. Preserve
+        // either representation when only the rules were edited.
+        let path = &["terminal", "keyword_highlights_engine_policy"];
+        let current = json_path(&value, path)
+            .and_then(|raw| serde_json::from_value::<RegexEnginePolicy>(raw.clone()).ok())
+            .unwrap_or_default();
+        if current != config.engine_policy {
+            set_nested_json_value(
+                &mut value,
+                path,
+                serde_json::to_value(config.engine_policy)?,
+            );
+        }
         let rules = config
             .rules
             .iter()
@@ -1321,11 +1343,12 @@ impl ConnectionStore {
     ) -> Result<(KeywordHighlightConfig, KeywordHighlightImportResult), StorageError> {
         let imported = parse_keyword_highlight_import(raw)?;
         let mut config = self.load_keyword_highlights()?;
-        let result = merge_keyword_highlight_rules(&mut config.rules, imported);
+        let policy = config.engine_policy;
+        let result = merge_keyword_highlight_rules(&mut config.rules, imported, policy);
         if result.imported_rules == 0 && result.updated_rules == 0 {
-            return Err(StorageError::InvalidData(
-                "No valid highlight rules found in import file".to_string(),
-            ));
+            return Err(StorageError::InvalidData(keyword_highlight_import_error(
+                &result,
+            )));
         }
         let saved = self.save_keyword_highlights(&config)?;
         Ok((saved, result))

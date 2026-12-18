@@ -219,6 +219,10 @@ impl KeyMapper {
             "delete" => (0x53, true),
             "meta" | "super" | "metaleft" => (0x5b, true),
             "metaright" => (0x5c, true),
+            // macOS reports the Command key as the platform modifier. Without
+            // this mapping the modifier press is dropped and the chord that
+            // follows reaches the guest without any modifier at all.
+            "platform" => (0x5b, true),
             "contextmenu" | "menu" => (0x5d, true),
             _ => return None,
         };
@@ -346,6 +350,65 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn maps_the_platform_modifier_to_the_windows_key() {
+        // macOS reports the Command key as the platform modifier. Dropping it
+        // would send the chord that follows without any modifier at all.
+        let platform = KeyMapper::map_key("platform").expect("platform modifier");
+        assert_eq!(platform.scan_code, 0x5b);
+        assert!(platform.extended);
+        assert_eq!(KeyMapper::map_key("meta").unwrap().scan_code, 0x5b);
+    }
+
+    #[test]
+    fn a_control_chord_reaches_the_guest_as_control() {
+        let mut mapper = KeyMapper::default();
+
+        let events = vec![
+            mapper.key_down("control", false).expect("Control down"),
+            mapper.key_down("c", false).expect("letter down"),
+            mapper.key_up("c").expect("letter up"),
+            mapper.key_up("control").expect("Control up"),
+        ];
+        let scan_codes = events
+            .into_iter()
+            .map(|event| match event {
+                RdpInputEvent::KeyDown { scan_code, .. } => (scan_code, true),
+                RdpInputEvent::KeyUp { scan_code, .. } => (scan_code, false),
+                other => panic!("unexpected input event {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            scan_codes,
+            vec![(0x1d, true), (0x2e, true), (0x2e, false), (0x1d, false)],
+            "the guest must see Ctrl+C"
+        );
+    }
+
+    #[test]
+    fn a_platform_chord_reaches_the_guest_as_the_windows_key() {
+        let mut mapper = KeyMapper::default();
+        let events = vec![
+            mapper.key_down("platform", false).expect("Windows down"),
+            mapper.key_down("c", false).expect("letter down"),
+            mapper.key_up("c").expect("letter up"),
+            mapper.key_up("platform").expect("Windows up"),
+        ];
+        let scan_codes = events
+            .into_iter()
+            .map(|event| match event {
+                RdpInputEvent::KeyDown { scan_code, .. } => (scan_code, true),
+                RdpInputEvent::KeyUp { scan_code, .. } => (scan_code, false),
+                other => panic!("unexpected input event {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            scan_codes,
+            vec![(0x5b, true), (0x2e, true), (0x2e, false), (0x5b, false)],
+            "the guest must see Win+C"
+        );
     }
 
     #[test]

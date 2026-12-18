@@ -154,6 +154,7 @@ pub(super) fn run_connection_test(
             clipboard,
             redirection,
             reconnect: _,
+            swap_control_command: _,
         } => {
             let backend = nyaterm_remote_desktop::parse_rdp_backend(backend)
                 .map_err(|error| error.to_string())?;

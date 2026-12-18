@@ -32,7 +32,7 @@ impl NyaTermApp {
             matches!(
                 &metadata.launch_config,
                 crate::models::SessionLaunchConfig::Rdp(config)
-                    if config.display.mode == RdpDisplayMode::FitWindow
+                    if config.session.display.mode == RdpDisplayMode::FitWindow
             )
         });
         let Some(session) = self.remote_desktop.sessions.get_mut(session_id) else {

@@ -107,8 +107,8 @@ fn failure_button_replaces_rejected_password_only_for_the_prepared_launch() {
             .deferred_start
             .as_ref()
             .expect("replacement must reach start planning");
-        assert_eq!(config.password.as_deref(), Some("new"));
-        assert_eq!(config.host, "127.0.0.2");
+        assert_eq!(config.session.password.as_deref(), Some("new"));
+        assert_eq!(config.session.host, "127.0.0.2");
         assert!(session.error.is_none());
         assert_eq!(
             app.connection_state
@@ -144,8 +144,8 @@ fn passwordless_network_failure_button_retries_without_a_password_dialog() {
             .deferred_start
             .as_ref()
             .expect("retry must start");
-        assert!(config.password.is_none());
-        assert!(!config.use_nla);
+        assert!(config.session.password.is_none());
+        assert!(!config.session.use_nla);
     });
 }
 
@@ -166,11 +166,11 @@ fn backend_button_applies_override_after_resolving_the_saved_target() {
         let app = app.read(cx);
         let session = &app.remote_desktop.sessions["rdp"];
         let (config, _) = session.deferred_start.as_ref().expect("backend switch must start");
-        assert_eq!(config.backend, RdpBackend::Builtin);
-        assert_eq!(config.host, "127.0.0.2");
+        assert_eq!(config.session.backend, RdpBackend::Builtin);
+        assert_eq!(config.session.host, "127.0.0.2");
         assert!(session.error.is_none());
         let original = app.saved_remote_desktop_launch_config(app.connection_state.connection_by_id("saved").unwrap(), None).unwrap();
-        assert!(matches!(original, SessionLaunchConfig::Rdp(config) if config.backend == RdpBackend::Windows));
+        assert!(matches!(original, SessionLaunchConfig::Rdp(config) if config.session.backend == RdpBackend::Windows));
     });
 }
 
@@ -199,10 +199,13 @@ fn native_backend_button_preserves_system_authentication_without_a_password_prom
             .deferred_start
             .as_ref()
             .expect("native start must be planned");
-        assert_eq!(config.backend, RdpBackend::Windows);
-        assert_eq!(config.windows_authentication.as_deref(), Some("system"));
-        assert!(config.use_nla);
-        assert!(config.password.is_none());
+        assert_eq!(config.session.backend, RdpBackend::Windows);
+        assert_eq!(
+            config.session.windows_authentication.as_deref(),
+            Some("system")
+        );
+        assert!(config.session.use_nla);
+        assert!(config.session.password.is_none());
     });
 }
 
@@ -219,7 +222,7 @@ fn nla_recovery_restarts_once_and_does_not_restore_the_old_failure() {
         else {
             panic!("RDP");
         };
-        config.use_nla = false;
+        config.session.use_nla = false;
     });
     let cx = window(&mut cx, &app);
     cx.update(|window, cx| {
@@ -231,7 +234,7 @@ fn nla_recovery_restarts_once_and_does_not_restore_the_old_failure() {
             };
             app.apply_rdp_control_event("rdp", event(), window, cx);
             let session = &app.remote_desktop.sessions["rdp"];
-            assert!(session.deferred_start.as_ref().unwrap().0.use_nla);
+            assert!(session.deferred_start.as_ref().unwrap().0.session.use_nla);
             assert!(session.error.is_none());
             // Simulate rejection of the replacement, after its deferred launch was consumed.
             app.remote_desktop
@@ -330,7 +333,7 @@ fn forced_password_recovery_rejects_a_lost_route_before_prompting() {
         let SessionLaunchConfig::Rdp(config) = &mut metadata.launch_config else {
             panic!("RDP");
         };
-        config.relay = Some(
+        config.session.relay = Some(
             nyaterm_core::connection_route::RelayEndpoint {
                 address: "127.0.0.1:9".parse().unwrap(),
                 token: "0123456789abcdef0123456789abcdef".into(),
@@ -378,8 +381,8 @@ fn no_auth_nla_suppression_applies_only_to_builtin_configuration() {
             else {
                 panic!("RDP");
             };
-            assert_eq!(config.use_nla, backend == "windows");
-            assert!(config.password.is_none());
+            assert_eq!(config.session.use_nla, backend == "windows");
+            assert!(config.session.password.is_none());
         }
     });
 }
@@ -457,8 +460,8 @@ fn first_nla_start_waits_for_password_and_rejects_cancelled_or_closed_prompts() 
                         .deferred_start
                         .as_ref()
                         .unwrap();
-                    assert_eq!(config.password.as_deref(), Some("new"));
-                    assert!(config.use_nla);
+                    assert_eq!(config.session.password.as_deref(), Some("new"));
+                    assert!(config.session.use_nla);
                 }
                 "cancel" => {
                     let session = &app.remote_desktop.sessions[&id];
@@ -490,8 +493,8 @@ fn nla_recovery_never_borrows_credentials_from_a_retargeted_saved_connection() {
         else {
             panic!("RDP");
         };
-        config.use_nla = false;
-        config.password = None;
+        config.session.use_nla = false;
+        config.session.password = None;
         let mut edited = saved("builtin", "password");
         if let nyaterm_core::ConnectionType::Rdp { host, .. } = &mut edited.config {
             *host = "127.0.0.3".into();
@@ -504,9 +507,9 @@ fn nla_recovery_never_borrows_credentials_from_a_retargeted_saved_connection() {
         else {
             panic!("RDP");
         };
-        assert_eq!(config.host, "127.0.0.2");
-        assert!(config.password.is_none());
-        assert!(!config.use_nla);
+        assert_eq!(config.session.host, "127.0.0.2");
+        assert!(config.session.password.is_none());
+        assert!(!config.session.use_nla);
     });
 }
 
@@ -720,10 +723,10 @@ fn standard_security_failure_offers_native_backend_only_on_windows() {
         cx.update(|_, cx| {
             let app = app.read(cx);
             let (config, _) = app.remote_desktop.sessions["rdp"].deferred_start.as_ref().expect("native retry planned");
-            assert_eq!(config.backend, RdpBackend::Windows);
-            assert_eq!(config.host, "127.0.0.2");
+            assert_eq!(config.session.backend, RdpBackend::Windows);
+            assert_eq!(config.session.host, "127.0.0.2");
             let saved = app.saved_remote_desktop_launch_config(app.connection_state.connection_by_id("saved").unwrap(), None).unwrap();
-            assert!(matches!(saved, SessionLaunchConfig::Rdp(config) if config.backend == RdpBackend::Builtin && config.use_nla));
+            assert!(matches!(saved, SessionLaunchConfig::Rdp(config) if config.session.backend == RdpBackend::Builtin && config.session.use_nla));
         });
     }
 }
@@ -763,27 +766,29 @@ fn negotiation_failures_preserve_nla_and_never_automatically_downgrade() {
                 else {
                     panic!("RDP")
                 };
-                assert!(config.use_nla);
+                assert!(config.session.use_nla);
                 // Explicit ordinary retry still uses the saved security policy.
                 app.retry_rdp_runtime("rdp", cx);
                 let (launch, _) = app.remote_desktop.sessions["rdp"]
                     .deferred_start
                     .as_ref()
                     .expect("ordinary retry planned");
-                assert!(launch.use_nla, "the actual retry must preserve NLA");
+                assert!(launch.session.use_nla, "the actual retry must preserve NLA");
                 let saved = app
                     .saved_remote_desktop_launch_config(
                         app.connection_state.connection_by_id("saved").unwrap(),
                         None,
                     )
                     .unwrap();
-                assert!(matches!(saved, SessionLaunchConfig::Rdp(config) if config.use_nla));
+                assert!(
+                    matches!(saved, SessionLaunchConfig::Rdp(config) if config.session.use_nla)
+                );
                 let SessionLaunchConfig::Rdp(config) =
                     &app.session.metadata("rdp").unwrap().launch_config
                 else {
                     panic!("RDP")
                 };
-                assert!(config.use_nla);
+                assert!(config.session.use_nla);
             });
         });
     }
@@ -809,7 +814,7 @@ fn only_a_server_nla_requirement_can_trigger_direct_upgrade() {
             else {
                 panic!("RDP")
             };
-            config.use_nla = false;
+            config.session.use_nla = false;
             assert!(!app.retry_rdp_with_nla("rdp", cx));
             assert!(app.remote_desktop.sessions["rdp"].deferred_start.is_none());
             let SessionLaunchConfig::Rdp(config) =
@@ -817,7 +822,7 @@ fn only_a_server_nla_requirement_can_trigger_direct_upgrade() {
             else {
                 panic!("RDP")
             };
-            assert!(!config.use_nla);
+            assert!(!config.session.use_nla);
         });
     }
 }
@@ -835,7 +840,7 @@ fn standard_security_error_event_fails_without_nla_restart() {
         else {
             panic!("RDP");
         };
-        config.use_nla = false;
+        config.session.use_nla = false;
     });
     let cx = window(&mut cx, &app);
     cx.update(|window, cx| {
@@ -858,7 +863,7 @@ fn standard_security_error_event_fails_without_nla_restart() {
                 panic!("RDP");
             };
             assert!(
-                !config.use_nla,
+                !config.session.use_nla,
                 "NLA must stay off for a standard-only server"
             );
         });

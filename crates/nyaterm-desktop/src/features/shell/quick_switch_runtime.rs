@@ -180,7 +180,7 @@ impl NyaTermApp {
                             Some((config.host.as_str(), config.port))
                         }
                         SessionLaunchConfig::Rdp(config) => {
-                            Some((config.host.as_str(), config.port))
+                            Some((config.session.host.as_str(), config.session.port))
                         }
                         SessionLaunchConfig::Spice(config) => config.public_endpoint(),
                         SessionLaunchConfig::Vnc(config) => {

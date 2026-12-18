@@ -1426,6 +1426,7 @@ fn cancelling_pending_keyword_highlights_keeps_published_highlights() {
         nyaterm_terminal_gpui::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            engine_policy: nyaterm_core::regex_engine::RegexEnginePolicy::default(),
         },
     ));
     let highlights = Arc::new(precompute_terminal_keyword_highlights(
@@ -1475,6 +1476,7 @@ fn transient_empty_keyword_rules_keep_pending_highlights() {
         nyaterm_terminal_gpui::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            engine_policy: nyaterm_core::regex_engine::RegexEnginePolicy::default(),
         },
     )));
     surface.keyword_highlights = Some(Arc::new(precompute_terminal_keyword_highlights(
@@ -1505,6 +1507,7 @@ fn configured_empty_keyword_rules_clear_pending_highlights() {
         nyaterm_terminal_gpui::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            engine_policy: nyaterm_core::regex_engine::RegexEnginePolicy::default(),
         },
     )));
     surface.keyword_highlights = Some(Arc::new(precompute_terminal_keyword_highlights(
@@ -1543,6 +1546,7 @@ fn cached_keyword_highlighter_reuses_equal_rule_sets() {
         nyaterm_terminal_gpui::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            engine_policy: nyaterm_core::regex_engine::RegexEnginePolicy::default(),
         },
     ));
     let mut surface = TerminalSurface::new("session");
@@ -4990,6 +4994,23 @@ fn reading_master_switch_rejects_in_flight_results_and_can_restart() {
                 .unwrap()
                 .matches_snapshot_rows(snapshot, surface.palette, 0..snapshot.row_count())
         );
+    });
+}
+
+#[test]
+fn switching_regex_policy_invalidates_the_highlight_generation_once() {
+    use nyaterm_core::regex_engine::RegexEnginePolicy;
+    let mut cx = TestAppContext::single();
+    let surface = cx.new(|_| TerminalSurface::new("engine-policy"));
+    surface.update(&mut cx, |surface, cx| {
+        let original = surface.cached_keyword_config_key();
+        let generation = surface.keyword_highlight_generation;
+        assert!(surface.set_keyword_engine_policy(RegexEnginePolicy::LinearOnly, cx));
+        assert_ne!(surface.cached_keyword_config_key(), original);
+        assert!(!surface.set_keyword_engine_policy(RegexEnginePolicy::LinearOnly, cx));
+        assert_eq!(surface.keyword_highlight_generation, generation + 1);
+        assert!(surface.set_keyword_engine_policy(RegexEnginePolicy::Auto, cx));
+        assert_eq!(surface.cached_keyword_config_key(), original);
     });
 }
 

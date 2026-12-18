@@ -518,11 +518,11 @@ fn recording_launch_context(
             None,
         ),
         SessionLaunchConfig::Rdp(config) => (
-            config.name.clone(),
+            config.session.name.clone(),
             "rdp".to_string(),
-            Some(config.host.clone()),
-            Some(config.port),
-            Some(config.username.clone()),
+            Some(config.session.host.clone()),
+            Some(config.session.port),
+            Some(config.session.username.clone()),
         ),
         SessionLaunchConfig::Spice(config) => {
             (config.name.clone(), "spice".into(), None, None, None)

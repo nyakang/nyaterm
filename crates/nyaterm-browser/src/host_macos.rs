@@ -775,6 +775,7 @@ pub(crate) fn apply(host_pointer: usize, command: BrowserCommand) {
                 shared.events.push(BrowserEvent::Ready {
                     protocol: PROTOCOL_VERSION,
                     runtime: "WKWebView".into(),
+                    capabilities: vec![crate::protocol::capability::CERTIFICATE_EXCEPTION.into()],
                     scale_milli,
                 });
                 host.load(&url);

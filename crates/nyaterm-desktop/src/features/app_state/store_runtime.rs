@@ -176,6 +176,7 @@ impl NyaTermApp {
         // browser would outlive the application it was opened from.
         self.shutdown_browser_tabs();
         let networktools_worker = self.networktools.take_shutdown();
+        let diagnostic_cleanup = self.networktools.take_cleanup();
         self.stop_mcp_background_operations(cx);
         let mcp_shutdown = self
             .mcp
@@ -237,6 +238,9 @@ impl NyaTermApp {
             }
             cx.background_spawn(async move {
                 stop_editor_watchers.await;
+                if let Some(cleanup) = diagnostic_cleanup {
+                    cleanup.drain().await;
+                }
                 if let Some(worker) = networktools_worker {
                     let _ = worker.join();
                 }

@@ -1,13 +1,13 @@
 //! Issuing the RDP connect with the desktop the hosting panel will actually show.
 
 use crate::features::NyaTermApp;
+use crate::models::session::RdpLaunchConfig;
 use gpui::Context;
 #[cfg(windows)]
 use nyaterm_remote_desktop::RdpBackend;
 use nyaterm_remote_desktop::RdpDisplayConfig;
 use nyaterm_remote_desktop::RdpDisplayMetrics;
 use nyaterm_remote_desktop::RdpDisplayMode;
-use nyaterm_remote_desktop::RdpSessionConfig;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -61,7 +61,7 @@ impl NyaTermApp {
     /// the connection before the user ever sees a password prompt.
     pub(in crate::features) fn schedule_rdp_runtime(
         &mut self,
-        config: RdpSessionConfig,
+        config: RdpLaunchConfig,
         request_id: String,
         attempt: nyaterm_transport::connection_attempt::ConnectionAttempt,
         defer_helper: bool,
@@ -80,15 +80,16 @@ impl NyaTermApp {
     pub(in crate::features) fn begin_rdp_runtime(
         &mut self,
         session_id: &str,
-        mut config: RdpSessionConfig,
+        mut config: RdpLaunchConfig,
         cx: &mut Context<Self>,
     ) {
         #[cfg(windows)]
-        if config.backend == RdpBackend::Windows && self.remote_desktop.native_shutting_down {
+        if config.session.backend == RdpBackend::Windows && self.remote_desktop.native_shutting_down
+        {
             return;
         }
-        config.normalize_backend_settings();
-        if let Err(error) = config.backend.validate_config(&config) {
+        config.session.normalize_backend_settings();
+        if let Err(error) = config.session.backend.validate_config(&config.session) {
             self.remote_desktop.insert_failed_session(
                 session_id.to_string(),
                 error.kind,
@@ -105,7 +106,7 @@ impl NyaTermApp {
                     fit_window_display_metrics(viewport, session.viewport_scale_factor)
                 })
             });
-        match plan_rdp_start(&config.display, metrics) {
+        match plan_rdp_start(&config.session.display, metrics) {
             RdpStartPlan::WaitForPanel => {
                 if let Some(session) = self.remote_desktop.sessions.get_mut(session_id) {
                     session.deferred_start = Some((config, Instant::now()));
@@ -116,7 +117,7 @@ impl NyaTermApp {
             }
             RdpStartPlan::Connect(display) => {
                 let panel_desktop = metrics.filter(|_| display.mode == RdpDisplayMode::FitWindow);
-                config.display = display;
+                config.session.display = display;
                 self.launch_rdp_runtime(session_id, config, cx);
                 self.ensure_presentation_clock(cx);
                 if let Some(session) = self.remote_desktop.sessions.get_mut(session_id)
@@ -135,7 +136,7 @@ impl NyaTermApp {
     pub(in crate::features) fn launch_rdp_runtime(
         &mut self,
         session_id: &str,
-        mut config: RdpSessionConfig,
+        mut config: RdpLaunchConfig,
         cx: &mut Context<Self>,
     ) {
         if self
@@ -154,11 +155,12 @@ impl NyaTermApp {
         }
 
         #[cfg(windows)]
-        if config.backend == RdpBackend::Windows && self.remote_desktop.native_shutting_down {
+        if config.session.backend == RdpBackend::Windows && self.remote_desktop.native_shutting_down
+        {
             return;
         }
-        config.normalize_backend_settings();
-        if let Err(error) = config.backend.validate_config(&config) {
+        config.session.normalize_backend_settings();
+        if let Err(error) = config.session.backend.validate_config(&config.session) {
             self.remote_desktop.insert_failed_session(
                 session_id.to_string(),
                 error.kind,
@@ -167,9 +169,9 @@ impl NyaTermApp {
             return;
         }
         #[cfg(windows)]
-        if config.backend == RdpBackend::Windows {
+        if config.session.backend == RdpBackend::Windows {
             if let Some(session) = self.remote_desktop.sessions.get_mut(session_id) {
-                session.native_rdp_config = Some(config);
+                session.native_rdp_config = Some(config.session);
                 session.state = nyaterm_remote_desktop::RemoteDesktopViewState::Connecting;
                 session.error = None;
             }

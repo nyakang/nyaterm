@@ -206,7 +206,7 @@ impl NyaTermApp {
                 details.push((t!("sessionInfo.localOs"), local_os_summary()));
                 details.push((
                     t!("sessionInfo.nla"),
-                    if config.use_nla { yes() } else { no() },
+                    if config.session.use_nla { yes() } else { no() },
                 ));
                 details.push((
                     t!("sessionInfo.remoteSession"),
@@ -253,7 +253,7 @@ impl NyaTermApp {
                     } else {
                         format!(
                             "{} ({})",
-                            if config.display.graphics_pipeline {
+                            if config.session.display.graphics_pipeline {
                                 yes()
                             } else {
                                 no()
@@ -264,11 +264,14 @@ impl NyaTermApp {
                 ));
                 details.push((
                     t!("sessionInfo.resolution"),
-                    format!("{} × {}", config.display.width, config.display.height),
+                    format!(
+                        "{} × {}",
+                        config.session.display.width, config.session.display.height
+                    ),
                 ));
                 details.push((
                     t!("sessionInfo.colorDepth"),
-                    format!("{}-bit", config.display.color_depth),
+                    format!("{}-bit", config.session.display.color_depth),
                 ));
                 let renderer = self.shell.renderer();
                 let kind = match crate::platform::RendererKind::from_specs(renderer) {
@@ -302,12 +305,12 @@ impl NyaTermApp {
                     t!("sessionInfo.logonMethod"),
                     t!("sessionInfo.notAvailable").to_string(),
                 ));
-                details.push((t!("sessionInfo.host"), config.host.clone()));
-                details.push((t!("sessionInfo.port"), config.port.to_string()));
-                details.push((t!("sessionInfo.username"), config.username.clone()));
+                details.push((t!("sessionInfo.host"), config.session.host.clone()));
+                details.push((t!("sessionInfo.port"), config.session.port.to_string()));
+                details.push((t!("sessionInfo.username"), config.session.username.clone()));
                 details.push((
                     t!("sessionInfo.consoleSession"),
-                    if config.administrative_session {
+                    if config.session.administrative_session {
                         yes()
                     } else {
                         no()

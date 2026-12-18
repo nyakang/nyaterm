@@ -141,10 +141,42 @@ pub(crate) enum SessionLaunchConfig {
     Ssh(Box<SshSessionConfig>),
     Telnet(TelnetSessionConfig),
     Serial(SerialSessionConfig),
-    Rdp(RdpSessionConfig),
+    Rdp(RdpLaunchConfig),
     Vnc(VncSessionConfig),
     Spice(SpiceLaunchConfig),
     Ftp(FtpSessionConfig),
+}
+
+/// Desktop-side RDP launch settings.
+///
+/// `RdpSessionConfig` is the payload the helper receives over IPC, so it
+/// cannot grow a desktop-only field without breaking the published helper.
+/// The macOS key exchange therefore travels beside it, the same way
+/// `SpiceLaunchConfig` carries the display name.
+#[derive(Clone)]
+pub(crate) struct RdpLaunchConfig {
+    pub(crate) session: RdpSessionConfig,
+    /// Exchange the physical Command and Control keys while the session runs.
+    pub(crate) swap_control_command: bool,
+}
+
+impl RdpLaunchConfig {
+    pub(crate) fn swaps_control_and_command(&self) -> bool {
+        cfg!(target_os = "macos") && self.swap_control_command
+    }
+
+    pub(crate) fn new(session: RdpSessionConfig, swap_control_command: bool) -> Self {
+        Self {
+            session,
+            swap_control_command,
+        }
+    }
+}
+
+impl From<RdpSessionConfig> for RdpLaunchConfig {
+    fn from(session: RdpSessionConfig) -> Self {
+        Self::new(session, false)
+    }
 }
 
 #[derive(Clone)]

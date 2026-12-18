@@ -1474,6 +1474,24 @@ fn toggle_connection_editor_raw_tcp_preserves_enter_mode() {
 }
 
 #[test]
+fn toggle_connection_editor_rdp_key_exchange_leaves_the_other_rdp_settings_alone() {
+    let mut draft = Some(connection_editor_state_with_secret_draft());
+    let baseline_security = draft.as_ref().expect("draft").rdp_security.clone();
+    let baseline_display = draft.as_ref().expect("draft").rdp_display.clone();
+
+    for expected in [true, false] {
+        assert!(toggle_connection_editor_flag(
+            &mut draft,
+            ConnectionEditorToggle::RdpSwapControlCommand
+        ));
+        let editor = draft.as_ref().expect("editor remains open");
+        assert_eq!(editor.rdp_swap_control_command, expected);
+        assert_eq!(editor.rdp_security, baseline_security);
+        assert_eq!(editor.rdp_display, baseline_display);
+    }
+}
+
+#[test]
 fn toggle_connection_editor_administrative_session_leaves_nla_alone() {
     let mut draft = Some(connection_editor_state_with_secret_draft());
     let baseline_nla = draft.as_ref().expect("draft").rdp_security.use_nla;
@@ -2510,6 +2528,7 @@ fn connection_editor_state_with_secret_draft() -> ConnectionEditorState {
         rdp_clipboard: Default::default(),
         rdp_redirection: Default::default(),
         rdp_reconnect: Default::default(),
+        rdp_swap_control_command: false,
 
         vnc_security: Default::default(),
         vnc_display: Default::default(),

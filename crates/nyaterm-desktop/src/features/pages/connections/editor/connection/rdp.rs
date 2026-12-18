@@ -620,6 +620,23 @@ fn rdp_session(
         .flex()
         .flex_col()
         .gap_3()
+        // Only macOS puts the Command key where the guest expects Control, so
+        // the switch is offered there alone.
+        .when(cfg!(target_os = "macos"), |this| {
+            this.child(rdp_switch_row(
+                palette,
+                "connection-rdp-swap-control-command",
+                t!("dialog.rdpSwapControlCommand"),
+                Some(t!("dialog.rdpSwapControlCommandDesc").into()),
+                editor.rdp_swap_control_command,
+                cx.listener(|this, _, _, cx| {
+                    this.toggle_connection_editor_flag(
+                        ConnectionEditorToggle::RdpSwapControlCommand,
+                        cx,
+                    )
+                }),
+            ))
+        })
         .when(!editor.uses_mstsc_rdp(), |this| {
             this.child(rdp_switch_row(
                 palette,

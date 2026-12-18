@@ -644,6 +644,7 @@ fn connection_config(session: &MobaSession, username: String) -> ConnectionType 
             clipboard: RdpClipboardSettings::default(),
             redirection: RdpRedirectionSettings::default(),
             reconnect: RdpReconnectSettings::default(),
+            swap_control_command: false,
         },
         MobaProtocol::Telnet => ConnectionType::Telnet {
             host: session.host.clone(),

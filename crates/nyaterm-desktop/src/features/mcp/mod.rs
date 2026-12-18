@@ -632,6 +632,7 @@ mod tests {
                 clipboard: Default::default(),
                 reconnect: Default::default(),
                 redirection: Default::default(),
+                swap_control_command: false,
             })
             .is_none()
         );

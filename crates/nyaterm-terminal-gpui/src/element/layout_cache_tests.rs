@@ -55,6 +55,7 @@ fn current_keyword_layout_key_changes_when_osc133_changes_identical_text() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let mut screen = TerminalScreen::new(30, 2);
@@ -1639,6 +1640,7 @@ fn precomputed_keyword_match_does_not_reuse_plain_pending_row() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let palette = nyaterm_ui::theme_palette("github-dark");
@@ -1699,6 +1701,7 @@ fn stale_keyword_prefix_is_painted_and_not_reused_as_the_final_parse() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: true,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let palette = nyaterm_ui::theme_palette("github-dark");
@@ -1958,6 +1961,7 @@ fn no_wrap_does_not_reuse_output_colors_after_its_wrapped_context_changes() {
         crate::keywords::TerminalKeywordHighlightConfig {
             line_roles: false,
             ansi: nyaterm_ui::theme_palette("github-dark").terminal_ansi,
+            ..Default::default()
         },
     );
     let mut screen = TerminalScreen::new(8, 4);

@@ -19,6 +19,8 @@ use crate::session_config::{
 use crate::ssh_connection::{open_authenticated_ssh_handle, ssh_client_config};
 
 const TEST_TIMEOUT: Duration = Duration::from_secs(10);
+// Both peers perform 4096-bit DH in debug builds. Allow the normal SSH connection budget on busy CI workers.
+const GEX_TEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[cfg(unix)]
 mod proxy_command;
@@ -221,10 +223,13 @@ async fn legacy_profiles_connect_to_gex_only_4096_bit_servers_without_retry() {
         let mut server = TestServer::start(vec![kex::DH_GEX_SHA256]).await;
         server.config.profile = profile;
         server.config.ssh_compatibility_mode = compatibility;
-        let (handle, _) = timeout(TEST_TIMEOUT, open_authenticated_ssh_handle(&server.config))
-            .await
-            .unwrap()
-            .unwrap();
+        let (handle, _) = timeout(
+            GEX_TEST_TIMEOUT,
+            open_authenticated_ssh_handle(&server.config),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert_eq!(server.observations.connections.load(Ordering::SeqCst), 1);
         assert_eq!(
             *server.observations.gex_requests.lock().unwrap(),
@@ -243,10 +248,13 @@ async fn legacy_profiles_prefer_gex_over_group1_when_both_are_available() {
         let mut server = TestServer::start(vec![kex::DH_G1_SHA1, gex]).await;
         server.config.profile = SshSessionProfile::NetworkDevice;
         server.config.ssh_compatibility_mode = true;
-        let (handle, _) = timeout(TEST_TIMEOUT, open_authenticated_ssh_handle(&server.config))
-            .await
-            .unwrap()
-            .unwrap();
+        let (handle, _) = timeout(
+            GEX_TEST_TIMEOUT,
+            open_authenticated_ssh_handle(&server.config),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert_eq!(server.observations.connections.load(Ordering::SeqCst), 1);
         assert_eq!(server.observations.gex_requests.lock().unwrap().len(), 1);
         handle

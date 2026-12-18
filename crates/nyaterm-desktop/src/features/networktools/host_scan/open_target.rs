@@ -1,0 +1,259 @@
+//! Turning an open cell into a session.
+//!
+//! A scan mostly rediscovers devices the user already has connections for, so
+//! clicking an open port first looks for the saved connection that already
+//! dials that address with that connection type. Creating a second connection
+//! for the same host would split later edits between two entries and duplicate
+//! the list, so the prefilled editor is only the fallback.
+
+use std::collections::HashMap;
+use std::net::Ipv4Addr;
+
+use gpui::Context;
+use nyaterm_connections_gpui::models::ConnectionKindTab;
+use nyaterm_core::models::connection_batch::ConnectionBatchKind;
+use nyaterm_core::{ConnectionType, SavedConnection};
+use rust_i18n::t;
+
+use crate::features::NyaTermApp;
+use crate::features::session::SavedConnectionStartOptions;
+
+/// What one open protocol cell stands for.
+#[derive(Clone)]
+pub(in crate::features) struct HostScanTarget {
+    pub ip: Ipv4Addr,
+    /// Name the resolver reported for this address. It only seeds the suggested
+    /// name in the prefilled editor; reuse is decided by address and type alone.
+    pub hostname: Option<String>,
+    pub kind: ConnectionBatchKind,
+    pub port: u16,
+}
+
+/// Open the saved connection for this endpoint, or the prefilled editor.
+///
+/// The session is started without a window on purpose: this runs from the scan
+/// window, and handing focus to a terminal that belongs to another window would
+/// focus nothing. The scan window keeps focus and the new tab appears behind it.
+pub(in crate::features) fn open_target(
+    app: &mut NyaTermApp,
+    target: &HostScanTarget,
+    cx: &mut Context<NyaTermApp>,
+) {
+    if let Some(connection) = matching_saved_connection(app.connection_state.connections(), target)
+    {
+        let name = connection.name.clone();
+        app.continue_saved_connection_start(connection, SavedConnectionStartOptions::default(), cx);
+        app.shell.set_status(
+            t!("networktools.hostScan.openedExisting", name = name.as_str()).to_string(),
+        );
+        cx.notify();
+        return;
+    }
+
+    let kind = ConnectionKindTab::from_batch_kind(target.kind);
+    // A browser connection carries a URL instead of a host and port, so the
+    // seeded field differs by kind.
+    let browser = kind == ConnectionKindTab::Browser;
+    let seed = crate::models::ConnectionEditorSeed {
+        kind,
+        host: (!browser).then(|| target.ip.to_string()),
+        url: browser.then(|| {
+            let scheme = if target.port == 443 { "https" } else { "http" };
+            format!("{scheme}://{}", target.ip)
+        }),
+        port: Some(target.port),
+        name: Some(match target.hostname.as_deref() {
+            Some(hostname) => format!("{hostname} ({})", kind.label()),
+            None => format!("{} ({})", target.ip, kind.label()),
+        }),
+    };
+    app.open_connection_editor_prefilled(seed, cx);
+}
+
+/// The saved connection that already dials the scanned endpoint.
+///
+/// Matching looks at the connection type, the stored address and the port only.
+/// Neither the connection's display name nor the name the scan resolved takes
+/// part, so reuse does not depend on reverse DNS answering. The first match
+/// wins, which is the least surprising choice when a catalog holds several
+/// entries for one endpoint.
+pub(in crate::features) fn matching_saved_connection(
+    connections: &[SavedConnection],
+    target: &HostScanTarget,
+) -> Option<SavedConnection> {
+    let endpoint = (target.kind, target.ip, target.port);
+    connections
+        .iter()
+        .find(|connection| saved_endpoint(&connection.config) == Some(endpoint))
+        .cloned()
+}
+
+/// Name of the saved connection behind every endpoint.
+///
+/// The cells are pure presentation and cannot read the catalog themselves, so
+/// the window builds this once per repaint to decide between "open" and "new".
+/// The key is the same triple [`matching_saved_connection`] compares, and the
+/// first connection for an endpoint wins, so the tooltip can never promise a
+/// different connection than the click opens.
+pub(in crate::features) fn existing_endpoints(
+    connections: &[SavedConnection],
+) -> HashMap<(ConnectionBatchKind, Ipv4Addr, u16), String> {
+    let mut endpoints = HashMap::new();
+    for connection in connections {
+        let Some(endpoint) = saved_endpoint(&connection.config) else {
+            continue;
+        };
+        endpoints
+            .entry(endpoint)
+            .or_insert_with(|| connection.name.clone());
+    }
+    endpoints
+}
+
+/// The connection type, address and port a stored connection dials.
+///
+/// A connection saved with a host name has no address to compare against a
+/// scan result, so it never matches and its cell keeps offering to create a
+/// new connection.
+fn saved_endpoint(config: &ConnectionType) -> Option<(ConnectionBatchKind, Ipv4Addr, u16)> {
+    let (kind, host, port) = match config {
+        ConnectionType::Ssh { host, port, .. }
+        | ConnectionType::Telnet { host, port, .. }
+        | ConnectionType::Rdp { host, port, .. }
+        | ConnectionType::Vnc { host, port, .. }
+        | ConnectionType::Ftp { host, port, .. } => (
+            ConnectionBatchKind::from_config(config),
+            host.as_str(),
+            *port,
+        ),
+        // A browser stores a URL, so its port is the one the URL implies.
+        ConnectionType::Browser { url, .. } => (
+            ConnectionBatchKind::Browser,
+            nyaterm_core::browser::browser_url_host(url)?,
+            browser_port(url),
+        ),
+        // SPICE keeps its address in a secret wrapper this crate cannot read
+        // without pulling in the secrecy API, and the remaining kinds own no
+        // TCP port a scan could have opened.
+        _ => return None,
+    };
+    Some((kind, host.trim().parse().ok()?, port))
+}
+
+/// The port a stored browser URL implies: an explicit one wins over the scheme
+/// default, exactly like a browser would read it.
+fn browser_port(url: &str) -> u16 {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return 0;
+    };
+    let authority = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default()
+        .trim();
+    if let Some((_, port)) = authority.rsplit_once(':')
+        && let Ok(port) = port.parse::<u16>()
+    {
+        return port;
+    }
+    if scheme.eq_ignore_ascii_case("https") {
+        443
+    } else {
+        80
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{browser_port, saved_endpoint};
+    use nyaterm_core::ConnectionType;
+    use nyaterm_core::models::connection_batch::ConnectionBatchKind;
+    use std::net::Ipv4Addr;
+
+    fn config(json: serde_json::Value) -> ConnectionType {
+        serde_json::from_value(json).expect("connection config fixture")
+    }
+
+    /// The key the scan table looks up for one scanned endpoint.
+    fn scanned(
+        kind: ConnectionBatchKind,
+        port: u16,
+    ) -> Option<(ConnectionBatchKind, Ipv4Addr, u16)> {
+        Some((kind, Ipv4Addr::new(10, 0, 0, 5), port))
+    }
+
+    #[test]
+    fn a_saved_connection_on_the_same_address_and_port_matches() {
+        let ssh = config(serde_json::json!({
+            "type": "ssh",
+            "host": "10.0.0.5",
+            "port": 2222,
+            "username": "root",
+        }));
+        assert_eq!(
+            saved_endpoint(&ssh),
+            scanned(ConnectionBatchKind::Ssh, 2222)
+        );
+        // The same address on another port is a different connection.
+        assert_ne!(saved_endpoint(&ssh), scanned(ConnectionBatchKind::Ssh, 22));
+    }
+
+    #[test]
+    fn another_protocol_on_the_same_address_and_port_does_not_match() {
+        let telnet = config(serde_json::json!({
+            "type": "telnet",
+            "host": "10.0.0.5",
+            "port": 22,
+        }));
+        assert_ne!(
+            saved_endpoint(&telnet),
+            scanned(ConnectionBatchKind::Ssh, 22)
+        );
+        assert_eq!(
+            saved_endpoint(&telnet),
+            scanned(ConnectionBatchKind::Telnet, 22)
+        );
+    }
+
+    #[test]
+    fn a_connection_saved_with_a_host_name_has_no_address_to_match() {
+        let ssh = config(serde_json::json!({
+            "type": "ssh",
+            "host": "nas.lan",
+            "port": 22,
+            "username": "root",
+        }));
+        assert_eq!(saved_endpoint(&ssh), None);
+    }
+
+    #[test]
+    fn browser_urls_map_back_to_the_scanned_endpoint() {
+        let browser = config(serde_json::json!({
+            "type": "browser",
+            "url": "https://10.0.0.5/console",
+        }));
+        assert_eq!(
+            saved_endpoint(&browser),
+            scanned(ConnectionBatchKind::Browser, 443)
+        );
+        assert_ne!(
+            saved_endpoint(&browser),
+            scanned(ConnectionBatchKind::Browser, 80)
+        );
+
+        let named = config(serde_json::json!({
+            "type": "browser",
+            "url": "https://nas.lan",
+        }));
+        assert_eq!(saved_endpoint(&named), None);
+    }
+
+    #[test]
+    fn a_browser_url_port_comes_from_the_url_then_the_scheme() {
+        assert_eq!(browser_port("https://10.0.0.5"), 443);
+        assert_eq!(browser_port("http://10.0.0.5/console"), 80);
+        assert_eq!(browser_port("http://10.0.0.5:8080/admin"), 8080);
+        assert_eq!(browser_port("HTTPS://10.0.0.5"), 443);
+        assert_eq!(browser_port("not a url"), 0);
+    }
+}

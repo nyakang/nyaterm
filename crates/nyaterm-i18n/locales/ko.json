@@ -1485,6 +1485,8 @@
     "rdpUseNlaDesc": "연결 시 NLA/CredSSP를 요구합니다. NLA 없는 TLS 연결을 사용하려는 경우에만 끄세요.",
     "rdpAdministrativeSession": "관리 세션 요청",
     "rdpAdministrativeSessionDesc": "관리 세션을 요청합니다. 실제 세션 할당은 서버가 결정합니다.",
+    "rdpSwapControlCommand": "Command와 Control 바꾸기",
+    "rdpSwapControlCommandDesc": "이 RDP 세션 동안 Command를 Control로, Control을 Windows 키로 전송합니다.",
     "rdpWidth": "너비",
     "vncClipboard": "클립보드 사용",
     "vncClipboardDesc": "Latin-1 텍스트 클립보드 업데이트를 동기화합니다.",
@@ -2464,6 +2466,152 @@
     "ungroupedConnections": "그룹 없음"
   },
   "networktools": {
+    "hostScan": {
+      "title": "네트워크 스캔",
+      "panel": {
+        "open": "네트워크 스캔",
+        "openDesc": "서브넷의 활성 호스트와 열린 서비스 검색"
+      },
+      "status": {
+        "running": "스캔 중…",
+        "idle": "중지됨"
+      },
+      "header": {
+        "addTargets": "+ 대상 추가",
+        "start": "스캔",
+        "stop": "중지",
+        "alive": "응답",
+        "probed": "검사",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "pingFirst": "ICMP 로도 확인",
+        "timeout": "포트 제한 시간 (ms)",
+        "targetTimeout": "ICMP 제한 시간 (ms)",
+        "concurrency": "동시 실행 수"
+      },
+      "drawer": {
+        "formTarget": "주소 목록 (한 줄에 하나)\nCIDR·범위·단일 IP 지원",
+        "insertLocalIps": "로컬 NIC IP 삽입",
+        "start": "시작",
+        "cancel": "취소"
+      },
+      "columns": {
+        "ip": "IP 주소",
+        "mac": "MAC",
+        "name": "이름",
+        "deepScan": "정밀 스캔"
+      },
+      "cell": {
+        "closed": "연결 거부 (RST): 호스트는 살아 있음",
+        "filtered": "응답 없음: 방화벽에서 차단되었거나 도달 불가",
+        "pending": "검사 중…"
+      },
+      "name": {
+        "unresolved": "호스트 이름을 확인하지 못했습니다"
+      },
+      "mac": {
+        "unresolved": "이웃 테이블에 항목이 없습니다",
+        "hint": "2계층 다음 홉 주소: 같은 서브넷이면 호스트 자체, 아니면 게이트웨이의 MAC"
+      },
+      "addConnection": "%{protocol} 연결 만들기",
+      "openExisting": "기존 연결 %{name} 열기",
+      "openedExisting": "기존 연결 %{name}을(를) 열었습니다",
+      "deepScan": {
+        "open": "정밀 스캔"
+      },
+      "empty": "아직 응답한 호스트가 없습니다. 서브넷에 장치가 있다면 방화벽에서 차단되었을 수 있으니 대상과 ICMP/포트 설정을 확인하세요."
+    },
+    "portScan": {
+      "title": "포트 스캔",
+      "panel": {
+        "open": "포트 스캔",
+        "openDesc": "편집 가능한 포트 목록으로 단일 호스트를 스캔합니다"
+      },
+      "status": {
+        "running": "스캔 중…",
+        "idle": "중지됨"
+      },
+      "header": {
+        "start": "스캔 시작",
+        "stop": "중지",
+        "editPorts": "포트 편집",
+        "newGroup": "그룹 추가",
+        "ports": "포트 %{count}",
+        "open": "열림",
+        "closed": "닫힘",
+        "filtered": "필터됨",
+        "probed": "시도",
+        "elapsed": "%{ms} ms",
+        "worstCase": "최악 %{seconds}초"
+      },
+      "params": {
+        "timeout": "포트 시간 초과 (ms)",
+        "concurrency": "동시 실행 수",
+        "customPorts": "포트",
+        "showClosed": "닫힘 및 필터됨 표시"
+      },
+      "group": {
+        "common": "일반 포트",
+        "web": "웹 포트",
+        "database": "데이터베이스 포트",
+        "remoteAdmin": "원격 관리",
+        "all": "모든 포트",
+        "custom": "사용자 지정",
+        "fixedHint": "이 그룹의 포트는 편집할 수 없습니다. 모든 포트는 고정된 1-65535 범위이고 사용자 지정은 스캔할 때마다 입력합니다."
+      },
+      "hostPlaceholder": "호스트 이름 또는 IPv4 주소",
+      "custom": {
+        "placeholder": "80, 443, 8000-8100"
+      },
+      "state": {
+        "noPorts": "포트 없음"
+      },
+      "stateLabel": {
+        "open": "열림",
+        "closed": "닫힘",
+        "filtered": "필터됨"
+      },
+      "columns": {
+        "port": "포트",
+        "service": "서비스",
+        "state": "상태",
+        "action": "작업"
+      },
+      "cell": {
+        "open": "열림: 호스트가 핸드셰이크를 완료했습니다",
+        "closed": "닫힘: 호스트가 RST로 응답했습니다",
+        "filtered": "응답 없음: 방화벽에서 필터되었거나 도달할 수 없음",
+        "connect": "연결"
+      },
+      "editor": {
+        "title": "포트 편집",
+        "createTitle": "포트 그룹 추가",
+        "body": "%{group} 그룹만 변경되며 다른 그룹은 그대로 유지됩니다.",
+        "createBody": "새 그룹은 프리셋 뒤에 추가되며 나중에 삭제할 수 있습니다.",
+        "nameLabel": "이름",
+        "namePlaceholder": "그룹 이름",
+        "add": "추가",
+        "addPlaceholder": "포트 또는 범위, 예: 8080, 9000-9010",
+        "save": "저장",
+        "cancel": "취소",
+        "restoreDefaults": "기본값 복원",
+        "deleteGroup": "그룹 삭제",
+        "deleteFailed": "이 그룹은 삭제할 수 없습니다",
+        "nameRequired": "그룹에는 이름이 필요합니다",
+        "nameTaken": "같은 이름의 그룹이 이미 있습니다",
+        "empty": "그룹에는 포트가 하나 이상 필요합니다",
+        "notANumber": "포트 번호가 아닙니다: %{token}",
+        "outOfRange": "포트는 1-65535 범위여야 합니다: %{token}",
+        "reversed": "포트 범위 %{start}-%{end}의 끝 값이 시작 값보다 작습니다"
+      },
+      "all": {
+        "confirmTitle": "65535개 포트 모두 스캔",
+        "confirmBody": "%{count}개 포트, 최악의 경우 약 %{seconds}초가 걸립니다. 각 포트는 실제 연결 시도이며 대상 호스트와 방화벽에 기록될 수 있습니다.",
+        "start": "모든 포트 스캔"
+      },
+      "empty": "아직 열린 포트가 없습니다. 스캔을 시작하거나 \"닫힘 및 필터됨 표시\"를 켜서 모든 시도한 포트를 확인하세요."
+    },
     "common": {
       "panel": {
         "listening": "%{addr}에서 수신 중",
@@ -2591,6 +2739,49 @@
         "timeout": "I/O 시간 제한은 1~255초여야 합니다",
         "idleTimeout": "유휴 시간 제한은 1~65535초여야 합니다",
         "maxConnections": "연결 수는 1~%{max}여야 합니다"
+      }
+    },
+    "ping": {
+      "title": "Ping",
+      "panel": {
+        "open": "Ping",
+        "openDesc": "서브넷의 호스트 도달 가능성을 일괄 스캔",
+        "running": "실행 중…",
+        "stopped": "중지됨"
+      },
+      "header": {
+        "addSubnet": "+ 서브넷 추가",
+        "start": "Ping",
+        "stop": "중지",
+        "continuous": "연속 모드",
+        "reachable": "도달",
+        "timeout": "시간 초과",
+        "total": "합계",
+        "elapsed": "%{ms} ms"
+      },
+      "params": {
+        "count": "횟수",
+        "interval": "간격 (ms)",
+        "timeout": "시간 초과 (ms)",
+        "concurrency": "동시 실행 수",
+        "packetSize": "패킷 크기 (바이트)"
+      },
+      "drawer": {
+        "formTarget": "주소를 한 줄에 하나씩 입력\nCIDR / 범위 / 단일 IP 지원",
+        "insertLocalIps": "로컬 NIC IP 삽입",
+        "start": "시작",
+        "cancel": "취소"
+      },
+      "grid": {
+        "pending": "대기 중",
+        "reachableLow": "< 50 ms",
+        "reachableMid": "50–200 ms",
+        "reachableHigh": "200–500 ms",
+        "unreachable": "도달 불가"
+      },
+      "menu": {
+        "networkScan": "네트워크 스캔",
+        "portScan": "포트 스캔"
       }
     }
   },
@@ -4250,16 +4441,21 @@
     "keywordHighlightBuiltinNote": "개별적으로 켜고 끌 수 있으며 현재 테마에 맞춰 조정됩니다. 사용자 지정 규칙이 이보다 우선합니다.",
     "keywordHighlightBuiltinRules": "내장 규칙",
     "keywordHighlightDarkPalette": "다크 테마 팔레트",
+    "keywordHighlightEnhancedEngineBadge": "확장 엔진",
+    "keywordHighlightEnhancedEngineBadgeHint": "이 패턴은 선형 엔진이 지원하지 않는 구문을 사용하므로 속도가 느린 확장 엔진에서 매칭됩니다.",
     "keywordHighlightImport": "가져오기",
+    "keywordHighlightImportCancelled": "가져오기가 취소되었습니다",
     "keywordHighlightImportDesc": "NyaTerm JSON 파일에서 사용자 지정 강조 규칙을 가져옵니다.",
     "keywordHighlightImportDocs": "문서",
     "keywordHighlightImportFailed": "강조 규칙을 가져오지 못했습니다: %{error}",
     "keywordHighlightImportJson": "JSON",
     "keywordHighlightImportJsonHint": ".json",
     "keywordHighlightImportMergeHint": "동일한 ID를 가진 규칙은 업데이트되고, 새 ID는 추가됩니다.",
+    "keywordHighlightImportSkipped": "%{count}개 건너뜀",
     "keywordHighlightImportSuccess": "%{imported}개 가져옴, %{updated}개 업데이트, 총 %{total}개.",
     "keywordHighlightImportTitle": "강조 규칙 가져오기",
     "keywordHighlightImporting": "가져오는 중…",
+    "keywordHighlightInvalidRegex": "잘못된 정규식",
     "keywordHighlightLightPalette": "라이트 테마 팔레트",
     "keywordHighlightNewRule": "새 규칙",
     "keywordHighlightNoRules": "아직 사용자 지정 규칙이 없습니다. +를 클릭해 추가하세요.",
@@ -4267,6 +4463,10 @@
     "keywordHighlightPatternCount_one": "패턴 %{count}개",
     "keywordHighlightPatternCount_other": "패턴 %{count}개",
     "keywordHighlightPickColor": "색상 선택",
+    "keywordHighlightRegexEngine": "정규식 엔진",
+    "keywordHighlightRegexEngineAuto": "자동(권장)",
+    "keywordHighlightRegexEngineHint": "자동 모드는 먼저 선형 엔진을 사용하고, 선형 엔진이 지원하지 않는 구문에서만 확장 엔진으로 대체합니다. 확장 엔진은 (?<=ERROR) 같은 룩어라운드와 역참조를 지원하지만 선형 엔진보다 느립니다.",
+    "keywordHighlightRegexEngineLinearOnly": "표준 엔진만",
     "keywordHighlightRuleColor": "색상",
     "keywordHighlightRuleName": "규칙 이름",
     "keywordHighlightRuleNamePlaceholder": "예: 내 키워드",
@@ -5230,6 +5430,7 @@
     "readHistoryChanged": "기록이 변경되어 읽기 위치를 조정했습니다. 입력은 계속 일시 중지됩니다.",
     "ruleConflict": "다른 창에서 규칙이 변경되었습니다. 다시 불러온 후 편집하세요.",
     "invalidRulePattern": "규칙 “%{name}”의 패턴 %{line}행: %{error}",
+    "invalidRulePatternNeedsEnhanced": "이 패턴에는 확장 엔진이 필요하지만 현재 엔진 설정에서는 표준 엔진만 사용할 수 있습니다.",
     "invalidRuleColor": "색상은 6자리 16진수여야 합니다.",
     "ruleSessionClosed": "대상 세션이 종료되어 세션 규칙을 저장할 수 없습니다.",
     "ruleInherited": "전역에서 상속",
@@ -5993,6 +6194,7 @@
     "helperExited": "브라우저 프로세스가 예기치 않게 종료되었습니다.",
     "addressPlaceholder": "주소 입력",
     "addressInvalid": "이 주소를 열 수 없습니다: %{error}",
+    "noAddress": "아직 열 주소가 없습니다. 페이지를 다시 시도하거나 주소를 입력하세요.",
     "find": "페이지에서 찾기",
     "findPlaceholder": "이 페이지에서 찾기",
     "findNext": "다음 일치",
@@ -6010,6 +6212,7 @@
     "usageBudget": "예산 %{budget}",
     "budgetEvicted": "내장 페이지 수를 유지하기 위해 가장 오래 사용하지 않은 페이지를 중지했습니다.",
     "errorCertificate": "이 사이트의 인증서를 신뢰할 수 없어(자체 서명, 만료, 이름 불일치) 페이지가 차단되었습니다. 내부 장비라면 연결 설정에서 “신뢰할 수 없는 인증서 허용”을 켜고 저장한 뒤 탭에서 다시 시도하세요.",
+    "errorCertificateSystemTrust": "Linux 내장 브라우저는 시스템 신뢰 저장소로 서버 인증서를 검증합니다. 이 인증서는 신뢰할 수 없거나 주소와 일치하지 않으며, 이 플랫폼에서는 사이트별 예외를 추가할 수 없습니다. 이름이 일치하는 신뢰할 수 있는 CA 발급 인증서를 사용하거나 시스템 브라우저에서 페이지를 여세요.",
     "errorHostNotFound": "호스트 이름을 확인할 수 없습니다. 주소, DNS, 프록시 설정을 확인하세요.",
     "errorCannotConnect": "서버에 연결할 수 없습니다. 연결이 거부, 재설정 또는 종료되었습니다. 장비가 켜져 있고 포트에 접근 가능한지, 그리고 프로토콜도 확인하세요(호스트 이름만이면 https, 80번 포트만 여는 장비는 http:// 명시).",
     "errorTimeout": "연결 시간이 초과되었습니다. 서버가 제때 응답하지 않았습니다.",
