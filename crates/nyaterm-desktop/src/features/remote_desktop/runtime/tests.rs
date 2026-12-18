@@ -1153,6 +1153,19 @@ fn modifier_transitions_press_in_order_release_in_reverse_and_toggle_capslock() 
 }
 
 #[test]
+fn saved_command_exchange_only_affects_macos_sessions() {
+    let mut config =
+        crate::models::session::RdpLaunchConfig::new(fit_window_rdp_config("keys"), true);
+    assert!(config.swap_control_command);
+    assert_eq!(
+        config.swaps_control_and_command(),
+        cfg!(target_os = "macos")
+    );
+    config.swap_control_command = false;
+    assert!(!config.swaps_control_and_command());
+}
+
+#[test]
 fn command_control_exchange_swaps_the_platform_and_control_modifiers() {
     let command = Modifiers {
         platform: true,
