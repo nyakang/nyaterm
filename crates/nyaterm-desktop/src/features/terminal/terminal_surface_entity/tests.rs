@@ -4998,6 +4998,23 @@ fn reading_master_switch_rejects_in_flight_results_and_can_restart() {
 }
 
 #[test]
+fn switching_regex_policy_invalidates_the_highlight_generation_once() {
+    use nyaterm_core::regex_engine::RegexEnginePolicy;
+    let mut cx = TestAppContext::single();
+    let surface = cx.new(|_| TerminalSurface::new("engine-policy"));
+    surface.update(&mut cx, |surface, cx| {
+        let original = surface.cached_keyword_config_key();
+        let generation = surface.keyword_highlight_generation;
+        assert!(surface.set_keyword_engine_policy(RegexEnginePolicy::LinearOnly, cx));
+        assert_ne!(surface.cached_keyword_config_key(), original);
+        assert!(!surface.set_keyword_engine_policy(RegexEnginePolicy::LinearOnly, cx));
+        assert_eq!(surface.keyword_highlight_generation, generation + 1);
+        assert!(surface.set_keyword_engine_policy(RegexEnginePolicy::Auto, cx));
+        assert_eq!(surface.cached_keyword_config_key(), original);
+    });
+}
+
+#[test]
 fn reading_highlight_fingerprint_is_reused_until_rules_or_match_config_change() {
     let mut cx = TestAppContext::single();
     let surface = cx.new(|_| TerminalSurface::new("fingerprint"));

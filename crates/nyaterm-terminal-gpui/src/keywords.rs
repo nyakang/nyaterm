@@ -1736,14 +1736,12 @@ fn compile_keyword_regex_alternatives(
                 priority,
             }),
             Err(error) => {
-                // A pattern that no engine accepts stays out of the layer. The
-                // rule editor reports the same error to the user, so the
-                // pattern is never dropped silently.
-                tracing::warn!(
-                    rule_id = %rule.id,
-                    pattern = %alt,
-                    error = %error.message,
-                    "keyword highlight pattern was rejected by every engine"
+                // Compiler diagnostics may repeat the user's expression. Keep
+                // them in the editor and log only non-sensitive categories.
+                tracing::debug!(
+                    engine = ?error.engine,
+                    needs_enhanced = error.needs_enhanced,
+                    "keyword highlight pattern skipped"
                 );
             }
         }
