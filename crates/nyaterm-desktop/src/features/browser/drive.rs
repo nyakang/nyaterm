@@ -84,7 +84,11 @@ impl NyaTermApp {
     /// everything GPUI itself paints. The desktop hides it while a dialog, a
     /// popup, or an overlay such as quick switch is up instead of trying to
     /// paint over it.
-    fn browser_surface_obscured(&mut self, dialog: bool, cx: &mut Context<Self>) -> bool {
+    pub(in crate::features) fn browser_surface_obscured(
+        &mut self,
+        dialog: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
         dialog || self.root_overlay_visibility(cx).obscures_native_surface()
     }
 
