@@ -485,6 +485,10 @@ impl SecurityFeatureState {
         self.unlock.error.as_deref()
     }
 
+    pub(in crate::features) fn pending_unlock_action(&self) -> Option<&SecurityUnlockAction> {
+        self.unlock.pending_action.as_ref()
+    }
+
     pub(in crate::features) fn set_pending_unlock_action(
         &mut self,
         action: Option<SecurityUnlockAction>,
