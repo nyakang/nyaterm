@@ -1743,6 +1743,13 @@ impl SftpService {
             let remote_path_bytes = remote_file_path_bytes(&codec, &remote_path)?;
             let session = factory.open().await?;
             let result = async {
+                let target = editor_save_target(&session.sftp, remote_path_bytes.clone()).await?;
+                let target_display = if target == remote_path_bytes {
+                    remote_path.display_path.clone()
+                } else {
+                    codec.decode_path_lossy(&target)
+                };
+                let remote_path_bytes = target;
                 let mut temporary_path = remote_path_bytes.clone();
                 temporary_path.extend_from_slice(
                     format!(".nyaterm-edit-{}", uuid::Uuid::new_v4().simple()).as_bytes(),
@@ -1842,7 +1849,7 @@ impl SftpService {
                     // metadata check above narrow the race to this replacement operation.
                     let backup_suffix =
                         format!(".nyaterm-backup-{}", uuid::Uuid::new_v4().simple());
-                    let backup_path = format!("{}{backup_suffix}", remote_path.display_path);
+                    let backup_path = format!("{target_display}{backup_suffix}");
                     let mut backup_path_bytes = remote_path_bytes.clone();
                     backup_path_bytes.extend_from_slice(backup_suffix.as_bytes());
                     let used_backup = match session
@@ -3221,6 +3228,19 @@ fn editor_save_error(
     let category = sftp_error_category(&error);
     tracing::error!(stage, category, "SFTP editor save failed");
     error.context(format!("Remote save failed during {stage} ({category})"))
+}
+
+/// Saving replaces the file by renaming a temporary copy over it. Renaming over
+/// a symbolic link would replace the link itself with a regular file, so the
+/// save goes to the file the link resolves to instead.
+async fn editor_save_target(sftp: &SftpSession, path: Vec<u8>) -> anyhow::Result<Vec<u8>> {
+    match sftp.symlink_metadata_bytes(path.clone()).await {
+        Ok(attrs) if attrs.file_type() == russh_sftp::protocol::FileType::Symlink => sftp
+            .canonicalize_bytes(path)
+            .await
+            .map_err(|error| editor_save_error("resolve symbolic link", error)),
+        _ => Ok(path),
+    }
 }
 
 fn posix_rename_unsupported(error: &russh_sftp::client::error::Error) -> bool {

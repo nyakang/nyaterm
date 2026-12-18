@@ -14,6 +14,8 @@ use std::sync::{Arc, Mutex};
 #[derive(Default)]
 pub(super) struct MockFiles {
     pub(super) files: HashMap<String, Vec<u8>>,
+    /// Symbolic links, by path, to the path they point at.
+    links: HashMap<String, String>,
     attributes: HashMap<String, FileAttributes>,
     temporary_owner: Option<(u32, u32)>,
     deny_chown: bool,
@@ -44,6 +46,14 @@ fn ok(id: u32) -> Status {
     }
 }
 
+fn follow(files: &MockFiles, path: &str) -> String {
+    files
+        .links
+        .get(path)
+        .cloned()
+        .unwrap_or_else(|| path.to_string())
+}
+
 fn rename(
     files: &mut MockFiles,
     source: &str,
@@ -63,6 +73,8 @@ fn rename(
         return Err(StatusCode::Failure);
     }
     let content = files.files.remove(source).ok_or(StatusCode::NoSuchFile)?;
+    // Renaming over a symbolic link replaces the link, not the file it points at.
+    files.links.remove(target);
     files.files.insert(target.to_string(), content);
     let attrs = files.attributes.remove(source).unwrap();
     files.attributes.insert(target.to_string(), attrs);
@@ -99,6 +111,7 @@ impl russh_sftp::server::Handler for Peer {
     ) -> Result<Handle, Self::Error> {
         let filename = std::str::from_utf8(filename.as_bytes()).unwrap().to_owned();
         let mut files = self.files.lock().unwrap();
+        let filename = follow(&files, &filename);
         if flags.contains(OpenFlags::CREATE) && !files.files.contains_key(&filename) {
             files.files.insert(filename.clone(), Vec::new());
             let (uid, gid) = files.temporary_owner.unwrap_or((1000, 1000));
@@ -165,7 +178,27 @@ impl russh_sftp::server::Handler for Peer {
     }
 
     async fn lstat(&mut self, id: u32, path: SftpString) -> Result<Attrs, Self::Error> {
+        let name = std::str::from_utf8(path.as_bytes()).unwrap();
+        if let Some(target) = self.files.lock().unwrap().links.get(name) {
+            return Ok(Attrs {
+                id,
+                attrs: FileAttributes {
+                    size: Some(target.len() as u64),
+                    permissions: Some(0o120777),
+                    ..FileAttributes::empty()
+                },
+            });
+        }
         self.stat(id, path).await
+    }
+
+    async fn realpath(&mut self, id: u32, path: SftpString) -> Result<Name, Self::Error> {
+        let path = std::str::from_utf8(path.as_bytes()).unwrap();
+        let resolved = follow(&self.files.lock().unwrap(), path);
+        Ok(Name {
+            id,
+            files: vec![File::dummy(resolved)],
+        })
     }
 
     async fn opendir(&mut self, id: u32, path: SftpString) -> Result<Handle, Self::Error> {
@@ -195,6 +228,7 @@ impl russh_sftp::server::Handler for Peer {
     async fn stat(&mut self, id: u32, path: SftpString) -> Result<Attrs, Self::Error> {
         let path = std::str::from_utf8(path.as_bytes()).unwrap().to_owned();
         let files = self.files.lock().unwrap();
+        let path = follow(&files, &path);
         let content = files.files.get(&path).ok_or(StatusCode::NoSuchFile)?;
         Ok(Attrs {
             id,
@@ -378,6 +412,45 @@ fn editor_save_uses_atomic_replacement_when_available() {
     assert_eq!(files.files["/file.txt"], b"new content");
     assert!(files.atomic_replace);
     assert_eq!(files.files.len(), 1);
+}
+
+#[test]
+fn editor_save_through_a_symbolic_link_keeps_the_link() {
+    for supports_posix_rename in [true, false] {
+        let (service, files) = seeded_service(supports_posix_rename);
+        files
+            .lock()
+            .unwrap()
+            .links
+            .insert("/link.txt".into(), "/file.txt".into());
+        let revision = RemoteTextRevision::from_bytes(
+            b"old",
+            RemoteTextMetadata {
+                size: 3,
+                modified_at: Some(1),
+            },
+        );
+        let result = service
+            .write_text_document_path(
+                &RemoteFilePath {
+                    mtp_object: None,
+                    display_path: "/link.txt".into(),
+                    raw_path_token: None,
+                },
+                "new content",
+                Some(revision),
+                false,
+            )
+            .unwrap();
+        assert!(matches!(result, RemoteTextWriteResult::Saved { .. }));
+        let files = files.lock().unwrap();
+        assert_eq!(
+            files.links.get("/link.txt").map(String::as_str),
+            Some("/file.txt")
+        );
+        assert_eq!(files.files["/file.txt"], b"new content");
+        assert_eq!(files.files.len(), 1);
+    }
 }
 
 #[test]
