@@ -37,7 +37,7 @@ pub fn ping_one(target: &str, timeout_ms: u64, data_size: u32) -> Result<Option<
 #[cfg(target_os = "windows")]
 #[allow(non_snake_case, dead_code)]
 mod icmp_ffi {
-    use super::*;
+    use super::{Ipv4Addr, io};
     use std::net::ToSocketAddrs;
     use std::ptr;
 
@@ -163,7 +163,7 @@ mod icmp_ffi {
 
 #[cfg(unix)]
 mod unix_icmp {
-    use super::*;
+    use super::{Ipv4Addr, io};
     use std::net::ToSocketAddrs;
     use std::time::Instant;
 
