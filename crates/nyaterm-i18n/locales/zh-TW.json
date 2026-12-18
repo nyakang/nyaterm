@@ -4662,7 +4662,7 @@
     "terminalTaskbarFlash": "背景響鈴時閃爍工作列圖示",
     "terminalTaskbarFlashDesc": "視窗位於背景時，終端機響鈴會讓工作列圖示閃爍。",
     "scrollbackLines": "捲動緩衝區 (行)",
-    "scrollbackLinesDesc": "保留在記憶體中以供向上滾動的行數。",
+    "scrollbackLinesDesc": "設為 inf (∞) 表示無限制。持續輸出會增加記憶體用量。",
     "search": "搜尋",
     "searchEngineActions": "更多操作",
     "security": "安全",

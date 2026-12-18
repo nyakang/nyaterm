@@ -4662,7 +4662,7 @@
     "terminalTaskbarFlash": "后台响铃时闪烁任务栏图标",
     "terminalTaskbarFlashDesc": "窗口处于后台时，终端响铃会让任务栏图标闪烁。",
     "scrollbackLines": "回滚缓冲区 (行)",
-    "scrollbackLinesDesc": "保留在内存中以供向上滚动的行数。",
+    "scrollbackLinesDesc": "设为 inf (∞) 表示无限。持续输出会增加内存占用。",
     "search": "搜索",
     "searchEngineActions": "更多操作",
     "security": "安全",

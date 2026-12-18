@@ -16,10 +16,7 @@ use std::time::{Duration, Instant};
 
 impl NyaTermApp {
     pub(in crate::features) fn terminal_scrollback_line_limit(&self) -> usize {
-        self.settings
-            .summary()
-            .terminal_scrollback_lines
-            .clamp(100, 100_000) as usize
+        self.settings.summary().terminal_scrollback_limit()
     }
     pub(in crate::features) fn sync_terminal_scrollback_limits(&mut self) {
         let limit = self.terminal_scrollback_line_limit();

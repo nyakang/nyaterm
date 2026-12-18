@@ -4662,7 +4662,7 @@
     "terminalTaskbarFlash": "ベルでタスクバーのアイコンを点滅",
     "terminalTaskbarFlashDesc": "ウィンドウが背面にあるときに端末のベルが鳴るとアイコンが点滅します。",
     "scrollbackLines": "スクロールバック（行）",
-    "scrollbackLinesDesc": "上にスクロールするためにメモリに保持する行数。",
+    "scrollbackLinesDesc": "inf (∞) にすると無制限になります。出力が増えるとメモリ使用量も増加します。",
     "search": "検索",
     "searchEngineActions": "その他のアクション",
     "security": "セキュリティ",
