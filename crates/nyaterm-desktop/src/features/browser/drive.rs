@@ -14,7 +14,6 @@ use gpui::{Context, Window};
 use nyaterm_browser::{
     BrowserCommand, BrowserHelper, PROTOCOL_VERSION, PhysicalRect, SpawnOptions,
 };
-#[cfg(windows)]
 use nyaterm_ui::NyaDialogWindowExt as _;
 use raw_window_handle::RawWindowHandle;
 use rust_i18n::t;
@@ -33,7 +32,6 @@ const PLACEHOLDER_BOUNDS: PhysicalRect = PhysicalRect::new(0, 0, 1024, 720);
 /// explicit failure; only a user retry may start another credential read.
 const CREDENTIAL_WAIT_LIMIT: Duration = Duration::from_secs(5);
 
-#[cfg(any(windows, test))]
 #[derive(Clone, PartialEq, Eq)]
 struct SurfaceContext {
     active: Option<String>,
@@ -42,7 +40,6 @@ struct SurfaceContext {
     scale_milli: u32,
 }
 
-#[cfg(any(windows, test))]
 #[derive(Default)]
 pub(super) struct SurfaceSchedule {
     context: Option<SurfaceContext>,
@@ -50,7 +47,6 @@ pub(super) struct SurfaceSchedule {
     pending: Option<(u64, bool)>,
 }
 
-#[cfg(any(windows, test))]
 impl SurfaceSchedule {
     fn request(&mut self, context: SurfaceContext, force: bool) -> Option<(u64, bool)> {
         let changed = self.context.as_ref() != Some(&context);
@@ -82,8 +78,17 @@ impl SurfaceSchedule {
 }
 
 impl NyaTermApp {
+    /// Whether something the page cannot paint under currently covers it.
+    ///
+    /// The page is a native child window on every platform, so it sits above
+    /// everything GPUI itself paints. The desktop hides it while a dialog, a
+    /// popup, or an overlay such as quick switch is up instead of trying to
+    /// paint over it.
+    fn browser_surface_obscured(&mut self, dialog: bool, cx: &mut Context<Self>) -> bool {
+        dialog || self.root_overlay_visibility(cx).obscures_native_surface()
+    }
+
     /// Root state changes and layout changes share one pending foreground drive.
-    #[cfg(windows)]
     pub(in crate::features) fn schedule_browser_surface_sync(
         &mut self,
         window: &mut Window,
@@ -92,7 +97,6 @@ impl NyaTermApp {
         self.request_browser_surface_sync(window, false, cx);
     }
 
-    #[cfg(windows)]
     pub(super) fn request_browser_surface_sync(
         &mut self,
         window: &mut Window,
@@ -114,10 +118,11 @@ impl NyaTermApp {
         });
         let dialog =
             window.has_active_nya_dialog(cx) || nyaterm_ui::nya_popup_is_active(window, cx);
+        let obscured = self.browser_surface_obscured(dialog, cx);
         let context = SurfaceContext {
             active,
             visible: window.is_visible() && browser_active,
-            obscured: self.native_rdp_overlay_state(dialog, cx).obscured,
+            obscured,
             scale_milli: (window.scale_factor() * 1000.).round().clamp(100., 5000.) as u32,
         };
         let Some((token, urgent)) = self.browser.surface_schedule.request(context, force) else {
@@ -138,7 +143,6 @@ impl NyaTermApp {
         }
     }
 
-    #[cfg(windows)]
     fn apply_browser_surface_sync(
         &mut self,
         token: u64,
@@ -152,7 +156,7 @@ impl NyaTermApp {
         // that was closed, switched away from, or covered in the meantime.
         let dialog =
             window.has_active_nya_dialog(cx) || nyaterm_ui::nya_popup_is_active(window, cx);
-        let obscured = self.native_rdp_overlay_state(dialog, cx).obscured;
+        let obscured = self.browser_surface_obscured(dialog, cx);
         if self.drive_browser_tabs(window, obscured, cx) {
             cx.notify();
         }
@@ -255,14 +259,14 @@ impl NyaTermApp {
 
     /// Ensures every tab has a live helper and a correct viewport.
     ///
-    /// Driven from the shared frame event on every platform that hosts a
-    /// webview; Wayland builds never call it, so the driver is kept
-    /// type-checked there without being reachable.
+    /// Driven from the shared frame event on every platform that can parent a
+    /// native webview. A Wayland build has no parent handle, so the call
+    /// returns immediately there, but the driver stays type-checked.
     #[cfg_attr(
         not(any(windows, target_os = "macos", target_os = "linux")),
         allow(
             dead_code,
-            reason = "the native frame hook is Windows-only; keep the driver type-checked elsewhere"
+            reason = "platforms without native children never reach the surface driver"
         )
     )]
     pub(in crate::features) fn drive_browser_tabs(
@@ -296,8 +300,9 @@ impl NyaTermApp {
         let mut dirty = false;
         let mut pending_commands = Vec::new();
         // Shortcuts taken from the page are acted on after the loop: switching
-        // or closing a tab mutates the very map being iterated.
-        let mut shortcuts: Vec<(u32, u32)> = Vec::new();
+        // or closing a tab mutates the very map being iterated. The owning tab
+        // travels with the key so the keyboard can be taken back from that page.
+        let mut shortcuts: Vec<(String, u32, u32)> = Vec::new();
         for id in ids {
             let is_active = active.as_deref()
                 == Some(WorkspaceTabId::Browser(id.clone()).layout_key().as_str());
@@ -306,7 +311,11 @@ impl NyaTermApp {
                 continue;
             };
             let now = Instant::now();
-            shortcuts.extend(std::mem::take(&mut tab.pending_accelerators));
+            shortcuts.extend(
+                std::mem::take(&mut tab.pending_accelerators)
+                    .into_iter()
+                    .map(|(key, modifiers)| (id.clone(), key, modifiers)),
+            );
             // Do not silently downgrade an unanswered credential read to an
             // unauthenticated navigation.
             if tab.credentials_pending
@@ -477,7 +486,7 @@ impl NyaTermApp {
         // A page with focus owns the keyboard, so these arrive here instead of
         // the keymap. Running the same actions keeps the shortcut behaving the
         // same whether a terminal or a web console is in front.
-        for (key, modifiers) in shortcuts {
+        for (id, key, modifiers) in shortcuts {
             // The helper took this combination from the page because it is in
             // the application's owned set. Resolve it through the same keymap a
             // terminal key would use, so a rebound shortcut runs its configured
@@ -486,10 +495,10 @@ impl NyaTermApp {
             if let Some(invocation) = crate::shortcuts::resolve_accelerator(key, modifiers, cx) {
                 // Whatever the action does, the application is about to need the
                 // keyboard: the quick switch opens a text field, a menu takes
-                // arrows, and a dialog takes everything. The page still holds the
-                // Win32 focus at this point, so an overlay opened without this
-                // would receive no keystrokes at all.
-                focus_browser_chrome(window);
+                // arrows, and a dialog takes everything. The page still holds
+                // the platform focus at this point, so an overlay opened without
+                // this would receive no keystrokes at all.
+                self.take_keyboard_before_shortcut(&id, window);
                 self.execute_shortcut_invocation(invocation, window, cx);
             }
         }
@@ -497,6 +506,34 @@ impl NyaTermApp {
             cx.notify();
         }
         dirty
+    }
+
+    /// Puts the keyboard where the shortcut's action needs it.
+    ///
+    /// Windows moves the focus to the application window synchronously. The
+    /// other hosts are asked over the protocol instead: Linux moves the X input
+    /// focus back to the parent, which is asynchronous but still lands well
+    /// before the next keystroke. A host that never advertised `focus_release`
+    /// is left alone, so an older helper is not sent a command it cannot decode.
+    fn take_keyboard_before_shortcut(&self, id: &str, window: &Window) {
+        #[cfg(windows)]
+        {
+            let _ = id;
+            focus_browser_chrome(window);
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = window;
+            let Some(tab) = self.browser.get(id) else {
+                return;
+            };
+            if !tab.focus_release_supported {
+                return;
+            }
+            if let Some(helper) = tab.helper.as_ref() {
+                let _ = helper.send(BrowserCommand::Blur);
+            }
+        }
     }
 }
 
