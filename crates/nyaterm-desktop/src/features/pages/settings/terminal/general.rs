@@ -60,7 +60,7 @@ impl SettingsPanel {
                                 palette,
                                 self.content_width,
                                 t!("settings.scrollbackLines"),
-                                None,
+                                Some(SharedString::from(t!("settings.scrollbackLinesDesc"))),
                                 self.existing_number_input_box(
                                     "settings.number.terminal-scrollback-lines",
                                 ),

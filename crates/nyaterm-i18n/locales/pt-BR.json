@@ -4662,7 +4662,7 @@
     "terminalTaskbarFlash": "Piscar o ícone na barra de tarefas",
     "terminalTaskbarFlashDesc": "Piscar o ícone quando a campainha tocar com a janela em segundo plano.",
     "scrollbackLines": "Rolagem (linhas)",
-    "scrollbackLinesDesc": "Número de linhas mantidas na memória para rolagem para cima.",
+    "scrollbackLinesDesc": "Use inf (∞) para histórico ilimitado. O uso de memória aumenta com a saída acumulada.",
     "search": "Pesquisar",
     "searchEngineActions": "Mais ações",
     "security": "Segurança",

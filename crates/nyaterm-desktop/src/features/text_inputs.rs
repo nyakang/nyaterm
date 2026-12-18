@@ -722,6 +722,15 @@ impl NyaTermApp {
     }
 
     fn apply_settings_number_input(&mut self, id: &str, text: &str, cx: &mut Context<Self>) {
+        if id == "terminal-scrollback-lines" {
+            let text = text.trim();
+            if text == "∞" || text.eq_ignore_ascii_case("inf") {
+                self.set_terminal_scrollback_lines(0, cx);
+            } else if let Some(lines) = parse_u32_input(text) {
+                self.set_terminal_scrollback_lines(lines.max(100), cx);
+            }
+            return;
+        }
         let Some(value) = parse_u32_input(text) else {
             return;
         };
@@ -732,7 +741,6 @@ impl NyaTermApp {
                 self.set_duplicate_session_command_delay(value, cx)
             }
             "idle-lock-minutes" => self.set_idle_lock_minutes(value, cx),
-            "terminal-scrollback-lines" => self.set_terminal_scrollback_lines(value, cx),
             "terminal-keep-alive-interval" => self.set_terminal_keep_alive_interval(value, cx),
             "remote-stats-interval" => self.set_remote_stats_interval(value, cx),
             "gpu-monitor-interval" => self.set_gpu_monitor_interval(value, cx),
