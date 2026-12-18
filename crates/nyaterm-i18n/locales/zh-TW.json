@@ -2614,6 +2614,8 @@
     },
     "common": {
       "panel": {
+        "servicesSection": "檔案服務",
+        "toolsSection": "網路診斷",
         "listening": "正在監聽 %{addr}",
         "notRunning": "未執行",
         "configure": "設定",

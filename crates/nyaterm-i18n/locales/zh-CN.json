@@ -2614,6 +2614,8 @@
     },
     "common": {
       "panel": {
+        "servicesSection": "文件服务",
+        "toolsSection": "网络诊断",
         "listening": "正在监听 %{addr}",
         "notRunning": "未运行",
         "configure": "配置",
