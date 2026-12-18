@@ -1017,7 +1017,7 @@ fn tab_actions_submenu_host(
         trigger
     };
     div()
-        .h(px(28.))
+        .h(gpui::rems(1.875))
         .w_full()
         .flex_none()
         .child(hosted)
@@ -1154,13 +1154,13 @@ mod shared_row_tests {
         cx.simulate_mouse_move(gpui::point(px(500.), px(500.)), None, Default::default());
         hovers.set(0);
         let disabled = cx.debug_bounds("submenu-disabled").unwrap();
-        assert_eq!(disabled.size.height, px(28.));
+        assert_eq!(disabled.size.height, px(30.));
         cx.simulate_mouse_move(disabled.center(), None, Default::default());
         cx.simulate_click(disabled.center(), Default::default());
         assert_eq!(clicks.get(), 0);
         assert_eq!(hovers.get(), 0);
         let enabled = cx.debug_bounds("submenu-enabled").unwrap();
-        assert_eq!(enabled.size.height, px(28.));
+        assert_eq!(enabled.size.height, px(30.));
         cx.simulate_mouse_move(enabled.center(), None, Default::default());
         cx.simulate_click(enabled.center(), Default::default());
         assert_eq!(clicks.get(), 1);

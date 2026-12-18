@@ -195,7 +195,7 @@ impl NyaTermApp {
                 } else {
                     palette.surface
                 }))
-                .text_size(px(11.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.text))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -293,7 +293,7 @@ impl NyaTermApp {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_dimmed))
                             .hover(|this| {
                                 this.bg(rgb(palette.surface_elevated))
@@ -361,7 +361,7 @@ impl NyaTermApp {
                         .bg(rgb(palette.surface_elevated))
                         .shadow_lg()
                         .font_family(crate::features::shell::gpui_code_font_family())
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text))
                         .whitespace_normal()
                         .child(
@@ -390,7 +390,7 @@ impl NyaTermApp {
                             .flex()
                             .items_center()
                             .gap_1()
-                            .text_size(px(10.))
+                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                             .font_weight(FontWeight(600.))
                             .text_color(rgb(palette.text_dimmed))
                             .child(
@@ -403,7 +403,7 @@ impl NyaTermApp {
                     )
                     .child(
                         div()
-                            .text_size(px(10.))
+                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                             .text_color(rgb(palette.text_dimmed))
                             .child(format!("{} {match_label}", state.items.len())),
                     ),
@@ -426,7 +426,7 @@ impl NyaTermApp {
                     .border_color(rgb(palette.border))
                     .flex()
                     .items_center()
-                    .text_size(px(10.))
+                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                     .text_color(rgb(palette.text_dimmed))
                     .child(footer),
             )

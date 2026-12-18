@@ -130,7 +130,7 @@ impl NyaTermApp {
                                     .child(
                                         div()
                                             .min_w_0()
-                                            .text_size(px(12.))
+                                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                             .text_color(rgb(palette.text))
                                             .child(truncate_preview(
                                                 &credential_autofill_target_display_name(
@@ -146,7 +146,7 @@ impl NyaTermApp {
                                                 .px(px(4.))
                                                 .rounded(px(3.))
                                                 .bg(rgb(palette.hover))
-                                                .text_size(px(9.))
+                                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                                 .text_color(rgb(palette.accent))
                                                 .child(t!("credentialAutofill.otpBadge")),
                                         )
@@ -154,7 +154,7 @@ impl NyaTermApp {
                             )
                             .child(
                                 div()
-                                    .text_size(px(10.))
+                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                     .text_color(rgb(palette.text_dimmed))
                                     .child(truncate_preview(
                                         credential_autofill_target_subtitle(credential),
@@ -195,7 +195,7 @@ impl NyaTermApp {
                             .flex()
                             .items_center()
                             .gap_1()
-                            .text_size(px(10.))
+                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                             .font_weight(FontWeight(600.))
                             .text_color(rgb(palette.text_dimmed))
                             .child(
@@ -209,7 +209,7 @@ impl NyaTermApp {
                     .child(
                         div()
                             .ml_auto()
-                            .text_size(px(10.))
+                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                             .text_color(rgb(palette.text_dimmed))
                             .child(format!("{}", state.matches.len())),
                     ),
@@ -224,7 +224,7 @@ impl NyaTermApp {
                     .border_color(rgb(palette.border))
                     .flex()
                     .items_center()
-                    .text_size(px(10.))
+                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                     .text_color(rgb(palette.text_dimmed))
                     .child(footer),
             )

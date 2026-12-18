@@ -112,13 +112,13 @@ impl SettingsPanel {
                             .gap_2()
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                                     .text_color(gpui::rgb(palette.text))
                                     .child(t!("settings.recordingPathTemplate")),
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.))
+                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                     .text_color(gpui::rgb(palette.text_dimmed))
                                     .child(t!("settings.recordingPathTemplateDesc")),
                             )

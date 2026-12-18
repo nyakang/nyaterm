@@ -91,6 +91,58 @@ impl ThemePalette {
         relative_luminance(self.bg) < 0.5
     }
 
+    /// True when the palette intentionally enforces WCAG 3:1+ non-text border contrast.
+    pub fn is_high_contrast(self) -> bool {
+        contrast_ratio(self.border, self.bg) >= 3.0
+    }
+
+    /// Subtle structural hairline (title bar, activity rail, tab dividers) that
+    /// avoids harsh steel grid lines on light palettes while preserving high-contrast themes.
+    pub fn hairline_border_rgba(self) -> u32 {
+        let alpha = if self.is_high_contrast() {
+            0xff
+        } else if self.is_dark() {
+            0xa6
+        } else {
+            0x78
+        };
+        (self.border << 8) | alpha
+    }
+
+    /// Outer stroke for grouped preference cards and elevated containers.
+    pub fn card_border_rgba(self) -> u32 {
+        let alpha = if self.is_high_contrast() {
+            0xff
+        } else if self.is_dark() {
+            0x80
+        } else {
+            0x66
+        };
+        (self.border << 8) | alpha
+    }
+
+    /// Low-noise internal divider between adjacent rows inside a card or list.
+    pub fn divider_border_rgba(self) -> u32 {
+        let alpha = if self.is_high_contrast() {
+            0xcc
+        } else if self.is_dark() {
+            0x59
+        } else {
+            0x45
+        };
+        (self.border << 8) | alpha
+    }
+
+    /// Resting stroke for inputs, selects, and popovers. Softens steel-blue light
+    /// borders slightly toward the surface while leaving high-contrast palettes intact.
+    pub fn control_border_rgb(self) -> u32 {
+        if self.is_dark() || self.is_high_contrast() {
+            self.border
+        } else {
+            blend_rgb(self.border, self.surface, 0.28)
+        }
+    }
+
     /// The single background token for every input surface: single-line and
     /// multi-line text fields, password and search fields, number fields, and
     /// select triggers.

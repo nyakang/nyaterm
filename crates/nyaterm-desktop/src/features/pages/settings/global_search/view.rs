@@ -71,7 +71,7 @@ impl RenderOnce for SearchAnchor {
             .when_some(notice, |el, label| {
                 el.child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .pb_2()
                         .child(t!("settings.globalSearch.revealHint", name = label)),
@@ -256,13 +256,13 @@ impl SettingsPanel {
                     }))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(entry.path.clone()),
                     )
                     .child(
                         div()
-                            .text_size(px(14.))
+                            .text_size(nyaterm_ui::typography::UI_BODY_REMS)
                             .text_color(rgb(palette.text))
                             .child(entry.label.clone()),
                     )
@@ -270,7 +270,7 @@ impl SettingsPanel {
                         row.child(
                             div()
                                 .mt_1()
-                                .text_size(px(12.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .text_color(rgb(palette.text_muted))
                                 .child(entry.description.clone()),
                         )

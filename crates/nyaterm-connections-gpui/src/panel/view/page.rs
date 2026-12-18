@@ -100,13 +100,13 @@ pub(crate) fn connections_panel(
                 .gap_2()
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(empty_connections_label),
                 )
                 .child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_dimmed))
                         .child(empty_connections_hint),
                 ),
@@ -116,7 +116,7 @@ pub(crate) fn connections_panel(
             div()
                 .px_4()
                 .py_8()
-                .text_size(px(11.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.text_dimmed))
                 .child(no_results_label),
         );
@@ -237,7 +237,7 @@ pub(crate) fn connections_panel(
                                     .h(px(28.))
                                     .flex()
                                     .items_center()
-                                    .text_size(px(11.))
+                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                     .text_color(rgb(palette.text_dimmed))
                                     .child(empty_group_label.clone()),
                             ),
@@ -404,7 +404,7 @@ fn connection_import_report_banner(
         .id("connection-import-report-toggle")
         .flex_none()
         .cursor_pointer()
-        .text_size(px(10.))
+        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
         .text_color(rgb(palette.link))
         .child(toggle_label)
         .on_click(cx.listener(|panel, _, _, cx| {
@@ -454,7 +454,7 @@ fn connection_import_report_banner(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text))
                         .child(summary),
                 )
@@ -519,13 +519,13 @@ fn import_report_section(palette: ThemePalette, label: String, names: &[String])
         .gap_1()
         .child(
             div()
-                .text_size(px(10.))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_muted))
                 .child(label),
         )
         .children(names.iter().map(|name| {
             div()
-                .text_size(px(10.))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_dimmed))
                 .child(SharedString::from(name.clone()))
                 .into_any_element()
@@ -592,7 +592,7 @@ fn connections_search_bar(
                 .items_center()
                 .justify_center()
                 .rounded_sm()
-                .text_size(px(10.))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_muted))
                 .cursor_pointer()
                 .hover(move |this| {

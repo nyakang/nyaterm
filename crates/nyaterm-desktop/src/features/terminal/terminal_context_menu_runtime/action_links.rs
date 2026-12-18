@@ -77,7 +77,7 @@ impl NyaTermApp {
                     .border_color(rgb(palette.border))
                     .child(
                         div()
-                            .text_size(px(10.))
+                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(menu.kind_label.clone()),
                     )
@@ -85,7 +85,7 @@ impl NyaTermApp {
                         div()
                             .mt_1()
                             .font_family(crate::features::shell::gpui_code_font_family())
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text))
                             .child(truncate_preview(&menu.value, 42)),
                     ),
@@ -124,7 +124,7 @@ impl NyaTermApp {
                 for (chunk, is_separator) in mac_sample_runs(&sample) {
                     let run = div()
                         .font_family(mono)
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .when(is_separator, |run| {
                             run.text_color(rgb(palette.danger))
                                 .font_weight(FontWeight(700.))
@@ -148,7 +148,7 @@ impl NyaTermApp {
                 .label_left()
                 .cursor_pointer()
                 .font_family(mono)
-                .text_size(px(12.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.text))
                 .rich_label(sample_runs)
                 .accessibility_label(upper_hint.clone())
@@ -175,7 +175,7 @@ impl NyaTermApp {
                     .icon("icons/copy.svg")
                     .cursor_pointer()
                     .font_family(mono)
-                    .text_size(px(10.))
+                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                     .text_color(rgb(palette.text_muted))
                     .accessibility_label(lower_hint.clone())
                     .tooltip(lower_hint)

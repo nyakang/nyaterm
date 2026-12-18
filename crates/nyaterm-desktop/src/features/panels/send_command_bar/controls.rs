@@ -298,7 +298,7 @@ fn labeled_number(
             row.child(
                 div()
                     .flex_none()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(label),
             )

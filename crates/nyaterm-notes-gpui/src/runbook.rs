@@ -147,7 +147,7 @@ pub fn target_selector(
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                     .text_color(rgb(color))
                     .child(label.clone()),
             )
@@ -220,7 +220,7 @@ pub fn controls(
         .gap_2()
         .px_3()
         .py_2()
-        .text_size(px(12.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(rgb(palette.text_muted));
     if let Some(review) = &view.pending {
         let target_details = review.target_details.clone();
@@ -507,7 +507,7 @@ fn code_actions(
             .border_color(rgb(palette.border).opacity(0.5))
             .min_h(px(28.))
             .font_family(window.text_style().font_family.clone())
-            .text_size(px(11.))
+            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
             .text_color(rgb(palette.text_muted))
             .child(
                 div()
@@ -532,7 +532,7 @@ fn code_actions(
                                     .compact()
                                     .height(px(22.))
                                     .radius(px(3.))
-                                    .text_size(px(11.))
+                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                     .text_color(rgb(palette.text_muted))
                                     .disabled(!view.selected_available || view.pending.is_some())
                                     .tooltip(run_tooltip(&view, &language))

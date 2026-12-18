@@ -139,14 +139,14 @@ impl SettingsPanel {
                     .gap_2()
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text))
                             .child(label),
                     )
                     .when(active, |row| {
                         row.child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .text_color(rgb(palette.accent))
                                 .child(t!("settings.themeInUse")),
                         )

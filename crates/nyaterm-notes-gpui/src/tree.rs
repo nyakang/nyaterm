@@ -254,7 +254,7 @@ pub fn note_row(
                 .min_w_0()
                 .flex_1()
                 .truncate()
-                .text_size(px(12.))
+                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                 .child(row.name),
         );
     base.into_any_element()

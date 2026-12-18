@@ -621,7 +621,7 @@ fn empty_hint(icon_path: &'static str, text: String, palette: ThemePalette) -> D
         .child(
             div()
                 .text_xs()
-                .line_height(px(18.))
+                .line_height(gpui::rems(1.125))
                 .text_color(rgb(palette.text_muted))
                 .child(text),
         )
@@ -659,7 +659,7 @@ impl PluginPanel {
                 .border_color(rgb(palette.border))
                 .child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(palette.text_muted))
                         .child(t!("plugins.actionsSection")),
@@ -716,7 +716,7 @@ impl PluginPanel {
                         .gap_1()
                         .child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(palette.text_muted))
                                 .child(t!("plugins.permissionsSection")),
@@ -943,7 +943,7 @@ impl PluginPanel {
                         .child(
                             div()
                                 .flex_none()
-                                .text_size(px(11.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .text_color(rgb(palette.text_dimmed))
                                 .child(owner.clone()),
                         ),
@@ -954,7 +954,7 @@ impl PluginPanel {
                         view = view.child(
                             div()
                                 .text_xs()
-                                .line_height(px(18.))
+                                .line_height(gpui::rems(1.125))
                                 .text_color(rgb(palette.text))
                                 .child(text.clone()),
                         );
@@ -1183,7 +1183,7 @@ impl PluginPanel {
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(11.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .text_color(rgb(palette.text_dimmed))
                                 .child(selected.id.clone()),
                         ),
@@ -1192,7 +1192,7 @@ impl PluginPanel {
                 form = form.child(
                     div()
                         .text_xs()
-                        .line_height(px(18.))
+                        .line_height(gpui::rems(1.125))
                         .text_color(rgb(palette.text_muted))
                         .child(selected.action.description.clone()),
                 );
@@ -1225,7 +1225,7 @@ impl PluginPanel {
                             .child(
                                 div()
                                     .flex_none()
-                                    .text_size(px(11.))
+                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                     .text_color(rgb(palette.text_dimmed))
                                     .child(parameter_kind_label(parameter.kind)),
                             ),

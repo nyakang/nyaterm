@@ -107,7 +107,15 @@ fn painted_line(
         run.font = app.read(cx).gpui_ui_font().font();
         let full_width = window
             .text_system()
-            .shape_line(label.into(), px(12.), &[run], None)
+            .shape_line(
+                label.into(),
+                nyaterm_ui::typography::resolve_rems(
+                    nyaterm_ui::typography::UI_COMPACT_REMS,
+                    window,
+                ),
+                &[run],
+                None,
+            )
             .width;
         (painted.size.width.as_f32() / scale, f32::from(full_width))
     });

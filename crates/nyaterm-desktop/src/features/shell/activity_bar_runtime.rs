@@ -56,7 +56,7 @@ impl Render for ActivityBarDragPreview {
                         div()
                             .min_w_0()
                             .flex_1()
-                            .text_size(px(12.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(0xc9d1d9))
                             .child(truncate_preview(&self.payload.label, 16)),
                     ),

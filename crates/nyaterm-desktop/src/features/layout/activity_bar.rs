@@ -518,7 +518,7 @@ impl NyaTermApp {
             .flex_none()
             .flex()
             .flex_col()
-            .border_color(rgb(palette.border))
+            .border_color(rgba(palette.hairline_border_rgba()))
             .when(side == ActivitySide::Left, |this| this.border_r_1())
             .when(side == ActivitySide::Right, |this| this.border_l_1())
             .bg(self.shell_surface_color(palette.surface))
@@ -631,9 +631,9 @@ impl NyaTermApp {
                     .items_center()
                     .justify_center()
             })
-            .rounded_sm()
+            .group("activity-button")
             .text_sm()
-            .font_weight(FontWeight(700.))
+            .font_weight(FontWeight::MEDIUM)
             .text_color(if selected {
                 // Tauri ActivityBarButton uses primary color when active.
                 active_color
@@ -644,9 +644,16 @@ impl NyaTermApp {
             .child(
                 div()
                     .absolute()
-                    .top(px(4.))
-                    .bottom(px(4.))
-                    .w(px(2.))
+                    .inset(px(4.))
+                    .rounded(px(6.))
+                    .group_hover("activity-button", move |style| style.bg(rgb(palette.hover))),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(6.))
+                    .bottom(px(6.))
+                    .w(px(2.5))
                     .rounded_full()
                     .bg(indicator)
                     .when(side == ActivitySide::Left, |this| this.left_0())
@@ -661,7 +668,7 @@ impl NyaTermApp {
                 this.child(
                     div()
                         .w_full()
-                        .text_size(px(8.))
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                         .font_weight(FontWeight(500.))
                         .text_center()
                         .whitespace_normal()

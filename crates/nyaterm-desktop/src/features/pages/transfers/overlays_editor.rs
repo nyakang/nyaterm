@@ -177,7 +177,7 @@ impl NyaTermApp {
                             .gap_2()
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                                     .text_color(rgb(palette.text))
                                     .child(prompt_label),
                             )

@@ -1029,7 +1029,7 @@ impl NyaTermApp {
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(10.))
+                                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                         .text_color(rgb(palette.text_dimmed))
                                         .child(icon_auto_detect_hint),
                                 ),
@@ -1093,7 +1093,7 @@ impl NyaTermApp {
                     .track_focus(&section_focus)
                     .tab_index(-1)
                     .debug_selector(|| "connection-editor-section-title".to_string())
-                    .text_size(px(15.))
+                    .text_size(nyaterm_ui::typography::UI_SUBTITLE_REMS)
                     .font_weight(FontWeight(600.))
                     .child(editor.section.label()),
             )

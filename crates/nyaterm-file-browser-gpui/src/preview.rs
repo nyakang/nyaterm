@@ -76,7 +76,7 @@ pub fn delimited_row(
                 .py_1()
                 .border_r_1()
                 .border_color(rgb(palette.surface_elevated))
-                .text_size(px(11.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.text))
                 .child(cell),
         );
@@ -126,7 +126,7 @@ pub fn json_body(
                 .bg(rgb(palette.surface_elevated))
                 .border_b_1()
                 .border_color(rgb(palette.danger))
-                .text_size(px(12.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.danger))
                 .child(t!("filePreview.jsonInvalid", error = error).to_string()),
         );
@@ -146,8 +146,8 @@ pub fn markdown_body(
         .size_full()
         .overflow_y_scrollbar()
         .p_4()
-        .text_size(px(12.))
-        .line_height(px(18.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+        .line_height(gpui::rems(1.125))
         .child(
             NyaMarkdown::from_state(text)
                 .style(NyaTextStyle::document_preview(palette))

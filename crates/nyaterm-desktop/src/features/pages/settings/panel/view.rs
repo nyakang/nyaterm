@@ -285,7 +285,7 @@ impl SettingsPanel {
                         .debug_selector(|| "settings-footer-status".into())
                         .min_w_0()
                         .flex_1()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(if validation_error.is_some() {
                             rgb(palette.warning)
                         } else {

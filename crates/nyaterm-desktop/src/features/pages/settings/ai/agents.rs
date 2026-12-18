@@ -5,7 +5,7 @@ use super::super::{settings_form_row, settings_switch};
 use super::{ai_card, ai_field};
 use crate::features::mcp::McpHostStatus;
 use crate::features::pages::settings::panel::SettingsPanel;
-use gpui::{Context, IntoElement, div, prelude::*, px, rgb};
+use gpui::{Context, IntoElement, div, prelude::*, rgb};
 use nyaterm_core::ai::mcp_execution::McpTerminalExecutionMode;
 use nyaterm_core::{AiPermissionMode, McpTerminalDisplayMode};
 use nyaterm_ui::{NyaButton, NyaSelectOption};
@@ -136,17 +136,21 @@ impl SettingsPanel {
             .gap_4()
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(t!("ai.acp.mcpDirection")),
             )
             .when(!status.helper_checked, |this| {
-                this.child(div().text_size(px(12.)).child(t!("ai.acp.helperChecking")))
+                this.child(
+                    div()
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                        .child(t!("ai.acp.helperChecking")),
+                )
             })
             .when(status.helper_checked && !helper_ready, |this| {
                 this.child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.warning))
                         .child(t!("ai.mcp.helperMissing")),
                 )
@@ -162,7 +166,7 @@ impl SettingsPanel {
                         .flex_wrap()
                         .items_center()
                         .gap_2()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(mcp_status)
                         .child(settings_switch(
@@ -186,7 +190,7 @@ impl SettingsPanel {
                     this.child(
                         div()
                             .id("mcp-full-access-warning")
-                            .text_size(px(12.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.danger))
                             .child(t!("ai.mcp.fullAccessPersistent")),
                     )

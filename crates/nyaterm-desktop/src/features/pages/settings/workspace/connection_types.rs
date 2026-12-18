@@ -57,7 +57,7 @@ impl Render for ConnectionTypeDragPreview {
             .child(connection_type_icon(palette, icon_def, false, 15.))
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                     .font_weight(FontWeight(600.))
                     .text_color(rgb(palette.text))
                     .whitespace_nowrap()
@@ -266,7 +266,7 @@ impl SettingsPanel {
                     div()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(13.))
+                        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                         .font_weight(FontWeight(500.))
                         .text_color(if checked {
                             rgb(palette.text)
@@ -286,7 +286,7 @@ impl SettingsPanel {
                             .bg(rgba((palette.primary << 8) | 0x1f))
                             .px(px(6.))
                             .py(px(1.))
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .font_weight(FontWeight(500.))
                             .text_color(rgb(palette.link))
                             .child(default_badge_label.clone()),
@@ -469,7 +469,7 @@ impl SettingsPanel {
                     .child(
                         div()
                             .max_w_full()
-                            .text_size(px(12.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(t!("settings.connectionTypesDescription")),
                     )

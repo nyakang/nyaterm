@@ -2,9 +2,8 @@ use super::actions::{TransferQueueAction, TransferQueueHost};
 use super::models::{TransferDirection, TransferQueuePresentation, TransferQueueRow};
 use crate::queue::QueueStatus;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, ClickEvent, Context, FontWeight, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*, px, relative,
-    rgb, svg,
+    Animation, AnimationExt as _, AnyElement, App, ClickEvent, Context, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*, px, relative, rgb, svg,
 };
 use nyaterm_ui::presentation::{gpui_code_font_family, panel_header_with_actions_with_metrics};
 use nyaterm_ui::sizing::UiMetrics;
@@ -108,7 +107,8 @@ pub fn transfer_job_row<H: TransferQueueHost>(
                                 .debug_selector(|| format!("transfer-job-name-{}", job.id))
                                 .min_w_0()
                                 .truncate()
-                                .text_size(px(12.))
+                                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                                .line_height(gpui::relative(1.4))
                                 .text_color(rgb(palette.text))
                                 .tooltip({
                                     let file_name = file_name.clone();
@@ -125,7 +125,8 @@ pub fn transfer_job_row<H: TransferQueueHost>(
                                 .flex()
                                 .items_center()
                                 .gap_1()
-                                .text_size(px(10.))
+                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                .line_height(gpui::relative(1.35))
                                 .text_color(rgb(palette.text_muted))
                                 .child(
                                     svg()
@@ -147,8 +148,9 @@ pub fn transfer_job_row<H: TransferQueueHost>(
                             this.font_family(nyaterm_ui::presentation::gpui_code_font_family())
                         })
                         .text_align(gpui::TextAlign::Right)
-                        .text_size(px(10.))
-                        .font_weight(FontWeight(700.))
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                        .line_height(gpui::relative(1.35))
+                        .font_weight(nyaterm_ui::typography::UI_WEIGHT_HEADING)
                         .text_color(status_color)
                         .child(progress_label),
                 ),
@@ -330,7 +332,7 @@ pub fn transfer_queue_shell<H: TransferQueueHost>(
                         .flex_1()
                         .truncate()
                         .font_family(gpui_code_font_family())
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .cursor_pointer()
                         .hover(|this| this.text_color(rgb(palette.text)))

@@ -56,7 +56,7 @@ impl AiPanel {
             .border_1()
             .border_color(rgb(palette.link))
             .bg(rgba(0x00000000))
-            .text_size(px(10.))
+            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
             .font_weight(FontWeight(600.))
             .text_color(rgb(palette.link))
             .child(

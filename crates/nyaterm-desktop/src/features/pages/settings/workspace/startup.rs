@@ -228,7 +228,7 @@ impl SettingsPanel {
                 ))
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(t!("settings.startupTargetsHint").to_string()),
                 );

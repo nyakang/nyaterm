@@ -165,8 +165,8 @@ impl NyaTermApp {
                         } else {
                             rgb(palette.hover)
                         })
-                        .text_size(px(10.))
-                        .line_height(px(10.))
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                        .line_height(gpui::rems(0.875))
                         .text_color(if selected {
                             rgb(palette.primary)
                         } else {
@@ -389,7 +389,7 @@ impl NyaTermApp {
                         .debug_selector(|| "quick-command-category-drop-hint".to_string())
                         .flex_shrink_0()
                         .p_2()
-                        .text_size(px(10.))
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                         .text_color(rgb(palette.link))
                         .child(hint),
                 )

@@ -80,7 +80,7 @@ impl SettingsPanel {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .text_size(px(12.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(t!("settings.noCustomEngines")),
                     )
@@ -191,7 +191,7 @@ impl SettingsPanel {
                                                     .py(px(2.))
                                                     .child(
                                                         div()
-                                                            .text_size(px(12.))
+                                                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                                             .font_weight(FontWeight(600.))
                                                             .text_color(rgb(palette.text))
                                                             .overflow_hidden()
@@ -205,7 +205,7 @@ impl SettingsPanel {
                                                     .child(
                                                         div()
                                                             .mt_1()
-                                                            .text_size(px(10.))
+                                                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                                             .text_color(rgb(if has_placeholder {
                                                                 palette.text_muted
                                                             } else {
@@ -356,7 +356,7 @@ impl SettingsPanel {
                                                         .gap_2()
                                                         .child(
                                                             div()
-                                                                .text_size(px(11.))
+                                                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                                                 .font_weight(FontWeight(500.))
                                                                 .text_color(rgb(
                                                                     palette.text_muted,
@@ -374,7 +374,7 @@ impl SettingsPanel {
                                                         .gap_2()
                                                         .child(
                                                             div()
-                                                                .text_size(px(11.))
+                                                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                                                 .font_weight(FontWeight(500.))
                                                                 .text_color(rgb(
                                                                     palette.text_muted,
@@ -387,7 +387,7 @@ impl SettingsPanel {
                                                         .when(!has_placeholder, |this| {
                                                             this.child(
                                                                 div()
-                                                                    .text_size(px(10.))
+                                                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                                                     .text_color(rgb(
                                                                         palette.danger,
                                                                     ))

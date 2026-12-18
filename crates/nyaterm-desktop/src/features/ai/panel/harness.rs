@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use gpui::{Context, Entity, IntoElement, div, prelude::*, px, rgb};
+use gpui::{Context, Entity, IntoElement, div, prelude::*, rgb};
 use nyaterm_core::ai::harness::{AgentRunStatus, AgentVerificationStatus};
 use nyaterm_ui::questionnaire::{
     NyaQuestionnaireEvent, NyaQuestionnaireItem, NyaQuestionnaireState,
@@ -68,7 +68,7 @@ impl AiPanel {
             .flex_col()
             .border_b_1()
             .border_color(rgb(palette.border))
-            .text_size(px(12.));
+            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS);
         if history && let Some(verification) = &view.verification {
             let label = match verification.status {
                 AgentVerificationStatus::Verified => t!("ai.harness.verified"),

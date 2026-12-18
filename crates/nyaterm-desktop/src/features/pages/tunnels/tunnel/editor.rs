@@ -434,7 +434,7 @@ pub(in crate::features::pages::tunnels) fn tunnel_editor_option(
         .hover(|this| this.bg(rgb(palette.surface)))
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .font_weight(FontWeight(600.))
                 .text_color(if active {
                     rgb(palette.link)
@@ -445,7 +445,7 @@ pub(in crate::features::pages::tunnels) fn tunnel_editor_option(
         )
         .child(
             div()
-                .text_size(px(11.))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.text_muted))
                 .child(detail),
         )

@@ -54,7 +54,7 @@ pub(super) fn connection_tags_field(
                 .child(
                     div()
                         .min_w_0()
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text))
                         .truncate()
                         .child(tag.clone()),

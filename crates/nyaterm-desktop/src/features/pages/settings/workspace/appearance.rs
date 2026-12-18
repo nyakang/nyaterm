@@ -229,7 +229,7 @@ impl SettingsPanel {
                                             .font_family(
                                                 crate::features::shell::gpui_code_font_family(),
                                             )
-                                            .text_size(px(11.))
+                                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                             .text_color(rgb(if has_image {
                                                 palette.text
                                             } else {
@@ -427,7 +427,8 @@ impl SettingsPanel {
             .when_some(effective_summary, |this, summary| {
                 this.child(
                     div()
-                        .text_size(px(11.))
+                        .py_1()
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(summary),
                 )
@@ -779,15 +780,15 @@ impl SettingsPanel {
                     .gap_3()
                     .child(
                         div()
-                            .w(px(if sortable { 120. } else { 96. }))
+                            .min_w(gpui::rems(if sortable { 7.5 } else { 6. }))
                             .h(px(self.ui_metrics().form_control_height()))
                             .flex_none()
                             .flex()
                             .items_center()
-                            .gap_1()
-                            .text_size(px(11.))
-                            .font_weight(FontWeight(500.))
-                            .text_color(rgb(palette.text_muted))
+                            .gap_1p5()
+                            .text_size(nyaterm_ui::typography::UI_BODY_REMS)
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(rgb(palette.text))
                             .when(sortable, |label| {
                                 label.child(appearance_font_drag_handle(
                                     presentation,

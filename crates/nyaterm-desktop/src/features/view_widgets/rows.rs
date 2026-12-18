@@ -68,7 +68,7 @@ pub(in crate::features) fn cloud_sync_history_row(
             div()
                 .min_w_0()
                 .flex_1()
-                .text_size(px(12.))
+                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                 .font_weight(FontWeight(600.))
                 .text_color(rgb(palette.text))
                 .child(summary),
@@ -77,7 +77,7 @@ pub(in crate::features) fn cloud_sync_history_row(
             div()
                 .flex_none()
                 .font_family(crate::features::shell::gpui_code_font_family())
-                .text_size(px(10.))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_dimmed))
                 .child(formatter.clock(entry.timestamp_ms)),
         );
@@ -90,14 +90,14 @@ pub(in crate::features) fn cloud_sync_history_row(
         .child(heading)
         .child(
             div()
-                .text_size(px(10.))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_muted))
                 .child(metadata),
         )
         .when(entry.status == "conflict", |this| {
             this.child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(t!("settings.syncHistory.conflictHint")),
             )
@@ -110,7 +110,7 @@ pub(in crate::features) fn cloud_sync_history_row(
                 .flex_col()
                 .gap_2()
                 .py_2()
-                .text_size(px(10.))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_muted))
                 .child(detail_field(
                     t!("settings.syncHistory.time"),

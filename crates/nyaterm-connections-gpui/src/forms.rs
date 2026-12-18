@@ -152,7 +152,7 @@ pub fn icon_action_button_styled(
         .items_center()
         .justify_center()
         .rounded_md()
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
         .text_color(rgb(base_color))
         .cursor_pointer()
         .hover(move |this| {
@@ -230,7 +230,7 @@ pub fn rdp_switch_row_body(
                     this.child(
                         div()
                             .mt_1()
-                            .text_size(px(10.))
+                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(description),
                     )
@@ -275,7 +275,7 @@ pub fn telnet_switch_row_body(
                 )
                 .child(
                     div()
-                        .text_size(px(10.))
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(description),
                 ),
@@ -308,7 +308,7 @@ pub fn vnc_switch_row_body(
                 .child(
                     div()
                         .mt_1()
-                        .text_size(px(10.))
+                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(description),
                 ),

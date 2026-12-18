@@ -346,7 +346,7 @@ impl SettingsPanel {
                                     .gap_2()
                                     .child(
                                         div()
-                                            .text_size(px(12.))
+                                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                             .font_weight(FontWeight(600.))
                                             .text_color(rgb(palette.text))
                                             .child(t!(
@@ -355,7 +355,7 @@ impl SettingsPanel {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(11.))
+                                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                             .text_color(rgb(palette.text_muted))
                                             .child(t!(
                                                 "settings.keywordHighlightBuiltinNote",
@@ -382,7 +382,7 @@ impl SettingsPanel {
                                             .gap_2()
                                             .child(
                                                 div()
-                                                    .text_size(px(12.))
+                                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                                     .font_weight(FontWeight(600.))
                                                     .text_color(rgb(palette.text))
                                                     .child(t!(
@@ -431,7 +431,7 @@ impl SettingsPanel {
                                         .justify_center()
                                         .child(
                                             div()
-                                                .text_size(px(12.))
+                                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                                 .text_color(rgb(palette.text_muted))
                                                 .child(t!(
                                                     "settings.keywordHighlightNoRules",
@@ -628,7 +628,7 @@ impl SettingsPanel {
                                                 div()
                                                     .min_w_0()
                                                     .flex_1()
-                                                    .text_size(px(12.))
+                                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                                     .font_weight(FontWeight(600.))
                                                     .text_color(rgb(palette.text))
                                                     .overflow_hidden()
@@ -640,7 +640,7 @@ impl SettingsPanel {
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(10.))
+                                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                                     .text_color(rgb(palette.text_muted))
                                                     .child(
                                                         t!(
@@ -678,7 +678,7 @@ impl SettingsPanel {
                                             ))
                                             .child(
                                                 div()
-                                                    .text_size(px(11.))
+                                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                                     .text_color(rgb(palette.text_dimmed))
                                                     .child(
                                                         svg()
@@ -737,7 +737,7 @@ impl SettingsPanel {
                                                         .gap_2()
                                                         .child(
                                                             div()
-                                                                .text_size(px(11.))
+                                                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                                                 .text_color(rgb(
                                                                     palette.text_muted,
                                                                 ))
@@ -754,7 +754,7 @@ impl SettingsPanel {
                                                         .gap_2()
                                                         .child(
                                                             div()
-                                                                .text_size(px(11.))
+                                                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                                                 .font_weight(FontWeight(600.))
                                                                 .text_color(rgb(palette.text_muted))
                                                                 .child(t!(
@@ -775,7 +775,7 @@ impl SettingsPanel {
                                                         ))
                                                         .child(
                                                             div()
-                                                                .text_size(px(11.))
+                                                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                                                 .font_weight(FontWeight(600.))
                                                                 .text_color(rgb(palette.text_muted))
                                                                 .mt_2()
@@ -803,7 +803,7 @@ impl SettingsPanel {
                                                                 .mt_2()
                                                                 .child(
                                                                     div()
-                                                                        .text_size(px(11.))
+                                                                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                                                         .text_color(rgb(palette.text_muted))
                                                                         .child(t!("settings.keywordHighlightPreview")),
                                                                 )
@@ -861,7 +861,7 @@ impl SettingsPanel {
             .gap_2()
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .font_weight(FontWeight(600.))
                     .text_color(rgb(palette.text))
                     .child(title),
@@ -869,7 +869,7 @@ impl SettingsPanel {
             .when(specialized, |group| {
                 group.child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(t!("settings.keywordHighlightSpecializedHint")),
                 )
@@ -926,7 +926,9 @@ impl SettingsPanel {
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(12.))
+                                                    .text_size(
+                                                        nyaterm_ui::typography::UI_CAPTION_REMS,
+                                                    )
                                                     .text_color(rgb(palette.text_muted))
                                                     .overflow_hidden()
                                                     .child(builtin_keyword_rule_label(id)),
@@ -1048,7 +1050,7 @@ fn keyword_highlight_preview_cell(
         .gap_1()
         .child(
             div()
-                .text_size(px(10.))
+                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                 .text_color(rgb(palette.text_muted))
                 .child(caption.into()),
         )

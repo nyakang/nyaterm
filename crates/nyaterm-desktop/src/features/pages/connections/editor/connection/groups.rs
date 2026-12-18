@@ -268,7 +268,7 @@ pub(super) fn connection_editor_group_control(
                                             div()
                                                 .min_w_0()
                                                 .truncate()
-                                                .text_size(px(10.))
+                                                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                                 .text_color(rgb(palette.text_dimmed))
                                                 .child(parent_hint),
                                         ),

@@ -124,7 +124,7 @@ impl NyaTermApp {
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.))
+                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                     .text_color(rgb(palette.text_muted))
                                     .child(truncate_preview(
                                         &format!("{} {}", marker, entry.key_type),
@@ -134,7 +134,7 @@ impl NyaTermApp {
                             .child(
                                 div()
                                     .font_family(crate::features::shell::gpui_code_font_family())
-                                    .text_size(px(10.))
+                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                                     .text_color(rgb(palette.text_muted))
                                     .child(truncate_preview(&fingerprint, 56)),
                             ),

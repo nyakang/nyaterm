@@ -96,7 +96,7 @@ impl SettingsPanel {
             rows = rows.child(
                 div()
                     .py_4()
-                    .text_size(px(12.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.text_muted))
                     .child(t!("ai.ruleEditor.empty")),
             );
@@ -159,11 +159,16 @@ impl SettingsPanel {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(div().truncate().text_size(px(14.)).child(name))
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_size(nyaterm_ui::typography::UI_BODY_REMS)
+                            .child(name),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
                             .child(summary),
                     ),
@@ -247,7 +252,7 @@ impl SettingsPanel {
                         .pb_3()
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .text_color(rgb(palette.text_muted))
                                 .child(t!("ai.ruleEditor.name")),
                         )
@@ -255,7 +260,7 @@ impl SettingsPanel {
                         .child(
                             div()
                                 .mt_2()
-                                .text_size(px(12.))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .text_color(rgb(palette.text_muted))
                                 .child(t!("ai.actionPrompt")),
                         )

@@ -2,6 +2,7 @@ use gpui::{AnyView, App, IntoElement, SharedString, Styled as _, Window, px};
 use gpui_kit::component::tooltip::Tooltip;
 
 use crate::theme_bridge::component_typography;
+use crate::typography::UI_MICRO_REMS;
 
 /// Theme-aware tooltip backed by `gpui-kit`.
 pub struct NyaTooltip {
@@ -29,7 +30,7 @@ impl NyaTooltip {
             .m(px(4.))
             .px(px(6.))
             .py(px(2.))
-            .text_size(px(11.));
+            .text_size(UI_MICRO_REMS);
         self
     }
 

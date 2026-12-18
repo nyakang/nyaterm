@@ -308,7 +308,7 @@ impl Render for NotesPanel {
             root = root.child(
                 div()
                     .p_3()
-                    .text_size(px(11.))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb(palette.danger))
                     .child(error),
             );
@@ -333,14 +333,14 @@ impl Render for NotesPanel {
                     ))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                             .font_weight(gpui::FontWeight::MEDIUM)
                             .text_color(rgb(palette.text))
                             .child(t!("notes.emptyTitle").to_string()),
                     )
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .child(t!("notes.emptyDescription").to_string()),
                     )
                     .child(
