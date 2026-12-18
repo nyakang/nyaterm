@@ -2116,7 +2116,7 @@ mod tests {
         scan.commit_draft().expect("commit is accepted");
         assert!(scan.selected_group().is_deletable());
 
-        scan.begin_draft(&scan.selected_group().id().to_string());
+        scan.begin_draft(scan.selected_group().id());
         let saved = scan.delete_draft_group().expect("the group is removed");
         assert!(saved.custom_groups.is_empty());
         assert_eq!(
@@ -2174,8 +2174,10 @@ mod tests {
         let current_revision = state.port_scan.settings_revision;
         assert_ne!(stale_revision, current_revision);
 
-        let mut saved = PortScanSettings::default();
-        saved.group = "web".to_string();
+        let saved = PortScanSettings {
+            group: "web".to_string(),
+            ..Default::default()
+        };
         assert!(!state.accept_saved_port_scan(saved.clone(), stale_revision));
         assert_eq!(
             state

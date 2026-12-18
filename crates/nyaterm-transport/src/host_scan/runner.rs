@@ -496,7 +496,7 @@ fn run(
                 if state.is_open() {
                     aggregate.open += 1;
                 }
-                if deep && aggregate.probed % PROGRESS_INTERVAL == 0 {
+                if deep && aggregate.probed.is_multiple_of(PROGRESS_INTERVAL) {
                     let _ = events.send(HostScanEvent::Progress {
                         ip,
                         probed: aggregate.probed,

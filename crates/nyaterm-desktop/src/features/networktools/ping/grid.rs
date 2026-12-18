@@ -1,9 +1,9 @@
 //! 5 档配色的 Ping 网格渲染组件。
 
-use std::rc::Rc;
+use crate::features::networktools::common::RowAction;
 
 use gpui::{
-    App, Hsla, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
+    Hsla, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
     Window, div, px, rgb,
 };
 use nyaterm_transport::ping::PingResult;
@@ -111,8 +111,8 @@ fn cell_tooltip(result: Option<&PingResult>) -> Option<String> {
 /// the matching diagnostic tool, which owns its own window and scan.
 #[derive(Clone)]
 pub struct PingGridActions {
-    pub network_scan: Rc<dyn Fn(String, &mut App)>,
-    pub port_scan: Rc<dyn Fn(String, &mut App)>,
+    pub network_scan: RowAction<String>,
+    pub port_scan: RowAction<String>,
 }
 
 /// 渲染 Ping 网格，接受 owned 数据避免 lifetime 问题。

@@ -4,13 +4,14 @@
 //! with the body horizontally, a virtualised row list scrolling vertically, and
 //! two separate scroll handles so neither axis steals the other's offset.
 
+use crate::features::networktools::common::RowAction;
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Hsla, IntoElement, ParentElement, SharedString, StatefulInteractiveElement,
-    Styled, div, prelude::*, px, rgb, svg,
+    AnyElement, Hsla, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled,
+    div, prelude::*, px, rgb, svg,
 };
 use nyaterm_connections_gpui::models::ConnectionKindTab;
 use nyaterm_core::models::connection_batch::ConnectionBatchKind;
@@ -63,10 +64,10 @@ pub fn protocol_column_label(port: u16, kind: ConnectionBatchKind) -> String {
 pub struct HostScanRowActions {
     /// Opens the endpoint behind an open cell: the saved connection when one
     /// already targets it, the prefilled editor otherwise.
-    pub add_connection: Rc<dyn Fn(HostScanTarget, &mut App)>,
+    pub add_connection: RowAction<HostScanTarget>,
     /// Hands this row's address to the port scan tool, which is where a full
     /// port sweep belongs now.
-    pub open_port_scan: Rc<dyn Fn(Ipv4Addr, &mut App)>,
+    pub open_port_scan: RowAction<Ipv4Addr>,
     /// Saved connection name per scanned endpoint, so an open cell's tooltip can
     /// say "open <name>" instead of "create". Built by the window from the
     /// catalog with the same key the click compares.
@@ -82,7 +83,7 @@ pub struct HostScanRowActions {
 /// palette's hover token, which stays a stronger step than the stripe in both
 /// appearances.
 pub fn row_background(index: usize, palette: ThemePalette) -> u32 {
-    if index % 2 == 0 {
+    if index.is_multiple_of(2) {
         return palette.bg;
     }
     let weight = if palette.is_dark() { 0.04 } else { 0.03 };

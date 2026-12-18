@@ -5,13 +5,14 @@
 //! There is no action column: like the host scan's protocol cells, the state
 //! cell itself is the trigger for the ports that can become a session.
 
+use crate::features::networktools::common::RowAction;
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled,
-    div, prelude::*, px, rgb, svg,
+    AnyElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, div,
+    prelude::*, px, rgb, svg,
 };
 use nyaterm_connections_gpui::models::ConnectionKindTab;
 use nyaterm_core::models::connection_batch::ConnectionBatchKind;
@@ -35,7 +36,7 @@ pub const STATE_COLUMN_WIDTH: f32 = 110.;
 pub struct PortScanRowActions {
     /// Opens the endpoint behind an open, recognised port: the saved connection
     /// when one already targets it, the prefilled editor otherwise.
-    pub open_target: Rc<dyn Fn(HostScanTarget, &mut App)>,
+    pub open_target: RowAction<HostScanTarget>,
     /// Saved connection name per endpoint, so a cell's tooltip can say "open
     /// <name>" instead of "create".
     pub existing: Rc<HashMap<(ConnectionBatchKind, Ipv4Addr, u16), String>>,
