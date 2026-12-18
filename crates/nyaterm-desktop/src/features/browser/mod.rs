@@ -80,17 +80,15 @@ pub(crate) fn embedded_host_ready() -> bool {
     EMBEDDED_TAB_SURFACE && cfg!(any(windows, target_os = "macos", target_os = "linux"))
 }
 
-/// Whether this platform's helper can accept a certificate exception.
-///
-/// WebView2 and WKWebView scope an exception to a presented origin and
-/// fingerprint. WebKitGTK only exposes a host-wide exception, so the Linux
-/// helper does not support one yet and the UI must not offer the action.
-///
-/// This is the single place that decides the answer. When `Ready` starts
-/// carrying helper capabilities, consult them here and leave the platform
-/// default for helpers that do not advertise anything.
-pub(crate) fn platform_supports_certificate_exception() -> bool {
-    !cfg!(target_os = "linux")
+/// Older v2 helpers omit capabilities. Only the original Windows and macOS
+/// hosts supported session-scoped exceptions before capability negotiation.
+fn supports_certificate_exception(capabilities: &[String]) -> bool {
+    if capabilities.is_empty() {
+        return cfg!(any(windows, target_os = "macos"));
+    }
+    capabilities
+        .iter()
+        .any(|name| name == nyaterm_browser::protocol::capability::CERTIFICATE_EXCEPTION)
 }
 
 /// One embedded browser tab.
@@ -254,7 +252,7 @@ impl BrowserTab {
             relay_generation: 0,
             relay_failed: false,
             allow_invalid_certificates: false,
-            certificate_exception_supported: platform_supports_certificate_exception(),
+            certificate_exception_supported: false,
             credentials: None,
             credentials_sent: false,
             credentials_pending: false,
@@ -471,7 +469,13 @@ impl BrowserFeature {
     /// changed, so the caller only repaints when it has to.
     pub fn apply_event(tab: &mut BrowserTab, event: BrowserEvent) -> bool {
         match event {
-            BrowserEvent::Ready { protocol, .. } => {
+            BrowserEvent::Ready {
+                protocol,
+                capabilities,
+                ..
+            } => {
+                tab.certificate = None;
+                tab.certificate_exception_supported = false;
                 if protocol != nyaterm_browser::PROTOCOL_VERSION {
                     tab.error = Some("Browser component protocol mismatch".into());
                     if let Some(mut helper) = tab.helper.take() {
@@ -479,10 +483,7 @@ impl BrowserFeature {
                     }
                     return true;
                 }
-                // A helper that started is the moment its capabilities are
-                // known. The pinned protocol does not carry them yet, so this
-                // currently restores the platform default.
-                tab.certificate_exception_supported = platform_supports_certificate_exception();
+                tab.certificate_exception_supported = supports_certificate_exception(&capabilities);
                 tab.error = None;
                 true
             }
@@ -778,25 +779,29 @@ mod tests {
     }
 
     #[test]
-    fn a_started_helper_restores_the_platform_certificate_capability() {
-        assert_eq!(
-            super::platform_supports_certificate_exception(),
-            !cfg!(target_os = "linux")
-        );
-        let mut tab = BrowserTab::new("test".into(), "https://10.11.5.69/".into());
-        tab.certificate_exception_supported = !super::platform_supports_certificate_exception();
-        assert!(BrowserFeature::apply_event(
-            &mut tab,
-            BrowserEvent::Ready {
-                protocol: nyaterm_browser::PROTOCOL_VERSION,
-                runtime: "test".into(),
-                scale_milli: 1000,
-            }
-        ));
-        assert_eq!(
-            tab.certificate_exception_supported,
-            super::platform_supports_certificate_exception()
-        );
+    fn ready_replaces_certificate_authority_and_clears_the_previous_challenge() {
+        let mut tab = BrowserTab::new("test".into(), "https://device.test/".into());
+        for (capabilities, expected) in [
+            (
+                vec![nyaterm_browser::protocol::capability::CERTIFICATE_EXCEPTION.into()],
+                true,
+            ),
+            (vec!["unknown".into()], false),
+            (vec![], cfg!(any(windows, target_os = "macos"))),
+        ] {
+            tab.certificate = Some(("https://device.test".into(), "old".into()));
+            assert!(BrowserFeature::apply_event(
+                &mut tab,
+                BrowserEvent::Ready {
+                    protocol: nyaterm_browser::PROTOCOL_VERSION,
+                    runtime: "test".into(),
+                    scale_milli: 1000,
+                    capabilities,
+                }
+            ));
+            assert_eq!(tab.certificate_exception_supported, expected);
+            assert!(tab.certificate.is_none());
+        }
     }
 }
 

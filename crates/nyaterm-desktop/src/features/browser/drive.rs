@@ -343,6 +343,8 @@ impl NyaTermApp {
                 match launch_helper(parent, &wake, &id, tab) {
                     Ok(helper) => {
                         tab.helper = Some(helper);
+                        tab.certificate = None;
+                        tab.certificate_exception_supported = false;
                         tab.navigation = 0;
                         tab.initialized = false;
                         tab.credentials_sent = false;
