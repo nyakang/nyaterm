@@ -975,21 +975,30 @@ impl NyaTermApp {
     /// platform keyboard focus even when the press lands on the application's
     /// own pixels: no window system moves focus off a focused child because its
     /// parent was clicked. The pane the user just clicked then receives nothing
-    /// and every keystroke keeps landing in the page's own input box. A press
-    /// the page receives never reaches this listener, so a page the user is
-    /// clicking in cannot lose the keyboard to it.
-    fn reclaim_keyboard_on_press(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// and every keystroke keeps landing in the page's own input box.
+    ///
+    /// The listener has to be registered while an element paints, and GPUI only
+    /// delivers a press to it when the press was the application's own: one a
+    /// native child received is dispatched with `native_child_dispatch` and
+    /// skipped here, so a page being clicked in cannot lose the keyboard to it.
+    fn keyboard_press_probe(cx: &mut Context<Self>) -> impl IntoElement {
         let app = cx.weak_entity();
-        window.on_mouse_event(move |_event: &MouseDownEvent, phase, window, cx| {
-            // Capture already ran; acting once is enough.
-            if !phase.bubble() {
-                return;
-            }
-            app.update(cx, |this, cx| {
-                this.reclaim_keyboard_from_native_children(window, cx);
-            })
-            .ok();
-        });
+        canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                let app = app.clone();
+                window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
+                    if !phase.bubble() {
+                        return;
+                    }
+                    let _ = app.update(cx, |this, cx| {
+                        this.reclaim_keyboard_from_native_children(window, cx);
+                    });
+                });
+            },
+        )
+        .absolute()
+        .inset_0()
     }
 
     fn reclaim_keyboard_from_native_children(
@@ -1081,6 +1090,7 @@ impl NyaTermApp {
         self.schedule_mcp_approval_dialog(window, cx);
 
         content
+            .child(Self::keyboard_press_probe(cx))
             .when(overlay.tab_actions_open, |this| {
                 this.child(regional_overlay_layer(
                     "tab-actions-input-layer",
@@ -1573,7 +1583,6 @@ impl Render for NyaTermApp {
         nyaterm_ui::sizing::publish_window_metrics(window, self.effective_ui_metrics(), cx);
         self.reconcile_spice_pointer(window, cx);
         self.schedule_browser_surface_sync(window, cx);
-        self.reclaim_keyboard_on_press(window, cx);
         self.sync_android_visibility(window, cx);
         for texture in self.android.retired_textures.drain(..) {
             texture.remove(window);
