@@ -73,8 +73,20 @@ pub(in crate::features) struct OverlayFlags {
 }
 
 impl OverlayFlags {
+    /// Whether an overlay has to hide a native child painted in this window.
+    ///
+    /// This is [`Self::blocks_workspace_focus`] without the inline suggestion
+    /// popups. Those are anchored to the terminal caret, take no workspace
+    /// focus, and are usually nowhere near a page, so stepping the page aside
+    /// for them makes it blink away on every keystroke and come back when the
+    /// popup closes.
     pub(in crate::features) fn obscures_native_surface(self) -> bool {
-        self.blocks_workspace_focus()
+        Self {
+            command_suggestions_open: false,
+            credential_suggestions_open: false,
+            ..self
+        }
+        .blocks_workspace_focus()
     }
 
     pub(in crate::features) fn blocks_workspace_focus(self) -> bool {
@@ -957,6 +969,44 @@ impl NyaTermApp {
         }
     }
 
+    /// Puts the keyboard back in the application on any press it receives.
+    ///
+    /// A native child window - a page, an RDP or VNC surface - keeps the
+    /// platform keyboard focus even when the press lands on the application's
+    /// own pixels: no window system moves focus off a focused child because its
+    /// parent was clicked. The pane the user just clicked then receives nothing
+    /// and every keystroke keeps landing in the page's own input box. A press
+    /// the page receives never reaches this listener, so a page the user is
+    /// clicking in cannot lose the keyboard to it.
+    fn reclaim_keyboard_on_press(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let app = cx.weak_entity();
+        window.on_mouse_event(move |_event: &MouseDownEvent, phase, window, cx| {
+            // Capture already ran; acting once is enough.
+            if !phase.bubble() {
+                return;
+            }
+            app.update(cx, |this, cx| {
+                this.reclaim_keyboard_from_native_children(window, cx);
+            })
+            .ok();
+        });
+    }
+
+    fn reclaim_keyboard_from_native_children(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let focused = self.active_workspace_tab();
+        // The page the press belongs to is the one whose pane is focused; every
+        // other page has to hand the keyboard back.
+        let released = self.browser.release_keyboards_except(focused.as_deref());
+        crate::features::browser::focus_browser_chrome(window);
+        if released {
+            cx.notify();
+        }
+    }
+
     fn dismiss_workspace_menus_on_left_press(
         &mut self,
         window: &mut Window,
@@ -1523,6 +1573,7 @@ impl Render for NyaTermApp {
         nyaterm_ui::sizing::publish_window_metrics(window, self.effective_ui_metrics(), cx);
         self.reconcile_spice_pointer(window, cx);
         self.schedule_browser_surface_sync(window, cx);
+        self.reclaim_keyboard_on_press(window, cx);
         self.sync_android_visibility(window, cx);
         for texture in self.android.retired_textures.drain(..) {
             texture.remove(window);
@@ -1626,7 +1677,35 @@ mod tests {
     use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
     use crate::models::{SessionLaunchConfig, SessionRuntimeMetadata, TabDockEdge, TabDockZone};
 
-    use super::{fit_wallpaper_tile_size, wallpaper_tile_grid};
+    use super::{OverlayFlags, fit_wallpaper_tile_size, wallpaper_tile_grid};
+
+    #[test]
+    fn an_inline_suggestion_popup_does_not_hide_a_native_surface() {
+        // The completion and credential popups are anchored to the terminal
+        // caret and take no workspace focus. Blanking a page for them makes it
+        // disappear on every keystroke and come back when the popup closes.
+        let completion = OverlayFlags {
+            command_suggestions_open: true,
+            ..OverlayFlags::default()
+        };
+        assert!(completion.blocks_workspace_focus());
+        assert!(!completion.obscures_native_surface());
+
+        let credentials = OverlayFlags {
+            credential_suggestions_open: true,
+            ..OverlayFlags::default()
+        };
+        assert!(credentials.blocks_workspace_focus());
+        assert!(!credentials.obscures_native_surface());
+
+        // A real overlay still steps the page aside, even with a popup open.
+        let dialog_behind_a_popup = OverlayFlags {
+            command_suggestions_open: true,
+            locked: true,
+            ..OverlayFlags::default()
+        };
+        assert!(dialog_behind_a_popup.obscures_native_surface());
+    }
 
     #[test]
     fn a_dock_preview_hides_the_native_surface_under_it() {

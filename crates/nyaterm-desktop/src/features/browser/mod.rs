@@ -458,6 +458,33 @@ impl BrowserFeature {
         self.tabs.get_mut(id)
     }
 
+    /// Takes the platform keyboard back from every page except `keep`.
+    ///
+    /// A press the application receives proves the keyboard belongs to the
+    /// application, not to a page: the webview never forwards its own presses.
+    /// Without this a page that took the keyboard with a click in its own input
+    /// box keeps it while another pane looks focused, so that pane receives
+    /// nothing and every keystroke lands in the page. Returns whether any page
+    /// had to give it back, which is when the caller has state to publish.
+    pub fn release_keyboards_except(&mut self, keep: Option<&str>) -> bool {
+        let mut released = false;
+        for (id, tab) in self.tabs.iter_mut() {
+            if !tab.keyboard || Some(id.as_str()) == keep {
+                continue;
+            }
+            tab.keyboard = false;
+            released = true;
+            // A helper that did not advertise `focus_release` may treat an
+            // unknown command as fatal, so it is never sent one.
+            if tab.focus_release_supported
+                && let Some(helper) = tab.helper.as_ref()
+            {
+                let _ = helper.send(BrowserCommand::Blur);
+            }
+        }
+        released
+    }
+
     pub fn is_empty(&self) -> bool {
         self.tabs.is_empty()
     }
@@ -949,6 +976,26 @@ mod preserved_tests {
         let mut tab = BrowserTab::new("switch".to_string(), "https://192.168.1.1/".to_string());
         tab.navigation = 1;
         tab
+    }
+
+    #[test]
+    fn a_press_elsewhere_takes_the_keyboard_back_from_a_page() {
+        let mut feature = BrowserFeature::default();
+        feature.open("one", "one", "https://10.11.5.69/");
+        feature.open("two", "two", "https://10.11.5.70/");
+        feature.get_mut("one").unwrap().keyboard = true;
+        feature.get_mut("two").unwrap().keyboard = false;
+
+        // The focused pane's page keeps the keyboard.
+        assert!(!feature.release_keyboards_except(Some("one")));
+        assert!(feature.get("one").unwrap().keyboard);
+
+        // A press anywhere else belongs to the application, which a page never
+        // forwards, so the page in the other pane has to let go.
+        assert!(feature.release_keyboards_except(Some("two")));
+        assert!(!feature.get("one").unwrap().keyboard);
+        // Releasing twice is not a second change to publish.
+        assert!(!feature.release_keyboards_except(Some("two")));
     }
 
     #[test]

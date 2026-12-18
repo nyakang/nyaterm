@@ -470,6 +470,16 @@ impl NyaTermApp {
             // A page that stops owning the keys must hand the platform keyboard
             // back before the pane in front of the user starts receiving them.
             let blur = tab.focus_release(had_keyboard, keyboard);
+            // The host's handover is cross-thread and loses against a page that
+            // keeps its container on screen: WebView2 hands the focus straight
+            // back, so the pane the user just clicked stays deaf and the keys
+            // keep landing in the page's own input. The application thread can
+            // always move the keyboard to its own window, so it does that as
+            // well instead of trusting the helper alone.
+            #[cfg(windows)]
+            if had_keyboard && !keyboard {
+                focus_browser_chrome(window);
+            }
             let commands: Vec<BrowserCommand> = blur
                 .into_iter()
                 .chain(credentials)
