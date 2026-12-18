@@ -65,7 +65,6 @@ impl Drop for AuthenticationFinishGuard {
 #[error("SSH authentication rejected by server")]
 struct AuthenticationRejected {
     methods: Vec<MethodKind>,
-    partial_success: bool,
     password_accepted: bool,
     password_sent: bool,
 }
@@ -189,6 +188,7 @@ async fn authenticate_with_selection(
                         methods,
                         successful_responses,
                         &mut completed_factors,
+                        0,
                     )
                     .await;
                 }
@@ -198,7 +198,6 @@ async fn authenticate_with_selection(
                             handle,
                             config,
                             None,
-                            false,
                             &mut completed_factors,
                         )
                         .await
@@ -318,6 +317,7 @@ async fn authenticate_with_selection(
                         remaining,
                         successful_responses,
                         &mut completed_factors,
+                        0,
                     )
                     .await;
                 }
@@ -325,75 +325,58 @@ async fn authenticate_with_selection(
             }
         };
         if remaining.contains(&MethodKind::KeyboardInteractive) {
-            match finish_keyboard_interactive(
-                handle,
-                config,
-                password,
-                false,
-                &mut completed_factors,
-            )
-            .await
-            {
-                Ok(password_used) => {
-                    // A rejected credential is eligible only if the successful
-                    // interactive fallback actually used it.
-                    if used_key || !password_used {
-                        successful_responses.clear();
-                    }
-                    return Ok(());
-                }
-                Err(error) => match error.downcast::<AuthenticationRejected>() {
-                    Ok(rejection) => {
-                        if used_key || !rejection.password_accepted {
+            let rejection =
+                match finish_keyboard_interactive(handle, config, password, &mut completed_factors)
+                    .await
+                {
+                    Ok(password_used) => {
+                        // A rejected credential is eligible only if the successful
+                        // interactive fallback actually used it.
+                        if used_key || !password_used {
                             successful_responses.clear();
                         }
-                        remaining = rejection.methods;
-                        if rejection.partial_success {
-                            return finish_additional_authentication(
-                                handle,
-                                config,
-                                remaining,
-                                successful_responses,
-                                &mut completed_factors,
-                            )
-                            .await;
-                        }
-                        // Keyboard-interactive went first but did not ask for the
-                        // password, for example because the server rejected it at
-                        // once. Like OpenSSH, continue with the password method.
-                        if interactive_first
-                            && !rejection.password_sent
-                            && remaining.contains(&MethodKind::Password)
-                            && let Some(password) = password
-                        {
-                            if let Some(id) = &response_id {
-                                successful_responses.push(id.clone());
-                            }
-                            match authenticate_password(handle, config, password).await? {
-                                client::AuthResult::Success => return Ok(()),
-                                client::AuthResult::Failure {
-                                    remaining_methods,
-                                    partial_success,
-                                } => {
-                                    remaining = remaining_methods.iter().copied().collect();
-                                    if partial_success {
-                                        advance_authentication_factor(&mut completed_factors)?;
-                                        return finish_additional_authentication(
-                                            handle,
-                                            config,
-                                            remaining,
-                                            successful_responses,
-                                            &mut completed_factors,
-                                        )
-                                        .await;
-                                    }
-                                    successful_responses.clear();
-                                }
-                            }
+                        return Ok(());
+                    }
+                    Err(error) => error.downcast::<AuthenticationRejected>()?,
+                };
+            remaining = rejection.methods;
+            let mut password_attempts = 0;
+            // An OTP can complete before the first password submission. Keep
+            // the original response ID pending until that password is tried.
+            if interactive_first
+                && !rejection.password_sent
+                && remaining.contains(&MethodKind::Password)
+                && let Some(password) = password
+            {
+                config.attempt.check().map_err(anyhow::Error::msg)?;
+                match authenticate_password(handle, config, password).await? {
+                    client::AuthResult::Success => return Ok(()),
+                    client::AuthResult::Failure {
+                        remaining_methods,
+                        partial_success,
+                    } => {
+                        remaining = remaining_methods.iter().copied().collect();
+                        if partial_success {
+                            advance_authentication_factor(&mut completed_factors)?;
+                        } else {
+                            successful_responses.clear();
+                            password_attempts = 1;
                         }
                     }
-                    Err(error) => return Err(error),
-                },
+                }
+            } else if used_key || !rejection.password_accepted {
+                successful_responses.clear();
+            }
+            if completed_factors > 0 {
+                return finish_additional_authentication(
+                    handle,
+                    config,
+                    remaining,
+                    successful_responses,
+                    &mut completed_factors,
+                    password_attempts,
+                )
+                .await;
             }
         }
         methods = remaining;
@@ -428,6 +411,7 @@ async fn authenticate_ssh_agent(
                 remaining_methods.iter().copied().collect(),
                 &[],
                 &mut completed_factors,
+                0,
             )
             .await
         }
@@ -454,14 +438,14 @@ async fn finish_additional_authentication(
     mut methods: Vec<MethodKind>,
     accepted_response_ids: &[String],
     completed_factors: &mut u32,
+    mut password_attempt: u32,
 ) -> anyhow::Result<()> {
-    let mut password_attempt = 0;
     let mut interactive_attempted = false;
     loop {
         config.attempt.check().map_err(anyhow::Error::msg)?;
         if !interactive_attempted && methods.contains(&MethodKind::KeyboardInteractive) {
             let previous_factors = *completed_factors;
-            match finish_keyboard_interactive(handle, config, None, true, completed_factors).await {
+            match finish_keyboard_interactive(handle, config, None, completed_factors).await {
                 Ok(_) => return Ok(()),
                 Err(error) => match error.downcast::<AuthenticationRejected>() {
                     Ok(rejection) => methods = rejection.methods,
@@ -850,7 +834,6 @@ async fn finish_keyboard_interactive(
     handle: &mut client::Handle<SshClientHandler>,
     config: &SshSessionConfig,
     mut current_password: Option<&str>,
-    mut primary_authenticated: bool,
     completed_factors: &mut u32,
 ) -> anyhow::Result<bool> {
     let mut step = tokio::time::timeout(
@@ -879,9 +862,8 @@ async fn finish_keyboard_interactive(
                     advance_authentication_factor(completed_factors)?;
                     password_accepted |= password_used;
                 }
-                primary_authenticated |= partial_success;
                 let retry_rejected_factor =
-                    primary_authenticated && !partial_success && rejection_count < 2;
+                    *completed_factors > 0 && !partial_success && rejection_count < 2;
                 if (partial_success || retry_rejected_factor)
                     && remaining_methods.contains(&MethodKind::KeyboardInteractive)
                 {
@@ -905,7 +887,6 @@ async fn finish_keyboard_interactive(
 
                 return Err(AuthenticationRejected {
                     methods: remaining_methods.iter().copied().collect(),
-                    partial_success: primary_authenticated,
                     password_accepted,
                     password_sent,
                 }
