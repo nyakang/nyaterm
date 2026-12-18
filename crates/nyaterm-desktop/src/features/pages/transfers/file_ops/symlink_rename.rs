@@ -12,6 +12,17 @@ use nyaterm_files::file_browser::{
 use nyaterm_files::sftp::RemoteFilePath;
 use rust_i18n::t;
 
+fn rename_selection_end(name: &str, is_directory: bool) -> usize {
+    if !is_directory
+        && let Some((stem, extension)) = name.rsplit_once('.')
+        && !stem.is_empty()
+        && !extension.is_empty()
+    {
+        return stem.len();
+    }
+    name.len()
+}
+
 impl NyaTermApp {
     pub(in crate::features) fn open_transfer_new_symlink_dialog(
         &mut self,
@@ -250,6 +261,10 @@ impl NyaTermApp {
             cx.notify();
             return false;
         }
+        let selection_end = rename_selection_end(
+            &initial_name,
+            entry.as_ref().is_some_and(|entry| entry.is_directory()),
+        );
         let raw_path_token = entry.and_then(|entry| entry.raw_path_token);
         self.ensure_text_input(
             format!("transfer.rename.{old_path}"),
@@ -260,6 +275,7 @@ impl NyaTermApp {
         self.transfer.open_rename_dialog(TransferRenameState {
             old_path,
             raw_path_token,
+            selection_end,
             value: initial_name.clone(),
             initial_name,
         });
@@ -274,6 +290,7 @@ impl NyaTermApp {
     ) -> bool {
         let opened = self.open_transfer_rename_for_path(entry.path.clone(), cx);
         if opened && let Some(state) = self.transfer.rename_dialog_mut() {
+            state.selection_end = rename_selection_end(&state.initial_name, entry.is_directory());
             state.raw_path_token = entry.raw_path_token;
         }
         opened
@@ -452,5 +469,20 @@ impl NyaTermApp {
             },
         );
         cx.notify();
+    }
+}
+
+#[test]
+fn rename_preserves_only_the_last_extension_of_regular_files() {
+    for (name, directory, expected) in [
+        ("test.py", false, "test"),
+        ("中文.tar.gz", false, "中文.tar"),
+        (".gitconfig", false, ".gitconfig"),
+        (".env.local", false, ".env"),
+        ("README", false, "README"),
+        ("folder.name", true, "folder.name"),
+        ("file.", false, "file."),
+    ] {
+        assert_eq!(&name[..rename_selection_end(name, directory)], expected);
     }
 }

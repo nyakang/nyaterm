@@ -13,7 +13,9 @@ use rust_i18n::t;
 
 use super::components::{ai_send_button, execution_mode_label};
 use super::layout::COMPOSER_HEIGHT_MAX;
-use super::{AI_COMPOSER_RESIZE_HANDLE_ID, AiPanel, AiPanelSnapshot, ai_agent_status_badge};
+use super::{
+    AI_COMPOSER_RESIZE_HANDLE_ID, AiPanel, AiPanelSnapshot, ComposerPicker, ai_agent_status_badge,
+};
 use crate::features::view_widgets::{APP_OVERLAY_PRIORITY, horizontal_resize_handle_borderless};
 
 const CONTROL_HEIGHT: f32 = 28.;
@@ -58,7 +60,31 @@ impl AiPanel {
                 t!("menu.copy").into(),
                 t!("menu.paste").into(),
                 t!("menu.selectAll").into(),
-            ])
+            ]);
+        // The multiline editor consumes movement and indentation actions before
+        // the parent receives key events. Only a visible picker owns these keys.
+        let picker_active = snapshot.enabled
+            && !snapshot.running
+            && snapshot.mention_open
+            && !snapshot.mention_candidates.is_empty();
+        let prompt_input = prompt_input
+            .when(picker_active, |input| {
+                input.on_vertical_navigation(cx.listener(|panel, down, _, cx| {
+                    let key = if *down { "down" } else { "up" };
+                    panel.with_app(cx, |app, cx| app.handle_ai_prompt_key(key, cx));
+                }))
+            })
+            .when(
+                picker_active && snapshot.picker != ComposerPicker::Sessions,
+                |input| {
+                    let panel = cx.entity();
+                    input.on_completion_tab(move |_, cx| {
+                        panel.update(cx, |panel, cx| {
+                            panel.with_app(cx, |app, cx| app.handle_ai_prompt_key("tab", cx))
+                        })
+                    })
+                },
+            )
             .into_any_element();
         let model_search_input = snapshot.model_search_input.as_ref().map(|field| {
             NyaSearchInput::new("ai-model-search", field)

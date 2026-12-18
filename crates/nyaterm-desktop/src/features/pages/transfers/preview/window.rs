@@ -28,7 +28,7 @@ use gpui::{
     uniform_list,
 };
 use nyaterm_ui::text::{NyaTextFormat, NyaTextState};
-use nyaterm_ui::{NyaScrollable, NyaWindowHandle, activate_child_window, nya_root};
+use nyaterm_ui::{NyaScrollable, NyaWindowHandle, nya_root};
 
 use crate::features::transfers::RemoteTextEditor;
 use crate::features::{
@@ -208,6 +208,7 @@ impl Render for RemoteFilePreviewWindow {
             Rc::new(move |window: &mut Window, cx: &mut App| {
                 close_app.update(cx, |app, cx| {
                     app.close_transfer_preview(cx);
+                    app.transfer.clear_preview_window_tracking();
                 });
                 window.remove_window();
             });
@@ -649,37 +650,31 @@ fn apply_preview_zoom(app: &mut NyaTermApp, factor: f32, is_pdf: bool) -> bool {
 
 impl NyaTermApp {
     pub(in crate::features) fn open_remote_file_preview_window(&mut self, cx: &mut Context<Self>) {
-        if let Some(handle) = self.transfer.preview_window() {
-            activate_child_window(
-                &cx.entity(),
-                handle,
-                |app: &mut NyaTermApp| Some(app.transfer.preview_window_slot()),
-                cx,
-            );
-            return;
+        if self.transfer.preview_window_is_open() || self.transfer.begin_preview_window_open() {
+            let app = cx.entity();
+            cx.defer(move |cx| open_remote_file_preview_window_now_from_app(app, cx));
         }
-        if !self.transfer.begin_preview_window_open() {
-            return;
-        }
-        cx.notify();
-        let app = cx.entity();
-        cx.defer(move |cx| {
-            let should_open = app.read(cx).transfer.preview_window_open_is_pending();
-            if should_open {
-                open_remote_file_preview_window_now_from_app(app, cx);
-            }
-        });
     }
 }
 
 fn open_remote_file_preview_window_now_from_app(app: Entity<NyaTermApp>, cx: &mut App) {
     if let Some(handle) = app.read(cx).transfer.preview_window() {
-        let activate_result = handle.update(cx, |_, window, _| window.activate_window());
-        app.update(cx, |app, cx| {
-            app.transfer
-                .finish_preview_window_activation(handle, activate_result.is_ok());
-            cx.notify();
-        });
+        if handle
+            .update(cx, |_, window, _| window.activate_window())
+            .is_ok()
+        {
+            return;
+        }
+        // A removed native window can leave a stale handle. Retry this request
+        // only if the same handle is still registered and a tab still exists.
+        if !app.update(cx, |app, _| {
+            app.transfer.preview_window_slot().clear_if(handle)
+                && app.transfer.begin_preview_window_open()
+        }) {
+            return;
+        }
+    }
+    if !app.read(cx).transfer.preview_window_open_is_pending() {
         return;
     }
     if !app.read(cx).transfer.preview_has_workspace() {
