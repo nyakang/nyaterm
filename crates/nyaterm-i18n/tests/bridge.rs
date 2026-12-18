@@ -58,3 +58,28 @@ fn command_target_picker_uses_shared_catalog_through_caller_macros() {
         "已选 2 个会话"
     );
 }
+
+#[test]
+fn native_rdp_disconnects_translate_logoff_and_interpolate_both_reason_codes() {
+    preload().unwrap();
+    assert_eq!(
+        rust_i18n::t!("remoteDesktop.nativeLoggedOff", locale = "zh-CN"),
+        "远程会话已注销。"
+    );
+    assert_eq!(
+        rust_i18n::t!(
+            "remoteDesktop.nativeEndedReason",
+            locale = "zh-CN",
+            code = 99
+        ),
+        "远程会话已结束（原因 99）。"
+    );
+    assert_eq!(
+        rust_i18n::t!(
+            "remoteDesktop.nativeDisconnectedReason",
+            locale = "zh-CN",
+            code = 516
+        ),
+        "远程会话已断开（原因 516）。"
+    );
+}

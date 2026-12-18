@@ -111,7 +111,7 @@ pub(in crate::features::remote_desktop) fn rdp_error_guidance(
 /// Remove the two duplication patterns in the helper's error chain:
 /// ironrdp's `[context] context: ...` Display, and `error_chain()` appending a
 /// `caused by` whose text is already present in the top-level message.
-pub(in crate::features::remote_desktop) fn sanitize_error_message(message: &str) -> String {
+fn sanitize_error_message(message: &str) -> String {
     let mut text = message.trim().to_string();
     if let Some((context, rest)) = text
         .strip_prefix('[')
@@ -132,20 +132,28 @@ pub(in crate::features::remote_desktop) fn sanitize_error_message(message: &str)
     text
 }
 
-/// Render an error for the connection-failed panel. Uses the same guidance as
-/// the status bar so both paths agree, then falls back to the protocol detail.
+/// Return the panel summary and the selectable technical detail.
 pub(in crate::features::remote_desktop) fn format_remote_desktop_error(
     error: &RemoteDesktopError,
     auth_disabled: bool,
-) -> String {
+    native_backend: bool,
+) -> (String, String) {
+    use nyaterm_remote_desktop::RemoteDesktopErrorCategory::{Session, Timeout, Transport};
+
+    let detail = sanitize_error_message(&error.message);
     if let Some(guidance) = rdp_error_guidance(&error.message, auth_disabled) {
-        return guidance;
+        return (guidance, detail);
     }
-    format!(
-        "{:?}: {}",
-        error.category,
-        sanitize_error_message(&error.message)
-    )
+    let categorized = format!("{:?}: {detail}", error.category);
+    // Native disconnect messages already explain the failure in the UI language.
+    if native_backend
+        && matches!(error.category, Session | Timeout | Transport)
+        && !detail.is_empty()
+    {
+        (detail, categorized)
+    } else {
+        (categorized, detail)
+    }
 }
 
 #[cfg(test)]
@@ -156,6 +164,25 @@ mod tests {
         sanitize_error_message,
     };
     use nyaterm_remote_desktop::{RdpError, RdpErrorKind, RemoteDesktopError};
+
+    #[test]
+    fn native_disconnect_categories_stay_in_technical_details() {
+        for kind in [
+            RdpErrorKind::Session,
+            RdpErrorKind::Timeout,
+            RdpErrorKind::Transport,
+        ] {
+            let message = "远程会话已结束。";
+            let error = RemoteDesktopError::from(RdpError::new(kind, message.to_string()));
+            let (summary, detail) = format_remote_desktop_error(&error, false, true);
+            assert_eq!(summary, message);
+            assert_eq!(detail, format!("{kind:?}: {message}"));
+            assert_eq!(
+                format_remote_desktop_error(&error, false, false),
+                (detail, summary)
+            );
+        }
+    }
 
     #[test]
     fn negotiation_rejection_is_recognized_despite_credssp_wording() {
@@ -172,11 +199,12 @@ mod tests {
         let message = "Negotiation: [Initiation] reason: client advertised HYBRID | HYBRID_EX, but server selected STANDARD_RDP_SECURITY";
         assert!(rdp_error_standard_security_selected(message));
         assert!(!rdp_error_requires_nla(message));
-        let rendered = format_remote_desktop_error(
+        let (rendered, _) = format_remote_desktop_error(
             &RemoteDesktopError::from(RdpError::new(
                 RdpErrorKind::Negotiation,
                 message.to_string(),
             )),
+            false,
             false,
         );
         assert!(

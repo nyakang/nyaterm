@@ -450,7 +450,8 @@ fn native_disconnect_message(info: &NativeRdpDisconnectInfo) -> String {
     match info.extended_reason {
         Some(5) => t!("remoteDesktop.nativeTakenOver").to_string(),
         Some(3 | 4) => t!("remoteDesktop.nativeTimedOut").to_string(),
-        Some(12) => t!("remoteDesktop.nativeLoggedOff").to_string(),
+        // ActiveX reports API-initiated logoff as 2 and user logoff as 12.
+        Some(2 | 12) => t!("remoteDesktop.nativeLoggedOff").to_string(),
         Some(7..=9) => t!("remoteDesktop.nativeDenied").to_string(),
         Some(0) | None => match info.basic_reason {
             Some(3) => t!("remoteDesktop.nativeTakenOverByServer").to_string(),
@@ -512,6 +513,24 @@ mod tests {
     }
 
     #[test]
+    fn api_and_user_logoff_override_basic_reasons_and_blank_descriptions() {
+        for extended_reason in [2, 12] {
+            let info = NativeRdpDisconnectInfo {
+                basic_reason: Some(516),
+                extended_reason: Some(extended_reason),
+                description: Some("  \t ".into()),
+            };
+            assert_eq!(
+                native_disconnect_message(&info),
+                rust_i18n::t!("remoteDesktop.nativeLoggedOff")
+            );
+            assert!(!super::retryable_native_error_kind(
+                super::native_disconnect_error_kind(&info)
+            ));
+        }
+    }
+
+    #[test]
     fn disconnect_messages_localize_every_reason_branch() {
         for (info, expected) in [
             (
@@ -530,13 +549,6 @@ mod tests {
             ),
             (
                 NativeRdpDisconnectInfo {
-                    extended_reason: Some(12),
-                    ..Default::default()
-                },
-                rust_i18n::t!("remoteDesktop.nativeLoggedOff").to_string(),
-            ),
-            (
-                NativeRdpDisconnectInfo {
                     extended_reason: Some(8),
                     ..Default::default()
                 },
@@ -552,6 +564,7 @@ mod tests {
             (
                 NativeRdpDisconnectInfo {
                     basic_reason: Some(2),
+                    extended_reason: Some(0),
                     ..Default::default()
                 },
                 rust_i18n::t!("remoteDesktop.nativeEndedByRemoteUser").to_string(),

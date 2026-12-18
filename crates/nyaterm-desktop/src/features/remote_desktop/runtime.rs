@@ -22,7 +22,6 @@ mod trust;
 use super::state::resize::RESIZE_DEBOUNCE;
 pub(super) use errors::{
     format_remote_desktop_error, rdp_error_is_logon_failure, rdp_error_requires_nla,
-    sanitize_error_message,
 };
 #[cfg(test)]
 use events::MAINTENANCE_INTERVAL;

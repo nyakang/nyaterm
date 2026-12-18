@@ -22,7 +22,6 @@ use super::runtime::errors::rdp_error_standard_security_selected;
 use super::runtime::lifecycle::RemoteDesktopRecovery;
 use super::runtime::{
     format_remote_desktop_error, rdp_error_is_logon_failure, rdp_error_requires_nla,
-    sanitize_error_message,
 };
 use super::state::RdpCertificatePrompt;
 use super::{REMOTE_DESKTOP_KEY_CONTEXT, RemoteDesktopShiftTab, RemoteDesktopTab};
@@ -177,15 +176,12 @@ impl NyaTermApp {
             let reenter_password = logon_failed && !auth_disabled && !native_backend;
             let details_open = session.error_details_open;
             let details_id = session_id.clone();
-            let technical_detail = sanitize_error_message(&error.message);
+            let (summary, technical_detail) =
+                format_remote_desktop_error(&error, auth_disabled, native_backend);
             // Copy both the actionable guidance and the raw protocol reason in one
             // click. Users repeatedly asked for a copyable error (#1451); the
             // selectable technical detail alone was too hidden to discover.
-            let copy_text = format!(
-                "{}\n\n{}",
-                format_remote_desktop_error(&error, auth_disabled),
-                technical_detail
-            );
+            let copy_text = format!("{summary}\n\n{technical_detail}");
             let retry_id = session_id.clone();
             let close_id = session_id.clone();
             return div()
@@ -210,7 +206,7 @@ impl NyaTermApp {
                         .text_center()
                         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_dimmed))
-                        .child(format_remote_desktop_error(&error, auth_disabled)),
+                        .child(summary),
                 )
                 .child(
                     div()
