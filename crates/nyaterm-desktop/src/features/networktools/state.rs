@@ -634,7 +634,7 @@ impl PortScanState {
     pub fn request_host(&mut self, host: &str) {
         self.host_request_seq = self.host_request_seq.wrapping_add(1);
         self.host_request = Some((self.host_request_seq, host.to_string()));
-        self.settings.last_host = host.to_string();
+        self.set_host_input(host.to_string());
     }
 
     /// Advance the elapsed clock while the scan runs.
@@ -647,6 +647,18 @@ impl PortScanState {
     /// often the pump folds events.
     pub fn elapsed_now(&self) -> u64 {
         live_elapsed_clock(self.running, self.started_at, self.elapsed_ms)
+    }
+
+    // Each submission gets its own revision, including retries of an unchanged draft.
+    pub(super) fn advance_revision(&mut self) -> u64 {
+        self.settings_revision = self.settings_revision.wrapping_add(1);
+        self.settings_revision
+    }
+
+    pub(super) fn edit_draft(&mut self) -> Option<&mut PortScanDraft> {
+        self.draft.as_ref()?;
+        self.advance_revision();
+        self.draft.as_mut()
     }
 
     pub fn settings(&self) -> &PortScanSettings {
@@ -671,7 +683,7 @@ impl PortScanState {
 
     pub fn select_group(&mut self, id: &str) {
         self.settings.select(id);
-        self.settings_revision = self.settings_revision.wrapping_add(1);
+        self.advance_revision();
     }
 
     pub fn custom_input(&self) -> &str {
@@ -679,6 +691,10 @@ impl PortScanState {
     }
 
     pub fn set_custom_input(&mut self, value: String) {
+        if self.settings.custom_input == value {
+            return;
+        }
+        self.advance_revision();
         self.settings.custom_input = value;
     }
 
@@ -687,6 +703,10 @@ impl PortScanState {
     }
 
     pub fn set_show_closed(&mut self, value: bool) {
+        if self.settings.show_closed == value {
+            return;
+        }
+        self.advance_revision();
         self.settings.show_closed = value;
         self.rebuild_rows();
     }
@@ -696,6 +716,10 @@ impl PortScanState {
     }
 
     pub fn set_connect_timeout_ms(&mut self, value: u64) {
+        if self.settings.connect_timeout_ms == value {
+            return;
+        }
+        self.advance_revision();
         self.settings.connect_timeout_ms = value;
     }
 
@@ -704,6 +728,10 @@ impl PortScanState {
     }
 
     pub fn set_concurrency(&mut self, value: u32) {
+        if self.settings.concurrency == value {
+            return;
+        }
+        self.advance_revision();
         self.settings.concurrency = value;
     }
 
@@ -712,6 +740,10 @@ impl PortScanState {
     }
 
     pub fn set_host_input(&mut self, value: String) {
+        if self.settings.last_host == value {
+            return;
+        }
+        self.advance_revision();
         self.settings.last_host = value;
     }
 
@@ -760,7 +792,7 @@ impl PortScanState {
         if !group.is_editable() {
             return;
         }
-        self.settings_revision = self.settings_revision.wrapping_add(1);
+        self.advance_revision();
         self.draft = Some(PortScanDraft {
             id: Some(id.to_string()),
             name: group.user_name().unwrap_or_default().to_string(),
@@ -770,7 +802,7 @@ impl PortScanState {
 
     /// Open the editor for a group that does not exist yet.
     pub fn begin_new_draft(&mut self) {
-        self.settings_revision = self.settings_revision.wrapping_add(1);
+        self.advance_revision();
         self.draft = Some(PortScanDraft {
             id: None,
             name: String::new(),
@@ -779,7 +811,7 @@ impl PortScanState {
     }
 
     pub fn set_draft_name(&mut self, name: String) {
-        if let Some(draft) = self.draft.as_mut() {
+        if let Some(draft) = self.edit_draft() {
             draft.name = name;
         }
     }
@@ -809,7 +841,7 @@ impl PortScanState {
         match result {
             Ok(()) => {
                 self.draft = None;
-                self.settings_revision = self.settings_revision.wrapping_add(1);
+                self.advance_revision();
                 self.rebuild_rows();
                 Ok(Some(self.settings.clone()))
             }
@@ -826,7 +858,7 @@ impl PortScanState {
         if !self.settings.remove_group(&id) {
             return None;
         }
-        self.settings_revision = self.settings_revision.wrapping_add(1);
+        self.advance_revision();
         Some(self.settings.clone())
     }
 
@@ -971,10 +1003,10 @@ impl NetworkToolsFeatureState {
         settings: PortScanSettings,
         revision: u64,
     ) -> bool {
-        self.settings.port_scan = settings.clone();
         if self.port_scan.settings_revision != revision {
             return false;
         }
+        self.settings.port_scan = settings.clone();
         self.port_scan.set_settings(settings);
         true
     }
@@ -2102,6 +2134,32 @@ mod tests {
         }
         scan.begin_draft("database");
         assert!(scan.draft.is_some());
+    }
+
+    #[test]
+    fn delayed_settings_saves_cannot_revert_form_edits_or_newer_submissions() {
+        let mut state = state();
+        let saved = state.port_scan.settings().clone();
+        let original = state.settings.port_scan.clone();
+        let edits: [fn(&mut super::PortScanState); 7] = [
+            |s| s.request_host("example.test"),
+            |s| s.set_host_input("localhost".into()),
+            |s| s.set_custom_input("42".into()),
+            |s| s.set_show_closed(!s.show_closed()),
+            |s| s.set_connect_timeout_ms(s.connect_timeout_ms() + 1),
+            |s| s.set_concurrency(s.concurrency() + 1),
+            |s| {
+                s.advance_revision();
+            },
+        ];
+        for edit in edits {
+            let submitted = state.port_scan.advance_revision();
+            edit(&mut state.port_scan);
+            let edited = state.port_scan.settings().clone();
+            assert!(!state.accept_saved_port_scan(saved.clone(), submitted));
+            assert_eq!(state.port_scan.settings(), &edited);
+            assert_eq!(state.settings.port_scan, original);
+        }
     }
 
     #[test]
