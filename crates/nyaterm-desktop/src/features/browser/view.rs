@@ -776,7 +776,6 @@ impl NyaTermApp {
             return;
         }
         tab.rect = rect;
-        #[cfg(windows)]
         self.request_browser_surface_sync(_window, true, cx);
         cx.notify();
     }

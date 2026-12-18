@@ -399,7 +399,6 @@ pub(crate) struct BrowserFeature {
     /// Set once the shell starts shutting down: no new helpers are started, so a
     /// page cannot keep the process alive on the way out.
     pub shutting_down: bool,
-    #[cfg(windows)]
     surface_schedule: drive::SurfaceSchedule,
 }
 
@@ -411,7 +410,6 @@ impl Default for BrowserFeature {
             wake,
             wake_rx: Some(wake_rx),
             shutting_down: false,
-            #[cfg(windows)]
             surface_schedule: drive::SurfaceSchedule::default(),
         }
     }
