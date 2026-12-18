@@ -116,8 +116,17 @@ pub(crate) struct BrowserTab {
     pub sync: SurfaceSync,
     /// Last rectangle reported by the layout, in physical pixels.
     pub rect: PhysicalRect,
-    /// Whether the tab is the visible one right now.
+    /// Whether the tab is on screen right now.
+    ///
+    /// A split shows one tab per pane, so this is not the same as being the
+    /// focused tab: a page in the pane the user is not typing into is still
+    /// visible and still has to paint.
     pub visible: bool,
+    /// Whether the page currently owns the platform keyboard.
+    ///
+    /// Distinct from `visible` for the same reason: two panes are on screen at
+    /// once, and only one of them receives keystrokes.
+    pub keyboard: bool,
     pub loading: bool,
     /// How much of the current load has finished, `0.0`..=`1.0`.
     ///
@@ -244,6 +253,7 @@ impl BrowserTab {
             sync: SurfaceSync::new(DEFAULT_HEARTBEAT),
             rect: PhysicalRect::default(),
             visible: false,
+            keyboard: false,
             loading: false,
             progress: 0.0,
             can_back: false,
@@ -366,24 +376,25 @@ impl BrowserTab {
         self.helper.is_some() && self.error.is_none() && !self.rect.is_empty()
     }
 
-    /// The focus release owed now that the pane has stopped being shown.
+    /// The focus release owed now that the page has stopped owning the keys.
     ///
     /// A webview is a real native child window, so the page holds the platform
     /// keyboard focus while it is on screen — `Focus` puts it there and a click
-    /// in the page does too — and hiding the view does not move it back out.
-    /// The terminal that becomes active then receives no keystrokes at all,
-    /// which reads as "typing stopped working". The release is therefore keyed
-    /// to the pane going away rather than to who last asked for the keyboard.
+    /// in the page does too — and neither hiding the view nor focusing another
+    /// pane takes it back. The pane that has the keyboard then receives no
+    /// keystrokes at all, which reads as "typing stopped working". The release
+    /// is therefore keyed to the page losing the keyboard rather than to who
+    /// last asked for it.
     ///
-    /// `was_visible` is the state before this frame's layout pass, which is what
-    /// makes the release happen once per switch instead of on every frame. A
-    /// still-active tab that merely stopped being shown — the window was
-    /// minimised or covered — keeps the focus, because nothing else can take the
-    /// keyboard from it and restoring the window must not need a click. A helper
-    /// that did not advertise `focus_release` may treat an unknown command as
-    /// fatal, so it is never sent one.
-    pub fn focus_release(&self, was_visible: bool, is_active: bool) -> Option<BrowserCommand> {
-        (was_visible && !self.visible && !is_active && self.focus_release_supported)
+    /// `had_keyboard` is the state before this frame's layout pass, which is
+    /// what makes the release happen once per switch instead of on every frame.
+    /// The driver keeps `had_keyboard` while the window itself is minimised or
+    /// covered, because nothing else can take the keys then and restoring the
+    /// window must not need a click. A helper that did not advertise
+    /// `focus_release` may treat an unknown command as fatal, so it is never
+    /// sent one.
+    pub fn focus_release(&self, had_keyboard: bool, has_keyboard: bool) -> Option<BrowserCommand> {
+        (had_keyboard && !has_keyboard && self.focus_release_supported)
             .then_some(BrowserCommand::Blur)
     }
 }
@@ -896,38 +907,24 @@ mod tests {
     }
 
     #[test]
-    fn a_pane_that_leaves_the_screen_releases_the_keyboard_once() {
+    fn a_pane_that_stops_taking_keys_releases_the_keyboard_once() {
         use nyaterm_browser::BrowserCommand;
 
         let mut tab = BrowserTab::new("test".into(), "https://10.11.5.69/".into());
         tab.focus_release_supported = true;
 
-        // A tab that stays in front owns the keyboard: the page needs it.
-        tab.visible = true;
+        // A pane the user is typing into owns the keyboard: the page needs it.
         assert_eq!(tab.focus_release(true, true), None);
 
-        // A click in the page also takes the keyboard, so the release cannot
-        // depend on the application having sent `Focus` itself.
-        tab.visible = false;
+        // In a split the page can stay on screen while the keys move to the
+        // other pane, and a click in the page also takes the keyboard, so the
+        // release cannot depend on the application having sent `Focus` itself.
         assert_eq!(tab.focus_release(true, false), Some(BrowserCommand::Blur));
-        // Once hidden there is nothing left to release on the following frames.
+        // Once released there is nothing left to release on the following frames.
         assert_eq!(tab.focus_release(false, false), None);
 
-        // A tab that was never shown never had the keyboard.
+        // A pane that never had the keyboard never had anything to release.
         assert_eq!(tab.focus_release(false, false), None);
-    }
-
-    #[test]
-    fn a_minimised_window_keeps_the_keyboard_in_its_page() {
-        let mut tab = BrowserTab::new("test".into(), "https://10.11.5.69/".into());
-        tab.focus_release_supported = true;
-        tab.visible = true;
-
-        // Minimising hides the pane while the tab stays active. Nothing else can
-        // take the keyboard during that time, and restoring the window must keep
-        // typing in the page instead of requiring a click.
-        tab.visible = false;
-        assert_eq!(tab.focus_release(true, true), None);
     }
 
     #[test]
