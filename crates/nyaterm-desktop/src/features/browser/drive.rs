@@ -475,8 +475,11 @@ impl NyaTermApp {
             // back, so the pane the user just clicked stays deaf and the keys
             // keep landing in the page's own input. The application thread can
             // always move the keyboard to its own window, so it does that as
-            // well instead of trusting the helper alone.
-            #[cfg(windows)]
+            // well instead of trusting the helper alone. macOS runs the page
+            // in process and answers `Blur` on the main queue, so the same
+            // synchronous move is what closes the window between a pane switch
+            // and the next keystroke.
+            #[cfg(any(windows, target_os = "macos"))]
             if had_keyboard && !keyboard {
                 focus_browser_chrome(window);
             }
@@ -686,9 +689,9 @@ fn launch_helper(
 
 /// Takes keyboard focus back from the page's native child window.
 ///
-/// The webview is a real HWND, so Windows delivers keystrokes to it even after
-/// GPUI focuses one of its own inputs. Without this, typing an address or a
-/// search term lands in the page and the field looks broken.
+/// The webview is a real native view, so the platform delivers keystrokes to it
+/// even after GPUI focuses one of its own inputs. Without this, typing an
+/// address or a search term lands in the page and the field looks broken.
 pub(in crate::features) fn focus_browser_chrome(window: &Window) {
     #[cfg(windows)]
     {
@@ -700,10 +703,40 @@ pub(in crate::features) fn focus_browser_chrome(window: &Window) {
             }
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        // The page is a subview of this window rather than a separate process,
+        // so the keyboard comes back synchronously: making the content view the
+        // first responder is the macOS form of `SetFocus`. A click in the
+        // page's input box takes the responder without the application seeing a
+        // press, so the bookkeeping that gates the protocol `Blur` can be
+        // behind reality and must not be the only path here.
+        if let Some(parent) = parent_window_handle(window) {
+            focus_application_view(parent);
+        }
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         let _ = window;
     }
+}
+
+/// Claims the window's keyboard for the application's own view.
+#[cfg(target_os = "macos")]
+fn focus_application_view(ns_view: u64) {
+    use objc2_app_kit::{NSResponder, NSView};
+
+    if objc2::MainThreadMarker::new().is_none() {
+        return;
+    }
+    // SAFETY: the handle is the live content view reported by
+    // `RawWindowHandle::AppKit` for this window, and AppKit runs on the main
+    // thread, which the marker above just confirmed.
+    let view: &NSView = unsafe { &*(ns_view as *const NSView) };
+    let Some(window) = view.window() else {
+        return;
+    };
+    window.makeFirstResponder(Some(view as &NSResponder));
 }
 
 #[cfg(test)]
