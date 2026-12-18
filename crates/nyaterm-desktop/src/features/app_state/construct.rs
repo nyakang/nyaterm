@@ -455,6 +455,7 @@ impl NyaTermApp {
                 security_secrets_unlocked,
                 "security ready".to_string(),
                 SecurityFeatureFocus {
+                    panel: cx.focus_handle(),
                     key_editor: cx.focus_handle(),
                     otp_editor: cx.focus_handle(),
                     password_editor: cx.focus_handle(),

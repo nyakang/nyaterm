@@ -17,60 +17,21 @@ impl NyaTermApp {
         palette: ThemePalette,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        let mut body = security_auth_body_base("security-otp-body");
-        let actions_disabled =
-            self.security.otp_editor().is_some() || self.security.otp_qr_importing();
-        body = body.child(
-            div()
-                .flex_none()
-                .h(px(28.))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    div()
-                        .text_xs()
-                        .font_weight(FontWeight(600.))
-                        .text_color(rgb(palette.text))
-                        .child(t!("otpManager.title")),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            nyaterm_ui::NyaIconButton::new("security-otp-scan-qr", "icons/qr.svg")
-                                .tooltip(if self.security.otp_qr_importing() {
-                                    t!("otpManager.scanningQr")
-                                } else {
-                                    t!("otpManager.scanQr")
-                                })
-                                .disabled(actions_disabled)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.import_security_otp_from_qr(window, cx);
-                                })),
-                        )
-                        .child(
-                            nyaterm_ui::NyaIconButton::new("security-add-otp", "icons/plus.svg")
-                                .tooltip(t!("otpManager.add"))
-                                .disabled(actions_disabled)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.open_security_otp_editor(None, window, cx);
-                                })),
-                        ),
-                ),
-        );
-
-        if self.security.otp_entries().is_empty() {
+        let body = security_auth_body_base("security-otp-body");
+        let entries =
+            self.filtered_security_entries(self.security.otp_entries(), cx, |entry, matches| {
+                matches(&entry.issuer) || matches(&entry.username) || matches(&entry.otp_type)
+            });
+        if entries.is_empty() {
             return body.child(empty_panel(
-                t!("otpManager.noEntries"),
-                self.theme_palette(),
+                if self.security.otp_entries().is_empty() {
+                    t!("otpManager.noEntries")
+                } else {
+                    t!("securityAuth.noMatches")
+                },
+                palette,
             ));
         }
-
-        let entries = self.security.otp_entries().to_vec();
         let entry_count = entries.len();
         let mut rows = div()
             .rounded_md()

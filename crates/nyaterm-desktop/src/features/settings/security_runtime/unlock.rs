@@ -346,6 +346,7 @@ impl NyaTermApp {
         self.security.cancel_unlock_prompt();
         self.security.close_master_required_prompt();
         self.forget_text_inputs("security.unlock.password");
+        self.close_security_search(window, cx);
         self.security.set_auth_tab(tab);
         self.dismiss_snapshot_prompts(cx);
         window.close_all_nya_dialogs(cx);

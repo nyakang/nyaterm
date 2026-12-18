@@ -3654,6 +3654,8 @@
     "wrongPassword": "Wrong password. Try again."
   },
   "securityAuth": {
+    "search": "Search %{title}…",
+    "noMatches": "No matches",
     "generateKey": "Generate SSH key pair",
     "exportKey": "Export SSH key",
     "keyComment": "Public key comment (optional)",
