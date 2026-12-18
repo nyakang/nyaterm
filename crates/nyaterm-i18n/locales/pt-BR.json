@@ -2141,7 +2141,8 @@
     "uploadSelectDirectories": "Selecionar pastas para envio",
     "uploadSelectingFiles": "Selecionando arquivos para envio…",
     "uploadSelectingDirectories": "Selecionando pastas para envio…",
-    "uploadSelectingDirectoryContents": "Selecionando o conteúdo da pasta para envio…"
+    "uploadSelectingDirectoryContents": "Selecionando o conteúdo da pasta para envio…",
+    "uploadSelectionCancelled": "Seleção de itens para envio cancelada."
   },
   "fileManager": {
     "queueDetails": "Detalhes da transferência",

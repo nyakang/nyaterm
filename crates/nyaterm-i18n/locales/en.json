@@ -2141,7 +2141,8 @@
     "uploadSelectDirectories": "Select upload folders",
     "uploadSelectingFiles": "Selecting upload files…",
     "uploadSelectingDirectories": "Selecting upload folders…",
-    "uploadSelectingDirectoryContents": "Selecting upload folder contents…"
+    "uploadSelectingDirectoryContents": "Selecting upload folder contents…",
+    "uploadSelectionCancelled": "Upload selection cancelled."
   },
   "fileManager": {
     "queueDetails": "Transfer details",

@@ -141,17 +141,16 @@ impl NyaTermApp {
 
 fn upload_menu_item(
     palette: ThemePalette,
-    id: impl Into<String>,
+    id: &'static str,
     icon_path: &'static str,
     label: impl Into<SharedString>,
-    tooltip: impl Into<String>,
+    tooltip: impl Into<SharedString>,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let label: SharedString = label.into();
-    let tooltip = tooltip.into();
-    let id = SharedString::from(id.into());
+    let tooltip: SharedString = tooltip.into();
     div()
-        .id(id.clone())
+        .id(id)
         .debug_selector(move || id.to_string())
         .h(px(30.))
         .px_2()
@@ -163,7 +162,12 @@ fn upload_menu_item(
         .cursor_pointer()
         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(rgb(palette.text))
-        .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
+        .tooltip(move |window, cx| {
+            // GPUI needs an element ID to expose the hint to screen readers.
+            let hint = tooltip.clone();
+            NyaTooltip::element(move |_, _| gpui::Text::new("upload-scope".into(), hint.clone()))
+                .build(window, cx)
+        })
         .hover(|this| {
             this.bg(rgb(palette.surface_elevated))
                 .text_color(rgb(0xffffff))

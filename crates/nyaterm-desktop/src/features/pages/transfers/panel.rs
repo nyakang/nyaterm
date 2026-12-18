@@ -2116,18 +2116,22 @@ mod tests {
             "/device",
         );
         let (app, vcx) = host_app(&mut cx, app);
-        for (selector, kind) in [
+        assert!(vcx.activate_accessibility());
+        for (selector, kind, hint) in [
             (
                 "transfer-browser-upload-menu-files",
                 TransferPathPromptKind::UploadFile,
+                rust_i18n::t!("fileExplorer.uploadFilesHint"),
             ),
             (
                 "transfer-browser-upload-menu-folder",
                 TransferPathPromptKind::UploadDirectory,
+                rust_i18n::t!("fileExplorer.uploadFolderHint"),
             ),
             (
                 "transfer-browser-upload-menu-folder-contents",
                 TransferPathPromptKind::UploadDirectoryContents,
+                rust_i18n::t!("fileExplorer.uploadFolderContentsHint"),
             ),
         ] {
             vcx.update(|_, cx| {
@@ -2144,6 +2148,19 @@ mod tests {
             let item = vcx
                 .debug_bounds(selector)
                 .expect("upload menu item is visible");
+            vcx.simulate_mouse_move(item.center(), None, Modifiers::none());
+            draw_path_fixture(vcx);
+            vcx.executor().advance_clock(Duration::from_millis(600));
+            draw_path_fixture(vcx);
+            vcx.update(|window, _| {
+                let tree = window
+                    .debug_a11y_tree_json()
+                    .expect("accessible upload menu");
+                assert!(
+                    tree.contains(hint.as_ref()),
+                    "missing tooltip for {selector}"
+                );
+            });
             vcx.simulate_click(item.center(), Modifiers::none());
             let expected_status = match kind {
                 TransferPathPromptKind::UploadFile => {
@@ -2186,7 +2203,18 @@ mod tests {
                 None
             });
             vcx.run_until_parked();
-            vcx.update(|_, cx| assert!(!app.read(cx).transfer.path_prompt_is_open()));
+            vcx.update(|_, cx| {
+                let app = app.read(cx);
+                let cancelled = rust_i18n::t!("fileExplorer.uploadSelectionCancelled");
+                assert!(!app.transfer.path_prompt_is_open());
+                assert_eq!(app.shell.status(), cancelled.as_ref());
+                assert!(
+                    !app.transfer.transfer_jobs().iter().any(|job| matches!(
+                        job.kind,
+                        crate::models::TransferJobKind::Upload { .. }
+                    ))
+                );
+            });
         }
     }
 

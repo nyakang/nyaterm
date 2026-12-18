@@ -2141,7 +2141,8 @@
     "uploadSelectDirectories": "업로드할 폴더 선택",
     "uploadSelectingFiles": "업로드할 파일 선택 중…",
     "uploadSelectingDirectories": "업로드할 폴더 선택 중…",
-    "uploadSelectingDirectoryContents": "업로드할 폴더 내용 선택 중…"
+    "uploadSelectingDirectoryContents": "업로드할 폴더 내용 선택 중…",
+    "uploadSelectionCancelled": "업로드 항목 선택을 취소했습니다."
   },
   "fileManager": {
     "queueDetails": "전송 세부 정보",
