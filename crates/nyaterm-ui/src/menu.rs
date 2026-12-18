@@ -30,7 +30,6 @@ const NYA_MENU_WIDTH: f32 = 220.;
 const NYA_MENU_ICON_SLOT_WIDTH: f32 = 24.;
 const NYA_MENU_ITEM_GAP: f32 = 8.;
 const NYA_SUBMENU_OVERLAP: f32 = 8.;
-const NYA_MENU_ICON_OPTICAL_OFFSET_Y: f32 = 1.;
 
 #[derive(Default)]
 struct PopupFocusRegistry(HashMap<WindowId, Vec<(WeakEntity<PopupMenu>, FocusHandle)>>);
@@ -840,10 +839,7 @@ impl NyaMenuItem {
             icon.text_color(cx.theme().muted_foreground)
         };
 
-        // GPUI centers the icon box against the text line box, but the visible
-        // glyphs in our UI fonts sit slightly below that line box's midpoint.
-        // Offset the icon ink without changing layout so the two look centered.
-        Some(icon.relative().top(px(NYA_MENU_ICON_OPTICAL_OFFSET_Y)))
+        Some(icon)
     }
 }
 
@@ -1858,5 +1854,19 @@ mod tests {
         cx.run_until_parked();
 
         assert!(current_triggered.get());
+    }
+
+    #[gpui::test]
+    fn menu_item_icon_has_no_vertical_offset(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            let mut icon = NyaMenuItem::action("粘贴")
+                .icon("icons/paste.svg")
+                .shortcut("Ctrl+Shift+V")
+                .component_icon(cx)
+                .expect("menu icon");
+            assert_eq!(icon.style().position, None);
+            assert_eq!(icon.style().inset.top, None);
+        });
     }
 }
