@@ -2614,6 +2614,8 @@
     },
     "common": {
       "panel": {
+        "servicesSection": "ファイルサービス",
+        "toolsSection": "ネットワーク診断",
         "listening": "%{addr} で待機中",
         "notRunning": "停止中",
         "configure": "設定",

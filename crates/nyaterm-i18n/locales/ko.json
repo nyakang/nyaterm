@@ -2614,6 +2614,8 @@
     },
     "common": {
       "panel": {
+        "servicesSection": "파일 서비스",
+        "toolsSection": "네트워크 진단",
         "listening": "%{addr}에서 수신 중",
         "notRunning": "실행 중 아님",
         "configure": "설정",

@@ -2614,6 +2614,8 @@
     },
     "common": {
       "panel": {
+        "servicesSection": "Services de fichiers",
+        "toolsSection": "Outils de diagnostic",
         "listening": "En écoute sur %{addr}",
         "notRunning": "Arrêté",
         "configure": "Configurer",

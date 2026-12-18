@@ -2614,6 +2614,8 @@
     },
     "common": {
       "panel": {
+        "servicesSection": "File services",
+        "toolsSection": "Tools",
         "listening": "Listening on %{addr}",
         "notRunning": "Not running",
         "configure": "Configure",
