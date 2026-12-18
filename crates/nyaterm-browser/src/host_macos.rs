@@ -845,6 +845,7 @@ pub(crate) fn apply(host_pointer: usize, command: BrowserCommand) {
                     runtime: "WKWebView".into(),
                     capabilities: vec![
                         crate::protocol::capability::CERTIFICATE_EXCEPTION.into(),
+                        crate::protocol::capability::FOCUS_RELEASE.into(),
                         crate::protocol::capability::ACCELERATOR_POLICY.into(),
                     ],
                     scale_milli,
@@ -904,7 +905,14 @@ pub(crate) fn apply(host_pointer: usize, command: BrowserCommand) {
             BrowserCommand::Blur => {
                 if let Some(window) = host.parent.window() {
                     let window: &NSWindow = unsafe { &*Retained::as_ptr(&window) };
-                    window.makeFirstResponder(None);
+                    // Hand the keyboard to the application's own view rather
+                    // than clearing the responder. A window with no first
+                    // responder receives no key events at all, so the pane the
+                    // user clicked would stay deaf after the page let go; the
+                    // content view is the view GPUI itself draws and reads keys
+                    // from, which is what Windows restores through `SetFocus`
+                    // on the root window.
+                    window.makeFirstResponder(Some(&host.parent));
                 }
             }
             BrowserCommand::SetAccelerators { keys } => host.webview.set_accelerators(keys),
