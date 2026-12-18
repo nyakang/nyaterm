@@ -4660,7 +4660,7 @@
     "terminalTaskbarFlash": "벨이 울릴 때 작업 표시줄 아이콘 깜박임",
     "terminalTaskbarFlashDesc": "창이 백그라운드에 있을 때 터미널 벨이 울리면 아이콘이 깜박입니다.",
     "scrollbackLines": "스크롤백(줄 수)",
-    "scrollbackLinesDesc": "위로 스크롤하기 위해 메모리에 유지되는 줄 수입니다.",
+    "scrollbackLinesDesc": "inf (∞)으로 설정하면 무제한입니다. 출력이 쌓일수록 메모리 사용량이 늘어납니다.",
     "search": "검색",
     "searchEngineActions": "더 많은 작업",
     "security": "보안",

@@ -220,7 +220,14 @@ fn scrollback_number_input_retains_business_bounds_and_draft_rollback() {
             original,
         )
     });
-    for (text, expected) in [("100000", 100_000), ("999999", 100_000), ("1", 100)] {
+    for (text, expected) in [
+        ("100000", 100_000),
+        ("999999", 999_999),
+        ("1", 100),
+        ("inf", 0),
+        ("0", 100),
+        ("∞", 0),
+    ] {
         input.update(&mut cx, |_, cx| {
             cx.emit(nyaterm_ui::NyaNumberInputEvent::Changed(text.into()));
         });
@@ -234,6 +241,12 @@ fn scrollback_number_input_retains_business_bounds_and_draft_rollback() {
         );
     }
     app.update(&mut cx, |app, cx| {
+        let mut screen = nyaterm_terminal::TerminalScreen::new(4, 3);
+        screen.set_scrollback_limit(app.terminal_scrollback_line_limit());
+        screen.advance(&b"x\r\n".repeat(100_010));
+        assert!(screen.scrollback_len() > 100_000);
+        screen.set_scrollback_limit(original as usize);
+        assert_eq!(screen.scrollback_len(), original as usize);
         app.cancel_settings(cx);
         assert_eq!(app.settings.summary().terminal_scrollback_lines, original);
         assert_eq!(input.read(cx).value(cx), original.to_string());

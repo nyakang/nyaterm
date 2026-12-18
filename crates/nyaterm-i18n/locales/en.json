@@ -4660,7 +4660,7 @@
     "terminalTaskbarFlash": "Flash taskbar icon on bell",
     "terminalTaskbarFlashDesc": "Flash the taskbar icon when the terminal rings while the window is in the background.",
     "scrollbackLines": "Scrollback (lines)",
-    "scrollbackLinesDesc": "Number of lines kept in memory for scrolling up.",
+    "scrollbackLinesDesc": "Set to inf (∞) for unlimited scrollback. Memory usage grows as output accumulates.",
     "search": "Search",
     "searchEngineActions": "More actions",
     "security": "Security",

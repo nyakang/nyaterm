@@ -16,6 +16,34 @@ use nyaterm_core::{
 };
 
 #[test]
+fn terminal_scrollback_loads_legacy_limit_and_round_trips_large_and_unlimited_values() {
+    let root = TestTempDir::new("nyaterm-terminal-scrollback");
+    let store = ConnectionStore::open(root.path()).unwrap();
+    store
+        .save_settings_value(&serde_json::json!({
+            "terminal": {"scrollback_lines": 100_000, "future": true}
+        }))
+        .unwrap();
+    let mut settings = store.load_app_settings_summary().unwrap();
+    assert_eq!(settings.terminal_scrollback_limit(), 100_000);
+    for lines in [999_999, 0, 5000] {
+        settings.terminal_scrollback_lines = lines;
+        store.save_terminal_settings(&settings).unwrap();
+        let raw = store.load_settings_value().unwrap();
+        assert_eq!(raw["terminal"]["scrollback_lines"], lines);
+        assert_eq!(raw["terminal"]["future"], true);
+        settings = store.load_app_settings_summary().unwrap();
+        assert_eq!(settings.terminal_scrollback_lines, lines);
+        let expected = if lines == 0 {
+            nyaterm_core::models::settings::MAX_TERMINAL_SCROLLBACK_LINES
+        } else {
+            lines
+        };
+        assert_eq!(settings.terminal_scrollback_limit(), expected as usize);
+    }
+}
+
+#[test]
 fn system_theme_preferences_load_legacy_settings_and_round_trip_future_modes() {
     use nyaterm_core::themes::appearance::ThemeMode;
     let dir = unique_temp_dir("system-theme-compatibility");
