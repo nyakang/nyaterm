@@ -132,6 +132,7 @@ pub struct ConnectionBatchEdit {
 
     pub post_login_enabled: BatchField<bool>,
     pub post_login_command: BatchField<String>,
+    pub post_login_interpret_escapes: BatchField<bool>,
     pub post_login_delay_ms: BatchField<u64>,
 
     pub ssh_algorithm_mode: BatchField<SshAlgorithmMode>,
@@ -276,6 +277,7 @@ impl ConnectionBatchEdit {
             && self.agent_forwarding_enabled.is_unchanged()
             && self.post_login_enabled.is_unchanged()
             && self.post_login_command.is_unchanged()
+            && self.post_login_interpret_escapes.is_unchanged()
             && self.post_login_delay_ms.is_unchanged()
             && self.ssh_algorithm_mode.is_unchanged()
             && self.ssh_kex.is_unchanged()
@@ -897,11 +899,13 @@ pub fn apply_connection_batch_edit(
 
     if !edit.post_login_enabled.is_unchanged()
         || !edit.post_login_command.is_unchanged()
+        || !edit.post_login_interpret_escapes.is_unchanged()
         || !edit.post_login_delay_ms.is_unchanged()
     {
         let touched = [
             !edit.post_login_enabled.is_unchanged(),
             !edit.post_login_command.is_unchanged(),
+            !edit.post_login_interpret_escapes.is_unchanged(),
             !edit.post_login_delay_ms.is_unchanged(),
         ];
         for touched in touched {
@@ -1914,6 +1918,7 @@ fn apply_post_login(post_login: &mut Option<ConnectionPostLogin>, edit: &Connect
 
     let needs_object = !edit.post_login_enabled.is_unchanged()
         || !edit.post_login_command.is_unchanged()
+        || !edit.post_login_interpret_escapes.is_unchanged()
         || !edit.post_login_delay_ms.is_unchanged();
     if !needs_object {
         return;
@@ -1922,6 +1927,9 @@ fn apply_post_login(post_login: &mut Option<ConnectionPostLogin>, edit: &Connect
     let object = post_login.get_or_insert_with(ConnectionPostLogin::default);
     if !edit.post_login_enabled.is_unchanged() {
         object.enabled = flag_value(&edit.post_login_enabled, false);
+    }
+    if !edit.post_login_interpret_escapes.is_unchanged() {
+        object.interpret_escapes = flag_value(&edit.post_login_interpret_escapes, false);
     }
     if !edit.post_login_command.is_unchanged() {
         object.command = match &edit.post_login_command {

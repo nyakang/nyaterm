@@ -880,6 +880,9 @@ pub(super) fn toggle_connection_editor_flag(
         ConnectionEditorToggle::TelnetAutoLoginSendWakeEnter => {
             editor.telnet_auto_login_send_wake_enter = !editor.telnet_auto_login_send_wake_enter;
         }
+        ConnectionEditorToggle::PostLoginInterpretEscapes => {
+            editor.post_login_interpret_escapes = !editor.post_login_interpret_escapes;
+        }
         ConnectionEditorToggle::PostLogin => {
             editor.post_login_enabled = !editor.post_login_enabled;
         }

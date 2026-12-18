@@ -329,7 +329,8 @@
     "fields": {
       "enabled": "portable:post_login",
       "command": "portable:post_login",
-      "delay_ms": "portable:post_login"
+      "delay_ms": "portable:post_login",
+      "interpret_escapes": "portable:post_login"
     }
   },
   "TelnetAutoLoginConfig": {

@@ -22,12 +22,14 @@ impl SendCommandTab {
             composer: SendCommandComposerState {
                 text_draft: String::new(),
                 text_statistics: TextSendStatistics::default(),
+                script_statistics: Default::default(),
                 provenance: DraftProvenance::default(),
                 hex: cx.new(NyaHexEditorState::new),
             },
             options: SendCommandOptionsState {
                 data_type: SendCommandDataType::Text,
                 text_mode: SendCommandMode::Line,
+                interpret_escapes: false,
                 hex_mode: SendCommandMode::Byte,
                 line_ending: SendCommandLineEnding::Crlf,
                 target: SendCommandTarget::Current,
@@ -138,8 +140,7 @@ impl SendCommandFeatureState {
         let new_id = self.add_tab(cx);
         let tab = self.active_mut();
         tab.options = options;
-        tab.composer.text_statistics = TextSendStatistics::from_text(&text);
-        tab.composer.text_draft = text;
+        tab.composer.set_text(text);
         tab.composer.provenance = provenance;
         tab.composer
             .hex
@@ -198,8 +199,7 @@ impl SendCommandFeatureState {
         if tab.composer.text_draft != text {
             tab.composer.provenance.edit(text.is_empty());
         }
-        tab.composer.text_statistics = TextSendStatistics::from_text(&text);
-        tab.composer.text_draft = text;
+        tab.composer.set_text(text);
         true
     }
     pub(in crate::features) fn apply_tab_control(
@@ -247,8 +247,7 @@ impl SendCommandFeatureState {
                 if tab.composer.text_draft != sent {
                     return false;
                 }
-                tab.composer.text_draft.clear();
-                tab.composer.text_statistics = TextSendStatistics::default();
+                tab.composer.set_text(String::new());
                 tab.composer.provenance = DraftProvenance::default();
             }
             SendCommandDataType::Hex => {

@@ -84,6 +84,7 @@ mod environment;
 mod http_proxy;
 pub mod local_shell;
 mod local_shell_integration;
+mod post_login;
 mod reconnect_cwd;
 mod session_config;
 mod session_event_queue;

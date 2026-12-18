@@ -192,7 +192,9 @@ pub(in crate::features::connections::connection_runtime) fn build_saved_connecti
     };
 
     let post_login = if editor.kind == ConnectionKindTab::Ssh
-        && (editor.post_login_enabled || !editor.post_login_command.trim().is_empty())
+        && (editor.post_login_enabled
+            || editor.post_login_interpret_escapes
+            || !editor.post_login_command.trim().is_empty())
     {
         let delay_ms = editor
             .post_login_delay_ms
@@ -201,6 +203,7 @@ pub(in crate::features::connections::connection_runtime) fn build_saved_connecti
             .unwrap_or(1000)
             .min(60_000);
         Some(ConnectionPostLogin {
+            interpret_escapes: editor.post_login_interpret_escapes,
             enabled: editor.post_login_enabled,
             command: editor.post_login_command.clone(),
             delay_ms,

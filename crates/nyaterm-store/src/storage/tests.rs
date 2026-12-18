@@ -10559,6 +10559,7 @@ fn mosh_connections_preserve_extensions_credentials_and_native_backup_compatibil
     let source = ConnectionStore::open(&source_dir).unwrap();
     let connection: SavedConnection = serde_json::from_value(serde_json::json!({
         "id":"mosh", "name":"Mosh", "type":"mosh", "host":"example.test", "username":"test",
+        "post_login":{"enabled":true,"command":"a\\p","delay_ms":500,"interpret_escapes":true},
         "mosh":{"udp_port_start":60100,"udp_port_end":60105,"future_option":42},
         "auth":{"mode":"password","password":"fixture-password"}, "future_field":true
     }))
@@ -10581,6 +10582,7 @@ fn mosh_connections_preserve_extensions_credentials_and_native_backup_compatibil
     let assert_mosh = |store: &ConnectionStore| {
         let restored = store.get_connection("mosh").unwrap().unwrap();
         let value = serde_json::to_value(&restored).unwrap();
+        assert_eq!(value["post_login"]["interpret_escapes"], true);
         assert_eq!(value["mosh"]["future_option"], 42);
         assert_eq!(value["future_field"], true);
         assert_eq!(value["mosh"]["udp_port_start"], 60100);
@@ -10980,6 +10982,29 @@ fn action_layouts_roundtrip_preserves_legacy_defaults_and_future_preferences() {
     assert!(store.load_app_settings_summary().is_err());
     assert!(store.save_general_settings(&summary).is_err());
     assert_eq!(store.load_settings_value().unwrap(), raw);
+    drop(store);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn legacy_post_login_commands_keep_literal_backslashes_without_a_new_field() {
+    let dir = unique_temp_dir("legacy-post-login");
+    let store = ConnectionStore::open(&dir).unwrap();
+    let original = serde_json::json!({"enabled":true,"command":r"C:\temp\new","delay_ms":500});
+    let connection: SavedConnection = serde_json::from_value(serde_json::json!({
+        "id":"legacy", "name":"Legacy", "type":"ssh", "host":"example.test", "username":"test",
+        "post_login": original
+    }))
+    .unwrap();
+    store.save_connection(&connection).unwrap();
+    let loaded = store
+        .get_connection("legacy")
+        .unwrap()
+        .unwrap()
+        .post_login
+        .unwrap();
+    assert!(!loaded.interpret_escapes);
+    assert_eq!(serde_json::to_value(loaded).unwrap(), original);
     drop(store);
     std::fs::remove_dir_all(dir).ok();
 }

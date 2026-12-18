@@ -799,3 +799,18 @@ fn terminal_spacing_sync_validates_ranges_and_recognizes_legacy_defaults() {
         assert!(!valid_preference(&id, &json!(1.5)));
     }
 }
+
+#[test]
+fn post_login_escape_preference_syncs_and_clears_without_losing_local_fields() {
+    let original = json!({
+        "id":"ssh", "type":"ssh", "name":"Test", "host":"example.test",
+        "post_login":{"enabled":true, "command":r"a\r\pb", "delay_ms":500, "future_local":42}
+    });
+    let legacy = project_record("connection", &original).unwrap();
+    let mut updated = legacy.clone();
+    updated["post_login"]["interpret_escapes"] = json!(true);
+    let enabled = apply_record("connection", &original, &updated).unwrap();
+    assert_eq!(project_record("connection", &enabled).unwrap(), updated);
+    let cleared = apply_record("connection", &enabled, &legacy).unwrap();
+    assert_eq!(cleared["post_login"], original["post_login"]);
+}
