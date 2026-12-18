@@ -145,11 +145,7 @@ impl MoshTransport {
         let worker_input = input.clone();
         let worker_frames = frames.clone();
         let worker_stop = stopped.clone();
-        let post_login = config
-            .ssh
-            .post_login
-            .clone()
-            .filter(|command| command.enabled && !command.command.trim().is_empty());
+        let post_login = config.ssh.post_login.clone();
         let preference = match config.settings.prediction {
             MoshPrediction::Adaptive => DisplayPreference::Adaptive,
             MoshPrediction::Always => DisplayPreference::Always,
@@ -297,29 +293,27 @@ fn run_network(
     input: &Arc<(Mutex<Input>, Condvar)>,
     frames: &FrameMailbox,
     stopped: &AtomicBool,
-    mut post_login: Option<nyaterm_core::models::sessions::ConnectionPostLogin>,
+    post_login: Option<nyaterm_core::models::sessions::ConnectionPostLogin>,
 ) -> Result<(), String> {
     let initial = client.remote_framebuffer();
     let mut display = DisplayPipeline::new(initial.cols, initial.rows, preference);
     let mut remote_num = u64::MAX;
     let mut sequence = 0;
     let mut last_status = (true, 0);
-    let connected_at = Instant::now();
+    let mut post_login = crate::post_login::PostLogin::new(post_login);
+    let mut login_deadline = post_login.delay().map(|delay| Instant::now() + delay);
     loop {
         if stopped.load(Ordering::Acquire) {
             return Ok(());
         }
-        if post_login.as_ref().is_some_and(|command| {
-            connected_at.elapsed() >= Duration::from_millis(command.delay_ms)
-        }) {
-            let command = post_login.take().expect("post-login command");
-            let mut text = command.command.replace("\r\n", "\r").replace('\n', "\r");
-            if !text.ends_with('\r') {
-                text.push('\r');
+        if login_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            let bytes = post_login.take_bytes();
+            if bytes.len() <= INPUT_LIMIT {
+                client.send_keys(&bytes);
+            } else {
+                post_login.cancel();
             }
-            if text.len() <= INPUT_LIMIT {
-                client.send_keys(text.as_bytes());
-            }
+            login_deadline = post_login.delay().map(|delay| Instant::now() + delay);
         }
         client
             .poll()

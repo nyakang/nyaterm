@@ -39,6 +39,7 @@ fn ssh_connection() -> SavedConnection {
         auth: None,
         network: None,
         post_login: Some(ConnectionPostLogin {
+            interpret_escapes: false,
             enabled: true,
             command: "uptime".to_string(),
             delay_ms: 1000,
@@ -289,6 +290,14 @@ fn sftp_fields_are_skipped_for_non_ssh_connections() {
 #[test]
 fn post_login_partial_writes_preserve_other_fields() {
     let mut connection = ssh_connection();
+    let toggle = ConnectionBatchEdit {
+        post_login_interpret_escapes: BatchField::Set(true),
+        ..Default::default()
+    };
+    assert_eq!(
+        apply_connection_batch_edit(&mut connection, &toggle).applied_fields,
+        1
+    );
     let edit = ConnectionBatchEdit {
         post_login_command: BatchField::Set("echo hello".to_string()),
         ..Default::default()
@@ -298,6 +307,7 @@ fn post_login_partial_writes_preserve_other_fields() {
 
     let post_login = connection.post_login.expect("post login");
     assert!(post_login.enabled);
+    assert!(post_login.interpret_escapes);
     assert_eq!(post_login.command, "echo hello");
     assert_eq!(post_login.delay_ms, 1000);
 }

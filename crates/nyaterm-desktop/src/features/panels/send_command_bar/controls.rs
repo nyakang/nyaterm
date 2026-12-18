@@ -35,10 +35,12 @@ impl NyaTermApp {
         } else {
             (
                 vec![
+                    NyaSelectOption::new("packet", t!("serialSend.packet")),
                     NyaSelectOption::new("line", t!("serialSend.lineByLine")),
                     NyaSelectOption::new("character", t!("serialSend.characterByCharacter")),
                 ],
                 match state.send.mode {
+                    SendCommandMode::Packet => "packet",
                     SendCommandMode::Character => "character",
                     _ => "line",
                 },

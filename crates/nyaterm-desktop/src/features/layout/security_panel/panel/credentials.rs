@@ -10,7 +10,7 @@ use crate::theme::ThemePalette;
 use crate::widgets::empty_panel;
 
 use super::drag::{security_drag_handle, security_sortable_row};
-use super::{security_auth_body_base, security_tab_toolbar};
+use super::security_auth_body_base;
 use crate::models::SecurityAuthTab;
 
 impl NyaTermApp {
@@ -21,23 +21,28 @@ impl NyaTermApp {
     ) -> gpui::Stateful<gpui::Div> {
         let compact = self.security_list_compact();
         let mut body = security_auth_body_base("security-credentials-body");
-        body = body.child(security_tab_toolbar(
-            palette,
-            t!("credentialManager.title"),
-            "security-add-credential",
-            t!("credentialManager.add"),
-            self.security.credential_editor().is_none(),
-            cx.listener(|this, _, window, cx| {
-                this.open_security_credential_editor(None, window, cx);
-            }),
-        ));
-        if self.security.credentials().is_empty() {
-            body = body.child(empty_panel(
-                t!("credentialManager.noCredentials"),
-                self.theme_palette(),
+        let entries =
+            self.filtered_security_entries(self.security.credentials(), cx, |entry, matches| {
+                matches(&entry.name)
+                    || entry
+                        .prompt_candidates(self.security.passwords())
+                        .iter()
+                        .any(|candidate| {
+                            matches(&candidate.username)
+                                || candidate.account_name.as_deref().is_some_and(matches)
+                        })
+            });
+        if entries.is_empty() {
+            return body.child(empty_panel(
+                if self.security.credentials().is_empty() {
+                    t!("credentialManager.noCredentials")
+                } else {
+                    t!("securityAuth.noMatches")
+                },
+                palette,
             ));
-        } else {
-            let entries = self.security.credentials().to_vec();
+        }
+        {
             let entry_count = entries.len();
             let mut rows = div()
                 .rounded_md()

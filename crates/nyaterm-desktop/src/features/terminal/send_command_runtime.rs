@@ -207,16 +207,15 @@ impl NyaTermApp {
                     .map(|(id, plan)| {
                         let mut plan = plan.clone();
                         let pending = plan.next_batch(16 * 1024);
+                        let initial_delay = pending.as_ref().map_or(Duration::ZERO, |batch| batch.delay)
+                            + if round > 1 { interval } else { Duration::ZERO };
                         StagedQuickCommandTarget {
                             source_session_id: current.then(|| id.clone()),
                             session_id: id.clone(),
                             history: StagedCommandHistory::default(),
                             plan,
                             pending,
-                            delay: StagedCommandDelay::new(
-                                now,
-                                if round > 1 { interval } else { Duration::ZERO },
-                            ),
+                            delay: StagedCommandDelay::new(now, initial_delay),
                             finished: false,
                         }
                     })

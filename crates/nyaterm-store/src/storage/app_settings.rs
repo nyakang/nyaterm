@@ -7,7 +7,7 @@
 
 use nyaterm_core::models::settings::{
     TERMINAL_LETTER_SPACING_TENTHS, TERMINAL_LINE_HEIGHT_PERCENT, TerminalWrapMode,
-    default_terminal_line_height_percent,
+    default_terminal_line_height_percent, normalize_terminal_scrollback_lines,
 };
 use nyaterm_core::models::window_decoration::WindowDecoration;
 use nyaterm_core::models::window_material::{WindowMaterial, default_window_background_opacity};
@@ -261,8 +261,11 @@ impl ConnectionStore {
                 "auto",
             )),
             x11_clipboard: json_bool(&value, &["terminal", "x11_clipboard"], false),
-            terminal_scrollback_lines: json_u32(&value, &["terminal", "scrollback_lines"], 5000)
-                .clamp(100, 100_000),
+            terminal_scrollback_lines: normalize_terminal_scrollback_lines(json_u32(
+                &value,
+                &["terminal", "scrollback_lines"],
+                5000,
+            )),
             terminal_bell_enabled: json_bool(&value, &["terminal", "bell_enabled"], true),
             terminal_tab_bell_enabled: json_bool(&value, &["terminal", "tab_bell_enabled"], true),
             terminal_tab_activity_enabled: json_bool(
@@ -1646,7 +1649,9 @@ impl ConnectionStore {
         set_nested_json_value(
             &mut value,
             &["terminal", "scrollback_lines"],
-            serde_json::Value::from(settings.terminal_scrollback_lines.clamp(100, 100_000)),
+            serde_json::Value::from(normalize_terminal_scrollback_lines(
+                settings.terminal_scrollback_lines,
+            )),
         );
         set_nested_json_string(
             &mut value,

@@ -488,7 +488,7 @@ fn project_connection(source: &Value) -> Result<Value, String> {
         }
     }
     if let Some(post_login) = source.get("post_login").filter(|value| !value.is_null()) {
-        result["post_login"] = pick(post_login, &["enabled", "command", "delay_ms"]);
+        result["post_login"] = pick(post_login, POST_LOGIN_FIELDS);
     }
     if kind == "serial" {
         result["serial"] = pick(source, connection_fields("serial"));
@@ -668,9 +668,9 @@ pub fn apply_record(kind: &str, original: &Value, projected: &Value) -> Result<V
         } else if kind == "connection" && field == "post_login" {
             let before = original
                 .get(field)
-                .map(|value| pick(value, &["enabled", "command", "delay_ms"]))
+                .map(|value| pick(value, POST_LOGIN_FIELDS))
                 .unwrap_or_else(|| serde_json::json!({}));
-            let after = pick(value, &["enabled", "command", "delay_ms"]);
+            let after = pick(value, POST_LOGIN_FIELDS);
             result[field] =
                 overlay_classified(original.get(field).unwrap_or(&Value::Null), &before, &after);
         } else if kind == "theme" && field == "colors" {
@@ -791,6 +791,8 @@ fn overlay_classified(original: &Value, before: &Value, after: &Value) -> Value 
 
 const SERIAL_CONNECT_PROMPT_FIELDS: &[&str] = &["port", "baud_rate"];
 
+const POST_LOGIN_FIELDS: &[&str] = &["enabled", "command", "delay_ms", "interpret_escapes"];
+
 fn connection_fields(field: &str) -> &'static [&'static str] {
     match field {
         "ftp" => &[
@@ -880,7 +882,7 @@ fn connection_fields(field: &str) -> &'static [&'static str] {
             "auto_fill_otp",
         ],
         "network" => &["proxy_id", "proxy_jump_id", "host_key_alias"],
-        "post_login" => &["enabled", "command", "delay_ms"],
+        "post_login" => POST_LOGIN_FIELDS,
         _ => &[],
     }
 }

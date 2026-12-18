@@ -600,7 +600,11 @@ impl NyaTermApp {
                     self.sync_host_tools(cx);
                     cx.notify();
                 }
-                if item == NavItem::Plugins && !self.panel_entry_selected(item) {
+                if item == NavItem::SecurityAuth && self.panel_entry_selected(item) {
+                    window.focus(&self.security.panel_focus, cx);
+                } else if matches!(item, NavItem::Plugins | NavItem::SecurityAuth)
+                    && !self.panel_entry_selected(item)
+                {
                     self.focus_active_workspace_surface(window, cx);
                 }
             }

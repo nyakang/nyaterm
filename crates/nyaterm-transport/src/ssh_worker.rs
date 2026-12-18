@@ -557,7 +557,7 @@ pub(crate) async fn run_open_ssh_shell_session(
 ) {
     let OpenSshShellSession {
         attempt,
-        mut post_login,
+        post_login,
         handle,
         channel,
         jump_handles,
@@ -605,7 +605,7 @@ pub(crate) async fn run_open_ssh_shell_session(
     // enables launch advisories and explicit single-C compatibility.
     let mut tmux_detector = tmux::TmuxControlDetector::new();
 
-    post_login = post_login.filter(|command| command.enabled && !command.command.trim().is_empty());
+    let mut post_login = crate::post_login::PostLogin::new(post_login);
     let post_login_timer = tokio::time::sleep(Duration::ZERO);
     tokio::pin!(post_login_timer);
     let mut post_login_armed = false;
@@ -624,11 +624,12 @@ pub(crate) async fn run_open_ssh_shell_session(
         }
         if !post_login_armed
             && shell_integration.is_normal()
-            && let Some(command) = post_login.as_ref()
+            && pending_send.is_none()
+            && let Some(delay) = post_login.delay()
         {
-            post_login_timer.as_mut().reset(
-                tokio::time::Instant::now() + Duration::from_millis(command.delay_ms.min(60_000)),
-            );
+            post_login_timer
+                .as_mut()
+                .reset(tokio::time::Instant::now() + delay);
             post_login_armed = true;
         }
         tokio::select! {
@@ -644,16 +645,12 @@ pub(crate) async fn run_open_ssh_shell_session(
                 pending_output = None;
             }
             _ = async { while !attempt.is_cancelled() { tokio::time::sleep(Duration::from_millis(25)).await; } } => break,
-            _ = &mut post_login_timer, if post_login_armed && post_login.is_some() && pending_send.is_none() => {
-                if let Some(command) = post_login.take() {
-                    let mut text = command.command.replace("\r\n", "\r").replace('\n', "\r");
-                    if !text.ends_with('\r') { text.push('\r'); }
-                    // Post-login commands provide the same explicit launch
-                    // evidence as user input, including single-C compatibility.
-                    tmux_detector.feed_input(text.as_bytes());
-                    let channel = channel.clone();
-                    pending_send = Some(Box::pin(async move { channel.data_bytes(text.into_bytes()).await }));
-                }
+            _ = &mut post_login_timer, if post_login_armed && pending_send.is_none() => {
+                post_login_armed = false;
+                let bytes = post_login.take_bytes();
+                tmux_detector.feed_input(&bytes);
+                let channel = channel.clone();
+                pending_send = Some(Box::pin(async move { channel.data_bytes(bytes).await }));
             }
             _ = &mut initial_inject_delay, if shell_integration.should_inject_on_initial_delay() => {
                 if let Some(integration) = shell_integration.take_pending_integration() {

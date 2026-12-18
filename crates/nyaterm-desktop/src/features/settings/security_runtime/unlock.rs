@@ -11,6 +11,44 @@ use crate::models::{SecurityAuthTab, SecurityUnlockAction, SettingsTab};
 
 use super::jobs::{SecurityStoreLocation, load_security_catalog};
 
+fn unlock_title_key(action: Option<&SecurityUnlockAction>) -> &'static str {
+    use SecurityUnlockAction as Action;
+
+    let Some(action) = action else {
+        return "secretUnlock.unlockTitle";
+    };
+    match action {
+        Action::RevealPassword(_)
+        | Action::RevealAccountPassword { .. }
+        | Action::RevealConnectionPassword { .. } => "secretUnlock.viewPassword",
+        Action::CopyPassword(_) => "secretUnlock.copyPassword",
+        Action::SendPassword(_) => "passwordManager.sendToSession",
+        Action::SavePasswordEditor(_) => "secretUnlock.saveAccount",
+        Action::DeletePassword(_) => "secretUnlock.deletePassword",
+        Action::ViewPrivateKey(_) => "settings.viewPrivateKey",
+        Action::OpenKeyEditor(_) => "securityAuth.editKeyTitle",
+        Action::ExportKey(_) => "securityAuth.exportKey",
+        Action::CopyPublicKey(_) => "securityAuth.copyPublicKey",
+        Action::CreateAccountCredential(_) | Action::OpenCredentialEditor(None) => {
+            "credentialManager.editorAddTitle"
+        }
+        Action::OpenCredentialEditor(Some(_)) => "credentialManager.editorEditTitle",
+        Action::ToggleCredentialEnabled(_) => "secretUnlock.toggleCredential",
+        Action::RevealCredential(_) => "secretUnlock.viewCredential",
+        Action::DeleteCredential(_) => "secretUnlock.deleteCredential",
+    }
+}
+
+fn unlock_description_key(action: Option<&SecurityUnlockAction>) -> &'static str {
+    match action {
+        None => "secretUnlock.unlockDescription",
+        Some(
+            SecurityUnlockAction::DeletePassword(_) | SecurityUnlockAction::DeleteCredential(_),
+        ) => "secretUnlock.deleteDescription",
+        Some(_) => "secretUnlock.actionDescription",
+    }
+}
+
 impl NyaTermApp {
     pub(in crate::features) fn security_secrets_locked(&self) -> bool {
         self.settings.summary().has_master_password && !self.security.secrets_unlocked()
@@ -24,6 +62,10 @@ impl NyaTermApp {
     ) -> bool {
         if self.settings.summary().has_master_password && self.security.secrets_unlocked() {
             return true;
+        }
+        // Keep the operation shown in the active dialog bound to its verification.
+        if self.security.unlock_prompt_open() || self.security.master_required_prompt_open() {
+            return false;
         }
         self.security.set_pending_unlock_action(pending_action);
         self.open_security_unlock_prompt(window, cx);
@@ -77,12 +119,15 @@ impl NyaTermApp {
         let generation = self.security.bind_unlock_window(origin);
         self.forget_text_inputs("security.unlock.password");
         let field = self.text_input("security.unlock.password", "", TextInputSetup::masked(), cx);
+        let action = self.security.pending_unlock_action();
+        let title_key = unlock_title_key(action);
+        let description_key = unlock_description_key(action);
         let dialog = self.open_cancellable_form_dialog(
             (
-                t!("secretUnlock.unlockTitle").to_string(),
+                t!(title_key).to_string(),
                 384.,
                 t!("secretUnlock.unlock").to_string(),
-                |app, _, cx| app.security_unlock_prompt(cx),
+                move |app, _, cx| app.security_unlock_prompt(description_key, cx),
                 move |app, window, cx| {
                     if app.security.unlock_dialog_matches(generation, origin) {
                         app.submit_security_unlock(window, cx);
@@ -346,6 +391,7 @@ impl NyaTermApp {
         self.security.cancel_unlock_prompt();
         self.security.close_master_required_prompt();
         self.forget_text_inputs("security.unlock.password");
+        self.close_security_search(window, cx);
         self.security.set_auth_tab(tab);
         self.dismiss_snapshot_prompts(cx);
         window.close_all_nya_dialogs(cx);
@@ -463,6 +509,42 @@ mod tests {
                 Vec::new(),
             );
         });
+    }
+
+    #[gpui::test]
+    fn security_unlock_keeps_the_displayed_operation_until_cancelled(cx: &mut TestAppContext) {
+        use super::{unlock_description_key, unlock_title_key};
+        use crate::models::SecurityUnlockAction;
+
+        let root = TestTempDir::new("nyaterm-unlock-operation");
+        let (app, cx, _) = hosted(cx, root.path(), true);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.request_delete_security_password("id".into(), window, cx);
+                app.reveal_security_password("id".into(), window, cx);
+                let action = app.security.pending_unlock_action();
+                assert_eq!(unlock_title_key(action), "secretUnlock.deletePassword");
+                assert_eq!(
+                    unlock_description_key(action),
+                    "secretUnlock.deleteDescription"
+                );
+            });
+        });
+        draw(cx);
+        cx.simulate_keystrokes("escape");
+        draw(cx);
+        app.read_with(cx, |app, _| {
+            assert_eq!(
+                unlock_title_key(app.security.pending_unlock_action()),
+                "secretUnlock.unlockTitle"
+            );
+        });
+        let view = SecurityUnlockAction::RevealPassword("id".into());
+        assert_eq!(unlock_title_key(Some(&view)), "secretUnlock.viewPassword");
+        assert_eq!(
+            unlock_description_key(Some(&view)),
+            "secretUnlock.actionDescription"
+        );
     }
 
     #[gpui::test]

@@ -2,6 +2,7 @@
 
 use super::persistence::SettingsPersistenceDomain;
 use super::{SettingsFeatureState, UiLayoutSettingsUpdate};
+use nyaterm_core::models::settings::normalize_terminal_scrollback_lines;
 use nyaterm_core::{
     ExistingFileBehavior, RecordingMode, RecordingRotationPolicy, TransferBrowserViewMode,
 };
@@ -258,7 +259,7 @@ impl SettingsFeatureState {
         self.summary.terminal_zebra_stripes_by_row = !self.summary.terminal_zebra_stripes_by_row;
     }
     pub(in crate::features) fn set_terminal_scrollback_lines(&mut self, value: u32) {
-        self.summary.terminal_scrollback_lines = value.clamp(100, 100_000);
+        self.summary.terminal_scrollback_lines = normalize_terminal_scrollback_lines(value);
     }
     pub(in crate::features) fn set_terminal_keep_alive_interval(&mut self, value: u32) {
         self.summary.terminal_keep_alive_interval = value.clamp(0, 600);

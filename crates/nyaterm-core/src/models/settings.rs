@@ -880,6 +880,26 @@ pub struct KeywordHighlightImportRejection {
     pub needs_enhanced: bool,
 }
 
+// Grid line indices are signed 32-bit values. Leave room for the visible rows.
+pub const MAX_TERMINAL_SCROLLBACK_LINES: u32 = i32::MAX as u32 - u16::MAX as u32;
+
+pub fn normalize_terminal_scrollback_lines(lines: u32) -> u32 {
+    match lines {
+        0 => 0,
+        _ => lines.clamp(100, MAX_TERMINAL_SCROLLBACK_LINES),
+    }
+}
+
+impl AppSettingsSummary {
+    /// Zero requests unlimited history. The grid grows on demand up to its index limit.
+    pub fn terminal_scrollback_limit(&self) -> usize {
+        match normalize_terminal_scrollback_lines(self.terminal_scrollback_lines) {
+            0 => MAX_TERMINAL_SCROLLBACK_LINES as usize,
+            lines => lines as usize,
+        }
+    }
+}
+
 impl Default for AppSettingsSummary {
     fn default() -> Self {
         Self {

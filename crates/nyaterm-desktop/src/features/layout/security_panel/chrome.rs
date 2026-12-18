@@ -88,6 +88,7 @@ impl NyaTermApp {
 
     pub(in crate::features) fn security_unlock_prompt(
         &mut self,
+        description_key: &'static str,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let Some(field) = self.existing_text_input("security.unlock.password") else {
@@ -106,7 +107,7 @@ impl NyaTermApp {
                 div()
                     .text_xs()
                     .text_color(rgb(palette.text_muted))
-                    .child(t!("secretUnlock.unlockDescription")),
+                    .child(t!(description_key)),
             )
             .child(nyaterm_ui::NyaInputShell::new(
                 "security-unlock-input",
