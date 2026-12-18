@@ -8877,6 +8877,39 @@ fn deleting_migrated_shared_icon_clears_legacy_references_without_recreating_it(
 }
 
 #[test]
+fn keyword_engine_round_trips_and_preserves_legacy_and_future_settings() {
+    use nyaterm_core::regex_engine::RegexEnginePolicy;
+    let dir = unique_temp_dir("keyword-engine");
+    let store = ConnectionStore::open(&dir).unwrap();
+    let key = "keyword_highlights_engine_policy";
+    for terminal in [
+        serde_json::json!({}),
+        serde_json::json!({(key): "future_engine"}),
+    ] {
+        store
+            .save_settings_value(&serde_json::json!({"terminal": terminal}))
+            .unwrap();
+        let mut config = store.load_keyword_highlights().unwrap();
+        assert_eq!(config.engine_policy, RegexEnginePolicy::Auto);
+        config.enabled = true;
+        store.save_keyword_highlights(&config).unwrap();
+        let saved = store.load_settings_value().unwrap();
+        assert_eq!(saved["terminal"].get(key), terminal.get(key));
+    }
+    let mut config = store.load_keyword_highlights().unwrap();
+    for policy in [RegexEnginePolicy::LinearOnly, RegexEnginePolicy::Auto] {
+        config.engine_policy = policy;
+        store.save_keyword_highlights(&config).unwrap();
+        assert_eq!(
+            store.load_keyword_highlights().unwrap().engine_policy,
+            policy
+        );
+    }
+    drop(store);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn editing_keywords_preserves_both_values_of_the_retired_soft_wrap_setting() {
     let dir = unique_temp_dir("keyword-wrap-compatibility");
     let store = ConnectionStore::open(&dir).expect("store");
