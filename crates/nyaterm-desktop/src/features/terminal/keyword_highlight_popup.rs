@@ -23,7 +23,7 @@ use gpui::{
     px, rgb, rgba,
 };
 use nyaterm_core::KeywordHighlightRule;
-use nyaterm_core::regex_engine::RegexEngineKind;
+use nyaterm_core::regex_engine::RegexEnginePolicy;
 use nyaterm_terminal_gpui::keywords::validation::KeywordPatternDiagnostic;
 use nyaterm_ui::{
     ChildWindowSlot, ColorSelect, IconName, NyaButton, NyaButtonVariant, NyaColorPickerEvent,
@@ -333,6 +333,9 @@ struct KeywordHighlightWindow {
     global: Vec<KeywordHighlightRule>,
     /// Session draft; only validated matching inputs reach the terminal.
     session: Vec<KeywordHighlightRule>,
+    badge_task: Option<Task<()>>,
+    badge_policy: RegexEnginePolicy,
+    enhanced_badge: bool,
     session_validation: SessionValidation,
     session_tasks: HashMap<String, Task<()>>,
     pending_save: Option<bool>,
@@ -410,6 +413,10 @@ impl KeywordHighlightWindow {
                 root.settings.summary().ui_font_family.clone(),
                 root.settings.summary().ui_font_size,
             );
+            if this.badge_policy != root.settings.keyword_config().engine_policy {
+                this.refresh_engine_badge(cx);
+                cx.notify();
+            }
             if this.palette != palette
                 || this.session_alive != alive
                 || this.appearance != appearance
@@ -439,6 +446,9 @@ impl KeywordHighlightWindow {
             session_id,
             base_global: global.clone(),
             global,
+            badge_task: None,
+            badge_policy: RegexEnginePolicy::default(),
+            enhanced_badge: false,
             session_validation: SessionValidation::from_applied(&session),
             session,
             session_tasks: HashMap::new(),
@@ -537,25 +547,34 @@ impl KeywordHighlightWindow {
             .find(|rule| rule.id == *id)
     }
 
-    /// True when one of the selected rule's patterns only compiles on the
-    /// enhanced engine.
-    ///
-    /// The badge explains why such a rule matches slower than the others,
-    /// instead of leaving the syntax unexplained.
-    fn selected_rule_uses_enhanced_engine(&self, cx: &Context<Self>) -> bool {
-        let Some(rule) = self.selected_rule() else {
-            return false;
-        };
+    // Debounce expensive pattern compilation and cancel the old result on
+    // selection, input or policy changes. Render only reads the finished flag.
+    fn refresh_engine_badge(&mut self, cx: &mut Context<Self>) {
+        self.badge_task = None;
+        self.enhanced_badge = false;
         let policy = self.app.read(cx).settings.keyword_config().engine_policy;
-        nyaterm_terminal_gpui::keywords::validation::keyword_pattern_engines(
-            &rule.patterns,
-            rule.case_sensitive,
-            rule.whole_word,
-            rule.use_regex,
-            policy,
-        )
-        .iter()
-        .any(|entry| entry.engine == RegexEngineKind::Enhanced)
+        self.badge_policy = policy;
+        let Some(rule) = self
+            .selected_rule()
+            .filter(|rule| rule.use_regex && policy == RegexEnginePolicy::Auto)
+        else {
+            return;
+        };
+        let input = MatchInput::from(rule);
+        self.badge_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(200))
+                .await;
+            let enhanced = cx
+                .background_spawn(async move { input.uses_enhanced_engine(policy) })
+                .await;
+            let _ = this.update(cx, |editor, cx| {
+                if !editor.closed && enhanced {
+                    editor.enhanced_badge = true;
+                    cx.notify();
+                }
+            });
+        }));
     }
 
     /// Global edits and session inputs still awaiting acceptance need a close guard.
@@ -579,6 +598,7 @@ impl KeywordHighlightWindow {
     }
 
     fn seed_inputs(&mut self, cx: &mut Context<Self>) {
+        self.refresh_engine_badge(cx);
         let rule = self
             .selected_rule()
             .cloned()
@@ -719,6 +739,7 @@ impl KeywordHighlightWindow {
     /// Record a change and push it to the right place: session rules are
     /// written to the session right away, global rules stay in the draft.
     fn after_change(&mut self, scope: RuleScope, _id: &str, cx: &mut Context<Self>) {
+        self.refresh_engine_badge(cx);
         match scope {
             RuleScope::Session => self.commit_session(cx),
             RuleScope::Global => {
@@ -1519,7 +1540,7 @@ impl KeywordHighlightWindow {
                         .text_xs()
                         .text_color(rgb(palette.text_muted))
                         .child(t!("settings.keywordHighlightRulePatterns"));
-                    if !self.selected_rule_uses_enhanced_engine(cx) {
+                    if !self.enhanced_badge {
                         label
                     } else {
                         div().flex().items_center().gap_2().child(label).child(

@@ -27,6 +27,18 @@ impl From<&KeywordHighlightRule> for MatchInput {
 }
 
 impl MatchInput {
+    pub(super) fn uses_enhanced_engine(&self, policy: RegexEnginePolicy) -> bool {
+        nyaterm_terminal_gpui::keywords::validation::keyword_pattern_engines(
+            &self.patterns,
+            self.case_sensitive,
+            self.whole_word,
+            self.use_regex,
+            policy,
+        )
+        .iter()
+        .any(|entry| entry.engine == nyaterm_core::regex_engine::RegexEngineKind::Enhanced)
+    }
+
     fn matches(&self, rule: &KeywordHighlightRule) -> bool {
         self.patterns == rule.patterns
             && self.case_sensitive == rule.case_sensitive
