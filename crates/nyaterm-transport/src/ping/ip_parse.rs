@@ -108,7 +108,7 @@ fn expand_range(s: &str) -> Option<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::parse_targets;
 
     #[test]
     fn parse_ipv4_single() {

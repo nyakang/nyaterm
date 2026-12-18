@@ -9,16 +9,16 @@ use std::rc::Rc;
 
 use gpui::{
     App, AppContext as _, BoxShadow, Context, Entity, FocusHandle, Focusable, Hsla,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, ScrollHandle, Styled,
-    Subscription, UniformListScrollHandle, Window, div, prelude::*, px, rgb, rgba, uniform_list,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled, Subscription,
+    UniformListScrollHandle, Window, div, prelude::*, px, rgb, rgba, uniform_list,
 };
 use nyaterm_transport::host_scan::HostScanConfig;
 use nyaterm_transport::ping::parse_targets;
 use nyaterm_ui::child_window::shell::ChildWindowSpec;
 use nyaterm_ui::{
-    NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaHorizontalScrollbar, NyaInputShell,
-    NyaInputState, NyaMenuAnchor, NyaMenuItem, NyaNumberInput, NyaNumberInputOptions,
-    NyaNumberInputState, NyaSwitch, NyaUniformListScrollbar, activate_child_window, nya_root,
+    NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaInputShell, NyaInputState, NyaMenuAnchor,
+    NyaMenuItem, NyaNumberInput, NyaNumberInputOptions, NyaNumberInputState, NyaScrollable,
+    NyaSwitch, NyaUniformListScrollbar, activate_child_window, nya_root,
 };
 use rust_i18n::t;
 
@@ -74,12 +74,7 @@ pub struct HostScanWindow {
     /// Generation of the target request already applied to the drawer, so a
     /// request pushed in from another tool is applied exactly once.
     applied_target_request: u64,
-    columns_scroll: ScrollHandle,
     rows_scroll: UniformListScrollHandle,
-    /// Whether the fixed columns are wider than the viewport. Measured during
-    /// prepaint, because only the laid-out table knows the real available width;
-    /// the horizontal bar is hidden while it fits.
-    horizontal_overflow: bool,
     /// The scan runs on the app entity, so this window has to repaint on its
     /// notifications; without it the table would stay frozen at its first frame.
     _app_subscription: Subscription,
@@ -110,9 +105,7 @@ impl HostScanWindow {
             focus_drawer_on_next_frame: false,
             locale: rust_i18n::locale().to_string(),
             applied_target_request,
-            columns_scroll: ScrollHandle::new(),
             rows_scroll: UniformListScrollHandle::new(),
-            horizontal_overflow: false,
             _app_subscription: app_subscription,
         }
     }
@@ -532,37 +525,15 @@ impl Render for HostScanWindow {
                         .child(list),
                 );
 
-            let measure_scroll = self.columns_scroll.clone();
-            let measure_entity = cx.weak_entity();
             let viewport = div()
-                // Only the laid-out table knows whether the fixed columns fit,
-                // so the bar's visibility is decided from the measured scroll
-                // range instead of from an assumed viewport width.
-                .on_children_prepainted(move |_, _, cx| {
-                    let Some(entity) = measure_entity.upgrade() else {
-                        return;
-                    };
-                    let overflow = f32::from(measure_scroll.max_offset().x) > 0.5;
-                    if entity.read(cx).horizontal_overflow == overflow {
-                        return;
-                    }
-                    cx.defer(move |cx| {
-                        entity.update(cx, |this, cx| {
-                            this.horizontal_overflow = overflow;
-                            cx.notify();
-                        });
-                    });
-                })
                 .id("host-scan-horizontal-viewport")
                 .size_full()
                 .min_h_0()
                 .min_w_0()
-                .overflow_x_scroll()
-                .restrict_scroll_to_axis()
-                .track_scroll(&self.columns_scroll)
-                .child(scrolling_table);
+                .child(scrolling_table)
+                .overflow_x_scrollbar();
 
-            let mut layer = div()
+            div()
                 .id("host-scan-table")
                 .relative()
                 .flex_1()
@@ -576,27 +547,14 @@ impl Render for HostScanWindow {
                         .top(px(HEADER_HEIGHT))
                         .left_0()
                         .right_0()
-                        .bottom_0()
+                        // Independent axes must not overlap in the corner.
+                        .bottom(px(SCROLLBAR_TRACK_WIDTH))
                         .child(NyaUniformListScrollbar::new(
                             "host-scan-vertical-scrollbar",
                             &self.rows_scroll,
                         )),
-                );
-            if self.horizontal_overflow {
-                layer = layer.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .right(px(SCROLLBAR_TRACK_WIDTH))
-                        .bottom_0()
-                        .child(NyaHorizontalScrollbar::new(
-                            "host-scan-horizontal-scrollbar",
-                            &self.columns_scroll,
-                        )),
-                );
-            }
-            layer.into_any_element()
+                )
+                .into_any_element()
         };
 
         // Header and table stay in flow; the drawer and the confirmation float.

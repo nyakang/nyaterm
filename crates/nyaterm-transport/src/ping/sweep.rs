@@ -359,7 +359,8 @@ impl Drop for PingSweepRunner {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{PingEvent, PingSweepConfig, PingSweepRunner, effective_workers};
+    use std::time::Instant;
 
     #[test]
     fn recommended_workers_caps_to_target_count() {
