@@ -21,8 +21,6 @@ pub const MAX_CONNECT_TIMEOUT_MS: u64 = 5_000;
 pub const DEFAULT_CONNECT_TIMEOUT_MS: u64 = 500;
 pub const MIN_CONCURRENCY: u32 = 1;
 pub const MAX_CONCURRENCY: u32 = 256;
-/// Concurrency is deliberately absent from this crate: the worker count comes
-/// from the scan runtime's recommendation, and `0` means "not chosen yet".
 
 /// Common ports. Sorted ascending, because the table renders them in order.
 const COMMON_PORTS: &[u16] = &[
@@ -627,11 +625,11 @@ mod tests {
 
     #[test]
     fn overrides_win_over_defaults_and_fall_back_when_empty() {
-        let mut settings = PortScanSettings::default();
-        settings.group = PortScanGroupKind::Web.id().to_string();
-        let mut overrides = std::collections::BTreeMap::new();
-        overrides.insert("web".to_string(), vec![8443, 443, 443, 0]);
-        settings.group_overrides = overrides;
+        let mut settings = PortScanSettings {
+            group: PortScanGroupKind::Web.id().to_string(),
+            group_overrides: [("web".to_string(), vec![8443, 443, 443, 0])].into(),
+            ..Default::default()
+        };
         assert_eq!(settings.group_ports("web"), vec![443, 8443]);
 
         settings.group_overrides.get_mut("web").unwrap().clear();
@@ -643,8 +641,10 @@ mod tests {
 
     #[test]
     fn an_unknown_group_id_falls_back_to_common_without_rewriting_the_setting() {
-        let mut settings = PortScanSettings::default();
-        settings.group = "future".to_string();
+        let settings = PortScanSettings {
+            group: "future".to_string(),
+            ..Default::default()
+        };
         assert_eq!(settings.selected().id(), PortScanGroupKind::Common.id());
         assert_eq!(settings.group, "future", "a newer group id survives a load");
         let encoded = serde_json::to_string(&settings).unwrap();
@@ -781,7 +781,6 @@ mod tests {
     #[test]
     fn scan_ports_uses_the_selected_group_and_reports_empty_custom_input() {
         let mut settings = PortScanSettings::default();
-        settings.group = PortScanGroupKind::Common.id().to_string();
         assert_eq!(
             settings.scan_ports(),
             Ok(PortScanGroupKind::Common.default_ports().to_vec())

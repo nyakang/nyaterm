@@ -7,3 +7,5 @@
 pub(in crate::features) mod form;
 pub(in crate::features) mod ids;
 pub(in crate::features) mod validation;
+
+pub(super) type RowAction<T> = std::rc::Rc<dyn Fn(T, &mut gpui::App)>;
