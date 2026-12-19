@@ -36,6 +36,7 @@ pub enum ExternalConnectionRequest {
         path: RawActivationArg,
     },
     Local {
+        shell: Option<String>,
         cwd: Option<String>,
     },
     Ssh {
@@ -85,6 +86,8 @@ pub enum ActivationParseError {
     UnknownParameter,
     #[error("invalid external invocation option")]
     InvalidOption,
+    #[error("invalid --shell option for local session")]
+    InvalidShell,
     #[error("--new-window and --reuse-window cannot be used together")]
     ConflictingWindowOptions,
     #[error("invalid SSH runtime mode")]
@@ -121,9 +124,25 @@ pub(super) fn parse_activation_with_behavior(
     let mut reuse = false;
     let mut new_window = false;
     let mut cwd = None;
+    let mut shell = None;
     let mut local_error = None;
     let mut args = request.args.iter().peekable();
     while let Some(arg) = args.next() {
+        // Recognize the flag before decoding so an invalid inline value cannot
+        // leave a valid --local action that silently starts the default shell.
+        if match arg {
+            RawActivationArg::Bytes(bytes) => bytes.starts_with(b"--shell="),
+            RawActivationArg::Wide(units) => units.starts_with(&(*b"--shell=").map(u16::from)),
+        } {
+            if arg.encoded_len() > super::MAX_ACTIVATION_ARG_BYTES
+                || activation_text(arg)
+                    .and_then(|value| set_local_shell(&mut shell, value[8..].to_string()))
+                    .is_err()
+            {
+                local_error = Some(ActivationParseError::InvalidShell);
+            }
+            continue;
+        }
         if arg.encoded_len() > super::MAX_ACTIVATION_ARG_BYTES {
             actions.push(Err(ActivationParseError::LinkTooLong));
             continue;
@@ -165,7 +184,7 @@ pub(super) fn parse_activation_with_behavior(
                 }
                 local = true;
             }
-            "--cwd" => {
+            "--cwd" | "--shell" => {
                 let value = if args.peek().is_some_and(|arg| {
                     activation_text(arg).is_ok_and(|text| text.starts_with("--"))
                 }) {
@@ -175,13 +194,15 @@ pub(super) fn parse_activation_with_behavior(
                         .ok_or(ActivationParseError::InvalidOption)
                         .and_then(activation_text)
                 };
-                match value {
-                    Ok(value) if !value.starts_with("--") => {
-                        if let Err(error) = set_once(&mut cwd, value.to_string()) {
-                            local_error = Some(error);
-                        }
-                    }
-                    _ => local_error = Some(ActivationParseError::InvalidOption),
+                let is_shell = text.as_str() == "--shell";
+                let result = match value {
+                    Ok(value) if is_shell => set_local_shell(&mut shell, value.to_string()),
+                    Ok(value) => set_once(&mut cwd, value.to_string()),
+                    Err(_) if is_shell => Err(ActivationParseError::InvalidShell),
+                    Err(_) => Err(ActivationParseError::InvalidOption),
+                };
+                if let Err(error) = result {
+                    local_error = Some(error);
                 }
             }
             value if value.starts_with("--cwd=") => {
@@ -200,15 +221,18 @@ pub(super) fn parse_activation_with_behavior(
             vec![Err(ActivationParseError::ConflictingWindowOptions)],
         );
     }
-    if cwd.is_some() && !local {
+    if shell.is_some() && !local {
+        local_error = Some(ActivationParseError::InvalidShell);
+    } else if cwd.is_some() && !local {
         local_error = Some(ActivationParseError::InvalidOption);
     }
     if let Some(error) = local_error {
         actions.push(Err(error));
     } else if local {
         actions.push(
-            validate_cwd(cwd)
-                .map(|cwd| ActivationAction::Connect(ExternalConnectionRequest::Local { cwd })),
+            validate_cwd(cwd).map(|cwd| {
+                ActivationAction::Connect(ExternalConnectionRequest::Local { shell, cwd })
+            }),
         );
     }
     if actions.len() > MAX_ACTIVATION_ACTIONS {
@@ -243,6 +267,14 @@ fn activation_text(arg: &RawActivationArg) -> Result<Zeroizing<String>, Activati
         return Err(ActivationParseError::InvalidText);
     }
     Ok(Zeroizing::new(text))
+}
+
+fn set_local_shell(slot: &mut Option<String>, value: String) -> Result<(), ActivationParseError> {
+    if value.trim().is_empty() || value.starts_with("--") || slot.is_some() {
+        return Err(ActivationParseError::InvalidShell);
+    }
+    *slot = Some(value);
+    Ok(())
 }
 
 fn validate_cwd(cwd: Option<String>) -> Result<Option<String>, ActivationParseError> {
@@ -432,6 +464,7 @@ fn parse_nyaterm_url(url: &Url) -> Result<ActivationAction, ActivationParseError
             }
             Ok(ActivationAction::Connect(
                 ExternalConnectionRequest::Local {
+                    shell: None,
                     cwd: validate_cwd(cwd)?,
                 },
             ))
@@ -783,8 +816,74 @@ mod tests {
     }
 
     #[test]
+    fn local_shell_is_a_single_cli_program_and_never_a_link_parameter() {
+        for program in ["pwsh.exe", r"C:\Program Files\中文\bash.exe", "/bin/zsh"] {
+            let inline = format!("--shell={program}");
+            for args in [
+                vec![
+                    "--reuse-window",
+                    "--local",
+                    "--shell",
+                    program,
+                    "--cwd",
+                    r"D:\Projects",
+                ],
+                vec![&inline, "--cwd=D:\\Projects", "--local"],
+            ] {
+                let parsed = invocation(&args).parse();
+                assert_eq!(
+                    parsed.open_behavior,
+                    ActivationOpenBehavior::ReuseMostRecent
+                );
+                assert_eq!(
+                    parsed.actions,
+                    vec![Ok(ActivationAction::Connect(
+                        ExternalConnectionRequest::Local {
+                            shell: Some(program.into()),
+                            cwd: Some(r"D:\Projects".into()),
+                        }
+                    ))]
+                );
+            }
+        }
+        for key in ["shell", "args", "command"] {
+            assert_eq!(
+                parse_deep_link(&format!("nyaterm://connect/local?{key}=example")),
+                Err(ActivationParseError::UnknownParameter)
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_shell_rejects_only_the_local_start() {
+        for args in [
+            vec!["--shell", "pwsh.exe"],
+            vec!["--local", "--shell"],
+            vec!["--local", "--shell", "--cwd=x"],
+            vec!["--local", "--shell="],
+            vec!["--local", "--shell", "  "],
+            vec!["--local", "--shell", "bad\nshell"],
+            vec!["--local", "--shell=bad\nshell"],
+            vec!["--local", "--shell=x", "--shell", "y"],
+        ] {
+            let mut batch = vec!["ssh://host"];
+            batch.extend(args);
+            assert!(matches!(
+                invocation(&batch).parse().actions.as_slice(),
+                [
+                    Ok(ActivationAction::Connect(
+                        ExternalConnectionRequest::Ssh { .. }
+                    )),
+                    Err(ActivationParseError::InvalidShell)
+                ]
+            ));
+        }
+    }
+
+    #[test]
     fn local_invocation_preserves_spaces_unicode_and_literal_directory() {
         let expected = ActivationAction::Connect(ExternalConnectionRequest::Local {
+            shell: None,
             cwd: Some("C:\\中文 目录".into()),
         });
         assert_eq!(

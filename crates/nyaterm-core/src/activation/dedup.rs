@@ -36,7 +36,10 @@ impl RecentConnectionRequests {
                 super::RawActivationArg::Bytes(bytes) => bytes.hash(&mut hasher),
                 super::RawActivationArg::Wide(units) => units.hash(&mut hasher),
             },
-            ExternalConnectionRequest::Local { cwd } => cwd.hash(&mut hasher),
+            ExternalConnectionRequest::Local { shell, cwd } => {
+                shell.hash(&mut hasher);
+                cwd.hash(&mut hasher);
+            }
             ExternalConnectionRequest::Telnet { host, port } => {
                 host.hash(&mut hasher);
                 port.hash(&mut hasher);
@@ -75,6 +78,19 @@ mod tests {
     use super::RecentConnectionRequests;
     use crate::activation::{ActivationAction, parse_deep_link};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn local_dedup_distinguishes_programs_in_the_same_directory() {
+        let local = |shell: &str| crate::activation::ExternalConnectionRequest::Local {
+            shell: Some(shell.into()),
+            cwd: Some("projects".into()),
+        };
+        let now = Instant::now();
+        let mut cache = RecentConnectionRequests::default();
+        assert!(cache.remember(&local("pwsh.exe"), now));
+        assert!(cache.remember(&local("cmd.exe"), now));
+        assert!(!cache.remember(&local("pwsh.exe"), now));
+    }
 
     #[test]
     fn startup_and_callback_duplicates_expire_and_distinct_credentials_stay_distinct() {

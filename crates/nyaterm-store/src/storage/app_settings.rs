@@ -254,6 +254,13 @@ impl ConnectionStore {
                 false,
             ),
             font_smoothing: json_bool(&value, &["appearance", "font_smoothing"], false),
+            default_local_shell: json_string(&value, &["terminal", "default_local_shell"], ""),
+            default_local_shell_args: json_string(
+                &value,
+                &["terminal", "default_local_shell_args"],
+                "",
+            )
+            .into(),
             x11_display: json_string(&value, &["terminal", "x11_display"], ""),
             x11_mode: nyaterm_core::x11::X11Mode::parse(&json_string(
                 &value,
@@ -1612,6 +1619,18 @@ impl ConnectionStore {
         settings: &AppSettingsSummary,
     ) -> Result<AppSettingsSummary, StorageError> {
         let mut value = self.load_settings_value()?;
+        for (key, text) in [
+            ("default_local_shell", settings.default_local_shell.as_str()),
+            (
+                "default_local_shell_args",
+                settings.default_local_shell_args.expose_secret(),
+            ),
+        ] {
+            let path = ["terminal", key];
+            if !text.is_empty() || json_path(&value, &path).is_some_and(|raw| raw.is_string()) {
+                set_nested_json_string(&mut value, &path, text.to_owned());
+            }
+        }
         // An unsupported future value must survive unrelated terminal edits.
         for (key, enabled, default) in [
             ("bell_enabled", settings.terminal_bell_enabled, true),
@@ -3248,5 +3267,63 @@ mod language_tests {
         assert!(!language_configured(&json!({"ui": {"language": 1}})));
         assert!(language_configured(&json!({"ui": {"language": "en"}})));
         assert!(language_configured(&json!({"ui": {"language": "zh-CN"}})));
+    }
+}
+
+#[cfg(test)]
+mod local_shell_tests {
+    use super::ConnectionStore;
+    use nyaterm_core::portable_snapshot::{
+        preserve_device_local_sync_settings, project_sync_settings,
+    };
+    use nyaterm_core::test_support::TestTempDir;
+
+    #[test]
+    fn default_local_shell_is_device_local_and_survives_a_native_backup() {
+        let source = TestTempDir::new("nyaterm-shell-settings");
+        let target = TestTempDir::new("nyaterm-shell-restored");
+        let backup = TestTempDir::new("nyaterm-shell-backup");
+        let path = backup.path().join("settings.nya");
+        {
+            let store = ConnectionStore::open(source.path()).unwrap();
+            store
+                .save_settings_value(&serde_json::json!({"terminal":{"future":42}}))
+                .unwrap();
+            let mut settings = store.load_app_settings_summary().unwrap();
+            assert!(settings.default_local_shell.is_empty());
+            assert!(settings.default_local_shell_args.is_empty());
+            settings.default_local_shell = r"C:\Program Files\PowerShell\7\pwsh.exe".into();
+            settings.default_local_shell_args = "-NoLogo".into();
+            store.save_terminal_settings(&settings).unwrap();
+            let current = store.load_settings_value().unwrap();
+            assert_eq!(current["terminal"]["future"], 42);
+            let mut sync = current.clone();
+            project_sync_settings(&mut sync);
+            for key in ["default_local_shell", "default_local_shell_args"] {
+                assert!(sync["terminal"].get(key).is_none());
+                sync["terminal"][key] = "remote".into();
+            }
+            let mut legacy = sync.clone();
+            preserve_device_local_sync_settings(&mut legacy, &serde_json::json!({}));
+            assert!(legacy["terminal"].get("default_local_shell").is_none());
+            assert!(legacy["terminal"].get("default_local_shell_args").is_none());
+            preserve_device_local_sync_settings(&mut sync, &current);
+            assert_eq!(sync["terminal"], current["terminal"]);
+        }
+        ConnectionStore::export_config_database(source.path(), None, &path).unwrap();
+        ConnectionStore::import_config_database(target.path(), None, &path).unwrap();
+        let restored = ConnectionStore::open(target.path()).unwrap();
+        let mut settings = restored.load_app_settings_summary().unwrap();
+        assert_eq!(
+            settings.default_local_shell,
+            r"C:\Program Files\PowerShell\7\pwsh.exe"
+        );
+        assert_eq!(settings.default_local_shell_args, "-NoLogo");
+        assert!(!format!("{settings:?}").contains("-NoLogo"));
+        settings.default_local_shell.clear();
+        settings.default_local_shell_args = Default::default();
+        let cleared = restored.save_terminal_settings(&settings).unwrap();
+        assert!(cleared.default_local_shell.is_empty());
+        assert!(cleared.default_local_shell_args.is_empty());
     }
 }
