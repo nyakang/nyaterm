@@ -41,6 +41,10 @@ enum Scenario {
     AlternatingFactors,
     UnsupportedFactor,
     DisconnectPassword,
+    Expired,
+    ChangePassword,
+    KeyChangePassword,
+    Locked,
 }
 
 struct Peer {
@@ -59,12 +63,23 @@ fn reject(methods: &[MethodKind], partial_success: bool) -> server::Auth {
 
 impl server::Handler for Peer {
     type Error = russh::Error;
+    async fn authentication_banner(&mut self) -> Result<Option<String>, Self::Error> {
+        Ok(
+            matches!(self.scenario, Scenario::Expired | Scenario::Locked)
+                .then(|| "Authorized users only".into()),
+        )
+    }
+
     async fn auth_none(&mut self, _: &str) -> Result<server::Auth, Self::Error> {
         self.seen.lock().unwrap().push("none".into());
         Ok(reject(
             if matches!(
                 self.scenario,
-                Scenario::InteractiveOnly | Scenario::InteractivePassword
+                Scenario::InteractiveOnly
+                    | Scenario::InteractivePassword
+                    | Scenario::Expired
+                    | Scenario::ChangePassword
+                    | Scenario::Locked
             ) {
                 &[MethodKind::KeyboardInteractive]
             } else if matches!(
@@ -77,6 +92,7 @@ impl server::Handler for Peer {
             } else if matches!(
                 self.scenario,
                 Scenario::KeyOnly
+                    | Scenario::KeyChangePassword
                     | Scenario::KeyOtp
                     | Scenario::KeyOtpReject
                     | Scenario::KeyPassword
@@ -177,7 +193,7 @@ impl server::Handler for Peer {
             | Scenario::RepeatedPassword
             | Scenario::AlternatingFactors
             | Scenario::DisconnectPassword => return Ok(reject(&[MethodKind::Password], true)),
-            Scenario::KeyInteractivePassword => {
+            Scenario::KeyInteractivePassword | Scenario::KeyChangePassword => {
                 return Ok(reject(&[MethodKind::KeyboardInteractive], true));
             }
             Scenario::UnsupportedFactor => return Ok(reject(&[], true)),
@@ -200,6 +216,48 @@ impl server::Handler for Peer {
         _: &str,
         response: Option<server::Response<'_>>,
     ) -> Result<server::Auth, Self::Error> {
+        if matches!(
+            self.scenario,
+            Scenario::Expired
+                | Scenario::Locked
+                | Scenario::ChangePassword
+                | Scenario::KeyChangePassword
+        ) {
+            if let Some(mut response) = response {
+                if matches!(
+                    self.scenario,
+                    Scenario::ChangePassword | Scenario::KeyChangePassword
+                ) {
+                    return Ok(if response.next().unwrap().as_ref() == b"test-code" {
+                        server::Auth::Accept
+                    } else {
+                        reject(&[], false)
+                    });
+                }
+                assert!(response.next().is_none());
+                return Ok(if matches!(self.scenario, Scenario::Locked) {
+                    reject(&[], false)
+                } else {
+                    reject(&[MethodKind::Password], false)
+                });
+            }
+            return Ok(server::Auth::Partial {
+                name: "".into(),
+                instructions: if matches!(self.scenario, Scenario::Locked) {
+                    "Account locked".into()
+                } else {
+                    "Password expired".into()
+                },
+                prompts: if matches!(
+                    self.scenario,
+                    Scenario::ChangePassword | Scenario::KeyChangePassword
+                ) {
+                    vec![("New password:".into(), false)].into()
+                } else {
+                    vec![].into()
+                },
+            });
+        }
         if matches!(self.scenario, Scenario::SilentInteractive) {
             self.seen.lock().unwrap().push("interactive".into());
             return Ok(reject(
@@ -285,6 +343,8 @@ impl server::Handler for Peer {
 struct Provider {
     answers: Mutex<VecDeque<SshAuthenticationMaterial>>,
     requests: Mutex<Vec<SshAuthenticationRequest>>,
+    failures: Mutex<Vec<crate::ssh_authentication::SshAuthMessages>>,
+    interactive: Mutex<Vec<SshKeyboardInteractiveRequest>>,
     completions: Mutex<Vec<Option<Vec<String>>>>,
     cancel_on_request: Option<(usize, crate::connection_attempt::ConnectionAttempt)>,
 }
@@ -316,9 +376,18 @@ impl SshCredentialProvider for Provider {
     }
     fn request_keyboard_interactive(
         &self,
-        _: &SshKeyboardInteractiveRequest,
+        request: &SshKeyboardInteractiveRequest,
     ) -> Result<Option<Vec<String>>, String> {
+        self.interactive.lock().unwrap().push(request.clone());
         Ok(Some(vec!["test-code".into()]))
+    }
+    fn authentication_failed(
+        &self,
+        _: &str,
+        _: u16,
+        messages: crate::ssh_authentication::SshAuthMessages,
+    ) {
+        self.failures.lock().unwrap().push(messages);
     }
     fn authentication_finished(&self, ids: Option<&[String]>) {
         self.completions
@@ -424,6 +493,15 @@ async fn run_with_config(
         config.credential_provider = Some(provider.clone());
     }
     config.host_key_verifier = Some(Arc::new(AcceptKey));
+    if matches!(scenario, Scenario::Expired) {
+        config.name = "Expired jump host".into();
+        config = SshSessionConfig {
+            host: "target.invalid".into(),
+            name: "Target".into(),
+            proxy_jump: Some(Box::new(config)),
+            ..Default::default()
+        };
+    }
     let success = if let Some(environment) = environment {
         tokio::time::timeout(
             Duration::from_secs(15),
@@ -464,6 +542,58 @@ async fn runtime_password_success_notifies_only_the_successful_response_once() {
         *provider.completions.lock().unwrap(),
         [Some(vec!["response-1".into()])]
     );
+}
+
+#[tokio::test]
+async fn jump_host_expiry_message_and_banner_reach_the_retry_form_separately() {
+    let (ok, provider, seen) = run(Scenario::Expired, Some("fixture"), vec![]).await;
+    assert!(!ok);
+    assert_eq!(seen, ["none"]);
+    let requests = provider.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    let retry = &requests[0];
+    assert_eq!(retry.prompt.attempt, 2);
+    assert_eq!(retry.prompt.connection_name, "Expired jump host");
+    assert_eq!(
+        retry.prompt.reason,
+        SshCredentialPromptReason::PasswordRejected
+    );
+    assert_eq!(retry.server.banner, "Authorized users only");
+    assert_eq!(retry.server.instructions, "Password expired");
+    assert!(!format!("{retry:?}").contains("expired"));
+    assert!(provider.failures.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn account_lock_without_retry_delivers_a_final_notice() {
+    let (ok, provider, _) = run(Scenario::Locked, Some("fixture"), vec![]).await;
+    assert!(!ok);
+    assert!(provider.requests.lock().unwrap().is_empty());
+    let failures = provider.failures.lock().unwrap();
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0].instructions, "Account locked");
+}
+
+#[tokio::test]
+async fn password_change_on_an_additional_factor_preserves_the_accepted_key() {
+    let (ok, provider, _) = run(Scenario::KeyChangePassword, None, vec![key_material()]).await;
+    assert!(ok);
+    assert_eq!(
+        *provider.completions.lock().unwrap(),
+        [Some(vec!["response-1".into()])]
+    );
+}
+
+#[tokio::test]
+async fn interactive_password_change_never_reuses_or_saves_the_old_password() {
+    let (ok, provider, _) = run(Scenario::ChangePassword, None, vec![password("fixture")]).await;
+    assert!(ok);
+    let challenges = provider.interactive.lock().unwrap();
+    assert_eq!(challenges.len(), 1);
+    assert_eq!(challenges[0].instructions, "Password expired");
+    assert_eq!(challenges[0].prompts[0].prompt, "New password:");
+    assert!(!challenges[0].prompts[0].echo);
+    assert_eq!(*provider.completions.lock().unwrap(), [Some(vec![])]);
 }
 
 #[tokio::test]
@@ -820,6 +950,7 @@ fn legacy_secret_provider_adapts_to_structured_password_requests() {
     }
     let response = Legacy
         .request_authentication(&SshAuthenticationRequest {
+            server: Default::default(),
             prompt: SshCredentialPrompt {
                 host: "localhost".into(),
                 port: 22,
