@@ -180,11 +180,7 @@ impl NyaTermApp {
                     .min_w_0()
                     .max_w(px(160.))
                     .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                    .font_weight(if selected {
-                        nyaterm_ui::typography::UI_WEIGHT_ACTIVE
-                    } else {
-                        FontWeight::NORMAL
-                    })
+                    .font_weight(FontWeight::NORMAL)
                     .text_color(rgb(if selected {
                         palette.text
                     } else {
@@ -423,11 +419,7 @@ impl NyaTermApp {
                     .min_w_0()
                     .max_w(px(160.))
                     .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                    .font_weight(if selected {
-                        nyaterm_ui::typography::UI_WEIGHT_ACTIVE
-                    } else {
-                        FontWeight::NORMAL
-                    })
+                    .font_weight(FontWeight::NORMAL)
                     .text_color(rgb(if selected {
                         palette.text
                     } else {
@@ -806,11 +798,7 @@ impl NyaTermApp {
                     .min_w_0()
                     .max_w(px(160.))
                     .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                    .font_weight(if selected {
-                        nyaterm_ui::typography::UI_WEIGHT_ACTIVE
-                    } else {
-                        FontWeight::NORMAL
-                    })
+                    .font_weight(FontWeight::NORMAL)
                     .text_color(rgb(if selected {
                         palette.text
                     } else {
