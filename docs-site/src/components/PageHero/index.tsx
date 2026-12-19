@@ -9,7 +9,7 @@ export default function PageHero({
   children,
   actions,
 }: {
-  eyebrow: ReactNode;
+  eyebrow?: ReactNode;
   title: ReactNode;
   children: ReactNode;
   actions?: ReactNode;
@@ -18,7 +18,7 @@ export default function PageHero({
     <header className={styles.hero}>
       <div className="container">
         <div className={styles.inner}>
-          <span className={styles.eyebrow}>{eyebrow}</span>
+          {eyebrow && <span className={styles.eyebrow}>{eyebrow}</span>}
           <Heading as="h1" className={styles.title}>
             {title}
           </Heading>

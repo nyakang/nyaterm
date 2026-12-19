@@ -366,7 +366,7 @@ export default function ChangelogPage({releases}: {releases: ChangelogRelease[]}
     <Layout
       title={translate({message: '更新日志'})}
       description={translate({message: '查看 NyaTerm 的版本演进与功能更新记录'})}>
-      <PageHero eyebrow="Changelog" title={<Translate>项目日志与版本演进</Translate>}>
+      <PageHero eyebrow={<Translate>更新日志</Translate>} title={<Translate>项目日志与版本演进</Translate>}>
         <Translate>
           2.x 为原生 GPUI 桌面应用；1.x 记录对应早期 Tauri/WebView 实现（含历史 Web 测试版）。1.x 稳定版与 2.0.0 预览版曾并行开发；未发布部分记录最新版本标签之后的改动。
         </Translate>

@@ -21,7 +21,6 @@
   display: inline-block;
   margin-bottom: 0.75rem;
   color: var(--ifm-color-primary);
-  font-family: var(--ifm-font-family-monospace);
   font-size: 0.8rem;
   font-weight: 700;
 }

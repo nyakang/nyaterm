@@ -48,6 +48,11 @@ html {
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
+:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+
 /* Navbar refinement */
 .navbar {
   backdrop-filter: blur(12px);

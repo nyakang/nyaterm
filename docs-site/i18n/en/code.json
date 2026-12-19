@@ -44,6 +44,9 @@
   "WebDAV / S3": {
     "message": "WebDAV / S3"
   },
+  "RDP / VNC": {
+    "message": "RDP / VNC"
+  },
   "home.hero.titleLead": {
     "message": "SSH, serial, and local shells"
   },
@@ -56,32 +59,11 @@
   "功能展示": {
     "message": "Feature showcase"
   },
-  "安装并建立第一个连接": {
-    "message": "Install and create your first connection"
-  },
-  "了解安装方式、创建连接和进入工作区的基本流程。": {
-    "message": "Learn the basics of installation, connection setup, and entering the workspace."
-  },
-  "查看快速开始": {
-    "message": "View quick start"
-  },
-  "按功能查阅使用说明": {
-    "message": "Browse guides by feature"
-  },
   "查看文档": {
     "message": "View docs"
   },
-  "查看版本变化": {
-    "message": "See version changes"
-  },
-  "了解各版本新增功能、行为调整和需要注意的兼容性变化。": {
-    "message": "Review new features, behavior changes, and compatibility notes across releases."
-  },
-  "查看更新记录": {
-    "message": "View changelog"
-  },
-  "继续了解 NyaTerm": {
-    "message": "Continue exploring NyaTerm"
+  "开始使用 NyaTerm": {
+    "message": "Get started with NyaTerm"
   },
   "工作区": {
     "message": "Workspace"
@@ -199,9 +181,6 @@
   },
   "SSH、本地 shell、Telnet、串口、RDP 和 VNC 会话使用同一套标签页与分屏布局，便于同时查看不同主机、设备或任务。": {
     "message": "SSH, local shell, Telnet, serial, RDP, and VNC sessions share the same tab and split-pane layout, making it easy to view different hosts, devices, or tasks side by side."
-  },
-  "查看 SSH、RDP/VNC、SFTP、终端操作、AI 助手、OTP、代理和云同步的具体用法。": {
-    "message": "See detailed guides for SSH, RDP/VNC, SFTP, terminal operations, the AI assistant, OTP, proxies, and cloud sync."
   },
   "支持 SSH、RDP、VNC、串口、本地 shell、SFTP 和加密配置同步的原生桌面终端客户端": {
     "message": "A native desktop terminal client for SSH, RDP, VNC, serial, local shell, SFTP, and encrypted configuration sync"
@@ -410,9 +389,6 @@
   "读取中…": {
     "message": "Loading…"
   },
-  "请在应用内查看": {
-    "message": "See in the app"
-  },
   "平台": {
     "message": "Platforms"
   },
@@ -553,6 +529,15 @@
   },
   "全部安装包": {
     "message": "All packages"
+  },
+  "当前系统": {
+    "message": "Your system"
+  },
+  "复制": {
+    "message": "Copy"
+  },
+  "已复制": {
+    "message": "Copied"
   },
   "更多": {
     "message": "More"
