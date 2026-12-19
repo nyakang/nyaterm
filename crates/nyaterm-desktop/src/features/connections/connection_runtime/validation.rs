@@ -187,7 +187,8 @@ impl ConnectionEditorValidationError {
             ConnectionEditorValidationError::UsernameRequired
             | ConnectionEditorValidationError::MissingAccount => ConnectionEditorField::Username,
             ConnectionEditorValidationError::VncPasswordTooLong => ConnectionEditorField::Password,
-            ConnectionEditorValidationError::AndroidDirectoryInvalid => {
+            ConnectionEditorValidationError::AndroidDirectoryInvalid
+            | ConnectionEditorValidationError::AndroidDirectoryNul => {
                 ConnectionEditorField::WorkingDir
             }
             ConnectionEditorValidationError::ShellPathRequired => ConnectionEditorField::ShellPath,
