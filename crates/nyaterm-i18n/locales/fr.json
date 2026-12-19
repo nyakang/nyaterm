@@ -2519,7 +2519,48 @@
         "login": "Définissez un nom d'utilisateur et un mot de passe, ou un fichier de clés publiques",
         "rootDirRequired": "SFTP nécessite un dossier partagé"
       }
-    },    "hostScan": {
+    },
+    "telnet": {
+      "title": "Serveur Telnet",
+      "shortName": "Telnet",
+      "description": "Servir un shell interactif sur une connexion Telnet en clair",
+      "section": {
+        "login": "Connexion",
+        "shell": "Shell"
+      },
+      "field": {
+        "username": "Nom d’utilisateur",
+        "password": "Mot de passe",
+        "allowAnonymous": "Autoriser l’accès anonyme",
+        "shellProgram": "Programme du shell",
+        "term": "Type de terminal",
+        "idleTimeout": "Délai d’inactivité (secondes)",
+        "connections": "Connexions maximales",
+        "keepalive": "Intervalle keepalive (secondes)",
+        "authAttempts": "Tentatives de connexion"
+      },
+      "hint": {
+        "plaintext": "Telnet circule en clair. À réserver au loopback ou à un réseau de confiance.",
+        "username": "Le seul compte avec lequel un client peut se connecter",
+        "password": "Laisser vide pour conserver le mot de passe enregistré",
+        "passwordUnset": "Aucun mot de passe défini",
+        "passwordStored": "Mot de passe enregistré",
+        "allowAnonymous": "Ignore l’invite de connexion. Uniquement sur le loopback.",
+        "workingDir": "Répertoire du shell ; vide utilise votre dossier personnel",
+        "shell": "Une session exécute un shell local sur cet appareil",
+        "term": "Utilisé si le client n’annonce pas son type de terminal",
+        "port": "Le port 23 demande généralement des droits administrateur et peut déjà être utilisé"
+      },
+      "error": {
+        "idleTimeout": "Le délai d’inactivité doit être d’au moins 1 seconde",
+        "maxConnections": "Utilisez 1 à %{max} connexions",
+        "keepalive": "Le keepalive doit être compris entre 0 et 3600 secondes",
+        "authAttempts": "Utilisez 1 à 10 tentatives de connexion",
+        "login": "Définissez un nom d’utilisateur et un mot de passe avant de démarrer",
+        "anonymousLoopback": "L’accès anonyme n’est autorisé que sur une adresse de loopback"
+      }
+    },
+    "hostScan": {
       "title": "Analyse réseau",
       "panel": {
         "open": "Analyse réseau",

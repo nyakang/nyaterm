@@ -2519,7 +2519,48 @@
         "login": "사용자 이름과 비밀번호 또는 공개 키 파일을 설정하세요",
         "rootDirRequired": "SFTP에는 공유 디렉터리가 필요합니다"
       }
-    },    "hostScan": {
+    },
+    "telnet": {
+      "title": "Telnet 서버",
+      "shortName": "Telnet",
+      "description": "평문 Telnet 연결로 대화형 셸을 제공합니다",
+      "section": {
+        "login": "로그인",
+        "shell": "셸"
+      },
+      "field": {
+        "username": "사용자 이름",
+        "password": "비밀번호",
+        "allowAnonymous": "익명 액세스 허용",
+        "shellProgram": "셸 프로그램",
+        "term": "터미널 유형",
+        "idleTimeout": "유휴 시간 제한(초)",
+        "connections": "최대 연결 수",
+        "keepalive": "Keepalive 간격(초)",
+        "authAttempts": "로그인 시도 횟수"
+      },
+      "hint": {
+        "plaintext": "Telnet은 평문으로 전송됩니다. 루프백 또는 신뢰할 수 있는 네트워크에서만 사용하세요.",
+        "username": "클라이언트가 로그인할 수 있는 유일한 계정",
+        "password": "비워 두면 저장된 비밀번호를 유지합니다",
+        "passwordUnset": "비밀번호 없음",
+        "passwordStored": "비밀번호 저장됨",
+        "allowAnonymous": "로그인 프롬프트를 건너뜁니다. 루프백에서만 사용할 수 있습니다.",
+        "workingDir": "셸 작업 디렉터리이며 비워 두면 홈 디렉터리를 사용합니다",
+        "shell": "세션은 이 기기에서 로컬 셸을 실행합니다",
+        "term": "클라이언트가 터미널 유형을 알리지 않을 때 사용합니다",
+        "port": "포트 23은 보통 관리자 권한이 필요하며 이미 사용 중일 수 있습니다"
+      },
+      "error": {
+        "idleTimeout": "유휴 시간 제한은 1초 이상이어야 합니다",
+        "maxConnections": "연결 수는 1~%{max}개를 사용하세요",
+        "keepalive": "Keepalive는 0~3600초여야 합니다",
+        "authAttempts": "로그인 시도 횟수는 1~10회를 사용하세요",
+        "login": "시작하기 전에 사용자 이름과 비밀번호를 설정하세요",
+        "anonymousLoopback": "익명 액세스는 루프백 주소에서만 허용됩니다"
+      }
+    },
+    "hostScan": {
       "title": "네트워크 스캔",
       "panel": {
         "open": "네트워크 스캔",

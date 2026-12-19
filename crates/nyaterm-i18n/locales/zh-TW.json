@@ -2519,7 +2519,48 @@
         "login": "請設定使用者名稱與密碼，或指定公鑰檔案",
         "rootDirRequired": "SFTP 需要共用目錄"
       }
-    },    "hostScan": {
+    },
+    "telnet": {
+      "title": "Telnet 伺服器",
+      "shortName": "Telnet",
+      "description": "透過明文 Telnet 連線提供互動式 shell",
+      "section": {
+        "login": "登入",
+        "shell": "Shell"
+      },
+      "field": {
+        "username": "使用者名稱",
+        "password": "密碼",
+        "allowAnonymous": "允許匿名存取",
+        "shellProgram": "Shell 程式",
+        "term": "終端機類型",
+        "idleTimeout": "閒置逾時（秒）",
+        "connections": "最大連線數",
+        "keepalive": "Keepalive 間隔（秒）",
+        "authAttempts": "登入嘗試次數"
+      },
+      "hint": {
+        "plaintext": "Telnet 以明文傳輸，請僅在回環位址或可信網路中使用。",
+        "username": "用戶端唯一可以登入的帳號",
+        "password": "留空表示保留已儲存的密碼",
+        "passwordUnset": "未設定密碼",
+        "passwordStored": "已儲存密碼",
+        "allowAnonymous": "跳過登入提示，僅限回環位址使用",
+        "workingDir": "Shell 工作目錄，留空則使用使用者主目錄",
+        "shell": "工作階段會在本機執行一個本機 shell",
+        "term": "用戶端未回報終端機類型時使用",
+        "port": "23 連接埠通常需要系統管理員權限，也可能已被佔用"
+      },
+      "error": {
+        "idleTimeout": "閒置逾時至少為 1 秒",
+        "maxConnections": "請使用 1 到 %{max} 個連線",
+        "keepalive": "Keepalive 必須為 0-3600 秒",
+        "authAttempts": "請使用 1 到 10 次登入嘗試",
+        "login": "啟動前請設定使用者名稱和密碼",
+        "anonymousLoopback": "匿名存取僅允許綁定回環位址"
+      }
+    },
+    "hostScan": {
       "title": "網路掃描",
       "panel": {
         "open": "網路掃描",

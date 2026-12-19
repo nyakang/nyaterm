@@ -47,6 +47,20 @@ pub const SSH_MAX_AUTH_ATTEMPTS_LIMIT: u8 = 10;
 /// Terminal type advertised to the local shell when the client sends none.
 pub const DEFAULT_SSH_TERM: &str = "xterm-256color";
 
+pub const DEFAULT_TELNET_BIND_ADDRESS: &str = "127.0.0.1";
+pub const DEFAULT_TELNET_PORT: u16 = 23;
+pub const DEFAULT_TELNET_IDLE_TIMEOUT_SECS: u16 = 600;
+pub const DEFAULT_TELNET_MAX_CONNECTIONS: u16 = 4;
+pub const TELNET_MAX_CONNECTIONS_LIMIT: u16 = 16;
+pub const DEFAULT_TELNET_KEEPALIVE_INTERVAL_SECS: u16 = 30;
+pub const TELNET_KEEPALIVE_INTERVAL_LIMIT_SECS: u16 = 3600;
+pub const DEFAULT_TELNET_MAX_AUTH_ATTEMPTS: u8 = 3;
+pub const TELNET_MAX_AUTH_ATTEMPTS_LIMIT: u8 = 10;
+pub const DEFAULT_TELNET_TERM: &str = "xterm-256color";
+/// Window used until the client reports its own size through NAWS.
+pub const DEFAULT_TELNET_COLS: u16 = 80;
+pub const DEFAULT_TELNET_ROWS: u16 = 24;
+
 pub const DEFAULT_HTTP_BIND_ADDRESS: &str = "127.0.0.1";
 pub const DEFAULT_HTTP_PORT: u16 = 8080;
 pub const DEFAULT_HTTP_IO_TIMEOUT_SECS: u8 = 30;
@@ -72,6 +86,9 @@ pub struct NetworkToolsSettings {
     /// One SSH listener serving both the shell channel and the SFTP subsystem.
     #[serde(default)]
     pub ssh: SshSettings,
+    /// A clear-text Telnet listener that only ever runs a local shell.
+    #[serde(default)]
+    pub telnet: TelnetSettings,
     /// The port scan is a diagnostic tool, not a listening service, but its
     /// edits belong to the same settings subtree.
     #[serde(default)]
@@ -86,6 +103,7 @@ impl NetworkToolsSettings {
         self.ftp.validate()?;
         self.http.validate()?;
         self.ssh.validate()?;
+        self.telnet.validate()?;
         self.port_scan.validate()
     }
 }
@@ -574,6 +592,198 @@ impl SshSettings {
     }
 }
 
+/// Telnet server configuration.
+///
+/// Telnet has no encryption and no protocol-level authentication, so the
+/// default listener answers on loopback only, asks for a username and password
+/// before it opens a shell, and refuses anonymous access unless the listener is
+/// bound to loopback. Only the interactive shell is served: no file transfer,
+/// forwarding or other subprotocol exists.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TelnetSettings {
+    #[serde(default = "default_telnet_bind_address")]
+    pub bind_address: String,
+    #[serde(default = "default_telnet_port")]
+    pub port: u16,
+    /// Shell working directory. Empty means the user's home directory.
+    #[serde(default)]
+    pub working_dir: String,
+    #[serde(default = "default_telnet_username")]
+    pub username: String,
+    /// Versioned Argon2id digest, the same format the FTP and SSH services write.
+    #[serde(default)]
+    pub password_hash: String,
+    /// Hex-encoded random salt for [`Self::password_hash`].
+    #[serde(default)]
+    pub password_salt: String,
+    /// Skip the login prompt. Only accepted while bound to loopback.
+    #[serde(default)]
+    pub allow_anonymous: bool,
+    /// Shell to run. Empty uses the platform default login shell.
+    #[serde(default)]
+    pub shell_program: String,
+    #[serde(default = "default_telnet_term")]
+    pub term: String,
+    #[serde(default = "default_telnet_idle_timeout_secs")]
+    pub idle_timeout_secs: u16,
+    #[serde(default = "default_telnet_max_connections")]
+    pub max_connections: u16,
+    /// TCP keepalive interval for idle sessions. Zero disables keepalives.
+    #[serde(default = "default_telnet_keepalive_interval_secs")]
+    pub keepalive_interval_secs: u16,
+    #[serde(default = "default_telnet_max_auth_attempts")]
+    pub max_auth_attempts: u8,
+}
+
+impl fmt::Debug for TelnetSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TelnetSettings")
+            .field("port", &self.port)
+            .field("allow_anonymous", &self.allow_anonymous)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for TelnetSettings {
+    fn default() -> Self {
+        Self {
+            bind_address: default_telnet_bind_address(),
+            port: default_telnet_port(),
+            working_dir: String::new(),
+            username: default_telnet_username(),
+            password_hash: String::new(),
+            password_salt: String::new(),
+            allow_anonymous: false,
+            shell_program: String::new(),
+            term: default_telnet_term(),
+            idle_timeout_secs: default_telnet_idle_timeout_secs(),
+            max_connections: default_telnet_max_connections(),
+            keepalive_interval_secs: default_telnet_keepalive_interval_secs(),
+            max_auth_attempts: default_telnet_max_auth_attempts(),
+        }
+    }
+}
+
+impl TelnetSettings {
+    /// A blank bind address falls back to the loopback default instead of
+    /// failing validation, which matches what the settings form shows.
+    pub fn effective_bind_address(&self) -> String {
+        let trimmed = self.bind_address.trim();
+        if trimmed.is_empty() {
+            DEFAULT_TELNET_BIND_ADDRESS.to_string()
+        } else {
+            trimmed.to_string()
+        }
+    }
+
+    /// Resolve the address the listener will bind to.
+    pub fn parsed_bind_address(&self) -> Result<IpAddr, NetworkToolsSettingsError> {
+        self.effective_bind_address()
+            .parse::<IpAddr>()
+            .map_err(|_| NetworkToolsSettingsError::InvalidBindAddress(self.bind_address.clone()))
+    }
+
+    /// True when the listener only answers on the loopback interface.
+    pub fn listens_on_loopback_only(&self) -> bool {
+        self.parsed_bind_address()
+            .map(|address| address.is_loopback())
+            .unwrap_or(false)
+    }
+
+    /// The configured password account, if one is complete.
+    pub fn credentials_configured(&self) -> bool {
+        !self.username.trim().is_empty() && self.stored_digest().is_some()
+    }
+
+    /// Replace the stored digest with one for `password`. An empty password
+    /// clears the account so a half-configured state is reported by validation.
+    pub fn set_password(&mut self, password: &str) {
+        if password.is_empty() {
+            self.password_hash.clear();
+            self.password_salt.clear();
+            return;
+        }
+        let salt: [u8; FTP_PASSWORD_SALT_BYTES] = rand::rng().random();
+        self.password_salt = hex::encode(salt);
+        let digest = password_digest(&salt, password);
+        self.password_hash = format!("{ARGON2_PREFIX}{}", hex::encode(digest));
+    }
+
+    fn stored_digest(&self) -> Option<([u8; FTP_PASSWORD_SALT_BYTES], [u8; 32], bool)> {
+        let mut salt = [0; FTP_PASSWORD_SALT_BYTES];
+        let mut digest = [0; 32];
+        let hash = self.password_hash.trim();
+        let current = hash.strip_prefix(ARGON2_PREFIX);
+        hex::decode_to_slice(self.password_salt.trim(), &mut salt).ok()?;
+        hex::decode_to_slice(current.unwrap_or(hash), &mut digest).ok()?;
+        Some((salt, digest, current.is_some()))
+    }
+
+    /// Verify a client password in constant time.
+    pub fn verify_password(&self, password: &str) -> bool {
+        let Some((salt, stored, current)) = self.stored_digest() else {
+            return false;
+        };
+        let digest = if current {
+            password_digest(&salt, password)
+        } else {
+            use sha2::{Digest, Sha256};
+            Sha256::new()
+                .chain_update(salt)
+                .chain_update(password.as_bytes())
+                .finalize()
+                .into()
+        };
+        constant_time_eq(&stored, &digest)
+    }
+
+    /// Whether a client can get past the login prompt at all. Validation stays
+    /// permissive so older documents keep loading; the listener refuses to start
+    /// without a method.
+    pub fn login_available(&self) -> bool {
+        self.allow_anonymous || self.credentials_configured()
+    }
+
+    /// Whether the terminal type is usable for the shell.
+    pub fn effective_term(&self) -> &str {
+        let trimmed = self.term.trim();
+        if trimmed.is_empty() {
+            DEFAULT_TELNET_TERM
+        } else {
+            trimmed
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), NetworkToolsSettingsError> {
+        self.parsed_bind_address()?;
+        if self.port == 0 {
+            return Err(NetworkToolsSettingsError::InvalidPort);
+        }
+        if self.idle_timeout_secs == 0 {
+            return Err(NetworkToolsSettingsError::InvalidIdleTimeout);
+        }
+        if self.max_connections == 0 || self.max_connections > TELNET_MAX_CONNECTIONS_LIMIT {
+            return Err(NetworkToolsSettingsError::InvalidTelnetMaxConnections);
+        }
+        if self.keepalive_interval_secs > TELNET_KEEPALIVE_INTERVAL_LIMIT_SECS {
+            return Err(NetworkToolsSettingsError::InvalidTelnetKeepalive);
+        }
+        if self.max_auth_attempts == 0 || self.max_auth_attempts > TELNET_MAX_AUTH_ATTEMPTS_LIMIT {
+            return Err(NetworkToolsSettingsError::InvalidTelnetAuthAttempts);
+        }
+        if self.allow_anonymous && !self.listens_on_loopback_only() {
+            return Err(NetworkToolsSettingsError::TelnetAnonymousRequiresLoopback);
+        }
+        let named_username = !self.username.trim().is_empty();
+        let has_secret =
+            !self.password_hash.trim().is_empty() || !self.password_salt.trim().is_empty();
+        if (named_username || has_secret) && !self.credentials_configured() {
+            return Err(NetworkToolsSettingsError::TelnetIncompleteLogin);
+        }
+        Ok(())
+    }
+}
+
 // The version pins the cost independently of library defaults and untrusted input.
 const ARGON2_PREFIX: &str = "argon2id-v1:";
 fn password_digest(salt: &[u8; FTP_PASSWORD_SALT_BYTES], password: &str) -> [u8; 32] {
@@ -691,6 +901,11 @@ pub enum NetworkToolsSettingsError {
     InvalidSshKeepalive,
     InvalidSshAuthAttempts,
     SshNoSubsystem,
+    TelnetIncompleteLogin,
+    InvalidTelnetMaxConnections,
+    InvalidTelnetKeepalive,
+    InvalidTelnetAuthAttempts,
+    TelnetAnonymousRequiresLoopback,
     InvalidPortScanTimeout,
     InvalidPortScanConcurrency,
     InvalidPortScanPorts,
@@ -744,6 +959,26 @@ impl fmt::Display for NetworkToolsSettingsError {
                  {SSH_MAX_AUTH_ATTEMPTS_LIMIT}"
             ),
             Self::SshNoSubsystem => f.write_str("enable the SSH shell or the SFTP subsystem"),
+            Self::TelnetIncompleteLogin => {
+                f.write_str("a Telnet username and password must be set together")
+            }
+            Self::InvalidTelnetMaxConnections => write!(
+                f,
+                "Telnet max connections must be between 1 and {TELNET_MAX_CONNECTIONS_LIMIT}"
+            ),
+            Self::InvalidTelnetKeepalive => write!(
+                f,
+                "Telnet keepalive interval must be between 0 and \
+                 {TELNET_KEEPALIVE_INTERVAL_LIMIT_SECS} seconds"
+            ),
+            Self::InvalidTelnetAuthAttempts => write!(
+                f,
+                "Telnet authentication attempts must be between 1 and \
+                 {TELNET_MAX_AUTH_ATTEMPTS_LIMIT}"
+            ),
+            Self::TelnetAnonymousRequiresLoopback => {
+                f.write_str("anonymous Telnet access is only allowed on loopback")
+            }
             Self::InvalidPortScanTimeout => write!(
                 f,
                 "port scan timeout must be between {MIN_CONNECT_TIMEOUT_MS} and \
@@ -865,14 +1100,48 @@ fn default_ssh_max_auth_attempts() -> u8 {
     DEFAULT_SSH_MAX_AUTH_ATTEMPTS
 }
 
+fn default_telnet_bind_address() -> String {
+    DEFAULT_TELNET_BIND_ADDRESS.to_string()
+}
+
+fn default_telnet_port() -> u16 {
+    DEFAULT_TELNET_PORT
+}
+
+fn default_telnet_username() -> String {
+    String::new()
+}
+
+fn default_telnet_term() -> String {
+    DEFAULT_TELNET_TERM.to_string()
+}
+
+fn default_telnet_idle_timeout_secs() -> u16 {
+    DEFAULT_TELNET_IDLE_TIMEOUT_SECS
+}
+
+fn default_telnet_max_connections() -> u16 {
+    DEFAULT_TELNET_MAX_CONNECTIONS
+}
+
+fn default_telnet_keepalive_interval_secs() -> u16 {
+    DEFAULT_TELNET_KEEPALIVE_INTERVAL_SECS
+}
+
+fn default_telnet_max_auth_attempts() -> u8 {
+    DEFAULT_TELNET_MAX_AUTH_ATTEMPTS
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         DEFAULT_FTP_IDLE_TIMEOUT_SECS, DEFAULT_FTP_PORT, DEFAULT_HTTP_IDLE_TIMEOUT_SECS,
         DEFAULT_HTTP_PORT, DEFAULT_SSH_MAX_AUTH_ATTEMPTS, DEFAULT_SSH_MAX_CONNECTIONS,
-        DEFAULT_SSH_PORT, DEFAULT_TFTP_BLOCK_SIZE, FtpSettings, HttpSettings, NetworkToolsSettings,
-        NetworkToolsSettingsError, SSH_KEEPALIVE_INTERVAL_LIMIT_SECS, SSH_MAX_CONNECTIONS_LIMIT,
-        SshSettings, TftpSettings,
+        DEFAULT_SSH_PORT, DEFAULT_TELNET_MAX_AUTH_ATTEMPTS, DEFAULT_TELNET_MAX_CONNECTIONS,
+        DEFAULT_TELNET_PORT, DEFAULT_TFTP_BLOCK_SIZE, FtpSettings, HttpSettings,
+        NetworkToolsSettings, NetworkToolsSettingsError, SSH_KEEPALIVE_INTERVAL_LIMIT_SECS,
+        SSH_MAX_CONNECTIONS_LIMIT, SshSettings, TELNET_KEEPALIVE_INTERVAL_LIMIT_SECS,
+        TELNET_MAX_CONNECTIONS_LIMIT, TelnetSettings, TftpSettings,
     };
 
     #[test]
@@ -1297,6 +1566,132 @@ mod tests {
             settings.validate(),
             Err(NetworkToolsSettingsError::InvalidBindAddress(_))
         ));
+    }
+
+    #[test]
+    fn telnet_defaults_answer_on_loopback_without_a_login() {
+        let settings = TelnetSettings::default();
+        assert_eq!(settings.bind_address, "127.0.0.1");
+        assert_eq!(settings.port, 23);
+        assert_eq!(settings.port, DEFAULT_TELNET_PORT);
+        assert!(settings.username.is_empty());
+        assert!(!settings.allow_anonymous);
+        assert!(!settings.login_available());
+        assert_eq!(settings.max_connections, DEFAULT_TELNET_MAX_CONNECTIONS);
+        assert_eq!(settings.effective_term(), "xterm-256color");
+        // Inert defaults must stay valid so older documents still load.
+        settings.validate().unwrap();
+    }
+
+    #[test]
+    fn a_document_written_before_telnet_existed_loads_inert_telnet_defaults() {
+        let settings: NetworkToolsSettings = serde_json::from_str(
+            r#"{"tftp":{"port":1069},"ftp":{"port":2121},"http":{"port":8088},"ssh":{"port":2222}}"#,
+        )
+        .unwrap();
+        assert_eq!(settings.telnet, TelnetSettings::default());
+        settings.validate().expect("legacy documents stay valid");
+    }
+
+    #[test]
+    fn telnet_round_trip_keeps_explicit_values_and_hashes_passwords() {
+        let mut telnet = TelnetSettings {
+            bind_address: "127.0.0.1".into(),
+            port: 2323,
+            working_dir: "/srv/shell".into(),
+            username: "nyaterm".into(),
+            shell_program: "/bin/zsh".into(),
+            max_connections: 2,
+            keepalive_interval_secs: 15,
+            max_auth_attempts: 5,
+            ..TelnetSettings::default()
+        };
+        telnet.set_password("fixture-password");
+        assert!(!telnet.password_hash.contains("fixture-password"));
+        assert!(telnet.verify_password("fixture-password"));
+        assert!(!telnet.verify_password("wrong"));
+        telnet.validate().unwrap();
+
+        let settings = NetworkToolsSettings {
+            telnet,
+            ..NetworkToolsSettings::default()
+        };
+        let encoded = serde_json::to_string(&settings).unwrap();
+        let decoded: NetworkToolsSettings = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, settings);
+        assert!(decoded.telnet.verify_password("fixture-password"));
+        let debug = format!("{:?}", decoded.telnet);
+        assert!(!debug.contains("fixture-password"));
+        assert!(!debug.contains(&decoded.telnet.password_hash));
+    }
+
+    #[test]
+    fn telnet_login_and_limits_are_validated() {
+        let mut settings = TelnetSettings::default();
+        settings.validate().unwrap();
+
+        settings.username = "nyaterm".into();
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::TelnetIncompleteLogin)
+        );
+        settings.set_password("fixture-password");
+        settings.validate().unwrap();
+        assert!(settings.login_available());
+
+        settings.max_connections = 0;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidTelnetMaxConnections)
+        );
+        settings.max_connections = TELNET_MAX_CONNECTIONS_LIMIT + 1;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidTelnetMaxConnections)
+        );
+        settings.max_connections = DEFAULT_TELNET_MAX_CONNECTIONS;
+
+        settings.max_auth_attempts = 0;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidTelnetAuthAttempts)
+        );
+        settings.max_auth_attempts = DEFAULT_TELNET_MAX_AUTH_ATTEMPTS;
+
+        settings.keepalive_interval_secs = TELNET_KEEPALIVE_INTERVAL_LIMIT_SECS + 1;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidTelnetKeepalive)
+        );
+        settings.keepalive_interval_secs = 0;
+
+        settings.idle_timeout_secs = 0;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidIdleTimeout)
+        );
+        settings.idle_timeout_secs = 600;
+
+        settings.bind_address = "not-an-ip".into();
+        assert!(matches!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidBindAddress(_))
+        ));
+    }
+
+    #[test]
+    fn anonymous_telnet_access_is_confined_to_loopback() {
+        let mut settings = TelnetSettings {
+            allow_anonymous: true,
+            ..TelnetSettings::default()
+        };
+        settings.validate().unwrap();
+
+        settings.bind_address = "0.0.0.0".into();
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::TelnetAnonymousRequiresLoopback)
+        );
     }
 
     #[test]

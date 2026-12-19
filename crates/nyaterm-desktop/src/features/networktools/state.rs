@@ -19,7 +19,7 @@ use crate::thread_owner::BackgroundCleanup;
 use gpui::Task;
 use nyaterm_core::models::host_scan::host_scan_ports;
 use nyaterm_core::models::networktools::{
-    FtpSettings, HttpSettings, NetworkToolsSettings, SshSettings, TftpSettings,
+    FtpSettings, HttpSettings, NetworkToolsSettings, SshSettings, TelnetSettings, TftpSettings,
 };
 use nyaterm_core::models::port_scan::{
     PortScanGroup, PortScanGroupError, PortScanSettings, PortSpecError, port_service_name,
@@ -103,6 +103,7 @@ pub(in crate::features) enum NetworkToolDraft {
     Ftp(FtpSettings),
     Http(HttpSettings),
     Ssh(SshSettings),
+    Telnet(TelnetSettings),
 }
 
 impl NetworkToolDraft {
@@ -112,6 +113,7 @@ impl NetworkToolDraft {
             Self::Ftp(_) => NetworkToolKind::Ftp,
             Self::Http(_) => NetworkToolKind::Http,
             Self::Ssh(_) => NetworkToolKind::Ssh,
+            Self::Telnet(_) => NetworkToolKind::Telnet,
         }
     }
 
@@ -121,17 +123,20 @@ impl NetworkToolDraft {
             Self::Ftp(draft) => settings.ftp = draft,
             Self::Http(draft) => settings.http = draft,
             Self::Ssh(draft) => settings.ssh = draft,
+            Self::Telnet(draft) => settings.telnet = draft,
         }
     }
 
     /// The directory this draft serves. Every card renders the same field, so
-    /// the window's probe does not need a per-service branch.
+    /// the window's probe does not need a per-service branch. Telnet has no
+    /// jail, so it shows its shell working directory here.
     fn root_dir(&self) -> &str {
         match self {
             Self::Tftp(draft) => &draft.root_dir,
             Self::Ftp(draft) => &draft.root_dir,
             Self::Http(draft) => &draft.root_dir,
             Self::Ssh(draft) => &draft.root_dir,
+            Self::Telnet(draft) => &draft.working_dir,
         }
     }
 
@@ -141,6 +146,7 @@ impl NetworkToolDraft {
             Self::Ftp(draft) => &draft.bind_address,
             Self::Http(draft) => &draft.bind_address,
             Self::Ssh(draft) => &draft.bind_address,
+            Self::Telnet(draft) => &draft.bind_address,
         }
     }
 
@@ -150,6 +156,7 @@ impl NetworkToolDraft {
             Self::Ftp(draft) => draft.root_dir = value,
             Self::Http(draft) => draft.root_dir = value,
             Self::Ssh(draft) => draft.root_dir = value,
+            Self::Telnet(draft) => draft.working_dir = value,
         }
     }
 
@@ -159,6 +166,7 @@ impl NetworkToolDraft {
             Self::Ftp(draft) => draft.bind_address = value,
             Self::Http(draft) => draft.bind_address = value,
             Self::Ssh(draft) => draft.bind_address = value,
+            Self::Telnet(draft) => draft.bind_address = value,
         }
     }
 }
@@ -1464,6 +1472,7 @@ impl NetworkToolsFeatureState {
             NetworkToolKind::Ftp => NetworkToolDraft::Ftp(self.settings.ftp.clone()),
             NetworkToolKind::Http => NetworkToolDraft::Http(self.settings.http.clone()),
             NetworkToolKind::Ssh => NetworkToolDraft::Ssh(self.settings.ssh.clone()),
+            NetworkToolKind::Telnet => NetworkToolDraft::Telnet(self.settings.telnet.clone()),
         };
         // The backup keeps the saved value (possibly an empty directory) so
         // Cancel restores exactly what is persisted.
@@ -1500,6 +1509,9 @@ impl NetworkToolsFeatureState {
             NetworkToolKind::Ftp => self.settings.ftp.root_dir.trim().is_empty(),
             NetworkToolKind::Http => self.settings.http.root_dir.trim().is_empty(),
             NetworkToolKind::Ssh => self.settings.ssh.root_dir.trim().is_empty(),
+            // A Telnet listener has no share directory; its working directory
+            // is optional and defaults to the user's home.
+            NetworkToolKind::Telnet => false,
         }
     }
 
@@ -1525,6 +1537,7 @@ impl NetworkToolsFeatureState {
                 NetworkToolKind::Ftp => self.settings.ftp.root_dir.clone(),
                 NetworkToolKind::Http => self.settings.http.root_dir.clone(),
                 NetworkToolKind::Ssh => self.settings.ssh.root_dir.clone(),
+                NetworkToolKind::Telnet => self.settings.telnet.working_dir.clone(),
             })
     }
 
@@ -1537,6 +1550,7 @@ impl NetworkToolsFeatureState {
                 NetworkToolKind::Ftp => self.settings.ftp.bind_address.clone(),
                 NetworkToolKind::Http => self.settings.http.bind_address.clone(),
                 NetworkToolKind::Ssh => self.settings.ssh.bind_address.clone(),
+                NetworkToolKind::Telnet => self.settings.telnet.bind_address.clone(),
             })
     }
 
@@ -1663,6 +1677,34 @@ impl NetworkToolsFeatureState {
         match self.drafts.get_mut(&kind) {
             Some(NetworkToolDraft::Ssh(draft)) => draft,
             _ => unreachable!("the SSH draft was just inserted"),
+        }
+    }
+
+    /// The Telnet draft. Falls back to the saved settings when no window has
+    /// opened yet, so a caller never sees a fabricated default.
+    pub(in crate::features) fn telnet_draft(&self) -> TelnetSettings {
+        match self.drafts.get(&NetworkToolKind::Telnet) {
+            Some(NetworkToolDraft::Telnet(draft)) => draft.clone(),
+            _ => self.settings.telnet.clone(),
+        }
+    }
+
+    pub(in crate::features) fn set_telnet_draft(&mut self, draft: TelnetSettings) {
+        self.drafts
+            .insert(NetworkToolKind::Telnet, NetworkToolDraft::Telnet(draft));
+    }
+
+    /// Mutable Telnet draft for the form's switches. Creates the entry from the
+    /// saved settings if the window has not populated it yet.
+    pub(in crate::features) fn telnet_draft_mut(&mut self) -> &mut TelnetSettings {
+        let kind = NetworkToolKind::Telnet;
+        if !self.drafts.contains_key(&kind) {
+            let draft = self.settings.telnet.clone();
+            self.drafts.insert(kind, NetworkToolDraft::Telnet(draft));
+        }
+        match self.drafts.get_mut(&kind) {
+            Some(NetworkToolDraft::Telnet(draft)) => draft,
+            _ => unreachable!("the Telnet draft was just inserted"),
         }
     }
 
