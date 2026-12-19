@@ -1,5 +1,5 @@
 use crate::features::NyaTermApp;
-use crate::features::remote_desktop::state::RemoteDesktopSessionState;
+use crate::features::remote_desktop::state::{RemoteDesktopSessionState, spice::SpiceViewState};
 use crate::features::test_support::app_with_visible_local_session;
 use crate::models::{SessionLaunchConfig, session::SpiceLaunchConfig};
 use gpui::{
@@ -58,7 +58,10 @@ fn spice_pointer_capture_releases_on_shortcut_revocation_and_session_changes() {
         app.remote_desktop.sessions.insert(
             "guest".into(),
             RemoteDesktopSessionState {
-                spice: Some(Default::default()),
+                spice: Some(SpiceViewState {
+                    capabilities_ready: true,
+                    ..Default::default()
+                }),
                 state: RemoteDesktopViewState::Connected,
                 ..Default::default()
             },
