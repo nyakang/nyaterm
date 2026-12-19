@@ -132,6 +132,9 @@ impl NyaTermApp {
             TitleMenuCommand::OpenFileManager => {
                 self.open_file_manager_tab(None, cx);
             }
+            TitleMenuCommand::OpenAssets => {
+                self.open_assets_workspace_tab(cx);
+            }
             TitleMenuCommand::NewWindow => {
                 cx.emit(crate::features::AppLifecycleEvent::NewWindowRequested)
             }
@@ -336,6 +339,9 @@ impl NyaTermApp {
             TitleMenuDefinition::action(t!("fileManager.tabTitle"))
                 .icon("icons/file-manager.svg")
                 .command(TitleMenuCommand::OpenFileManager),
+            TitleMenuDefinition::action(t!("menu.assets"))
+                .icon("icons/resources.svg")
+                .command(TitleMenuCommand::OpenAssets),
             TitleMenuDefinition::separator(),
             TitleMenuDefinition::action(t!("settings.importConfig"))
                 .icon("icons/import.svg")

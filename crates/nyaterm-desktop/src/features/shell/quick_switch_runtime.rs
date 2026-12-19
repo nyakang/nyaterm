@@ -132,6 +132,7 @@ impl NyaTermApp {
                     }
                     return;
                 }
+                crate::models::WorkspaceTabId::Assets => return,
                 crate::models::WorkspaceTabId::Note(id) => {
                     self.focus_note_editor(&id, window, cx);
                     return;
@@ -244,6 +245,15 @@ impl NyaTermApp {
                         id: key,
                         title: t!("settings.title").to_string(),
                         subtitle: t!("settings.title").to_string(),
+                        endpoint: None,
+                    });
+                }
+                crate::models::WorkspaceTabId::Assets => {
+                    session_items.push(QuickSwitchItem::Session {
+                        active: active_tab.as_deref() == Some(&key),
+                        id: key,
+                        title: t!("assets.title").to_string(),
+                        subtitle: t!("assets.title").to_string(),
                         endpoint: None,
                     });
                 }

@@ -20,6 +20,9 @@ pub(crate) enum WorkspaceTabId {
     /// `open settings`, closed when the draft ends, and never persisted in a
     /// restored workspace layout.
     Settings,
+    /// The asset monitoring surface. It is a transient tab and is never
+    /// persisted in a restored workspace layout.
+    Assets,
     Plugin(nyaterm_core::plugins::management::PluginKey),
 }
 
@@ -30,6 +33,7 @@ impl WorkspaceTabId {
     const BROWSER_PREFIX: &str = "\0browser:";
     const PLUGIN_PREFIX: &str = "\0plugin:";
     const SETTINGS_KEY: &str = "\0settings:";
+    const ASSETS_KEY: &str = "\0assets:";
 
     pub(crate) fn browser_id(key: &str) -> Option<&str> {
         key.strip_prefix(Self::BROWSER_PREFIX)
@@ -54,11 +58,18 @@ impl WorkspaceTabId {
         if key == Self::SETTINGS_KEY {
             return Self::Settings;
         }
+        if key == Self::ASSETS_KEY {
+            return Self::Assets;
+        }
         Self::Session(key.to_string())
     }
 
     pub(crate) fn settings_key() -> String {
         Self::SETTINGS_KEY.to_string()
+    }
+
+    pub(crate) fn assets_key() -> String {
+        Self::ASSETS_KEY.to_string()
     }
 
     pub(crate) fn layout_key(&self) -> String {
@@ -69,6 +80,7 @@ impl WorkspaceTabId {
             Self::FileManager(id) => format!("{}{id}", Self::FILE_MANAGER_PREFIX),
             Self::Browser(id) => format!("{}{id}", Self::BROWSER_PREFIX),
             Self::Settings => Self::SETTINGS_KEY.to_string(),
+            Self::Assets => Self::ASSETS_KEY.to_string(),
             Self::Plugin(key) => format!("{}{}", Self::PLUGIN_PREFIX, key.id()),
         }
     }
@@ -79,6 +91,10 @@ impl WorkspaceTabId {
 
     pub(crate) fn is_settings(&self) -> bool {
         matches!(self, Self::Settings)
+    }
+
+    pub(crate) fn is_assets(&self) -> bool {
+        matches!(self, Self::Assets)
     }
 
     pub(crate) fn is_terminal_session(&self) -> bool {

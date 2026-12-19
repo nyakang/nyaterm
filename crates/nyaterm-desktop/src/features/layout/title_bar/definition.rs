@@ -15,6 +15,7 @@ pub(crate) enum TitleMenuCommand {
     NewSession,
     DefaultSessionSettings,
     OpenFileManager,
+    OpenAssets,
     ImportConfig,
     ExportConfig,
     ZoomIn,
@@ -113,6 +114,7 @@ impl TitleMenuCommand {
                 | Self::NewSession
                 | Self::DefaultSessionSettings
                 | Self::OpenFileManager
+                | Self::OpenAssets
                 | Self::ImportConfig
                 | Self::ExportConfig
                 | Self::OpenSettings
