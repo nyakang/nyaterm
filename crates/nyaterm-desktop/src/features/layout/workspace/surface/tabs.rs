@@ -165,11 +165,7 @@ impl NyaTermApp {
                     .min_w_0()
                     .flex_1()
                     .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                    .font_weight(if active {
-                        nyaterm_ui::typography::UI_WEIGHT_ACTIVE
-                    } else {
-                        FontWeight::NORMAL
-                    })
+                    .font_weight(FontWeight::NORMAL)
                     .text_color(if active {
                         rgb(palette.text)
                     } else {
@@ -372,11 +368,7 @@ impl NyaTermApp {
                     .min_w_0()
                     .flex_1()
                     .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                    .font_weight(if active {
-                        nyaterm_ui::typography::UI_WEIGHT_ACTIVE
-                    } else {
-                        FontWeight::NORMAL
-                    })
+                    .font_weight(FontWeight::NORMAL)
                     .text_color(rgb(accent))
                     .overflow_hidden()
                     .whitespace_nowrap()
@@ -792,11 +784,7 @@ impl NyaTermApp {
                         .flex_1()
                         .max_w(px(160.))
                         .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
-                        .font_weight(if is_active {
-                            nyaterm_ui::typography::UI_WEIGHT_ACTIVE
-                        } else {
-                            FontWeight::NORMAL
-                        })
+                        .font_weight(FontWeight::NORMAL)
                         .text_color(if is_disconnected {
                             rgb(palette.text_dimmed)
                         } else if is_active {

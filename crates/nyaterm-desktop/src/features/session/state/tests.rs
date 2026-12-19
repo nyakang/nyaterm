@@ -665,7 +665,7 @@ impl gpui::Render for FailureViewHost {
 }
 
 #[test]
-fn selected_failed_and_retry_tabs_replace_the_previous_tab_highlight() {
+fn switching_tabs_moves_the_highlight_without_shifting_tab_bounds() {
     use crate::features::test_support::editor_document;
     use crate::models::{QuickSwitchItem, WorkspaceTabId};
     use gpui::VisualTestContext;
@@ -739,10 +739,15 @@ fn selected_failed_and_retry_tabs_replace_the_previous_tab_highlight() {
             assert_eq!(selected, ["failure"]);
         });
         let bounds = cx.debug_bounds(formal_tab).unwrap();
+        let failed_bounds = cx.debug_bounds("failed-session-tab-failure").unwrap();
         cx.simulate_click(bounds.center(), Default::default());
         draw_and_assert(cx, formal_highlight, &["failed-session-tab-active-failure"]);
-        let bounds = cx.debug_bounds("failed-session-tab-failure").unwrap();
-        cx.simulate_click(bounds.center(), Default::default());
+        assert_eq!(cx.debug_bounds(formal_tab), Some(bounds));
+        assert_eq!(
+            cx.debug_bounds("failed-session-tab-failure"),
+            Some(failed_bounds)
+        );
+        cx.simulate_click(failed_bounds.center(), Default::default());
         draw_and_assert(cx, "failed-session-tab-active-failure", &[formal_highlight]);
         app.update(cx, |app, cx| {
             let failed = app.session.start.take_failed_for_retry("failure").unwrap();
