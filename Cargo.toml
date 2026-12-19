@@ -103,16 +103,17 @@ encoding_rs = "0.8"
 flate2 = "1.1"
 fancy-regex = "0.21"
 futures = "0.3"
+mio = { version = "1", features = ["net", "os-poll"] }
 genai = { version = "=0.7.3", default-features = false, features = ["rustls-tls", "system-proxy"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "query", "stream", "socks", "system-proxy"] }
 same-file = "1"
 tempfile = "3"
 glob = "0.3.4"
-gpui = { version = "=0.3.0", git = "https://github.com/nyakang/gpui", rev = "479d46bf8272153646a8c8aad76990e31e9567a6" }
-gpui-base = { git = "https://github.com/nyakang/gpui-kit", rev = "12870fd6d8860173f957947a88a1f610af2f2f11" }
-gpui-kit = { git = "https://github.com/nyakang/gpui-kit", rev = "12870fd6d8860173f957947a88a1f610af2f2f11" }
-gpui-kit-assets = { git = "https://github.com/nyakang/gpui-kit", rev = "12870fd6d8860173f957947a88a1f610af2f2f11" }
-gpui_platform = { git = "https://github.com/nyakang/gpui", rev = "479d46bf8272153646a8c8aad76990e31e9567a6" }
+gpui = { version = "=0.3.0", git = "https://github.com/nyakang/gpui", rev = "a44f906eb77d42f80200953f44ea97026aa7076c" }
+gpui-base = { git = "https://github.com/nyakang/gpui-kit", rev = "979546e779d9890ebc7a7746d9989bafcfc469a7" }
+gpui-kit = { git = "https://github.com/nyakang/gpui-kit", rev = "979546e779d9890ebc7a7746d9989bafcfc469a7" }
+gpui-kit-assets = { git = "https://github.com/nyakang/gpui-kit", rev = "979546e779d9890ebc7a7746d9989bafcfc469a7" }
+gpui_platform = { git = "https://github.com/nyakang/gpui", rev = "a44f906eb77d42f80200953f44ea97026aa7076c" }
 # Pure-Rust, `#![forbid(unsafe)]` PDF rasterizer (MIT OR Apache-2.0). Pinned
 # exactly: the crate is pre-1.0 and explicitly experimental, so a caret range
 # could pull in a breaking 0.8 without review. `embed-fonts` bundles the 14
@@ -192,7 +193,7 @@ tracing-appender = "0.2.4"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 # Test-only. Feature set must mirror gpui's own usvg dependency (default-features
 # = false) so asset tests cannot pass under capabilities the app does not build.
-usvg = { version = "0.49", default-features = false }
+usvg = { version = "0.51", default-features = false, features = ["svgz"] }
 url = "=2.5.8"
 unicode-normalization = "0.1"
 unicode-segmentation = "1.12"

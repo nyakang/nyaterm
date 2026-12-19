@@ -21,6 +21,9 @@ smallvec = "1"
 gpui_platform = { workspace = true, optional = true, features = ["test-support"] }
 serde_json = { workspace = true, optional = true }
 
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+
 [features]
 renderer-bench = ["gpui/test-support", "gpui/profiler", "dep:gpui_platform", "dep:serde_json"]
 

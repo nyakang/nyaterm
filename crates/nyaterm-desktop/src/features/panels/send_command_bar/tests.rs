@@ -572,7 +572,7 @@ fn command_send_target_picker_native_preview() {
                     .unwrap();
                 cx.background_executor()
                     .spawn(async move {
-                        image.save(output).unwrap();
+                        crate::test_support::save_screenshot(image, output).unwrap();
                     })
                     .await;
                 let shutdown = window

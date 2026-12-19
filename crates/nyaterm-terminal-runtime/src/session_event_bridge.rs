@@ -31,10 +31,6 @@ pub struct SessionEncodingChange {
 const SESSION_EVENT_BRIDGE_DRAIN_BATCH: usize = 512;
 const SESSION_EVENT_BRIDGE_OUTPUT_BUDGET: usize = 128 * 1024;
 const SESSION_EVENT_BRIDGE_IDLE_SLEEP: Duration = Duration::from_millis(4);
-/// Upper bound on one park in the source drain. The queue wakes this thread as
-/// soon as a PTY read lands, so the timeout only bounds how long a fully idle
-/// bridge waits before re-checking its stop flag.
-const SESSION_EVENT_BRIDGE_WAIT_TIMEOUT: Duration = Duration::from_millis(50);
 const SESSION_EVENT_BRIDGE_BUSY_SLEEP: Duration = Duration::from_millis(1);
 const SESSION_EVENT_BRIDGE_UI_OUTPUT_LIMIT: usize = 1024 * 1024;
 const SESSION_EVENT_BRIDGE_UI_OUTPUT_LOW_WATERMARK: usize =
@@ -484,10 +480,11 @@ impl SessionEventBridge {
         let manager = Arc::clone(&self.session_manager);
         let consumer_id = self.consumer_id;
         move || {
-            if let Some(worker) = worker
-                && worker.join().is_err()
-            {
-                tracing::warn!("session event bridge panicked during shutdown");
+            if let Some(worker) = worker {
+                manager.wake_event_consumers();
+                if worker.join().is_err() {
+                    tracing::warn!("session event bridge panicked during shutdown");
+                }
             }
             let owned_sessions = state
                 .control
@@ -802,10 +799,8 @@ fn run_session_event_bridge(
         // reacquiring it after an idle wait can starve a workspace transfer.
         // Waiting leaves events queued, so a transfer can still change their
         // owner before the non-blocking drain below.
-        if !session_manager
-            .wait_for_events_for_consumer(consumer_id, SESSION_EVENT_BRIDGE_WAIT_TIMEOUT)
-        {
-            continue;
+        if !session_manager.wait_for_events_until_cancelled(consumer_id, &state.stop) {
+            break;
         }
         if state.stop.load(Ordering::Acquire) {
             break;

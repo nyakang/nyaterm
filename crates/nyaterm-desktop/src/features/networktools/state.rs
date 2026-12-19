@@ -1259,17 +1259,23 @@ impl NetworkToolsFeatureState {
         changed
     }
 
-    pub(super) fn accept_event(&mut self, event: &NetworkToolEvent) -> bool {
+    /// Lifecycle and request events only log. A generation change can still
+    /// remove visible transfers before the next runtime snapshot arrives.
+    pub(super) fn accept_event(&mut self, event: &NetworkToolEvent) -> (bool, bool) {
         let (kind, generation) = event.service();
         let current = self.generations.entry(kind).or_default();
         if generation < *current {
-            return false;
+            return (false, false);
         }
+        let mut cleared = false;
         if generation > *current {
             *current = generation;
-            self.transfers.remove(&kind);
+            cleared = self
+                .transfers
+                .remove(&kind)
+                .is_some_and(|rows| !rows.is_empty());
         }
-        true
+        (true, cleared)
     }
 
     pub(super) fn config_revision(&self, kind: NetworkToolKind) -> u64 {
@@ -1962,11 +1968,16 @@ mod tests {
             },
         );
         state.apply_runtime_snapshot(latest);
+        let current = nyaterm_transport::networktools::NetworkToolEvent::Stopped {
+            kind,
+            generation: 2,
+        };
+        assert_eq!(state.accept_event(&current), (true, false));
         let old = nyaterm_transport::networktools::NetworkToolEvent::Stopped {
             kind,
             generation: 1,
         };
-        assert!(!state.accept_event(&old));
+        assert_eq!(state.accept_event(&old), (false, false));
         let mut stale = super::RuntimeSnapshot::default();
         stale.services.insert(
             kind,
@@ -1979,6 +1990,13 @@ mod tests {
         assert!(!state.apply_runtime_snapshot(stale));
         assert!(state.is_running(kind));
         assert_eq!(state.transfers(kind)[0].id, 8);
+        let restarted = nyaterm_transport::networktools::NetworkToolEvent::Stopped {
+            kind,
+            generation: 3,
+        };
+        assert_eq!(state.accept_event(&restarted), (true, true));
+        assert_eq!(state.accept_event(&restarted), (true, false));
+        assert!(state.transfers(kind).is_empty());
     }
 
     #[test]

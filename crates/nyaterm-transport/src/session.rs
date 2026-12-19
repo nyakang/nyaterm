@@ -1438,6 +1438,20 @@ impl SessionManager {
             .wait_for_events_for_consumer(consumer_id, timeout)
     }
 
+    /// Wait without consuming events. Returns false on shutdown or cancellation.
+    /// After setting the flag, call `wake_event_consumers` before joining the consumer.
+    pub fn wait_for_events_until_cancelled(
+        &self,
+        consumer_id: SessionEventConsumerId,
+        cancelled: &AtomicBool,
+    ) -> bool {
+        self.event_queue.wait_until_ready(consumer_id, cancelled)
+    }
+
+    pub fn wake_event_consumers(&self) {
+        self.event_queue.wake_consumers();
+    }
+
     pub fn drain_events_blocking_for_consumer_with_output_budget(
         &self,
         consumer_id: SessionEventConsumerId,

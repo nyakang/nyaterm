@@ -619,10 +619,10 @@ mod tests {
 
     #[test]
     fn shared_shade_masks_have_exact_density_and_no_antialiased_dot_edges() {
-        use gpui::{SvgRenderer, SvgSize};
-        use std::sync::Arc;
+        use gpui::{SvgSize, TestAppContext};
 
-        let renderer = SvgRenderer::new(Arc::new(()));
+        let cx = TestAppContext::single();
+        let renderer = cx.read(|cx| cx.svg_renderer());
         for density in 1..=3 {
             let (_, data) = shade_asset(density);
             let parsed = renderer.parse_svg(data).unwrap();
