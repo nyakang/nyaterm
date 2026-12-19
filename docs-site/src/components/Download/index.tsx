@@ -9,7 +9,7 @@ import styles from './styles.module.css';
 
 const menuKeys = packageKeys.filter((key) => !key.endsWith('-msi'));
 
-export default function DownloadButton({menuAbove = false}: {menuAbove?: boolean}): React.ReactElement {
+export default function DownloadButton(): React.ReactElement {
   const release = useLatestRelease();
   const platformKey = useDetectedPlatform();
   const packages = release.status === 'ready' ? release.data.packages : {};
@@ -58,7 +58,7 @@ export default function DownloadButton({menuAbove = false}: {menuAbove?: boolean
         <summary className={styles.menuToggle} aria-label={translate({message: '选择下载平台'})}>
           <span />
         </summary>
-        <div className={clsx(styles.menuList, menuAbove && styles.menuListAbove)}>
+        <div className={styles.menuList}>
           {menuKeys.map((key) => {
             const item = packages[key];
             return item ? (
