@@ -153,7 +153,7 @@ impl NyaTermApp {
                             .child(
                                 div()
                                     .text_sm()
-                                    .font_weight(FontWeight(800.))
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(palette.text))
                                     .child(t!("quickCommands.fillVariables")),
                             ),
@@ -173,7 +173,7 @@ impl NyaTermApp {
                                     .p_2()
                                     .child(
                                         div()
-                                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                             .text_color(rgb(palette.text_muted))
                                             .child(t!("quickCommands.preview")),
                                     )

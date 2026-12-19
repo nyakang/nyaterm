@@ -114,7 +114,7 @@ impl NyaTermApp {
                                     .child(
                                         div()
                                             .truncate()
-                                            .text_xs()
+                                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                             .text_color(rgb(subtitle_color))
                                             .child(subtitle),
                                     ),
@@ -149,7 +149,7 @@ impl NyaTermApp {
                         this.child(
                             div()
                                 .pl(px(LEADING_SLOT_WIDTH + 8.))
-                                .text_xs()
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .text_color(rgb(palette.danger))
                                 .child(message),
                         )
@@ -261,8 +261,8 @@ fn section_label(label: String, palette: ThemePalette) -> AnyElement {
         .pt_1()
         .pb(px(2.))
         .truncate()
-        .text_xs()
-        .text_color(rgb(palette.text_dimmed))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+        .text_color(rgb(palette.text_muted))
         .child(label)
         .into_any_element()
 }
@@ -309,7 +309,7 @@ fn tool_row(
                 .child(
                     div()
                         .truncate()
-                        .text_xs()
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(description),
                 ),
@@ -347,7 +347,7 @@ fn transfers_view(transfers: &[TransferSnapshot], palette: ThemePalette) -> AnyE
                 .flex()
                 .items_center()
                 .gap_2()
-                .text_xs()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .child(div().flex_none().child(marker))
                 .child(
                     div()
@@ -376,7 +376,7 @@ fn transfers_view(transfers: &[TransferSnapshot], palette: ThemePalette) -> AnyE
         .flex()
         .flex_col()
         .gap_1()
-        .max_h(px(TRANSFER_LIST_MAX_HEIGHT))
+        .max_h(gpui::rems(TRANSFER_LIST_MAX_HEIGHT / 16.))
         .overflow_y_scrollbar()
         .children(rows)
         .into_any_element()

@@ -588,17 +588,26 @@ mod tests {
             }
         }
         cx.update(gpui_kit::init);
-        let (_, cx) = cx.add_window_view(|_, cx| Fixture {
-            bar: NyaAppMenuBar::new([menu("file", Rc::new(Cell::new(0)), false)], cx),
+        let (root, cx) = cx.add_window_view(|_, cx| Fixture {
+            bar: NyaAppMenuBar::new(
+                [NyaAppMenu::new(
+                    "file",
+                    |_| "File".into(),
+                    |_, _| vec![NyaMenuItem::action("Open").shortcut("Ctrl+O")],
+                )],
+                cx,
+            ),
             select: cx.new(|cx| {
                 NyaSelectState::new(
                     cx,
-                    vec![NyaSelectOption::new("font", "Font")],
+                    vec![NyaSelectOption::new("font", "Font").subtitle("Regular")],
                     Some("font".into()),
                 )
             }),
         });
-        for size in [14, 16, 20, 24] {
+        let bar = root.read_with(cx, |root, _| root.bar.clone());
+        let entry = bar.read_with(cx, |bar, _| bar.menus[0].clone());
+        for size in [12, 14, 16, 18, 20, 24] {
             let rem = px(size as f32);
             let metrics = UiMetrics::default().with_ui_font_size(size);
             cx.update(|window, cx| {
@@ -624,6 +633,27 @@ mod tests {
                 (f32::from(label) - size as f32 * 0.875 * 1.5).abs() <= 1.,
                 "{size}: {label:?}"
             );
+            let selected = cx
+                .debug_bounds("nya-select-current-label")
+                .unwrap()
+                .size
+                .height;
+            assert!(
+                f32::from(selected - label).abs() <= 1.,
+                "{size}: {selected:?} vs {label:?}"
+            );
+            entry.update_in(cx, |entry, window, cx| entry.toggle(window, cx));
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let popup = cx
+                .debug_bounds("nya-menu-action-label")
+                .unwrap()
+                .size
+                .height;
+            assert!(
+                (f32::from(popup) - metrics.menu_font_size() * 1.5).abs() <= 1.,
+                "{size}: {popup:?}"
+            );
+            entry.update_in(cx, |entry, window, cx| entry.toggle(window, cx));
             assert!(trigger < px(metrics.menu_row_height()));
             assert!(label < control);
             assert_eq!(control, px(metrics.form_control_height()));

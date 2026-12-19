@@ -7,11 +7,12 @@ impl NyaTermApp {
     pub(in crate::features::pages::transfers) fn start_transfer_browser_column_resize(
         &mut self,
         column: FileBrowserSortColumn,
+        width: gpui::Pixels,
         event: &MouseDownEvent,
         cx: &mut Context<Self>,
     ) {
         self.transfer
-            .start_browser_column_resize(column, event.position.x);
+            .start_browser_column_resize(column, event.position.x, width);
         cx.notify();
     }
 

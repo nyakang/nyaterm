@@ -30,14 +30,13 @@ use crate::features::networktools::port_scan::groups::{
     port_label, remove_port, restore_defaults,
 };
 use crate::features::networktools::port_scan::table::{
-    HEADER_HEIGHT, PortScanRowActions, header_row, port_scan_row,
+    PortScanRowActions, header_row, port_scan_row,
 };
 use crate::features::view_widgets::{
     ChildWindowChrome, ChildWindowCloseHandler, child_window_header, child_window_options,
     child_window_root, focus_child_window_shell_if_idle,
 };
 
-const TOOLBAR_HEIGHT: f32 = 44.0;
 const GROUP_SELECT_WIDTH: f32 = 168.0;
 const PARAM_FIELD_WIDTH: f32 = 112.0;
 /// Height of the confirmation strip shown before a full-range scan starts.
@@ -506,7 +505,12 @@ fn param_field(
         .flex()
         .flex_col()
         .gap(px(4.0))
-        .child(div().text_size(px(11.0)).text_color(muted).child(label))
+        .child(
+            div()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .text_color(muted)
+                .child(label),
+        )
         .child(NyaNumberInput::new(state))
 }
 
@@ -518,6 +522,8 @@ fn worst_case_ms(count: usize, concurrency: u32, timeout_ms: u64) -> u64 {
 
 impl Render for PortScanWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let metrics = nyaterm_ui::sizing::window_ui_metrics(window, cx);
+        let toolbar_height = metrics.table_row_height() + 16.;
         let self_entity = cx.entity();
         let app_entity = self.app.clone();
         let palette = self.app.read(cx).theme_palette();
@@ -626,7 +632,7 @@ impl Render for PortScanWindow {
 
         let toolbar = div()
             .w_full()
-            .h(px(TOOLBAR_HEIGHT))
+            .h(px(toolbar_height))
             .flex()
             .items_center()
             .gap(px(8.0))
@@ -656,7 +662,7 @@ impl Render for PortScanWindow {
                     .gap(px(6.0))
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb_hex(palette.text_muted))
                             .child(t!("networktools.portScan.params.showClosed").to_string()),
                     )
@@ -694,7 +700,7 @@ impl Render for PortScanWindow {
                     .gap(px(4.0))
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb_hex(palette.text_muted))
                             .child(t!("networktools.portScan.params.customPorts").to_string()),
                     )
@@ -725,7 +731,7 @@ impl Render for PortScanWindow {
             .gap(px(12.0))
             .px(px(12.0))
             .py(px(4.0))
-            .text_size(px(11.0))
+            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
             .text_color(rgb_hex(palette.text_muted))
             .child(run_state.to_string())
             .child(
@@ -797,7 +803,7 @@ impl Render for PortScanWindow {
                 .items_center()
                 .justify_center()
                 .px(px(24.0))
-                .text_size(px(12.0))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb_hex(palette.text_muted))
                 .child(t!("networktools.portScan.empty").to_string())
                 .into_any_element()
@@ -807,7 +813,9 @@ impl Render for PortScanWindow {
                 let actions = row_actions.clone();
                 range
                     .filter_map(|index| rows.get(index).map(|row| (index, row)))
-                    .map(|(index, row)| port_scan_row(index, row, target, palette, &actions))
+                    .map(|(index, row)| {
+                        port_scan_row(metrics, index, row, target, palette, &actions)
+                    })
                     .collect::<Vec<_>>()
             })
             .w_full()
@@ -821,7 +829,7 @@ impl Render for PortScanWindow {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(header_row(palette))
+                .child(header_row(metrics, palette))
                 .child(
                     div()
                         .relative()
@@ -834,7 +842,7 @@ impl Render for PortScanWindow {
                 .child(
                     div()
                         .absolute()
-                        .top(px(HEADER_HEIGHT))
+                        .top(px(metrics.table_header_height()))
                         .left_0()
                         .right(px(SCROLLBAR_TRACK_WIDTH))
                         .bottom_0()
@@ -881,7 +889,7 @@ impl Render for PortScanWindow {
                         .border_1()
                         .border_color(rgb_hex(palette.border))
                         .bg(rgb_hex(palette.surface))
-                        .text_size(px(11.0))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .child(port_label(port))
                         .child(
                             div()
@@ -939,13 +947,13 @@ impl Render for PortScanWindow {
                 ])
                 .child(
                     div()
-                        .text_size(px(13.0))
+                        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                         .text_color(rgb_hex(palette.text))
                         .child(title),
                 )
                 .child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb_hex(palette.text_muted))
                         .child(body),
                 );
@@ -959,7 +967,7 @@ impl Render for PortScanWindow {
                         .child(
                             div()
                                 .flex_none()
-                                .text_size(px(11.0))
+                                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                 .text_color(rgb_hex(palette.text_muted))
                                 .child(t!("networktools.portScan.editor.nameLabel").to_string()),
                         )
@@ -991,7 +999,7 @@ impl Render for PortScanWindow {
             if let Some(error) = self.editor_error.clone() {
                 editor = editor.child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb_hex(palette.danger))
                         .child(error),
                 );
@@ -1049,7 +1057,7 @@ impl Render for PortScanWindow {
                     div()
                         .id("port-scan-editor-backdrop")
                         .absolute()
-                        .top(px(TOOLBAR_HEIGHT))
+                        .top(px(toolbar_height))
                         .left_0()
                         .right_0()
                         .bottom_0()
@@ -1092,13 +1100,13 @@ impl Render for PortScanWindow {
                     ])
                     .child(
                         div()
-                            .text_size(px(13.0))
+                            .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                             .text_color(rgb_hex(palette.text))
                             .child(t!("networktools.portScan.all.confirmTitle").to_string()),
                     )
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb_hex(palette.text_muted))
                             .child(body.to_string()),
                     )

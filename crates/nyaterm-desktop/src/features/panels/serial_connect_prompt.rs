@@ -145,7 +145,7 @@ impl NyaTermApp {
             if devices == 0 {
                 group = group.child(
                     div()
-                        .h(px(32.))
+                        .h(px(self.effective_ui_metrics().form_control_height()))
                         .w_full()
                         .rounded_sm()
                         .border_1()

@@ -95,7 +95,7 @@ impl NyaTermApp {
                         t!("savedConnections.mobaxtermSkipEncrypted").to_string(),
                     )
                     .variant(NyaButtonVariant::Secondary)
-                    .height(px(32.))
+                    .height(px(self.effective_ui_metrics().form_control_height()))
                     .on_click(
                         cx.listener(|app, _, window, cx| {
                             app.skip_mobaxterm_credentials(window, cx)
@@ -502,7 +502,7 @@ impl NyaTermApp {
                             t!("savedConnections.mobaxtermCancel").to_string(),
                         )
                         .variant(NyaButtonVariant::Secondary)
-                        .height(px(32.))
+                        .height(px(self.effective_ui_metrics().form_control_height()))
                         .on_click(cx.listener(|app, _, window, cx| {
                             app.cancel_mobaxterm_import(window, cx);
                         })),
@@ -513,7 +513,7 @@ impl NyaTermApp {
                             t!("savedConnections.mobaxtermImport").to_string(),
                         )
                         .variant(NyaButtonVariant::Primary)
-                        .height(px(32.))
+                        .height(px(self.effective_ui_metrics().form_control_height()))
                         .disabled(!ready)
                         .on_click(cx.listener(|app, _, window, cx| {
                             app.start_mobaxterm_import(window, cx);
@@ -635,7 +635,7 @@ impl NyaTermApp {
                                 div()
                                     .max_w_full()
                                     .truncate()
-                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                     .text_color(rgb(palette.text_muted))
                                     .child(full_path.unwrap_or_default()),
                             )
@@ -684,7 +684,7 @@ impl NyaTermApp {
             .when(extension_warning, |this| {
                 this.child(
                     div()
-                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.warning))
                         .child(t!("savedConnections.mobaxtermUnexpectedExtension")),
                 )
@@ -692,7 +692,7 @@ impl NyaTermApp {
             .when(passwords_missing, |this| {
                 this.child(
                     div()
-                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.warning))
                         .child(t!("savedConnections.mobaxtermNoPasswordsWarning")),
                 )

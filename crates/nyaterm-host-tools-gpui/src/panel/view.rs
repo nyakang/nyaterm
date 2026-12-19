@@ -67,7 +67,7 @@ fn chip(
 ) -> AnyElement {
     div()
         .id(id.into())
-        .h(px(22.))
+        .h(gpui::rems(1.5))
         .px_2()
         .flex()
         .items_center()
@@ -77,12 +77,16 @@ fn chip(
         } else {
             rgb(palette.surface).alpha(0.0)
         })
-        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-        .font_weight(FontWeight(if active { 700. } else { 500. }))
+        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+        .font_weight(if active {
+            FontWeight::MEDIUM
+        } else {
+            FontWeight::NORMAL
+        })
         .text_color(rgb(if active {
             palette.text
         } else {
-            palette.text_dimmed
+            palette.text_muted
         }))
         .cursor_pointer()
         .hover(move |this| {
@@ -98,7 +102,7 @@ fn badge(code_font_family: &'static str, label: impl Into<SharedString>, color: 
     div()
         .flex_none()
         .font_family(code_font_family)
-        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .font_weight(FontWeight(600.))
         .text_color(rgb(color))
         .child(label.into())
@@ -394,7 +398,7 @@ fn sort_control(
         .child(
             div()
                 .w(px(116.))
-                .h(px(nyaterm_ui::NYA_FORM_CONTROL_HEIGHT_PX))
+                .h(px(panel.metrics().form_control_height()))
                 .child(NyaSelect::new(&panel.sort_select).metrics(panel.metrics())),
         )
         .child(
@@ -543,7 +547,7 @@ pub(super) fn ports_panel(
         children.push(
             div()
                 .flex_none()
-                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.text_dimmed))
                 .child(t!("hostTools.ownersHidden").to_string())
                 .into_any_element(),
@@ -658,7 +662,7 @@ fn port_row(
                 .flex_none()
                 .font_family(panel.code_font_family())
                 .text_size(nyaterm_ui::typography::UI_SUBTITLE_REMS)
-                .font_weight(FontWeight(700.))
+                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(palette.text))
                 .child(entry.port.to_string()),
         )
@@ -683,7 +687,7 @@ fn port_row(
                 .child(
                     div()
                         .truncate()
-                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_dimmed))
                         .child(detail),
                 ),
@@ -814,7 +818,7 @@ pub(super) fn services_panel(
         children.push(
             div()
                 .flex_none()
-                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.text_dimmed))
                 .child(t!("hostTools.partialSupport").to_string())
                 .into_any_element(),
@@ -930,7 +934,7 @@ fn service_row(
                 .child(
                     div()
                         .truncate()
-                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_dimmed))
                         .child(if description.is_empty() {
                             meta.join(" · ")
@@ -1033,7 +1037,7 @@ fn logs_drawer(
                 .px_2()
                 .py_1()
                 .font_family(panel.code_font_family())
-                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.terminal_fg))
                 .children(if loading {
                     vec![SharedString::from(t!("common.loading").to_string())]
@@ -1055,7 +1059,7 @@ fn kv(palette: ThemePalette, label: String, value: impl IntoElement) -> AnyEleme
             div()
                 .w(px(78.))
                 .flex_none()
-                .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb(palette.text_dimmed))
                 .child(label),
         )
@@ -1386,7 +1390,7 @@ fn port_details_block(panel: &HostToolsPanel, palette: ThemePalette) -> Option<A
             palette,
             t!("hostTools.detailCommand").to_string(),
             mono(panel.code_font_family(), command.clone())
-                .text_size(nyaterm_ui::typography::UI_MICRO_REMS),
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS),
         ));
     } else if loading {
         body.push(kv(
@@ -1415,11 +1419,11 @@ fn port_details_block(panel: &HostToolsPanel, palette: ThemePalette) -> Option<A
                 .flex_col()
                 .child(
                     mono(panel.code_font_family(), format!("{shown}:{}", row.port))
-                        .font_weight(FontWeight(700.)),
+                        .font_weight(FontWeight::SEMIBOLD),
                 )
                 .child(
                     div()
-                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                         .text_color(rgb(palette.text_muted))
                         .child(bind_text(address)),
                 ),
@@ -1452,7 +1456,7 @@ fn service_details_block(
     let mut body = vec![kv(
         palette,
         t!("hostTools.sortName").to_string(),
-        mono(panel.code_font_family(), entry.name.clone()).font_weight(FontWeight(700.)),
+        mono(panel.code_font_family(), entry.name.clone()).font_weight(FontWeight::SEMIBOLD),
     )];
     if !entry.description.is_empty() {
         body.push(kv(

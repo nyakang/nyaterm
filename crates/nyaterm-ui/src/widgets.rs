@@ -189,7 +189,7 @@ fn empty_panel_with_icon_body(
         .child(
             div()
                 .text_sm()
-                .line_height(px(20.))
+                .line_height(crate::typography::UI_COMPACT_LINE)
                 .text_color(rgb(palette.text_muted))
                 .child(text),
         )

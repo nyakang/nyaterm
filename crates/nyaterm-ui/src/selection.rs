@@ -307,15 +307,17 @@ impl RenderOnce for NyaCheckbox {
                     .text_sm()
             })
             .when(self.menu_row, |this| {
-                this.h(px(28.))
-                    .px_2()
-                    .items_center()
-                    .rounded(px(4.))
-                    .text_xs()
-                    .when(!self.disabled, |this| {
-                        this.cursor_pointer()
-                            .hover(|style| style.bg(cx.theme().list_hover))
-                    })
+                this.h(px(
+                    crate::sizing::window_ui_metrics(window, cx).menu_row_height()
+                ))
+                .px_2()
+                .items_center()
+                .rounded(px(5.))
+                .text_size(crate::typography::UI_COMPACT_REMS)
+                .when(!self.disabled, |this| {
+                    this.cursor_pointer()
+                        .hover(|style| style.bg(cx.theme().list_hover))
+                })
             })
             .gap_2()
             .line_height(gpui::relative(1.))
@@ -506,6 +508,7 @@ impl NyaSelectItem {
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
+                        .debug_selector(|| "nya-select-current-label".into())
                         .child(self.label.clone()),
                 )
                 .child(
@@ -871,6 +874,7 @@ impl Render for NyaSelectState {
         Select::new(&state)
             .with_size(form_control_size())
             .text_size(crate::typography::UI_BODY_REMS)
+            .line_height(gpui::relative(1.5))
             .h(px(
                 crate::sizing::window_ui_metrics(window, cx).form_control_height()
             ))
@@ -949,6 +953,7 @@ impl RenderOnce for NyaSelect {
         let select = Select::new(&state)
             .with_size(form_control_size())
             .text_size(crate::typography::UI_BODY_REMS)
+            .line_height(gpui::relative(1.5))
             .h(px(metrics.form_control_height()))
             .appearance(appearance)
             .when(appearance, |this| this.bg(input_surface))

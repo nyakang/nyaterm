@@ -36,8 +36,6 @@ use crate::models::{NavItem, PanelSide, QuickCommandSortMode};
 use crate::widgets::small_button;
 
 pub(super) const PINNED_VIRTUAL_CATEGORY_ID: &str = "__pinned__";
-const SIDEBAR_CATEGORY_ROW_HEIGHT_PX: f32 = 28.;
-const SIDEBAR_COMMAND_ROW_HEIGHT_PX: f32 = 30.;
 
 #[derive(Debug)]
 pub(super) struct SidebarCategoryNode {
@@ -711,7 +709,7 @@ impl NyaTermApp {
                 move || format!("quick-command-sidebar-group-{id}")
             })
             .relative()
-            .h(px(SIDEBAR_CATEGORY_ROW_HEIGHT_PX))
+            .h(px(self.effective_ui_metrics().table_row_height()))
             .w_full()
             .flex_none()
             .pl(px(8. + depth as f32 * 16.))
@@ -978,7 +976,7 @@ impl NyaTermApp {
             )))
             .relative()
             .group(row_group.clone())
-            .h(px(SIDEBAR_COMMAND_ROW_HEIGHT_PX))
+            .h(px(self.effective_ui_metrics().menu_row_height()))
             .w_full()
             .pl(px(left_indent_px))
             .pr(px(4.))

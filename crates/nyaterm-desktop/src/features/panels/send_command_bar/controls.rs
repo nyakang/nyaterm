@@ -59,7 +59,12 @@ impl NyaTermApp {
             SendCommandLineEnding::Crlf => "crlf",
         }
         .to_string();
-        let layout = ToolbarLayout::for_width(state.send.viewport_width, state.show_line_ending);
+        let metrics = self.effective_ui_metrics();
+        let height = px(metrics.form_control_height());
+        let layout = ToolbarLayout::for_width(
+            state.send.viewport_width / metrics.scale_px(1.).max(1.),
+            state.show_line_ending,
+        );
         let count = self.number_input(
             self.send_command.input_id("count"),
             &state.send.count_input,
@@ -79,7 +84,7 @@ impl NyaTermApp {
         );
         interval.update(cx, |input, cx| input.set_disabled(is_sending, cx));
         let interval_input = NyaInputShell::new(self.send_command.input_id("interval"), &interval)
-            .height(px(32.))
+            .height(height)
             .trailing(
                 div()
                     .flex_none()
@@ -105,7 +110,7 @@ impl NyaTermApp {
                         "bottom-command-repeat-tip",
                         repeat_tip.clone(),
                         NyaButton::new("bottom-command-repeat", summary)
-                            .height(px(32.))
+                            .height(height)
                             .disabled(is_sending)
                             .accessibility_label(repeat_tip),
                     ),
@@ -114,12 +119,14 @@ impl NyaTermApp {
                         .flex_col()
                         .gap_2()
                         .child(labeled_number(
+                            height,
                             palette,
                             Some(t!("serialSend.count").into()),
                             144.,
                             NyaNumberInput::new(&count),
                         ))
                         .child(labeled_number(
+                            height,
                             palette,
                             Some(t!("serialSend.interval").into()),
                             144.,
@@ -134,12 +141,14 @@ impl NyaTermApp {
             ToolbarLayout::Full | ToolbarLayout::Unlabeled => {
                 let labels = layout == ToolbarLayout::Full;
                 let count_field = labeled_number(
+                    height,
                     palette,
                     labels.then(|| count_label.into()),
                     108.,
                     NyaNumberInput::new(&count),
                 );
                 let interval_field = labeled_number(
+                    height,
                     palette,
                     labels.then(|| interval_label.into()),
                     144.,
@@ -151,7 +160,7 @@ impl NyaTermApp {
                     .gap_1()
                     .child(if labels {
                         div()
-                            .h(px(32.))
+                            .h(height)
                             .flex_none()
                             .flex()
                             .items_center()
@@ -163,7 +172,7 @@ impl NyaTermApp {
                     })
                     .child(if labels {
                         div()
-                            .h(px(32.))
+                            .h(height)
                             .flex_none()
                             .flex()
                             .items_center()
@@ -184,7 +193,7 @@ impl NyaTermApp {
         div()
             .id("bottom-command-controls")
             .debug_selector(|| "bottom-command-controls".into())
-            .h(px(36.))
+            .h(height + px(4.))
             .px(px(2.))
             .py(px(2.))
             .min_w_0()
@@ -194,7 +203,7 @@ impl NyaTermApp {
             .gap_1()
             .overflow_x_scrollbar()
             .child(
-                div().w(px(112.)).h(px(32.)).flex_none().child(
+                div().w(px(112.)).h(height).flex_none().child(
                     NyaTabs::new("bottom-command-data-tabs")
                         .items([
                             NyaTabItem::new(t!("serialSend.text")).disabled(is_sending),
@@ -285,6 +294,7 @@ fn toolbar_divider(palette: crate::theme::ThemePalette) -> impl IntoElement {
 }
 
 fn labeled_number(
+    height: gpui::Pixels,
     palette: crate::theme::ThemePalette,
     label: Option<gpui::SharedString>,
     width: f32,
@@ -305,5 +315,5 @@ fn labeled_number(
                     .child(label),
             )
         })
-        .child(div().w(px(width)).h(px(32.)).flex_none().child(input))
+        .child(div().w(px(width)).h(height).flex_none().child(input))
 }

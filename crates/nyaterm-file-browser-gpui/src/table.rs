@@ -37,11 +37,12 @@ pub fn entry_cells(
             .flex()
             .items_center()
             .px_2()
-            .text_xs()
+            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
             .overflow_hidden();
         if column == FileBrowserSortColumn::Name {
             let tooltip = entry.name.clone();
             cell = cell
+                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                 .gap_2()
                 .child(transfer_entry_icon(
                     palette,
@@ -69,6 +70,12 @@ pub fn entry_cells(
         } else {
             if column == FileBrowserSortColumn::Size {
                 cell = cell.justify_end();
+            }
+            if matches!(
+                column,
+                FileBrowserSortColumn::Modified | FileBrowserSortColumn::Permissions
+            ) {
+                cell = cell.font_family(nyaterm_ui::presentation::gpui_code_font_family());
             }
             cell = cell.child(div().min_w_0().truncate().child(text));
         }

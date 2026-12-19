@@ -23,8 +23,11 @@ impl NyaTermApp {
             div().w_full().flex().flex_col().gap_1().child(label).child(
                 div()
                     .w_full()
-                    .h(px(32.))
-                    .child(NyaInputShell::new(id, input).height(px(32.))),
+                    .h(px(self.effective_ui_metrics().form_control_height()))
+                    .child(
+                        NyaInputShell::new(id, input)
+                            .height(px(self.effective_ui_metrics().form_control_height())),
+                    ),
             )
         };
         let formats = [

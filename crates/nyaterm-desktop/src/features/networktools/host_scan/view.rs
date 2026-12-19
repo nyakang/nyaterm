@@ -30,8 +30,7 @@ use crate::features::view_widgets::{
 };
 
 use super::table::{
-    HEADER_HEIGHT, HostScanRowActions, SCROLLBAR_TRACK_WIDTH, header_row, host_scan_row,
-    table_width,
+    HostScanRowActions, SCROLLBAR_TRACK_WIDTH, header_row, host_scan_row, table_width,
 };
 
 const DRAWER_INPUT_HEIGHT: f32 = 110.0;
@@ -315,12 +314,19 @@ fn param_field(
         .flex()
         .flex_col()
         .gap(px(4.0))
-        .child(div().text_size(px(11.0)).text_color(muted).child(label))
+        .child(
+            div()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .text_color(muted)
+                .child(label),
+        )
         .child(NyaNumberInput::new(state))
 }
 
 impl Render for HostScanWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let metrics = nyaterm_ui::sizing::window_ui_metrics(window, cx);
+        let toolbar_height = metrics.table_row_height() + 16.;
         let self_entity = cx.entity();
         let app_entity = self.app.clone();
         let palette = self.app.read(cx).theme_palette();
@@ -402,7 +408,7 @@ impl Render for HostScanWindow {
             .flex()
             .items_center()
             .gap(px(12.0))
-            .text_size(px(13.0))
+            .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
             .text_color(rgb_hex(palette.text_muted))
             .child(run_state.to_string())
             .child(div().text_color(rgb_hex(palette.success)).child(format!(
@@ -417,7 +423,7 @@ impl Render for HostScanWindow {
 
         let header = div()
             .w_full()
-            .h(px(44.0))
+            .h(px(toolbar_height))
             .flex()
             .items_center()
             .justify_between()
@@ -440,7 +446,7 @@ impl Render for HostScanWindow {
                             .child(sw_ping)
                             .child(
                                 div()
-                                    .text_size(px(12.0))
+                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                     .text_color(rgb_hex(palette.text_muted))
                                     .child(
                                         t!("networktools.hostScan.params.pingFirst").to_string(),
@@ -486,7 +492,7 @@ impl Render for HostScanWindow {
                 .items_center()
                 .justify_center()
                 .px(px(24.0))
-                .text_size(px(12.0))
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .text_color(rgb_hex(palette.text_muted))
                 .child(t!("networktools.hostScan.empty").to_string())
                 .into_any_element()
@@ -499,7 +505,7 @@ impl Render for HostScanWindow {
                     let actions = row_actions.clone();
                     range
                         .filter_map(|index| rows.get(index).map(|row| (index, row)))
-                        .map(|(index, row)| host_scan_row(index, row, palette, &actions))
+                        .map(|(index, row)| host_scan_row(metrics, index, row, palette, &actions))
                         .collect::<Vec<_>>()
                 },
             )
@@ -510,11 +516,11 @@ impl Render for HostScanWindow {
 
             let scrolling_table = div()
                 .w_full()
-                .min_w(px(table_width()))
+                .min_w(gpui::rems(table_width() / 16.))
                 .h_full()
                 .flex()
                 .flex_col()
-                .child(header_row(palette))
+                .child(header_row(metrics, palette))
                 .child(
                     div()
                         .relative()
@@ -544,7 +550,7 @@ impl Render for HostScanWindow {
                 .child(
                     div()
                         .absolute()
-                        .top(px(HEADER_HEIGHT))
+                        .top(px(metrics.table_header_height()))
                         .left_0()
                         .right_0()
                         // Independent axes must not overlap in the corner.
@@ -572,7 +578,7 @@ impl Render for HostScanWindow {
                     .w_full()
                     .px(px(12.0))
                     .py_1()
-                    .text_size(px(11.0))
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_color(rgb_hex(palette.danger))
                     .child(error),
             );
@@ -628,7 +634,7 @@ impl Render for HostScanWindow {
                 .id("host-scan-form-drawer")
                 .occlude()
                 .absolute()
-                .top(px(52.0))
+                .top(px(toolbar_height + 8.))
                 .left(px(12.0))
                 .right(px(12.0))
                 .flex()
@@ -709,7 +715,7 @@ impl Render for HostScanWindow {
                     div()
                         .id("host-scan-drawer-backdrop")
                         .absolute()
-                        .top(px(44.0))
+                        .top(px(toolbar_height))
                         .left_0()
                         .right_0()
                         .bottom_0()

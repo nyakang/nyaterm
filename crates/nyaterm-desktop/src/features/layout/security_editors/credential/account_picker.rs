@@ -115,7 +115,14 @@ impl NyaTermApp {
                     cx.stop_propagation();
                 }
             }))
-            .child(div().w_full().h(px(32.)).child(NyaInput::new(&search)))
+            .child(
+                div()
+                    .w_full()
+                    .h(px(self.effective_ui_metrics().form_control_height()))
+                    .child(
+                        NyaInput::new(&search).text_size(nyaterm_ui::typography::UI_COMPACT_REMS),
+                    ),
+            )
             .child(div().max_h(px(240.)).overflow_y_scrollbar().child(rows));
         let summary = t!(
             "credentialManager.selectedAccounts",
@@ -126,7 +133,7 @@ impl NyaTermApp {
             .input_surface()
             .full_width()
             .label_left()
-            .height(px(32.))
+            .height(px(self.effective_ui_metrics().form_control_height()))
             .track_focus(self.security.credential_account_trigger_focus())
             .disabled(busy || unsupported)
             .on_click(cx.listener(move |this, _, window, cx| {

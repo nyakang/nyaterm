@@ -328,7 +328,12 @@ fn param_field(
         .flex()
         .flex_col()
         .gap(px(4.0))
-        .child(div().text_size(px(11.0)).text_color(muted).child(label))
+        .child(
+            div()
+                .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                .text_color(muted)
+                .child(label),
+        )
         .child(NyaNumberInput::new(state))
 }
 
@@ -355,6 +360,8 @@ pub(in crate::features) fn usable_local_ipv4() -> Vec<LocalIpOption> {
 
 impl Render for PingWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let metrics = nyaterm_ui::sizing::window_ui_metrics(window, cx);
+        let toolbar_height = metrics.table_row_height() + 16.;
         let self_entity = cx.entity();
         let app_entity = self.app.clone();
         let palette = self.app.read(cx).theme_palette();
@@ -462,7 +469,7 @@ impl Render for PingWindow {
             .flex()
             .items_center()
             .gap(px(12.0))
-            .text_size(px(13.0))
+            .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
             .text_color(rgb_hex(palette.text_muted))
             .child(run_state.to_string())
             .child(div().text_color(rgb_hex(palette.success)).child(format!(
@@ -482,7 +489,7 @@ impl Render for PingWindow {
 
         let header = div()
             .w_full()
-            .h(px(44.0))
+            .h(px(toolbar_height))
             .flex()
             .items_center()
             .justify_between()
@@ -504,7 +511,7 @@ impl Render for PingWindow {
                             .child(sw_cont)
                             .child(
                                 div()
-                                    .text_size(px(12.0))
+                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                     .text_color(rgb_hex(palette.text_muted))
                                     .child(t!("networktools.ping.header.continuous").to_string()),
                             ),
@@ -575,7 +582,7 @@ impl Render for PingWindow {
                 .id("ping-form-drawer")
                 .occlude()
                 .absolute()
-                .top(px(52.0))
+                .top(px(toolbar_height + 8.))
                 .left(px(12.0))
                 .right(px(12.0))
                 .flex()
@@ -666,7 +673,7 @@ impl Render for PingWindow {
                     div()
                         .id("ping-drawer-backdrop")
                         .absolute()
-                        .top(px(44.0))
+                        .top(px(toolbar_height))
                         .left_0()
                         .right_0()
                         .bottom_0()

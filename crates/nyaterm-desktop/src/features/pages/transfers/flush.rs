@@ -215,6 +215,7 @@ impl NyaTermApp {
             sort_column: browser.sort_column,
             sort_direction: browser.sort_direction,
             column_widths: browser.column_widths,
+            manual_columns: browser.manual_columns.to_vec(),
             column_resize: *browser.column_resize,
             selected_remote_path: browser.selected_remote_path.clone(),
             selected_remote_paths: browser.selected_remote_paths.clone(),

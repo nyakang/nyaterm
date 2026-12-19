@@ -70,7 +70,11 @@ impl BrowserPaneState {
         }
     }
 
-    pub(super) fn table_columns(&self, viewport: f32) -> Vec<(FileBrowserSortColumn, Pixels)> {
+    pub(super) fn table_columns(
+        &self,
+        viewport: f32,
+        widths: crate::models::TransferBrowserColumnWidths,
+    ) -> Vec<(FileBrowserSortColumn, Pixels)> {
         let mut columns: Vec<_> = COLUMNS
             .into_iter()
             .filter(|column| {
@@ -82,7 +86,7 @@ impl BrowserPaneState {
                     && !(self.endpoint == PaneEndpoint::Local
                         && *column == FileBrowserSortColumn::Permissions)
             })
-            .map(|column| (column, self.column_widths.get(column)))
+            .map(|column| (column, widths.get(column)))
             .collect();
         if self.fixed_column_widths {
             return columns;
@@ -102,12 +106,12 @@ impl BrowserPaneState {
         &mut self,
         column: FileBrowserSortColumn,
         width: Pixels,
-        viewport: f32,
+        rendered: crate::models::TransferBrowserColumnWidths,
     ) {
-        // Freeze the rendered name width before changing any column. Otherwise
+        // Freeze all rendered widths before changing any column. Otherwise
         // auto-fill absorbs the drag delta and holds the divider in place.
         if !self.fixed_column_widths {
-            self.column_widths.name = self.table_columns(viewport)[0].1;
+            self.column_widths = rendered;
             self.fixed_column_widths = true;
         }
         self.column_widths.set(column, width.min(px(2000.)));
@@ -126,18 +130,30 @@ mod tests {
             let legacy =
                 serde_json::from_str(r#"{"column_widths":{"name":160,"size":88}}"#).unwrap();
             pane.restore_view_settings(&legacy);
-            let name = pane.table_columns(800.)[0].1;
+            let name = pane.table_columns(800., pane.column_widths)[0].1;
             assert_eq!(name, px(562.));
-            pane.resize_column(FileBrowserSortColumn::Size, px(108.), 800.);
-            let columns = pane.table_columns(800.);
+            let mut rendered = pane.column_widths;
+            rendered.name = name;
+            pane.resize_column(FileBrowserSortColumn::Size, px(108.), rendered);
+            let columns = pane.table_columns(800., pane.column_widths);
             assert_eq!(columns[0].1, name);
             assert_eq!(columns[1].1, px(108.));
-            pane.resize_column(FileBrowserSortColumn::Name, name - px(60.), 800.);
+            pane.resize_column(
+                FileBrowserSortColumn::Name,
+                name - px(60.),
+                pane.column_widths,
+            );
             let saved = serde_json::to_string(&pane.view_settings()).unwrap();
             let mut restored = BrowserPaneState::new(PaneEndpoint::Local, cx.focus_handle());
             restored.restore_view_settings(&serde_json::from_str(&saved).unwrap());
-            assert_eq!(restored.table_columns(800.)[0].1, name - px(60.));
-            assert_eq!(restored.table_columns(800.)[1].1, px(108.));
+            assert_eq!(
+                restored.table_columns(800., restored.column_widths)[0].1,
+                name - px(60.)
+            );
+            assert_eq!(
+                restored.table_columns(800., restored.column_widths)[1].1,
+                px(108.)
+            );
         });
     }
 }

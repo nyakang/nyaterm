@@ -222,7 +222,7 @@ fn update_heading(
         .child(
             div()
                 .text_size(nyaterm_ui::typography::UI_TITLE_REMS)
-                .font_weight(FontWeight(700.))
+                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(palette.text))
                 .child(title),
         )
@@ -313,7 +313,7 @@ fn failure_notice(
         .child(
             div()
                 .text_sm()
-                .line_height(px(20.))
+                .line_height(nyaterm_ui::typography::UI_COMPACT_LINE)
                 .text_color(rgb(palette.text))
                 .child(t!(failure.summary_key())),
         )
@@ -329,7 +329,7 @@ fn failure_notice(
                             .flex_1()
                             .min_w_0()
                             .text_xs()
-                            .line_height(px(18.))
+                            .line_height(nyaterm_ui::typography::UI_CAPTION_LINE)
                             .font_family(gpui_code_font_family())
                             .text_color(rgb(palette.text_muted))
                             .child(detail),

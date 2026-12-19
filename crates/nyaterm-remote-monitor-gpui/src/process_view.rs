@@ -97,7 +97,7 @@ pub(crate) fn processes_panel(
         copy_command: t!("processManager.copyCommand"),
         apply_nice: t!("processManager.applyNice"),
     };
-    let mode = process_display_mode(panel_width);
+    let mode = process_display_mode(panel_width, chrome.metrics);
     // Filtering and sorting are owned by the feature state, independently of width.
 
     let total_filtered = filtered_processes.len();
@@ -387,7 +387,7 @@ pub(crate) fn processes_panel(
         )
         .child(
             div()
-                .h(px(nyaterm_ui::NYA_FORM_CONTROL_HEIGHT_PX))
+                .h(px(chrome.metrics.form_control_height()))
                 .flex_none()
                 .min_w_0()
                 .child(sort_menu),

@@ -153,7 +153,7 @@ impl NyaTermApp {
             .bg(self.shell_transparent_color(palette.surface))
             .child(
                 div()
-                    .h(px(40.))
+                    .h(px(self.effective_ui_metrics().form_control_height() + 8.))
                     .flex_none()
                     .px_2()
                     .border_b_1()
@@ -247,7 +247,7 @@ impl NyaTermApp {
                     .child(
                         div()
                             .text_xs()
-                            .font_weight(FontWeight(700.))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(palette.text_muted))
                             .child("WORKSPACE"),
                     )
@@ -288,7 +288,7 @@ impl NyaTermApp {
                             .child(
                                 div()
                                     .text_xs()
-                                    .font_weight(FontWeight(800.))
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(palette.text_muted))
                                     .child("ACTIVE SESSIONS"),
                             )
@@ -325,7 +325,7 @@ impl NyaTermApp {
                             .child(
                                 div()
                                     .text_xs()
-                                    .font_weight(FontWeight(700.))
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(palette.text_muted))
                                     .child("START"),
                             )
@@ -491,7 +491,7 @@ impl NyaTermApp {
         let accent = if let Some(custom_color) = custom_color {
             rgb(custom_color)
         } else if is_disconnected {
-            rgb(palette.text_dimmed)
+            rgb(palette.text_muted)
         } else if is_active {
             rgb(palette.success)
         } else if has_unread {
@@ -559,7 +559,7 @@ impl NyaTermApp {
                                 div()
                                     .w_full()
                                     .min_w_0()
-                                    .h(px(20.))
+                                    .min_h(gpui::rems(1.25))
                                     .flex_none()
                                     .overflow_hidden()
                                     .flex()
@@ -595,9 +595,9 @@ impl NyaTermApp {
                                             .py(px(1.))
                                             .rounded_sm()
                                             .bg(rgb(palette.hover))
-                                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                             .font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(palette.text_dimmed))
+                                            .text_color(rgb(palette.text_muted))
                                             .child(kind),
                                     ),
                             )
@@ -606,9 +606,9 @@ impl NyaTermApp {
                                     .w_full()
                                     .min_w_0()
                                     .font_family(crate::features::shell::gpui_code_font_family())
-                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                                    .line_height(gpui::rems(0.875))
-                                    .text_color(rgb(palette.text_dimmed))
+                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                                    .line_height(nyaterm_ui::typography::UI_CAPTION_LINE)
+                                    .text_color(rgb(palette.text_muted))
                                     .child(session_id_text),
                             ),
                     ),

@@ -127,7 +127,7 @@ impl NyaTermApp {
                     .child(
                         div()
                             .text_sm()
-                            .font_weight(FontWeight(800.))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(palette.text))
                             .child(t!("tabCtx.setColor")),
                     )
@@ -213,7 +213,7 @@ impl NyaTermApp {
                             .col_span(columns)
                             .mt_2()
                             .text_sm()
-                            .font_weight(FontWeight(700.))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(palette.text))
                             .child(NyaSelectableText::new(
                                 SharedString::from(format!("session-info-section-{index}")),
@@ -369,7 +369,7 @@ impl NyaTermApp {
                                     .child(
                                         div()
                                             .text_sm()
-                                            .font_weight(FontWeight(800.))
+                                            .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(rgb(palette.text))
                                             .child(t!("tabCtx.sessionInfo")),
                                     )

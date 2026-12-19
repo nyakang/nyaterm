@@ -172,7 +172,7 @@ impl NyaTermApp {
                                 "quick-command-compact-{command_id}"
                             )))
                             .relative()
-                            .h(px(32.))
+                            .h(px(self.effective_ui_metrics().form_control_height()))
                             .w_full()
                             .rounded_sm()
                             .px(px(6.))

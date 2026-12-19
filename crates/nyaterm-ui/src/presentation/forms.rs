@@ -1,8 +1,6 @@
 //! Concrete layout boundaries shared by settings pages.
 use crate::ThemePalette;
-use crate::typography::{
-    UI_BODY_REMS, UI_CAPTION_REMS, UI_COMPACT_REMS, UI_MICRO_REMS, UI_WEIGHT_HEADING,
-};
+use crate::typography::{UI_BODY_REMS, UI_CAPTION_REMS, UI_COMPACT_REMS, UI_WEIGHT_HEADING};
 use gpui::{FontWeight, SharedString, div, prelude::*, px, rgb, rgba};
 use std::borrow::Cow;
 
@@ -62,6 +60,7 @@ pub fn settings_form_row_body(
                     this.child(
                         div()
                             .text_size(UI_CAPTION_REMS)
+                            .line_height(crate::typography::UI_CAPTION_LINE)
                             .text_color(rgb(palette.text_muted))
                             .child(desc),
                     )
@@ -128,6 +127,7 @@ pub fn settings_preference_row_body(
                     words.child(
                         div()
                             .text_size(UI_CAPTION_REMS)
+                            .line_height(crate::typography::UI_CAPTION_LINE)
                             .text_color(rgb(palette.text_muted))
                             .child(desc),
                     )
@@ -265,6 +265,7 @@ pub fn settings_section_body(
                                 this.child(
                                     div()
                                         .text_size(UI_CAPTION_REMS)
+                                        .line_height(crate::typography::UI_CAPTION_LINE)
                                         .text_color(rgb(palette.text_muted))
                                         .child(desc),
                                 )
@@ -334,6 +335,7 @@ pub fn ai_field_body(
                     body.child(
                         div()
                             .text_size(UI_CAPTION_REMS)
+                            .line_height(crate::typography::UI_CAPTION_LINE)
                             .text_color(rgb(palette.text_muted))
                             .child(desc),
                     )
@@ -410,7 +412,7 @@ pub fn terminal_action_matcher_row_body(
                                 .rounded_sm()
                                 .bg(rgb(palette.surface_elevated))
                                 .font_family(crate::presentation::gpui_code_font_family())
-                                .text_size(UI_MICRO_REMS)
+                                .text_size(UI_CAPTION_REMS)
                                 .text_color(rgb(palette.text_muted))
                                 .child(example),
                         ),
@@ -419,6 +421,7 @@ pub fn terminal_action_matcher_row_body(
                     div()
                         .mt_1()
                         .text_size(UI_CAPTION_REMS)
+                        .line_height(crate::typography::UI_CAPTION_LINE)
                         .text_color(rgb(palette.text_muted))
                         .child(description),
                 ),

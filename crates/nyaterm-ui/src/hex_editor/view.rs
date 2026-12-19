@@ -175,13 +175,13 @@ impl RenderOnce for NyaHexEditor {
             .when(!self.compact, |editor| {
                 editor.child(
                     div()
-                        .h(px(22.))
+                        .h(gpui::rems(1.375))
                         .flex_none()
                         .px_2()
                         .flex()
                         .gap_3()
                         .items_center()
-                        .text_size(px(10.))
+                        .text_size(crate::typography::UI_MICRO_REMS)
                         .text_color(rgb(palette.text_dimmed))
                         .border_b_1()
                         .border_color(rgb(palette.border))

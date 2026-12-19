@@ -57,13 +57,22 @@ fn directory_failure_uses_the_display_locale_and_preserves_detail() {
 impl FileManagerWorkspace {
     pub(super) fn pane_view(
         &mut self,
+        window: &gpui::Window,
         palette: ThemePalette,
         pane: PaneId,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let entries = self.current_visible(pane, cx);
         let state = self.pane(pane);
-        let columns = state.table_columns(self.pane_width(pane) - 2.);
+        let widths = if state.fixed_column_widths {
+            state.column_widths
+        } else {
+            state.column_widths.fitted(window, &[], |column| {
+                let key = format!("fileManager.columns.{}", column_key(column));
+                t!(&key).to_string()
+            })
+        };
+        let columns = state.table_columns(self.pane_width(pane) - 2., widths);
         let width = columns
             .iter()
             .map(|(_, width)| f32::from(*width))
@@ -250,7 +259,7 @@ impl FileManagerWorkspace {
                     .child(
                         div()
                             .absolute()
-                            .top(px(28.))
+                            .top(px(self.ui_metrics.table_header_height()))
                             .left_0()
                             .right_0()
                             .bottom(px(12.))
@@ -292,12 +301,16 @@ impl FileManagerWorkspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let mut header = div()
-            .h(px(28.))
+            .h(px(self.ui_metrics.table_header_height()))
             .flex_none()
             .flex()
             .items_center()
             .border_b_1()
             .border_color(rgb(palette.border));
+        let mut rendered = self.pane(pane).column_widths;
+        for &(column, width) in columns {
+            rendered.set(column, width);
+        }
         for &(column, width) in columns {
             let label_key = format!("fileManager.columns.{}", column_key(column));
             let is_active = self.pane(pane).sort_column == column;
@@ -379,7 +392,7 @@ impl FileManagerWorkspace {
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                             this.column_resize =
-                                Some((pane, column, f32::from(event.position.x), width));
+                                Some((pane, column, f32::from(event.position.x), rendered));
                             cx.notify();
                             cx.stop_propagation();
                         }),
