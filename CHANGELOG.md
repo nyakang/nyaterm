@@ -9,8 +9,9 @@ the earlier Tauri/WebView application, including its historical web beta. The
 1.x stable line and 2.0.0 previews were developed in parallel. Earlier entries
 are preserved from the original changelog and may retain historical release dates.
 
-The documentation site publishes the same releases in English and Simplified Chinese
-in `docs-site/src/data/changelogData.ts`; update both locations when preparing a release.
+The documentation site builds its changelog page from this file. The Simplified
+Chinese edition is `docs-site/i18n/CHANGELOG.zh-CN.md`; update both files when
+preparing a release and keep their releases and sections in step.
 
 ## [2.1.5] - 2026-12-19
 
@@ -1813,13 +1814,115 @@ in `docs-site/src/data/changelogData.ts`; update both locations when preparing a
 
 ## [1.0.0] - 2026-05-06
 
+### Added
+
+- **terminal-ai:** Add AI output capture in XTerminal with marker-based command execution capture.
+- **connections:** Enhance connection management with recent connection tracking and matching localization strings.
+- **downloads:** Enhance download platform management with architecture support and dynamic release asset fetching.
+- **release:** Add Cloudflare R2 publishing and GitHub Actions workflows for release asset publishing.
+- **branding:** Update the NyaTerm logo SVG with a new gradient and eye cutout mask.
+
+### Changed
+
+- **shell:** Remove PowerShell support from ShellKind and related shell handling logic.
+- **branding:** Replace Dragonfly references with NyaTerm across documentation and the codebase.
+- **updater:** Update the Tauri updater endpoint for improved version fetching.
+- **deps:** Add strip-ansi-escapes and vte dependencies for more reliable terminal output handling.
+- **ci:** Clean up obsolete debug publishing workflows.
+
+### Fixed
+
+- **workflow:** Download GitHub Release assets during the publishing workflow.
+- **workflow:** Add the TAG environment variable to the build-release workflow.
+
+### Documentation
+
+- **homepage:** Update home page images for dark and light themes.
+
 ## [0.9.0] - 2026-04-30
+
+### Added
+
+- **ai-assistant:** Integrate the AI Assistant into the application, including terminal and file explorer actions, session history search, grouped sessions, copy selection, and session deletion.
+- **agent:** Add agent mode with command execution, max step and timeout settings, command risk assessment, critical chmod/chown patterns, and a syntax-highlighted step view.
+- **ai-chat:** Enhance AI chat streaming with session handling, cleanup, reasoning content, markdown support, structured output parsing, and improved logging.
+- **storage:** Implement redb-based user data storage with JSON document updates, legacy migration improvements, and remote file reading.
+- **macos:** Add macOS configuration and platform-specific header, child window, and layout adjustments.
+- **update-dialog:** Render release notes as Markdown in the update dialog.
+
+### Changed
+
+- **app-layout:** Restructure the App component, introduce layout components, and streamline AppPanelContent panel rendering.
+- **ai-settings:** Expand AI model listing and settings, simplify file-size settings, sort grouped models, and add AI localization updates.
+- **ssh-form:** Refactor SshForm into tabs for proxy, jump host, and two-factor authentication settings.
+- **ui:** Improve AIAssistantPanel, ModelCombobox, QuickCommands, action tooltips, and thinking text styling.
+- **deps:** Add react-markdown, remark-gfm, react-syntax-highlighter, browserslist, lightningcss, and related dependency updates.
+- **codebase:** Clean up formatting, import ordering, and function signatures across multiple modules.
+
+### Fixed
+
+- **dialogs:** Add cleanup handling for dialog and alert dialog overlays.
+- **ai-assistant:** Improve truncate_preview string truncation and remove the toast notification for text selection.
+- **macos:** Correct titleBarStyle casing in the macOS configuration file.
+- **ssh-form:** Adjust SshForm formatting and dialog import ordering.
+
+### Documentation
+
+- Update configuration storage documentation for the redb-backed data model.
+- Expand documentation to include AI Assistant features and updates.
 
 ## [0.8.5] - 2026-04-28
 
+### Added
+
+- **session-sync:** Implement session synchronization support.
+- **quick-commands:** Add support for sending commands to all users from QuickCommands.
+- **release:** Add workflows to repair latest.json and release updater assets.
+
+### Changed
+
+- **ci:** Update the build-release workflow, repair asset download scripts, and release asset publishing flow.
+- **docs:** Update the homepage URL and add a documentation page link to the header menu.
+- **i18n:** Add synchronization group features and menu option strings in English and Chinese.
+
+### Fixed
+
+- **ci:** Enhance build-release workflow cache cleanup, add libudev-dev to build dependencies, and fix GITHUB_TOKEN indentation.
+- **updater:** Add Tauri updater signing key preparation and improve updater manifest generation.
+
 ## [0.8.4] - 2026-04-27
 
+### Added
+
+- **ssh:** Implement HostKeyVerifyManager for host key verification and known_hosts management.
+- **ssh:** Enhance host key verification logging and add a timeout for verification.
+
+### Changed
+
+- **i18n:** Add SSH host key verification messages in English and Chinese locales.
+
+### Fixed
+
+- **host-key-verification:** Add HostKeyVerifyDialog and integrate host key verification handling in the app.
+
+### Documentation
+
+- Update Docusaurus configuration to handle broken anchors.
+
 ## [0.8.3] - 2026-04-27
+
+### Added
+
+- **terminal:** Implement command suggestion visibility based on shell integration state and terminal mode.
+- **file-explorer:** Add a parent directory entry and update context menu behavior for smoother navigation.
+
+### Changed
+
+- **resource-monitor:** Enhance the resource monitor UI and improve performance metric formatting.
+
+### Documentation
+
+- Add CHANGELOG.md to document notable changes for version 0.8.2.
 
 ## [0.8.2] - 2026-04-23
 

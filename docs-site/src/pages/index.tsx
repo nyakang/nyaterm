@@ -1,28 +1,16 @@
-import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useState, type ReactNode} from 'react';
 import clsx from 'clsx';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import useBaseUrl from '@docusaurus/useBaseUrl';
 import Layout from '@theme/Layout';
 import Heading from '@theme/Heading';
+import ThemedImage from '@theme/ThemedImage';
 import Link from '@docusaurus/Link';
 import Translate, {translate} from '@docusaurus/Translate';
 
+import FeatureShowcase, {type ShowcaseFeature} from '@site/src/components/FeatureShowcase';
+
 import styles from './index.module.css';
-
-type FeatureTab = {
-  value: string;
-  label: string;
-  title: string;
-  description: string;
-  bullets: string[];
-  lightImage: string;
-  darkImage: string;
-};
-
-type FeatureTabWithUrls = FeatureTab & {
-  lightImageUrl: string;
-  darkImageUrl: string;
-};
 
 type DownloadPlatformKey =
   | 'windows-x86_64'
@@ -100,93 +88,6 @@ const downloadPlatforms: DownloadPlatform[] = [
     href: 'https://nyaterm.app/download/darwin-aarch64',
   },
 ];
-
-const featureAutoplayStoppedKey = 'nyaterm-home-feature-tabs-autoplay-stopped';
-const featureAutoplayIntervalMs = 4200;
-const featurePreviewImageCache = new Map<string, 'loaded' | Promise<boolean>>();
-
-type ThemeMode = 'light' | 'dark';
-
-function resolveAssetUrl(baseUrl: string, assetPath: string) {
-  if (/^(?:[a-z]+:)?\/\//i.test(assetPath)) {
-    return assetPath;
-  }
-
-  const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
-  const normalizedPath = assetPath.startsWith('/') ? assetPath.slice(1) : assetPath;
-  return `${normalizedBase}${normalizedPath}`;
-}
-
-function isFeaturePreviewImageLoaded(url: string) {
-  return featurePreviewImageCache.get(url) === 'loaded';
-}
-
-function preloadFeaturePreviewImage(url: string): Promise<boolean> {
-  if (!url) {
-    return Promise.resolve(false);
-  }
-
-  const cached = featurePreviewImageCache.get(url);
-  if (cached === 'loaded') {
-    return Promise.resolve(true);
-  }
-
-  if (cached) {
-    return cached;
-  }
-
-  if (typeof Image === 'undefined') {
-    return Promise.resolve(false);
-  }
-
-  const pending = new Promise<boolean>((resolve) => {
-    const image = new Image();
-
-    image.onload = () => {
-      featurePreviewImageCache.set(url, 'loaded');
-      resolve(true);
-    };
-
-    image.onerror = () => {
-      featurePreviewImageCache.delete(url);
-      resolve(false);
-    };
-
-    image.src = url;
-  });
-
-  featurePreviewImageCache.set(url, pending);
-  return pending;
-}
-
-function getThemeModeFromDom(): ThemeMode {
-  if (typeof document === 'undefined') {
-    return 'light';
-  }
-
-  return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-}
-
-function useThemeMode() {
-  const [themeMode, setThemeMode] = useState<ThemeMode>(() => getThemeModeFromDom());
-
-  useEffect(() => {
-    if (typeof document === 'undefined') {
-      return;
-    }
-
-    const root = document.documentElement;
-    const syncThemeMode = () => setThemeMode(getThemeModeFromDom());
-    syncThemeMode();
-
-    const observer = new MutationObserver(syncThemeMode);
-    observer.observe(root, {attributes: true, attributeFilter: ['data-theme']});
-
-    return () => observer.disconnect();
-  }, []);
-
-  return themeMode;
-}
 
 function detectDownloadPlatform(): DownloadPlatform {
   if (typeof navigator === 'undefined') {
@@ -355,125 +256,11 @@ function DownloadButton() {
   );
 }
 
-function FeaturePreview({
-  title,
-  lightImageUrl,
-  darkImageUrl,
-}: {
-  title: string;
-  lightImageUrl: string;
-  darkImageUrl: string;
-}) {
-  const themeMode = useThemeMode();
-  const targetImageUrl = themeMode === 'dark' ? darkImageUrl : lightImageUrl;
-  const [displayedImageUrl, setDisplayedImageUrl] = useState(() =>
-    isFeaturePreviewImageLoaded(targetImageUrl) ? targetImageUrl : '',
-  );
-  const [isLoading, setIsLoading] = useState(() => !isFeaturePreviewImageLoaded(targetImageUrl));
-
-  useEffect(() => {
-    let cancelled = false;
-
-    if (!targetImageUrl) {
-      setDisplayedImageUrl('');
-      setIsLoading(false);
-      return;
-    }
-
-    if (isFeaturePreviewImageLoaded(targetImageUrl)) {
-      setDisplayedImageUrl(targetImageUrl);
-      setIsLoading(false);
-      return;
-    }
-
-    setIsLoading(true);
-
-    void preloadFeaturePreviewImage(targetImageUrl).then((loaded) => {
-      if (cancelled) {
-        return;
-      }
-
-      if (loaded) {
-        setDisplayedImageUrl(targetImageUrl);
-      }
-
-      setIsLoading(false);
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [targetImageUrl]);
-
-  return (
-    <div className={styles.featurePreview} aria-label={title} aria-busy={isLoading}>
-      <div className={clsx(styles.featurePreviewStage, isLoading && styles.featurePreviewStageLoading)}>
-        {displayedImageUrl ? (
-          <img
-            key={displayedImageUrl}
-            className={styles.featurePreviewImage}
-            src={displayedImageUrl}
-            alt={
-              themeMode === 'dark'
-                ? translate({message: 'NyaTerm 夜间主题功能截图'})
-                : translate({message: 'NyaTerm 日间主题功能截图'})
-            }
-          />
-        ) : (
-          <div className={styles.featurePreviewPlaceholder} aria-hidden="true" />
-        )}
-
-        {isLoading ? (
-          <div className={styles.featurePreviewLoadingOverlay} aria-hidden="true">
-            <div className={styles.featurePreviewLoadingShimmer} />
-            <div className={styles.featurePreviewLoadingGlass}>
-              <span className={styles.featurePreviewSpinner} />
-              <span className={styles.featurePreviewLoadingText}>
-                <Translate>加载预览中</Translate>
-              </span>
-            </div>
-          </div>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function HeroPreview({
-  lightImage,
-  darkImage,
-}: {
-  lightImage: string;
-  darkImage: string;
-}) {
-  const lightImageUrl = useBaseUrl(lightImage);
-  const darkImageUrl = useBaseUrl(darkImage);
-
-  return (
-    <div className={styles.heroPreview} aria-label={translate({message: '产品截图预览'})}>
-      <div className={styles.heroScreenshotStage}>
-        <div className={clsx(styles.heroScreenshotSlot, styles.heroScreenshotLight)}>
-          <img
-            className={styles.heroScreenshotImage}
-            src={lightImageUrl}
-            alt={translate({message: 'NyaTerm 日间主题产品截图'})}
-          />
-        </div>
-        <div className={clsx(styles.heroScreenshotSlot, styles.heroScreenshotDark)}>
-          <img
-            className={styles.heroScreenshotImage}
-            src={darkImageUrl}
-            alt={translate({message: 'NyaTerm 夜间主题产品截图'})}
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function HomepageHeader() {
   const {siteConfig} = useDocusaurusContext();
   const logoUrl = useBaseUrl('/img/logo.svg');
+  const productLight = useBaseUrl('/img/home/product-light.png');
+  const productDark = useBaseUrl('/img/home/product-dark.png');
 
   const badges = [
     translate({message: 'SSH'}),
@@ -514,7 +301,7 @@ function HomepageHeader() {
               </Link>
               <DownloadButton />
             </div>
-            <p>
+            <p className={styles.heroNotice}>
               <Link to="/docs/getting-started/migration-v2">
                 <Translate id="home.migrationV2">1.x 升级到 2.0：便携版与 MSI 请先阅读手动迁移说明</Translate>
               </Link>
@@ -529,207 +316,229 @@ function HomepageHeader() {
             </div>
           </div>
 
-          <HeroPreview lightImage="/img/home/product-light.png" darkImage="/img/home/product-dark.png" />
+          <div className={styles.heroPreview}>
+            <ThemedImage
+              sources={{light: productLight, dark: productDark}}
+              alt={translate({message: 'NyaTerm 产品截图'})}
+              width={1920}
+              height={1032}
+              loading="lazy"
+            />
+          </div>
         </div>
       </div>
     </header>
   );
 }
 
-function FeaturesSection({features}: {features: FeatureTab[]}) {
-  const baseUrl = useBaseUrl('/');
-  const resolvedFeatures = useMemo<FeatureTabWithUrls[]>(
-    () =>
-      features.map((feature) => ({
-        ...feature,
-        lightImageUrl: resolveAssetUrl(baseUrl, feature.lightImage),
-        darkImageUrl: resolveAssetUrl(baseUrl, feature.darkImage),
-      })),
-    [baseUrl, features],
-  );
-  const [activeValue, setActiveValue] = useState(features[0]?.value ?? '');
-  const [autoplayStopped, setAutoplayStopped] = useState(false);
-
-  const activeIndex = Math.max(
-    0,
-    resolvedFeatures.findIndex((feature) => feature.value === activeValue),
-  );
-  const activeFeature = resolvedFeatures[activeIndex] ?? resolvedFeatures[0];
-  const isAutoplaying = !autoplayStopped && resolvedFeatures.length > 1;
-
-  const stopAutoplay = useCallback(() => {
-    setAutoplayStopped(true);
-
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(featureAutoplayStoppedKey, 'true');
-    }
-  }, []);
-
-  const selectFeature = useCallback(
-    (value: string) => {
-      stopAutoplay();
-      setActiveValue(value);
+function CapabilitySection() {
+  const capabilities = [
+    {
+      tag: 'RDP · VNC',
+      title: translate({message: '远程桌面'}),
+      description: translate({message: '连接 Windows 主机和提供 RFB 服务的图形桌面，与终端共用标签页、分屏和已保存连接。'}),
+      to: '/docs/guide/rdp',
     },
-    [stopAutoplay],
-  );
-
-  const selectFeatureByOffset = useCallback(
-    (offset: number) => {
-      const nextIndex = (activeIndex + offset + resolvedFeatures.length) % resolvedFeatures.length;
-      const nextValue = resolvedFeatures[nextIndex]?.value;
-
-      if (nextValue) {
-        selectFeature(nextValue);
-      }
+    {
+      tag: 'Monitor',
+      title: translate({message: '远程主机监控'}),
+      description: translate({message: '在 SSH 会话旁查看资源、NVIDIA GPU、Ascend NPU、进程和容器。'}),
+      to: '/docs/guide/remote-monitoring',
     },
-    [activeIndex, resolvedFeatures, selectFeature],
-  );
-
-  useEffect(() => {
-    if (typeof sessionStorage === 'undefined') {
-      return;
-    }
-
-    setAutoplayStopped(sessionStorage.getItem(featureAutoplayStoppedKey) === 'true');
-  }, []);
-
-  useEffect(() => {
-    if (!resolvedFeatures.some((feature) => feature.value === activeValue)) {
-      setActiveValue(resolvedFeatures[0]?.value ?? '');
-    }
-  }, [activeValue, resolvedFeatures]);
-
-  useEffect(() => {
-    resolvedFeatures.forEach((feature) => {
-      void preloadFeaturePreviewImage(feature.lightImageUrl);
-      void preloadFeaturePreviewImage(feature.darkImageUrl);
-    });
-  }, [resolvedFeatures]);
-
-  useEffect(() => {
-    if (autoplayStopped) {
-      return;
-    }
-
-    const mediaQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    if (mediaQuery?.matches) {
-      setAutoplayStopped(true);
-      return;
-    }
-
-    const stopOnUserAction = () => stopAutoplay();
-    const listenerOptions: AddEventListenerOptions = {passive: true};
-
-    window.addEventListener('pointerdown', stopOnUserAction, listenerOptions);
-    window.addEventListener('keydown', stopOnUserAction);
-    window.addEventListener('wheel', stopOnUserAction, listenerOptions);
-    window.addEventListener('touchstart', stopOnUserAction, listenerOptions);
-
-    return () => {
-      window.removeEventListener('pointerdown', stopOnUserAction);
-      window.removeEventListener('keydown', stopOnUserAction);
-      window.removeEventListener('wheel', stopOnUserAction);
-      window.removeEventListener('touchstart', stopOnUserAction);
-    };
-  }, [autoplayStopped, stopAutoplay]);
-
-  useEffect(() => {
-    if (!isAutoplaying) {
-      return;
-    }
-
-    const intervalId = window.setInterval(() => {
-      setActiveValue((currentValue) => {
-        const currentIndex = resolvedFeatures.findIndex((feature) => feature.value === currentValue);
-        const nextIndex = currentIndex >= 0 ? (currentIndex + 1) % resolvedFeatures.length : 0;
-        return resolvedFeatures[nextIndex]?.value ?? currentValue;
-      });
-    }, featureAutoplayIntervalMs);
-
-    return () => window.clearInterval(intervalId);
-  }, [isAutoplaying, resolvedFeatures]);
-
-  if (!activeFeature) {
-    return null;
-  }
+    {
+      tag: 'AI',
+      title: translate({message: 'AI 助手'}),
+      description: translate({message: '从终端上下文、选中文本或文件操作发起请求，提供 Ask 和 Agent 两种模式。'}),
+      to: '/docs/guide/ai-assistant',
+    },
+    {
+      tag: 'Commands',
+      title: translate({message: '快捷命令'}),
+      description: translate({message: '把常用命令保存成可复用动作，快速发送到当前终端。'}),
+      to: '/docs/guide/quick-commands',
+    },
+    {
+      tag: 'NyaScript',
+      title: translate({message: '终端自动化'}),
+      description: translate({message: '用 NyaScript 调用连接、终端和凭据，运行交互式任务。'}),
+      to: '/docs/guide/nyascript',
+    },
+    {
+      tag: 'Translate',
+      title: translate({message: '终端内翻译'}),
+      description: translate({message: '选中日志、报错或命令说明，用内置的多个翻译引擎直接翻译。'}),
+      to: '/docs/guide/translation',
+    },
+    {
+      tag: 'Import',
+      title: translate({message: '会话导入'}),
+      description: translate({message: '从 Xshell、MobaXterm、WindTerm、SecureCRT、FinalShell 和 Termius 导入已有会话。'}),
+      to: '/docs/guide/ssh-connection',
+    },
+    {
+      tag: 'Plugins',
+      title: translate({message: '插件与组件'}),
+      description: translate({message: '按需安装远程桌面、Android、X11 等原生组件，并支持 WASM 扩展。'}),
+      to: '/plugins',
+    },
+  ];
 
   return (
-    <section id="features" className={styles.featuresSection}>
+    <section className={styles.section}>
       <div className="container">
-        <div className={styles.featureShowcase}>
-          <div className={styles.featureTabs} role="tablist" aria-label={translate({message: '功能展示'})}>
-            {resolvedFeatures.map((feature, index) => {
-              const isActive = feature.value === activeFeature.value;
+        <div className={styles.sectionHeading}>
+          <Heading as="h2" className={styles.sectionTitle}>
+            <Translate>更多功能</Translate>
+          </Heading>
+          <p className={styles.sectionDescription}>
+            <Translate>除了终端、文件和认证，这些功能也在同一个工作区里。</Translate>
+          </p>
+        </div>
 
-              return (
-                <button
-                  key={feature.value}
-                  type="button"
-                  role="tab"
-                  id={`feature-tab-${feature.value}`}
-                  aria-controls={`feature-panel-${feature.value}`}
-                  aria-selected={isActive}
-                  className={clsx(styles.featureTab, isActive && styles.featureTabActive)}
-                  onClick={() => selectFeature(feature.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-                      event.preventDefault();
-                      selectFeatureByOffset(1);
-                    }
-
-                    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-                      event.preventDefault();
-                      selectFeatureByOffset(-1);
-                    }
-
-                    if (event.key === 'Home') {
-                      event.preventDefault();
-                      selectFeature(resolvedFeatures[0]?.value ?? feature.value);
-                    }
-
-                    if (event.key === 'End') {
-                      event.preventDefault();
-                      selectFeature(resolvedFeatures[resolvedFeatures.length - 1]?.value ?? feature.value);
-                    }
-                  }}>
-                  <span className={styles.featureTabIndex}>{String(index + 1).padStart(2, '0')}</span>
-                  <span className={styles.featureTabText}>
-                    <span className={styles.featureTabLabel}>{feature.label}</span>
-                    <span className={styles.featureTabHint}>{feature.title}</span>
-                  </span>
-                  <span className={styles.featureTabArrow} aria-hidden="true" />
-                  {isActive && isAutoplaying ? <span className={styles.featureTabProgress} /> : null}
-                </button>
-              );
-            })}
-          </div>
-
-          <div
-            role="tabpanel"
-            id={`feature-panel-${activeFeature.value}`}
-            aria-labelledby={`feature-tab-${activeFeature.value}`}
-            className={styles.featurePanel}>
-            <div className={styles.featureCopy}>
-              <Heading as="h2" className={styles.featureTitle}>
-                {activeFeature.title}
+        <div className={styles.capabilityGrid}>
+          {capabilities.map((capability) => (
+            <Link key={capability.to} className={styles.capabilityCard} to={capability.to}>
+              <span className={styles.capabilityTag}>{capability.tag}</span>
+              <Heading as="h3" className={styles.capabilityTitle}>
+                {capability.title}
               </Heading>
-              <p className={styles.featureDescription}>{activeFeature.description}</p>
-              <ul className={styles.featureList}>
-                {activeFeature.bullets.map((bullet) => (
-                  <li key={bullet} className={styles.featureListItem}>
-                    {bullet}
-                  </li>
-                ))}
-              </ul>
-            </div>
+              <p className={styles.capabilityDescription}>{capability.description}</p>
+            </Link>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
 
-            <FeaturePreview
-              title={activeFeature.title}
-              lightImageUrl={activeFeature.lightImageUrl}
-              darkImageUrl={activeFeature.darkImageUrl}
+function AppearanceSection() {
+  const coverLight = useBaseUrl('/img/home/cover-light.png');
+  const coverDark = useBaseUrl('/img/home/cover-dark.png');
+  const title = translate({message: '用背景图定制主窗口氛围'});
+
+  const bullets = [
+    translate({message: '使用本地图片作为主窗口的 Background Image'}),
+    translate({message: '通过 cover、contain、stretch 和 tile 控制图片铺法'}),
+    translate({message: '分别调整 Image Opacity 和 Background Content Opacity'}),
+  ];
+
+  return (
+    <section className={clsx(styles.section, styles.sectionTinted)}>
+      <div className="container">
+        <div className={styles.appearance}>
+          <div className={styles.appearanceShot}>
+            <ThemedImage
+              sources={{light: coverLight, dark: coverDark}}
+              alt={title}
+              width={1920}
+              height={1030}
+              loading="lazy"
+              decoding="async"
             />
           </div>
+          <div>
+            <span className={styles.sectionEyebrow}>
+              <Translate>外观</Translate>
+            </span>
+            <Heading as="h2" className={styles.appearanceTitle}>
+              {title}
+            </Heading>
+            <p className={styles.sectionDescription}>
+              <Translate>主窗口支持本地背景图，可在保留面板可读性的同时营造更个性化的工作区视觉效果。</Translate>
+            </p>
+            <ul className={styles.appearanceList}>
+              {bullets.map((bullet) => (
+                <li key={bullet}>{bullet}</li>
+              ))}
+            </ul>
+            <Link className={styles.inlineLink} to="/docs/guide/themes">
+              <Translate>查看主题与外观</Translate>
+            </Link>
+          </div>
         </div>
+      </div>
+    </section>
+  );
+}
+
+type FaqItem = {
+  question: string;
+  answer: ReactNode;
+  link: {to: string; label: string};
+};
+
+function FaqSection() {
+  const items: FaqItem[] = [
+    {
+      question: translate({message: '不同会话类型的功能有什么区别？'}),
+      answer: (
+        <Translate>
+          SSH 功能最完整，支持 SFTP、OTP、资源监控、代理、跳板机和隧道；本地终端、Telnet 和串口只提供文本终端；RDP 和 VNC 是图形远程桌面，不提供文本终端能力。
+        </Translate>
+      ),
+      link: {to: '/docs/guide/session-types', label: translate({message: '会话类型说明'})},
+    },
+    {
+      question: translate({message: 'RDP、VNC 这些功能需要另外安装吗？'}),
+      answer: (
+        <Translate>
+          内置 RDP、VNC、SPICE、Android 和 X11 Server 等功能由独立的原生组件提供。第一次用到时 NyaTerm 会询问是否下载，也可以提前在应用的“插件”中安装，或者下载离线包后从文件导入。
+        </Translate>
+      ),
+      link: {to: '/plugins', label: translate({message: '查看插件与组件'})},
+    },
+    {
+      question: translate({message: '配置数据保存在哪里？'}),
+      answer: (
+        <Translate
+          values={{
+            file: <code>~/.nyaterm/nyaterm.redb</code>,
+            directory: <code>data/config/</code>,
+          }}>
+          {
+            '安装模式下主要数据默认保存在 {file}；便携模式使用程序旁 {directory} 下的配置数据。其中包括设置、连接、密钥、OTP、隧道、代理和历史等本地内容。'
+          }
+        </Translate>
+      ),
+      link: {to: '/docs/guide/sync-and-backup', label: translate({message: '同步与备份说明'})},
+    },
+    {
+      question: translate({message: '忘记主密码怎么办？'}),
+      answer: (
+        <Translate>
+          目前没有内建的找回主密码流程。无法提供正确密码时，受主密码保护的敏感配置将无法按原方式继续使用，锁屏解锁、云同步和 .nya 配置导入导出也会受影响。
+        </Translate>
+      ),
+      link: {to: '/docs/guide/security', label: translate({message: '安全说明'})},
+    },
+  ];
+
+  return (
+    <section className={styles.section}>
+      <div className="container">
+        <div className={styles.sectionHeading}>
+          <Heading as="h2" className={styles.sectionTitle}>
+            <Translate>常见问题</Translate>
+          </Heading>
+        </div>
+
+        <div className={styles.faqList}>
+          {items.map((item) => (
+            <details key={item.question} className={styles.faqItem}>
+              <summary>{item.question}</summary>
+              <p>{item.answer}</p>
+              <Link className={styles.inlineLink} to={item.link.to}>
+                {item.link.label}
+              </Link>
+            </details>
+          ))}
+        </div>
+
+        <p className={styles.faqMore}>
+          <Link className={styles.inlineLink} to="/docs/faq">
+            <Translate>查看全部常见问题</Translate>
+          </Link>
+        </p>
       </div>
     </section>
   );
@@ -758,7 +567,7 @@ function JourneySection() {
   ];
 
   return (
-    <section className={styles.journeySection}>
+    <section className={clsx(styles.section, styles.sectionTinted)}>
       <div className="container">
         <div className={styles.sectionHeading}>
           <Heading as="h2" className={styles.sectionTitle}>
@@ -785,9 +594,9 @@ function JourneySection() {
 }
 
 export default function Home(): React.ReactElement {
-  const featureTabs: FeatureTab[] = [
+  const features: ShowcaseFeature[] = [
     {
-      value: 'workspace',
+      id: 'workspace',
       label: translate({message: '工作区'}),
       title: translate({message: '在一个工作区中组织多种会话'}),
       description: translate({message: 'SSH、本地 shell、Telnet、串口、RDP 和 VNC 会话使用同一套标签页与分屏布局，便于同时查看不同主机、设备或任务。'}),
@@ -800,20 +609,7 @@ export default function Home(): React.ReactElement {
       darkImage: '/img/home/overview-dark.png',
     },
     {
-      value: 'appearance',
-      label: translate({message: '外观'}),
-      title: translate({message: '用背景图定制主窗口氛围'}),
-      description: translate({message: '主窗口支持本地背景图，可在保留面板可读性的同时营造更个性化的工作区视觉效果。'}),
-      bullets: [
-        translate({message: '使用本地图片作为主窗口的 Background Image'}),
-        translate({message: '通过 cover、contain、stretch 和 tile 控制图片铺法'}),
-        translate({message: '分别调整 Image Opacity 和 Background Content Opacity'}),
-      ],
-      lightImage: '/img/home/cover-light.png',
-      darkImage: '/img/home/cover-dark.png',
-    },
-    {
-      value: 'terminal',
+      id: 'terminal',
       label: translate({message: '终端'}),
       title: translate({message: '改进命令输入和输出阅读'}),
       description: translate({message: '终端区域提供搜索、命令历史建议和输出标记，减少在长日志、重复命令和排错信息之间来回查找的成本。'}),
@@ -826,7 +622,7 @@ export default function Home(): React.ReactElement {
       darkImage: '/img/home/terminal-dark.png',
     },
     {
-      value: 'files',
+      id: 'files',
       label: translate({message: '文件传输'}),
       title: translate({message: '在终端旁处理远程文件'}),
       description: translate({message: 'SFTP 文件浏览器与终端工作区并列使用，适合查看日志、上传构建产物或调整远程配置文件。'}),
@@ -839,7 +635,7 @@ export default function Home(): React.ReactElement {
       darkImage: '/img/home/files-dark.png',
     },
     {
-      value: 'security',
+      id: 'security',
       label: translate({message: '安全与网络'}),
       title: translate({message: '管理连接认证和网络访问方式'}),
       description: translate({message: '围绕 SSH 连接所需的凭据、主机校验、一次性口令、代理和端口转发提供统一配置入口。'}),
@@ -852,7 +648,7 @@ export default function Home(): React.ReactElement {
       darkImage: '/img/home/security-dark.png',
     },
     {
-      value: 'sync',
+      id: 'sync',
       label: translate({message: '同步与备份'}),
       title: translate({message: '同步和恢复可移植配置'}),
       description: translate({message: 'NyaTerm 可将连接、凭据配置和常用设置打包为加密快照，用于备份、迁移或在多台设备之间同步。'}),
@@ -872,7 +668,10 @@ export default function Home(): React.ReactElement {
       description={translate({message: '支持 SSH、RDP、VNC、串口、本地 shell、SFTP 和加密配置同步的原生桌面终端客户端'})}>
       <HomepageHeader />
       <main>
-        <FeaturesSection features={featureTabs} />
+        <FeatureShowcase id="features" heading={translate({message: '功能展示'})} features={features} />
+        <CapabilitySection />
+        <AppearanceSection />
+        <FaqSection />
         <JourneySection />
       </main>
     </Layout>

@@ -54,6 +54,7 @@ const config: Config = {
   ],
 
   plugins: [
+    './src/plugins/changelog/index.ts',
     [
       "./src/plugins/umami/index.ts",
       {
@@ -94,20 +95,26 @@ const config: Config = {
           to: '/#features',
           position: 'left',
           label: '功能',
-          className: 'navbar__center-link navbar__center-link--features',
+          className: 'navbar__center-link',
           activeBaseRegex: 'a^',
         },
         {
           to: '/docs/',
           position: 'left',
           label: '文档',
-          className: 'navbar__center-link navbar__center-link--docs',
+          className: 'navbar__center-link',
+        },
+        {
+          to: '/plugins',
+          position: 'left',
+          label: '插件',
+          className: 'navbar__center-link',
         },
         {
           to: '/changelog',
           position: 'left',
           label: '日志',
-          className: 'navbar__center-link navbar__center-link--changelog',
+          className: 'navbar__center-link',
         },
         {
           type: 'localeDropdown',
@@ -152,6 +159,14 @@ const config: Config = {
         {
           title: '更多',
           items: [
+            {
+              label: '插件',
+              to: '/plugins',
+            },
+            {
+              label: '更新日志',
+              to: '/changelog',
+            },
             {
               label: 'GitHub',
               href: 'https://github.com/nyakang/nyaterm',

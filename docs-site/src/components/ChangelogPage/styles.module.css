@@ -1,0 +1,338 @@
+.page {
+  --changelog-sticky-top: calc(var(--ifm-navbar-height) + 1.5rem);
+  padding: 2rem 0 5rem;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 11.5rem minmax(0, 1fr) 13rem;
+  align-items: start;
+  gap: 2.75rem;
+}
+
+/* Version list */
+
+.versions {
+  position: sticky;
+  top: var(--changelog-sticky-top);
+  max-height: calc(100vh - var(--changelog-sticky-top) - 1.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 0.5rem;
+  scrollbar-width: thin;
+}
+
+.versionGroup + .versionGroup {
+  margin-top: 0.5rem;
+}
+
+.groupToggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ifm-heading-color);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.groupToggle::before {
+  width: 0.4rem;
+  height: 0.4rem;
+  flex: none;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  content: '';
+  opacity: 0.6;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+
+.groupToggle[aria-expanded='true']::before {
+  transform: rotate(45deg);
+}
+
+.groupToggle > span:first-child {
+  flex: 1;
+  text-align: left;
+}
+
+.groupToggle:hover {
+  background: var(--ifm-color-emphasis-100);
+}
+
+.groupCount {
+  color: var(--ifm-color-emphasis-600);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.versionList {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.versionLink {
+  display: block;
+  overflow: hidden;
+  padding: 0.28rem 0.6rem 0.28rem 1.1rem;
+  border-left: 2px solid var(--ifm-toc-border-color);
+  margin-left: 0.75rem;
+  color: var(--ifm-color-emphasis-700);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.versionLink:hover {
+  color: var(--ifm-color-primary);
+  text-decoration: none;
+}
+
+.versionLink[aria-current='true'] {
+  border-left-color: var(--ifm-color-primary);
+  color: var(--ifm-color-primary);
+  font-weight: 700;
+}
+
+/* Releases */
+
+.releases {
+  min-width: 0;
+}
+
+.release {
+  padding: 2.25rem 0;
+  border-top: 1px solid var(--ifm-toc-border-color);
+}
+
+.release:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.releaseHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.releaseTitle {
+  margin: 0;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 1.6rem;
+  letter-spacing: -0.01em;
+}
+
+.badge,
+.badgeMuted {
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.badge {
+  background: var(--ifm-color-primary);
+  color: #fff;
+}
+
+[data-theme='dark'] .badge {
+  color: #07111f;
+}
+
+.badgeMuted {
+  border: 1px solid var(--ifm-toc-border-color);
+  color: var(--ifm-color-emphasis-700);
+}
+
+.releaseDate {
+  margin-left: auto;
+  color: var(--ifm-color-emphasis-600);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.section + .section {
+  margin-top: 1.5rem;
+}
+
+.sectionTitle {
+  margin-bottom: 0.6rem;
+  color: var(--ifm-color-emphasis-700);
+  font-size: 0.95rem;
+}
+
+.items {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding-left: 1.15rem;
+  color: var(--ifm-color-emphasis-800);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.items li::marker {
+  color: var(--ifm-color-emphasis-500);
+}
+
+.items strong {
+  color: var(--ifm-heading-color);
+}
+
+/* Outline of the release in view */
+
+.outline {
+  position: sticky;
+  top: var(--changelog-sticky-top);
+  font-size: 0.85rem;
+}
+
+.outlineTitle {
+  margin: 0 0 0.5rem;
+  color: var(--ifm-color-emphasis-600);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.outlineRelease {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 0 0.6rem;
+  color: var(--ifm-heading-color);
+  font-family: var(--ifm-font-family-monospace);
+  font-weight: 700;
+}
+
+.outlineRelease span {
+  color: var(--ifm-color-emphasis-600);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.outlineList {
+  margin: 0;
+  padding: 0;
+  border-left: 1px solid var(--ifm-toc-border-color);
+  list-style: none;
+}
+
+.outlineList a {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.25rem 0 0.25rem 0.85rem;
+  color: var(--ifm-color-emphasis-700);
+}
+
+.outlineList a:hover {
+  color: var(--ifm-color-primary);
+  text-decoration: none;
+}
+
+.outlineCount {
+  color: var(--ifm-color-emphasis-600);
+  font-variant-numeric: tabular-nums;
+}
+
+.outlineLinks {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--ifm-toc-border-color);
+}
+
+.outline > .outlineLinks:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* Narrow layouts swap the version list for a native picker under the navbar. */
+
+.jump {
+  display: none;
+}
+
+@media (max-width: 1200px) {
+  .layout {
+    grid-template-columns: 11.5rem minmax(0, 1fr);
+  }
+
+  .outline {
+    display: none;
+  }
+}
+
+@media (max-width: 996px) {
+  .page {
+    padding-top: 0;
+  }
+
+  .layout {
+    display: block;
+  }
+
+  .versions {
+    display: none;
+  }
+
+  .jump {
+    position: sticky;
+    z-index: 5;
+    top: var(--ifm-navbar-height);
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0 calc(var(--ifm-spacing-horizontal) * -1) 1.75rem;
+    padding: 0.6rem var(--ifm-spacing-horizontal);
+    border-bottom: 1px solid var(--ifm-toc-border-color);
+    background: var(--ifm-background-color);
+  }
+
+  .jumpLabel {
+    flex: none;
+    color: var(--ifm-color-emphasis-700);
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+
+  .jumpSelect {
+    min-width: 0;
+    flex: 1;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--ifm-toc-border-color);
+    border-radius: 8px;
+    background: var(--ifm-background-surface-color);
+    color: var(--ifm-font-color-base);
+    font: inherit;
+    font-size: 0.9rem;
+  }
+
+  /* Anchor jumps must clear the picker as well as the navbar. */
+  .release .releaseTitle,
+  .release .sectionTitle {
+    scroll-margin-top: calc(var(--ifm-navbar-height) + 4.25rem);
+  }
+
+  .releaseTitle {
+    font-size: 1.35rem;
+  }
+}

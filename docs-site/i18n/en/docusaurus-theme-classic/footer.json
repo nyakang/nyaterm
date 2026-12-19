@@ -20,6 +20,12 @@
   "link.item.label.贡献指南": {
     "message": "Contributing"
   },
+  "link.item.label.插件": {
+    "message": "Plugins"
+  },
+  "link.item.label.更新日志": {
+    "message": "Changelog"
+  },
   "link.item.label.GitHub": {
     "message": "GitHub"
   },
