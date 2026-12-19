@@ -148,6 +148,8 @@ fn resolve_input(
     style: PathStyle,
     encode: impl Fn(&str) -> anyhow::Result<Vec<u8>>,
 ) -> anyhow::Result<RemoteFilePath> {
+    // Pasted paths often carry surrounding spaces, tabs, or line breaks.
+    let text = text.trim();
     anyhow::ensure!(!text.contains('\0'), "invalid path");
     if let Some(anchor) = anchor {
         if text == anchor.text || text == anchor.path.display_path {
@@ -438,6 +440,8 @@ mod tests {
         assert_eq!(resolve("../src"), "/work/link/../src");
         assert_eq!(resolve("~/文 件"), "/home/nya/文 件");
         assert_eq!(resolve("~\\folder"), "/work/link/~\\folder");
+        assert_eq!(resolve(" /tmp/logs \t\r\n"), "/tmp/logs");
+        assert_eq!(resolve("\t~/文 件 "), "/home/nya/文 件");
         assert_eq!(
             query_parts("/home/alice/", PathStyle::POSIX),
             ("/home/alice/", "")
