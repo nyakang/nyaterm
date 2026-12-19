@@ -355,6 +355,10 @@ impl NyaTermApp {
             match field {
                 "name" => editor.document.name = text,
                 "description" => editor.document.description = text,
+                "shortcut" => {
+                    editor.document.shortcut =
+                        (!text.trim().is_empty()).then(|| text.trim().to_string())
+                }
                 "step.number" => {
                     editor.begin_step_edit();
                     editor.number = text;

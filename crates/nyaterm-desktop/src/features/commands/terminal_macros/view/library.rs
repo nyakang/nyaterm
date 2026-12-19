@@ -228,7 +228,17 @@ impl NyaTermApp {
                                 div()
                                     .truncate()
                                     .font_weight(FontWeight::MEDIUM)
-                                    .child(document.name.clone()),
+                                    .child(document.name.clone())
+                                    .when(document.shortcut.is_some(), |this| {
+                                        this.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(rgb(palette.text_muted))
+                                                .child(
+                                                    document.shortcut.clone().unwrap_or_default(),
+                                                ),
+                                        )
+                                    }),
                             )
                             .when(!document.description.is_empty(), |row| {
                                 row.child(

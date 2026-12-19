@@ -1235,6 +1235,7 @@ mod tests {
             id: id.to_string(),
             label: label.to_string(),
             command: script.to_string(),
+            shortcut: None,
             category_id: category_id.map(ToOwned::to_owned),
             description: None,
             color_tag: None,

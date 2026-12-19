@@ -60,6 +60,7 @@ pub(super) fn parse_import_command(value: Value) -> Result<ImportCommand, String
         id: optional_string_field(&object, "id")?,
         label: required_string_field(&object, "label")?,
         command: required_string_field(&object, "command")?,
+        shortcut: optional_string_field(&object, "shortcut")?,
         preserve_command_text: raw_send.unwrap_or_default(),
         category_id: optional_string_field(&object, "category_id")?,
         category: optional_string_field(&object, "category")?,

@@ -27,6 +27,7 @@ struct ImportCommand {
     id: Option<String>,
     label: String,
     command: String,
+    shortcut: Option<String>,
     preserve_command_text: bool,
     category_id: Option<String>,
     category: Option<String>,

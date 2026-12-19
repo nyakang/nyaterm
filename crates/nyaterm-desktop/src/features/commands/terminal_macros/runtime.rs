@@ -4,6 +4,7 @@ use crate::features::commands::automation::{AutomationPage, MacroPromptIdentity}
 use crate::features::terminal::terminal_runtime::{
     StagedCommandInput, StagedQuickCommandWriteError,
 };
+use crate::shortcuts::{CommandShortcutTarget, validate_command_shortcut};
 use gpui::{Context, KeyDownEvent, Keystroke, Modifiers};
 use nyaterm_core::terminal_macro::{
     MacroKey, MacroStep, TerminalMacro,
@@ -54,7 +55,7 @@ impl NyaTermApp {
             |this, event, cx| {
                 this.commands.macros.loading = false;
                 match event.outcome {
-                    Ok(catalog) => this.commands.macros.catalog = catalog,
+                    Ok(catalog) => this.replace_terminal_macro_catalog(catalog),
                     Err(_) => {
                         this.commands.macros.load_error = true;
                         this.macro_status("macro.failed");
@@ -120,6 +121,20 @@ impl NyaTermApp {
             return;
         }
         let document = editor.document.clone();
+        if let Some(shortcut) = document.shortcut.as_deref()
+            && let Err(error) = validate_command_shortcut(
+                shortcut,
+                &CommandShortcutTarget::TerminalMacro(document.id.clone()),
+                self.commands.quick_commands(),
+                &self.commands.macros.catalog,
+                &self.settings.summary().keybindings,
+            )
+        {
+            self.macro_status("macro.invalid");
+            self.commands.macros.status = error;
+            cx.notify();
+            return;
+        }
         let submitted = document.clone();
         let expected = editor.expected.clone();
         self.commands.macros.busy = true;
@@ -132,7 +147,7 @@ impl NyaTermApp {
                 this.commands.macros.busy = false;
                 match event.outcome {
                     Ok(catalog) => {
-                        this.commands.macros.catalog = catalog;
+                        this.replace_terminal_macro_catalog(catalog);
                         if let Some(editor) = &mut this.commands.macros.editor
                             && editor.document.id == submitted.id
                         {
@@ -170,7 +185,7 @@ impl NyaTermApp {
             |this, event, cx| {
                 this.commands.macros.busy = false;
                 match event.outcome {
-                    Ok(catalog) => this.commands.macros.catalog = catalog,
+                    Ok(catalog) => this.replace_terminal_macro_catalog(catalog),
                     Err(_) => this.macro_status("macro.failed"),
                 }
                 cx.notify();
