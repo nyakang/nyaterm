@@ -126,6 +126,7 @@ pub struct DesktopController {
     recent_connections: nyaterm_core::activation::RecentConnectionRequests,
     closing_workspaces: HashSet<WorkspaceId>,
     process_quitting: bool,
+    system_shutdown_blocked: bool,
     restart: restart::DataDirectoryRestartState,
     pending_bootstrap: Option<StoreTask<BootstrapSnapshot>>,
     bootstrap_in_flight: bool,
@@ -189,6 +190,7 @@ impl DesktopController {
             recent_connections: Default::default(),
             closing_workspaces: HashSet::new(),
             process_quitting: false,
+            system_shutdown_blocked: false,
             restart: restart::DataDirectoryRestartState::default(),
             pending_bootstrap,
             bootstrap_in_flight: false,
@@ -236,7 +238,27 @@ impl DesktopController {
         self.start_auto_sync_runtime(cx);
         self.start_tray(cx);
         self.start_system_power_runtime(cx);
+        self.start_system_shutdown_runtime(cx);
         Ok(())
+    }
+
+    fn start_system_shutdown_runtime(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(100))
+                    .await;
+                if this
+                    .update(cx, |controller, cx| {
+                        controller.refresh_system_shutdown_blocker(cx)
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     /// Forward OS suspend/resume transitions to every workspace, which owns
