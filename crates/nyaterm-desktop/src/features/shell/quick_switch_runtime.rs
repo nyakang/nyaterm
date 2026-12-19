@@ -89,7 +89,7 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn focus_active_workspace_surface(
-        &self,
+        &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -101,7 +101,8 @@ impl NyaTermApp {
                 // caller installs. A tab without a live helper keeps the old
                 // fallthrough, so its own chrome can still be typed into.
                 crate::models::WorkspaceTabId::Browser(id) => {
-                    if self.focus_browser_page(&id) {
+                    if self.request_browser_focus(&id) {
+                        self.request_browser_surface_sync(window, true, cx);
                         return;
                     }
                 }

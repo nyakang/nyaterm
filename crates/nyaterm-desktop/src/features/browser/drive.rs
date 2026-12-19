@@ -102,7 +102,7 @@ impl NyaTermApp {
         self.request_browser_surface_sync(window, false, cx);
     }
 
-    pub(super) fn request_browser_surface_sync(
+    pub(in crate::features) fn request_browser_surface_sync(
         &mut self,
         window: &mut Window,
         force: bool,
@@ -333,7 +333,8 @@ impl NyaTermApp {
         // Shortcuts taken from the page are acted on after the loop: switching
         // or closing a tab mutates the very map being iterated. The owning tab
         // travels with the key so the keyboard can be taken back from that page.
-        let mut shortcuts: Vec<(String, u32, u32)> = Vec::new();
+        let revision = crate::shortcuts::keymap_revision(cx);
+        let mut shortcuts = Vec::new();
         for id in ids {
             let key = WorkspaceTabId::Browser(id.clone()).layout_key();
             let is_focused = active.as_deref() == Some(key.as_str());
@@ -342,11 +343,23 @@ impl NyaTermApp {
                 continue;
             };
             let now = Instant::now();
-            shortcuts.extend(
-                std::mem::take(&mut tab.pending_accelerators)
-                    .into_iter()
-                    .map(|(key, modifiers)| (id.clone(), key, modifiers)),
-            );
+            if !is_focused {
+                tab.focus_pending = false;
+            }
+            let pending = std::mem::take(&mut tab.pending_accelerators);
+            if is_focused
+                && visible
+                && tab.visible
+                && tab.error.is_none()
+                && tab.helper.is_some()
+                && (!tab.accelerator_policy_supported || tab.accelerators_revision == revision)
+            {
+                shortcuts.extend(
+                    pending
+                        .into_iter()
+                        .map(|(key, modifiers)| (id.clone(), tab.instance, key, modifiers)),
+                );
+            }
             // Do not silently downgrade an unanswered credential read to an
             // unauthenticated navigation.
             if tab.credentials_pending
@@ -447,13 +460,10 @@ impl NyaTermApp {
             // every keymap rebuild. An empty set is meaningful (hand every key
             // back to the page), but a helper that has not advertised the
             // capability never sees the foreign command.
-            let revision = crate::shortcuts::keymap_revision();
             let accelerators = (tab.accelerator_policy_supported
                 && tab.accelerators_revision != revision)
-                .then(|| {
-                    let keys = crate::shortcuts::browser_accelerators(cx);
-                    tab.accelerators_revision = revision;
-                    BrowserCommand::SetAccelerators { keys }
+                .then(|| BrowserCommand::SetAccelerators {
+                    keys: crate::shortcuts::browser_accelerators(cx),
                 });
             // Event-driven: `plan_surface` returns `None` on every frame that
             // changed nothing, which is the whole point of not copying the
@@ -465,7 +475,11 @@ impl NyaTermApp {
             // Whether the page should own the keyboard is a separate question
             // from whether it is on screen: two panes are visible at once and
             // exactly one of them takes keystrokes.
-            let keyboard = next_page_keyboard(is_focused, window_visible, tab.keyboard);
+            let keyboard = next_page_keyboard(
+                is_focused && !obscured && tab.error.is_none(),
+                tab.visible,
+                tab.keyboard,
+            );
             let had_keyboard = std::mem::replace(&mut tab.keyboard, keyboard);
             // A page that stops owning the keys must hand the platform keyboard
             // back before the pane in front of the user starts receiving them.
@@ -483,6 +497,7 @@ impl NyaTermApp {
             if had_keyboard && !keyboard {
                 focus_browser_chrome(window);
             }
+            let focus = tab.pending_focus_command();
             let commands: Vec<BrowserCommand> = blur
                 .into_iter()
                 .chain(credentials)
@@ -502,6 +517,7 @@ impl NyaTermApp {
                         [visibility, bounds]
                     }
                 }))
+                .chain(focus)
                 .collect();
             if commands.is_empty() {
                 continue;
@@ -523,9 +539,17 @@ impl NyaTermApp {
             for command in commands {
                 let credentials = matches!(command, BrowserCommand::SetCredentials { .. });
                 let initialize = matches!(command, BrowserCommand::Initialize { .. });
+                let policy = matches!(command, BrowserCommand::SetAccelerators { .. });
+                let focus = matches!(command, BrowserCommand::Focus);
                 if helper.send(command).is_err() {
                     delivered = false;
                     break;
+                }
+                if policy {
+                    tab.accelerators_revision = revision;
+                }
+                if focus {
+                    tab.focus_pending = false;
                 }
                 tab.credentials_sent |= credentials;
                 tab.initialized |= initialize;
@@ -537,20 +561,48 @@ impl NyaTermApp {
         // A page with focus owns the keyboard, so these arrive here instead of
         // the keymap. Running the same actions keeps the shortcut behaving the
         // same whether a terminal or a web console is in front.
-        for (id, key, modifiers) in shortcuts {
+        for (id, instance, key, modifiers) in shortcuts {
+            // Each action can switch tabs, open a modal, or replace the helper.
+            // Recheck ownership even for consecutive keys in the same batch.
+            if !window.is_visible()
+                || obscured
+                || !shortcut_source_is_active(&id, self.active_workspace_tab().as_deref())
+                || revision != crate::shortcuts::keymap_revision(cx)
+                || window.has_active_nya_dialog(cx)
+                || nyaterm_ui::nya_popup_is_active(window, cx)
+                || self.root_overlay_visibility(cx).blocks_workspace_focus()
+            {
+                continue;
+            }
+            let Some(tab) = self
+                .browser
+                .get(&id)
+                .filter(|tab| tab.instance == instance && tab.visible && tab.helper.is_some())
+            else {
+                continue;
+            };
+            let legacy = !tab.accelerator_policy_supported;
             // The helper took this combination from the page because it is in
             // the application's owned set. Resolve it through the same keymap a
             // terminal key would use, so a rebound shortcut runs its configured
             // action here too. A combination unbound by a concurrent keymap
             // rebuild is dropped rather than guessed.
-            if let Some(invocation) = crate::shortcuts::resolve_accelerator(key, modifiers, cx) {
-                // Whatever the action does, the application is about to need the
-                // keyboard: the quick switch opens a text field, a menu takes
-                // arrows, and a dialog takes everything. The page still holds
-                // the platform focus at this point, so an overlay opened without
-                // this would receive no keystrokes at all.
-                self.take_keyboard_before_shortcut(&id, window);
+            if let Some(invocation) =
+                crate::shortcuts::resolve_accelerator(key, modifiers, legacy, cx)
+            {
                 self.execute_shortcut_invocation(invocation, window, cx);
+                // An in-place command (zoom, layout, etc.) leaves typing in
+                // the page. Release only when the action actually takes focus.
+                if !shortcut_source_is_active(&id, self.active_workspace_tab().as_deref())
+                    || window.has_active_nya_dialog(cx)
+                    || nyaterm_ui::nya_popup_is_active(window, cx)
+                    || self.root_overlay_visibility(cx).blocks_workspace_focus()
+                {
+                    let active = self.active_workspace_tab();
+                    self.browser.release_keyboards_except(active.as_deref());
+                    focus_browser_chrome(window);
+                    break;
+                }
             }
         }
         if dirty {
@@ -558,40 +610,16 @@ impl NyaTermApp {
         }
         dirty
     }
+}
 
-    /// Puts the keyboard where the shortcut's action needs it.
-    ///
-    /// Windows moves the focus to the application window synchronously. The
-    /// other hosts are asked over the protocol instead: Linux moves the X input
-    /// focus back to the parent, which is asynchronous but still lands well
-    /// before the next keystroke. A host that never advertised `focus_release`
-    /// is left alone, so an older helper is not sent a command it cannot decode.
-    fn take_keyboard_before_shortcut(&self, id: &str, window: &Window) {
-        #[cfg(windows)]
-        {
-            let _ = id;
-            focus_browser_chrome(window);
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = window;
-            let Some(tab) = self.browser.get(id) else {
-                return;
-            };
-            if !tab.focus_release_supported {
-                return;
-            }
-            if let Some(helper) = tab.helper.as_ref() {
-                let _ = helper.send(BrowserCommand::Blur);
-            }
-        }
-    }
+fn shortcut_source_is_active(id: &str, active: Option<&str>) -> bool {
+    active.and_then(WorkspaceTabId::browser_id) == Some(id)
 }
 
 /// Whether the page should own the platform keyboard after this layout pass.
 ///
 /// A split shows two panes at once and exactly one of them takes keystrokes,
-/// so focus — not visibility — decides. A minimised, hidden, or covered window
+/// so focus — not visibility — decides. A minimised window
 /// keeps whatever answer it had: nothing else can take the keys then, and
 /// restoring the window must not need a click in the page.
 fn next_page_keyboard(is_focused: bool, window_visible: bool, had_keyboard: bool) -> bool {
@@ -750,6 +778,23 @@ mod scheduling_tests {
             obscured: false,
             scale_milli: 1000,
         }
+    }
+
+    #[test]
+    fn queued_shortcuts_cannot_follow_a_tab_switch() {
+        use crate::models::WorkspaceTabId;
+        let key = WorkspaceTabId::Browser("source".into()).layout_key();
+        assert!(super::shortcut_source_is_active("source", Some(&key)));
+        for other in [
+            WorkspaceTabId::Browser("other".into()),
+            WorkspaceTabId::Session("source".into()),
+        ] {
+            assert!(!super::shortcut_source_is_active(
+                "source",
+                Some(&other.layout_key())
+            ));
+        }
+        assert!(!super::shortcut_source_is_active("source", None));
     }
 
     #[test]
