@@ -97,17 +97,42 @@ impl NyaTermApp {
         }
     }
 
+    pub(in crate::features::terminal) fn command_suggestions_enabled(&self) -> bool {
+        self.command_suggestion_mode_enabled(self.terminal.assist.commands.mode)
+    }
+
+    fn command_suggestion_mode_enabled(&self, mode: CompletionMode) -> bool {
+        mode == CompletionMode::History
+            || self
+                .settings
+                .summary()
+                .interaction_command_suggestions_enabled
+    }
+
     pub(in crate::features::terminal) fn command_suggestions_allowed_for_session(
         &self,
         session_id: &str,
     ) -> bool {
-        self.session.active_id() == Some(session_id)
+        self.command_suggestion_mode_allowed(session_id, self.terminal.assist.commands.mode)
+    }
+
+    pub(super) fn command_suggestion_mode_allowed(
+        &self,
+        session_id: &str,
+        mode: CompletionMode,
+    ) -> bool {
+        self.command_suggestion_mode_enabled(mode)
+            && self.command_suggestion_session_available(session_id)
             && !self
                 .terminal
                 .editing
                 .sessions
                 .get(session_id)
                 .is_some_and(|state| state.browsing_history)
+    }
+
+    pub(super) fn command_suggestion_session_available(&self, session_id: &str) -> bool {
+        self.session.active_id() == Some(session_id)
             && !self.session.is_disconnected(session_id)
             && !self.active_terminal_input_blocked()
             && !self.security.screen_locked()
@@ -119,10 +144,6 @@ impl NyaTermApp {
                 .terminal_protocol_state_for_session(session_id)
                 .mouse_reporting
             && self.active_terminal_display_offset() == 0
-            && self
-                .settings
-                .summary()
-                .interaction_command_suggestions_enabled
     }
 
     /// Reset an open popup to the current input-routing revision.
@@ -194,6 +215,17 @@ impl NyaTermApp {
         &mut self,
         cx: &mut Context<Self>,
     ) {
+        // A transient loss of echo can recover, but a restricted session ends
+        // manual completion even while the first search is still pending.
+        if self.terminal.assist.commands.mode == CompletionMode::History
+            && self
+                .session
+                .active_id()
+                .is_none_or(|id| !self.command_suggestions_allowed_for_session(id))
+        {
+            self.dismiss_command_suggestions(cx);
+            return;
+        }
         if self.command_suggestion_refresh_can_remain_visible() {
             return;
         }
@@ -283,11 +315,7 @@ impl NyaTermApp {
         {
             return;
         }
-        if !self
-            .settings
-            .summary()
-            .interaction_command_suggestions_enabled
-        {
+        if !self.command_suggestions_enabled() {
             self.clear_command_suggestion_draft(cx);
             return;
         }
