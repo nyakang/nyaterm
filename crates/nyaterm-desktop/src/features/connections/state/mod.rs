@@ -230,6 +230,16 @@ struct NetworkFeatureState {
     proxy_editor: Option<NetworkProxyEditorState>,
 }
 
+impl ConnectionEditorPlaceholder {
+    fn resolve(self) -> Cow<'static, str> {
+        match self {
+            Self::Empty => Cow::Borrowed(""),
+            Self::I18n(key) => t!(key),
+            Self::Literal(value) => Cow::Borrowed(value),
+        }
+    }
+}
+
 impl ConnectionFeatureState {
     pub fn new(
         connections: Vec<SavedConnection>,
@@ -757,11 +767,7 @@ impl ConnectionFeatureState {
             return;
         };
         for (field, value, masked, placeholder) in editor_field_seeds(draft) {
-            let placeholder = match placeholder {
-                ConnectionEditorPlaceholder::Empty => Cow::Borrowed(""),
-                ConnectionEditorPlaceholder::I18n(key) => t!(key),
-                ConnectionEditorPlaceholder::Literal(value) => Cow::Borrowed(value),
-            };
+            let placeholder = placeholder.resolve();
             if let Some(options) = connection_editor_number_options(field) {
                 let options = options.disabled(
                     field == ConnectionEditorField::TelnetKeepAliveInterval && draft.raw_tcp_cli,
@@ -905,14 +911,19 @@ impl ConnectionFeatureState {
         let Some(draft) = self.editor.draft.as_ref() else {
             return;
         };
-        for (field, value, _, _) in editor_field_seeds(draft) {
+        for (field, value, _, placeholder) in editor_field_seeds(draft) {
             if field == ConnectionEditorField::Password {
                 continue;
             }
             if let Some(entity) = self.editor.fields.get(&field) {
                 // Always call the helper: when the field already shows `value`
                 // it also clears a stale deferred value from an earlier draft.
-                entity.update(cx, |entity, cx| entity.sync_external_content(&value, cx));
+                entity.update(cx, |entity, cx| {
+                    entity.sync_external_content(&value, cx);
+                    if field == ConnectionEditorField::WorkingDir {
+                        entity.set_placeholder(placeholder.resolve(), cx);
+                    }
+                });
             }
             if let Some(entity) = self.editor.number_fields.get(&field)
                 && entity.read(cx).value(cx) != value

@@ -19,6 +19,7 @@ pub(in crate::features::connections::connection_runtime) enum ConnectionEditorVa
     AndroidUnsupported,
     AndroidHostInvalid,
     AndroidDirectoryInvalid,
+    AndroidDirectoryNul,
     PortInvalid,
     TelnetKeepAliveIntervalInvalid,
     UsernameRequired,
