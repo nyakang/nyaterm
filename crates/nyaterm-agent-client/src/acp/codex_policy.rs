@@ -144,9 +144,18 @@ fn shim_source(engine: &Path) -> Result<String, AgentError> {
     // the `\\?\\` namespace in a batch command. Keep the verified target,
     // while presenting it in the path syntax that cmd.exe understands.
     #[cfg(windows)]
-    let engine = strip_windows_extended_prefix(engine);
-    #[cfg(not(windows))]
-    let engine = engine.to_owned();
+    let engine = {
+        let path = strip_windows_extended_prefix(engine);
+        // Win32 can trim trailing dots or spaces when a verbatim path is
+        // shortened. Only launch the same canonical engine discovery verified.
+        if path.starts_with(r"\\?\")
+            || (path != engine
+                && !std::fs::canonicalize(&path).is_ok_and(|target| target.as_os_str() == engine))
+        {
+            return Err(AgentError::Configuration("Invalid Codex executable path"));
+        }
+        path
+    };
     if engine.contains(['\r', '\n', '\0']) {
         return Err(AgentError::Configuration("Invalid Codex executable path"));
     }
@@ -173,10 +182,7 @@ fn shim_source(engine: &Path) -> Result<String, AgentError> {
             .iter()
             .map(|flag| format!(" -c {}", quote(flag)))
             .collect::<String>();
-        Ok(format!(
-            "#!/bin/sh\nexec {} \"$@\"{flags}\n",
-            quote(&engine)
-        ))
+        Ok(format!("#!/bin/sh\nexec {} \"$@\"{flags}\n", quote(engine)))
     }
 }
 
@@ -378,9 +384,54 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_shim_does_not_emit_an_extended_path_for_cmd() {
-        let source = shim_source(Path::new(r"\\?\C:\Program Files\Codex\codex.exe"))
-            .expect("valid Windows Codex path");
-        assert!(source.contains(r#""C:\Program Files\Codex\codex.exe""#));
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("Codex engine.exe");
+        std::fs::write(&file, b"").unwrap();
+        let engine = file.canonicalize().unwrap();
+        let source = shim_source(&engine).expect("valid Windows Codex path");
+        assert!(
+            source.contains(
+                &strip_windows_extended_prefix(engine.to_str().unwrap()).replace('%', "%%")
+            )
+        );
         assert!(!source.contains(r"\\?\"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_launcher_rejects_paths_without_an_equivalent_batch_spelling() {
+        assert!(shim_source(Path::new(r"\\?\Volume{fixture}\codex.exe")).is_err());
+        let directory = tempfile::tempdir().unwrap();
+        let engine = directory.path().join("codex.exe");
+        std::fs::write(&engine, b"").unwrap();
+        // A trailing dot is significant for verbatim paths but trimmed by Win32.
+        let alias = directory.path().canonicalize().unwrap().join("codex.exe.");
+        assert!(shim_source(&alias).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_launcher_runs_the_canonical_engine_with_startup_restrictions() {
+        use std::os::windows::process::CommandExt as _;
+        use std::process::Command;
+        use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+
+        let directory = tempfile::tempdir().unwrap();
+        let engine = directory.path().join("Codex %PATH% !.exe");
+        // Use cmd's echo as a stand-in for the engine so the test observes its arguments.
+        std::fs::copy(std::env::var_os("ComSpec").unwrap(), &engine).unwrap();
+        let engine = engine.canonicalize().unwrap();
+        let shim = directory.path().join("codex.cmd");
+        std::fs::write(&shim, shim_source(&engine).unwrap()).unwrap();
+        let output = Command::new(shim)
+            .args(["/d", "/c", "echo", "app-server"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", output.status);
+        let args = String::from_utf8(output.stdout).unwrap();
+        assert!(args.starts_with("app-server "));
+        assert!(args.contains("features.plugins=false"));
+        assert!(args.contains("features.shell_tool=false"));
     }
 }

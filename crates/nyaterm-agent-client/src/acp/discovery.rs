@@ -32,12 +32,19 @@ pub fn resolve(executable: &str) -> Result<PathBuf, AgentError> {
         }
         roots
     };
+    resolve_in(name, &roots)
+}
+
+fn resolve_in(name: &str, roots: &[PathBuf]) -> Result<PathBuf, AgentError> {
+    // npm puts a Unix shell script beside its Windows launcher. Prefer the
+    // Windows executables for bare names without changing PATH precedence.
+    let extensions: &[&str] = match (cfg!(windows), Path::new(name).extension()) {
+        (true, None) => &[".exe", ".cmd", ""],
+        (true, Some(_)) => &["", ".exe", ".cmd"],
+        (false, _) => &[""],
+    };
     for root in roots {
-        for extension in if cfg!(windows) {
-            &["", ".exe", ".cmd"][..]
-        } else {
-            &[""][..]
-        } {
+        for extension in extensions {
             let candidate = root.join(format!("{name}{extension}"));
             if candidate.is_file() {
                 return std::fs::canonicalize(candidate).map_err(|_| AgentError::Missing);
@@ -248,4 +255,35 @@ pub fn codex_engine(adapter: &Path, cancel: &AtomicBool) -> Result<PathBuf, Agen
         return Err(AgentError::UnsupportedVersion);
     }
     Ok(engine)
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::resolve_in;
+
+    #[test]
+    fn bare_adapter_names_prefer_windows_launchers_in_the_first_matching_directory() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let roots = [first.path().to_owned(), second.path().to_owned()];
+        let script = first.path().join("codex-acp");
+        let cmd = first.path().join("codex-acp.cmd");
+        let exe = first.path().join("codex-acp.exe");
+        std::fs::write(&script, b"#!/bin/sh\n").unwrap();
+        std::fs::write(&cmd, b"").unwrap();
+        std::fs::write(second.path().join("codex-acp.exe"), b"").unwrap();
+        assert_eq!(
+            resolve_in("codex-acp", &roots).unwrap(),
+            cmd.canonicalize().unwrap()
+        );
+        std::fs::write(&exe, b"").unwrap();
+        assert_eq!(
+            resolve_in("codex-acp", &roots).unwrap(),
+            exe.canonicalize().unwrap()
+        );
+        assert_eq!(
+            resolve_in("codex-acp.cmd", &roots).unwrap(),
+            cmd.canonicalize().unwrap()
+        );
+    }
 }
