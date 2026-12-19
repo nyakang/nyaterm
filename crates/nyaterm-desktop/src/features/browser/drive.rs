@@ -6,6 +6,7 @@
 //! own compositor, so unlike a remote framebuffer there is nothing to push while
 //! it sits still — and a hidden tab sends nothing at all.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -14,14 +15,13 @@ use gpui::{Context, Window};
 use nyaterm_browser::{
     BrowserCommand, BrowserHelper, PROTOCOL_VERSION, PhysicalRect, SpawnOptions,
 };
-#[cfg(windows)]
 use nyaterm_ui::NyaDialogWindowExt as _;
 use raw_window_handle::RawWindowHandle;
 use rust_i18n::t;
 
 use crate::features::NyaTermApp;
 use crate::features::browser::{BrowserFeature, BrowserTab};
-use crate::models::WorkspaceTabId;
+use crate::models::{TerminalWindowNode, WorkspaceTabId};
 
 /// Initial surface size used before the first layout pass reports real bounds.
 const PLACEHOLDER_BOUNDS: PhysicalRect = PhysicalRect::new(0, 0, 1024, 720);
@@ -33,7 +33,6 @@ const PLACEHOLDER_BOUNDS: PhysicalRect = PhysicalRect::new(0, 0, 1024, 720);
 /// explicit failure; only a user retry may start another credential read.
 const CREDENTIAL_WAIT_LIMIT: Duration = Duration::from_secs(5);
 
-#[cfg(any(windows, test))]
 #[derive(Clone, PartialEq, Eq)]
 struct SurfaceContext {
     active: Option<String>,
@@ -42,7 +41,6 @@ struct SurfaceContext {
     scale_milli: u32,
 }
 
-#[cfg(any(windows, test))]
 #[derive(Default)]
 pub(super) struct SurfaceSchedule {
     context: Option<SurfaceContext>,
@@ -50,7 +48,6 @@ pub(super) struct SurfaceSchedule {
     pending: Option<(u64, bool)>,
 }
 
-#[cfg(any(windows, test))]
 impl SurfaceSchedule {
     fn request(&mut self, context: SurfaceContext, force: bool) -> Option<(u64, bool)> {
         let changed = self.context.as_ref() != Some(&context);
@@ -82,8 +79,21 @@ impl SurfaceSchedule {
 }
 
 impl NyaTermApp {
+    /// Whether something the page cannot paint under currently covers it.
+    ///
+    /// The page is a native child window on every platform, so it sits above
+    /// everything GPUI itself paints. The desktop hides it while a dialog, a
+    /// popup, or an overlay such as quick switch is up instead of trying to
+    /// paint over it.
+    pub(in crate::features) fn browser_surface_obscured(
+        &mut self,
+        dialog: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        dialog || self.root_overlay_visibility(cx).obscures_native_surface()
+    }
+
     /// Root state changes and layout changes share one pending foreground drive.
-    #[cfg(windows)]
     pub(in crate::features) fn schedule_browser_surface_sync(
         &mut self,
         window: &mut Window,
@@ -92,8 +102,7 @@ impl NyaTermApp {
         self.request_browser_surface_sync(window, false, cx);
     }
 
-    #[cfg(windows)]
-    pub(super) fn request_browser_surface_sync(
+    pub(in crate::features) fn request_browser_surface_sync(
         &mut self,
         window: &mut Window,
         force: bool,
@@ -114,10 +123,11 @@ impl NyaTermApp {
         });
         let dialog =
             window.has_active_nya_dialog(cx) || nyaterm_ui::nya_popup_is_active(window, cx);
+        let obscured = self.browser_surface_obscured(dialog, cx);
         let context = SurfaceContext {
             active,
             visible: window.is_visible() && browser_active,
-            obscured: self.native_rdp_overlay_state(dialog, cx).obscured,
+            obscured,
             scale_milli: (window.scale_factor() * 1000.).round().clamp(100., 5000.) as u32,
         };
         let Some((token, urgent)) = self.browser.surface_schedule.request(context, force) else {
@@ -138,7 +148,6 @@ impl NyaTermApp {
         }
     }
 
-    #[cfg(windows)]
     fn apply_browser_surface_sync(
         &mut self,
         token: u64,
@@ -152,7 +161,7 @@ impl NyaTermApp {
         // that was closed, switched away from, or covered in the meantime.
         let dialog =
             window.has_active_nya_dialog(cx) || nyaterm_ui::nya_popup_is_active(window, cx);
-        let obscured = self.native_rdp_overlay_state(dialog, cx).obscured;
+        let obscured = self.browser_surface_obscured(dialog, cx);
         if self.drive_browser_tabs(window, obscured, cx) {
             cx.notify();
         }
@@ -253,16 +262,38 @@ impl NyaTermApp {
         }
     }
 
+    /// Workspace tab keys whose content is on screen right now.
+    ///
+    /// A split paints one tab per leaf and a zoomed pane paints only its own,
+    /// so the focused tab is not the only one that has to be shown: a page in
+    /// the pane the user is not typing into is still visible. A session tab the
+    /// shell hides is not on screen even when it is its leaf's active tab.
+    fn displayed_workspace_tabs(&self) -> HashSet<String> {
+        if self.shell.pane_focus_mode() {
+            return self.active_workspace_tab().into_iter().collect();
+        }
+        let Some(root) = self.shell.terminal_window_tree_ref() else {
+            return self.active_workspace_tab().into_iter().collect();
+        };
+        let mut keys = HashSet::new();
+        collect_displayed_tab_keys(root, &mut keys);
+        keys.retain(|key| match WorkspaceTabId::from_layout_key(key) {
+            WorkspaceTabId::Session(id) => !self.shell.session_tab_is_hidden(&id),
+            _ => true,
+        });
+        keys
+    }
+
     /// Ensures every tab has a live helper and a correct viewport.
     ///
-    /// Driven from the shared frame event on every platform that hosts a
-    /// webview; Wayland builds never call it, so the driver is kept
-    /// type-checked there without being reachable.
+    /// Driven from the shared frame event on every platform that can parent a
+    /// native webview. A Wayland build has no parent handle, so the call
+    /// returns immediately there, but the driver stays type-checked.
     #[cfg_attr(
         not(any(windows, target_os = "macos", target_os = "linux")),
         allow(
             dead_code,
-            reason = "the native frame hook is Windows-only; keep the driver type-checked elsewhere"
+            reason = "platforms without native children never reach the surface driver"
         )
     )]
     pub(in crate::features) fn drive_browser_tabs(
@@ -289,6 +320,10 @@ impl NyaTermApp {
         let scale_milli = (window.scale_factor() * 1000.).round().clamp(100., 5000.) as u32;
         let window_visible = window.is_visible() && !obscured;
         let active = self.active_workspace_tab();
+        // A split paints one tab per pane, so being on screen is not the same
+        // as being focused: the page in the pane the user is not typing into
+        // still has to be shown.
+        let displayed = self.displayed_workspace_tabs();
         let wake = self.browser.wake_handle();
         let shutting_down = self.browser.shutting_down;
 
@@ -296,17 +331,35 @@ impl NyaTermApp {
         let mut dirty = false;
         let mut pending_commands = Vec::new();
         // Shortcuts taken from the page are acted on after the loop: switching
-        // or closing a tab mutates the very map being iterated.
-        let mut shortcuts: Vec<(u32, u32)> = Vec::new();
+        // or closing a tab mutates the very map being iterated. The owning tab
+        // travels with the key so the keyboard can be taken back from that page.
+        let revision = crate::shortcuts::keymap_revision(cx);
+        let mut shortcuts = Vec::new();
         for id in ids {
-            let visible = window_visible
-                && active.as_deref()
-                    == Some(WorkspaceTabId::Browser(id.clone()).layout_key().as_str());
+            let key = WorkspaceTabId::Browser(id.clone()).layout_key();
+            let is_focused = active.as_deref() == Some(key.as_str());
+            let visible = window_visible && displayed.contains(&key);
             let Some(tab) = self.browser.get_mut(&id) else {
                 continue;
             };
             let now = Instant::now();
-            shortcuts.extend(std::mem::take(&mut tab.pending_accelerators));
+            if !is_focused {
+                tab.focus_pending = false;
+            }
+            let pending = std::mem::take(&mut tab.pending_accelerators);
+            if is_focused
+                && visible
+                && tab.visible
+                && tab.error.is_none()
+                && tab.helper.is_some()
+                && (!tab.accelerator_policy_supported || tab.accelerators_revision == revision)
+            {
+                shortcuts.extend(
+                    pending
+                        .into_iter()
+                        .map(|(key, modifiers)| (id.clone(), tab.instance, key, modifiers)),
+                );
+            }
             // Do not silently downgrade an unanswered credential read to an
             // unauthenticated navigation.
             if tab.credentials_pending
@@ -348,8 +401,14 @@ impl NyaTermApp {
                         tab.navigation = 0;
                         tab.initialized = false;
                         tab.credentials_sent = false;
+                        // A new helper advertises its own capabilities.
+                        tab.focus_release_supported = false;
+                        tab.accelerator_policy_supported = false;
+                        tab.accelerators_revision = u64::MAX;
                         tab.sync.forget();
                         tab.evicted = false;
+                        // A new page has no keyboard until something focuses it.
+                        tab.keyboard = false;
                         dirty = true;
                     }
                     Err(nyaterm_browser::HelperError::Budget) => {}
@@ -396,6 +455,16 @@ impl NyaTermApp {
                 .map(|_| BrowserCommand::SetZoom {
                     factor: tab.zoom_factor(),
                 });
+            // The helper owns the keyboard once the page is focused, so it has
+            // to know which combinations belong to the application. Resend on
+            // every keymap rebuild. An empty set is meaningful (hand every key
+            // back to the page), but a helper that has not advertised the
+            // capability never sees the foreign command.
+            let accelerators = (tab.accelerator_policy_supported
+                && tab.accelerators_revision != revision)
+                .then(|| BrowserCommand::SetAccelerators {
+                    keys: crate::shortcuts::browser_accelerators(cx),
+                });
             // Event-driven: `plan_surface` returns `None` on every frame that
             // changed nothing, which is the whole point of not copying the
             // remote-desktop frame driver.
@@ -403,9 +472,37 @@ impl NyaTermApp {
             let surface =
                 BrowserFeature::plan_surface(tab, scale_milli, visible && tab.error.is_none(), now);
             dirty |= was_visible != tab.visible;
-            let commands: Vec<BrowserCommand> = credentials
+            // Whether the page should own the keyboard is a separate question
+            // from whether it is on screen: two panes are visible at once and
+            // exactly one of them takes keystrokes.
+            let keyboard = next_page_keyboard(
+                is_focused && !obscured && tab.error.is_none(),
+                tab.visible,
+                tab.keyboard,
+            );
+            let had_keyboard = std::mem::replace(&mut tab.keyboard, keyboard);
+            // A page that stops owning the keys must hand the platform keyboard
+            // back before the pane in front of the user starts receiving them.
+            let blur = tab.focus_release(had_keyboard, keyboard);
+            // The host's handover is cross-thread and loses against a page that
+            // keeps its container on screen: WebView2 hands the focus straight
+            // back, so the pane the user just clicked stays deaf and the keys
+            // keep landing in the page's own input. The application thread can
+            // always move the keyboard to its own window, so it does that as
+            // well instead of trusting the helper alone. macOS runs the page
+            // in process and answers `Blur` on the main queue, so the same
+            // synchronous move is what closes the window between a pane switch
+            // and the next keystroke.
+            #[cfg(any(windows, target_os = "macos"))]
+            if had_keyboard && !keyboard {
+                focus_browser_chrome(window);
+            }
+            let focus = tab.pending_focus_command();
+            let commands: Vec<BrowserCommand> = blur
                 .into_iter()
+                .chain(credentials)
                 .chain(initialize)
+                .chain(accelerators)
                 .chain(zoom)
                 .chain(surface.into_iter().flat_map(|state| {
                     let bounds = BrowserCommand::SetBounds { rect: state.rect };
@@ -420,6 +517,7 @@ impl NyaTermApp {
                         [visibility, bounds]
                     }
                 }))
+                .chain(focus)
                 .collect();
             if commands.is_empty() {
                 continue;
@@ -441,9 +539,17 @@ impl NyaTermApp {
             for command in commands {
                 let credentials = matches!(command, BrowserCommand::SetCredentials { .. });
                 let initialize = matches!(command, BrowserCommand::Initialize { .. });
+                let policy = matches!(command, BrowserCommand::SetAccelerators { .. });
+                let focus = matches!(command, BrowserCommand::Focus);
                 if helper.send(command).is_err() {
                     delivered = false;
                     break;
+                }
+                if policy {
+                    tab.accelerators_revision = revision;
+                }
+                if focus {
+                    tab.focus_pending = false;
                 }
                 tab.credentials_sent |= credentials;
                 tab.initialized |= initialize;
@@ -455,23 +561,83 @@ impl NyaTermApp {
         // A page with focus owns the keyboard, so these arrive here instead of
         // the keymap. Running the same actions keeps the shortcut behaving the
         // same whether a terminal or a web console is in front.
-        for (key, modifiers) in shortcuts {
-            let shift = modifiers & nyaterm_browser::protocol::modifier::SHIFT != 0;
-            match key {
-                // VK_TAB
-                0x09 => {
-                    self.select_relative_session(if shift { -1 } else { 1 }, cx);
-                    self.focus_active_workspace_surface(window, cx);
+        for (id, instance, key, modifiers) in shortcuts {
+            // Each action can switch tabs, open a modal, or replace the helper.
+            // Recheck ownership even for consecutive keys in the same batch.
+            if !window.is_visible()
+                || obscured
+                || !shortcut_source_is_active(&id, self.active_workspace_tab().as_deref())
+                || revision != crate::shortcuts::keymap_revision(cx)
+                || window.has_active_nya_dialog(cx)
+                || nyaterm_ui::nya_popup_is_active(window, cx)
+                || self.root_overlay_visibility(cx).blocks_workspace_focus()
+            {
+                continue;
+            }
+            let Some(tab) = self
+                .browser
+                .get(&id)
+                .filter(|tab| tab.instance == instance && tab.visible && tab.helper.is_some())
+            else {
+                continue;
+            };
+            let legacy = !tab.accelerator_policy_supported;
+            // The helper took this combination from the page because it is in
+            // the application's owned set. Resolve it through the same keymap a
+            // terminal key would use, so a rebound shortcut runs its configured
+            // action here too. A combination unbound by a concurrent keymap
+            // rebuild is dropped rather than guessed.
+            if let Some(invocation) =
+                crate::shortcuts::resolve_accelerator(key, modifiers, legacy, cx)
+            {
+                self.execute_shortcut_invocation(invocation, window, cx);
+                // An in-place command (zoom, layout, etc.) leaves typing in
+                // the page. Release only when the action actually takes focus.
+                if !shortcut_source_is_active(&id, self.active_workspace_tab().as_deref())
+                    || window.has_active_nya_dialog(cx)
+                    || nyaterm_ui::nya_popup_is_active(window, cx)
+                    || self.root_overlay_visibility(cx).blocks_workspace_focus()
+                {
+                    let active = self.active_workspace_tab();
+                    self.browser.release_keyboards_except(active.as_deref());
+                    focus_browser_chrome(window);
+                    break;
                 }
-                // VK_W
-                0x57 => self.close_active_session(window, cx),
-                _ => {}
             }
         }
         if dirty {
             cx.notify();
         }
         dirty
+    }
+}
+
+fn shortcut_source_is_active(id: &str, active: Option<&str>) -> bool {
+    active.and_then(WorkspaceTabId::browser_id) == Some(id)
+}
+
+/// Whether the page should own the platform keyboard after this layout pass.
+///
+/// A split shows two panes at once and exactly one of them takes keystrokes,
+/// so focus — not visibility — decides. A minimised window
+/// keeps whatever answer it had: nothing else can take the keys then, and
+/// restoring the window must not need a click in the page.
+fn next_page_keyboard(is_focused: bool, window_visible: bool, had_keyboard: bool) -> bool {
+    is_focused && (window_visible || had_keyboard)
+}
+
+/// Collects the active tab of every leaf, which is what each pane paints.
+fn collect_displayed_tab_keys(node: &TerminalWindowNode, keys: &mut HashSet<String>) {
+    match node {
+        TerminalWindowNode::Leaf { active_tab_id, .. } => {
+            if let Some(id) = active_tab_id.as_deref() {
+                keys.insert(id.to_string());
+            }
+        }
+        TerminalWindowNode::Split { first, second, .. } => {
+            collect_displayed_tab_keys(first, keys);
+            collect_displayed_tab_keys(second, keys);
+        }
     }
 }
 
@@ -551,9 +717,9 @@ fn launch_helper(
 
 /// Takes keyboard focus back from the page's native child window.
 ///
-/// The webview is a real HWND, so Windows delivers keystrokes to it even after
-/// GPUI focuses one of its own inputs. Without this, typing an address or a
-/// search term lands in the page and the field looks broken.
+/// The webview is a real native view, so the platform delivers keystrokes to it
+/// even after GPUI focuses one of its own inputs. Without this, typing an
+/// address or a search term lands in the page and the field looks broken.
 pub(in crate::features) fn focus_browser_chrome(window: &Window) {
     #[cfg(windows)]
     {
@@ -565,15 +731,45 @@ pub(in crate::features) fn focus_browser_chrome(window: &Window) {
             }
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        // The page is a subview of this window rather than a separate process,
+        // so the keyboard comes back synchronously: making the content view the
+        // first responder is the macOS form of `SetFocus`. A click in the
+        // page's input box takes the responder without the application seeing a
+        // press, so the bookkeeping that gates the protocol `Blur` can be
+        // behind reality and must not be the only path here.
+        if let Some(parent) = parent_window_handle(window) {
+            focus_application_view(parent);
+        }
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         let _ = window;
     }
 }
 
+/// Claims the window's keyboard for the application's own view.
+#[cfg(target_os = "macos")]
+fn focus_application_view(ns_view: u64) {
+    use objc2_app_kit::{NSResponder, NSView};
+
+    if objc2::MainThreadMarker::new().is_none() {
+        return;
+    }
+    // SAFETY: the handle is the live content view reported by
+    // `RawWindowHandle::AppKit` for this window, and AppKit runs on the main
+    // thread, which the marker above just confirmed.
+    let view: &NSView = unsafe { &*(ns_view as *const NSView) };
+    let Some(window) = view.window() else {
+        return;
+    };
+    window.makeFirstResponder(Some(view as &NSResponder));
+}
+
 #[cfg(test)]
 mod scheduling_tests {
-    use crate::features::browser::drive::{SurfaceContext, SurfaceSchedule};
+    use crate::features::browser::drive::{SurfaceContext, SurfaceSchedule, next_page_keyboard};
 
     fn visible() -> SurfaceContext {
         SurfaceContext {
@@ -582,6 +778,42 @@ mod scheduling_tests {
             obscured: false,
             scale_milli: 1000,
         }
+    }
+
+    #[test]
+    fn queued_shortcuts_cannot_follow_a_tab_switch() {
+        use crate::models::WorkspaceTabId;
+        let key = WorkspaceTabId::Browser("source".into()).layout_key();
+        assert!(super::shortcut_source_is_active("source", Some(&key)));
+        for other in [
+            WorkspaceTabId::Browser("other".into()),
+            WorkspaceTabId::Session("source".into()),
+        ] {
+            assert!(!super::shortcut_source_is_active(
+                "source",
+                Some(&other.layout_key())
+            ));
+        }
+        assert!(!super::shortcut_source_is_active("source", None));
+    }
+
+    #[test]
+    fn only_the_focused_pane_owns_the_keyboard() {
+        // The focused pane with a window on screen takes the keys.
+        assert!(next_page_keyboard(true, true, false));
+        // A split keeps the other pane on screen without the keys.
+        assert!(!next_page_keyboard(false, true, true));
+        assert!(!next_page_keyboard(false, true, false));
+    }
+
+    #[test]
+    fn a_minimised_window_keeps_the_keyboard_in_its_page() {
+        // Minimising hides the pane while the page stays focused. Nothing else
+        // can take the keys during that time, and restoring the window must keep
+        // typing in the page instead of requiring a click.
+        assert!(next_page_keyboard(true, false, true));
+        // A page that never had the keyboard does not gain it from being hidden.
+        assert!(!next_page_keyboard(true, false, false));
     }
 
     #[test]

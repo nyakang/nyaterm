@@ -59,6 +59,11 @@ pub(in crate::features) struct OverlayFlags {
     quick_variable_open: bool,
     activity_menu_open: bool,
     modal_child_open: bool,
+    /// A dragged tab is previewing a dock zone over a pane.
+    ///
+    /// The preview is painted by this window, so a native page below it has to
+    /// step aside for the duration of the drag.
+    tab_dock_drop_open: bool,
     #[cfg(windows)]
     header_menu_open: bool,
     #[cfg(windows)]
@@ -68,8 +73,20 @@ pub(in crate::features) struct OverlayFlags {
 }
 
 impl OverlayFlags {
+    /// Whether an overlay has to hide a native child painted in this window.
+    ///
+    /// This is [`Self::blocks_workspace_focus`] without the inline suggestion
+    /// popups. Those are anchored to the terminal caret, take no workspace
+    /// focus, and are usually nowhere near a page, so stepping the page aside
+    /// for them makes it blink away on every keystroke and come back when the
+    /// popup closes.
     pub(in crate::features) fn obscures_native_surface(self) -> bool {
-        self.blocks_workspace_focus()
+        Self {
+            command_suggestions_open: false,
+            credential_suggestions_open: false,
+            ..self
+        }
+        .blocks_workspace_focus()
     }
 
     pub(in crate::features) fn blocks_workspace_focus(self) -> bool {
@@ -99,6 +116,7 @@ impl OverlayFlags {
             quick_variable_open,
             activity_menu_open,
             modal_child_open,
+            tab_dock_drop_open,
             #[cfg(windows)]
             header_menu_open,
             #[cfg(windows)]
@@ -131,6 +149,7 @@ impl OverlayFlags {
             quick_variable_open,
             activity_menu_open,
             modal_child_open,
+            tab_dock_drop_open,
             #[cfg(windows)]
             header_menu_open,
             #[cfg(windows)]
@@ -940,12 +959,60 @@ impl NyaTermApp {
             quick_variable_open: self.commands.quick_variable_prompt().is_some(),
             activity_menu_open: self.shell.activity_bar_context_menu().is_some(),
             modal_child_open: self.modal_child_window_is_open_or_pending(),
+            tab_dock_drop_open: self.shell.terminal_window_drop_active(),
             #[cfg(windows)]
             header_menu_open: self.shell.header_status_menu_is_open(),
             #[cfg(windows)]
             open_tabs_menu_open: self.shell.open_tabs_menu_is_open(),
             #[cfg(windows)]
             new_session_menu_open: self.shell.new_session_menu_is_open(),
+        }
+    }
+
+    /// Puts the keyboard back in the application on any press it receives.
+    ///
+    /// A native child window - a page, an RDP or VNC surface - keeps the
+    /// platform keyboard focus even when the press lands on the application's
+    /// own pixels: no window system moves focus off a focused child because its
+    /// parent was clicked. The pane the user just clicked then receives nothing
+    /// and every keystroke keeps landing in the page's own input box.
+    ///
+    /// The listener has to be registered while an element paints, and GPUI only
+    /// delivers a press to it when the press was the application's own: one a
+    /// native child received is dispatched with `native_child_dispatch` and
+    /// skipped here, so a page being clicked in cannot lose the keyboard to it.
+    fn keyboard_press_probe(cx: &mut Context<Self>) -> impl IntoElement {
+        let app = cx.weak_entity();
+        canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                let app = app.clone();
+                window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
+                    if !phase.bubble() {
+                        return;
+                    }
+                    let _ = app.update(cx, |this, cx| {
+                        this.reclaim_keyboard_from_native_children(window, cx);
+                    });
+                });
+            },
+        )
+        .absolute()
+        .inset_0()
+    }
+
+    fn reclaim_keyboard_from_native_children(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let focused = self.active_workspace_tab();
+        // The page the press belongs to is the one whose pane is focused; every
+        // other page has to hand the keyboard back.
+        let released = self.browser.release_keyboards_except(focused.as_deref());
+        crate::features::browser::focus_browser_chrome(window);
+        if released {
+            cx.notify();
         }
     }
 
@@ -1023,6 +1090,7 @@ impl NyaTermApp {
         self.schedule_mcp_approval_dialog(window, cx);
 
         content
+            .child(Self::keyboard_press_probe(cx))
             .when(overlay.tab_actions_open, |this| {
                 this.child(regional_overlay_layer(
                     "tab-actions-input-layer",
@@ -1514,7 +1582,6 @@ impl Render for NyaTermApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         nyaterm_ui::sizing::publish_window_metrics(window, self.effective_ui_metrics(), cx);
         self.reconcile_spice_pointer(window, cx);
-        #[cfg(windows)]
         self.schedule_browser_surface_sync(window, cx);
         self.sync_android_visibility(window, cx);
         for texture in self.android.retired_textures.drain(..) {
@@ -1619,7 +1686,61 @@ mod tests {
     use crate::entities::{OverlayStore, StartupRestoreStore, UiStoreHandles};
     use crate::models::{SessionLaunchConfig, SessionRuntimeMetadata, TabDockEdge, TabDockZone};
 
-    use super::{fit_wallpaper_tile_size, wallpaper_tile_grid};
+    use super::{OverlayFlags, fit_wallpaper_tile_size, wallpaper_tile_grid};
+
+    #[test]
+    fn an_inline_suggestion_popup_does_not_hide_a_native_surface() {
+        // The completion and credential popups are anchored to the terminal
+        // caret and take no workspace focus. Blanking a page for them makes it
+        // disappear on every keystroke and come back when the popup closes.
+        let completion = OverlayFlags {
+            command_suggestions_open: true,
+            ..OverlayFlags::default()
+        };
+        assert!(completion.blocks_workspace_focus());
+        assert!(!completion.obscures_native_surface());
+
+        let credentials = OverlayFlags {
+            credential_suggestions_open: true,
+            ..OverlayFlags::default()
+        };
+        assert!(credentials.blocks_workspace_focus());
+        assert!(!credentials.obscures_native_surface());
+
+        // A real overlay still steps the page aside, even with a popup open.
+        let dialog_behind_a_popup = OverlayFlags {
+            command_suggestions_open: true,
+            locked: true,
+            ..OverlayFlags::default()
+        };
+        assert!(dialog_behind_a_popup.obscures_native_surface());
+    }
+
+    #[test]
+    fn a_dock_preview_hides_the_native_surface_under_it() {
+        use crate::features::test_support::app_with_visible_local_session;
+        use crate::models::TabDockZone;
+        use nyaterm_core::test_support::TestTempDir;
+        let root = TestTempDir::new("nyaterm-dock-preview-overlay");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, root.path(), "local");
+        app.update(&mut cx, |app, cx| {
+            assert!(!app.root_overlay_visibility(cx).obscures_native_surface());
+            // A page hosted as a native child cannot be painted over, so the
+            // drop preview drawn above it would be invisible. The zone holder
+            // only needs to name a leaf for this question.
+            assert!(
+                app.shell
+                    .set_terminal_window_drop("leaf-a".into(), TabDockZone::Center)
+            );
+            assert!(app.shell.terminal_window_drop_active());
+            assert!(app.root_overlay_visibility(cx).obscures_native_surface());
+            // Moving off the pane, dropping, or cancelling brings the page back.
+            assert!(app.shell.clear_terminal_window_drop());
+            assert!(!app.root_overlay_visibility(cx).obscures_native_surface());
+        });
+    }
 
     #[test]
     fn paste_review_and_terminal_actions_share_the_overlay_snapshot() {

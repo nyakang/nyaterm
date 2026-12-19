@@ -352,6 +352,14 @@ impl ShellFeatureState {
             .map(|(_, zone)| *zone)
     }
 
+    /// Whether a dragged tab is previewing a dock zone anywhere in the window.
+    ///
+    /// The preview is painted by this window, so anything hosting a native
+    /// child surface has to step aside while it is up.
+    pub(in crate::features) fn terminal_window_drop_active(&self) -> bool {
+        self.workspace.windows.drop.is_some()
+    }
+
     pub(in crate::features) fn set_terminal_window_drop(
         &mut self,
         leaf_id: String,

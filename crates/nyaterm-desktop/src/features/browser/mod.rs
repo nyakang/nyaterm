@@ -29,7 +29,8 @@ use nyaterm_core::runtime::wake::{ANY_INTEREST, EventWake};
 use nyaterm_ui::NyaInputState;
 
 use nyaterm_browser::{
-    BrowserEvent, BrowserHelper, DEFAULT_HEARTBEAT, PhysicalRect, SurfaceState, SurfaceSync,
+    BrowserCommand, BrowserEvent, BrowserHelper, DEFAULT_HEARTBEAT, PhysicalRect, SurfaceState,
+    SurfaceSync,
 };
 use nyaterm_core::browser::BrowserOpenMode;
 
@@ -115,8 +116,19 @@ pub(crate) struct BrowserTab {
     pub sync: SurfaceSync,
     /// Last rectangle reported by the layout, in physical pixels.
     pub rect: PhysicalRect,
-    /// Whether the tab is the visible one right now.
+    /// Whether the tab is on screen right now.
+    ///
+    /// A split shows one tab per pane, so this is not the same as being the
+    /// focused tab: a page in the pane the user is not typing into is still
+    /// visible and still has to paint.
     pub visible: bool,
+    /// Whether the page currently owns the platform keyboard.
+    ///
+    /// Distinct from `visible` for the same reason: two panes are on screen at
+    /// once, and only one of them receives keystrokes.
+    pub keyboard: bool,
+    /// Explicit activation waits until the page has a visible native surface.
+    pub focus_pending: bool,
     pub loading: bool,
     /// How much of the current load has finished, `0.0`..=`1.0`.
     ///
@@ -175,6 +187,17 @@ pub(crate) struct BrowserTab {
     /// Whether the running helper can accept a one-time certificate exception.
     /// Linux defaults to `false` until the helper advertises support.
     pub certificate_exception_supported: bool,
+    /// Whether the running helper can take the keyboard focus back out of the
+    /// page. A helper that does not advertise this keeps the Win32 focus in its
+    /// webview after the tab is hidden, so the command must not be sent to it.
+    pub focus_release_supported: bool,
+    /// Whether the running helper accepts `SetAccelerators`. An older helper
+    /// treats an unknown command as fatal, so the policy is only sent when the
+    /// capability is advertised in `Ready`.
+    pub accelerator_policy_supported: bool,
+    /// The keymap revision last sent to the running helper. Keymap rebuilds
+    /// bump the revision so a rebound shortcut reaches an already-open tab.
+    pub accelerators_revision: u64,
     /// Identity and secret the page is signed in with, resolved from the
     /// connection. `None` means "the page has no credentials to answer with".
     pub credentials: Option<BrowserCredentials>,
@@ -232,6 +255,8 @@ impl BrowserTab {
             sync: SurfaceSync::new(DEFAULT_HEARTBEAT),
             rect: PhysicalRect::default(),
             visible: false,
+            keyboard: false,
+            focus_pending: false,
             loading: false,
             progress: 0.0,
             can_back: false,
@@ -253,6 +278,9 @@ impl BrowserTab {
             relay_failed: false,
             allow_invalid_certificates: false,
             certificate_exception_supported: false,
+            focus_release_supported: false,
+            accelerator_policy_supported: false,
+            accelerators_revision: u64::MAX,
             credentials: None,
             credentials_sent: false,
             credentials_pending: false,
@@ -350,6 +378,32 @@ impl BrowserTab {
     pub fn is_displayable(&self) -> bool {
         self.helper.is_some() && self.error.is_none() && !self.rect.is_empty()
     }
+
+    /// The driver appends this after bounds and visibility and clears the
+    /// request only after the command has been accepted by the helper.
+    fn pending_focus_command(&self) -> Option<BrowserCommand> {
+        (self.focus_pending && self.keyboard && self.visible && !self.rect.is_empty())
+            .then_some(BrowserCommand::Focus)
+    }
+
+    /// The focus release owed now that the page has stopped owning the keys.
+    ///
+    /// A webview is a real native child window, so the page holds the platform
+    /// keyboard focus while it is on screen — `Focus` puts it there and a click
+    /// in the page does too — and neither hiding the view nor focusing another
+    /// pane takes it back. The pane that has the keyboard then receives no
+    /// keystrokes at all, which reads as "typing stopped working". The release
+    /// is therefore keyed to the page losing the keyboard rather than to who
+    /// last asked for it.
+    ///
+    /// `had_keyboard` is the state before this frame's layout pass, which is
+    /// what makes the release happen once per switch instead of on every frame.
+    /// Minimising preserves ownership, while a modal overlay takes it back.
+    /// Only helpers advertising `focus_release` understand the command.
+    pub fn focus_release(&self, had_keyboard: bool, has_keyboard: bool) -> Option<BrowserCommand> {
+        (had_keyboard && !has_keyboard && self.focus_release_supported)
+            .then_some(BrowserCommand::Blur)
+    }
 }
 
 /// Every open browser tab, keyed by connection id.
@@ -363,7 +417,6 @@ pub(crate) struct BrowserFeature {
     /// Set once the shell starts shutting down: no new helpers are started, so a
     /// page cannot keep the process alive on the way out.
     pub shutting_down: bool,
-    #[cfg(windows)]
     surface_schedule: drive::SurfaceSchedule,
 }
 
@@ -375,7 +428,6 @@ impl Default for BrowserFeature {
             wake,
             wake_rx: Some(wake_rx),
             shutting_down: false,
-            #[cfg(windows)]
             surface_schedule: drive::SurfaceSchedule::default(),
         }
     }
@@ -411,6 +463,38 @@ impl BrowserFeature {
 
     pub fn get_mut(&mut self, id: &str) -> Option<&mut BrowserTab> {
         self.tabs.get_mut(id)
+    }
+
+    /// Takes the platform keyboard back from every page except `keep`.
+    ///
+    /// A press the application receives proves the keyboard belongs to the
+    /// application, not to a page: the webview never forwards its own presses.
+    /// Without this a page that took the keyboard with a click in its own input
+    /// box keeps it while another pane looks focused, so that pane receives
+    /// nothing and every keystroke lands in the page. Returns whether any page
+    /// had to give it back, which is when the caller has state to publish.
+    pub fn release_keyboards_except(&mut self, active_key: Option<&str>) -> bool {
+        let keep = active_key.and_then(WorkspaceTabId::browser_id);
+        let mut released = false;
+        for (id, tab) in self.tabs.iter_mut() {
+            if Some(id.as_str()) == keep {
+                continue;
+            }
+            tab.focus_pending = false;
+            if !tab.keyboard {
+                continue;
+            }
+            tab.keyboard = false;
+            released = true;
+            // A helper that did not advertise `focus_release` may treat an
+            // unknown command as fatal, so it is never sent one.
+            if tab.focus_release_supported
+                && let Some(helper) = tab.helper.as_ref()
+            {
+                let _ = helper.send(BrowserCommand::Blur);
+            }
+        }
+        released
     }
 
     pub fn is_empty(&self) -> bool {
@@ -483,7 +567,16 @@ impl BrowserFeature {
                     }
                     return true;
                 }
+                // A helper that started is the moment its capabilities are
+                // known, so every negotiated feature is read from `Ready` rather
+                // than assumed from the platform.
                 tab.certificate_exception_supported = supports_certificate_exception(&capabilities);
+                tab.focus_release_supported = capabilities.iter().any(|capability| {
+                    capability == nyaterm_browser::protocol::capability::FOCUS_RELEASE
+                });
+                tab.accelerator_policy_supported = capabilities.iter().any(|capability| {
+                    capability == nyaterm_browser::protocol::capability::ACCELERATOR_POLICY
+                });
                 tab.error = None;
                 true
             }
@@ -803,6 +896,86 @@ mod tests {
             assert!(tab.certificate.is_none());
         }
     }
+
+    #[test]
+    fn only_a_helper_that_advertises_focus_release_is_asked_to_blur() {
+        let mut tab = BrowserTab::new("test".into(), "https://10.11.5.69/".into());
+        assert!(!tab.focus_release_supported);
+        for (capabilities, expected) in [
+            (Vec::new(), false),
+            (
+                vec![nyaterm_browser::protocol::capability::FOCUS_RELEASE.to_string()],
+                true,
+            ),
+        ] {
+            BrowserFeature::apply_event(
+                &mut tab,
+                BrowserEvent::Ready {
+                    protocol: nyaterm_browser::PROTOCOL_VERSION,
+                    runtime: "test".into(),
+                    scale_milli: 1000,
+                    capabilities,
+                },
+            );
+            assert_eq!(tab.focus_release_supported, expected);
+        }
+    }
+
+    #[test]
+    fn accelerator_policy_is_only_sent_to_a_helper_that_advertises_it() {
+        let mut tab = BrowserTab::new("test".into(), "https://10.11.5.69/".into());
+        assert!(!tab.accelerator_policy_supported);
+        for (capabilities, expected) in [
+            (Vec::new(), false),
+            (
+                vec![nyaterm_browser::protocol::capability::ACCELERATOR_POLICY.to_string()],
+                true,
+            ),
+        ] {
+            BrowserFeature::apply_event(
+                &mut tab,
+                BrowserEvent::Ready {
+                    protocol: nyaterm_browser::PROTOCOL_VERSION,
+                    runtime: "test".into(),
+                    scale_milli: 1000,
+                    capabilities,
+                },
+            );
+            assert_eq!(tab.accelerator_policy_supported, expected);
+        }
+    }
+
+    #[test]
+    fn a_pane_that_stops_taking_keys_releases_the_keyboard_once() {
+        use nyaterm_browser::BrowserCommand;
+
+        let mut tab = BrowserTab::new("test".into(), "https://10.11.5.69/".into());
+        tab.focus_release_supported = true;
+
+        // A pane the user is typing into owns the keyboard: the page needs it.
+        assert_eq!(tab.focus_release(true, true), None);
+
+        // In a split the page can stay on screen while the keys move to the
+        // other pane, and a click in the page also takes the keyboard, so the
+        // release cannot depend on the application having sent `Focus` itself.
+        assert_eq!(tab.focus_release(true, false), Some(BrowserCommand::Blur));
+        // Once released there is nothing left to release on the following frames.
+        assert_eq!(tab.focus_release(false, false), None);
+
+        // A pane that never had the keyboard never had anything to release.
+        assert_eq!(tab.focus_release(false, false), None);
+    }
+
+    #[test]
+    fn a_helper_without_focus_release_is_never_sent_the_command() {
+        let mut tab = BrowserTab::new("test".into(), "https://10.11.5.69/".into());
+        assert!(!tab.focus_release_supported);
+
+        // An older helper treats an unknown command as fatal, so a pane that goes
+        // away is simply not released.
+        tab.visible = false;
+        assert_eq!(tab.focus_release(true, false), None);
+    }
 }
 
 #[cfg(test)]
@@ -815,6 +988,58 @@ mod preserved_tests {
         let mut tab = BrowserTab::new("switch".to_string(), "https://192.168.1.1/".to_string());
         tab.navigation = 1;
         tab
+    }
+
+    #[test]
+    fn focus_waits_for_a_visible_sized_page_and_is_cancelled_on_switch() {
+        let mut feature = BrowserFeature::default();
+        let page = feature.open("one", "one", "https://example.org/").unwrap();
+        page.focus_pending = true;
+        page.keyboard = true;
+        assert_eq!(page.pending_focus_command(), None);
+        page.visible = true;
+        assert_eq!(page.pending_focus_command(), None);
+        page.rect = PhysicalRect::new(0, 0, 640, 480);
+        assert_eq!(
+            page.pending_focus_command(),
+            Some(nyaterm_browser::BrowserCommand::Focus)
+        );
+        page.visible = false;
+        assert_eq!(page.pending_focus_command(), None);
+        feature.release_keyboards_except(Some("terminal"));
+        assert!(!feature.get("one").unwrap().focus_pending);
+    }
+
+    #[test]
+    fn a_press_elsewhere_takes_the_keyboard_back_from_a_page() {
+        let mut feature = BrowserFeature::default();
+        feature.open("one", "one", "https://10.11.5.69/");
+        feature.open("two", "two", "https://10.11.5.70/");
+        feature.get_mut("one").unwrap().keyboard = true;
+        feature.get_mut("two").unwrap().keyboard = false;
+
+        // The focused pane's page keeps the keyboard.
+        assert!(
+            !feature.release_keyboards_except(Some(
+                &WorkspaceTabId::Browser("one".into()).layout_key()
+            ))
+        );
+        assert!(feature.get("one").unwrap().keyboard);
+
+        // A press anywhere else belongs to the application, which a page never
+        // forwards, so the page in the other pane has to let go.
+        assert!(
+            feature.release_keyboards_except(Some(
+                &WorkspaceTabId::Browser("two".into()).layout_key()
+            ))
+        );
+        assert!(!feature.get("one").unwrap().keyboard);
+        // Releasing twice is not a second change to publish.
+        assert!(
+            !feature.release_keyboards_except(Some(
+                &WorkspaceTabId::Browser("two".into()).layout_key()
+            ))
+        );
     }
 
     #[test]
