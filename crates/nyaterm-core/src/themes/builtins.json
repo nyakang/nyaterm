@@ -1121,8 +1121,8 @@
   },
   {
     "id": "nya-modern-dark",
-    "name": "Nya Modern Dark",
-    "label": "Nya Modern D",
+    "name": "Nya Dark",
+    "label": "Nya Dark",
     "swatch": "#181818",
     "colors": {
       "bg": "#181818",
@@ -1177,8 +1177,8 @@
   },
   {
     "id": "nya-modern-light",
-    "name": "Nya Modern Light",
-    "label": "Nya Modern L",
+    "name": "Nya Light",
+    "label": "Nya Light",
     "swatch": "#F8F8F8",
     "colors": {
       "bg": "#F8F8F8",
