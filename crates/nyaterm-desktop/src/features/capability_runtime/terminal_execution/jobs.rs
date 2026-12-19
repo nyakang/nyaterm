@@ -130,6 +130,21 @@ impl TerminalJob {
         self.output.append(&text);
     }
 
+    // Both inline and background previews read a bounded page without consuming
+    // the stream or changing the output available to terminal_poll.
+    pub(super) fn output_preview(&self, max_lines: u16) -> (String, bool) {
+        if max_lines == 0 {
+            return (String::new(), false);
+        }
+        let Ok(page) = self.output.read(0, 64 * 1024) else {
+            return (String::new(), true);
+        };
+        (
+            page.data,
+            !self.output_complete || page.source_truncated || !page.eof,
+        )
+    }
+
     fn take_presentation_events(&mut self, id: &str) -> Vec<TerminalExecutionEvent> {
         let Some(presentation) = self.presentation.as_mut() else {
             return Vec::new();
@@ -154,14 +169,7 @@ impl TerminalJob {
         if self.finished.is_some() {
             let max_lines = presentation.max_lines;
             let step_index = presentation.step_index;
-            // A summary is bounded independently of the retained MCP output.
-            let page = (max_lines > 0)
-                .then(|| self.output.read(0, 64 * 1024).ok())
-                .flatten();
-            let source_truncated = !self.output_complete
-                || page
-                    .as_ref()
-                    .is_some_and(|page| page.source_truncated || !page.eof);
+            let (output, source_truncated) = self.output_preview(max_lines);
             let status = match self.status {
                 TerminalJobStatus::Completed => TerminalExecutionStatus::Completed,
                 TerminalJobStatus::Cancelled => TerminalExecutionStatus::Cancelled,
@@ -176,7 +184,7 @@ impl TerminalJob {
                 command: self.command.clone(),
                 step_index,
                 max_lines,
-                output: page.map_or_else(String::new, |page| page.data),
+                output,
                 exit_code: self.exit_code,
                 duration_ms: self
                     .ended_at_ms

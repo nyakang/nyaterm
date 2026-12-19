@@ -395,7 +395,6 @@ impl TerminalExecutionState {
         mut result: Result<TerminalExecuteResult, RpcError>,
         mut status: TerminalExecutionStatus,
     ) -> Option<TerminalExecutionCompletion> {
-        let mut event = None;
         if !self
             .tasks
             .get(session_id)
@@ -455,9 +454,10 @@ impl TerminalExecutionState {
                 },
             );
         }
+        let streaming = task.request.async_job && task.capture.is_some();
+        let mut partial_output = String::new();
+        let mut partial_truncated = false;
         if task.capture.is_some() || task.raw_capture.is_some() {
-            let mut partial_output = String::new();
-            let mut partial_truncated = false;
             if let Some(raw) = task.raw_capture.take() {
                 partial_truncated = raw.is_truncated();
                 let output = raw.into_output();
@@ -519,35 +519,6 @@ impl TerminalExecutionState {
                 value.output = nyaterm_terminal::recording_sanitizer::RecordingSanitizer::default()
                     .feed(&value.output);
             }
-            let (output, exit_code, truncated) = match &result {
-                Ok(value) => (
-                    value.output.clone(),
-                    value.exit_code,
-                    value.source_truncated,
-                ),
-                Err(error) => {
-                    if !partial_output.is_empty() {
-                        partial_output.push('\n');
-                    }
-                    partial_output.push_str(&error.message);
-                    (partial_output, None, partial_truncated)
-                }
-            };
-            if task.capture_started {
-                event = Some(TerminalExecutionEvent::Finished {
-                    id: id.into(),
-                    session_id: session_id.into(),
-                    source: task.request.source.clone(),
-                    command: task.request.command.clone(),
-                    step_index: task.step_index,
-                    max_lines: task.request.policy.max_lines,
-                    output,
-                    exit_code,
-                    duration_ms,
-                    source_truncated: truncated,
-                    status,
-                });
-            }
         }
         self.append_job_output(id, &recording_tail);
         self.finish_job(id, status, result.as_ref().ok(), &task.request);
@@ -556,6 +527,37 @@ impl TerminalExecutionState {
         {
             self.observe_late_job_end(id, code);
         }
+        let event = task.capture_started.then(|| {
+            let max_lines = task.request.policy.max_lines;
+            // Streaming captures keep the bytes in the job, leaving the marker
+            // result empty. Read the preview only after the final tail is stored.
+            let (mut output, source_truncated) = if streaming && let Some(job) = self.jobs.get(id) {
+                job.output_preview(max_lines)
+            } else if let Ok(value) = &result {
+                (value.output.clone(), value.source_truncated)
+            } else {
+                (partial_output, partial_truncated)
+            };
+            if let Err(error) = &result {
+                if !output.is_empty() && !output.ends_with('\n') {
+                    output.push('\n');
+                }
+                output.push_str(&error.message);
+            }
+            TerminalExecutionEvent::Finished {
+                id: id.into(),
+                session_id: session_id.into(),
+                source: task.request.source.clone(),
+                command: task.request.command.clone(),
+                step_index: task.step_index,
+                max_lines,
+                output,
+                exit_code: result.as_ref().ok().and_then(|value| value.exit_code),
+                duration_ms,
+                source_truncated,
+                status,
+            }
+        });
         if task.request.return_job
             && let Ok(value) = &mut result
         {
