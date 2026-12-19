@@ -7,8 +7,26 @@ use nyaterm_remote_desktop::{
 };
 
 #[test]
-#[ignore = "requires independently built native helper"]
 fn a_missing_helper_binary_names_the_command_to_build_it() {
+    const CHILD: &str = "NYATERM_VNC_MISSING_HELPER_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "a_missing_helper_binary_names_the_command_to_build_it",
+                "--nocapture",
+            ])
+            .env_remove("NYATERM_VNC_HELPER")
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "isolated helper-missing test failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
     let manager = VncSessionManager::new();
     let error = manager
         .create_session_with_id(
