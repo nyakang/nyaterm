@@ -3,18 +3,14 @@
 use gpui::{AnyElement, Div, div, prelude::*, px, rgb};
 use nyaterm_ui::ThemePalette;
 
-use crate::layout::ComposerToolbar;
+use crate::layout::{ACTION_GAP, COMPOSER_GAP, COMPOSER_PADDING, ComposerToolbar};
 
 pub fn controls(
     attachment: AnyElement,
-    execution: Option<AnyElement>,
+    mention: AnyElement,
     model: AnyElement,
-    reasoning: Option<AnyElement>,
     send: AnyElement,
-    on_layout: impl Fn(ComposerToolbar, &mut gpui::App) + 'static,
 ) -> Div {
-    let model_index = 1 + usize::from(execution.is_some());
-    let reasoning_index = model_index + usize::from(reasoning.is_some());
     div()
         .debug_selector(|| "ai-composer-controls".to_string())
         .w_full()
@@ -22,21 +18,34 @@ pub fn controls(
         .flex_none()
         .flex()
         .items_center()
-        .gap_1()
+        .gap(ACTION_GAP)
         .child(attachment)
-        .children(execution)
+        .child(mention)
         .child(model)
-        .children(reasoning)
         .child(send)
+}
+
+pub fn footer(
+    palette: ThemePalette,
+    actions: AnyElement,
+    modes: AnyElement,
+    on_layout: impl Fn(ComposerToolbar, &mut gpui::App) + 'static,
+) -> Div {
+    div()
+        .w_full()
+        .min_w_0()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .gap(ACTION_GAP)
+        .child(actions)
+        .child(div().w_full().h(px(1.)).flex_none().bg(rgb(palette.border)))
+        .child(modes)
         .on_children_prepainted(move |bounds, _, cx| {
-            let first = bounds[0];
-            let last = bounds[reasoning_index + 1];
             on_layout(
                 ComposerToolbar {
-                    bounds: first.union(&last),
-                    execution_left: bounds[1].left() - first.left(),
-                    model_right: bounds[model_index].right() - first.left(),
-                    reasoning_right: bounds[reasoning_index].right() - first.left(),
+                    actions: bounds[0],
+                    modes: bounds[2],
                 },
                 cx,
             );
@@ -51,9 +60,9 @@ pub fn card(palette: ThemePalette, focused: bool, body: AnyElement, controls: An
         .min_h_0()
         .flex()
         .flex_col()
-        .p(px(8.))
-        .gap(px(8.))
-        .rounded(px(16.))
+        .p(COMPOSER_PADDING)
+        .gap(COMPOSER_GAP)
+        .rounded(px(12.))
         .border_1()
         .border_color(rgb(if focused {
             palette.focus_ring
@@ -65,21 +74,28 @@ pub fn card(palette: ThemePalette, focused: bool, body: AnyElement, controls: An
         .child(controls)
 }
 
-pub fn session_controls(controls: AnyElement) -> Div {
+pub fn session_controls(
+    mode: AnyElement,
+    runtime: Option<AnyElement>,
+    execution: Option<AnyElement>,
+) -> Div {
     div()
         .debug_selector(|| "ai-composer-session-controls".to_string())
         .w_full()
         .min_w_0()
-        .h(px(28.))
         .flex_none()
         .flex()
         .items_center()
-        .child(controls)
+        .gap(ACTION_GAP)
+        .child(mode)
+        .children(runtime)
+        .children(execution)
 }
 
 pub fn reasoning_content(
     palette: ThemePalette,
     current: String,
+    back: AnyElement,
     reset: AnyElement,
     slider: AnyElement,
     labels: &[String],
@@ -97,6 +113,7 @@ pub fn reasoning_content(
             div()
                 .flex()
                 .items_center()
+                .child(back)
                 .child(
                     div()
                         .flex_1()

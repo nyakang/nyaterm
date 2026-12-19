@@ -16,7 +16,6 @@ use nyaterm_ui::{NyaScrollable, NyaSearchInput, NyaTooltip};
 use crate::features::NyaTermApp;
 use crate::features::capability_runtime::approvals::NativeCapabilityApproval;
 use crate::features::formatting::{group_ai_sessions_by_date, short_id};
-use crate::features::text_inputs::TextInputSetup;
 use crate::features::view_widgets::tab_menu_separator;
 use crate::models::{AiDetectedErrorState, SettingsTab};
 use crate::theme::ThemePalette;
@@ -858,21 +857,7 @@ impl AiPanel {
                         .tooltip(snapshot.model_label.clone())
                         .on_click(cx.listener(|panel, _, window, cx| {
                             panel.with_app(cx, |app, cx| {
-                                let selected_index = app.ai_selected_model_index();
-                                if app.ai.toggle_discovery_menu(selected_index) {
-                                    app.reset_text_input("ai.model-search", "", cx);
-                                    let field = app.text_input(
-                                        "ai.model-search",
-                                        "",
-                                        TextInputSetup::placeholder(t!("ai.searchModels")),
-                                        cx,
-                                    );
-                                    if !app.ai_enabled_models().is_empty() {
-                                        window.focus(&field.read(cx).focus_handle(), cx);
-                                    }
-                                } else {
-                                    app.focus_text_input_if_present("ai.chat.prompt", window, cx);
-                                }
+                                app.toggle_ai_model_picker(window, cx);
                             });
                         })),
                 ),
@@ -907,7 +892,7 @@ impl AiPanel {
                     && !panel
                         .composer_layout
                         .toolbar
-                        .is_some_and(|toolbar| toolbar.bounds.contains(&event.position))
+                        .is_some_and(|toolbar| toolbar.bounds().contains(&event.position))
                 {
                     // A toolbar click owns the toggle/transition; dismissing on
                     // mouse-down would reopen the same menu on the later click.
@@ -969,10 +954,16 @@ impl AiPanel {
                     .child(model_search_input),
             );
         }
+        let show_reasoning = snapshot.selected_model_exists
+            && !snapshot.external_agent
+            && snapshot.reasoning_choices.len() > 1;
+        if show_reasoning {
+            menu = menu.child(self.ai_reasoning_selector(snapshot, cx));
+        }
         let mut rows = div()
             .id(SharedString::from("ai-model-choice-list"))
             .min_h_0()
-            .max_h((self.picker_height() - px(48.)).max(px(28.)))
+            .max_h((self.picker_height() - px(if show_reasoning { 76. } else { 48. })).max(px(28.)))
             .overflow_y_scroll()
             .track_scroll(&self.model_scroll)
             .flex()
@@ -1260,7 +1251,7 @@ impl AiPanel {
                     && !panel
                         .composer_layout
                         .toolbar
-                        .is_some_and(|toolbar| toolbar.bounds.contains(&event.position))
+                        .is_some_and(|toolbar| toolbar.bounds().contains(&event.position))
                 {
                     // A toolbar click owns the toggle/transition; dismissing on
                     // mouse-down would reopen the same menu on the later click.

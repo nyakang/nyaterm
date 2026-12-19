@@ -229,8 +229,10 @@ impl NyaTermApp {
 
         let prompt_placeholder = if !enabled {
             t!("ai.goToSettingsToEnable")
+        } else if agent_mode {
+            t!("ai.composerAgent")
         } else {
-            t!("ai.placeholder")
+            t!("ai.composerAsk")
         };
         let prompt_draft = self.ai.chat_prompt_draft().to_string();
         self.ensure_text_input(
