@@ -353,6 +353,8 @@ pub const APPEARANCE_THEME_IDS: &[&str] = &[
     "windterm-light",
     "nya-high-contrast",
     "nya-high-contrast-white",
+    "nya-modern-dark",
+    "nya-modern-light",
     "dracula",
     "nord",
     "monokai-pro",
@@ -378,6 +380,8 @@ pub fn appearance_theme_label(theme: &str) -> &'static str {
         "windterm-light" => "WindTerm Light",
         "nya-high-contrast" => "Nya HC",
         "nya-high-contrast-white" => "Nya HC White",
+        "nya-modern-dark" => "Nya Modern Dark",
+        "nya-modern-light" => "Nya Modern Light",
         "dracula" => "Dracula",
         "nord" => "Nord",
         "monokai-pro" => "Monokai Pro",
@@ -1065,7 +1069,12 @@ pub fn theme_palette(id: &str) -> ThemePalette {
     // established RGB palettes.
     if matches!(
         id,
-        "windterm-dark" | "windterm-light" | "dracula" | "dracula-light"
+        "windterm-dark"
+            | "windterm-light"
+            | "dracula"
+            | "dracula-light"
+            | "nya-modern-dark"
+            | "nya-modern-light"
     ) {
         return palette_from_theme(&theme);
     }
@@ -1319,6 +1328,23 @@ mod tests {
         assert_eq!(palette.hover, 0x343746, "list.hoverBackground over #282a36");
         assert_eq!(palette.focus_ring, 0x6272a4, "focusBorder");
         assert_eq!(palette.text_dimmed, 0x6272a4, "tab.inactiveForeground");
+    }
+
+    #[test]
+    fn nya_modern_palettes_follow_vscode_modern_surface_layers() {
+        let dark = theme_palette("nya-modern-dark");
+        assert_eq!(dark.bg, 0x181818, "dark activity and shell background");
+        assert_eq!(dark.surface, 0x1f1f1f, "dark editor and panel surface");
+        assert_eq!(dark.input, 0x313131, "dark input background");
+        assert_eq!(dark.primary, 0x0078d4, "dark action blue");
+        assert_eq!(dark.terminal_bg, 0x1f1f1f, "dark terminal background");
+
+        let light = theme_palette("nya-modern-light");
+        assert_eq!(light.bg, 0xf8f8f8, "light activity and shell background");
+        assert_eq!(light.surface, 0xffffff, "light editor and panel surface");
+        assert_eq!(light.hover, 0xf2f2f2, "light list hover background");
+        assert_eq!(light.primary, 0x005fb8, "light action blue");
+        assert_eq!(light.terminal_bg, 0xffffff, "light terminal background");
     }
 
     #[test]
