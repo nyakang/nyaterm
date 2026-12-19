@@ -6,8 +6,10 @@
 //! ICMP still be classified as alive.
 
 use std::io;
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
+
+use socket2::{Domain, Protocol, Socket, Type};
 
 /// What one TCP probe learned about a port.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,13 +36,60 @@ impl PortState {
 /// Connect to `port` once and classify the outcome. Never panics: every socket
 /// error is a state, because a failed probe is a result, not an error.
 pub fn probe_port(ip: Ipv4Addr, port: u16, timeout: Duration) -> PortState {
-    match TcpStream::connect_timeout(&SocketAddr::from((ip, port)), timeout) {
-        Ok(stream) => {
-            // The handshake is the measurement; nothing is written to the peer.
-            drop(stream);
-            PortState::Open
-        }
+    match connect(ip, port, timeout) {
+        // The handshake is the measurement; nothing is written to the peer.
+        Ok(()) => PortState::Open,
         Err(error) => state_from_connect_error(&error),
+    }
+}
+
+fn connect(ip: Ipv4Addr, port: u16, timeout: Duration) -> io::Result<()> {
+    let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
+    #[cfg(windows)]
+    disable_syn_retransmission(&socket);
+    socket.connect_timeout(&SocketAddr::from((ip, port)).into(), timeout)
+}
+
+/// Windows answers an RST by retransmitting the SYN, and only reports the
+/// refusal after the last retry, about two seconds later. A probe with a
+/// shorter timeout would then see a closed port as filtered. Without retries
+/// the first RST ends the connect at once.
+///
+/// Best effort: if the option is rejected the probe keeps the default
+/// behaviour, so a failure is deliberately ignored.
+#[cfg(windows)]
+fn disable_syn_retransmission(socket: &Socket) {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock::{
+        SIO_TCP_INITIAL_RTO, SOCKET, TCP_INITIAL_RTO_PARAMETERS, WSAIoctl,
+    };
+
+    // `mstcpip.h` defines these as `(USHORT)-1` and `(UCHAR)-2`. windows-sys
+    // omits the first and types the second as `u16`, which does not fit the
+    // field, so both are spelled out here.
+    const UNSPECIFIED_RTT: u16 = u16::MAX;
+    const NO_SYN_RETRANSMISSIONS: u8 = u8::MAX - 1;
+
+    let parameters = TCP_INITIAL_RTO_PARAMETERS {
+        Rtt: UNSPECIFIED_RTT,
+        MaxSynRetransmissions: NO_SYN_RETRANSMISSIONS,
+    };
+    let mut returned = 0u32;
+    // SAFETY: the socket handle is valid for the duration of the call, the
+    // input buffer is a live `TCP_INITIAL_RTO_PARAMETERS` of the stated size,
+    // and no output buffer or overlapped operation is requested.
+    unsafe {
+        WSAIoctl(
+            socket.as_raw_socket() as SOCKET,
+            SIO_TCP_INITIAL_RTO,
+            (&raw const parameters).cast(),
+            size_of::<TCP_INITIAL_RTO_PARAMETERS>() as u32,
+            std::ptr::null_mut(),
+            0,
+            &raw mut returned,
+            std::ptr::null_mut(),
+            None,
+        );
     }
 }
 
@@ -101,5 +150,19 @@ mod tests {
             probe_port(Ipv4Addr::LOCALHOST, port, Duration::from_millis(500)),
             PortState::Open
         );
+    }
+
+    /// The refusal has to arrive inside the default probe timeout, or every
+    /// closed port would be reported as filtered.
+    #[cfg(windows)]
+    #[test]
+    fn a_refused_loopback_port_is_closed_within_the_timeout() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("loopback listener");
+        let port = listener.local_addr().expect("bound address").port();
+        drop(listener);
+        let started = std::time::Instant::now();
+        let state = probe_port(Ipv4Addr::LOCALHOST, port, Duration::from_millis(500));
+        assert_eq!(state, PortState::Closed);
+        assert!(started.elapsed() < Duration::from_millis(500));
     }
 }

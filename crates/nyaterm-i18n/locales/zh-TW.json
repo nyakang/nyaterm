@@ -2493,7 +2493,8 @@
         "stop": "停止",
         "alive": "存活",
         "probed": "已探測",
-        "elapsed": "%{ms} ms"
+        "elapsed": "%{ms} ms",
+        "worstCase": "最壞耗時 %{seconds} 秒"
       },
       "params": {
         "pingFirst": "同時以 ICMP 探測",
@@ -2554,7 +2555,8 @@
         "filtered": "過濾",
         "probed": "已探測",
         "elapsed": "%{ms} ms",
-        "worstCase": "最壞耗時 %{seconds} 秒"
+        "worstCase": "最壞耗時 %{seconds} 秒",
+        "deadline": "已達 %{seconds} 秒時限，未掃完"
       },
       "params": {
         "timeout": "連接埠逾時 (ms)",
@@ -2624,6 +2626,8 @@
       "empty": "尚無開放的連接埠。開始掃描，或開啟「顯示關閉與過濾」檢視全部已探測連接埠。"
     },
     "common": {
+      "targetsTooMany": "目標數量超過上限 %{limit}",
+      "targetsInvalid": "無法識別的目標：%{line}",
       "panel": {
         "servicesSection": "檔案服務",
         "toolsSection": "網路診斷",
@@ -2790,7 +2794,8 @@
         "reachableLow": "< 50 ms",
         "reachableMid": "50–200 ms",
         "reachableHigh": "200–500 ms",
-        "unreachable": "不可達"
+        "unreachable": "不可達",
+        "error": "探測失敗：%{reason}"
       },
       "menu": {
         "networkScan": "網路掃描",

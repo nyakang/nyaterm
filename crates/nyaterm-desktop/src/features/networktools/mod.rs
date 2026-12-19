@@ -23,6 +23,7 @@ use host_scan::view::open_host_scan_window_now;
 use ping::view::open_ping_window_now;
 use port_scan::view::open_port_scan_window_now;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{AnyElement, Context};
@@ -33,7 +34,8 @@ use nyaterm_transport::host_scan::HostScanConfig;
 use nyaterm_transport::networktools::{
     NetworkToolEvent, NetworkToolKind, TransferDirection, TransferOutcome,
 };
-use nyaterm_transport::ping::{PingEvent, PingSweepConfig, PingSweepRunner};
+use nyaterm_transport::ping::PingSweepConfig;
+use nyaterm_ui::NyaWindowHandle;
 use nyaterm_ui::notification::NyaNotificationKind;
 use rust_i18n::t;
 
@@ -86,17 +88,29 @@ impl NyaTermApp {
         self.networktools.pump = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(PUMP_INTERVAL).await;
-                if this
-                    .update(cx, |this, cx| this.drain_networktools_events(cx))
-                    .is_err()
-                {
+                let Ok(windows) = this.update(cx, |this, cx| this.drain_networktools_events(cx))
+                else {
                     break;
+                };
+                // Refreshed after the update returns, so no window is entered
+                // while the application state is still borrowed.
+                for window in windows.into_iter().flatten() {
+                    let _ = window.update(cx, |_, window, _| window.refresh());
                 }
             }
         }));
     }
 
-    fn drain_networktools_events(&mut self, cx: &mut Context<Self>) {
+    /// Fold everything the workers published since the last tick.
+    ///
+    /// Returns the scan windows whose content changed. A scan only feeds its
+    /// own window, so that window is repainted directly instead of notifying
+    /// the application entity, which would redraw the main workspace five
+    /// times a second for the whole length of a sweep.
+    fn drain_networktools_events(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> [Option<NyaWindowHandle>; 3] {
         // The worker publishes the corresponding snapshot before each result.
         // Collect results first so finishing an operation sees that snapshot.
         let results = self.networktools.take_runtime_results();
@@ -119,17 +133,22 @@ impl NyaTermApp {
                 Err(message) => self.networktools_operation_failed(result.kind, message, cx),
             }
         }
-        // Ping sweep events share the same PUMP_INTERVAL for consistent UI updates.
-        let ping_changed = self.drain_ping_events(cx);
-        let scan_changed = self.drain_host_scan_events();
-        let port_scan_changed = self.drain_port_scan_events();
-        if changed || ping_changed || scan_changed || port_scan_changed {
+        if changed {
             cx.notify();
         }
+        // The scans share the same PUMP_INTERVAL for consistent UI updates.
+        let tools = &mut self.networktools;
+        [
+            Self::drain_ping_events(&mut tools.ping).then(|| tools.ping.window.handle()),
+            Self::drain_host_scan_events(&mut tools.host_scan)
+                .then(|| tools.host_scan.window.handle()),
+            Self::drain_port_scan_events(&mut tools.port_scan)
+                .then(|| tools.port_scan.window.handle()),
+        ]
+        .map(Option::flatten)
     }
 
-    fn drain_port_scan_events(&mut self) -> bool {
-        let state = &mut self.networktools.port_scan;
+    fn drain_port_scan_events(state: &mut state::PortScanState) -> bool {
         let events = state
             .runner()
             .map(|runner| runner.take_events())
@@ -139,8 +158,7 @@ impl NyaTermApp {
         state.tick_elapsed() || changed
     }
 
-    fn drain_host_scan_events(&mut self) -> bool {
-        let state = &mut self.networktools.host_scan;
+    fn drain_host_scan_events(state: &mut state::HostScanState) -> bool {
         let events = state
             .runner()
             .map(|runner| runner.take_events())
@@ -150,29 +168,14 @@ impl NyaTermApp {
         state.tick_elapsed() || changed
     }
 
-    fn drain_ping_events(&mut self, _cx: &mut Context<Self>) -> bool {
-        let state = &mut self.networktools.ping;
-        let mut changed = state.tick_elapsed();
-        let Some((runner, _)) = state.runner.as_ref() else {
-            return changed;
-        };
-        let events = runner.take_events();
-        for event in events {
-            match event {
-                PingEvent::Result(r) => {
-                    state.results.insert(r.ip.clone(), r);
-                    changed = true;
-                }
-                // The header clock is driven from the run start; a finished
-                // round must not pull it back to that round's duration.
-                PingEvent::RoundDone(_) => {}
-                PingEvent::BatchDone(_) => {
-                    state.stop_runner();
-                    changed = true;
-                }
-            }
-        }
-        changed
+    fn drain_ping_events(state: &mut state::PingState) -> bool {
+        let events = state
+            .runner()
+            .map(|runner| runner.take_events())
+            .unwrap_or_default();
+        let changed = state.apply_events(events);
+        // Keep the header clock moving even on a tick with no results.
+        state.tick_elapsed() || changed
     }
 
     /// Open the Ping Sweep child window; reopen if it was closed.
@@ -195,37 +198,20 @@ impl NyaTermApp {
         cx.defer(move |cx| open_ping_window_now(app, cx));
     }
 
-    /// Start a ping sweep in the background.
+    /// Start a ping sweep in the background. A refused request is recorded on
+    /// the state, where the window shows it.
     pub(in crate::features) fn begin_ping_sweep(
         &mut self,
-        targets: Vec<String>,
+        targets: Arc<[String]>,
         config: PingSweepConfig,
         continuous: bool,
         cx: &mut Context<Self>,
     ) {
         self.ensure_networktools_pump(cx);
         let cleanup = self.networktools.cleanup(cx);
-        let state = &mut self.networktools.ping;
-        // Store the clamped values so the window shows exactly what the worker runs.
-        let config = config.sanitized();
-
-        // Stop any previous runner before replacing it.
-        state.stop_runner();
-
-        match PingSweepRunner::start(targets.clone(), config.clone(), continuous) {
-            Ok(runner) => {
-                state.targets = targets;
-                state.results.clear();
-                state.config = config;
-                state.continuous = continuous;
-                state.running = true;
-                state.runner = Some((runner, cleanup));
-                state.start_clock();
-            }
-            Err(e) => {
-                tracing::warn!("ping sweep start failed: {e}");
-            }
-        }
+        self.networktools
+            .ping
+            .start(targets, config, continuous, cleanup);
         cx.notify();
     }
 

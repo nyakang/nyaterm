@@ -2493,7 +2493,8 @@
         "stop": "Arrêter",
         "alive": "Actifs",
         "probed": "Testés",
-        "elapsed": "%{ms} ms"
+        "elapsed": "%{ms} ms",
+        "worstCase": "pire cas %{seconds} s"
       },
       "params": {
         "pingFirst": "Sonder aussi en ICMP",
@@ -2554,7 +2555,8 @@
         "filtered": "filtrés",
         "probed": "Sondés",
         "elapsed": "%{ms} ms",
-        "worstCase": "pire cas %{seconds} s"
+        "worstCase": "pire cas %{seconds} s",
+        "deadline": "limite de %{seconds} s atteinte, inachevé"
       },
       "params": {
         "timeout": "Délai du port (ms)",
@@ -2624,6 +2626,8 @@
       "empty": "Aucun port ouvert pour l'instant. Lancez une analyse, ou activez « afficher fermés et filtrés » pour lister tous les ports sondés."
     },
     "common": {
+      "targetsTooMany": "Trop de cibles : la limite est de %{limit}",
+      "targetsInvalid": "Cible non reconnue : %{line}",
       "panel": {
         "servicesSection": "Services de fichiers",
         "toolsSection": "Outils de diagnostic",
@@ -2790,7 +2794,8 @@
         "reachableLow": "< 50 ms",
         "reachableMid": "50–200 ms",
         "reachableHigh": "200–500 ms",
-        "unreachable": "inatteignable"
+        "unreachable": "inatteignable",
+        "error": "échec de la sonde : %{reason}"
       },
       "menu": {
         "networkScan": "Analyse réseau",

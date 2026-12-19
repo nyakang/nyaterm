@@ -108,12 +108,14 @@ impl HostScanConfig {
         self.connect_timeout_ms = self
             .connect_timeout_ms
             .clamp(Self::MIN_CONNECT_TIMEOUT_MS, Self::MAX_CONNECT_TIMEOUT_MS);
+        // Unset means the same default the config starts from, so a scan does
+        // not run at half its usual width just because the field was blank.
         self.concurrency = if self.concurrency == 0 {
-            get_recommended_concurrency()
+            get_recommended_concurrency().saturating_mul(2)
         } else {
             self.concurrency
-                .clamp(Self::MIN_CONCURRENCY, Self::MAX_CONCURRENCY)
-        };
+        }
+        .clamp(Self::MIN_CONCURRENCY, Self::MAX_CONCURRENCY);
         self.name_timeout_ms = self
             .name_timeout_ms
             .clamp(Self::MIN_NAME_TIMEOUT_MS, Self::MAX_NAME_TIMEOUT_MS);
@@ -305,13 +307,24 @@ impl NameJobs {
 /// Take addresses from the queue and publish their names until it is closed and
 /// drained. `HostName` is sent by the worker itself, so a name computed while
 /// the run is finishing can never lose a race with `Done` and be dropped.
-fn name_worker(jobs: Arc<NameJobs>, events: mpsc::Sender<HostScanEvent>, timeout: Duration) {
+///
+/// A stopped run abandons whatever is still queued: nobody reads those names,
+/// and each lookup would hold three protocol threads for its full timeout.
+fn name_worker(
+    jobs: Arc<NameJobs>,
+    events: mpsc::Sender<HostScanEvent>,
+    timeout: Duration,
+    stop: Arc<AtomicBool>,
+) {
     loop {
         let ip = {
             let Ok(mut queue) = jobs.queue.lock() else {
                 return;
             };
             loop {
+                if stop.load(Ordering::SeqCst) {
+                    return;
+                }
                 if let Some(ip) = queue.pop() {
                     break ip;
                 }
@@ -437,7 +450,8 @@ fn run(
         for _ in 0..NAME_WORKERS.min(hosts.len()).max(1) {
             let jobs = Arc::clone(&jobs);
             let events = events.clone();
-            std::thread::spawn(move || name_worker(jobs, events, timeout));
+            let stop = Arc::clone(&stop);
+            std::thread::spawn(move || name_worker(jobs, events, timeout, stop));
         }
         jobs
     });
@@ -572,8 +586,10 @@ fn run(
     // the table even when it ignored ICMP and dropped all probed ports. The
     // entries a row published before that are kept as they are; only additions
     // and corrections are reported. A stale entry cannot survive the scan: the
-    // failed resolution our own probes triggered invalidates it.
-    if config.resolve_names {
+    // failed resolution our own probes triggered invalidates it. A stopped run
+    // skips all of it: the window already settled its rows, and the on-demand
+    // exchanges below would keep this thread alive for seconds.
+    if config.resolve_names && !stop.load(Ordering::SeqCst) {
         let learned = neighbors::neighbor_table();
         for (index, ip) in hosts.iter().enumerate() {
             let Some(mac) = learned.get(ip) else {

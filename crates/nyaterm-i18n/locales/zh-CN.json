@@ -2493,7 +2493,8 @@
         "stop": "停止",
         "alive": "存活",
         "probed": "已探测",
-        "elapsed": "%{ms} ms"
+        "elapsed": "%{ms} ms",
+        "worstCase": "最坏耗时 %{seconds} 秒"
       },
       "params": {
         "pingFirst": "同时 ICMP 探测",
@@ -2554,7 +2555,8 @@
         "filtered": "过滤",
         "probed": "已探测",
         "elapsed": "%{ms} ms",
-        "worstCase": "最坏耗时 %{seconds} 秒"
+        "worstCase": "最坏耗时 %{seconds} 秒",
+        "deadline": "已达 %{seconds} 秒时限，未扫完"
       },
       "params": {
         "timeout": "端口超时 (ms)",
@@ -2624,6 +2626,8 @@
       "empty": "暂无开放端口。开始扫描，或打开「显示关闭与过滤」查看全部已探测端口。"
     },
     "common": {
+      "targetsTooMany": "目标数量超过上限 %{limit}",
+      "targetsInvalid": "无法识别的目标：%{line}",
       "panel": {
         "servicesSection": "文件服务",
         "toolsSection": "网络诊断",
@@ -2790,7 +2794,8 @@
         "reachableLow": "< 50 ms",
         "reachableMid": "50–200 ms",
         "reachableHigh": "200–500 ms",
-        "unreachable": "不可达"
+        "unreachable": "不可达",
+        "error": "探测失败：%{reason}"
       },
       "menu": {
         "networkScan": "网络扫描",

@@ -2493,7 +2493,8 @@
         "stop": "停止",
         "alive": "応答あり",
         "probed": "調査済み",
-        "elapsed": "%{ms} ms"
+        "elapsed": "%{ms} ms",
+        "worstCase": "最大 %{seconds} 秒"
       },
       "params": {
         "pingFirst": "ICMP でも確認",
@@ -2554,7 +2555,8 @@
         "filtered": "フィルタ",
         "probed": "試行済み",
         "elapsed": "%{ms} ms",
-        "worstCase": "最大 %{seconds} 秒"
+        "worstCase": "最大 %{seconds} 秒",
+        "deadline": "%{seconds} 秒の制限に達し、未完了"
       },
       "params": {
         "timeout": "ポートタイムアウト (ms)",
@@ -2624,6 +2626,8 @@
       "empty": "開放ポートはまだありません。スキャンを開始するか、「閉鎖とフィルタも表示」を有効にしてください。"
     },
     "common": {
+      "targetsTooMany": "対象数が上限 %{limit} を超えています",
+      "targetsInvalid": "認識できない対象: %{line}",
       "panel": {
         "servicesSection": "ファイルサービス",
         "toolsSection": "ネットワーク診断",
@@ -2790,7 +2794,8 @@
         "reachableLow": "< 50 ms",
         "reachableMid": "50–200 ms",
         "reachableHigh": "200–500 ms",
-        "unreachable": "到達不可"
+        "unreachable": "到達不可",
+        "error": "プローブ失敗: %{reason}"
       },
       "menu": {
         "networkScan": "ネットワークスキャン",
