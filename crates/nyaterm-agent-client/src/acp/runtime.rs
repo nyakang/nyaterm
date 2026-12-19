@@ -23,6 +23,8 @@ use serde_json::{Value, json};
 use crate::acp::{AgentError, discovery, policy};
 use crate::external_process::{ExternalAgentChild, spawn_reader};
 
+mod updates;
+
 const MAX_FRAME_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Clone)]
@@ -271,6 +273,7 @@ fn run_resolved(
     let permission_events = event_tx.clone();
     let permission_slots = Arc::new(tokio::sync::Semaphore::new(32));
     let mut notify_events = event_tx.clone();
+    let mut updates = updates::SessionUpdates::default();
     let stopped = Arc::new(AtomicBool::new(false));
     let permission_stopped = stopped.clone();
     let connection = agent_client_protocol::Client
@@ -285,7 +288,7 @@ fn run_resolved(
                     if is_codex {
                         notify_permissions.lock().unwrap().observe(&update);
                     }
-                    if let Some(event) = update_event(&update) {
+                    if let Some(event) = updates.event(&update) {
                         notify_events
                             .send(event)
                             .await
@@ -433,31 +436,6 @@ fn apply_event(
         _ => {}
     }
     sink(event).map_err(|_| AgentError::Protocol("event delivery"))
-}
-
-fn update_event(update: &Value) -> Option<AgentEvent> {
-    match update["sessionUpdate"].as_str()? {
-        "agent_message_chunk" | "agent_thought_chunk" => {
-            let text = update["content"]["text"].as_str()?.to_owned();
-            Some(if update["sessionUpdate"] == "agent_thought_chunk" {
-                AgentEvent::Delta {
-                    text: String::new(),
-                    reasoning: Some(text),
-                }
-            } else {
-                AgentEvent::Delta {
-                    text,
-                    reasoning: None,
-                }
-            })
-        }
-        "tool_call" | "tool_call_update" => Some(AgentEvent::Tool {
-            id: update["toolCallId"].as_str()?.into(),
-            title: update["title"].as_str().unwrap_or_default().into(),
-            status: update["status"].as_str().unwrap_or("pending").into(),
-        }),
-        _ => None,
-    }
 }
 
 fn permission_response(
