@@ -942,6 +942,8 @@
     "quote": "引用",
     "reasoning": "推理过程",
     "recordHistory": "记录 AI 对话历史",
+    "terminalErrorDetection": "检测终端错误输出",
+    "terminalErrorDetectionDesc": "活动终端输出匹配常见错误信息时显示 AI 面板提示。",
     "redaction": "敏感信息脱敏",
     "refreshModels": "刷新模型列表",
     "rejectExecute": "跳过",

@@ -241,6 +241,14 @@ pub(super) const DEFINITIONS: &[Definition] = &[
     },
     Definition {
         tab: SettingsTab::AiGeneral,
+        key: "ai.terminalErrorDetection",
+        description: Some("ai.terminalErrorDetectionDesc"),
+        parent: "__page__",
+        anchor: None,
+        aliases: "",
+    },
+    Definition {
+        tab: SettingsTab::AiGeneral,
         key: "ai.contextLineLimit",
         description: None,
         parent: "__page__",

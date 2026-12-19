@@ -96,6 +96,23 @@ impl SettingsPanel {
                 )
                 .into_any_element(),
                 cx,
+            ))
+            .child(settings_search_item(
+                "ai.terminalErrorDetection",
+                settings_preference_toggle_row(
+                    palette,
+                    self.content_width,
+                    t!("ai.terminalErrorDetection"),
+                    Some(t!("ai.terminalErrorDetectionDesc").into()),
+                    settings_switch(
+                        palette,
+                        "ai-terminal-error-detection-toggle",
+                        settings.terminal_error_detection_enabled,
+                        cx.listener(|panel, _, _, cx| panel.toggle_ai_terminal_error_detection(cx)),
+                    ),
+                )
+                .into_any_element(),
+                cx,
             ));
         let fields = settings_preference_rows(palette)
             .child(
