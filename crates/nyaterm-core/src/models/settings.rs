@@ -744,6 +744,11 @@ pub struct AppSettingsSummary {
     /// When true, minimize hides the main window to the system tray (platform-dependent).
     #[serde(default)]
     pub minimize_to_tray: bool,
+    /// When true, register NyaTerm to launch after the current Windows user logs in.
+    /// This is a device-local preference and is ignored on platforms without a
+    /// native per-user login registration mechanism.
+    #[serde(default)]
+    pub launch_at_login: bool,
     pub confirm_on_close: bool,
     /// When true, saving a newly created connection starts it immediately.
     /// Editing an existing connection is unaffected. Defaults off so existing
@@ -1062,6 +1067,7 @@ impl Default for AppSettingsSummary {
             startup_targets: Vec::new(),
             startup_restore_window_layout: true,
             minimize_to_tray: false,
+            launch_at_login: false,
             confirm_on_close: true,
             open_new_connection_after_save: false,
             connection_type_layout: Default::default(),

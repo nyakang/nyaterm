@@ -13,6 +13,27 @@ pub(crate) mod windows;
 #[cfg(windows)]
 pub(crate) mod windows_acl;
 
+/// Whether this build can register NyaTerm for the current user's login.
+pub(crate) const fn launch_at_login_supported() -> bool {
+    cfg!(windows)
+}
+
+/// Register or unregister the current executable for the current user's login.
+/// The operation is deliberately kept behind the platform boundary so settings
+/// state never needs to know about registry details.
+pub(crate) fn set_launch_at_login(enabled: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        return windows::set_launch_at_login(enabled).map_err(|error| error.to_string());
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        Err("launch at login is only available on Windows".to_string())
+    }
+}
+
 /// A process-wide system sleep transition. Session recovery only needs to
 /// distinguish a machine that stopped and started again from one that kept
 /// running.
