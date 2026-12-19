@@ -218,6 +218,24 @@ mod unix_icmp {
         buf
     }
 
+    fn matches_echo_reply(frame: &[u8], identifier: u16, sequence: u16) -> bool {
+        // Linux ping sockets return bare ICMP. Darwin and raw sockets can
+        // include an IPv4 header with options.
+        let icmp = if frame.first().is_some_and(|byte| byte >> 4 == 4) {
+            let header_len = usize::from(frame[0] & 0x0f) * 4;
+            if header_len < 20 || frame.len() < header_len || frame[9] != 1 {
+                return false;
+            }
+            &frame[header_len..]
+        } else {
+            frame
+        };
+        icmp.len() >= 8
+            && icmp[..2] == [0, 0]
+            && icmp[4..6] == identifier.to_be_bytes()
+            && icmp[6..8] == sequence.to_be_bytes()
+    }
+
     fn icmp_ping_v4(
         target: Ipv4Addr,
         timeout_ms: u64,
@@ -233,7 +251,7 @@ mod unix_icmp {
                     false,
                 ),
             };
-        socket.set_read_timeout(Some(Duration::from_millis(timeout_ms.max(1))))?;
+        let timeout = Duration::from_millis(timeout_ms.max(1));
         // A connected datagram socket only receives replies from this peer.
         socket.connect(&SocketAddrV4::new(target, 0).into())?;
         let seq = 1u16;
@@ -254,20 +272,30 @@ mod unix_icmp {
             return Err(io::Error::other("truncated echo request"));
         }
         let mut reply = [0u8; 1500];
-        match socket.read(&mut reply) {
-            Ok(n) if n >= 8 && reply[..2] == [0, 0] && reply[4..8] == packet[4..8] => {
-                Ok(Some(start.elapsed().as_millis() as u64))
+        // Raw loopback sockets can receive our own request before the reply.
+        // Unrelated packets must never restart the timeout.
+        loop {
+            let remaining = timeout.saturating_sub(start.elapsed());
+            if remaining.is_zero() {
+                return Ok(None);
             }
-            Ok(_) => Ok(None),
-            Err(err)
-                if matches!(
-                    err.kind(),
-                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
-                ) =>
-            {
-                Ok(None)
+            socket.set_read_timeout(Some(remaining))?;
+            match socket.read(&mut reply) {
+                Ok(n) if matches_echo_reply(&reply[..n], ident, seq) => {
+                    return Ok(Some(start.elapsed().as_millis() as u64));
+                }
+                Ok(_) => continue,
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+                Err(err)
+                    if matches!(
+                        err.kind(),
+                        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                    ) =>
+                {
+                    return Ok(None);
+                }
+                Err(err) => return Err(err),
             }
-            Err(err) => Err(err),
         }
     }
 
@@ -280,6 +308,38 @@ mod unix_icmp {
         match icmp_ping_v4(ip, timeout_ms, data_size) {
             Ok(rtt_opt) => Ok(rtt_opt),
             Err(e) => Err(e.to_string()),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::matches_echo_reply;
+
+        #[test]
+        fn matches_bare_and_ipv4_wrapped_replies_with_options() {
+            let reply = [0, 0, 0, 0, 0x12, 0x34, 0, 1];
+            assert!(matches_echo_reply(&reply, 0x1234, 1));
+            for words in [5, 6] {
+                let mut frame = vec![0; usize::from(words) * 4];
+                frame[0] = 0x40 | words;
+                frame[9] = 1;
+                frame.extend_from_slice(&reply);
+                assert!(matches_echo_reply(&frame, 0x1234, 1));
+                for len in 0..frame.len() {
+                    assert!(!matches_echo_reply(&frame[..len], 0x1234, 1));
+                }
+                frame[9] = 17;
+                assert!(!matches_echo_reply(&frame, 0x1234, 1));
+            }
+        }
+
+        #[test]
+        fn rejects_requests_and_unrelated_replies() {
+            let mut packet = [8, 0, 0, 0, 0x12, 0x34, 0, 1];
+            assert!(!matches_echo_reply(&packet, 0x1234, 1));
+            packet[0] = 0;
+            assert!(!matches_echo_reply(&packet, 0x1235, 1));
+            assert!(!matches_echo_reply(&packet, 0x1234, 2));
         }
     }
 }

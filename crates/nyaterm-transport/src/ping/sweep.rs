@@ -446,6 +446,22 @@ mod tests {
         );
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].ip, target);
+        // Some containers deny both ping sockets and the raw socket fallback.
+        // Only an explicit permission denial changes the expected result.
+        #[cfg(unix)]
+        {
+            use socket2::{Domain, Protocol, Socket, Type};
+            if [Type::DGRAM, Type::RAW].into_iter().all(|kind| {
+                matches!(
+                    Socket::new(Domain::IPV4, kind, Some(Protocol::ICMPV4)),
+                    Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied
+                )
+            }) {
+                assert!(!results[0].success);
+                assert_eq!(results[0].latency_ms, None);
+                return;
+            }
+        }
         assert!(results[0].success, "loopback should be reachable");
         assert!(results[0].latency_ms.is_some());
     }
