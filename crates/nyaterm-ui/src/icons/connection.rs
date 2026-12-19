@@ -1,8 +1,6 @@
 //! Connection icon tables, ported from the pre-GPUI `icons.tsx`.
 //!
-//! Four tables are merged into one lookup, in the same precedence the old app
-//! used: server → linux → brand → system, later winning. That ordering is
-//! load-bearing, not incidental: eight keys (`apple`, `linux`, `ubuntu`,
+//! System icons take precedence over brand marks because eight keys (`apple`, `linux`, `ubuntu`,
 //! `debian`, `centos`, `fedora`, `k8s`, `aws`) appear in both the brand table and
 //! the system table, and connections must get the full-color OS logo rather than
 //! the monochrome brand mark.
@@ -76,6 +74,37 @@ const LINUX_ICONS: &[(&str, IconDef)] = &[
     ),
 ];
 
+const WINDOWS_ICONS: &[(&str, IconDef)] = &[
+    (
+        "windows-blue",
+        IconDef::mono("icons/brand/windows.svg", 0x60a5fa),
+    ),
+    (
+        "windows-green",
+        IconDef::mono("icons/brand/windows.svg", 0x34d399),
+    ),
+    (
+        "windows-yellow",
+        IconDef::mono("icons/brand/windows.svg", 0xfbbf24),
+    ),
+    (
+        "windows-red",
+        IconDef::mono("icons/brand/windows.svg", 0xfb7185),
+    ),
+    (
+        "windows-purple",
+        IconDef::mono("icons/brand/windows.svg", 0xa78bfa),
+    ),
+    (
+        "windows-cyan",
+        IconDef::mono("icons/brand/windows.svg", 0x22d3ee),
+    ),
+    (
+        "windows-gray",
+        IconDef::mono("icons/brand/windows.svg", 0x94a3b8),
+    ),
+];
+
 /// Service and language marks. Colors are the vendors' published brand values;
 /// several are near-black and get lifted at paint time by [`IconDef::tint`].
 pub(super) const BRAND_ICONS: &[(&str, IconDef)] = &[
@@ -121,25 +150,6 @@ const SYSTEM_ICONS: &[(&str, IconDef)] = &[
     ("apple", IconDef::full_color("color/os/apple.svg")),
     ("android", IconDef::full_color("color/os/android.svg")),
     ("linux", IconDef::full_color("color/os/linux.svg")),
-    ("fnos", IconDef::full_color("color/os/fnos.svg")),
-    ("zimaos", IconDef::full_color("color/os/zimaos.svg")),
-    (
-        "truenas-scale",
-        IconDef::full_color("color/os/truenas-scale.svg"),
-    ),
-    (
-        "truenas-core",
-        IconDef::full_color("color/os/truenas-core.svg"),
-    ),
-    ("casaos", IconDef::full_color("color/os/casaos.svg")),
-    ("unraid", IconDef::full_color("color/os/unraid.svg")),
-    ("synology", IconDef::full_color("color/os/synology.svg")),
-    ("qnap", IconDef::full_color("color/os/qnap.svg")),
-    (
-        "openmediavault",
-        IconDef::full_color("color/os/openmediavault.svg"),
-    ),
-    ("proxmox", IconDef::full_color("color/os/proxmox.svg")),
     ("ubuntu", IconDef::full_color("color/os/ubuntu.svg")),
     ("debian", IconDef::full_color("color/os/debian.svg")),
     ("centos", IconDef::full_color("color/os/centos.svg")),
@@ -171,6 +181,25 @@ const SYSTEM_ICONS: &[(&str, IconDef)] = &[
     ("openeuler", IconDef::full_color("color/os/openeuler.svg")),
     ("tencentos", IconDef::full_color("color/os/tencentos.svg")),
     ("uos", IconDef::full_color("color/os/uos.svg")),
+    ("fnos", IconDef::full_color("color/os/fnos.svg")),
+    ("zimaos", IconDef::full_color("color/os/zimaos.svg")),
+    (
+        "truenas-scale",
+        IconDef::full_color("color/os/truenas-scale.svg"),
+    ),
+    (
+        "truenas-core",
+        IconDef::full_color("color/os/truenas-core.svg"),
+    ),
+    ("casaos", IconDef::full_color("color/os/casaos.svg")),
+    ("unraid", IconDef::full_color("color/os/unraid.svg")),
+    ("synology", IconDef::full_color("color/os/synology.svg")),
+    ("qnap", IconDef::full_color("color/os/qnap.svg")),
+    (
+        "openmediavault",
+        IconDef::full_color("color/os/openmediavault.svg"),
+    ),
+    ("proxmox", IconDef::full_color("color/os/proxmox.svg")),
     ("aws", IconDef::full_color("color/os/aws.svg")),
     ("huawei", IconDef::full_color("color/os/huawei.svg")),
     ("git", IconDef::full_color("color/os/git.svg")),
@@ -207,12 +236,12 @@ const LEGACY_ICONS: &[(&str, IconDef)] = &[
     ("freebsd", IconDef::mono("icons/brand/linux.svg", 0xab2b28)),
 ];
 
-/// Picker contents, in the old app's display order: the seven server hues, the
-/// seven Linux hues, then every OS logo, followed by protocol defaults.
+/// Seven-color rows for servers, Linux and Windows, then OS logos and protocol defaults.
 pub fn connection_icon_options() -> impl Iterator<Item = &'static str> {
     SERVER_ICONS
         .iter()
         .chain(LINUX_ICONS)
+        .chain(WINDOWS_ICONS)
         .chain(SYSTEM_ICONS)
         .chain(PROTOCOL_ICONS)
         .map(|(key, _)| *key)
@@ -227,6 +256,7 @@ fn lookup(key: &str) -> Option<IconDef> {
     for table in [
         SYSTEM_ICONS,
         BRAND_ICONS,
+        WINDOWS_ICONS,
         LINUX_ICONS,
         SERVER_ICONS,
         PROTOCOL_ICONS,
@@ -285,7 +315,7 @@ mod tests {
     use super::super::aliases::CONNECTION_ICON_ALIASES;
     use super::{
         CONNECTION_ICON_OPTIONS, LINUX_ICONS, PROTOCOL_ICONS, SERVER_ICONS, SYSTEM_ICONS,
-        default_connection_icon_for_kind, lookup, resolve_connection_icon,
+        WINDOWS_ICONS, default_connection_icon_for_kind, lookup, resolve_connection_icon,
     };
 
     /// Every key the GPUI picker has ever offered. Stored connections carry these
@@ -492,11 +522,52 @@ mod tests {
     }
 
     #[test]
+    fn windows_row_matches_linux_colors_and_preserves_the_original_logo() {
+        let start = SERVER_ICONS.len() + LINUX_ICONS.len();
+        for (key, (_, linux)) in CONNECTION_ICON_OPTIONS[start..start + 7]
+            .iter()
+            .zip(LINUX_ICONS)
+        {
+            let icon = resolve_connection_icon(Some(key), "SSH");
+            assert_eq!(icon.path, "icons/brand/windows.svg");
+            assert_eq!(icon.paint, linux.paint);
+        }
+        let original = resolve_connection_icon(Some("windows"), "SSH");
+        assert_eq!(original.path, "color/os/windows.svg");
+        assert_eq!(original.paint, IconPaint::FullColor);
+    }
+
+    #[test]
+    fn storage_and_virtualization_icons_follow_uos() {
+        let options = &*CONNECTION_ICON_OPTIONS;
+        let start = options.iter().position(|key| *key == "uos").unwrap() + 1;
+        assert_eq!(
+            &options[start..start + 10],
+            &[
+                "fnos",
+                "zimaos",
+                "truenas-scale",
+                "truenas-core",
+                "casaos",
+                "unraid",
+                "synology",
+                "qnap",
+                "openmediavault",
+                "proxmox",
+            ]
+        );
+    }
+
+    #[test]
     fn picker_lists_every_hue_and_every_logo_without_duplicates() {
         let options = &*CONNECTION_ICON_OPTIONS;
         assert_eq!(
             options.len(),
-            SERVER_ICONS.len() + LINUX_ICONS.len() + SYSTEM_ICONS.len() + PROTOCOL_ICONS.len()
+            SERVER_ICONS.len()
+                + LINUX_ICONS.len()
+                + WINDOWS_ICONS.len()
+                + SYSTEM_ICONS.len()
+                + PROTOCOL_ICONS.len()
         );
         let mut sorted = options.clone();
         sorted.sort_unstable();
