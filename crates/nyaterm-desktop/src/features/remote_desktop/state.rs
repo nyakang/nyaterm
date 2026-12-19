@@ -248,6 +248,12 @@ impl Default for RemoteDesktopSessionState {
 }
 
 impl RemoteDesktopFeatureState {
+    pub(in crate::features) fn has_connected_sessions(&self) -> bool {
+        self.sessions
+            .values()
+            .any(|session| session.state == RemoteDesktopViewState::Connected)
+    }
+
     pub(in crate::features) fn take_spice_shutdown(&mut self) -> impl FnOnce() + Send + 'static {
         for session in self.sessions.values_mut().filter(|s| s.spice.is_some()) {
             session.start_attempt.cancel();

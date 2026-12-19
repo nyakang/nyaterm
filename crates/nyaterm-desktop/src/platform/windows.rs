@@ -1,6 +1,7 @@
 use std::ffi::c_void;
 use std::path::Path;
 use std::sync::Once;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -159,6 +160,28 @@ mod tests {
 }
 
 static NATIVE_MENU_THEME_INIT: Once = Once::new();
+static SYSTEM_SHUTDOWN_BLOCKED: AtomicBool = AtomicBool::new(false);
+static SYSTEM_SHUTDOWN_ENDING: AtomicBool = AtomicBool::new(false);
+
+const SYSTEM_SHUTDOWN_REASON: &str = "NyaTerm has active sessions";
+
+pub(crate) fn init_system_shutdown(cx: &gpui::App) {
+    cx.on_system_shutdown(|critical| {
+        critical || !SYSTEM_SHUTDOWN_BLOCKED.load(Ordering::Acquire)
+    });
+    cx.on_system_shutdown_end(|ending| {
+        SYSTEM_SHUTDOWN_ENDING.store(ending, Ordering::Release);
+    });
+}
+
+pub(crate) fn set_system_shutdown_blocked(cx: &gpui::App, blocked: bool) {
+    SYSTEM_SHUTDOWN_BLOCKED.store(blocked, Ordering::Release);
+    cx.set_system_shutdown_reason(blocked.then_some(SYSTEM_SHUTDOWN_REASON));
+}
+
+pub(crate) fn system_shutdown_ending() -> bool {
+    SYSTEM_SHUTDOWN_ENDING.load(Ordering::Acquire)
+}
 
 pub(crate) fn request_continuous_window_attention(window: &impl HasWindowHandle) -> Option<isize> {
     let hwnd = win32_hwnd(window)?;
