@@ -52,7 +52,7 @@ impl NyaTermApp {
                 div()
                     .debug_selector(|| "ssh-auth-title".to_string())
                     .text_sm()
-                    .font_weight(FontWeight(700.))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child(t!("sshAuth.title")),
             )
             .child(

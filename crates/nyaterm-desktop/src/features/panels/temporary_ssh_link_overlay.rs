@@ -105,7 +105,7 @@ impl NyaTermApp {
                                 .collect::<Vec<_>>();
                             if serial_ports.is_empty() {
                                 div()
-                                    .h(px(32.))
+                                    .h(px(self.effective_ui_metrics().form_control_height()))
                                     .w_full()
                                     .rounded_sm()
                                     .border_1()

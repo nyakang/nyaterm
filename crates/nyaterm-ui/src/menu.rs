@@ -774,6 +774,8 @@ impl NyaMenuItem {
                             .flex_1()
                             .when(truncate_label, |this| this.truncate())
                             .when_some(label_indent, |this, indent| this.pl(indent))
+                            .debug_selector(|| "nya-menu-action-label".into())
+                            .line_height(gpui::relative(1.5))
                             .child(label.clone()),
                     )
                     .when_some(shortcut.clone(), |this, shortcut| {

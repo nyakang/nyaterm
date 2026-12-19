@@ -15,6 +15,7 @@ use gpui_base::{ElementExt as _, TextSelection};
 
 use crate::markdown::NyaMarkdownImagePolicy;
 use crate::theme::ThemePalette;
+use crate::typography::{UI_COMPACT_LINE, UI_COMPACT_REMS, UI_WEIGHT_HEADING};
 
 mod code;
 mod retention;
@@ -396,7 +397,6 @@ impl NyaTextStyle {
     }
 
     pub fn transcript(palette: ThemePalette, answer: bool) -> Self {
-        let text_size = if answer { 14. } else { 12. };
         Self(
             TextViewStyle::default()
                 .with_foreground(rgb(palette.text).into())
@@ -412,21 +412,23 @@ impl NyaTextStyle {
                 .with_dark(palette.is_dark())
                 .with_paragraph_gap(rems(if answer { 0.5 } else { 0.25 }))
                 .with_heading(move |level| {
-                    let size = text_size - 12.
-                        + match level {
-                            1 => 16.,
-                            2 => 14.,
-                            _ => 13.,
-                        };
+                    let (size, line) = match (answer, level) {
+                        (true, 1) => (18., 28.),
+                        (true, 2) | (false, 1) => (16., 25.),
+                        (true, _) => (15., 23.),
+                        (false, 2) => (14., 22.),
+                        (false, _) => (13., 20.),
+                    };
                     StyleRefinement::default()
-                        .text_size(px(size))
-                        .font_weight(gpui::FontWeight(800.))
+                        .text_size(rems(size / 16.))
+                        .line_height(rems(line / 16.))
+                        .font_weight(UI_WEIGHT_HEADING)
                 })
                 .with_code_block({
                     let mut code = StyleRefinement::default()
                         .p_2()
-                        .text_size(px(11.))
-                        .line_height(px(16.))
+                        .text_size(UI_COMPACT_REMS)
+                        .line_height(UI_COMPACT_LINE)
                         .max_h(px(256.));
                     code.overflow.y = Some(gpui::Overflow::Scroll);
                     code
@@ -441,8 +443,8 @@ impl NyaTextStyle {
         let mut code = StyleRefinement::default()
             .p_2()
             .font_family(crate::presentation::gpui_code_font_family())
-            .text_size(px(11.))
-            .line_height(px(16.))
+            .text_size(UI_COMPACT_REMS)
+            .line_height(UI_COMPACT_LINE)
             .max_h(px(256.));
         code.overflow.y = Some(gpui::Overflow::Scroll);
         style.0 = style.0.with_code_block(code);
@@ -466,21 +468,21 @@ impl NyaTextStyle {
                     _ => 14.,
                 };
                 StyleRefinement::default()
-                    .text_size(px(size))
-                    .line_height(px(size + 8.))
+                    .text_size(rems(size / 16.))
+                    .line_height(rems((size + 8.) / 16.))
                     .font_weight(gpui::FontWeight(600.))
             })
             .with_code_background(rgb(palette.surface).into())
             .with_code_block(
                 StyleRefinement::default()
                     .px(px(12.))
-                    .pt(px(38.))
+                    .pt(rems(2.375))
                     .pb(px(10.))
                     .rounded(px(6.))
                     .border_0()
                     .font_family(crate::presentation::gpui_code_font_family())
-                    .text_size(px(13.))
-                    .line_height(px(20.)),
+                    .text_size(UI_COMPACT_REMS)
+                    .line_height(UI_COMPACT_LINE),
             );
         style
     }
@@ -516,7 +518,7 @@ impl NyaTextStyle {
                 .bg(gpui::transparent_black())
                 .font_family(inherited.font_family.clone())
                 .text_size(inherited.font_size.to_pixels(window.rem_size()))
-                .line_height(px(18.)),
+                .line_height(inherited.font_size.to_pixels(window.rem_size()) * 1.5),
         );
         self
     }

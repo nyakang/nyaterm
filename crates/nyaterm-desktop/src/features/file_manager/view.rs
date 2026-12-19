@@ -176,10 +176,15 @@ impl FileManagerWorkspace {
             .unwrap_or(400.)
     }
 
-    fn panes(&mut self, palette: ThemePalette, cx: &mut Context<Self>) -> AnyElement {
+    fn panes(
+        &mut self,
+        window: &Window,
+        palette: ThemePalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut body = div().flex_1().min_h_0().min_w_0().flex();
         if self.single_pane {
-            body = body.child(self.pane_view(palette, self.active, cx));
+            body = body.child(self.pane_view(window, palette, self.active, cx));
         } else {
             for pane in [PaneId::Left, PaneId::Right] {
                 if pane == PaneId::Right {
@@ -197,7 +202,7 @@ impl FileManagerWorkspace {
                         .flex_grow(1.)
                         .flex_shrink(1.)
                         .flex_basis(relative(f32::from(fraction) / 100.))
-                        .child(self.pane_view(palette, pane, cx)),
+                        .child(self.pane_view(window, palette, pane, cx)),
                 );
             }
         }
@@ -267,12 +272,15 @@ impl Render for FileManagerWorkspace {
                         .round() as u8;
                     cx.notify();
                 }
-                if let Some((pane, column, x, width)) = this.column_resize {
+                if let Some((pane, column, x, widths)) = this.column_resize {
                     let delta = f32::from(event.position.x) - x;
-                    let viewport = this.pane_width(pane) - 2.;
+
                     if delta != 0. || this.pane(pane).fixed_column_widths {
-                        this.pane_mut(pane)
-                            .resize_column(column, width + px(delta), viewport);
+                        this.pane_mut(pane).resize_column(
+                            column,
+                            widths.get(column) + px(delta),
+                            widths,
+                        );
                         cx.notify();
                     }
                 }
@@ -291,7 +299,7 @@ impl Render for FileManagerWorkspace {
             )
             .child(self.measure(None, cx))
             .when(self.single_pane, |view| view.child(self.pane_switcher(cx)))
-            .child(self.panes(palette, cx))
+            .child(self.panes(window, palette, cx))
             .child(self.queue_view(palette, cx))
             .into_any_element()
     }

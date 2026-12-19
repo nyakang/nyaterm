@@ -205,7 +205,7 @@ impl SettingsPanel {
                                                     .child(
                                                         div()
                                                             .mt_1()
-                                                            .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                                            .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                                             .text_color(rgb(if has_placeholder {
                                                                 palette.text_muted
                                                             } else {
@@ -387,7 +387,7 @@ impl SettingsPanel {
                                                         .when(!has_placeholder, |this| {
                                                             this.child(
                                                                 div()
-                                                                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                                                                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                                                                     .text_color(rgb(
                                                                         palette.danger,
                                                                     ))

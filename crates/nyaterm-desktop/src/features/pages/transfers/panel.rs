@@ -71,6 +71,7 @@ pub(in crate::features) struct TransferBrowserPresentation {
     pub sort_column: FileBrowserSortColumn,
     pub sort_direction: FileBrowserSortDirection,
     pub column_widths: TransferBrowserColumnWidths,
+    pub manual_columns: Vec<FileBrowserSortColumn>,
     pub column_resize: Option<TransferBrowserColumnResizeState>,
     pub selected_remote_path: Option<String>,
     pub selected_remote_paths: HashSet<String>,

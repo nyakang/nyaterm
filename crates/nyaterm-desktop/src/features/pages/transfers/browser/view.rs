@@ -2,10 +2,10 @@ use super::super::browser_filter::{TransferBrowserFooterStats, transfer_browser_
 use super::super::entry_row::format_browser_file_size;
 use super::super::panel::TransferPanel;
 use super::super::{
-    FILE_BROWSER_HEADER_HEIGHT_PX, TransferBrowserAvailability,
-    TransferBrowserEntryRowPresentation, TransferBrowserSortHeaderState,
-    normalized_transfer_browser_path, sort_header_cell, transfer_browser_entry_row,
-    transfer_browser_parent_entry_row, transfer_browser_path_is_root, transfer_browser_table_width,
+    TransferBrowserAvailability, TransferBrowserEntryRowPresentation,
+    TransferBrowserSortHeaderState, normalized_transfer_browser_path, sort_header_cell,
+    transfer_browser_entry_row, transfer_browser_parent_entry_row, transfer_browser_path_is_root,
+    transfer_browser_table_width,
 };
 use super::helpers::{compact_transfer_footer_button, compact_transfer_footer_button_active};
 use gpui::{
@@ -26,7 +26,7 @@ const FILE_BROWSER_SCROLLBAR_SIZE_PX: f32 = 16.;
 /// during the draw, so an app read there is recorded exactly like one in `render`.
 pub(in crate::features::pages::transfers) fn transfer_browser_view(
     panel: &TransferPanel,
-    _window: &mut gpui::Window,
+    window: &mut gpui::Window,
     cx: &mut Context<TransferPanel>,
 ) -> impl IntoElement {
     {
@@ -102,10 +102,24 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
             .map(|path| truncate_preview(path, 56))
             .unwrap_or_else(|| "none".to_string());
         let visible_entries = browser.visible_entries.clone();
-        let column_widths = browser.column_widths;
+        let column_widths =
+            browser
+                .column_widths
+                .fitted(window, &browser.manual_columns, |column| {
+                    let key = match column {
+                        FileBrowserSortColumn::Name => "fileExplorer.name",
+                        FileBrowserSortColumn::Modified => "fileExplorer.mtime",
+                        FileBrowserSortColumn::Size => "fileExplorer.size",
+                        FileBrowserSortColumn::Permissions => "fileExplorer.permissions",
+                        FileBrowserSortColumn::Owner => "fileExplorer.owner",
+                        FileBrowserSortColumn::Group => "fileExplorer.group",
+                    };
+                    t!(key).to_uppercase()
+                });
         let table_width = transfer_browser_table_width(column_widths);
         let resizing_column = browser.column_resize.map(|state| state.column);
         let sort_header_state = TransferBrowserSortHeaderState {
+            header_height: chrome.metrics.table_header_height(),
             header_bg: section_header,
             active_column: browser.sort_column,
             direction: browser.sort_direction,
@@ -536,7 +550,7 @@ pub(in crate::features::pages::transfers) fn transfer_browser_view(
                             // `Scrollbar::vertical` still lays its track at the right edge.
                             div()
                                 .absolute()
-                                .top(px(FILE_BROWSER_HEADER_HEIGHT_PX))
+                                .top(px(sort_header_state.header_height))
                                 .bottom_0()
                                 .left_0()
                                 .right_0()

@@ -24,8 +24,7 @@ use rust_i18n::t;
 use crate::features::networktools::host_scan::open_target::HostScanTarget;
 use crate::features::networktools::state::HostScanRow;
 
-pub const HEADER_HEIGHT: f32 = 30.;
-pub const ROW_HEIGHT: f32 = 28.;
+use nyaterm_ui::sizing::UiMetrics;
 pub const IP_COLUMN_WIDTH: f32 = 120.;
 pub const MAC_COLUMN_WIDTH: f32 = 140.;
 pub const NAME_COLUMN_WIDTH: f32 = 200.;
@@ -94,11 +93,11 @@ fn header_cell(label: impl Into<SharedString>, width: f32, palette: ThemePalette
     div()
         .flex_none()
         .h_full()
-        .w(px(width))
+        .w(gpui::rems(width / 16.))
         .px_2()
         .flex()
         .items_center()
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(rgb(palette.text_muted))
         .truncate()
         .child(label.into())
@@ -106,15 +105,15 @@ fn header_cell(label: impl Into<SharedString>, width: f32, palette: ThemePalette
 }
 
 /// The sticky header row.
-pub fn header_row(palette: ThemePalette) -> AnyElement {
+pub fn header_row(metrics: UiMetrics, palette: ThemePalette) -> AnyElement {
     let mut row = div()
         .flex_none()
-        .h(px(HEADER_HEIGHT))
+        .h(px(metrics.table_header_height()))
         .w_full()
         .flex()
         .items_center()
         .border_b_1()
-        .border_color(rgb(palette.border))
+        .border_color(gpui::rgba(palette.hairline_border_rgba()))
         .bg(rgb(palette.section_header))
         .child(header_cell(
             t!("networktools.hostScan.columns.ip").to_string(),
@@ -150,11 +149,11 @@ fn text_cell(value: String, width: f32, palette: ThemePalette) -> AnyElement {
     div()
         .flex_none()
         .h_full()
-        .w(px(width))
+        .w(gpui::rems(width / 16.))
         .px_2()
         .flex()
         .items_center()
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
         .text_color(rgb(palette.text))
         .truncate()
         .child(value)
@@ -172,11 +171,11 @@ fn text_cell_with_tooltip(
         .id(id)
         .flex_none()
         .h_full()
-        .w(px(width))
+        .w(gpui::rems(width / 16.))
         .px_2()
         .flex()
         .items_center()
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
         .text_color(rgb(palette.text))
         .truncate()
         .tooltip(move |window, cx| NyaTooltip::new(tooltip.clone()).build(window, cx))
@@ -195,11 +194,11 @@ fn unknown_cell(
         .id(id)
         .flex_none()
         .h_full()
-        .w(px(width))
+        .w(gpui::rems(width / 16.))
         .px_2()
         .flex()
         .items_center()
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
         .text_color(rgb(palette.text_dimmed))
         .child("—");
     match tooltip {
@@ -239,7 +238,7 @@ fn pending_cell(id: (&'static str, usize), width: f32, palette: ThemePalette) ->
         .id(id)
         .flex_none()
         .h_full()
-        .w(px(width))
+        .w(gpui::rems(width / 16.))
         .px_2()
         .flex()
         .items_center()
@@ -283,7 +282,7 @@ fn protocol_cell(
                 .id(cell_id)
                 .flex_none()
                 .h_full()
-                .w(px(PROTOCOL_COLUMN_WIDTH))
+                .w(gpui::rems(PROTOCOL_COLUMN_WIDTH / 16.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -304,7 +303,7 @@ fn protocol_cell(
             .id(cell_id)
             .flex_none()
             .h_full()
-            .w(px(PROTOCOL_COLUMN_WIDTH))
+            .w(gpui::rems(PROTOCOL_COLUMN_WIDTH / 16.))
             .flex()
             .items_center()
             .justify_center()
@@ -323,11 +322,11 @@ fn protocol_cell(
             .id(cell_id)
             .flex_none()
             .h_full()
-            .w(px(PROTOCOL_COLUMN_WIDTH))
+            .w(gpui::rems(PROTOCOL_COLUMN_WIDTH / 16.))
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(11.))
+            .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
             .text_color(rgb(palette.text_dimmed))
             .tooltip(|window, cx| {
                 NyaTooltip::new(t!("networktools.hostScan.cell.filtered").to_string())
@@ -352,12 +351,12 @@ fn deep_scan_cell(
         .id(("host-scan-deep", index))
         .flex_none()
         .h_full()
-        .w(px(DEEP_SCAN_COLUMN_WIDTH))
+        .w(gpui::rems(DEEP_SCAN_COLUMN_WIDTH / 16.))
         .px_2()
         .flex()
         .items_center()
         .cursor_pointer()
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
         .text_color(rgb(palette.link))
         .on_click(move |_, _, cx| {
             (actions.open_port_scan)(ip, cx);
@@ -368,6 +367,7 @@ fn deep_scan_cell(
 
 /// One host row.
 pub fn host_scan_row(
+    metrics: UiMetrics,
     index: usize,
     row: &HostScanRow,
     palette: ThemePalette,
@@ -379,10 +379,10 @@ pub fn host_scan_row(
         .id(("host-scan-row", index))
         .flex()
         .items_center()
-        .h(px(ROW_HEIGHT))
+        .h(px(metrics.table_row_height()))
         .w_full()
         .border_b_1()
-        .border_color(rgb(palette.border))
+        .border_color(gpui::rgba(palette.hairline_border_rgba()))
         .bg(rgb(row_background(index, palette)))
         .hover(move |style| style.bg(rgb(palette.hover)))
         .child(text_cell(row.ip.to_string(), IP_COLUMN_WIDTH, palette))

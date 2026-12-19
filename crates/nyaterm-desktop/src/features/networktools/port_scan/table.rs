@@ -24,8 +24,7 @@ use rust_i18n::t;
 use crate::features::networktools::host_scan::open_target::HostScanTarget;
 use crate::features::networktools::state::PortScanRow;
 
-pub const HEADER_HEIGHT: f32 = 30.;
-pub const ROW_HEIGHT: f32 = 28.;
+use nyaterm_ui::sizing::UiMetrics;
 pub const PORT_COLUMN_WIDTH: f32 = 90.;
 pub const SERVICE_COLUMN_WIDTH: f32 = 160.;
 pub const STATE_COLUMN_WIDTH: f32 = 110.;
@@ -46,11 +45,11 @@ fn header_cell(label: impl Into<SharedString>, width: f32, palette: ThemePalette
     div()
         .flex_none()
         .h_full()
-        .w(px(width))
+        .w(gpui::rems(width / 16.))
         .px_2()
         .flex()
         .items_center()
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .text_color(rgb(palette.text_muted))
         .truncate()
         .child(label.into())
@@ -58,15 +57,15 @@ fn header_cell(label: impl Into<SharedString>, width: f32, palette: ThemePalette
 }
 
 /// The sticky header row.
-pub fn header_row(palette: ThemePalette) -> AnyElement {
+pub fn header_row(metrics: UiMetrics, palette: ThemePalette) -> AnyElement {
     div()
         .flex_none()
-        .h(px(HEADER_HEIGHT))
+        .h(px(metrics.table_header_height()))
         .w_full()
         .flex()
         .items_center()
         .border_b_1()
-        .border_color(rgb(palette.border))
+        .border_color(gpui::rgba(palette.hairline_border_rgba()))
         .bg(rgb(palette.section_header))
         .child(header_cell(
             t!("networktools.portScan.columns.port").to_string(),
@@ -90,11 +89,11 @@ fn text_cell(value: String, width: f32, palette: ThemePalette) -> AnyElement {
     div()
         .flex_none()
         .h_full()
-        .w(px(width))
+        .w(gpui::rems(width / 16.))
         .px_2()
         .flex()
         .items_center()
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
         .text_color(rgb(palette.text))
         .truncate()
         .child(value)
@@ -106,11 +105,11 @@ fn unknown_cell(width: f32, palette: ThemePalette) -> AnyElement {
     div()
         .flex_none()
         .h_full()
-        .w(px(width))
+        .w(gpui::rems(width / 16.))
         .px_2()
         .flex()
         .items_center()
-        .text_size(px(11.))
+        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
         .text_color(rgb(palette.text_dimmed))
         .child("—")
         .into_any_element()
@@ -140,12 +139,12 @@ fn state_cell(
         .id(("port-scan-state", index))
         .flex_none()
         .h_full()
-        .w(px(STATE_COLUMN_WIDTH))
+        .w(gpui::rems(STATE_COLUMN_WIDTH / 16.))
         .px_2()
         .flex()
         .items_center()
         .gap_2()
-        .text_size(px(11.));
+        .text_size(nyaterm_ui::typography::UI_COMPACT_REMS);
     match row.state {
         PortState::Open => {
             let cell = cell
@@ -205,6 +204,7 @@ fn state_cell(
 
 /// One result row.
 pub fn port_scan_row(
+    metrics: UiMetrics,
     index: usize,
     row: &PortScanRow,
     ip: Option<Ipv4Addr>,
@@ -215,10 +215,10 @@ pub fn port_scan_row(
         .id(("port-scan-row", index))
         .flex()
         .items_center()
-        .h(px(ROW_HEIGHT))
+        .h(px(metrics.table_row_height()))
         .w_full()
         .border_b_1()
-        .border_color(rgb(palette.border))
+        .border_color(gpui::rgba(palette.hairline_border_rgba()))
         .bg(rgb(
             crate::features::networktools::host_scan::table::row_background(index, palette),
         ))

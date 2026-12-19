@@ -9,12 +9,6 @@ use crate::features::pages::transfers::panel::TransferPanel;
 use crate::theme::ThemePalette;
 use nyaterm_files::file_browser::listing::{FileBrowserSortColumn, FileBrowserSortDirection};
 
-/// Height of the sort-header row.
-///
-/// The browser's vertical scrollbar overlay starts below the header, so the two
-/// must agree or the bar's track is offset from the rows it scrolls.
-pub(in crate::features::pages::transfers) const FILE_BROWSER_HEADER_HEIGHT_PX: f32 = 28.;
-
 pub(in crate::features::pages::transfers) fn transfer_browser_search_status(
     query: &str,
     visible: usize,
@@ -52,7 +46,7 @@ pub(in crate::features::pages::transfers) fn sort_header_cell(
             "transfer-browser-sort-{}",
             browser_sort_column_label(column).to_lowercase()
         )))
-        .h(px(FILE_BROWSER_HEADER_HEIGHT_PX))
+        .h(px(state.header_height))
         .w(width)
         .flex_none()
         .relative()
@@ -68,8 +62,8 @@ pub(in crate::features::pages::transfers) fn sort_header_cell(
         } else {
             state.header_bg
         })
-        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-        .font_weight(FontWeight(800.))
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+        .font_weight(FontWeight::NORMAL)
         .text_color(if is_active {
             rgb(palette.link)
         } else {
@@ -132,7 +126,7 @@ pub(in crate::features::pages::transfers) fn sort_header_cell(
                     cx.listener(move |panel, event: &MouseDownEvent, _, cx| {
                         panel.with_app(cx, |this, cx| {
                             cx.stop_propagation();
-                            this.start_transfer_browser_column_resize(column, event, cx);
+                            this.start_transfer_browser_column_resize(column, width, event, cx);
                         })
                     }),
                 ),
@@ -141,6 +135,7 @@ pub(in crate::features::pages::transfers) fn sort_header_cell(
 
 #[derive(Clone, Copy)]
 pub(in crate::features::pages::transfers) struct TransferBrowserSortHeaderState {
+    pub header_height: f32,
     pub header_bg: Rgba,
     pub active_column: FileBrowserSortColumn,
     pub direction: FileBrowserSortDirection,

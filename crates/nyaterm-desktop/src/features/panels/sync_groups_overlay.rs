@@ -235,7 +235,7 @@ impl NyaTermApp {
                                             .child(
                                                 div()
                                                     .text_sm()
-                                                    .font_weight(FontWeight(700.))
+                                                    .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(rgb(palette.text))
                                                     .child(truncate_preview(&display_name, 22)),
                                             )
@@ -400,7 +400,7 @@ impl NyaTermApp {
                                             .items_center()
                                             .justify_center()
                                             .text_xs()
-                                            .font_weight(FontWeight(800.))
+                                            .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(rgb(palette.text_on_fill(selected_group_color)))
                                             .when(in_group, |this| this.child("✓")),
                                     )
@@ -414,7 +414,7 @@ impl NyaTermApp {
                                             .child(
                                                 div()
                                                     .text_sm()
-                                                    .font_weight(FontWeight(700.))
+                                                    .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(if paused {
                                                         rgb(palette.text_muted)
                                                     } else {
@@ -617,7 +617,7 @@ impl NyaTermApp {
                                             .child(
                                                 div()
                                                     .text_xs()
-                                                    .font_weight(FontWeight(800.))
+                                                    .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(rgb(palette.text_muted))
                                                     .child(t!("syncGroup.groups")),
                                             )

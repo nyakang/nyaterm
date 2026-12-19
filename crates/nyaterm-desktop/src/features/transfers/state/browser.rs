@@ -81,6 +81,7 @@ impl TransferFeatureState {
             sort_column: self.browser.sort_column,
             sort_direction: self.browser.sort_direction,
             column_widths: self.browser.column_widths,
+            manual_columns: &self.browser.manual_columns,
             column_resize: &self.browser.column_resize,
             selected_remote_path: &self.browser.selected_remote_path,
             selected_remote_paths: &self.browser.selected_remote_paths,
@@ -402,8 +403,10 @@ impl TransferFeatureState {
         &mut self,
         column: FileBrowserSortColumn,
         position_x: Pixels,
+        start_width: Pixels,
     ) {
-        self.browser.start_column_resize(column, position_x);
+        self.browser
+            .start_column_resize(column, position_x, start_width);
     }
 
     pub(in crate::features) fn update_browser_column_resize(&mut self, position_x: Pixels) -> bool {
@@ -1041,11 +1044,16 @@ impl TransferBrowserState {
         self.status = "remote directory path edit cancelled".to_string();
     }
 
-    fn start_column_resize(&mut self, column: FileBrowserSortColumn, position_x: Pixels) {
+    fn start_column_resize(
+        &mut self,
+        column: FileBrowserSortColumn,
+        position_x: Pixels,
+        start_width: Pixels,
+    ) {
         self.column_resize = Some(TransferBrowserColumnResizeState {
             column,
             start_x: position_x,
-            start_width: self.column_widths.get(column),
+            start_width,
         });
         self.status = format!(
             "resizing {} column",
@@ -1059,6 +1067,12 @@ impl TransferBrowserState {
             return false;
         };
         let next_width = state.start_width + (position_x - state.start_x);
+        if !self.manual_columns.contains(&state.column) {
+            if position_x == state.start_x {
+                return false;
+            }
+            self.manual_columns.push(state.column);
+        }
         self.column_widths.set(state.column, next_width);
         let width = f32::from(self.column_widths.get(state.column)).round();
         self.status = format!(

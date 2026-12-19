@@ -31,16 +31,16 @@ pub(crate) fn process_sort_button(
         .items_center()
         .when(numeric, |this| this.justify_end())
         .rounded_sm()
-        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
         .font_weight(if active {
-            FontWeight(700.)
+            FontWeight::MEDIUM
         } else {
-            FontWeight(600.)
+            FontWeight::NORMAL
         })
         .text_color(if active {
             rgb(palette.text)
         } else {
-            rgb(palette.text_dimmed)
+            rgb(palette.text_muted)
         })
         .cursor_pointer()
         .hover(|this| {
@@ -417,7 +417,9 @@ pub(crate) fn process_column(width: Option<f32>, content: impl IntoElement) -> g
         .flex()
         .flex_col()
         .justify_center()
-        .when_some(width, |this, width| this.w(px(width)).flex_none())
+        .when_some(width, |this, width| {
+            this.w(gpui::rems(width / 16.)).min_w(px(width)).flex_none()
+        })
         .when(width.is_none(), |this| this.flex_1())
         .child(content)
 }

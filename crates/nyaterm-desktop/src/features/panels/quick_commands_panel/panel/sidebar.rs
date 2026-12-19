@@ -87,7 +87,7 @@ impl NyaTermApp {
                     let id = option.id.clone();
                     move || format!("quick-command-category-{id}")
                 })
-                .h(px(32.))
+                .h(px(self.effective_ui_metrics().form_control_height()))
                 .flex_shrink_0()
                 .w_full()
                 .px_2()

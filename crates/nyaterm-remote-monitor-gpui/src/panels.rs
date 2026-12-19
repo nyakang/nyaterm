@@ -340,8 +340,14 @@ impl RemoteMonitorPanel {
                         let selected_index = state.selected_pid.and_then(|pid| {
                             processes.iter().position(|process| process.pid == pid)
                         });
-                        let previous_mode = process_display_mode(previous.key.panel_width);
-                        let mode = process_display_mode(snapshot.key.panel_width);
+                        let previous_mode = process_display_mode(
+                            previous.key.panel_width,
+                            previous.key.chrome.metrics,
+                        );
+                        let mode = process_display_mode(
+                            snapshot.key.panel_width,
+                            snapshot.key.chrome.metrics,
+                        );
                         (
                             reset_to_top,
                             reset_to_top
@@ -362,7 +368,7 @@ impl RemoteMonitorPanel {
                 } else if needs_reset {
                     let previous_top = self.process_list.logical_scroll_top();
                     let row_height = process_row_height_px(
-                        process_display_mode(snapshot.key.panel_width),
+                        process_display_mode(snapshot.key.panel_width, snapshot.key.chrome.metrics),
                         snapshot.key.chrome.metrics,
                     );
                     self.process_list

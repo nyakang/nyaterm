@@ -173,7 +173,7 @@ impl SettingsPanel {
         div()
             .w_full()
             .min_w_0()
-            .h(px(32.))
+            .h(px(self.ui_metrics().form_control_height()))
             .debug_selector(|| "settings-global-search-control".into())
             .child(
                 NyaSearchInput::new("settings-global-search", &self.search.input)

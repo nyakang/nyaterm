@@ -851,7 +851,7 @@ impl SettingsPanel {
             div()
                 .flex_1()
                 .min_w_0()
-                .h(px(32.))
+                .h(px(self.ui_metrics().form_control_height()))
                 .child(self.theme_input_box(field)),
         );
         div()
@@ -906,7 +906,7 @@ impl SettingsPanel {
                 div()
                     .w(px(FIELD_INPUT_WIDTH))
                     .flex_none()
-                    .h(px(32.))
+                    .h(px(self.ui_metrics().form_control_height()))
                     .child(self.theme_input_box(path)),
             );
         div()

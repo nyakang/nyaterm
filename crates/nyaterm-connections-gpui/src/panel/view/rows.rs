@@ -68,7 +68,7 @@ pub(crate) fn connection_section(
             section.group_id.clone().unwrap_or_else(|| "root".into())
         )))
         .relative()
-        .h(px(28.))
+        .h(px(snapshot.chrome.metrics.connection_group_height()))
         .min_w(relative(1.))
         .flex()
         .items_center()
@@ -226,7 +226,7 @@ pub(crate) fn connection_inline_group_editor_row(
             parent_id.unwrap_or_else(|| "root".to_string())
         )))
         .relative()
-        .h(px(28.))
+        .h(px(snapshot.chrome.metrics.connection_group_height()))
         .min_w(relative(1.))
         .flex()
         .items_center()
@@ -277,7 +277,7 @@ fn connection_group_editor_input_box(
         .as_ref()
         .is_some_and(|editor| editor.error.is_some());
     div()
-        .h(px(24.))
+        .h(px(snapshot.chrome.metrics.tree_input_height()))
         .min_w_0()
         .flex_1()
         .px(px(ORDINARY_INPUT_SHELL_PADDING_X_PX))
@@ -306,9 +306,9 @@ fn connection_group_editor_input_box(
             div()
                 .min_w_0()
                 .flex_1()
-                .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
+                .h_full()
                 .text_color(rgb(palette.text))
-                .child(NyaInput::new(&field)),
+                .child(NyaInput::new(&field).text_size(nyaterm_ui::typography::UI_COMPACT_REMS)),
         )
         .into_any_element()
 }

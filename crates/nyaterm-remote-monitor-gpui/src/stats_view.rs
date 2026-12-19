@@ -525,7 +525,7 @@ fn accelerator_summary_grid(
                         .overflow_hidden()
                         .font_family(gpui_code_font_family())
                         .text_size(nyaterm_ui::typography::UI_BODY_REMS)
-                        .font_weight(FontWeight(700.))
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(palette.text))
                         .whitespace_normal()
                         .child(value),
@@ -581,7 +581,7 @@ fn gpu_card(
                                 .min_w_0()
                                 .overflow_hidden()
                                 .font_family(gpui_code_font_family())
-                                .font_weight(FontWeight(700.))
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                                 .text_color(rgb(palette.text))
                                 .whitespace_normal()
@@ -685,7 +685,7 @@ fn npu_card(
                                 .min_w_0()
                                 .overflow_hidden()
                                 .font_family(gpui_code_font_family())
-                                .font_weight(FontWeight(700.))
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_size(nyaterm_ui::typography::UI_COMPACT_REMS)
                                 .text_color(rgb(palette.text))
                                 .whitespace_normal()
@@ -1591,7 +1591,7 @@ fn login_users_action(
         .text_color(rgb(palette.text))
         .child(
             div()
-                .font_weight(FontWeight(700.))
+                .font_weight(FontWeight::SEMIBOLD)
                 .child(t!("resourceMonitor.loginSessions").to_string()),
         )
         .child(div().text_color(rgb(palette.text_muted)).child(summary))
@@ -1917,13 +1917,13 @@ fn memory_details(palette: nyaterm_ui::ThemePalette, memory: &MemoryInfo) -> gpu
 fn cpu_core_row(palette: nyaterm_ui::ThemePalette, index: u32, usage: f64) -> gpui::Div {
     let ratio = (usage / 100.).clamp(0., 1.);
     div()
-        .h(px(22.))
+        .h(gpui::rems(1.375))
         .flex()
         .items_center()
         .gap_1()
         .child(
             div()
-                .w(px(24.))
+                .w(gpui::rems(2.75))
                 .text_right()
                 .font_family(nyaterm_ui::presentation::gpui_code_font_family())
                 .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
@@ -1939,7 +1939,7 @@ fn cpu_core_row(palette: nyaterm_ui::ThemePalette, index: u32, usage: f64) -> gp
         .child(div().flex_1().child(resource_progress_bar(palette, ratio)))
         .child(
             div()
-                .w(px(44.))
+                .w(gpui::rems(3.))
                 .text_right()
                 .font_family(nyaterm_ui::presentation::gpui_code_font_family())
                 .text_size(nyaterm_ui::typography::UI_MICRO_REMS)

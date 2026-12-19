@@ -69,7 +69,7 @@ impl UiMetrics {
 
     pub const fn activity_bar_width(self, show_labels: bool) -> f32 {
         if show_labels {
-            40.
+            40. + self.ui_font_size.saturating_sub(16) as f32 * 2.
         } else {
             self.choose(40., 32.)
         }
@@ -111,6 +111,18 @@ impl UiMetrics {
     }
     pub const fn connection_row_height(self) -> f32 {
         self.text_height(self.choose(34., 30.), 1)
+    }
+    pub const fn connection_group_height(self) -> f32 {
+        self.text_height(28., 1)
+    }
+    pub const fn tree_input_height(self) -> f32 {
+        self.connection_group_height() - 4.
+    }
+    pub const fn table_header_height(self) -> f32 {
+        self.text_height(30., 1)
+    }
+    pub const fn table_row_height(self) -> f32 {
+        self.text_height(28., 1)
     }
     pub const fn file_row_height(self) -> f32 {
         self.text_height(self.choose(30., 28.), 1)
@@ -273,6 +285,22 @@ pub(crate) fn form_control_size() -> Size {
 #[cfg(test)]
 mod tests {
     use super::{UiDensity, UiMetrics};
+
+    #[test]
+    fn dense_rows_fit_their_text_at_every_supported_size() {
+        for density in [UiDensity::Standard, UiDensity::Compact] {
+            for size in 12..=24 {
+                let m = UiMetrics::new(density).with_ui_font_size(size);
+                let line = m.menu_font_size() * 1.5;
+                assert!(line <= m.tree_input_height() - 2.);
+                assert!(m.tree_input_height() < m.connection_group_height());
+                assert!(m.connection_group_height() <= m.connection_row_height());
+                assert!(m.table_row_height() >= line && m.table_header_height() >= line);
+                assert!((40.0..=56.0).contains(&m.activity_bar_width(true)));
+                assert_eq!(m.activity_bar_width(false), m.choose(40., 32.));
+            }
+        }
+    }
 
     #[test]
     fn compact_geometry_keeps_labels_and_large_text_inside_controls() {

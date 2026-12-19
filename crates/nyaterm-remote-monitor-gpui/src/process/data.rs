@@ -6,7 +6,11 @@ pub(crate) enum ProcessDisplayMode {
     Wide,
 }
 
-pub(crate) fn process_display_mode(panel_width: f32) -> ProcessDisplayMode {
+pub(crate) fn process_display_mode(
+    panel_width: f32,
+    metrics: nyaterm_ui::sizing::UiMetrics,
+) -> ProcessDisplayMode {
+    let panel_width = panel_width / metrics.scale_px(1.).max(1.);
     // Width is the outer panel width, including its content padding.
     if panel_width > 0. && panel_width < 280. {
         ProcessDisplayMode::Compact

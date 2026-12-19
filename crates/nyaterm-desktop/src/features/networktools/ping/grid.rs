@@ -62,14 +62,11 @@ impl PingCellStatus {
     }
 }
 
-const CELL_TEXT_SIZE: f32 = 11.0;
-/// One fixed line box for the label; the cell height is this plus a small pad.
-const CELL_LINE_HEIGHT: f32 = 16.0;
+use nyaterm_ui::typography::{UI_CAPTION_LINE, UI_CAPTION_REMS};
 /// Total horizontal padding around the measured label.
 const CELL_PADDING_X: f32 = 12.0;
 /// Just enough vertical padding to keep the border off the glyphs.
 const CELL_PADDING_Y: f32 = 6.0;
-const CELL_HEIGHT: f32 = CELL_LINE_HEIGHT + CELL_PADDING_Y;
 const CELL_GAP: f32 = 4.0;
 /// Measured when the sweep has no targets yet, so the grid keeps one stable size.
 const CELL_SAMPLE_LABEL: &str = "255.255.255.255";
@@ -88,7 +85,12 @@ fn cell_width(window: &Window, targets: &[String]) -> f32 {
     let width = f32::from(
         window
             .text_system()
-            .shape_line(longest.to_string().into(), px(CELL_TEXT_SIZE), &[run], None)
+            .shape_line(
+                longest.to_string().into(),
+                UI_CAPTION_REMS.to_pixels(window.rem_size()),
+                &[run],
+                None,
+            )
             .width,
     );
 
@@ -125,6 +127,7 @@ pub fn render_ping_grid(
 ) -> impl IntoElement {
     let result_map: std::collections::HashMap<String, PingResult> = results.into_iter().collect();
     let cell_width = cell_width(window, &targets);
+    let cell_height = UI_CAPTION_LINE.to_pixels(window.rem_size()) + px(CELL_PADDING_Y);
     let network_scan = actions.network_scan.clone();
     let port_scan = actions.port_scan.clone();
 
@@ -142,14 +145,14 @@ pub fn render_ping_grid(
                 // Fixed size: grid cells never stretch or shrink with the window.
                 .flex_none()
                 .w(px(cell_width))
-                .h(px(CELL_HEIGHT))
+                .h(cell_height)
                 .rounded(px(3.0))
                 .border_1()
                 .border_color(border)
                 .bg(bg)
                 .text_color(fg)
-                .text_size(px(CELL_TEXT_SIZE))
-                .line_height(px(CELL_LINE_HEIGHT))
+                .text_size(UI_CAPTION_REMS)
+                .line_height(UI_CAPTION_LINE)
                 .flex()
                 .items_center()
                 .justify_center()

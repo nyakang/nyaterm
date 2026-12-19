@@ -75,7 +75,7 @@ pub(super) fn percent_chart(
                 .child(
                     div()
                         .font_family(gpui_code_font_family())
-                        .font_weight(FontWeight(700.))
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_size(nyaterm_ui::typography::UI_BODY_REMS)
                         .text_color(usage_color(palette, current.unwrap_or_default() / 100.))
                         .child(text),

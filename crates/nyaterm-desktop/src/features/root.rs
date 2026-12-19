@@ -1242,7 +1242,7 @@ impl NyaTermApp {
             .when(overlay.activity_menu_open, |this| {
                 this.child(regional_overlay_layer(
                     "activity-context-input-layer",
-                    self.activity_bar_context_menu_overlay(cx),
+                    self.activity_bar_context_menu_overlay(window, cx),
                 ))
             })
             .when_some(

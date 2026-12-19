@@ -32,6 +32,14 @@ pub const UI_TITLE_REMS: Rems = rems(1.0);
 /// `20px` at the `16px` baseline. Top-level settings page active heading.
 pub const UI_PAGE_TITLE_REMS: Rems = rems(1.25);
 
+/// Line heights at the 16px baseline, independent of platform DPI.
+pub const UI_MICRO_LINE: Rems = rems(1.);
+pub const UI_CAPTION_LINE: Rems = rems(1.125);
+pub const UI_COMPACT_LINE: Rems = rems(1.25);
+pub const UI_READING_LINE: Rems = rems(1.375);
+pub const UI_SUBTITLE_LINE: Rems = rems(1.5);
+pub const UI_HEADING_LINE: Rems = rems(1.75);
+
 /// Active tab and selected navigation weight. `500` stays crisp on CJK fonts
 /// like `Microsoft YaHei UI` under `125%` fractional DPI where `700` muddies strokes.
 pub const UI_WEIGHT_ACTIVE: FontWeight = FontWeight::MEDIUM;

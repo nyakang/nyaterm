@@ -15,6 +15,7 @@ impl NyaTermApp {
         state: &SendCommandBarViewState,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let metrics = self.effective_ui_metrics();
         let tab_id = state.send.tab_id;
         let palette = state.palette;
         let selection = match &state.send.target {
@@ -79,7 +80,7 @@ impl NyaTermApp {
             let is_active = state.send.target == target;
             let mut button = NyaButton::new(format!("send-command.target-mode-{index}"), name)
                 .variant(NyaButtonVariant::Ghost)
-                .height(px(28.))
+                .height(px(metrics.table_row_height()))
                 .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                 .full_width()
                 .label_left()
@@ -121,7 +122,7 @@ impl NyaTermApp {
             div()
                 .id("send-command.target-actions")
                 .debug_selector(|| "send-command.target-actions".into())
-                .h(px(24.))
+                .h(px(metrics.table_row_height()))
                 .w_full()
                 .min_w_0()
                 .px_2()
@@ -175,7 +176,7 @@ impl NyaTermApp {
                                     .variant(NyaButtonVariant::Ghost)
                                     .small()
                                     .compact()
-                                    .height(px(22.))
+                                    .height(px(metrics.tree_input_height()))
                                     .disabled(state.is_sending || !any_available)
                                     .on_click(cx.listener(
                                         move |this, _, _, cx| {
@@ -208,7 +209,7 @@ impl NyaTermApp {
                                     .variant(NyaButtonVariant::Ghost)
                                     .small()
                                     .compact()
-                                    .height(px(22.))
+                                    .height(px(metrics.tree_input_height()))
                                     .disabled(state.is_sending || selected_count == 0)
                                     .on_click(cx.listener(
                                         move |this, _, _, cx| {
@@ -325,7 +326,7 @@ impl NyaTermApp {
                                 .variant(NyaButtonVariant::Ghost)
                                 .small()
                                 .compact()
-                                .height(px(22.))
+                                .height(px(metrics.tree_input_height()))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     if this.send_command.active_id() != tab_id
                                         || !this.session.has_session(&locate_id)
@@ -394,7 +395,7 @@ impl NyaTermApp {
             .full_width()
             .label_left()
             .content(trailing)
-            .height(px(32.))
+            .height(px(metrics.form_control_height()))
             .accessibility_label(accessible_label)
             .track_focus(self.send_command.target_trigger_focus())
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -426,7 +427,7 @@ impl NyaTermApp {
                 .id("send-command.target-trigger-slot")
                 .debug_selector(|| "send-command.target-trigger-slot".into())
                 .w(px(slot_width))
-                .h(px(32.))
+                .h(px(metrics.form_control_height()))
                 .flex_none()
                 .rounded(px(6.))
                 .when(broadcast_active, |slot| {

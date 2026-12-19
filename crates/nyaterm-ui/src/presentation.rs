@@ -36,7 +36,7 @@ fn shortcut_action_body(
         .filter(|p| !p.is_empty())
         .map(str::to_string)
         .collect();
-    let mut keys = div().flex().items_center().gap_1();
+    let mut keys = div().flex().flex_wrap().items_center().gap_1();
     for (index, part) in parts.into_iter().enumerate() {
         if index > 0 {
             keys = keys.child(
@@ -72,7 +72,9 @@ fn shortcut_action_body(
         .flex()
         .items_center()
         .justify_between()
-        .gap_4()
+        .flex_wrap()
+        .gap_x_4()
+        .gap_y_1()
         .w_full()
         .max_w(rems(30.))
         .cursor_pointer()

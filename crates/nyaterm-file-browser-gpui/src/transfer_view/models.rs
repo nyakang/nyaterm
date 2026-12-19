@@ -33,6 +33,48 @@ impl Default for TransferBrowserColumnWidths {
 }
 
 impl TransferBrowserColumnWidths {
+    /// Measure a bounded set of samples once per table, never per directory entry.
+    /// GPUI's line layout cache keys on the localized text, font runs and size.
+    pub fn fitted(
+        mut self,
+        window: &gpui::Window,
+        manual: &[FileBrowserSortColumn],
+        header: impl Fn(FileBrowserSortColumn) -> String,
+    ) -> Self {
+        use FileBrowserSortColumn::{Group, Modified, Name, Owner, Permissions, Size};
+        let rem = window.rem_size();
+        let size = nyaterm_ui::typography::UI_CAPTION_REMS.to_pixels(rem);
+        let measure = |text: String, code: bool| {
+            let mut run = window.text_style().to_run(text.len());
+            if code {
+                run.font.family = nyaterm_ui::presentation::gpui_code_font_family().into();
+            }
+            window
+                .text_system()
+                .shape_line(text.into(), size, &[run], None)
+                .width
+                .ceil()
+        };
+        for column in [Name, Modified, Size, Permissions, Owner, Group] {
+            if manual.contains(&column) {
+                continue;
+            }
+            // Both headers reserve a 14px sort icon, gap, and divider.
+            let title = measure(header(column), false) + rem * 0.25 + px(16.);
+            let value = match column {
+                Modified => measure("2026/12/19 23:59".into(), true),
+                Size => measure("1023.9 GiB".into(), false),
+                Permissions => measure("0777".into(), true),
+                _ => px(0.),
+            };
+            self.set(
+                column,
+                self.get(column).max((title.max(value) + rem).ceil()),
+            );
+        }
+        self
+    }
+
     pub fn get(self, column: FileBrowserSortColumn) -> Pixels {
         match column {
             FileBrowserSortColumn::Name => self.name,
@@ -139,4 +181,29 @@ pub struct TransferQueuePresentation {
     pub download_path: String,
     pub focus: gpui::FocusHandle,
     pub scroll: gpui::ListState,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TransferBrowserColumnWidths;
+    use nyaterm_files::file_browser::listing::FileBrowserSortColumn;
+
+    #[gpui::test]
+    fn measured_columns_grow_without_overwriting_manual_or_default_widths(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (_, cx) = cx.add_window_view(|_, _| gpui::EmptyView);
+        cx.update(|window, _| {
+            let base = TransferBrowserColumnWidths::default();
+            let label = |_| "Long translated column title".to_string();
+            window.set_rem_size(gpui::px(16.));
+            let normal = base.fitted(window, &[], label);
+            window.set_rem_size(gpui::px(24.));
+            let large = base.fitted(window, &[FileBrowserSortColumn::Size], label);
+            assert!(large.modified > normal.modified);
+            assert_eq!(large.size, base.size);
+            window.set_rem_size(gpui::px(16.));
+            assert_eq!(base.fitted(window, &[], label), normal);
+        });
+    }
 }
