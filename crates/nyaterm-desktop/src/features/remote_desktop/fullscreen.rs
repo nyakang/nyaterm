@@ -408,7 +408,7 @@ impl NyaTermApp {
             cx.defer(move |cx| {
                 if let Some(main) = main_window {
                     let _ = main.update(cx, |_, window, cx| {
-                        if window.is_fullscreen() || window.is_simple_fullscreen() {
+                        if window.is_fullscreen() {
                             window.toggle_fullscreen();
                         }
                         window.activate_window();

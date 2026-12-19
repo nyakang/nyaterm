@@ -4,6 +4,7 @@ use nyaterm_core::models::window_decoration::WindowDecoration;
 use crate::app_shell::DesktopController;
 
 impl DesktopController {
+    #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
     pub(crate) fn requires_client_decorations(
         &self,
         handle: gpui::AnyWindowHandle,
@@ -28,6 +29,7 @@ impl DesktopController {
 
     /// The settings owner's draft is the only process-wide appearance preview.
     /// Other workspaces retain their committed settings until Apply succeeds.
+    #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
     pub(crate) fn effective_window_decorations(&self, cx: &App) -> WindowDecorations {
         let preview = self
             .settings_owner

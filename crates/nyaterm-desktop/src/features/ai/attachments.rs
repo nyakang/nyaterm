@@ -13,7 +13,7 @@ use rust_i18n::t;
 use super::state::attachments::DraftAttachment;
 use crate::{
     features::{NyaTermApp, runtime_jobs::await_blocking_job},
-    image_presentation::render_image_from_bgra,
+    image_presentation::{image_format_extension, render_image_from_bgra},
 };
 
 enum Source {
@@ -102,7 +102,7 @@ impl NyaTermApp {
                             ("clipboard.png".into(), Source::ClipboardBmp(image.bytes))
                         }
                         format => (
-                            format!("clipboard.{}", format.extension()),
+                            format!("clipboard.{}", image_format_extension(&format)),
                             Source::ClipboardImage(image.bytes),
                         ),
                     };
