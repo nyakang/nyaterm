@@ -23,6 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 mod batch_edit;
+mod tab;
 
 #[cfg(test)]
 pub(in crate::features) use batch_edit::field_policy::{
