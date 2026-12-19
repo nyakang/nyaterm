@@ -66,6 +66,9 @@ pub(in crate::features::remote_desktop) struct SpiceViewState {
     pub displayed: Option<SpiceMonitor>,
     pub cursors: nyaterm_remote_desktop::spice::cursor::SpiceCursorCache,
     pub capabilities: SpiceCapabilities,
+    /// The default mouse mode is not authoritative until the helper has
+    /// published its first capability snapshot.
+    pub capabilities_ready: bool,
     pub visible: Option<bool>,
     pub muted: bool,
     pub transfer: Option<SpiceTransferView>,
@@ -83,6 +86,14 @@ pub(in crate::features::remote_desktop) struct SpiceTransferView {
 }
 
 impl SpiceViewState {
+    pub fn apply_capabilities(&mut self, capabilities: SpiceCapabilities) -> bool {
+        let mode_changed =
+            self.capabilities_ready && self.capabilities.mouse_mode != capabilities.mouse_mode;
+        self.capabilities = capabilities;
+        self.capabilities_ready = true;
+        mode_changed
+    }
+
     pub fn fail_transfer(&mut self) {
         use nyaterm_remote_desktop::spice::protocol::SpiceTransferState;
         if let Some(transfer) = self.transfer.as_mut()
@@ -90,5 +101,32 @@ impl SpiceViewState {
         {
             transfer.state = SpiceTransferState::Failed;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SpiceViewState;
+    use nyaterm_remote_desktop::spice::protocol::{SpiceCapabilities, SpiceMouseMode};
+
+    #[test]
+    fn first_capability_snapshot_marks_mouse_mode_ready_without_a_transition() {
+        let mut state = SpiceViewState::default();
+        let mut capabilities = SpiceCapabilities::default();
+        capabilities.mouse_mode = SpiceMouseMode::Absolute;
+
+        assert!(!state.apply_capabilities(capabilities.clone()));
+        assert!(state.capabilities_ready);
+        assert_eq!(state.capabilities.mouse_mode, SpiceMouseMode::Absolute);
+    }
+
+    #[test]
+    fn later_mouse_mode_change_is_reported() {
+        let mut state = SpiceViewState::default();
+        assert!(!state.apply_capabilities(SpiceCapabilities::default()));
+
+        let mut capabilities = SpiceCapabilities::default();
+        capabilities.mouse_mode = SpiceMouseMode::Absolute;
+        assert!(state.apply_capabilities(capabilities));
     }
 }
