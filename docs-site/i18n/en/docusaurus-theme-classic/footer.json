@@ -20,6 +20,9 @@
   "link.item.label.贡献指南": {
     "message": "Contributing"
   },
+  "link.item.label.下载": {
+    "message": "Download"
+  },
   "link.item.label.插件": {
     "message": "Plugins"
   },

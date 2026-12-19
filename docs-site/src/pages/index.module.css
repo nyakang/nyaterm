@@ -92,22 +92,17 @@
   margin-bottom: 1.75rem;
 }
 
-.primaryButton,
-.secondaryButton {
+.primaryButton {
   min-width: 9.5rem;
+  border: none;
   border-radius: 8px;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  box-shadow: 0 16px 32px rgba(37, 99, 235, 0.22);
   font-weight: 700;
   transition:
     transform 0.2s ease,
     box-shadow 0.2s ease,
-    border-color 0.2s ease,
     background-color 0.2s ease;
-}
-
-.primaryButton {
-  border: none;
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-  box-shadow: 0 16px 32px rgba(37, 99, 235, 0.22);
 }
 
 [data-theme='dark'] .primaryButton {
@@ -124,157 +119,6 @@
 [data-theme='dark'] .primaryButton:hover {
   background: #a5ceff;
   box-shadow: 0 18px 36px rgba(33, 80, 138, 0.34);
-}
-
-.secondaryButton {
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  color: #1e293b !important;
-  background: rgba(255, 255, 255, 0.74);
-  backdrop-filter: blur(8px);
-}
-
-.secondaryButton:hover {
-  transform: translateY(-1px);
-  text-decoration: none;
-  color: #0f172a !important;
-  background: rgba(255, 255, 255, 0.88);
-}
-
-[data-theme='dark'] .secondaryButton {
-  border-color: rgba(150, 163, 181, 0.28);
-  color: #e7ecf3 !important;
-  background: rgba(23, 28, 36, 0.78);
-}
-
-[data-theme='dark'] .secondaryButton:hover {
-  color: #ffffff !important;
-  background: rgba(32, 39, 49, 0.92);
-}
-
-.downloadGroup {
-  position: relative;
-  display: inline-flex;
-  min-width: 13rem;
-  z-index: 5;
-}
-
-.downloadPrimary {
-  display: inline-flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 0.1rem;
-  align-items: center;
-  justify-content: center;
-  min-width: 10.5rem;
-  padding-right: 3.1rem;
-  border-color: transparent;
-  color: #ffffff !important;
-  background: #1f2937;
-  box-shadow: 0 14px 28px rgba(31, 41, 55, 0.16);
-  line-height: 1.1;
-}
-
-.downloadPrimary:hover {
-  color: #ffffff !important;
-  background: #111827;
-  box-shadow: 0 18px 34px rgba(31, 41, 55, 0.22);
-}
-
-[data-theme='dark'] .downloadPrimary {
-  color: #07111f !important;
-  background: #d7e6f7;
-  box-shadow: 0 14px 30px rgba(125, 183, 255, 0.16);
-}
-
-[data-theme='dark'] .downloadPrimary:hover {
-  color: #07111f !important;
-  background: #edf5ff;
-  box-shadow: 0 18px 36px rgba(125, 183, 255, 0.22);
-}
-
-.downloadPlatform {
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.78);
-}
-
-[data-theme='dark'] .downloadPlatform {
-  color: rgba(7, 17, 31, 0.72);
-}
-
-.downloadMenu {
-  position: absolute;
-  top: 0;
-  right: 0;
-  height: 100%;
-}
-
-.downloadMenuToggle {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.75rem;
-  height: 100%;
-  border-left: 1px solid rgba(255, 255, 255, 0.24);
-  color: #ffffff;
-  cursor: pointer;
-  list-style: none;
-}
-
-.downloadMenuToggle::-webkit-details-marker {
-  display: none;
-}
-
-.downloadMenuToggle span {
-  width: 0.5rem;
-  height: 0.5rem;
-  border-right: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
-  transform: translateY(-0.15rem) rotate(45deg);
-}
-
-[data-theme='dark'] .downloadMenuToggle {
-  border-left-color: rgba(7, 17, 31, 0.18);
-  color: #07111f;
-}
-
-.downloadMenuList {
-  position: absolute;
-  top: calc(100% + 0.5rem);
-  right: 0;
-  z-index: 30;
-  display: grid;
-  min-width: 13rem;
-  padding: 0.4rem;
-  border: 1px solid var(--ifm-toc-border-color);
-  border-radius: 8px;
-  background: var(--ifm-background-surface-color);
-  box-shadow: 0 18px 36px rgba(15, 23, 42, 0.16);
-}
-
-[data-theme='dark'] .downloadMenuList {
-  border-color: rgba(150, 163, 181, 0.22);
-  background: #171c24;
-  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.26);
-}
-
-.downloadMenuItem {
-  padding: 0.7rem 0.85rem;
-  border-radius: 6px;
-  color: var(--ifm-font-color-base);
-  font-size: 0.92rem;
-  font-weight: 600;
-}
-
-.downloadMenuItem:hover {
-  color: var(--ifm-font-color-base);
-  text-decoration: none;
-  background: rgba(37, 99, 235, 0.08);
-}
-
-[data-theme='dark'] .downloadMenuItem:hover {
-  color: #ffffff;
-  background: rgba(125, 183, 255, 0.12);
 }
 
 .heroBadges {
@@ -622,10 +466,7 @@
     align-items: stretch;
   }
 
-  .primaryButton,
-  .secondaryButton,
-  .downloadGroup,
-  .downloadPrimary {
+  .primaryButton {
     width: 100%;
   }
 
