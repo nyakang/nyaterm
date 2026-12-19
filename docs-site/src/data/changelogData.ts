@@ -10,6 +10,72 @@ export type ChangelogRelease = {
 
 const changelogReleasesEn: ChangelogRelease[] = [
   {
+    version: '[2.1.5] - 2026-12-19',
+    sections: [
+      {
+        title: 'Added',
+        items: [
+          '**Network tools:** Add Ping sweep, network discovery and single-host port scan for connectivity and service status checks on authorized networks.',
+          '**Terminal:** Support unlimited scrollback via terminal settings.',
+          '**Terminal keyword highlighting:** Add automatic enhanced-regex fallback for look-around and backreferences, with a linear-only option (#1406).',
+          '**Command sending:** Add optional escape parsing for text sending and SSH, Mosh and ET post-login commands, including control characters and pauses; off by default, saved per tab or connection.',
+          '**RDP:** Add a per-connection Command/Control swap option on macOS (#1549).',
+          '**Security settings:** Add collapsible search in security tabs.',
+        ],
+      },
+      {
+        title: 'Fixed',
+        items: [
+          '**Embedded browser:** Fix page visibility in unfocused split panes, window visibility changes, overlays and tab drag previews; improve macOS keyboard focus and shortcuts, rejecting stale tab actions.',
+          '**Embedded browser:** Improve certificate failure feedback and handling of certificate exceptions after helper recreation.',
+          '**SSH:** Prefer keyboard-interactive for password authentication when offered and retain an unused saved password after OTP, improving multifactor login compatibility.',
+          '**SFTP:** Preserve symbolic links when editing remote files through them, verify regular-file replacement targets, and trim surrounding whitespace from typed browser paths.',
+          '**RDP:** Honor the backend specified by the session configuration and distinguish native Windows RDP logoff and disconnect messages.',
+          '**AI:** Restore keyboard navigation in prompt pickers.',
+          '**Settings and terminal:** Fix reentrant keyword-rule saves and stale asynchronous settings callbacks after edits or retries.',
+        ],
+      },
+      {
+        title: 'Performance',
+        items: [
+          '**Network tools:** Read neighbor tables natively on Windows, macOS and Linux, reducing subprocess use; improve hostname resolution, timing, cancellation and shutdown cleanup.',
+          '**Keyword highlighting:** Move regex compilation off the render path, prefer the linear engine and bound enhanced matching work.',
+        ],
+      },
+      {
+        title: 'Changed',
+        items: [
+          '**Desktop UI:** Make more text, forms, menus and layouts follow the configured UI font size; refresh activity, settings, menu and connection icons, including a Windows icon.',
+          '**Command history:** Introduce tabbed filters and compact rows with an AI execution indicator and tooltip.',
+          '**Inputs and rename:** Refine single-line cursor behavior and rename dialog selection.',
+          '**Security and transfers:** Identify requested actions in master-password prompts; clarify upload menu scopes and screen-reader hints, and localize upload cancellation.',
+        ],
+      },
+      {
+        title: 'Internationalization',
+        items: [
+          'Update terminal regex and command escape documentation and seven locales for services, network tools, transfers and RDP.',
+        ],
+      },
+      {
+        title: 'Contributors',
+        items: [
+          '@fonaix: Add network diagnostic tools, enhanced keyword regex and RDP key options; improve embedded browser visibility and keyboard interaction (PR #1563, PR #1584).',
+          '@lumpenop: Preserve SFTP editor symbolic links and trim typed browser paths (PR #1583, PR #1588).',
+          '@cpf23333: Improve upload menu hints and localize native Windows RDP disconnect reasons (PR #1555, PR #1567).',
+          '@Roger-Wang04: Improve SSH keyboard-interactive password compatibility (PR #1562).',
+        ],
+      },
+      {
+        title: 'Compatibility',
+        items: [
+          'Unlimited scrollback increases memory usage with continuous output; retain a finite limit for long-running, noisy sessions.',
+          'Escape parsing in command sending and post-login commands is off by default; review existing backslashes before enabling it.',
+        ],
+      },
+    ],
+  },
+  {
     version: '[2.1.4] - 2026-12-16',
     sections: [
       {
@@ -3212,6 +3278,72 @@ const changelogReleasesEn: ChangelogRelease[] = [
 ];
 
 const changelogReleasesZhCN: ChangelogRelease[] = [
+  {
+    version: '[2.1.5] - 2026-12-19',
+    sections: [
+      {
+        title: '新增功能',
+        items: [
+          '**网络工具：** 新增 Ping 扫描、网络扫描和单主机端口扫描，支持在授权网络内查看主机连通性、名称、MAC 地址及服务状态，完善日常网络诊断体验。',
+          '**终端：** 回滚缓冲区支持无限行数，可在终端设置中选择无限模式。',
+          '**终端关键词高亮：** 新增正则引擎选择，自动模式支持前后向断言和反向引用等增强正则语法，也可选择仅使用线性引擎（#1406）。',
+          '**命令发送：** 文本发送与 SSH、Mosh、ET 的登录后命令新增可选转义符解析，支持控制字符和分段暂停；默认关闭，分别记忆标签页或连接的设置。',
+          '**RDP：** macOS 新增交换 Command 与 Control 的连接选项（#1549）。',
+          '**安全设置：** 新增可折叠的搜索入口，便于查找安全管理条目。',
+        ],
+      },
+      {
+        title: '问题修复',
+        items: [
+          '**内嵌浏览器：** 修复分屏失焦后页面消失、窗口可见性变化及弹窗、拖拽预览时的页面显示问题；改善 macOS 网页与应用之间的键盘焦点和快捷键切换，避免已关闭或不可见标签接收过期操作。',
+          '**内嵌浏览器：** 改善证书失败反馈和浏览器辅助进程重建后的证书例外处理。',
+          '**SSH：** 服务端提供 keyboard-interactive 时优先使用交互式密码认证，改善密码与 OTP 混合认证的兼容性，避免已保存但尚未提交的密码在 OTP 后丢失。',
+          '**SFTP：** 编辑通过符号链接访问的远程文件时保留链接本身，并在替换前检查目标是否为普通文件；修复手工输入路径首尾空白导致的定位问题。',
+          '**RDP：** 修复启动时未正确使用会话配置中的后端的问题；区分 Windows 原生 RDP 注销与断开连接的提示。',
+          '**AI：** 恢复提示选择器的键盘导航。',
+          '**设置与终端：** 修复关键词规则保存时的应用重入，以及设置编辑或重试后过期异步回调影响当前状态的问题。',
+        ],
+      },
+      {
+        title: '性能与稳定性优化',
+        items: [
+          '**网络工具：** 在 Windows、macOS 和 Linux 使用原生邻居表读取，减少外部进程调用；改善主机名解析、诊断计时、取消响应及关闭时的任务清理。',
+          '**关键词高亮：** 将正则编译移出渲染路径，优先使用线性引擎并限制增强正则的匹配开销。',
+        ],
+      },
+      {
+        title: '界面与交互优化',
+        items: [
+          '**全局界面：** 统一多处文字、表单、菜单和布局的字号缩放，使更多界面元素随用户配置的 UI 字号调整；更新活动栏、设置、菜单及连接图标，增加 Windows 图标。',
+          '**命令历史：** 改用标签式筛选与紧凑列表，增加 AI 执行来源标识及提示。',
+          '**输入与重命名：** 优化单行输入光标、重命名对话框的文本选择及交互。',
+          '**安全与文件传输：** 主密码验证提示明确显示请求的操作；上传菜单补充范围说明与屏幕阅读器提示，完善上传取消文案。',
+        ],
+      },
+      {
+        title: '文档与国际化',
+        items: [
+          '更新终端增强正则和命令转义相关使用指南，完善服务、网络工具、文件传输及 RDP 等新增或调整界面的七种语言文案。',
+        ],
+      },
+      {
+        title: '贡献者',
+        items: [
+          '@fonaix: 新增网络诊断工具、增强关键词正则与 RDP 按键选项，修复内嵌浏览器显示及键盘交互（PR #1563、PR #1584）。',
+          '@lumpenop: 修复 SFTP 编辑符号链接及文件浏览器路径输入问题（PR #1583、PR #1588）。',
+          '@cpf23333: 完善上传菜单提示与 Windows 原生 RDP 断开原因国际化（PR #1555、PR #1567）。',
+          '@Roger-Wang04: 改善 SSH 交互式密码认证兼容性（PR #1562）。',
+        ],
+      },
+      {
+        title: '升级说明',
+        items: [
+          '无限回滚会随持续输出增加内存占用，长时间运行且输出频繁的会话建议保留有限行数。',
+          '命令发送和登录后命令的转义解析默认关闭；启用前请检查原有命令中的反斜杠。',
+        ],
+      },
+    ],
+  },
   {
     version: '[2.1.4] - 2026-12-16',
     sections: [
