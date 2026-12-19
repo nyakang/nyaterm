@@ -527,30 +527,6 @@
   "Windows ARM64 MSI": {
     "message": "Windows ARM64 MSI"
   },
-  "全部安装包与校验值": {
-    "message": "All packages and checksums"
-  },
-  "为你的系统推荐": {
-    "message": "Recommended for your system"
-  },
-  "正在读取最新版本…": {
-    "message": "Loading the latest release…"
-  },
-  "暂时无法读取最新版本信息，请前往 GitHub Releases 下载安装包。": {
-    "message": "The latest release information is unavailable right now. Download the packages from GitHub Releases instead."
-  },
-  "版本 {version}": {
-    "message": "Version {version}"
-  },
-  "发布于 {date}": {
-    "message": "Released {date}"
-  },
-  "这个版本没有适用于该系统的安装包，请在下方选择其他安装包。": {
-    "message": "This release has no package for this system. Choose another package below."
-  },
-  "检测结果不符？请在下方选择其他安装包。": {
-    "message": "Not your system? Choose another package below."
-  },
   "安装程序": {
     "message": "Installer"
   },
@@ -563,76 +539,67 @@
   "磁盘映像": {
     "message": "Disk image"
   },
-  "Windows 10 / 11，x64 或 ARM64": {
-    "message": "Windows 10 / 11, x64 or ARM64"
-  },
-  "便携版解压后运行 {exe}，数据保存在程序旁的 {data} 目录。": {
-    "message": "Extract the portable build and run {exe}. Its data is kept in the {data} directory next to the program."
-  },
   "2.0 迁移指南": {
     "message": "2.0 migration guide"
-  },
-  "从 1.x 升级时，便携版和旧 MSI 需要手动迁移，请先阅读 {guide}。": {
-    "message": "When upgrading from 1.x, the portable build and the old MSI need a manual migration. Read the {guide} first."
-  },
-  "macOS 12 及以上，Intel 或 Apple Silicon": {
-    "message": "macOS 12 or later, Intel or Apple Silicon"
-  },
-  "也可以通过 Homebrew 安装：{command}": {
-    "message": "Also available through Homebrew: {command}"
-  },
-  "NyaTerm 目前还没有使用 Apple Developer 证书签名。如果系统提示应用已损坏或无法打开，可以移除 quarantine 属性后再打开：{command}": {
-    "message": "NyaTerm is not yet signed with an Apple Developer certificate. If macOS reports that the app is damaged or cannot be opened, remove the quarantine attribute and open it again: {command}"
-  },
-  "x64 或 ARM64，Ubuntu 20.04+、Fedora 36+、Arch Linux 等": {
-    "message": "x64 or ARM64; Ubuntu 20.04+, Fedora 36+, Arch Linux and others"
-  },
-  "需要可用的 Vulkan 驱动（例如 {vulkan} 和 {mesa}），以及 X11 或 Wayland 会话。": {
-    "message": "Requires a working Vulkan driver (for example {vulkan} and {mesa}) and an X11 or Wayland session."
-  },
-  "{deb} 和 {rpm} 安装包在 {releases} 提供。": {
-    "message": "{deb} and {rpm} packages are available on {releases}."
-  },
-  "历史版本与其他格式": {
-    "message": "Older releases and other formats"
-  },
-  "GitHub Releases 提供全部历史版本，以及 .deb、.rpm、.app.tar.gz 等其他格式。": {
-    "message": "GitHub Releases hosts every past release, along with other formats such as .deb, .rpm and .app.tar.gz."
-  },
-  "安装说明": {
-    "message": "Installation"
-  },
-  "系统要求、图形环境和各平台的安装步骤。": {
-    "message": "System requirements, graphics environment and per-platform installation steps."
-  },
-  "查看安装指南": {
-    "message": "Read the installation guide"
   },
   "原生组件": {
     "message": "Native components"
   },
-  "主安装包不包含 RDP、VNC、SPICE、Android 等原生组件，它们在第一次用到时按需安装。": {
-    "message": "The main package does not include native components such as RDP, VNC, SPICE and Android. They are installed on demand the first time you use them."
-  },
-  "下载适用于 Windows、macOS 和 Linux 的 NyaTerm 安装包，并核对 SHA-256 校验值": {
-    "message": "Download NyaTerm packages for Windows, macOS and Linux, and verify their SHA-256 checksums"
-  },
   "下载 NyaTerm": {
     "message": "Download NyaTerm"
-  },
-  "NyaTerm 提供 Windows、macOS 和 Linux 安装包。这里列出最新版本的全部安装包及校验值。": {
-    "message": "NyaTerm ships packages for Windows, macOS and Linux. This page lists every package of the latest release with its checksum."
   },
   "全部安装包": {
     "message": "All packages"
   },
-  "下载后可以比对文件的 SHA-256，确认它完整且未被改动。": {
-    "message": "After downloading, compare the file's SHA-256 to confirm it is complete and unmodified."
-  },
-  "暂时无法读取最新版本的下载地址。全部安装包都可以在 {releases} 找到。": {
-    "message": "The download links for the latest release are unavailable right now. Every package can be found on {releases}."
-  },
   "更多": {
     "message": "More"
+  },
+  "下载 {platform}": {
+    "message": "Download for {platform}"
+  },
+  "历史版本": {
+    "message": "All releases"
+  },
+  "暂时无法读取最新版本，本页的下载链接会打开 GitHub Releases。": {
+    "message": "The latest release could not be loaded, so the download links on this page open GitHub Releases."
+  },
+  "Debian 包": {
+    "message": "Debian package"
+  },
+  "RPM 包": {
+    "message": "RPM package"
+  },
+  "Windows 10 / 11。便携版的数据保存在程序旁的 {data} 目录。": {
+    "message": "Windows 10 / 11. The portable build keeps its data in the {data} directory next to the program."
+  },
+  "从 1.x 升级前，请先阅读 {guide}。": {
+    "message": "Before upgrading from 1.x, read the {guide}."
+  },
+  "macOS 12 及以上。也可以用 Homebrew 安装：{command}": {
+    "message": "macOS 12 or later. Also available through Homebrew: {command}"
+  },
+  "应用尚未使用 Apple 开发者证书签名。如果系统提示已损坏或无法打开，请执行 {command}": {
+    "message": "The app is not yet signed with an Apple Developer certificate. If macOS reports it as damaged or refuses to open it, run {command}"
+  },
+  "需要 glibc 2.35 及以上、可用的 Vulkan 驱动，以及 X11 或 Wayland 会话。": {
+    "message": "Requires glibc 2.35 or later, a working Vulkan driver, and an X11 or Wayland session."
+  },
+  "glibc 2.31 兼容包": {
+    "message": "glibc 2.31 compatibility packages"
+  },
+  "Ubuntu 20.04 请使用 {compat}；Arch Linux 可以从 AUR 安装 {aur}。": {
+    "message": "On Ubuntu 20.04, use the {compat}. Arch Linux users can install {aur} from the AUR."
+  },
+  "下载适用于 Windows、macOS 和 Linux 的 NyaTerm 安装包": {
+    "message": "Download NyaTerm packages for Windows, macOS and Linux"
+  },
+  "适用于 Windows、macOS 和 Linux。": {
+    "message": "Available for Windows, macOS and Linux."
+  },
+  "安装指南": {
+    "message": "installation guide"
+  },
+  "安装步骤见 {guide}。RDP、VNC、SPICE、Android 等原生组件不在安装包内，首次使用时按需安装，详见 {plugins}。": {
+    "message": "See the {guide} for installation steps. Native components such as RDP, VNC, SPICE and Android are not bundled and are installed on demand the first time you use them; see {plugins}."
   }
 }

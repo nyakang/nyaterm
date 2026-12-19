@@ -25,7 +25,7 @@ export default function DownloadButton(): React.ReactElement {
   return (
     <div className={styles.group}>
       {recommended ? (
-        <a className={className} href={recommended.url}>
+        <a className={className} href={recommended}>
           {label}
         </a>
       ) : (
@@ -41,13 +41,13 @@ export default function DownloadButton(): React.ReactElement {
           {menuKeys.map((key) => {
             const item = packages[key];
             return item ? (
-              <a key={key} className={styles.menuItem} href={item.url}>
+              <a key={key} className={styles.menuItem} href={item}>
                 {getPackageLabel(key)}
               </a>
             ) : null;
           })}
           <Link className={clsx(styles.menuItem, styles.menuAll)} to="/download">
-            <Translate>全部安装包与校验值</Translate>
+            <Translate>全部安装包</Translate>
           </Link>
         </div>
       </details>

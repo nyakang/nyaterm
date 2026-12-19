@@ -7,10 +7,12 @@ export default function PageHero({
   eyebrow,
   title,
   children,
+  actions,
 }: {
   eyebrow: ReactNode;
   title: ReactNode;
   children: ReactNode;
+  actions?: ReactNode;
 }): React.ReactElement {
   return (
     <header className={styles.hero}>
@@ -21,6 +23,7 @@ export default function PageHero({
             {title}
           </Heading>
           <p className={styles.description}>{children}</p>
+          {actions && <div className={styles.actions}>{actions}</div>}
         </div>
       </div>
     </header>

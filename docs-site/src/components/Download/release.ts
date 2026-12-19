@@ -13,20 +13,19 @@ export type PackageKey =
   | 'linux-x86_64'
   | 'linux-aarch64';
 
-export type ReleasePackage = {
-  url: string;
-  sha256?: string;
-};
+export type LinuxPackageKey = 'linux-x86_64-deb' | 'linux-aarch64-deb' | 'linux-x86_64-rpm' | 'linux-aarch64-rpm';
 
 export type LatestRelease = {
   version: string;
   date?: string;
-  packages: Partial<Record<PackageKey, ReleasePackage>>;
+  checksumsUrl: string;
+  packages: Partial<Record<PackageKey | LinuxPackageKey, string>>;
 };
 
 export type Remote<T> = {status: 'loading'} | {status: 'failed'} | {status: 'ready'; data: T};
 
 export const releasesUrl = 'https://github.com/nyakang/nyaterm/releases';
+export const latestReleaseUrl = `${releasesUrl}/latest`;
 
 export const packageKeys: PackageKey[] = [
   'windows-x86_64',
@@ -47,6 +46,14 @@ const downloadOrigin = 'https://downloads.nyaterm.app';
 // signed Tauri updater bridge for installed pre-GPUI releases.
 const manifestUrl = `${downloadOrigin}/downloads.json`;
 
+// Published with every release next to the manifest packages, but not listed in downloads.json.
+const linuxPackageFiles: Record<LinuxPackageKey, string> = {
+  'linux-x86_64-deb': 'linux_x64.deb',
+  'linux-aarch64-deb': 'linux_arm64.deb',
+  'linux-x86_64-rpm': 'linux_x64.rpm',
+  'linux-aarch64-rpm': 'linux_arm64.rpm',
+};
+
 // The manifest is fetched without a signature check, so it is reduced to
 // validated display values and links are kept only for the official host.
 function parseRelease(document: unknown): LatestRelease {
@@ -57,20 +64,21 @@ function parseRelease(document: unknown): LatestRelease {
 
   const packages: LatestRelease['packages'] = {};
   for (const key of packageKeys) {
-    const {url, sha256} = ((platforms as Record<string, unknown> | null)?.[key] ?? {}) as Record<string, unknown>;
-    if (typeof url !== 'string' || !url.startsWith(`${downloadOrigin}/`)) {
-      continue;
+    const {url} = ((platforms as Record<string, unknown> | null)?.[key] ?? {}) as Record<string, unknown>;
+    if (typeof url === 'string' && url.startsWith(`${downloadOrigin}/`)) {
+      packages[key] = url;
     }
+  }
 
-    packages[key] = {
-      url,
-      sha256: typeof sha256 === 'string' && /^[0-9a-f]{64}$/.test(sha256) ? sha256 : undefined,
-    };
+  const directory = `${downloadOrigin}/releases/v${version}`;
+  for (const [key, file] of Object.entries(linuxPackageFiles)) {
+    packages[key as LinuxPackageKey] = `${directory}/NyaTerm_${version}_${file}`;
   }
 
   return {
     version,
     date: typeof date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(date) ? date.slice(0, 10) : undefined,
+    checksumsUrl: `${directory}/SHA256SUMS`,
     packages,
   };
 }
