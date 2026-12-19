@@ -242,12 +242,16 @@ impl NyaTermApp {
         // Typing must reach the page. Without this the keystrokes stay in a
         // terminal that is no longer visible, which reads as "the browser tab is
         // frozen".
-        if let Some(tab) = self.browser.get(id)
-            && let Some(helper) = tab.helper.as_ref()
-        {
-            let _ = helper.send(BrowserCommand::Focus);
-        }
+        self.request_browser_focus(id);
         cx.notify();
+    }
+
+    pub(in crate::features) fn request_browser_focus(&mut self, id: &str) -> bool {
+        let Some(tab) = self.browser.get_mut(id) else {
+            return false;
+        };
+        tab.focus_pending = true;
+        tab.helper.is_some()
     }
 
     /// Closes a browser tab and its helper.

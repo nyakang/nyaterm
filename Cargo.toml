@@ -67,7 +67,7 @@ nyaterm-et = { path = "crates/nyaterm-et" }
 nyaterm-mosh = { path = "crates/nyaterm-mosh" }
 nyaterm-browser = { path = "crates/nyaterm-browser" }
 nyaterm-x11 = { path = "crates/nyaterm-x11" }
-nyaterm-native-protocol = { git = "https://github.com/nyakang/nyaterm-plugins", rev = "2c5f2db3105f25ef7bded2c45dffd8f04688fbc6" }
+nyaterm-native-protocol = { git = "https://github.com/nyakang/nyaterm-plugins", rev = "6b013d7cb421fac8c9363e4af07b52d30f08f6bb" }
 agent-client-protocol = { version = "=5.5.1", features = ["unstable_auth_status"] }
 blocking = "1"
 nyaterm-remote-monitor-gpui = { path = "crates/nyaterm-remote-monitor-gpui" }

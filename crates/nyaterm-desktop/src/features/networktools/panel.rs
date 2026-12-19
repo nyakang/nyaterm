@@ -15,8 +15,8 @@ use nyaterm_ui::{NyaButton, NyaScrollable, NyaSwitch, NyaTooltip};
 use rust_i18n::t;
 
 use crate::features::NyaTermApp;
-use crate::features::view_widgets::mono_icon;
 use crate::features::networktools::common::ids;
+use crate::features::view_widgets::mono_icon;
 use crate::theme::ThemePalette;
 
 /// At most ten transfer rows stay visible before the group scrolls.
