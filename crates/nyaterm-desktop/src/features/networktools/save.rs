@@ -61,6 +61,8 @@ impl NyaTermApp {
                         self.networktools.take_close_on_restart(kind);
                         self.networktools.finish_operation(kind);
                         self.networktools_operation_failed(kind, message, cx);
+                    } else {
+                        self.ensure_networktools_pump(cx);
                     }
                 } else {
                     self.networktools.finish_operation(kind);

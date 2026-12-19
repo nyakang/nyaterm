@@ -64,11 +64,18 @@ impl NetworkToolsRuntime {
             .name("nyaterm-networktools-runtime".into())
             .spawn(move || {
                 let mut registry = NetworkToolRegistry::new(events);
+                let mut polling = false;
                 while !worker_shutdown.load(Ordering::Relaxed) {
-                    let request = match requests.recv_timeout(Duration::from_millis(200)) {
-                        Ok(request) => Some(request),
-                        Err(mpsc::RecvTimeoutError::Timeout) => None,
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    let request = if polling {
+                        match requests.recv_timeout(Duration::from_millis(200)) {
+                            Ok(request) => Some(request),
+                            Err(mpsc::RecvTimeoutError::Timeout) => None,
+                            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                        }
+                    } else {
+                        // Dropping the sole command sender wakes an idle worker at shutdown.
+                        let Ok(request) = requests.recv() else { break };
+                        Some(request)
                     };
                     if worker_shutdown.load(Ordering::Relaxed) {
                         break;
@@ -102,6 +109,12 @@ impl NetworkToolsRuntime {
                             },
                         );
                     }
+                    // Decide from the published state so an unexpected listener exit
+                    // always reaches the UI before we go back to sleep.
+                    polling = snapshot
+                        .services
+                        .values()
+                        .any(|service| service.status.is_running());
                     *worker_snapshot
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(snapshot);
@@ -134,6 +147,11 @@ impl NetworkToolsRuntime {
     pub fn take_snapshot(&self) -> Option<RuntimeSnapshot> {
         // Even the short snapshot handoff must never wait inside a GPUI update.
         self.snapshot.try_lock().ok()?.take()
+    }
+
+    /// A contended handoff must be retried before the UI stops polling.
+    pub fn has_pending_snapshot(&self) -> bool {
+        !self.snapshot.try_lock().is_ok_and(|slot| slot.is_none())
     }
 
     pub fn take_results(&self) -> Vec<RuntimeResult> {
@@ -201,6 +219,39 @@ mod tests {
             assert!(Instant::now() < deadline, "runtime operation timed out");
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn idle_worker_publishes_only_on_command_and_wakes_for_shutdown() {
+        let (sender, _events) = sync_channel(16);
+        let mut runtime = NetworkToolsRuntime::new(sender).unwrap();
+        let kind = NetworkToolKind::Tftp;
+        let dir = TestTempDir::new("nyaterm-networktools-idle");
+        let settings = settings(dir.path());
+        for _ in 0..2 {
+            std::thread::sleep(Duration::from_millis(350));
+            assert!(!runtime.has_pending_snapshot());
+            runtime
+                .submit(RuntimeCommand::Start(kind, settings.clone()))
+                .unwrap();
+            result(&runtime).result.unwrap();
+            assert!(
+                runtime.take_snapshot().unwrap().services[&kind]
+                    .status
+                    .is_running()
+            );
+            runtime.submit(RuntimeCommand::Stop(kind)).unwrap();
+            result(&runtime).result.unwrap();
+            assert!(
+                !runtime.take_snapshot().unwrap().services[&kind]
+                    .status
+                    .is_running()
+            );
+        }
+        let guard = runtime.snapshot.lock().unwrap();
+        assert!(runtime.has_pending_snapshot());
+        drop(guard);
+        runtime.take_shutdown().unwrap().join().unwrap();
     }
 
     #[test]
