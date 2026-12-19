@@ -6,13 +6,21 @@ pub const COMPOSER_HEIGHT_MAX: Pixels = px(480.);
 pub const COMPOSER_PADDING: Pixels = px(8.);
 pub const COMPOSER_GAP: Pixels = px(8.);
 
+#[derive(Clone, Copy, PartialEq)]
+pub struct ComposerToolbar {
+    pub bounds: gpui::Bounds<Pixels>,
+    pub execution_left: Pixels,
+    pub model_right: Pixels,
+    pub reasoning_right: Pixels,
+}
+
 /// Measured presentation geometry, owned only by the mounted AI panel.
 #[derive(Clone, Copy, Default)]
 pub struct AiComposerLayout {
     pub panel_height: Pixels,
     pub banner_height: Pixels,
     pub footer_height: Pixels,
-    pub toolbar_bounds: Option<gpui::Bounds<Pixels>>,
+    pub toolbar: Option<ComposerToolbar>,
     pub context_height: Pixels,
     pub prompt_height: Pixels,
 }

@@ -98,19 +98,8 @@ impl AiPanel {
     }
 
     pub(super) fn picker_height(&self) -> gpui::Pixels {
-        // The picker is anchored above the composer, inside the panel's viewport.
-        let metrics = self
-            .panel()
-            .map(|snapshot| snapshot.chrome.metrics)
-            .unwrap_or_default();
-        let chrome =
-            self.composer_layout.footer_height + px(metrics.padding()) * 2. + px(metrics.gap());
-        let body = self.composer_layout.context_height + self.composer_layout.prompt_height;
-        let body = self
-            .composer_layout
-            .limits_with_metrics(px(38.), metrics)
-            .map_or(body, |limits| body.min(limits.editable));
-        (self.composer_layout.panel_height - chrome - body - px(metrics.gap()))
+        // The editable body is behind the menu and does not consume its height budget.
+        (self.composer_layout.panel_height - self.composer_layout.footer_height - px(8.))
             .clamp(px(40.), px(360.))
     }
 
@@ -177,13 +166,8 @@ impl AiPanel {
         div()
             .id("ai-reasoning-menu")
             .debug_selector(|| "ai-reasoning-menu".to_string())
-            .absolute()
             .occlude()
-            .bottom(gpui::relative(1.))
-            .mb_1()
-            .right(px(8.))
-            .when(self.layout.is_compact(), |menu| menu.left(px(8.)))
-            .when(!self.layout.is_compact(), |menu| menu.w(px(260.)))
+            .w_full()
             .rounded(px(12.))
             .border_1()
             .border_color(rgb(palette.border))
@@ -195,8 +179,8 @@ impl AiPanel {
                 if event.button == MouseButton::Left
                     && !panel
                         .composer_layout
-                        .toolbar_bounds
-                        .is_some_and(|bounds| bounds.contains(&event.position))
+                        .toolbar
+                        .is_some_and(|toolbar| toolbar.bounds.contains(&event.position))
                 {
                     // A toolbar click owns the toggle/transition; dismissing on
                     // mouse-down would reopen the same menu on the later click.

@@ -3,7 +3,18 @@
 use gpui::{AnyElement, Div, div, prelude::*, px, rgb};
 use nyaterm_ui::ThemePalette;
 
-pub fn controls(leading: AnyElement, model: AnyElement, trailing: AnyElement) -> Div {
+use crate::layout::ComposerToolbar;
+
+pub fn controls(
+    attachment: AnyElement,
+    execution: Option<AnyElement>,
+    model: AnyElement,
+    reasoning: Option<AnyElement>,
+    send: AnyElement,
+    on_layout: impl Fn(ComposerToolbar, &mut gpui::App) + 'static,
+) -> Div {
+    let model_index = 1 + usize::from(execution.is_some());
+    let reasoning_index = model_index + usize::from(reasoning.is_some());
     div()
         .debug_selector(|| "ai-composer-controls".to_string())
         .w_full()
@@ -12,9 +23,24 @@ pub fn controls(leading: AnyElement, model: AnyElement, trailing: AnyElement) ->
         .flex()
         .items_center()
         .gap_1()
-        .child(leading)
-        .child(div().min_w_0().flex_1().flex().justify_end().child(model))
-        .child(trailing)
+        .child(attachment)
+        .children(execution)
+        .child(model)
+        .children(reasoning)
+        .child(send)
+        .on_children_prepainted(move |bounds, _, cx| {
+            let first = bounds[0];
+            let last = bounds[reasoning_index + 1];
+            on_layout(
+                ComposerToolbar {
+                    bounds: first.union(&last),
+                    execution_left: bounds[1].left() - first.left(),
+                    model_right: bounds[model_index].right() - first.left(),
+                    reasoning_right: bounds[reasoning_index].right() - first.left(),
+                },
+                cx,
+            );
+        })
 }
 
 pub fn card(palette: ThemePalette, focused: bool, body: AnyElement, controls: AnyElement) -> Div {

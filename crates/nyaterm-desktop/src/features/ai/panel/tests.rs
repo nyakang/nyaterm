@@ -727,14 +727,13 @@ fn execution_mode_menu_opens_from_the_composer_inside_the_panel() {
     vcx.simulate_click(chip.center(), gpui::Modifiers::default());
     compact_draw(&app, vcx);
     let host = vcx.debug_bounds("ai-compact-host").unwrap();
-    let composer = vcx.debug_bounds("ai-composer").unwrap();
     let menu = vcx
         .debug_bounds("ai-execution-mode-menu")
         .expect("clicking the chip opens the menu");
     assert_inside(host, menu, "execution menu");
     assert!(
-        menu.bottom() <= composer.top() + px(1.),
-        "the menu opens upward from the composer"
+        menu.bottom() <= chip.top() + px(1.),
+        "the menu opens upward from the chip"
     );
 
     vcx.simulate_click(chip.center(), gpui::Modifiers::default());
