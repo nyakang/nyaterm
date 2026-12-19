@@ -16,6 +16,7 @@ use nyaterm_core::models::port_scan::{
     MAX_CONCURRENCY, MAX_CONNECT_TIMEOUT_MS, MIN_CONCURRENCY, MIN_CONNECT_TIMEOUT_MS,
     PortScanGroupError, PortScanGroupKind, PortSpecError, parse_port_spec,
 };
+use nyaterm_transport::port_scan::SCAN_DEADLINE;
 use nyaterm_ui::child_window::shell::ChildWindowSpec;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaInputEvent, NyaInputShell, NyaInputState, NyaNumberInput,
@@ -25,6 +26,7 @@ use nyaterm_ui::{
 use rust_i18n::t;
 
 use crate::features::NyaTermApp;
+use crate::features::networktools::common::worst_case_ms;
 use crate::features::networktools::port_scan::groups::{
     add_ports, configured_port_count, group_from_value, group_options, groups_fingerprint,
     port_label, remove_port, restore_defaults,
@@ -68,6 +70,13 @@ fn number_value(state: &Entity<NyaNumberInputState>, cx: &App, fallback: u64) ->
         .map_or(fallback, |value| value as u64)
 }
 
+/// The custom expression as last parsed. A range such as `1-65535` expands into
+/// the whole list, so it is parsed again only when the text changes.
+struct ParsedCustom {
+    text: String,
+    count: Result<usize, PortSpecError>,
+}
+
 pub struct PortScanWindow {
     pub app: Entity<NyaTermApp>,
     pub focus: FocusHandle,
@@ -75,6 +84,7 @@ pub struct PortScanWindow {
     host_input: Entity<NyaInputState>,
     /// The custom group's expression, only rendered while that group is chosen.
     custom_input: Entity<NyaInputState>,
+    custom_spec: Option<ParsedCustom>,
     timeout: Entity<NyaNumberInputState>,
     concurrency: Entity<NyaNumberInputState>,
     group_select: Entity<NyaSelectState>,
@@ -202,6 +212,7 @@ impl PortScanWindow {
             chrome,
             host_input,
             custom_input,
+            custom_spec: None,
             timeout,
             concurrency,
             group_select,
@@ -264,6 +275,22 @@ impl PortScanWindow {
         self.applied_host_request = id;
         self.host_input
             .update(cx, |state, cx| state.set_content(&host, cx));
+    }
+
+    /// How many ports the typed custom expression covers. The field is a draft
+    /// until a scan starts, so the count has to come from the text itself.
+    fn custom_port_count(&mut self, text: &str) -> Result<usize, PortSpecError> {
+        if let Some(parsed) = self.custom_spec.as_ref()
+            && parsed.text == text
+        {
+            return parsed.count.clone();
+        }
+        let count = parse_port_spec(text).map(|ports| ports.len());
+        self.custom_spec = Some(ParsedCustom {
+            text: text.to_string(),
+            count: count.clone(),
+        });
+        count
     }
 
     /// Push what the form currently shows into the authoritative state, so the
@@ -514,12 +541,6 @@ fn param_field(
         .child(NyaNumberInput::new(state))
 }
 
-/// Worst case for the current request: every port would burn a full timeout.
-fn worst_case_ms(count: usize, concurrency: u32, timeout_ms: u64) -> u64 {
-    let workers = u64::from(concurrency.max(1));
-    (count as u64).div_ceil(workers) * timeout_ms
-}
-
 impl Render for PortScanWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let metrics = nyaterm_ui::sizing::window_ui_metrics(window, cx);
@@ -558,6 +579,7 @@ impl Render for PortScanWindow {
         };
         let elapsed = self.app.read(cx).networktools.port_scan.elapsed_now();
         let last_error = self.app.read(cx).networktools.port_scan.last_error.clone();
+        let timed_out = self.app.read(cx).networktools.port_scan.timed_out;
         let target = self.app.read(cx).networktools.port_scan.target;
         let show_closed = self.app.read(cx).networktools.port_scan.show_closed();
         let concurrency = self.app.read(cx).networktools.port_scan.concurrency();
@@ -569,11 +591,14 @@ impl Render for PortScanWindow {
             .connect_timeout_ms();
         let draft = self.app.read(cx).networktools.port_scan.draft.clone();
         let host = self.host_input.read(cx).value(cx);
-        let custom_text = self.custom_input.read(cx).value(cx);
-        let custom_parsed = parse_port_spec(&custom_text);
-        let configured = configured_port_count(&settings);
         let editable = selected.is_editable();
         let is_custom = selected.builtin() == Some(PortScanGroupKind::Custom);
+        let configured = if is_custom {
+            let custom_text = self.custom_input.read(cx).value(cx);
+            self.custom_port_count(&custom_text)
+        } else {
+            configured_port_count(&settings)
+        };
 
         // ---- Header ----
         let se_start = self_entity.clone();
@@ -709,10 +734,11 @@ impl Render for PortScanWindow {
         }
 
         // ---- Status line ----
+        // A custom expression that does not parse is spelled out below, in the
+        // danger color, so the count only says there is nothing to scan.
         let count_label = match &configured {
             Ok(count) => count.to_string(),
-            Err(PortSpecError::Empty) => t!("networktools.portScan.state.noPorts").to_string(),
-            Err(error) => spec_error_message(error),
+            Err(_) => t!("networktools.portScan.state.noPorts").to_string(),
         };
         let estimate = configured
             .as_ref()
@@ -759,10 +785,28 @@ impl Render for PortScanWindow {
             ))
             .child(t!("networktools.portScan.header.elapsed", ms = elapsed).to_string());
         if let Some(seconds) = estimate {
-            status = status
-                .child(t!("networktools.portScan.header.worstCase", seconds = seconds).to_string());
+            // A scan this slow is cut off by the deadline before it finishes.
+            let color = if seconds > SCAN_DEADLINE.as_secs() {
+                palette.warning
+            } else {
+                palette.text_muted
+            };
+            status = status.child(div().text_color(rgb_hex(color)).child(
+                t!("networktools.portScan.header.worstCase", seconds = seconds).to_string(),
+            ));
         }
-        if is_custom && let Err(error) = &custom_parsed {
+        if timed_out {
+            status = status.child(
+                div().text_color(rgb_hex(palette.warning)).child(
+                    t!(
+                        "networktools.portScan.header.deadline",
+                        seconds = SCAN_DEADLINE.as_secs()
+                    )
+                    .to_string(),
+                ),
+            );
+        }
+        if is_custom && let Err(error) = &configured {
             status = status.child(
                 div()
                     .text_color(rgb_hex(palette.danger))
@@ -1224,21 +1268,4 @@ pub fn open_port_scan_window_now(app: Entity<NyaTermApp>, cx: &mut App) {
             app.networktools.port_scan.cancel_open();
         }
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::worst_case_ms;
-
-    #[test]
-    fn the_worst_case_estimate_assumes_every_port_burns_its_timeout() {
-        assert_eq!(worst_case_ms(65_535, 256, 300), 256 * 300);
-        assert_eq!(worst_case_ms(10, 4, 500), 3 * 500);
-        assert_eq!(worst_case_ms(0, 4, 500), 0);
-        assert_eq!(
-            worst_case_ms(1, 0, 500),
-            500,
-            "zero concurrency cannot divide"
-        );
-    }
 }

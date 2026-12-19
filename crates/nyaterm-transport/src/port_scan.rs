@@ -34,7 +34,7 @@ pub fn recommended_concurrency() -> u32 {
 /// Whole-run budget. The worst case (every port silently dropped) would
 /// otherwise take a multiple of the probe timeout, so the run gives up and the
 /// window reports it stopped.
-const SCAN_DEADLINE: Duration = Duration::from_secs(300);
+pub const SCAN_DEADLINE: Duration = Duration::from_secs(300);
 /// A batch is published when it holds this many results...
 const BATCH_ENTRIES: usize = 128;
 /// ...or when this long has passed with results still pending.
@@ -91,9 +91,11 @@ pub enum PortScanEvent {
         entries: Vec<(u16, PortState)>,
     },
     /// The run ended. `stopped` is set when the user stopped it or the run
-    /// budget expired before every port was probed.
+    /// budget expired before every port was probed; `timed_out` singles out the
+    /// second case, where the table is incomplete through no choice of the user.
     Done {
         stopped: bool,
+        timed_out: bool,
     },
     Failed {
         message: String,
@@ -112,6 +114,15 @@ impl PortScanRunner {
     /// thread, never on the caller's). Zero ports and an empty host are
     /// refused before a thread is spawned.
     pub fn start(host: String, ports: Vec<u16>, config: PortScanConfig) -> Result<Self, String> {
+        Self::start_with_budget(host, ports, config, SCAN_DEADLINE)
+    }
+
+    fn start_with_budget(
+        host: String,
+        ports: Vec<u16>,
+        config: PortScanConfig,
+        budget: Duration,
+    ) -> Result<Self, String> {
         let host = host.trim().to_string();
         if host.is_empty() {
             return Err("host is empty".to_string());
@@ -129,7 +140,7 @@ impl PortScanRunner {
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = Arc::clone(&stop);
         let handle = std::thread::spawn(move || {
-            run(host, ports, config, sender, thread_stop);
+            run(host, ports, config, budget, sender, thread_stop);
         });
 
         Ok(Self {
@@ -171,6 +182,7 @@ fn run(
     host: String,
     ports: Vec<u16>,
     config: PortScanConfig,
+    budget: Duration,
     events: mpsc::Sender<PortScanEvent>,
     stop: Arc<AtomicBool>,
 ) {
@@ -193,7 +205,7 @@ fn run(
     }
 
     // Measured after resolution so a slow lookup cannot stretch the budget.
-    let deadline = Instant::now() + SCAN_DEADLINE;
+    let deadline = Instant::now() + budget;
     let ports = Arc::new(ports);
     let cursor = Arc::new(AtomicUsize::new(0));
     let timeout = Duration::from_millis(config.connect_timeout_ms);
@@ -252,8 +264,14 @@ fn run(
     for handle in worker_handles {
         let _ = handle.join();
     }
-    let stopped = stop.load(Ordering::SeqCst) || Instant::now() >= deadline;
-    let _ = events.send(PortScanEvent::Done { stopped });
+    let user_stopped = stop.load(Ordering::SeqCst);
+    // Every worker leaves the cursor past the end once the list is exhausted,
+    // so a cursor still inside it means ports were left unprobed.
+    let incomplete = cursor.load(Ordering::SeqCst) < ports.len();
+    let _ = events.send(PortScanEvent::Done {
+        stopped: user_stopped || incomplete,
+        timed_out: !user_stopped && incomplete,
+    });
 }
 
 fn flush(events: &mpsc::Sender<PortScanEvent>, batch: &mut Vec<(u16, PortState)>) {
@@ -351,7 +369,10 @@ mod tests {
         ));
         assert!(matches!(
             events.last(),
-            Some(PortScanEvent::Done { stopped: false })
+            Some(PortScanEvent::Done {
+                stopped: false,
+                timed_out: false
+            })
         ));
         let results = probed(&events);
         let mut ports = results.iter().map(|(port, _)| *port).collect::<Vec<_>>();
@@ -386,6 +407,27 @@ mod tests {
             }
         }
         assert_eq!(probed(&events).len(), 300, "no result may be dropped");
+    }
+
+    #[test]
+    fn a_run_that_exhausts_its_budget_reports_the_truncation() {
+        let runner = PortScanRunner::start_with_budget(
+            "127.0.0.1".to_string(),
+            (1..=64).collect(),
+            quiet_config(),
+            Duration::ZERO,
+        )
+        .expect("scan starts");
+
+        let events = collect(&runner);
+        assert!(matches!(
+            events.last(),
+            Some(PortScanEvent::Done {
+                stopped: true,
+                timed_out: true
+            })
+        ));
+        assert!(probed(&events).len() < 64, "the budget cut the run short");
     }
 
     #[test]

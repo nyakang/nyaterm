@@ -30,7 +30,7 @@ use nyaterm_transport::host_scan::{
 use nyaterm_transport::networktools::{
     NetworkToolEvent, NetworkToolKind, NetworkToolStatus, TransferSnapshot,
 };
-use nyaterm_transport::ping::{PingResult, PingSweepConfig, PingSweepRunner};
+use nyaterm_transport::ping::{PingEvent, PingResult, PingSweepConfig, PingSweepRunner};
 use nyaterm_transport::port_scan::{
     PortScanConfig, PortScanEvent, PortScanRunner, recommended_concurrency,
 };
@@ -38,6 +38,7 @@ use nyaterm_transport::tcp_probe::PortState;
 use nyaterm_ui::{ChildWindowSlot, NyaWindowHandle};
 
 use super::common::form::BindOption;
+use super::common::worst_case_ms;
 use nyaterm_transport::networktools::runtime::{
     NetworkToolsRuntime, RuntimeCommand, RuntimeResult, RuntimeSnapshot, ServiceSnapshot,
 };
@@ -166,18 +167,27 @@ struct ConfigWindowEntry {
 ///
 /// Single child window + single concurrent runner, enough for a diagnostic tool.
 /// Desktop EventBus pumps events via PUMP_INTERVAL from `runner.take_events()`.
+///
+/// The window borrows this state instead of copying it: the targets are one
+/// shared slice and the counts are kept as results arrive, so a frame costs
+/// nothing proportional to the size of the sweep.
 #[derive(Default)]
 pub struct PingState {
     pub window: ChildWindowSlot,
-    pub runner: Option<(PingSweepRunner, BackgroundCleanup)>,
-    pub targets: Vec<String>,
+    runner: Option<(PingSweepRunner, BackgroundCleanup)>,
+    pub targets: Arc<[String]>,
     pub results: HashMap<String, PingResult>,
+    /// Targets whose latest result answered, and those whose latest did not.
+    pub reachable: usize,
+    pub unreachable: usize,
     pub continuous: bool,
     pub running: bool,
     /// Duration of the current (or last) sweep. Refreshed on every pump tick
     /// while the sweep runs, including inside a continuous round.
     pub last_elapsed_ms: u64,
     pub config: PingSweepConfig,
+    /// Why the last request did not start a sweep.
+    pub last_error: Option<String>,
     /// Start of the current sweep, so the elapsed clock keeps moving while the
     /// run is still in flight instead of jumping to its value at the end.
     started_at: Option<Instant>,
@@ -199,43 +209,97 @@ impl PingState {
     pub fn finish_open(&mut self, handle: nyaterm_ui::NyaWindowHandle) {
         self.window.finish_open(handle);
     }
-    /// Start the elapsed clock for a fresh sweep.
-    pub fn start_clock(&mut self) {
-        start_elapsed_clock(&mut self.started_at, &mut self.last_elapsed_ms);
+
+    /// The live runner, for the event pump to drain.
+    pub fn runner(&self) -> Option<&PingSweepRunner> {
+        self.runner.as_ref().map(|(runner, _)| runner)
     }
+
+    /// Start a sweep. Any previous run is stopped first, so only one runner
+    /// exists at a time; a refused request leaves the previous results on
+    /// screen and records why.
+    pub fn start(
+        &mut self,
+        targets: Arc<[String]>,
+        config: PingSweepConfig,
+        continuous: bool,
+        cleanup: BackgroundCleanup,
+    ) {
+        self.stop_runner();
+        // Store the clamped values so the window shows exactly what the worker runs.
+        let config = config.sanitized();
+        match PingSweepRunner::start(targets.to_vec(), config.clone(), continuous) {
+            Ok(runner) => {
+                self.targets = targets;
+                self.results.clear();
+                self.reachable = 0;
+                self.unreachable = 0;
+                self.config = config;
+                self.continuous = continuous;
+                self.last_error = None;
+                self.running = true;
+                self.runner = Some((runner, cleanup));
+                start_elapsed_clock(&mut self.started_at, &mut self.last_elapsed_ms);
+            }
+            Err(error) => self.last_error = Some(error),
+        }
+    }
+
+    /// Fold a batch of runner events into the grid. Returns whether anything
+    /// changed, so the caller can skip a repaint.
+    pub fn apply_events(&mut self, events: Vec<PingEvent>) -> bool {
+        let mut changed = false;
+        for event in events {
+            match event {
+                PingEvent::Result(result) => {
+                    self.record(result);
+                    changed = true;
+                }
+                // The header clock is driven from the run start; a finished
+                // round must not pull it back to that round's duration.
+                PingEvent::RoundDone(_) => {}
+                PingEvent::BatchDone(_) => {
+                    self.stop_runner();
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    /// Store one result and move its target between the two counts. A
+    /// continuous sweep reports every target once per round, so a later result
+    /// replaces the earlier one instead of being counted again.
+    fn record(&mut self, result: PingResult) {
+        let success = result.success;
+        if let Some(previous) = self.results.insert(result.ip.clone(), result) {
+            *self.count_mut(previous.success) -= 1;
+        }
+        *self.count_mut(success) += 1;
+    }
+
+    fn count_mut(&mut self, success: bool) -> &mut usize {
+        if success {
+            &mut self.reachable
+        } else {
+            &mut self.unreachable
+        }
+    }
+
     /// Advance the header clock while the sweep runs.
     pub fn tick_elapsed(&mut self) -> bool {
         tick_elapsed_clock(self.running, self.started_at, &mut self.last_elapsed_ms)
     }
-    /// Freeze the clock at the run's final duration.
-    pub fn finish_clock(&mut self) {
-        settle_elapsed_clock(&mut self.started_at, &mut self.last_elapsed_ms);
-    }
+
     pub fn stop_runner(&mut self) {
         retire(&mut self.runner, PingSweepRunner::stop);
         self.running = false;
-        self.finish_clock();
+        settle_elapsed_clock(&mut self.started_at, &mut self.last_elapsed_ms);
     }
     pub fn close(&mut self) {
         self.window.cancel_open();
         self.window = ChildWindowSlot::default();
         self.stop_runner();
-    }
-}
-
-impl Clone for PingState {
-    fn clone(&self) -> Self {
-        Self {
-            window: self.window, // ChildWindowSlot is Copy
-            runner: None,        // never clone the live runner
-            targets: self.targets.clone(),
-            results: self.results.clone(),
-            continuous: self.continuous,
-            running: self.running,
-            last_elapsed_ms: self.last_elapsed_ms,
-            config: self.config.clone(),
-            started_at: self.started_at,
-        }
     }
 }
 
@@ -297,6 +361,54 @@ impl HostScanRow {
         self.ports_pending = !update.complete;
     }
 
+    /// Fold a reverse-lookup answer. Returns whether the row changed.
+    ///
+    /// A lookup can answer twice: once at its deadline and again when the
+    /// system resolver finally returns. The later name only wins when it is the
+    /// more informative one, in the order the lookup itself ranks them: a
+    /// `.local` name gives way to a canonical one, and a bare label gives way
+    /// to a qualified name.
+    fn apply_name(&mut self, hostname: Option<String>) -> bool {
+        let replace = match (self.hostname.as_deref(), hostname.as_deref()) {
+            (None, Some(_)) => true,
+            (Some(current), Some(name)) => {
+                (current.ends_with(".local") && !name.ends_with(".local"))
+                    || (!current.contains('.') && name.contains('.'))
+            }
+            _ => false,
+        };
+        let changed = replace || self.name_pending;
+        if replace {
+            self.hostname = hostname;
+        }
+        // A negative answer is an answer: the cell stops being pending even
+        // though it still shows a dash.
+        self.name_pending = false;
+        changed
+    }
+
+    /// Fold a neighbour-table entry. Returns whether the row changed.
+    ///
+    /// The system only learns a neighbour address after it answered an ARP
+    /// request, so this is both the host's MAC and proof it exists, even when
+    /// its ports and ICMP stayed silent.
+    fn apply_neighbor(&mut self, mac: String) -> bool {
+        let changed = !self.alive || self.mac_pending || self.mac.as_deref() != Some(mac.as_str());
+        self.alive = true;
+        self.mac = Some(mac);
+        self.mac_pending = false;
+        changed
+    }
+
+    /// Stop drawing unanswered cells as in flight. Returns whether any was.
+    fn settle_pending(&mut self) -> bool {
+        let changed = self.mac_pending || self.name_pending || self.ports_pending;
+        self.mac_pending = false;
+        self.name_pending = false;
+        self.ports_pending = false;
+        changed
+    }
+
     pub fn port_state(&self, port: u16) -> Option<PortState> {
         self.ports
             .iter()
@@ -316,6 +428,10 @@ pub struct HostScanState {
     runner: Option<(HostScanRunner, BackgroundCleanup)>,
     /// Every probed host, keyed for a stable IP order. Rows are the alive subset.
     pending: BTreeMap<Ipv4Addr, HostScanRow>,
+    /// Lookup answers for hosts that have no row yet. A neighbour entry starts
+    /// a host's only lookup before any probe reported it, so the answer can
+    /// arrive first; it is held here and applied when the row is created.
+    early_names: HashMap<Ipv4Addr, Option<String>>,
     /// Alive rows in IP order; only the `Arc` is cloned when rendering.
     pub rows: Arc<[HostScanRow]>,
     pub targets: Vec<String>,
@@ -374,6 +490,26 @@ impl HostScanState {
         live_elapsed_clock(self.running, self.started_at, self.elapsed_ms)
     }
 
+    /// Worst case for the current target list: every host stays silent, so
+    /// each echo and each port probe burns its full timeout.
+    pub fn worst_case_ms(&self) -> u64 {
+        let hosts = self.targets.len();
+        let ping = if self.config.ping {
+            worst_case_ms(
+                hosts,
+                self.config.concurrency,
+                self.config.ping_timeout_ms * u64::from(self.config.ping_count),
+            )
+        } else {
+            0
+        };
+        ping + worst_case_ms(
+            hosts.saturating_mul(host_scan_ports().len()),
+            self.config.concurrency,
+            self.config.connect_timeout_ms,
+        )
+    }
+
     /// Start a standard scan. Any previous run is stopped first, so only one
     /// standard runner exists at a time.
     pub fn start(
@@ -391,6 +527,7 @@ impl HostScanState {
         self.targets = targets;
         self.config = config;
         self.pending.clear();
+        self.early_names.clear();
         self.rows = Arc::from(Vec::new());
         self.probed = 0;
         self.alive = 0;
@@ -401,64 +538,72 @@ impl HostScanState {
         Ok(())
     }
 
+    /// Stop the run. The retired runner is never read again, so nothing can
+    /// still answer a pending cell; they are settled here rather than left
+    /// spinning beside a stopped scan.
     pub fn stop(&mut self) {
         retire(&mut self.runner, HostScanRunner::stop);
         self.running = false;
         settle_elapsed_clock(&mut self.started_at, &mut self.elapsed_ms);
+        self.early_names.clear();
+        if self.settle_pending_cells() {
+            self.rebuild_rows();
+        }
+    }
+
+    /// Settle every row. Returns whether a displayed row changed; a silent
+    /// host has pending cells too, but it is never drawn.
+    fn settle_pending_cells(&mut self) -> bool {
+        let mut changed = false;
+        for row in self.pending.values_mut() {
+            let settled = row.settle_pending();
+            changed |= settled && row.alive;
+        }
+        changed
     }
 
     /// Fold a batch of runner events into the table. Returns whether anything
     /// changed, so the caller can skip a repaint.
+    ///
+    /// The row snapshot is rebuilt only when a displayed row changed. Most of a
+    /// wide sweep is silent hosts, which move the probed count and nothing else.
     pub fn apply_events(&mut self, events: Vec<HostScanEvent>) -> bool {
-        if events.is_empty() {
-            return false;
-        }
         let name_expected = self.config.resolve_names;
+        let mut changed = false;
+        let mut rows_changed = false;
         for event in events {
             match event {
                 HostScanEvent::Host(update) => {
                     let ip = update.ip;
+                    changed = true;
                     if let Some(row) = self.pending.get_mut(&ip) {
                         row.merge_scan(&update);
+                        rows_changed |= row.alive;
                     } else {
-                        self.pending
-                            .insert(ip, HostScanRow::from_update(&update, name_expected));
-                    }
-                }
-                HostScanEvent::HostName { ip, hostname } => {
-                    if let Some(row) = self.pending.get_mut(&ip) {
-                        // A `.local` name is only worth keeping until a canonical
-                        // DNS name arrives; the system resolver may publish the
-                        // latter seconds after the deadline.
-                        let replace = match (row.hostname.as_deref(), hostname.as_deref()) {
-                            (None, Some(_)) => true,
-                            (Some(current), Some(name)) => {
-                                current.ends_with(".local") && !name.ends_with(".local")
-                            }
-                            _ => false,
-                        };
-                        if replace {
-                            row.hostname = hostname;
+                        let mut row = HostScanRow::from_update(&update, name_expected);
+                        if let Some(hostname) = self.early_names.remove(&ip) {
+                            row.apply_name(hostname);
                         }
-                        // A negative answer is an answer: the cell stops being
-                        // pending even though it still shows a dash.
-                        row.name_pending = false;
+                        rows_changed |= row.alive;
+                        self.pending.insert(ip, row);
                     }
                 }
+                HostScanEvent::HostName { ip, hostname } => match self.pending.get_mut(&ip) {
+                    Some(row) => rows_changed |= row.apply_name(hostname),
+                    None => {
+                        self.early_names.insert(ip, hostname);
+                    }
+                },
                 HostScanEvent::Neighbor { ip, mac } => {
-                    // The system only learns a neighbour address after it
-                    // answered an ARP request, so this is both the host's MAC
-                    // and proof it exists — the row may not have been projected
-                    // at all when its ports and ICMP stayed silent.
+                    // An address outside the run's rows is not a scan result.
                     if let Some(row) = self.pending.get_mut(&ip) {
-                        row.alive = true;
-                        row.mac = Some(mac);
-                        row.mac_pending = false;
+                        rows_changed |= row.apply_neighbor(mac);
                     }
                 }
                 // Deep runs report progress; this table no longer starts one.
                 HostScanEvent::Progress { .. } => {}
                 HostScanEvent::Done { .. } => {
+                    changed = true;
                     self.running = false;
                     settle_elapsed_clock(&mut self.started_at, &mut self.elapsed_ms);
                     // The probe run is over, but the reverse-lookup pool keeps
@@ -469,16 +614,15 @@ impl HostScanState {
                     // abandoned at their deadline or probes the run never
                     // completed; showing a spinner forever would claim a scan is
                     // still going.
-                    for row in self.pending.values_mut() {
-                        row.mac_pending = false;
-                        row.name_pending = false;
-                        row.ports_pending = false;
-                    }
+                    rows_changed |= self.settle_pending_cells();
                 }
             }
         }
-        self.rebuild_rows();
-        true
+        self.probed = self.pending.len();
+        if rows_changed {
+            self.rebuild_rows();
+        }
+        changed || rows_changed
     }
 
     /// Republish the alive rows as one snapshot.
@@ -563,6 +707,8 @@ pub struct PortScanState {
     pub closed: usize,
     pub filtered: usize,
     pub running: bool,
+    /// The last run hit the engine's deadline with ports still unprobed.
+    pub timed_out: bool,
     pub elapsed_ms: u64,
     /// The address the current (or last) run resolved its host to.
     pub target: Option<Ipv4Addr>,
@@ -591,6 +737,7 @@ impl Default for PortScanState {
             closed: 0,
             filtered: 0,
             running: false,
+            timed_out: false,
             elapsed_ms: 0,
             target: None,
             last_error: None,
@@ -770,6 +917,7 @@ impl PortScanState {
         self.open = 0;
         self.closed = 0;
         self.filtered = 0;
+        self.timed_out = false;
         self.target = None;
         self.last_error = None;
         start_elapsed_clock(&mut self.started_at, &mut self.elapsed_ms);
@@ -864,10 +1012,16 @@ impl PortScanState {
 
     /// Fold a batch of runner events into the table. Returns whether anything
     /// changed, so the caller can skip a repaint.
+    ///
+    /// The counts follow every result, but the row snapshot is rebuilt only
+    /// when a displayed row changed: with closed ports hidden, a batch that
+    /// touched no open port leaves the table as it was.
     pub fn apply_events(&mut self, events: Vec<PortScanEvent>) -> bool {
         if events.is_empty() {
             return false;
         }
+        let show_closed = self.settings.show_closed;
+        let mut rows_changed = false;
         for event in events {
             match event {
                 PortScanEvent::Resolved { host, total } => {
@@ -876,11 +1030,16 @@ impl PortScanState {
                 }
                 PortScanEvent::Ports { entries } => {
                     for (port, state) in entries {
-                        self.states.insert(port, state);
+                        let previous = self.record(port, state);
+                        rows_changed |= previous != Some(state)
+                            && (show_closed
+                                || state.is_open()
+                                || previous.is_some_and(PortState::is_open));
                     }
                 }
-                PortScanEvent::Done { .. } => {
+                PortScanEvent::Done { timed_out, .. } => {
                     self.stop();
+                    self.timed_out = timed_out;
                 }
                 PortScanEvent::Failed { message } => {
                     self.stop();
@@ -888,22 +1047,33 @@ impl PortScanState {
                 }
             }
         }
-        self.rebuild_rows();
+        if rows_changed {
+            self.rebuild_rows();
+        }
         true
     }
 
-    /// Republish the counts and the filtered rows.
-    fn rebuild_rows(&mut self) {
-        self.open = 0;
-        self.closed = 0;
-        self.filtered = 0;
-        for state in self.states.values() {
-            match state {
-                PortState::Open => self.open += 1,
-                PortState::Closed => self.closed += 1,
-                PortState::Filtered => self.filtered += 1,
-            }
+    /// Store one result and move its port between the three counts. Returns
+    /// the state the port had before, so a repeated report is counted once.
+    fn record(&mut self, port: u16, state: PortState) -> Option<PortState> {
+        let previous = self.states.insert(port, state);
+        if let Some(previous) = previous {
+            *self.count_mut(previous) -= 1;
         }
+        *self.count_mut(state) += 1;
+        previous
+    }
+
+    fn count_mut(&mut self, state: PortState) -> &mut usize {
+        match state {
+            PortState::Open => &mut self.open,
+            PortState::Closed => &mut self.closed,
+            PortState::Filtered => &mut self.filtered,
+        }
+    }
+
+    /// Republish the filtered rows.
+    fn rebuild_rows(&mut self) {
         let show_closed = self.settings.show_closed;
         self.rows = self
             .states
@@ -1496,6 +1666,7 @@ mod tests {
     use nyaterm_transport::networktools::{NetworkToolKind, TransferDirection, TransferSnapshot};
     use nyaterm_transport::tcp_probe::PortState;
     use std::net::Ipv4Addr;
+    use std::sync::Arc;
 
     use super::NetworkToolsFeatureState;
 
@@ -1841,13 +2012,96 @@ mod tests {
         assert_eq!(scan.rows.len(), 1, "answering ARP proves the host exists");
         assert_eq!(scan.rows[0].mac.as_deref(), Some("AA:BB:CC:DD:EE:FF"));
 
-        // The same entry reported twice changes nothing.
-        let unchanged = scan.apply_events(vec![HostScanEvent::Neighbor {
+        // The same entry reported twice changes nothing, so it asks for no repaint.
+        let changed = scan.apply_events(vec![HostScanEvent::Neighbor {
             ip,
             mac: "AA:BB:CC:DD:EE:FF".to_string(),
         }]);
-        assert!(unchanged);
+        assert!(!changed);
         assert_eq!(scan.rows.len(), 1);
+    }
+
+    #[test]
+    fn a_name_that_arrives_before_its_host_is_kept_for_the_row() {
+        let mut scan = scan_state();
+        scan.config.resolve_names = true;
+        let ip = Ipv4Addr::new(10, 0, 0, 5);
+        // A neighbour entry starts the lookup before any probe reports the host.
+        scan.apply_events(vec![HostScanEvent::HostName {
+            ip,
+            hostname: Some("printer.lan".to_string()),
+        }]);
+        assert!(scan.rows.is_empty(), "a name alone is not a scan result");
+        assert_eq!(scan.probed, 0);
+
+        scan.apply_events(vec![HostScanEvent::Host(host_update(
+            ip,
+            true,
+            vec![(22, PortState::Open)],
+        ))]);
+        assert_eq!(scan.rows[0].hostname.as_deref(), Some("printer.lan"));
+        assert!(!scan.rows[0].name_pending, "the lookup already answered");
+    }
+
+    #[test]
+    fn stopping_the_run_settles_every_pending_cell() {
+        let mut scan = scan_state();
+        scan.config.resolve_names = true;
+        scan.apply_events(vec![HostScanEvent::Host(HostScanHostUpdate {
+            ports: vec![(22, PortState::Open)],
+            complete: false,
+            ..host_update(Ipv4Addr::new(10, 0, 0, 8), true, Vec::new())
+        })]);
+        assert!(scan.rows[0].name_pending);
+
+        scan.stop();
+        let row = &scan.rows[0];
+        assert!(!row.ports_pending && !row.mac_pending && !row.name_pending);
+    }
+
+    #[test]
+    fn a_late_qualified_name_replaces_a_bare_one_but_not_the_reverse() {
+        let mut scan = scan_state();
+        let ip = Ipv4Addr::new(10, 0, 0, 3);
+        scan.apply_events(vec![
+            HostScanEvent::Host(host_update(ip, true, vec![(22, PortState::Open)])),
+            HostScanEvent::HostName {
+                ip,
+                hostname: Some("NAS".to_string()),
+            },
+        ]);
+        assert_eq!(scan.rows[0].hostname.as_deref(), Some("NAS"));
+
+        assert!(scan.apply_events(vec![HostScanEvent::HostName {
+            ip,
+            hostname: Some("nas.example.com".to_string()),
+        }]));
+        assert_eq!(scan.rows[0].hostname.as_deref(), Some("nas.example.com"));
+
+        assert!(!scan.apply_events(vec![HostScanEvent::HostName {
+            ip,
+            hostname: Some("NAS".to_string()),
+        }]));
+        assert_eq!(scan.rows[0].hostname.as_deref(), Some("nas.example.com"));
+    }
+
+    #[test]
+    fn a_silent_host_moves_the_count_without_republishing_the_rows() {
+        let mut scan = scan_state();
+        scan.apply_events(vec![HostScanEvent::Host(host_update(
+            Ipv4Addr::new(10, 0, 0, 1),
+            true,
+            vec![(22, PortState::Open)],
+        ))]);
+        let rows = Arc::clone(&scan.rows);
+
+        assert!(scan.apply_events(vec![HostScanEvent::Host(host_update(
+            Ipv4Addr::new(10, 0, 0, 2),
+            false,
+            vec![(22, PortState::Filtered)],
+        ))]));
+        assert_eq!(scan.probed, 2);
+        assert!(Arc::ptr_eq(&rows, &scan.rows));
     }
 
     #[test]
@@ -1986,6 +2240,86 @@ mod tests {
     }
 
     #[test]
+    fn port_scan_counts_follow_a_port_reported_twice() {
+        let mut scan = port_scan_state();
+        scan.apply_events(vec![super::PortScanEvent::Ports {
+            entries: vec![(22, PortState::Filtered), (80, PortState::Closed)],
+        }]);
+        assert_eq!((scan.open, scan.closed, scan.filtered), (0, 1, 1));
+        assert!(scan.rows.is_empty());
+
+        scan.apply_events(vec![super::PortScanEvent::Ports {
+            entries: vec![(22, PortState::Open), (80, PortState::Closed)],
+        }]);
+        assert_eq!((scan.open, scan.closed, scan.filtered), (1, 1, 0));
+        assert_eq!(scan.probed(), 2);
+        assert_eq!(
+            scan.rows.iter().map(|row| row.port).collect::<Vec<_>>(),
+            vec![22]
+        );
+    }
+
+    #[test]
+    fn hidden_port_results_do_not_republish_the_rows() {
+        let mut scan = port_scan_state();
+        scan.apply_events(vec![super::PortScanEvent::Ports {
+            entries: vec![(22, PortState::Open)],
+        }]);
+        let rows = Arc::clone(&scan.rows);
+
+        scan.apply_events(vec![super::PortScanEvent::Ports {
+            entries: vec![(23, PortState::Closed), (80, PortState::Filtered)],
+        }]);
+        assert_eq!((scan.open, scan.closed, scan.filtered), (1, 1, 1));
+        assert!(Arc::ptr_eq(&rows, &scan.rows));
+
+        scan.set_show_closed(true);
+        assert_eq!(scan.rows.len(), 3);
+    }
+
+    fn ping_result(ip: &str, success: bool) -> super::PingResult {
+        super::PingResult {
+            ip: ip.to_string(),
+            success,
+            latency_ms: success.then_some(1),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn ping_counts_follow_the_latest_result_of_each_target() {
+        let mut ping = super::PingState::default();
+        assert!(ping.apply_events(vec![
+            super::PingEvent::Result(ping_result("10.0.0.1", true)),
+            super::PingEvent::Result(ping_result("10.0.0.2", false)),
+        ]));
+        assert_eq!((ping.reachable, ping.unreachable), (1, 1));
+
+        // A continuous sweep reports the same targets again every round.
+        ping.apply_events(vec![
+            super::PingEvent::Result(ping_result("10.0.0.1", false)),
+            super::PingEvent::Result(ping_result("10.0.0.2", false)),
+        ]);
+        assert_eq!((ping.reachable, ping.unreachable), (0, 2));
+        assert_eq!(ping.results.len(), 2);
+        assert!(!ping.apply_events(Vec::new()));
+    }
+
+    #[test]
+    fn a_finished_ping_batch_stops_the_run() {
+        let mut ping = super::PingState {
+            running: true,
+            started_at: Some(std::time::Instant::now()),
+            ..Default::default()
+        };
+        assert!(ping.apply_events(vec![super::PingEvent::BatchDone(
+            nyaterm_transport::ping::PingBatchDone { total: 1 },
+        )]));
+        assert!(!ping.running);
+        assert!(ping.started_at.is_none());
+    }
+
+    #[test]
     fn port_scan_rows_show_only_open_ports_until_asked_for_more() {
         let mut scan = port_scan_state();
         assert!(scan.apply_events(vec![
@@ -2026,10 +2360,23 @@ mod tests {
         let mut scan = port_scan_state();
         scan.running = true;
         scan.started_at = Some(std::time::Instant::now());
-        scan.apply_events(vec![super::PortScanEvent::Done { stopped: false }]);
+        scan.apply_events(vec![super::PortScanEvent::Done {
+            stopped: false,
+            timed_out: false,
+        }]);
         assert!(!scan.running);
         assert!(scan.started_at.is_none());
         assert_eq!(scan.last_error, None);
+        assert!(!scan.timed_out);
+
+        let mut scan = port_scan_state();
+        scan.running = true;
+        scan.apply_events(vec![super::PortScanEvent::Done {
+            stopped: false,
+            timed_out: true,
+        }]);
+        assert!(!scan.running);
+        assert!(scan.timed_out, "an unfinished run says why it ended");
 
         let mut scan = port_scan_state();
         scan.running = true;

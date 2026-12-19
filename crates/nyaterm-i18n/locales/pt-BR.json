@@ -2493,7 +2493,8 @@
         "stop": "Parar",
         "alive": "Ativos",
         "probed": "Testados",
-        "elapsed": "%{ms} ms"
+        "elapsed": "%{ms} ms",
+        "worstCase": "pior caso %{seconds} s"
       },
       "params": {
         "pingFirst": "Também testar com ICMP",
@@ -2554,7 +2555,8 @@
         "filtered": "filtradas",
         "probed": "Testadas",
         "elapsed": "%{ms} ms",
-        "worstCase": "pior caso %{seconds} s"
+        "worstCase": "pior caso %{seconds} s",
+        "deadline": "limite de %{seconds} s atingido, incompleto"
       },
       "params": {
         "timeout": "Tempo limite da porta (ms)",
@@ -2624,6 +2626,8 @@
       "empty": "Nenhuma porta aberta ainda. Inicie uma varredura ou ative \"mostrar fechadas e filtradas\" para listar todas as portas testadas."
     },
     "common": {
+      "targetsTooMany": "Alvos demais: o limite é %{limit}",
+      "targetsInvalid": "Alvo não reconhecido: %{line}",
       "panel": {
         "servicesSection": "Serviços de arquivos",
         "toolsSection": "Ferramentas de diagnóstico",
@@ -2790,7 +2794,8 @@
         "reachableLow": "< 50 ms",
         "reachableMid": "50–200 ms",
         "reachableHigh": "200–500 ms",
-        "unreachable": "inalcançável"
+        "unreachable": "inalcançável",
+        "error": "falha na sondagem: %{reason}"
       },
       "menu": {
         "networkScan": "Varredura de rede",

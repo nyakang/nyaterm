@@ -2,13 +2,14 @@
 
 use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
     App, AppContext as _, BoxShadow, Context, Entity, FocusHandle, Focusable, Hsla,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled, Subscription,
     Window, div, px, rgb, rgba,
 };
-use nyaterm_transport::ping::{PingResult, PingSweepConfig, parse_targets};
+use nyaterm_transport::ping::{PingSweepConfig, TargetParseError, parse_targets};
 use nyaterm_ui::child_window::shell::ChildWindowSpec;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaInputShell, NyaInputState, NyaMenuAnchor,
@@ -18,12 +19,13 @@ use nyaterm_ui::{
 use rust_i18n::t;
 
 use crate::features::NyaTermApp;
+use crate::features::networktools::common::target_error_message;
 use crate::features::view_widgets::{
     ChildWindowChrome, ChildWindowCloseHandler, child_window_header, child_window_options,
     child_window_root, focus_child_window_shell_if_idle,
 };
 
-use super::grid::{PingGridActions, render_ping_grid};
+use super::grid::{PingGridActions, PingGridState, render_ping_grid};
 
 const DRAWER_INPUT_HEIGHT: f32 = 140.0;
 const PARAM_FIELD_WIDTH: f32 = 112.0;
@@ -92,9 +94,12 @@ pub struct PingWindow {
     /// the drawer shows the previous addresses instead of an empty form.
     drawer: Option<PingDrawer>,
     drawer_open: bool,
+    /// Why the drawer's target list was refused, shown inside the drawer.
+    target_error: Option<TargetParseError>,
     /// Set when the drawer opens; the focus call has to wait one frame for the
     /// input component to mount.
     focus_drawer_on_next_frame: bool,
+    grid: PingGridState,
     /// Locale the drawer's placeholder was built for, so a live language switch
     /// can refresh text that lives inside input state.
     locale: String,
@@ -115,7 +120,9 @@ impl PingWindow {
             chrome,
             drawer: None,
             drawer_open: false,
+            target_error: None,
             focus_drawer_on_next_frame: false,
+            grid: PingGridState::new(),
             locale: rust_i18n::locale().to_string(),
             _app_subscription: app_subscription,
         }
@@ -262,7 +269,7 @@ impl PingWindow {
         .sanitized()
     }
 
-    fn start_scan(&mut self, targets: Vec<String>, cx: &mut Context<Self>) {
+    fn start_scan(&mut self, targets: Arc<[String]>, cx: &mut Context<Self>) {
         let config = self.drawer_config(cx);
         let continuous = self.app.read(cx).networktools.ping.continuous;
         let app = self.app.clone();
@@ -271,15 +278,35 @@ impl PingWindow {
         });
     }
 
-    /// Targets typed into the drawer, if the field holds anything usable.
-    fn drawer_targets(&self, cx: &App) -> Option<Vec<String>> {
-        let drawer = self.drawer.as_ref()?;
-        let targets = parse_targets(&drawer.form.read(cx).value(cx));
-        (!targets.is_empty()).then_some(targets)
+    /// Targets typed into the drawer. `Ok(None)` means the field holds none.
+    fn drawer_targets(&self, cx: &App) -> Result<Option<Arc<[String]>>, TargetParseError> {
+        let Some(drawer) = self.drawer.as_ref() else {
+            return Ok(None);
+        };
+        let targets = parse_targets(&drawer.form.read(cx).value(cx))?;
+        Ok((!targets.is_empty()).then(|| targets.into()))
     }
 
-    /// Start a scan from `targets` and hide the drawer, keeping its drafts.
-    fn start_scan_and_close(&mut self, targets: Vec<String>, cx: &mut Context<Self>) {
+    /// Start a scan from the drawer draft and hide the drawer, keeping its
+    /// drafts. With `rerun_stored`, an empty draft reruns the last targets. A
+    /// list that cannot be scanned keeps the drawer open and says why.
+    fn start_from_drawer(&mut self, rerun_stored: bool, cx: &mut Context<Self>) {
+        let targets = match self.drawer_targets(cx) {
+            Ok(Some(targets)) => targets,
+            Ok(None) => {
+                let stored = Arc::clone(&self.app.read(cx).networktools.ping.targets);
+                if !rerun_stored || stored.is_empty() {
+                    return;
+                }
+                stored
+            }
+            Err(error) => {
+                self.target_error = Some(error);
+                self.open_drawer(cx);
+                return;
+            }
+        };
+        self.target_error = None;
         self.start_scan(targets, cx);
         self.drawer_open = false;
         cx.notify();
@@ -288,6 +315,7 @@ impl PingWindow {
     fn close_drawer(&mut self, cx: &mut Context<Self>) {
         if self.drawer_open {
             self.drawer_open = false;
+            self.target_error = None;
             cx.notify();
         }
     }
@@ -366,16 +394,21 @@ impl Render for PingWindow {
         let app_entity = self.app.clone();
         let palette = self.app.read(cx).theme_palette();
 
-        // Snapshot state from parent (clone avoids borrow issues).
-        let ping_snap = self.app.read(cx).networktools.ping.clone();
-        let targets = ping_snap.targets.clone();
-        let running = ping_snap.running;
-        let continuous = ping_snap.continuous;
-        let reachable = ping_snap.results.values().filter(|r| r.success).count();
-        let unreachable = ping_snap.results.len() - reachable;
-        let total = ping_snap.targets.len();
-        let elapsed = ping_snap.last_elapsed_ms;
-        let results_vec: Vec<(String, PingResult)> = ping_snap.results.into_iter().collect();
+        // Read the state in place: the targets are a shared slice and the
+        // counts are kept by the state, so nothing here scales with the sweep.
+        let (targets, running, continuous, reachable, unreachable, elapsed, last_error) = {
+            let ping = &self.app.read(cx).networktools.ping;
+            (
+                Arc::clone(&ping.targets),
+                ping.running,
+                ping.continuous,
+                ping.reachable,
+                ping.unreachable,
+                ping.last_elapsed_ms,
+                ping.last_error.clone(),
+            )
+        };
+        let total = targets.len();
 
         // ---- Reachable cell menu: hand the address to another diagnostic tool ----
         let grid_actions = PingGridActions {
@@ -436,13 +469,7 @@ impl Render for PingWindow {
                 }
 
                 // Prefer the drawer draft; otherwise rerun the last targets.
-                let from_drawer = se.read(cx).drawer_targets(cx);
-                let stored = ae.read(cx).networktools.ping.targets.clone();
-                let parsed = from_drawer.or_else(|| (!stored.is_empty()).then_some(stored));
-                let Some(parsed) = parsed else {
-                    return;
-                };
-                se.update(cx, |this, cx| this.start_scan_and_close(parsed, cx));
+                se.update(cx, |this, cx| this.start_from_drawer(true, cx));
             });
 
         // ---- Handler: toggle continuous ----
@@ -520,17 +547,27 @@ impl Render for PingWindow {
             .child(stats);
 
         // Header and grid stay in flow; the drawer floats above them.
-        let mut content = div().relative().flex_1().min_h_0().child(
-            div().size_full().flex().flex_col().child(header).child(
-                div().flex_1().min_h_0().child(render_ping_grid(
-                    window,
-                    palette,
-                    targets,
-                    results_vec,
-                    &grid_actions,
-                )),
-            ),
-        );
+        let mut flow = div().size_full().flex().flex_col().child(header);
+        if let Some(error) = last_error {
+            flow = flow.child(
+                div()
+                    .w_full()
+                    .px(px(12.0))
+                    .py_1()
+                    .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                    .text_color(rgb_hex(palette.danger))
+                    .child(error),
+            );
+        }
+        let flow = flow.child(div().flex_1().min_h_0().child(render_ping_grid(
+            &mut self.grid,
+            &self.app,
+            targets,
+            palette,
+            &grid_actions,
+            window,
+        )));
+        let mut content = div().relative().flex_1().min_h_0().child(flow);
 
         // Focus the address field once its component has mounted.
         if std::mem::take(&mut self.focus_drawer_on_next_frame)
@@ -602,6 +639,13 @@ impl Render for PingWindow {
                         .multi_line()
                         .height(px(DRAWER_INPUT_HEIGHT)),
                 )
+                .children(self.target_error.as_ref().map(|error| {
+                    div()
+                        .w_full()
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                        .text_color(rgb_hex(palette.danger))
+                        .child(target_error_message(error))
+                }))
                 .child(
                     div()
                         .w_full()
@@ -647,11 +691,7 @@ impl Render for PingWindow {
                             )
                             .variant(NyaButtonVariant::Primary)
                             .on_click(move |_, _, cx| {
-                                let Some(targets) = se_start.read(cx).drawer_targets(cx) else {
-                                    return;
-                                };
-                                se_start
-                                    .update(cx, |this, cx| this.start_scan_and_close(targets, cx));
+                                se_start.update(cx, |this, cx| this.start_from_drawer(false, cx));
                             }),
                         )
                         .child(
@@ -718,8 +758,7 @@ impl Render for PingWindow {
 // ============================================================================
 
 pub fn open_ping_window_now(app: Entity<NyaTermApp>, cx: &mut App) {
-    let ping = app.read(cx).networktools.ping.clone();
-    if ping.is_open() {
+    if app.read(cx).networktools.ping.is_open() {
         if let Some(handle) = app.read(cx).networktools.ping.window.handle() {
             let slot: fn(&mut NyaTermApp) -> Option<&mut nyaterm_ui::ChildWindowSlot> =
                 |a| Some(&mut a.networktools.ping.window);
@@ -727,7 +766,7 @@ pub fn open_ping_window_now(app: Entity<NyaTermApp>, cx: &mut App) {
         }
         return;
     }
-    if !ping.is_open_or_pending() {
+    if !app.read(cx).networktools.ping.is_open_or_pending() {
         return;
     }
 

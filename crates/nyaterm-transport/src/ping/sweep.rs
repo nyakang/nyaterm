@@ -20,6 +20,9 @@ pub struct PingResult {
     pub ip: String,
     pub success: bool,
     pub latency_ms: Option<u64>,
+    /// Why no attempt could be made (unresolvable name, refused socket). A
+    /// plain timeout leaves this empty: silence is an answer, not an error.
+    pub error: Option<String>,
 }
 
 /// 一轮扫描结束事件
@@ -99,25 +102,39 @@ fn ping_target_aggregated(
     let count = count.max(1);
     let mut total_latency: u64 = 0;
     let mut success_count: u32 = 0;
+    let mut error: Option<String> = None;
 
     for c in 0..count {
-        if let Ok(Some(lat)) = ping_one(target, timeout_ms, data_size) {
-            success_count += 1;
-            total_latency += lat;
+        match ping_one(target, timeout_ms, data_size) {
+            Ok(Some(lat)) => {
+                success_count += 1;
+                total_latency += lat;
+            }
+            Ok(None) => {}
+            Err(message) => error = Some(message),
         }
         if c + 1 < count && stop.wait(interval_ms.max(1)) {
             break;
         }
     }
 
+    aggregate_result(target, success_count, total_latency, error)
+}
+
+/// One answered attempt makes the target reachable, so an error from another
+/// attempt is only reported when nothing answered at all.
+fn aggregate_result(
+    target: &str,
+    success_count: u32,
+    total_latency: u64,
+    error: Option<String>,
+) -> PingResult {
+    let success = success_count > 0;
     PingResult {
         ip: target.to_string(),
-        success: success_count > 0,
-        latency_ms: if success_count > 0 {
-            Some(total_latency / success_count as u64)
-        } else {
-            None
-        },
+        success,
+        latency_ms: success.then(|| total_latency / u64::from(success_count)),
+        error: if success { None } else { error },
     }
 }
 
@@ -378,8 +395,25 @@ impl Drop for PingSweepRunner {
 
 #[cfg(test)]
 mod tests {
-    use super::{PingEvent, PingSweepConfig, PingSweepRunner, effective_workers};
+    use super::{PingEvent, PingSweepConfig, PingSweepRunner, aggregate_result, effective_workers};
     use std::time::Instant;
+
+    #[test]
+    fn an_error_is_reported_only_when_no_attempt_answered() {
+        let failed = aggregate_result("host", 0, 0, Some("no such host".to_string()));
+        assert!(!failed.success);
+        assert_eq!(failed.latency_ms, None);
+        assert_eq!(failed.error.as_deref(), Some("no such host"));
+
+        let answered = aggregate_result("host", 2, 30, Some("transient".to_string()));
+        assert!(answered.success);
+        assert_eq!(answered.latency_ms, Some(15));
+        assert_eq!(answered.error, None);
+
+        let silent = aggregate_result("host", 0, 0, None);
+        assert!(!silent.success);
+        assert_eq!(silent.error, None);
+    }
 
     #[test]
     fn cancellation_wakes_waiters_and_remains_set() {

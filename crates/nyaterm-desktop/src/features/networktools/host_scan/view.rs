@@ -13,7 +13,7 @@ use gpui::{
     UniformListScrollHandle, Window, div, px, rgb, rgba, uniform_list,
 };
 use nyaterm_transport::host_scan::HostScanConfig;
-use nyaterm_transport::ping::parse_targets;
+use nyaterm_transport::ping::{TargetParseError, parse_targets};
 use nyaterm_ui::child_window::shell::ChildWindowSpec;
 use nyaterm_ui::{
     NyaButton, NyaButtonVariant, NyaDropdownMenu, NyaInputShell, NyaInputState, NyaMenuAnchor,
@@ -23,6 +23,7 @@ use nyaterm_ui::{
 use rust_i18n::t;
 
 use crate::features::NyaTermApp;
+use crate::features::networktools::common::target_error_message;
 use crate::features::networktools::ping::view::{LocalIpOption, usable_local_ipv4};
 use crate::features::view_widgets::{
     ChildWindowChrome, ChildWindowCloseHandler, child_window_header, child_window_options,
@@ -65,6 +66,8 @@ pub struct HostScanWindow {
     /// the drawer shows the previous targets instead of an empty form.
     drawer: Option<HostScanDrawer>,
     drawer_open: bool,
+    /// Why the drawer's target list was refused, shown inside the drawer.
+    target_error: Option<TargetParseError>,
     /// Set when the drawer opens; the focus call has to wait one frame for the
     /// input component to mount.
     focus_drawer_on_next_frame: bool,
@@ -101,6 +104,7 @@ impl HostScanWindow {
             chrome,
             drawer: None,
             drawer_open: false,
+            target_error: None,
             focus_drawer_on_next_frame: false,
             locale: rust_i18n::locale().to_string(),
             applied_target_request,
@@ -154,6 +158,7 @@ impl HostScanWindow {
     fn close_drawer(&mut self, cx: &mut Context<Self>) {
         if self.drawer_open {
             self.drawer_open = false;
+            self.target_error = None;
             cx.notify();
         }
     }
@@ -258,11 +263,13 @@ impl HostScanWindow {
         .sanitized()
     }
 
-    /// Targets typed into the drawer, if the field holds anything usable.
-    fn drawer_targets(&self, cx: &App) -> Option<Vec<String>> {
-        let drawer = self.drawer.as_ref()?;
-        let targets = parse_targets(&drawer.form.read(cx).value(cx));
-        (!targets.is_empty()).then_some(targets)
+    /// Targets typed into the drawer. `Ok(None)` means the field holds none.
+    fn drawer_targets(&self, cx: &App) -> Result<Option<Vec<String>>, TargetParseError> {
+        let Some(drawer) = self.drawer.as_ref() else {
+            return Ok(None);
+        };
+        let targets = parse_targets(&drawer.form.read(cx).value(cx))?;
+        Ok((!targets.is_empty()).then_some(targets))
     }
 
     fn start_scan(&mut self, targets: Vec<String>, cx: &mut Context<Self>) {
@@ -271,8 +278,26 @@ impl HostScanWindow {
         app.update(cx, |app, cx| app.begin_host_scan(targets, config, cx));
     }
 
-    /// Start a scan from `targets` and hide the drawer, keeping its drafts.
-    fn start_scan_and_close(&mut self, targets: Vec<String>, cx: &mut Context<Self>) {
+    /// Start a scan from the drawer draft and hide the drawer, keeping its
+    /// drafts. With `rerun_stored`, an empty draft reruns the last targets. A
+    /// list that cannot be scanned keeps the drawer open and says why.
+    fn start_from_drawer(&mut self, rerun_stored: bool, cx: &mut Context<Self>) {
+        let targets = match self.drawer_targets(cx) {
+            Ok(Some(targets)) => targets,
+            Ok(None) => {
+                let stored = self.app.read(cx).networktools.host_scan.targets.clone();
+                if !rerun_stored || stored.is_empty() {
+                    return;
+                }
+                stored
+            }
+            Err(error) => {
+                self.target_error = Some(error);
+                self.open_drawer(cx);
+                return;
+            }
+        };
+        self.target_error = None;
         self.start_scan(targets, cx);
         self.drawer_open = false;
         cx.notify();
@@ -341,6 +366,7 @@ impl Render for HostScanWindow {
         let ping_enabled = self.app.read(cx).networktools.host_scan.config.ping;
         let last_error = self.app.read(cx).networktools.host_scan.last_error.clone();
         let has_targets = !self.app.read(cx).networktools.host_scan.targets.is_empty();
+        let worst_case_secs = self.app.read(cx).networktools.host_scan.worst_case_ms() / 1000;
 
         let title = t!("networktools.hostScan.title").to_string();
         window.set_window_title(&title);
@@ -377,13 +403,7 @@ impl Render for HostScanWindow {
                     return;
                 }
                 // Prefer the drawer draft; otherwise rerun the last targets.
-                let from_drawer = se_start.read(cx).drawer_targets(cx);
-                let stored = ae_start.read(cx).networktools.host_scan.targets.clone();
-                let parsed = from_drawer.or_else(|| (!stored.is_empty()).then_some(stored));
-                let Some(parsed) = parsed else {
-                    return;
-                };
-                se_start.update(cx, |this, cx| this.start_scan_and_close(parsed, cx));
+                se_start.update(cx, |this, cx| this.start_from_drawer(true, cx));
             });
 
         // ---- Ping switch ----
@@ -419,7 +439,14 @@ impl Render for HostScanWindow {
                 "{} {probed}",
                 t!("networktools.hostScan.header.probed")
             ))
-            .child(t!("networktools.hostScan.header.elapsed", ms = elapsed).to_string());
+            .child(t!("networktools.hostScan.header.elapsed", ms = elapsed).to_string())
+            .children(has_targets.then(|| {
+                t!(
+                    "networktools.hostScan.header.worstCase",
+                    seconds = worst_case_secs
+                )
+                .to_string()
+            }));
 
         let header = div()
             .w_full()
@@ -654,6 +681,13 @@ impl Render for HostScanWindow {
                         .multi_line()
                         .height(px(DRAWER_INPUT_HEIGHT)),
                 )
+                .children(self.target_error.as_ref().map(|error| {
+                    div()
+                        .w_full()
+                        .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
+                        .text_color(rgb_hex(palette.danger))
+                        .child(target_error_message(error))
+                }))
                 .child(
                     div()
                         .w_full()
@@ -689,11 +723,7 @@ impl Render for HostScanWindow {
                             )
                             .variant(NyaButtonVariant::Primary)
                             .on_click(move |_, _, cx| {
-                                let Some(targets) = se_start.read(cx).drawer_targets(cx) else {
-                                    return;
-                                };
-                                se_start
-                                    .update(cx, |this, cx| this.start_scan_and_close(targets, cx));
+                                se_start.update(cx, |this, cx| this.start_from_drawer(false, cx));
                             }),
                         )
                         .child(

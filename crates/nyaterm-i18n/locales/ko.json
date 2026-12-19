@@ -2493,7 +2493,8 @@
         "stop": "중지",
         "alive": "응답",
         "probed": "검사",
-        "elapsed": "%{ms} ms"
+        "elapsed": "%{ms} ms",
+        "worstCase": "최악 %{seconds}초"
       },
       "params": {
         "pingFirst": "ICMP 로도 확인",
@@ -2554,7 +2555,8 @@
         "filtered": "필터됨",
         "probed": "시도",
         "elapsed": "%{ms} ms",
-        "worstCase": "최악 %{seconds}초"
+        "worstCase": "최악 %{seconds}초",
+        "deadline": "%{seconds}초 제한 도달, 미완료"
       },
       "params": {
         "timeout": "포트 시간 초과 (ms)",
@@ -2624,6 +2626,8 @@
       "empty": "아직 열린 포트가 없습니다. 스캔을 시작하거나 \"닫힘 및 필터됨 표시\"를 켜서 모든 시도한 포트를 확인하세요."
     },
     "common": {
+      "targetsTooMany": "대상 수가 한도 %{limit}개를 초과했습니다",
+      "targetsInvalid": "인식할 수 없는 대상: %{line}",
       "panel": {
         "servicesSection": "파일 서비스",
         "toolsSection": "네트워크 진단",
@@ -2790,7 +2794,8 @@
         "reachableLow": "< 50 ms",
         "reachableMid": "50–200 ms",
         "reachableHigh": "200–500 ms",
-        "unreachable": "도달 불가"
+        "unreachable": "도달 불가",
+        "error": "프로브 실패: %{reason}"
       },
       "menu": {
         "networkScan": "네트워크 스캔",

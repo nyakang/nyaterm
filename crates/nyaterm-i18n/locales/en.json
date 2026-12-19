@@ -2493,7 +2493,8 @@
         "stop": "Stop",
         "alive": "Alive",
         "probed": "Probed",
-        "elapsed": "%{ms} ms"
+        "elapsed": "%{ms} ms",
+        "worstCase": "worst case %{seconds} s"
       },
       "params": {
         "pingFirst": "Also probe with ICMP",
@@ -2554,7 +2555,8 @@
         "filtered": "filtered",
         "probed": "Probed",
         "elapsed": "%{ms} ms",
-        "worstCase": "worst case %{seconds} s"
+        "worstCase": "worst case %{seconds} s",
+        "deadline": "stopped at the %{seconds} s limit, unfinished"
       },
       "params": {
         "timeout": "Port timeout (ms)",
@@ -2624,6 +2626,8 @@
       "empty": "No open port yet. Start a scan, or switch on \"show closed and filtered\" to list every probed port."
     },
     "common": {
+      "targetsTooMany": "Too many targets: the limit is %{limit}",
+      "targetsInvalid": "Unrecognized target: %{line}",
       "panel": {
         "servicesSection": "File services",
         "toolsSection": "Tools",
@@ -2790,7 +2794,8 @@
         "reachableLow": "< 50 ms",
         "reachableMid": "50–200 ms",
         "reachableHigh": "200–500 ms",
-        "unreachable": "unreachable"
+        "unreachable": "unreachable",
+        "error": "probe failed: %{reason}"
       },
       "menu": {
         "networkScan": "Network Scan",
