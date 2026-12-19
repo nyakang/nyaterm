@@ -32,18 +32,19 @@ function HomepageHeader() {
       <div className="container">
         <div className={styles.heroInner}>
           <div className={styles.heroCopy}>
-            <div className={styles.heroBrandRow}>
-              <img src={logoUrl} alt="NyaTerm Logo" className={styles.heroLogo} />
-              <div className={styles.heroBrandText}>
-                <Heading as="h1" className={styles.heroTitle}>
-                  {siteConfig.title}
-                </Heading>
-              </div>
-            </div>
-
-            <p className={styles.heroSubtitle}>
-              <Translate>用于 SSH、串口和本地命令行工作的桌面终端客户端。</Translate>
+            <p className={styles.heroBrandRow}>
+              <img src={logoUrl} alt="" className={styles.heroLogo} />
+              <span className={styles.heroBrandName}>{siteConfig.title}</span>
             </p>
+
+            <Heading as="h1" className={styles.heroTitle}>
+              <span>
+                <Translate id="home.hero.titleLead">SSH、串口和本地命令行</Translate>
+              </span>{' '}
+              <span>
+                <Translate id="home.hero.titleTail">一个桌面终端</Translate>
+              </span>
+            </Heading>
             <p className={styles.heroDescription}>
               <Translate>
                 NyaTerm 将终端会话、远程文件、认证信息、端口转发和配置备份放在同一个桌面应用中，适合日常开发、服务器维护和设备调试。
@@ -51,12 +52,12 @@ function HomepageHeader() {
             </p>
 
             <div className={styles.heroButtons}>
+              <DownloadButton />
               <Link
-                className={clsx('button button--lg', styles.primaryButton)}
+                className={clsx('button button--lg', styles.secondaryButton)}
                 to="/docs/getting-started/quick-start">
                 <Translate>快速开始</Translate>
               </Link>
-              <DownloadButton />
             </div>
             <p className={styles.heroNotice}>
               <Link to="/docs/getting-started/migration-v2">

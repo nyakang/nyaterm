@@ -2,8 +2,9 @@
 
 .heroBanner {
   position: relative;
-  overflow: visible;
-  padding: 6rem 0 4.25rem;
+  /* Clip only the horizontal axis: the download menu drops below the hero. */
+  overflow-x: clip;
+  padding: 4.5rem 0 4rem;
   background: linear-gradient(180deg, #f8fafc 0%, #eef4f8 54%, #ffffff 100%);
 }
 
@@ -17,7 +18,7 @@
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: minmax(0, 0.86fr) minmax(24rem, 1.24fr);
+  grid-template-columns: minmax(0, 1fr) minmax(24rem, 1fr);
   gap: 2.75rem;
   align-items: center;
   max-width: 78rem;
@@ -31,52 +32,50 @@
 .heroBrandRow {
   display: flex;
   align-items: center;
-  gap: 1rem;
-  margin-bottom: 1.25rem;
-  text-align: left;
+  gap: 0.75rem;
+  margin: 0 0 1.25rem;
 }
 
 .heroLogo {
-  width: 4.5rem;
-  height: 4.5rem;
+  width: 2.5rem;
+  height: 2.5rem;
   border-radius: 8px;
-  box-shadow: 0 16px 32px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
 }
 
-.heroBrandText {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
+.heroBrandName {
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #0f172a;
+}
+
+[data-theme='dark'] .heroBrandName {
+  color: #f6f8fb;
 }
 
 .heroTitle {
-  margin: 0;
-  font-size: 4rem;
-  line-height: 1;
+  margin: 0 0 1.25rem;
+  font-size: clamp(1.75rem, 3.6vw, 2.75rem);
+  line-height: 1.2;
   letter-spacing: 0;
   color: #0f172a;
+}
+
+/* Each phrase stays together, so the line breaks between them. */
+.heroTitle span {
+  display: inline-block;
+  text-wrap: balance;
 }
 
 [data-theme='dark'] .heroTitle {
   color: #f6f8fb;
 }
 
-.heroSubtitle {
-  margin: 0 0 1rem;
-  max-width: 38rem;
-  font-size: 1.35rem;
-  line-height: 1.5;
-  color: #1e293b;
-}
-
-[data-theme='dark'] .heroSubtitle {
-  color: #eef3f8;
-}
-
 .heroDescription {
   margin: 0 0 2rem;
   max-width: 40rem;
-  font-size: 1rem;
+  font-size: 1.05rem;
   line-height: 1.75;
   color: #475569;
 }
@@ -92,33 +91,34 @@
   margin-bottom: 1.75rem;
 }
 
-.primaryButton {
+.secondaryButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 9.5rem;
-  border: none;
+  border: 1px solid rgba(15, 23, 42, 0.18);
   border-radius: 8px;
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-  box-shadow: 0 16px 32px rgba(37, 99, 235, 0.22);
+  color: #0f172a !important;
+  background: transparent;
   font-weight: 700;
   transition:
-    transform 0.2s ease,
-    box-shadow 0.2s ease,
+    border-color 0.2s ease,
     background-color 0.2s ease;
 }
 
-[data-theme='dark'] .primaryButton {
-  color: #07111f !important;
-  background: #8fc2ff;
-  box-shadow: 0 14px 30px rgba(33, 80, 138, 0.28);
+.secondaryButton:hover {
+  border-color: rgba(15, 23, 42, 0.36);
+  background: rgba(15, 23, 42, 0.05);
 }
 
-.primaryButton:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 20px 36px rgba(37, 99, 235, 0.26);
+[data-theme='dark'] .secondaryButton {
+  border-color: rgba(150, 163, 181, 0.34);
+  color: #eef3f8 !important;
 }
 
-[data-theme='dark'] .primaryButton:hover {
-  background: #a5ceff;
-  box-shadow: 0 18px 36px rgba(33, 80, 138, 0.34);
+[data-theme='dark'] .secondaryButton:hover {
+  border-color: rgba(150, 163, 181, 0.6);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .heroBadges {
@@ -160,12 +160,26 @@
 .heroPreview img {
   width: 100%;
   height: auto;
-  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 10px;
   box-shadow: 0 24px 60px rgba(15, 23, 42, 0.16);
 }
 
 [data-theme='dark'] .heroPreview img {
+  border-color: rgba(150, 163, 181, 0.2);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3);
+}
+
+/* On desktop the capture is shown larger than its column and runs off the
+   right edge of the page, which keeps the interface readable. */
+@supports (overflow-x: clip) {
+  @media (min-width: 997px) {
+    .heroPreview img {
+      flex: none;
+      width: max(100%, min(68rem, 75vw));
+      max-width: none;
+    }
+  }
 }
 
 /* Shared sections */
@@ -415,7 +429,7 @@
 
 @media (max-width: 996px) {
   .heroBanner {
-    padding: 6rem 0 4rem;
+    padding: 3.5rem 0 3.5rem;
   }
 
   .section {
@@ -434,10 +448,6 @@
 }
 
 @media (max-width: 768px) {
-  .heroTitle {
-    font-size: 3rem;
-  }
-
   .sectionTitle {
     font-size: 2rem;
   }
@@ -447,17 +457,10 @@
   }
 
   .heroBrandRow {
-    flex-direction: column;
-    text-align: center;
+    justify-content: center;
   }
 
-  .heroBrandText {
-    align-items: center;
-  }
-
-  .heroCopy,
-  .heroSubtitle,
-  .heroDescription {
+  .heroCopy {
     text-align: center;
   }
 
@@ -466,7 +469,7 @@
     align-items: stretch;
   }
 
-  .primaryButton {
+  .secondaryButton {
     width: 100%;
   }
 
