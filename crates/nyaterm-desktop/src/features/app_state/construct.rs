@@ -566,6 +566,7 @@ impl NyaTermApp {
         // opens it. Build that tab's input before publishing its first snapshot.
         app.ensure_settings_tab_inputs(crate::models::SettingsTab::General, cx);
         app.sync_quick_command_selected_category(cx);
+        app.refresh_command_shortcuts();
         // Portable installations can move between releases or directories. The
         // persisted preference is local to this device, so repair the Run entry
         // against the executable that actually started this process.

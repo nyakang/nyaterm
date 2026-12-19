@@ -132,6 +132,8 @@ pub struct QuickCommand {
     pub label: String,
     pub command: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shortcut: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -526,6 +528,8 @@ pub struct QuickCommandExport {
     pub label: String,
     pub command: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub shortcut: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub category_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -569,6 +573,7 @@ impl From<QuickCommandsConfig> for QuickCommandsExportConfig {
                     id: command.id,
                     label: command.label,
                     command: command.command,
+                    shortcut: command.shortcut,
                     category_id: command.category_id,
                     description: command.description,
                     color_tag: command.color_tag,
