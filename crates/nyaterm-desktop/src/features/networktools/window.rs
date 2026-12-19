@@ -126,7 +126,6 @@ impl NyaTermApp {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.ensure_networktools_pump(cx);
         if self.networktools.is_busy(kind) {
             return;
         }

@@ -42,7 +42,7 @@ impl NetworkToolStatus {
 }
 
 /// A transfer in flight, as shown in the configuration window.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TransferSnapshot {
     pub generation: u64,
     pub id: u64,

@@ -88,7 +88,6 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn save_ftp_config(&mut self, cx: &mut Context<Self>) {
-        self.ensure_networktools_pump(cx);
         if self.networktools.is_busy(KIND) || !self.networktools.is_config_open(KIND) {
             return;
         }

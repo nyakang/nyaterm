@@ -9,6 +9,7 @@ use super::{AuthMethod, RuntimeAuthenticationContext, RuntimeAuthenticationForm}
 fn form(methods: Vec<SshAuthenticationMethod>) -> RuntimeAuthenticationForm {
     RuntimeAuthenticationForm::new(
         SshAuthenticationRequest {
+            server: Default::default(),
             prompt: SshCredentialPrompt {
                 host: "localhost".into(),
                 port: 22,
