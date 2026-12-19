@@ -21,6 +21,7 @@ use super::ftp::FtpServer;
 use super::http::HttpServer;
 use super::ssh::SshServer;
 use super::status::{NetworkToolStatus, TransferSnapshot};
+use super::telnet::TelnetServer;
 use super::tftp::TftpServer;
 
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
@@ -31,6 +32,7 @@ pub enum NetworkToolKind {
     Ftp,
     Http,
     Ssh,
+    Telnet,
 }
 
 /// Transport a service listens on. Panel and form copy comes from the i18n
@@ -55,7 +57,7 @@ pub struct NetworkToolCapabilities {
 }
 
 impl NetworkToolKind {
-    pub const ALL: [Self; 4] = [Self::Tftp, Self::Ftp, Self::Http, Self::Ssh];
+    pub const ALL: [Self; 5] = [Self::Tftp, Self::Ftp, Self::Http, Self::Ssh, Self::Telnet];
 
     /// i18n keys only; the transport crate never loads a catalog.
     pub const fn name_key(self) -> &'static str {
@@ -64,6 +66,7 @@ impl NetworkToolKind {
             Self::Ftp => "networktools.ftp.title",
             Self::Http => "networktools.http.title",
             Self::Ssh => "networktools.ssh.title",
+            Self::Telnet => "networktools.telnet.title",
         }
     }
 
@@ -74,6 +77,7 @@ impl NetworkToolKind {
             Self::Ftp => "networktools.ftp.shortName",
             Self::Http => "networktools.http.shortName",
             Self::Ssh => "networktools.ssh.shortName",
+            Self::Telnet => "networktools.telnet.shortName",
         }
     }
 
@@ -83,6 +87,7 @@ impl NetworkToolKind {
             Self::Ftp => "networktools.ftp.description",
             Self::Http => "networktools.http.description",
             Self::Ssh => "networktools.ssh.description",
+            Self::Telnet => "networktools.telnet.description",
         }
     }
 
@@ -97,6 +102,7 @@ impl NetworkToolKind {
             Self::Ftp => "ftp",
             Self::Http => "http",
             Self::Ssh => "ssh",
+            Self::Telnet => "telnet",
         }
     }
 
@@ -129,6 +135,13 @@ impl NetworkToolKind {
                 uses_port: true,
                 needs_root_dir: true,
                 supports_upload: true,
+            },
+            Self::Telnet => NetworkToolCapabilities {
+                transport: NetworkToolTransport::Tcp,
+                uses_bind_address: true,
+                uses_port: true,
+                needs_root_dir: false,
+                supports_upload: false,
             },
         }
     }
@@ -198,6 +211,7 @@ enum ToolRuntime {
     Ftp(FtpServer),
     Http(HttpServer),
     Ssh(SshServer),
+    Telnet(TelnetServer),
 }
 
 impl ToolRuntime {
@@ -207,6 +221,7 @@ impl ToolRuntime {
             Self::Ftp(server) => server.is_running(),
             Self::Http(server) => server.is_running(),
             Self::Ssh(server) => server.is_running(),
+            Self::Telnet(server) => server.is_running(),
         }
     }
 
@@ -216,6 +231,7 @@ impl ToolRuntime {
             Self::Ftp(server) => server.stop(),
             Self::Http(server) => server.stop(),
             Self::Ssh(server) => server.stop(),
+            Self::Telnet(server) => server.stop(),
         }
     }
 }
@@ -302,6 +318,14 @@ impl NetworkToolRegistry {
                 let addr = server.local_addr();
                 (ToolRuntime::Ssh(server), addr)
             }),
+            NetworkToolKind::Telnet => {
+                TelnetServer::start(settings.telnet.clone(), self.events.clone(), generation).map(
+                    |server| {
+                        let addr = server.local_addr();
+                        (ToolRuntime::Telnet(server), addr)
+                    },
+                )
+            }
         };
         match started {
             Ok((runtime, addr)) => {

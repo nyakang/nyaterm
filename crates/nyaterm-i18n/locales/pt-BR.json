@@ -2519,7 +2519,48 @@
         "login": "Defina usuário e senha, ou um arquivo de chaves públicas",
         "rootDirRequired": "SFTP precisa de uma pasta compartilhada"
       }
-    },    "hostScan": {
+    },
+    "telnet": {
+      "title": "Servidor Telnet",
+      "shortName": "Telnet",
+      "description": "Serve um shell interativo por uma conexão Telnet sem criptografia",
+      "section": {
+        "login": "Login",
+        "shell": "Shell"
+      },
+      "field": {
+        "username": "Usuário",
+        "password": "Senha",
+        "allowAnonymous": "Permitir acesso anônimo",
+        "shellProgram": "Programa do shell",
+        "term": "Tipo de terminal",
+        "idleTimeout": "Tempo limite ocioso (segundos)",
+        "connections": "Conexões máximas",
+        "keepalive": "Intervalo de keepalive (segundos)",
+        "authAttempts": "Tentativas de login"
+      },
+      "hint": {
+        "plaintext": "O Telnet trafega sem criptografia. Use apenas em loopback ou em uma rede confiável.",
+        "username": "A única conta com a qual um cliente pode entrar",
+        "password": "Deixe vazio para manter a senha salva",
+        "passwordUnset": "Nenhuma senha definida",
+        "passwordStored": "Senha salva",
+        "allowAnonymous": "Pula a solicitação de login. Apenas em loopback.",
+        "workingDir": "Diretório do shell; vazio usa sua pasta pessoal",
+        "shell": "Uma sessão executa um shell local neste dispositivo",
+        "term": "Usado quando o cliente não informa o tipo de terminal",
+        "port": "A porta 23 normalmente exige direitos de administrador e pode já estar em uso"
+      },
+      "error": {
+        "idleTimeout": "O tempo limite ocioso deve ser de pelo menos 1 segundo",
+        "maxConnections": "Use de 1 a %{max} conexões",
+        "keepalive": "O keepalive deve ficar entre 0 e 3600 segundos",
+        "authAttempts": "Use de 1 a 10 tentativas de login",
+        "login": "Defina um usuário e uma senha antes de iniciar",
+        "anonymousLoopback": "O acesso anônimo só é permitido em um endereço de loopback"
+      }
+    },
+    "hostScan": {
       "title": "Varredura de rede",
       "panel": {
         "open": "Varredura de rede",

@@ -14,6 +14,7 @@ pub mod runtime;
 mod socket;
 mod ssh;
 pub mod status;
+mod telnet;
 mod tftp;
 
 pub use event::{NetworkToolEvent, TransferDirection, TransferOutcome};

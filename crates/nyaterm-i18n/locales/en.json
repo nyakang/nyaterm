@@ -2519,7 +2519,48 @@
         "login": "Set a username and password, or an authorized keys file",
         "rootDirRequired": "SFTP needs a shared directory"
       }
-    },    "hostScan": {
+    },
+    "telnet": {
+      "title": "Telnet Server",
+      "shortName": "Telnet",
+      "description": "Serve an interactive shell over a plain Telnet connection",
+      "section": {
+        "login": "Login",
+        "shell": "Shell"
+      },
+      "field": {
+        "username": "Username",
+        "password": "Password",
+        "allowAnonymous": "Allow anonymous access",
+        "shellProgram": "Shell program",
+        "term": "Terminal type",
+        "idleTimeout": "Idle timeout (seconds)",
+        "connections": "Max connections",
+        "keepalive": "Keepalive interval (seconds)",
+        "authAttempts": "Login attempts"
+      },
+      "hint": {
+        "plaintext": "Telnet is sent in the clear. Use it on loopback or a trusted network only.",
+        "username": "The only account a client may log in as",
+        "password": "Leave empty to keep the stored password",
+        "passwordUnset": "No password set",
+        "passwordStored": "Password stored",
+        "allowAnonymous": "Skip the login prompt. Only offered on loopback.",
+        "workingDir": "Shell directory; empty uses your home directory",
+        "shell": "A session runs a local shell on this device",
+        "term": "Used when the client does not report its own terminal type",
+        "port": "Port 23 usually needs administrator rights and may already be in use"
+      },
+      "error": {
+        "idleTimeout": "Idle timeout must be at least 1 second",
+        "maxConnections": "Use 1 to %{max} connections",
+        "keepalive": "Keepalive must be 0-3600 seconds",
+        "authAttempts": "Use 1 to 10 login attempts",
+        "login": "Set a username and password before starting",
+        "anonymousLoopback": "Anonymous access is only allowed on a loopback address"
+      }
+    },
+    "hostScan": {
       "title": "Network Scan",
       "panel": {
         "open": "Network Scan",

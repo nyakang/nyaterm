@@ -2519,7 +2519,48 @@
         "login": "请设置用户名和密码，或指定公钥文件",
         "rootDirRequired": "SFTP 需要共享目录"
       }
-    },    "hostScan": {
+    },
+    "telnet": {
+      "title": "Telnet 服务器",
+      "shortName": "Telnet",
+      "description": "通过明文 Telnet 连接提供一个交互式 shell",
+      "section": {
+        "login": "登录",
+        "shell": "Shell"
+      },
+      "field": {
+        "username": "用户名",
+        "password": "密码",
+        "allowAnonymous": "允许匿名访问",
+        "shellProgram": "Shell 程序",
+        "term": "终端类型",
+        "idleTimeout": "空闲超时（秒）",
+        "connections": "最大连接数",
+        "keepalive": "Keepalive 间隔（秒）",
+        "authAttempts": "登录尝试次数"
+      },
+      "hint": {
+        "plaintext": "Telnet 以明文传输，请仅在回环地址或可信网络中使用。",
+        "username": "客户端唯一可以登录的账号",
+        "password": "留空表示保留已保存的密码",
+        "passwordUnset": "未设置密码",
+        "passwordStored": "已保存密码",
+        "allowAnonymous": "跳过登录提示，仅限回环地址使用",
+        "workingDir": "Shell 工作目录，留空则使用用户主目录",
+        "shell": "会话会在本机运行一个本地 shell",
+        "term": "客户端未上报终端类型时使用",
+        "port": "23 端口通常需要管理员权限，也可能已被占用"
+      },
+      "error": {
+        "idleTimeout": "空闲超时至少为 1 秒",
+        "maxConnections": "请使用 1 到 %{max} 个连接",
+        "keepalive": "Keepalive 必须为 0-3600 秒",
+        "authAttempts": "请使用 1 到 10 次登录尝试",
+        "login": "启动前请设置用户名和密码",
+        "anonymousLoopback": "匿名访问仅允许绑定回环地址"
+      }
+    },
+    "hostScan": {
       "title": "网络扫描",
       "panel": {
         "open": "网络扫描",

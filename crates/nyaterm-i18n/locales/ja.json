@@ -2519,7 +2519,48 @@
         "login": "ユーザー名とパスワード、または公開鍵ファイルを設定してください",
         "rootDirRequired": "SFTP には共有ディレクトリが必要です"
       }
-    },    "hostScan": {
+    },
+    "telnet": {
+      "title": "Telnet サーバー",
+      "shortName": "Telnet",
+      "description": "平文の Telnet 接続で対話シェルを提供します",
+      "section": {
+        "login": "ログイン",
+        "shell": "シェル"
+      },
+      "field": {
+        "username": "ユーザー名",
+        "password": "パスワード",
+        "allowAnonymous": "匿名アクセスを許可",
+        "shellProgram": "シェルプログラム",
+        "term": "端末の種類",
+        "idleTimeout": "アイドルタイムアウト（秒）",
+        "connections": "最大接続数",
+        "keepalive": "Keepalive 間隔（秒）",
+        "authAttempts": "ログイン試行回数"
+      },
+      "hint": {
+        "plaintext": "Telnet は平文で送信されます。ループバックか信頼できるネットワークでのみ使用してください。",
+        "username": "クライアントがログインできる唯一のアカウント",
+        "password": "空欄のままにすると保存済みのパスワードを保持します",
+        "passwordUnset": "パスワード未設定",
+        "passwordStored": "パスワード保存済み",
+        "allowAnonymous": "ログイン入力を省略します。ループバックでのみ使用できます。",
+        "workingDir": "シェルの作業ディレクトリ。空欄ならホームディレクトリ",
+        "shell": "セッションはこの端末上のローカルシェルを実行します",
+        "term": "クライアントが端末種別を通知しない場合に使用します",
+        "port": "ポート 23 は通常管理者権限が必要で、既に使用中のことがあります"
+      },
+      "error": {
+        "idleTimeout": "アイドルタイムアウトは 1 秒以上にしてください",
+        "maxConnections": "接続数は 1〜%{max} で指定してください",
+        "keepalive": "Keepalive は 0〜3600 秒で指定してください",
+        "authAttempts": "ログイン試行回数は 1〜10 で指定してください",
+        "login": "開始する前にユーザー名とパスワードを設定してください",
+        "anonymousLoopback": "匿名アクセスはループバックアドレスでのみ許可されます"
+      }
+    },
+    "hostScan": {
       "title": "ネットワークスキャン",
       "panel": {
         "open": "ネットワークスキャン",
