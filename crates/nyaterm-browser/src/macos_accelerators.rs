@@ -35,7 +35,7 @@ impl MacAcceleratorPolicy {
         characters: Option<&str>,
         flags: usize,
     ) -> Option<(u32, u32)> {
-        if flags & FUNCTION != 0 {
+        if flags & (FUNCTION | CONTROL) != 0 {
             return None;
         }
         let key = characters
@@ -45,7 +45,7 @@ impl MacAcceleratorPolicy {
         // On macOS the platform shortcut modifier is Command. GPUI stores it
         // as `platform`; the wire protocol's CTRL bit is its primary-modifier
         // slot, just as it is Ctrl on Windows and Linux.
-        if flags & (CONTROL | COMMAND) != 0 {
+        if flags & COMMAND != 0 {
             modifiers |= modifier::CTRL;
         }
         if flags & SHIFT != 0 {
@@ -67,7 +67,7 @@ fn single_ascii_key(characters: &str) -> Option<u32> {
     if chars.next().is_some() {
         return None;
     }
-    nyaterm_native_protocol::browser::vk_for_key_name(&key.to_string())
+    crate::protocol::vk_for_key_name(&key.to_string())
 }
 
 /// Carbon virtual key codes for the named keys the shared table can express.
@@ -161,6 +161,14 @@ mod tests {
             policy.take(17, Some("t"), COMMAND | SHIFT),
             Some((0x54, modifier::CTRL | modifier::SHIFT))
         );
+    }
+
+    #[test]
+    fn control_is_never_interpreted_as_command() {
+        let policy = policy();
+        for flags in [super::CONTROL, super::CONTROL | COMMAND] {
+            assert_eq!(policy.take(13, Some("w"), flags), None);
+        }
     }
 
     #[test]

@@ -571,7 +571,7 @@ define_class!(
         // key equivalents free to consume Cmd+W/Cmd+T first.
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> objc2::runtime::Bool {
-            if take_event(&self.ivars(), event) {
+            if self.owns_keyboard() && take_event(self.ivars(), event) {
                 return true.into();
             }
             unsafe { msg_send![super(self), performKeyEquivalent: event] }
@@ -579,7 +579,7 @@ define_class!(
 
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
-            if take_event(&self.ivars(), event) {
+            if take_event(self.ivars(), event) {
                 return;
             }
             unsafe { msg_send![super(self), keyDown: event] }
@@ -588,6 +588,18 @@ define_class!(
 );
 
 impl AcceleratorWebView {
+    // AppKit can ask sibling views about key equivalents. Only the webview
+    // containing the first responder may claim one or release its focus.
+    fn owns_keyboard(&self) -> bool {
+        self.window()
+            .and_then(|window| window.firstResponder())
+            .is_some_and(|responder| {
+                responder
+                    .downcast_ref::<NSView>()
+                    .is_some_and(|view| view.isDescendantOf(self))
+            })
+    }
+
     fn set_accelerators(&self, keys: Vec<nyaterm_native_protocol::browser::Accelerator>) {
         self.ivars().accelerators.borrow_mut().replace(keys);
     }
@@ -903,7 +915,7 @@ pub(crate) fn apply(host_pointer: usize, command: BrowserCommand) {
                 }
             }
             BrowserCommand::Blur => {
-                if let Some(window) = host.parent.window() {
+                if host.webview.owns_keyboard() && let Some(window) = host.parent.window() {
                     let window: &NSWindow = unsafe { &*Retained::as_ptr(&window) };
                     // Hand the keyboard to the application's own view rather
                     // than clearing the responder. A window with no first
