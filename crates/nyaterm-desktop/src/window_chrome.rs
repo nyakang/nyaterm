@@ -2,11 +2,14 @@
 
 #[cfg(any(target_os = "linux", test))]
 use gpui::WindowKind;
-use gpui::{App, Decorations, Window, WindowControls, WindowDecorations, px};
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+use gpui::px;
+use gpui::{App, Decorations, Window, WindowControls, WindowDecorations};
 use nyaterm_ui::window_chrome::TitleDragBehavior;
 
 use crate::app_shell::DesktopControllerGlobal;
 
+#[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
 pub(crate) fn requested_window_decorations(cx: &App) -> WindowDecorations {
     cx.try_global::<DesktopControllerGlobal>()
         .map(|global| global.0.read(cx).effective_window_decorations(cx))
@@ -29,10 +32,12 @@ pub(crate) fn window_decorations_for_kind(
 
 /// Resolve at execution time, after entity and window leases have been released.
 /// Queued previews must never replay an obsolete preference over a newer edit.
+#[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
 pub(crate) fn request_window_decoration_refresh(cx: &mut App) {
-    if !cfg!(target_os = "linux") {
-        return;
-    }
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    let _ = cx;
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     cx.defer(|cx| {
         let requested = requested_window_decorations(cx);
         for handle in cx.windows() {
@@ -104,7 +109,7 @@ impl WindowChrome {
             minimizable: window.is_minimizable(),
             resizable: window.is_resizable(),
             maximized: window.is_maximized(),
-            fullscreen: window.is_fullscreen() || window.is_simple_fullscreen(),
+            fullscreen: window.is_fullscreen(),
             sheet,
             main,
         })
