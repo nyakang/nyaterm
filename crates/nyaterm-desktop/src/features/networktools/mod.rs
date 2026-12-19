@@ -379,7 +379,7 @@ impl NyaTermApp {
     ) -> bool {
         // Old instances still get lifecycle logs, but cannot mutate the current
         // service's status or transfer rows after a restart.
-        let current = self.networktools.accept_event(&event);
+        let (current, cleared_transfers) = self.networktools.accept_event(&event);
         // Started and Stopped can arrive after a subsequent save failed.
         // Only the operation result should clear the current error.
         match event {
@@ -397,6 +397,7 @@ impl NyaTermApp {
                     ipv6 = addr.is_ipv6(),
                     "listening"
                 );
+                return cleared_transfers;
             }
             NetworkToolEvent::Stopped { kind, generation } => {
                 networktools_log!(
@@ -406,6 +407,7 @@ impl NyaTermApp {
                     generation,
                     "stopped"
                 );
+                return cleared_transfers;
             }
             NetworkToolEvent::TransferStarted {
                 kind,
@@ -519,6 +521,7 @@ impl NyaTermApp {
                     duration_ms = request.duration_ms,
                     "request"
                 );
+                return cleared_transfers;
             }
             NetworkToolEvent::Failed {
                 kind,

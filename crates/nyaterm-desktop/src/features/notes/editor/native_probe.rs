@@ -104,7 +104,7 @@ fn notes_editor_native_probe() {
                         .unwrap();
                     let file = output.join(format!("notes-{theme}-{width:.0}-{mode:?}.png"));
                     cx.background_executor()
-                        .spawn(async move { image.save(file).unwrap() })
+                        .spawn(async move { crate::test_support::save_screenshot(image, file).unwrap() })
                         .await;
                     cx.update_window(window.into(), |_, window, _| window.remove_window())
                         .unwrap();

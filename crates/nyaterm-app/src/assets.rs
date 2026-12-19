@@ -80,8 +80,12 @@ mod tests {
     const MAX_COLOR_INTRINSIC_PX: f32 = 64.0;
 
     fn parse(path: &str, bytes: &[u8]) -> usvg::Tree {
-        usvg::Tree::from_data(bytes, &usvg::Options::default())
-            .unwrap_or_else(|err| panic!("{path} is not parseable by usvg: {err}"))
+        usvg::Tree::from_data(
+            bytes,
+            &usvg::Options::default(),
+            &usvg::Resolvers::default(),
+        )
+        .unwrap_or_else(|err| panic!("{path} is not parseable by usvg: {err}"))
     }
 
     #[test]

@@ -297,12 +297,12 @@ fn automation_native_probe() {
                                 window.render_to_image().expect("capture native automation")
                             })
                             .expect("read native automation frame");
-                        assert!(image.width() > 0 && image.height() > 0);
+                        assert!(image.size().width.0 > 0 && image.size().height.0 > 0);
                         let file =
                             output.join(format!("automation-{label}-{width}x{height}-dark.png"));
                         cx.background_executor()
                             .spawn(async move {
-                                image.save(&file).expect("save automation screenshot");
+                                crate::test_support::save_screenshot(image, &file).expect("save automation screenshot");
                                 println!("{}", file.display());
                             })
                             .await;

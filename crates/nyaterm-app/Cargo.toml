@@ -12,6 +12,7 @@ futures.workspace = true
 gpui.workspace = true
 gpui-kit.workspace = true
 gpui_platform.workspace = true
+mio.workspace = true
 nyaterm-core.workspace = true
 nyaterm-desktop.workspace = true
 nyaterm-store.workspace = true

@@ -564,6 +564,38 @@ impl SessionEventQueue {
             .is_some_and(|inner| inner.has_event_for_consumer(consumer_id))
     }
 
+    pub(super) fn wait_until_ready(
+        &self,
+        consumer_id: SessionEventConsumerId,
+        cancelled: &AtomicBool,
+    ) -> bool {
+        let Ok(mut inner) = self.shared.inner.lock() else {
+            return false;
+        };
+        while !cancelled.load(Ordering::Acquire) {
+            if inner.has_event_for_consumer(consumer_id) {
+                return true;
+            }
+            if inner.closed {
+                break;
+            }
+            inner.consumer_wait_started();
+            let Ok(waited) = self.shared.ready.wait(inner) else {
+                return false;
+            };
+            inner = waited;
+            inner.consumer_wait_finished();
+        }
+        false
+    }
+
+    pub(super) fn wake_consumers(&self) {
+        // Synchronize with the predicate check so cancellation cannot be lost
+        // between checking the flag and parking on the condition variable.
+        let _guard = self.shared.inner.lock().unwrap_or_else(|e| e.into_inner());
+        self.shared.ready.notify_all();
+    }
+
     fn wait_for_consumer<'a>(
         &self,
         mut inner: MutexGuard<'a, SessionEventQueueInner>,
@@ -885,6 +917,34 @@ mod encoding_boundary_tests {
         mpsc,
     };
     use std::time::Duration;
+
+    #[test]
+    fn idle_consumer_wakes_on_cancel_or_queue_close() {
+        for close in [false, true] {
+            let queue = SessionEventQueue::new();
+            let pending = queue.clone();
+            let cancelled = Arc::new(AtomicBool::new(false));
+            let stop = cancelled.clone();
+            let (done, result) = mpsc::channel();
+            let worker = std::thread::spawn(move || {
+                done.send(pending.wait_until_ready(crate::SessionEventConsumerId(1), &stop))
+                    .unwrap();
+            });
+            let start = std::time::Instant::now();
+            while queue.waiting_consumers() == 0 {
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::yield_now();
+            }
+            if close {
+                queue.close();
+            } else {
+                cancelled.store(true, Ordering::Release);
+                queue.wake_consumers();
+            }
+            assert!(!result.recv_timeout(Duration::from_secs(5)).unwrap());
+            worker.join().unwrap();
+        }
+    }
 
     #[test]
     fn cancelling_an_encoding_boundary_releases_it_behind_a_blocked_producer() {

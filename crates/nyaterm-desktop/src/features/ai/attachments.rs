@@ -98,7 +98,7 @@ impl NyaTermApp {
                 }
                 gpui::ClipboardEntry::Image(image) => {
                     let (name, source) = match image.format() {
-                        gpui::ImageFormat::Bmp => {
+                        format if format == gpui::ImageFormat::BMP => {
                             ("clipboard.png".into(), Source::ClipboardBmp(image.bytes))
                         }
                         format => (

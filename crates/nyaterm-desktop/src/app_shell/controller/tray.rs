@@ -25,6 +25,45 @@ pub(super) fn tray_click_shows_window(event: &tray_icon::TrayIconEvent) -> bool 
     )
 }
 
+enum TrayEvent {
+    Action(TrayAction),
+    #[cfg(target_os = "linux")]
+    Installed,
+}
+
+// tray-icon and muda install their process-wide handlers only once. Route
+// events to the live controller without keeping its GPUI task alive.
+type TraySender = futures::channel::mpsc::UnboundedSender<TrayEvent>;
+static TRAY_EVENTS: std::sync::Mutex<std::sync::Weak<TraySender>> =
+    std::sync::Mutex::new(std::sync::Weak::new());
+
+fn send_tray_event(event: TrayEvent) {
+    if let Some(sender) = TRAY_EVENTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .upgrade()
+    {
+        let _ = sender.unbounded_send(event);
+    }
+}
+
+fn install_tray_handlers(sender: &std::sync::Arc<TraySender>) {
+    *TRAY_EVENTS.lock().unwrap_or_else(|e| e.into_inner()) = std::sync::Arc::downgrade(sender);
+    static INSTALL: std::sync::Once = std::sync::Once::new();
+    INSTALL.call_once(|| {
+        tray_icon::menu::MenuEvent::set_event_handler(Some(|event: tray_icon::menu::MenuEvent| {
+            if let Some(action) = TrayAction::from_menu_id(event.id.as_ref()) {
+                send_tray_event(TrayEvent::Action(action));
+            }
+        }));
+        tray_icon::TrayIconEvent::set_event_handler(Some(|event| {
+            if tray_click_shows_window(&event) {
+                send_tray_event(TrayEvent::Action(TrayAction::Show));
+            }
+        }));
+    });
+}
+
 impl DesktopController {
     pub(super) fn start_tray(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
@@ -46,23 +85,46 @@ impl DesktopController {
             let Ok(image) = image else {
                 return;
             };
+            use futures::StreamExt as _;
+            let (tx, mut events) = futures::channel::mpsc::unbounded();
+            let sender = std::sync::Arc::new(tx);
             let initialized = this
                 .update(cx, |controller, cx| {
                     let snapshot = controller.tray_snapshot(cx);
-                    controller.tray =
-                        SystemTray::new(snapshot, image.pixels, image.width, image.height).ok();
+                    install_tray_handlers(&sender);
+                    cx.on_release(move |_, _| drop(sender)).detach();
+                    controller.tray = SystemTray::new(
+                        snapshot,
+                        image.pixels,
+                        image.width,
+                        image.height,
+                        #[cfg(target_os = "linux")]
+                        || send_tray_event(TrayEvent::Installed),
+                    )
+                    .ok();
                     controller.tray.is_some()
                 })
                 .unwrap_or(false);
             if !initialized {
                 return;
             }
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(200))
-                    .await;
+            while let Some(event) = events.next().await {
                 if this
-                    .update(cx, |controller, cx| controller.poll_tray(cx))
+                    .update(cx, |controller, cx| {
+                        match event {
+                            TrayEvent::Action(action) => {
+                                if action == TrayAction::MinimizeMode
+                                    && let Some(tray) = controller.tray.as_mut()
+                                {
+                                    tray.refresh_checkmark();
+                                }
+                                controller.handle_tray_action(action, cx);
+                            }
+                            #[cfg(target_os = "linux")]
+                            TrayEvent::Installed => {}
+                        }
+                        controller.refresh_tray(cx);
+                    })
                     .is_err()
                 {
                     break;
@@ -127,7 +189,11 @@ impl DesktopController {
 
     pub(super) fn tray_snapshot(&self, cx: &gpui::App) -> TraySnapshot {
         let apps = self.tray_apps(cx);
-        let Some(target_id) = self.recent_tray_workspace(cx) else {
+        let Some(target_id) = self
+            .most_recent_workspace_id
+            .filter(|id| apps.iter().any(|(candidate, _)| candidate == id))
+            .or_else(|| apps.first().map(|(id, _)| *id))
+        else {
             return TraySnapshot::empty();
         };
         let mut snapshots: Vec<_> = apps
@@ -172,24 +238,33 @@ impl DesktopController {
         TraySnapshot::new(sessions, sync, minimize, lock_available, locked)
     }
 
-    pub(super) fn poll_tray(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::app_shell) fn request_tray_refresh(&mut self, cx: &mut Context<Self>) {
+        if self.tray.is_none() || self.tray_refresh_pending || self.process_quitting {
+            return;
+        }
+        self.tray_refresh_pending = true;
+        cx.spawn(async move |this, cx| {
+            // Coalesce bursts of title changes and notifications during tab moves.
+            cx.background_executor()
+                .timer(Duration::from_millis(200))
+                .await;
+            let _ = this.update(cx, |controller, cx| {
+                controller.tray_refresh_pending = false;
+                controller.refresh_tray(cx);
+            });
+        })
+        .detach();
+    }
+
+    fn refresh_tray(&mut self, cx: &mut Context<Self>) {
+        if self.process_quitting || self.tray.is_none() {
+            return;
+        }
         let snapshot = self.tray_snapshot(cx);
         if let Some(tray) = self.tray.as_mut() {
             tray.update(snapshot);
-        }
-        while let Ok(event) = tray_icon::menu::MenuEvent::receiver().try_recv() {
-            if let Some(action) = TrayAction::from_menu_id(event.id.as_ref()) {
-                if action == TrayAction::MinimizeMode
-                    && let Some(tray) = self.tray.as_mut()
-                {
-                    tray.refresh_checkmark();
-                }
-                self.handle_tray_action(action, cx);
-            }
-        }
-        while let Ok(event) = tray_icon::TrayIconEvent::receiver().try_recv() {
-            if tray_click_shows_window(&event) {
-                self.handle_tray_action(TrayAction::Show, cx);
+            if tray.needs_retry() {
+                self.request_tray_refresh(cx);
             }
         }
     }

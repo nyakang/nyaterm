@@ -118,6 +118,7 @@ pub struct DesktopController {
     /// global, so only one window may hold a draft at a time.
     settings_owner: Option<WorkspaceId>,
     tray: Option<SystemTray>,
+    tray_refresh_pending: bool,
     screen_locked: bool,
     idle_lock: idle_lock::IdleLockCoordinator,
     most_recent_workspace_id: Option<WorkspaceId>,
@@ -181,6 +182,7 @@ impl DesktopController {
             settings_owner: None,
             http_mcp: Default::default(),
             tray: None,
+            tray_refresh_pending: false,
             screen_locked: false,
             idle_lock: idle_lock::IdleLockCoordinator::new(cx),
             recent_activations: RecentActivationCache::default(),

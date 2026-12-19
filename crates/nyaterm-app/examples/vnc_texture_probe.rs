@@ -104,10 +104,12 @@ fn main() {
             }
             // Readback is outside timing samples. Verify channel order and untouched pixels.
             let (image, gpu) = window.update(cx, |_, window, _| (window.render_to_image().unwrap(), window.gpu_specs())).unwrap();
-            let y = image.height()/2;
-            let x = ((u64::from(image.width()) * u64::from(patch_width/2)) / u64::from(width)) as u32;
-            assert_eq!(image.get_pixel(x, y).0, [0xf0, 0x80, 0x10, 255]);
-            if column { assert_eq!(image.get_pixel(image.width()/2, y).0, [0, 0, 0, 255]); }
+            let size = image.size();
+            let image_width = size.width.0 as u32;
+            let y = size.height.0 as u32 / 2;
+            let x = ((u64::from(image_width) * u64::from(patch_width/2)) / u64::from(width)) as u32;
+            assert_eq!(image.pixels()[(y * image_width + x) as usize], [0x10, 0x80, 0xf0, 255]);
+            if column { assert_eq!(image.pixels()[(y * image_width + image_width / 2) as usize], [0, 0, 0, 255]); }
             println!("{}", json!({"mode": if owned { "owned" } else { "borrowed" },
                 "fixture": if column { "column" } else { "full" }, "width": width, "height": height,
                 "gpu": gpu, "upload_cpu": distribution(upload_cpu), "draw_cpu": distribution(draws),
