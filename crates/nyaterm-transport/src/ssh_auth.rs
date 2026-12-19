@@ -3,6 +3,10 @@
 //! Authentication selections remain scoped to one dial attempt. Persistence is
 //! notified only after all required authentication factors have succeeded.
 
+mod messages;
+use messages::display_text;
+pub(crate) use messages::{AuthReceiver, AuthSession};
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -50,6 +54,7 @@ impl Drop for AgentPromptFinishGuard {
 struct AuthenticationFinishGuard {
     provider: Option<Arc<dyn crate::SshCredentialProvider>>,
     responses: Vec<String>,
+    selected_password: bool,
     succeeded: bool,
 }
 
@@ -71,19 +76,38 @@ struct AuthenticationRejected {
 
 pub(super) async fn authenticate_ssh(
     handle: &mut client::Handle<SshClientHandler>,
-    config: &SshSessionConfig,
+    auth: &AuthSession<'_>,
     agent_attempt: u32,
     shell_environment: Arc<ShellEnvironmentCache>,
 ) -> anyhow::Result<()> {
+    let config = auth.config;
     let mut completion = AuthenticationFinishGuard {
         provider: config.credential_provider.clone(),
         responses: Vec::new(),
+        selected_password: false,
         succeeded: false,
     };
-    if config.agent_auth {
-        authenticate_ssh_agent(handle, config, agent_attempt, shell_environment).await?;
+    let result = if config.agent_auth {
+        authenticate_ssh_agent(handle, auth, agent_attempt, shell_environment).await
     } else {
-        authenticate_with_selection(handle, config, &mut completion.responses).await?;
+        authenticate_with_selection(handle, auth, &mut completion).await
+    };
+    if let Err(error) = result {
+        if !config.attempt.is_cancelled()
+            && !is_agent_retry(&error)
+            && let Some(provider) = &completion.provider
+        {
+            let messages = auth.take_messages();
+            if !messages.is_empty() {
+                provider.authentication_failed(&config.host, config.port, messages);
+            }
+        }
+        return Err(error);
+    }
+    // Never persist an obsolete primary password. A key used before a
+    // password change on a separate factor remains eligible for saving.
+    if completion.selected_password && auth.changing_password() {
+        completion.responses.clear();
     }
     config.attempt.check().map_err(anyhow::Error::msg)?;
     completion.succeeded = true;
@@ -109,7 +133,7 @@ struct AuthenticationScope<'a> {
 }
 
 fn request_authentication(
-    config: &SshSessionConfig,
+    auth: &AuthSession<'_>,
     kind: SshCredentialPromptKind,
     reason: SshCredentialPromptReason,
     attempt: u32,
@@ -117,6 +141,7 @@ fn request_authentication(
     key_response_id: Option<String>,
     scope: AuthenticationScope<'_>,
 ) -> anyhow::Result<SshAuthenticationResponse> {
+    let config = auth.config;
     config.attempt.check().map_err(anyhow::Error::msg)?;
     let provider = config
         .credential_provider
@@ -124,6 +149,7 @@ fn request_authentication(
         .ok_or_else(|| anyhow::anyhow!("SSH runtime credential prompt is unavailable"))?;
     let response = provider
         .request_authentication(&SshAuthenticationRequest {
+            server: auth.take_messages(),
             prompt: SshCredentialPrompt {
                 host: config.host.clone(),
                 port: config.port,
@@ -148,9 +174,11 @@ fn request_authentication(
 
 async fn authenticate_with_selection(
     handle: &mut client::Handle<SshClientHandler>,
-    config: &SshSessionConfig,
-    successful_responses: &mut Vec<String>,
+    auth: &AuthSession<'_>,
+    completion: &mut AuthenticationFinishGuard,
 ) -> anyhow::Result<()> {
+    let successful_responses = &mut completion.responses;
+    let config = auth.config;
     let mut completed_factors = 0;
     let mut selection = config
         .key_auth
@@ -184,7 +212,7 @@ async fn authenticate_with_selection(
                     advance_authentication_factor(&mut completed_factors)?;
                     return finish_additional_authentication(
                         handle,
-                        config,
+                        auth,
                         methods,
                         successful_responses,
                         &mut completed_factors,
@@ -196,7 +224,7 @@ async fn authenticate_with_selection(
                     if methods.contains(&MethodKind::KeyboardInteractive) {
                         return finish_keyboard_interactive(
                             handle,
-                            config,
+                            auth,
                             None,
                             &mut completed_factors,
                         )
@@ -228,7 +256,7 @@ async fn authenticate_with_selection(
                     anyhow::bail!("Server offers no supported SSH authentication methods");
                 }
                 let response = request_authentication(
-                    config,
+                    auth,
                     SshCredentialPromptKind::Password,
                     reason,
                     attempt,
@@ -266,6 +294,7 @@ async fn authenticate_with_selection(
             SshAuthenticationMaterial::Password(p) => Some(p.as_ref()),
             _ => None,
         };
+        completion.selected_password = password.is_some();
         // Like OpenSSH, send a password through keyboard-interactive when the
         // server offers it, also when it offers the password method. Some PAM
         // stacks (password plus a TOTP code) close the connection right after a
@@ -275,11 +304,11 @@ async fn authenticate_with_selection(
         let result = match &material {
             SshAuthenticationMaterial::Password(_) if interactive_first => None,
             SshAuthenticationMaterial::Password(password) => {
-                Some(authenticate_password(handle, config, password).await?)
+                Some(authenticate_password(handle, auth, password).await?)
             }
             SshAuthenticationMaterial::Key(key) => {
                 let key = decode_ssh_key_with_prompt(
-                    config,
+                    auth,
                     key,
                     response_id.clone(),
                     successful_responses,
@@ -313,7 +342,7 @@ async fn authenticate_with_selection(
                     advance_authentication_factor(&mut completed_factors)?;
                     return finish_additional_authentication(
                         handle,
-                        config,
+                        auth,
                         remaining,
                         successful_responses,
                         &mut completed_factors,
@@ -326,7 +355,7 @@ async fn authenticate_with_selection(
         };
         if remaining.contains(&MethodKind::KeyboardInteractive) {
             let rejection =
-                match finish_keyboard_interactive(handle, config, password, &mut completed_factors)
+                match finish_keyboard_interactive(handle, auth, password, &mut completed_factors)
                     .await
                 {
                     Ok(password_used) => {
@@ -344,12 +373,13 @@ async fn authenticate_with_selection(
             // An OTP can complete before the first password submission. Keep
             // the original response ID pending until that password is tried.
             if interactive_first
+                && !auth.changing_password()
                 && !rejection.password_sent
                 && remaining.contains(&MethodKind::Password)
                 && let Some(password) = password
             {
                 config.attempt.check().map_err(anyhow::Error::msg)?;
-                match authenticate_password(handle, config, password).await? {
+                match authenticate_password(handle, auth, password).await? {
                     client::AuthResult::Success => return Ok(()),
                     client::AuthResult::Failure {
                         remaining_methods,
@@ -370,7 +400,7 @@ async fn authenticate_with_selection(
             if completed_factors > 0 {
                 return finish_additional_authentication(
                     handle,
-                    config,
+                    auth,
                     remaining,
                     successful_responses,
                     &mut completed_factors,
@@ -391,10 +421,11 @@ async fn authenticate_with_selection(
 
 async fn authenticate_ssh_agent(
     handle: &mut client::Handle<SshClientHandler>,
-    config: &SshSessionConfig,
+    auth: &AuthSession<'_>,
     attempt: u32,
     shell_environment: Arc<ShellEnvironmentCache>,
 ) -> anyhow::Result<()> {
+    let config = auth.config;
     // Dismiss the signing prompt before requesting an additional factor. The
     // desktop has a single prompt slot, and finishing also releases its waiter.
     match authenticate_ssh_agent_primary(handle, config, attempt, shell_environment).await? {
@@ -407,7 +438,7 @@ async fn authenticate_ssh_agent(
             advance_authentication_factor(&mut completed_factors)?;
             finish_additional_authentication(
                 handle,
-                config,
+                auth,
                 remaining_methods.iter().copied().collect(),
                 &[],
                 &mut completed_factors,
@@ -434,18 +465,19 @@ fn advance_authentication_factor(completed_factors: &mut u32) -> anyhow::Result<
 
 async fn finish_additional_authentication(
     handle: &mut client::Handle<SshClientHandler>,
-    config: &SshSessionConfig,
+    auth: &AuthSession<'_>,
     mut methods: Vec<MethodKind>,
     accepted_response_ids: &[String],
     completed_factors: &mut u32,
     mut password_attempt: u32,
 ) -> anyhow::Result<()> {
+    let config = auth.config;
     let mut interactive_attempted = false;
     loop {
         config.attempt.check().map_err(anyhow::Error::msg)?;
         if !interactive_attempted && methods.contains(&MethodKind::KeyboardInteractive) {
             let previous_factors = *completed_factors;
-            match finish_keyboard_interactive(handle, config, None, completed_factors).await {
+            match finish_keyboard_interactive(handle, auth, None, completed_factors).await {
                 Ok(_) => return Ok(()),
                 Err(error) => match error.downcast::<AuthenticationRejected>() {
                     Ok(rejection) => methods = rejection.methods,
@@ -469,7 +501,7 @@ async fn finish_additional_authentication(
         );
         password_attempt += 1;
         let response = request_authentication(
-            config,
+            auth,
             SshCredentialPromptKind::Password,
             if password_attempt == 1 {
                 SshCredentialPromptReason::AdditionalPasswordRequired
@@ -491,7 +523,7 @@ async fn finish_additional_authentication(
             !password.is_empty(),
             "Additional SSH account password is empty"
         );
-        match authenticate_password(handle, config, &password).await? {
+        match authenticate_password(handle, auth, &password).await? {
             client::AuthResult::Success => return Ok(()),
             client::AuthResult::Failure {
                 remaining_methods,
@@ -818,24 +850,87 @@ async fn authenticate_ssh_key(
 
 async fn authenticate_password(
     handle: &mut client::Handle<SshClientHandler>,
-    config: &SshSessionConfig,
+    auth: &AuthSession<'_>,
     password: &str,
 ) -> anyhow::Result<client::AuthResult> {
-    tokio::time::timeout(
+    let config = auth.config;
+    let mut reply = tokio::time::timeout(
         Duration::from_secs(30),
-        handle.authenticate_password(config.username.clone(), password.to_string()),
+        handle.authenticate_password(&config.username, password),
     )
     .await
-    .map_err(|_| anyhow::anyhow!("SSH password authentication timed out"))?
-    .map_err(anyhow::Error::from)
+    .map_err(|_| anyhow::anyhow!("SSH password authentication timed out"))?;
+    let mut round = 0;
+    while let Err(russh::Error::PasswordChangeRequired(request)) = reply {
+        auth.begin_password_change();
+        auth.remember("", &request.prompt);
+        anyhow::ensure!(
+            round < 3,
+            "SSH password change rejected after three attempts"
+        );
+        round += 1;
+        let replacement = request_password_change(auth, round)?;
+        config.attempt.check().map_err(anyhow::Error::msg)?;
+        reply = tokio::time::timeout(
+            Duration::from_secs(30),
+            handle.authenticate_password_change(
+                &config.username,
+                password,
+                replacement.into_secret(),
+            ),
+        )
+        .await
+        .map_err(|_| anyhow::anyhow!("SSH password change timed out"))?;
+    }
+    reply.map_err(anyhow::Error::from)
+}
+
+fn request_password_change(
+    auth: &AuthSession<'_>,
+    round: u32,
+) -> anyhow::Result<nyaterm_core::SecretString> {
+    let config = auth.config;
+    config.attempt.check().map_err(anyhow::Error::msg)?;
+    let Some(provider) = &config.credential_provider else {
+        anyhow::bail!("SSH password change required");
+    };
+    let request = SshKeyboardInteractiveRequest {
+        server: auth.take_messages(),
+        password_change: true,
+        host: config.host.clone(),
+        port: config.port,
+        username: config.username.clone(),
+        connection_name: config.name.clone(),
+        name: String::new(),
+        instructions: String::new(),
+        round,
+        prompts: ["New password", "Confirm new password"]
+            .map(|prompt| SshKeyboardInteractivePrompt {
+                prompt: prompt.into(),
+                echo: false,
+            })
+            .into(),
+        otp_id: None,
+    };
+    let responses = provider
+        .request_keyboard_interactive(&request)
+        .map_err(|_| anyhow::anyhow!("SSH password change prompt failed"))?
+        .ok_or_else(|| anyhow::anyhow!("SSH password change cancelled"))?;
+    let mut responses = zeroize::Zeroizing::new(responses);
+    anyhow::ensure!(
+        matches!(responses.as_slice(), [new, confirm] if !new.is_empty() && new == confirm),
+        "SSH password confirmation does not match"
+    );
+    Ok(std::mem::take(&mut responses[0]).into())
 }
 
 async fn finish_keyboard_interactive(
     handle: &mut client::Handle<SshClientHandler>,
-    config: &SshSessionConfig,
+    auth: &AuthSession<'_>,
     mut current_password: Option<&str>,
     completed_factors: &mut u32,
 ) -> anyhow::Result<bool> {
+    let config = auth.config;
     let mut step = tokio::time::timeout(
         Duration::from_secs(30),
         handle.authenticate_keyboard_interactive_start(config.username.clone(), None),
@@ -899,28 +994,34 @@ async fn finish_keyboard_interactive(
             } => {
                 round = round.saturating_add(1);
                 let prompt_count = prompts.len();
-                let responses = if prompts.is_empty() {
-                    Vec::new()
-                } else if let Some(password) =
-                    current_password.filter(|_| should_auto_fill_password_prompts(&prompts))
+                if password_change_hint(&name)
+                    || password_change_hint(&instructions)
+                    || prompts.iter().any(|p| password_change_hint(&p.prompt))
+                {
+                    auth.begin_password_change();
+                }
+                let automatic = if prompts.is_empty() {
+                    Some(Vec::new())
+                } else if auth.changing_password() {
+                    None
+                } else if let Some(password) = current_password
+                    .filter(|_| !password_sent && should_auto_fill_password_prompts(&prompts))
                 {
                     password_used = true;
                     password_sent = true;
-                    vec![password.to_string()]
+                    Some(vec![password.to_string()])
                 } else if config.auto_fill_otp && should_auto_fill_otp_prompts(&prompts) {
-                    match request_otp_response(config, prompt_count)? {
-                        Some(responses) => responses,
-                        None => request_keyboard_interactive_responses(
-                            config,
-                            &name,
-                            &instructions,
-                            prompts,
-                            round,
-                        )?,
-                    }
+                    request_otp_response(config, prompt_count)?
+                } else {
+                    None
+                };
+                let responses = if let Some(responses) = automatic {
+                    // Even a zero-field round can carry the only explanation from PAM.
+                    auth.remember(&name, &instructions);
+                    responses
                 } else {
                     request_keyboard_interactive_responses(
-                        config,
+                        auth,
                         &name,
                         &instructions,
                         prompts,
@@ -940,32 +1041,39 @@ async fn finish_keyboard_interactive(
 }
 
 fn request_keyboard_interactive_responses(
-    config: &SshSessionConfig,
+    auth: &AuthSession<'_>,
     name: &str,
     instructions: &str,
     prompts: Vec<client::Prompt>,
     round: u32,
 ) -> anyhow::Result<Vec<String>> {
+    let config = auth.config;
     let prompt_count = prompts.len();
     let Some(provider) = config.credential_provider.as_ref() else {
         anyhow::bail!("SSH runtime credential prompt is unavailable");
     };
     let request = SshKeyboardInteractiveRequest {
+        server: auth.take_messages(),
+        password_change: false,
         host: config.host.clone(),
         port: config.port,
         username: config.username.clone(),
         connection_name: config.name.clone(),
-        name: name.to_string(),
-        instructions: instructions.to_string(),
+        name: display_text(name),
+        instructions: display_text(instructions),
         round,
         prompts: prompts
             .into_iter()
             .map(|prompt| SshKeyboardInteractivePrompt {
-                prompt: prompt.prompt,
-                echo: prompt.echo,
+                prompt: display_text(&prompt.prompt),
+                echo: prompt.echo && !auth.changing_password(),
             })
             .collect(),
-        otp_id: config.otp_id.clone(),
+        otp_id: if auth.changing_password() {
+            None
+        } else {
+            config.otp_id.clone()
+        },
     };
     let Some(responses) = provider
         .request_keyboard_interactive(&request)
@@ -1094,48 +1202,46 @@ fn is_otp_keyboard_interactive_prompt(prompt: &str) -> bool {
     .any(|marker| normalized.contains(marker))
 }
 
-fn is_password_keyboard_interactive_prompt(prompt: &str) -> bool {
-    let normalized = prompt.to_lowercase();
-    let additional_factor_markers = [
-        "otp",
-        "totp",
-        "hotp",
-        "2fa",
-        "mfa",
-        "one-time",
-        "one time",
-        "verification",
-        "authentication code",
-        "auth code",
-        "authenticator",
-        "passcode",
-        "token",
-        "code",
-        "验证码",
-        "校验码",
-        "动态码",
-        "动态密码",
-        "动态口令",
-        "一次性",
-        "令牌",
-        "双因素",
-        "二次",
-        "两步",
-    ];
-    if additional_factor_markers
+fn password_change_hint(text: &str) -> bool {
+    let text = text.to_lowercase();
+    ["password", "passphrase", "密码", "密碼", "口令"]
         .iter()
-        .any(|marker| normalized.contains(marker))
-    {
-        return false;
-    }
+        .any(|m| text.contains(m))
+        && [
+            "current", "old ", "new ", "chang", "expir", "retype", "confirm", "reset", "again",
+            "当前", "目前", "舊", "旧", "新", "更改", "修改", "过期", "過期", "确认", "確認",
+            "再次",
+        ]
+        .iter()
+        .any(|m| text.contains(m))
+}
 
-    ["password", "passphrase", "密码", "口令"]
-        .iter()
-        .any(|marker| normalized.contains(marker))
+fn is_password_keyboard_interactive_prompt(prompt: &str) -> bool {
+    // Only plain login prompts are eligible. A substring match would also
+    // answer PAM's current, new and confirmation fields with the saved secret.
+    let normalized = prompt
+        .trim()
+        .trim_end_matches([':', '：'])
+        .trim()
+        .to_lowercase();
+    matches!(
+        normalized.as_str(),
+        "password"
+            | "passphrase"
+            | "密码"
+            | "密碼"
+            | "口令"
+            | "enter password"
+            | "enter your password"
+            | "请输入密码"
+            | "請輸入密碼"
+    ) || normalized
+        .strip_suffix("'s password")
+        .is_some_and(|user| !user.is_empty() && !user.contains(char::is_whitespace))
 }
 
 fn decode_ssh_key_with_prompt(
-    config: &SshSessionConfig,
+    auth: &AuthSession<'_>,
     key_auth: &SshKeyAuthConfig,
     key_response_id: Option<String>,
     successful_responses: &mut Vec<String>,
@@ -1147,7 +1253,7 @@ fn decode_ssh_key_with_prompt(
     }
     for attempt in 1..=3 {
         let response = request_authentication(
-            config,
+            auth,
             SshCredentialPromptKind::KeyPassphrase,
             if attempt > 1 || key_auth.passphrase.is_some() {
                 SshCredentialPromptReason::KeyPassphraseRejected
@@ -1232,11 +1338,55 @@ mod tests {
     }
 
     #[test]
+    fn password_change_requires_explicit_confirmation_and_does_not_offer_otp() {
+        let provider = Arc::new(BatchKeyboardInteractiveProvider::default());
+        let config = SshSessionConfig {
+            credential_provider: Some(provider.clone()),
+            otp_id: Some("configured".into()),
+            ..Default::default()
+        };
+        let auth = super::AuthSession::new(&config);
+        auth.remember("", "Password expired");
+        // The fixture returns two different answers.
+        assert!(super::request_password_change(&auth, 1).is_err());
+        let requests = provider.requests.lock().unwrap();
+        let request = &requests[0];
+        assert!(request.password_change);
+        assert_eq!(request.server.instructions, "Password expired");
+        assert!(request.otp_id.is_none());
+        assert_eq!(request.prompts.len(), 2);
+        assert!(request.prompts.iter().all(|p| !p.echo));
+        let legacy = LegacyCredentialProvider::default();
+        assert!(
+            legacy
+                .request_keyboard_interactive(request)
+                .unwrap()
+                .is_none()
+        );
+        assert!(legacy.prompts.lock().unwrap().is_empty());
+    }
+
+    #[test]
     fn keyboard_interactive_prompt_classification_is_conservative() {
         let password_prompts = vec![client::Prompt {
             prompt: "Password: ".to_string(),
             echo: false,
         }];
+        for prompt in [
+            "Current password:",
+            "New password:",
+            "Retype new password:",
+            "Confirm password:",
+            "新密码：",
+            "请再次输入密码",
+            "Password expired",
+            "OTP password:",
+        ] {
+            assert!(!should_auto_fill_password_prompts(&[client::Prompt {
+                prompt: prompt.into(),
+                echo: false
+            }]));
+        }
         assert!(should_auto_fill_password_prompts(&password_prompts));
         assert!(!should_auto_fill_otp_prompts(&password_prompts));
 
@@ -1268,7 +1418,7 @@ mod tests {
             ..SshSessionConfig::default()
         };
         let responses = request_keyboard_interactive_responses(
-            &config,
+            &super::AuthSession::new(&config),
             "Login verification",
             "Complete both fields",
             vec![
@@ -1303,6 +1453,8 @@ mod tests {
     fn keyboard_interactive_default_provider_keeps_single_prompt_compatibility() {
         let provider = LegacyCredentialProvider::default();
         let request = SshKeyboardInteractiveRequest {
+            server: Default::default(),
+            password_change: false,
             host: "host.example.com".to_string(),
             port: 22,
             username: "root".to_string(),
@@ -1345,7 +1497,7 @@ mod tests {
             ..SshSessionConfig::default()
         };
         let error = request_keyboard_interactive_responses(
-            &config,
+            &super::AuthSession::new(&config),
             "Verification",
             "",
             vec![

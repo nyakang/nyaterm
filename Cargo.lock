@@ -9283,7 +9283,7 @@ dependencies = [
 [[package]]
 name = "pageant"
 version = "0.2.5"
-source = "git+https://github.com/nyakang/russh?rev=4e622284c33c9f66d7537de64f381c317c09d76b#4e622284c33c9f66d7537de64f381c317c09d76b"
+source = "git+https://github.com/nyakang/russh?rev=56911e12bb8debd5846ceba37ab359b38c4d8254#56911e12bb8debd5846ceba37ab359b38c4d8254"
 dependencies = [
  "base16ct 1.0.0",
  "byteorder",
@@ -11068,7 +11068,7 @@ checksum = "5d79b4b604167921892e84afbbaad9d5ad74e091bf6c511d9dbfb0593f09fabd"
 [[package]]
 name = "russh"
 version = "0.66.1"
-source = "git+https://github.com/nyakang/russh?rev=4e622284c33c9f66d7537de64f381c317c09d76b#4e622284c33c9f66d7537de64f381c317c09d76b"
+source = "git+https://github.com/nyakang/russh?rev=56911e12bb8debd5846ceba37ab359b38c4d8254#56911e12bb8debd5846ceba37ab359b38c4d8254"
 dependencies = [
  "aes 0.9.3",
  "aws-lc-rs",
@@ -11141,7 +11141,7 @@ dependencies = [
 [[package]]
 name = "russh-cryptovec"
 version = "0.66.0"
-source = "git+https://github.com/nyakang/russh?rev=4e622284c33c9f66d7537de64f381c317c09d76b#4e622284c33c9f66d7537de64f381c317c09d76b"
+source = "git+https://github.com/nyakang/russh?rev=56911e12bb8debd5846ceba37ab359b38c4d8254#56911e12bb8debd5846ceba37ab359b38c4d8254"
 dependencies = [
  "log",
  "nix 0.31.3",
@@ -11172,7 +11172,7 @@ dependencies = [
 [[package]]
 name = "russh-util"
 version = "0.66.0"
-source = "git+https://github.com/nyakang/russh?rev=4e622284c33c9f66d7537de64f381c317c09d76b#4e622284c33c9f66d7537de64f381c317c09d76b"
+source = "git+https://github.com/nyakang/russh?rev=56911e12bb8debd5846ceba37ab359b38c4d8254#56911e12bb8debd5846ceba37ab359b38c4d8254"
 dependencies = [
  "tokio",
  "wasm-bindgen",

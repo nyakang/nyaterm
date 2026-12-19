@@ -428,15 +428,35 @@ impl NyaTermApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let palette = self.theme_palette();
-        let title = if prompt.request.round > 1 {
+        let changing = prompt.request.password_change;
+        let can_submit = prompt.can_submit();
+        let title = if changing {
+            t!("sshAuth.changePassword").to_string()
+        } else if prompt.request.round > 1 {
             t!("otp.titleWithRound", round = prompt.request.round).to_string()
         } else {
             t!("otp.title").to_string()
         };
-        let description = t!("otp.description", name = prompt.request.connection_name);
+        let description = if changing {
+            format!(
+                "{} · {}@{}:{}\n{}",
+                prompt.request.connection_name,
+                prompt.request.username,
+                prompt.request.host,
+                prompt.request.port,
+                t!("sshAuth.changeHint")
+            )
+        } else {
+            t!("otp.description", name = prompt.request.connection_name).to_string()
+        };
         let challenge_title = prompt.request.name.trim();
         let challenge_instructions = prompt.request.instructions.trim();
-        let mut fields = div().min_w_0().flex().flex_col().gap_3();
+        let mut fields = div()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .children(self.ssh_server_messages(&prompt.request.server));
 
         if !challenge_title.is_empty() || !challenge_instructions.is_empty() {
             let mut challenge = div()
@@ -492,7 +512,15 @@ impl NyaTermApp {
                         div()
                             .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                             .text_color(rgb(palette.text_muted))
-                            .child(keyboard_interactive_prompt_label(&field.prompt, index)),
+                            .child(if changing {
+                                if index == 0 {
+                                    t!("sshAuth.newPassword").to_string()
+                                } else {
+                                    t!("sshAuth.confirmPassword").to_string()
+                                }
+                            } else {
+                                keyboard_interactive_prompt_label(&field.prompt, index)
+                            }),
                     )
                     .child(
                         div()
@@ -504,6 +532,14 @@ impl NyaTermApp {
             );
         }
 
+        if changing && !can_submit && prompt.responses.get(1).is_some_and(|s| !s.is_empty()) {
+            fields = fields.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(palette.danger))
+                    .child(t!("sshAuth.mismatch")),
+            );
+        }
         if prompt.request.otp_id.is_some() {
             let has_code = prompt.otp_code.is_some();
             let is_hotp = prompt.otp_type.as_deref() == Some("hotp");
@@ -681,15 +717,22 @@ impl NyaTermApp {
                             this.cancel_keyboard_interactive_prompt(window, cx);
                         }),
                     ))
-                    .child(dialog_action_button(
-                        palette,
-                        format!("keyboard-interactive-submit-{}", prompt.id),
-                        t!("otp.submit"),
-                        false,
-                        cx.listener(|this, _, window, cx| {
-                            this.submit_keyboard_interactive_prompt(window, cx);
-                        }),
-                    )),
+                    .child(
+                        dialog_action_button(
+                            palette,
+                            format!("keyboard-interactive-submit-{}", prompt.id),
+                            if changing {
+                                t!("sshAuth.changePassword")
+                            } else {
+                                t!("otp.submit")
+                            },
+                            false,
+                            cx.listener(|this, _, window, cx| {
+                                this.submit_keyboard_interactive_prompt(window, cx);
+                            }),
+                        )
+                        .disabled(!can_submit),
+                    ),
             )
     }
 }

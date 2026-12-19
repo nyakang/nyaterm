@@ -1,6 +1,6 @@
 use gpui::{AnyElement, Context, FontWeight, KeyDownEvent, SharedString, div, prelude::*, px, rgb};
 use nyaterm_transport::SshCredentialPromptReason;
-use nyaterm_transport::ssh_authentication::SshAuthenticationMethod;
+use nyaterm_transport::ssh_authentication::{SshAuthMessages, SshAuthenticationMethod};
 use nyaterm_ui::{
     NYA_FORM_CONTROL_HEIGHT_PX, NyaButton, NyaButtonVariant, NyaCheckbox, NyaScrollArea, NyaSelect,
     NyaSelectOption, NyaTabItem, NyaTabs,
@@ -18,7 +18,41 @@ const ACTION_HEIGHT_PX: f32 = 32.;
 const MAX_BODY_HEIGHT_PX: f32 = 550.;
 const FOCUS_RING_PADDING_PX: f32 = 3.;
 
+pub(in crate::features) fn server_message_text(messages: &SshAuthMessages) -> String {
+    [
+        ("sshAuth.disconnected", &messages.disconnect),
+        ("sshAuth.serverMessage", &messages.instructions),
+        ("sshAuth.serverBanner", &messages.banner),
+    ]
+    .into_iter()
+    .filter(|(_, text)| !text.is_empty())
+    .map(|(label, text)| format!("{}\n{text}", t!(label)))
+    .collect::<Vec<_>>()
+    .join("\n\n")
+}
+
 impl NyaTermApp {
+    pub(in crate::features) fn ssh_server_messages(
+        &self,
+        messages: &SshAuthMessages,
+    ) -> Option<impl IntoElement + use<>> {
+        let palette = self.theme_palette();
+        (!messages.is_empty()).then(|| {
+            div()
+                .debug_selector(|| "ssh-server-messages".to_string())
+                .min_w_0()
+                .rounded_md()
+                .border_1()
+                .border_color(rgb(palette.border))
+                .bg(rgb(palette.surface_elevated))
+                .px_3()
+                .py_2()
+                .text_xs()
+                .text_color(rgb(palette.text))
+                .child(server_message_text(messages))
+        })
+    }
+
     pub(in crate::features) fn runtime_authentication_view(
         &mut self,
         state: CredentialPromptState,
@@ -37,7 +71,16 @@ impl NyaTermApp {
             + ACTION_HEIGHT_PX;
         let body_height =
             (self.shell.viewport_size().1 - reserved_height).clamp(0., MAX_BODY_HEIGHT_PX);
-        let reason = authentication_notice(state.prompt.reason).map(|key| t!(key));
+        let rejected = state.prompt.reason == SshCredentialPromptReason::PasswordRejected;
+        let reason = if rejected {
+            Some(if form.request.server.is_empty() {
+                t!("sshAuth.passwordRejectedUnknown")
+            } else {
+                t!("sshAuth.failed")
+            })
+        } else {
+            authentication_notice(state.prompt.reason).map(|key| t!(key))
+        };
         let mut content = div()
             .debug_selector(|| "ssh-auth-content".to_string())
             .w_full()
@@ -81,10 +124,15 @@ impl NyaTermApp {
                     div()
                         .debug_selector(|| "ssh-auth-notice".to_string())
                         .text_xs()
-                        .text_color(rgb(palette.text_muted))
+                        .text_color(rgb(if rejected {
+                            palette.danger
+                        } else {
+                            palette.text_muted
+                        }))
                         .child(reason),
                 )
-            });
+            })
+            .children(self.ssh_server_messages(&form.request.server));
         if !form.is_passphrase() {
             let password_available = form.request.available_methods.iter().any(|method| {
                 matches!(

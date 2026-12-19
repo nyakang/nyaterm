@@ -504,6 +504,13 @@ impl HostKeyPromptBroker {
 
 #[derive(Debug)]
 pub(in crate::features) enum CredentialPromptRequest {
+    Failed {
+        id: String,
+        host: String,
+        port: u16,
+        messages: nyaterm_transport::ssh_authentication::SshAuthMessages,
+        attempt: nyaterm_transport::connection_attempt::ConnectionAttempt,
+    },
     Authentication {
         id: String,
         request: SshAuthenticationRequest,
@@ -530,7 +537,8 @@ pub(in crate::features) enum CredentialPromptRequest {
 impl CredentialPromptRequest {
     fn id(&self) -> &str {
         match self {
-            Self::Secret { id, .. }
+            Self::Failed { id, .. }
+            | Self::Secret { id, .. }
             | Self::KeyboardInteractive { id, .. }
             | Self::Authentication { id, .. }
             | Self::Authenticated { id, .. } => id,
@@ -570,6 +578,14 @@ pub(in crate::features) struct KeyboardInteractivePromptState {
     pub(in crate::features) otp_period: u64,
     pub(in crate::features) otp_time_step: Option<u64>,
     pub(in crate::features) otp_error: Option<String>,
+}
+
+impl KeyboardInteractivePromptState {
+    pub(in crate::features) fn can_submit(&self) -> bool {
+        !self.request.password_change
+            || matches!(self.responses.as_slice(),
+            [new, confirmation] if !new.is_empty() && new == confirmation)
+    }
 }
 
 impl std::fmt::Debug for KeyboardInteractivePromptState {
@@ -773,6 +789,24 @@ impl SshCredentialProvider for CredentialPromptBroker {
             });
         self.signal_wake();
         self.receive(id, &response_rx)
+    }
+
+    fn authentication_failed(
+        &self,
+        host: &str,
+        port: u16,
+        messages: nyaterm_transport::ssh_authentication::SshAuthMessages,
+    ) {
+        if let Ok(mut pending) = self.pending.lock() {
+            pending.push_back(CredentialPromptRequest::Failed {
+                id: nyaterm_core::uuid(),
+                host: host.to_owned(),
+                port,
+                messages,
+                attempt: self.attempt.clone(),
+            });
+        }
+        self.signal_wake();
     }
 
     fn authentication_finished(&self, responses: Option<&[String]>) {
@@ -1315,6 +1349,8 @@ mod prompt_state_debug_tests {
         let state = KeyboardInteractivePromptState {
             id: "interactive-1".to_string(),
             request: SshKeyboardInteractiveRequest {
+                server: Default::default(),
+                password_change: false,
                 host: "example.com".to_string(),
                 port: 22,
                 username: "alice".to_string(),
