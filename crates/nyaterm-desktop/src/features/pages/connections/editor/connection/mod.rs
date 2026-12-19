@@ -835,7 +835,7 @@ impl NyaTermApp {
         let icon_rows = (CONNECTION_ICON_OPTIONS.len() + custom_icons.len()).div_ceil(7);
         // Every icon cell is 28 px, with a 4 px gap between rows.
         let icon_grid_height = icon_rows * 28 + icon_rows.saturating_sub(1) * 4;
-        // The default grid uses nine rows; leave one more row for custom icons.
+        // Show up to ten rows before scrolling.
         let icon_viewport_height = icon_grid_height.min(316) as f32;
         let mut icon_grid = div()
             .grid()
