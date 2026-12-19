@@ -84,7 +84,6 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn save_http_config(&mut self, cx: &mut Context<Self>) {
-        self.ensure_networktools_pump(cx);
         if self.networktools.is_busy(KIND) || !self.networktools.is_config_open(KIND) {
             return;
         }
@@ -283,6 +282,48 @@ mod tests {
         let cleanup = cx.update_entity(app, |app, cx| app.shutdown_blocking_jobs(cx));
         cleanup.detach();
         cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn idle_panel_has_no_timer_and_service_operations_rearm_it(cx: &mut TestAppContext) {
+        let dir = TestTempDir::new("nyaterm-networktools-pump");
+        let app = app_with_visible_local_session(cx, dir.path(), "networktools-pump");
+        cx.update_entity(&app, |app, cx| {
+            let _ = app.networktools_panel(cx);
+            assert!(app.networktools.pump.is_none());
+            app.networktools.apply_saved_settings(NetworkToolsSettings {
+                http: HttpSettings {
+                    bind_address: "127.0.0.1".into(),
+                    port: free_port(),
+                    root_dir: dir.path().display().to_string(),
+                    ..HttpSettings::default()
+                },
+                ..NetworkToolsSettings::default()
+            });
+        });
+        for running in [true, false, true, false] {
+            cx.update_entity(&app, |app, cx| {
+                app.toggle_networktools_service(KIND, cx);
+                assert!(app.networktools.pump.is_some());
+            });
+            cx.run_until_parked();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                cx.executor()
+                    .advance_clock(crate::features::networktools::PUMP_INTERVAL);
+                cx.run_until_parked();
+                if cx.update_entity(&app, |app, _| !app.networktools.is_busy(KIND)) {
+                    break;
+                }
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            cx.update_entity(&app, |app, _| {
+                assert_eq!(app.networktools.is_running(KIND), running);
+                assert_eq!(app.networktools.pump.is_some(), running);
+            });
+        }
+        shutdown(cx, &app);
     }
 
     #[gpui::test]
