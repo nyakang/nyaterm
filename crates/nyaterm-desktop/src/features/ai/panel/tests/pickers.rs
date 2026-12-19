@@ -207,7 +207,7 @@ fn reasoning_picker_accepts_keyboard_and_closes_when_model_picker_opens() {
 }
 
 #[test]
-fn composer_controls_and_model_popup_fit_all_width_tiers() {
+fn composer_menus_follow_their_controls_and_fit_all_width_tiers() {
     for width in [280., 309., 360., 480., 600.] {
         let root = TestConfigDir::new("nyaterm-ai-composer-widths");
         let mut cx = TestAppContext::single();
@@ -237,12 +237,32 @@ fn composer_controls_and_model_popup_fit_all_width_tiers() {
         let mode = vcx.debug_bounds("ai-work-mode-toggle").unwrap();
         assert!(mode.top() >= card.bottom());
         let model = vcx.debug_bounds("ai-model-control").unwrap();
-        vcx.simulate_click(model.center(), Modifiers::default());
-        compact_draw(&app, vcx);
-        let menu = vcx.debug_bounds("ai-model-menu").unwrap();
-        super::assert_inside(host, menu, "model menu");
-        assert!(menu.top() >= host.top());
-        assert!(menu.bottom() <= card.top());
+        let effort = vcx.debug_bounds("ai-reasoning-control").unwrap();
+        let chip = vcx.debug_bounds("ai-execution-mode-chip").unwrap();
+        assert!(model.left() >= chip.right() && model.right() <= effort.left());
+        assert!(model.size.width <= px(280.));
+        for (control, id, align_left) in [
+            (chip, "ai-execution-mode-menu", true),
+            (effort, "ai-reasoning-menu", false),
+            (model, "ai-model-menu", false),
+        ] {
+            vcx.simulate_click(control.center(), Modifiers::default());
+            compact_draw(&app, vcx);
+            let menu = vcx
+                .debug_bounds(id)
+                .unwrap_or_else(|| panic!("{id} at {width}"));
+            super::assert_inside(host, menu, id);
+            let gap = control.top() - menu.bottom();
+            assert!(gap >= px(0.) && gap <= px(8.), "{id} at {width}: {gap:?}");
+            if width >= 480. {
+                let offset = if align_left {
+                    menu.left() - control.left()
+                } else {
+                    menu.right() - control.right()
+                };
+                assert!(offset.abs() <= px(1.), "{id} at {width}: {offset:?}");
+            }
+        }
         vcx.simulate_click(
             point(host.left() + px(4.), host.top() + px(4.)),
             Modifiers::default(),
@@ -250,6 +270,24 @@ fn composer_controls_and_model_popup_fit_all_width_tiers() {
         compact_draw(&app, vcx);
         assert!(vcx.debug_bounds("ai-model-menu").is_none());
     }
+}
+
+#[test]
+fn short_model_name_sits_next_to_reasoning_without_filling_the_toolbar() {
+    let root = TestConfigDir::new("nyaterm-ai-short-model");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let (app, vcx) = super::sized_host(&mut cx, root.path(), 720.);
+    super::edit_panel_snapshot(&app, vcx, |snapshot| {
+        snapshot.model_label = "deepseek-flash".into();
+    });
+    let model = vcx.debug_bounds("ai-model-control").unwrap();
+    let effort = vcx.debug_bounds("ai-reasoning-control").unwrap();
+    assert!(
+        model.size.width > px(28.) && model.size.width < px(180.),
+        "{model:?}"
+    );
+    assert!((px(0.)..=px(8.)).contains(&(effort.left() - model.right())));
 }
 
 #[test]

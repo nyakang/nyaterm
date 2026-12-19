@@ -825,14 +825,12 @@ impl AiPanel {
     ) -> impl IntoElement {
         let content = div()
             .min_w_0()
-            .flex_1()
             .flex()
             .items_center()
             .gap_1()
             .child(
                 div()
                     .min_w_0()
-                    .flex_1()
                     .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
                     .text_ellipsis()
                     .child(snapshot.model_label.clone()),
@@ -843,7 +841,7 @@ impl AiPanel {
                     .flex_none()
                     .path("icons/chevron-down.svg"),
             );
-        div().min_w_0().flex_1().relative().child(
+        div().ml_auto().min_w_0().max_w(px(280.)).child(
             div()
                 .debug_selector(|| "ai-model-control".to_string())
                 .h(px(28.))
@@ -855,7 +853,7 @@ impl AiPanel {
                         .variant(nyaterm_ui::NyaButtonVariant::Ghost)
                         .small()
                         .height(px(28.))
-                        .full_width()
+                        .compact()
                         .content(content)
                         .tooltip(snapshot.model_label.clone())
                         .on_click(cx.listener(|panel, _, window, cx| {
@@ -893,14 +891,7 @@ impl AiPanel {
             .id("ai-model-menu")
             .debug_selector(|| "ai-model-menu".to_string())
             .occlude()
-            .absolute()
-            // Anchor to the composer shell, independently of the model label
-            // shrinking between the other toolbar controls.
-            .right(px(8.))
-            .bottom(gpui::relative(1.))
-            .mb_1()
-            .when(self.layout.is_compact(), |menu| menu.left(px(8.)))
-            .when(!self.layout.is_compact(), |menu| menu.w(px(260.)))
+            .w_full()
             .max_h(self.picker_height())
             .overflow_hidden()
             .rounded_md()
@@ -915,8 +906,8 @@ impl AiPanel {
                 if event.button == MouseButton::Left
                     && !panel
                         .composer_layout
-                        .toolbar_bounds
-                        .is_some_and(|bounds| bounds.contains(&event.position))
+                        .toolbar
+                        .is_some_and(|toolbar| toolbar.bounds.contains(&event.position))
                 {
                     // A toolbar click owns the toggle/transition; dismissing on
                     // mouse-down would reopen the same menu on the later click.
@@ -1251,18 +1242,11 @@ impl AiPanel {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let palette = snapshot.chrome.palette;
-        // Opens upward from the composer's execution chip and stays inside the
-        // panel: a fixed width at the trailing edge, both edges when compact.
         div()
             .id(SharedString::from("ai-execution-mode-menu"))
             .debug_selector(|| "ai-execution-mode-menu".to_string())
             .occlude()
-            .absolute()
-            .bottom(gpui::relative(1.))
-            .mb_1()
-            .right(px(8.))
-            .when(self.layout.is_compact(), |menu| menu.left(px(8.)))
-            .when(!self.layout.is_compact(), |menu| menu.w(px(260.)))
+            .w_full()
             .rounded_md()
             .border_1()
             .border_color(rgb(palette.border))
@@ -1275,8 +1259,8 @@ impl AiPanel {
                 if event.button == MouseButton::Left
                     && !panel
                         .composer_layout
-                        .toolbar_bounds
-                        .is_some_and(|bounds| bounds.contains(&event.position))
+                        .toolbar
+                        .is_some_and(|toolbar| toolbar.bounds.contains(&event.position))
                 {
                     // A toolbar click owns the toggle/transition; dismissing on
                     // mouse-down would reopen the same menu on the later click.

@@ -111,72 +111,102 @@ impl AiPanel {
         let model_control = if snapshot.external_agent {
             ai_agent_status_badge(snapshot).into_any_element()
         } else {
-            div()
-                .min_w_0()
-                .max_w(px(280.))
-                .flex_1()
-                .flex()
-                .items_center()
-                .child(self.ai_model_selector(snapshot, cx))
-                .when(
-                    snapshot.selected_model_exists && snapshot.reasoning_choices.len() > 1,
-                    |row| row.child(self.ai_reasoning_selector(snapshot, cx)),
-                )
-                .into_any_element()
+            self.ai_model_selector(snapshot, cx).into_any_element()
         };
-        let leading = div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap_1()
-            .child(
-                NyaDropdownMenu::new("ai-add-attachment")
-                    .icon("icons/plus.svg")
-                    .tooltip(t!("ai.attachFile"))
-                    .disabled(composer_disabled || snapshot.running)
-                    .anchor(NyaMenuAnchor::BottomLeft)
-                    .items(
-                        [false, true]
-                            .into_iter()
-                            .map(|images| {
-                                NyaMenuItem::action(if images {
-                                    t!("ai.attachImage")
-                                } else {
-                                    t!("ai.attachFile")
-                                })
-                                .disabled(composer_disabled || snapshot.running)
-                                .on_click(cx.listener(
-                                    move |panel, _, _, cx| {
-                                        panel.with_app(cx, |app, cx| {
-                                            app.pick_ai_attachments(images, cx)
-                                        });
-                                    },
-                                ))
-                            })
-                            .collect::<Vec<_>>(),
-                    ),
+        let show_reasoning = !snapshot.external_agent
+            && snapshot.selected_model_exists
+            && snapshot.reasoning_choices.len() > 1;
+        let attachment = NyaDropdownMenu::new("ai-add-attachment")
+            .icon("icons/plus.svg")
+            .tooltip(t!("ai.attachFile"))
+            .disabled(composer_disabled || snapshot.running)
+            .anchor(NyaMenuAnchor::BottomLeft)
+            .items(
+                [false, true]
+                    .into_iter()
+                    .map(|images| {
+                        NyaMenuItem::action(if images {
+                            t!("ai.attachImage")
+                        } else {
+                            t!("ai.attachFile")
+                        })
+                        .disabled(composer_disabled || snapshot.running)
+                        .on_click(cx.listener(move |panel, _, _, cx| {
+                            panel.with_app(cx, |app, cx| app.pick_ai_attachments(images, cx));
+                        }))
+                    })
+                    .collect::<Vec<_>>(),
             )
-            .when(snapshot.agent_mode, |row| {
-                row.child(self.ai_execution_mode_chip(snapshot, cx))
-            });
+            .into_any_element();
         let toolbar_entity = cx.weak_entity();
         let footer = nyaterm_ai_gpui::composer::controls(
-            leading.into_any_element(),
+            attachment,
+            snapshot
+                .agent_mode
+                .then(|| self.ai_execution_mode_chip(snapshot, cx)),
             model_control,
+            show_reasoning.then(|| self.ai_reasoning_selector(snapshot, cx).into_any_element()),
             ai_send_button(palette, snapshot.running, send_disabled, cx).into_any_element(),
-        )
-        .on_children_prepainted(move |bounds, _, cx| {
-            let bounds = bounds
-                .iter()
-                .copied()
-                .reduce(|left, right| left.union(&right));
-            let toolbar_entity = toolbar_entity.clone();
-            cx.defer(move |cx| {
-                if let Some(panel) = toolbar_entity.upgrade() {
-                    panel.update(cx, |panel, _| panel.composer_layout.toolbar_bounds = bounds);
+            move |toolbar, cx| {
+                let Some(panel) = toolbar_entity.upgrade() else {
+                    return;
+                };
+                if panel.read(cx).composer_layout.toolbar == Some(toolbar) {
+                    return;
                 }
+                cx.defer(move |cx| {
+                    panel.update(cx, |panel, cx| {
+                        panel.composer_layout.toolbar = Some(toolbar);
+                        cx.notify();
+                    });
+                });
+            },
+        );
+        let footer = div()
+            .relative()
+            .w_full()
+            .flex_none()
+            .child(footer)
+            .when_some(self.composer_layout.toolbar, |row, toolbar| {
+                let width = toolbar.bounds.size.width.min(px(260.));
+                let (left, menu) = if snapshot.discovery_menu_open {
+                    (
+                        toolbar.model_right - width,
+                        self.ai_model_menu(
+                            snapshot,
+                            snapshot.selected_model_id.clone(),
+                            model_search_input,
+                            cx,
+                        )
+                        .into_any_element(),
+                    )
+                } else if snapshot.reasoning_menu_open {
+                    (
+                        toolbar.reasoning_right - width,
+                        self.ai_reasoning_menu(snapshot, cx),
+                    )
+                } else if snapshot.execution_menu_open {
+                    (
+                        toolbar.execution_left,
+                        self.ai_execution_mode_menu(snapshot, cx).into_any_element(),
+                    )
+                } else {
+                    return row;
+                };
+                // Keep the menu above deferred resize handles and inside the toolbar edges.
+                row.child(
+                    deferred(
+                        div()
+                            .absolute()
+                            .bottom(gpui::relative(1.))
+                            .mb_1()
+                            .left(left.clamp(px(0.), toolbar.bounds.size.width - width))
+                            .w(width)
+                            .child(menu),
+                    )
+                    .with_priority(APP_OVERLAY_PRIORITY),
+                )
             });
-        });
         let session_controls =
             nyaterm_ai_gpui::composer::session_controls(mode_controls.into_any_element());
 
@@ -380,33 +410,8 @@ impl AiPanel {
                 footer.into_any_element(),
             ))
             .child(session_controls)
-            .when(snapshot.discovery_menu_open, |this| {
-                this.child(
-                    deferred(self.ai_model_menu(
-                        snapshot,
-                        snapshot.selected_model_id.clone(),
-                        model_search_input,
-                        cx,
-                    ))
-                    .with_priority(APP_OVERLAY_PRIORITY),
-                )
-            })
-            .when(snapshot.reasoning_menu_open, |this| {
-                this.child(
-                    deferred(self.ai_reasoning_menu(snapshot, cx))
-                        .with_priority(APP_OVERLAY_PRIORITY),
-                )
-            })
             .when(snapshot.mention_open && scroll_context, |this| {
                 this.child(self.ai_mention_popover(snapshot, cx))
-            })
-            // Resize handles paint in the default deferred layer; the menu must
-            // paint above them and own the pointer where they overlap.
-            .when(snapshot.execution_menu_open, |this| {
-                this.child(
-                    deferred(self.ai_execution_mode_menu(snapshot, cx))
-                        .with_priority(APP_OVERLAY_PRIORITY),
-                )
             })
             .into_any_element()
     }
