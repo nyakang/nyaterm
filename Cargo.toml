@@ -67,7 +67,7 @@ nyaterm-et = { path = "crates/nyaterm-et" }
 nyaterm-mosh = { path = "crates/nyaterm-mosh" }
 nyaterm-browser = { path = "crates/nyaterm-browser" }
 nyaterm-x11 = { path = "crates/nyaterm-x11" }
-nyaterm-native-protocol = { git = "https://github.com/nyakang/nyaterm-plugins", rev = "2c5f2db3105f25ef7bded2c45dffd8f04688fbc6" }
+nyaterm-native-protocol = { git = "https://github.com/nyakang/nyaterm-plugins", rev = "6b013d7cb421fac8c9363e4af07b52d30f08f6bb" }
 agent-client-protocol = { version = "=5.5.1", features = ["unstable_auth_status"] }
 blocking = "1"
 nyaterm-remote-monitor-gpui = { path = "crates/nyaterm-remote-monitor-gpui" }
@@ -258,10 +258,3 @@ opt-level = 1
 ssh-key = { git = "https://github.com/nyakang/ssh-key", rev = "7d6fba6714fe8ad6e0109d5843a79fbd80b5b467" }
 suppaftp = { git = "https://github.com/nyakang/suppaftp", rev = "8d8ea39d79579b80111f2050aff17dcbce02b303" }
 alacritty_terminal = { git = "https://github.com/nyakang/alacritty", rev = "df680099a3843f3878ca173648e2e99cb665d166" }
-
-# TEMPORARY local override while the `Blur` browser command added on branch
-# `nyaterm-browser-focus` of nyaterm-plugins is not pushed. Delete this block and
-# bump the pinned `nyaterm-native-protocol` revision instead once it is.
-[patch."https://github.com/nyakang/nyaterm-plugins"]
-nyaterm-native-protocol = { path = "../nyaterm-plugins/native/crates/nyaterm-native-protocol" }
-
