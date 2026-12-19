@@ -26,6 +26,7 @@ tempfile.workspace = true
 portable-pty.workspace = true
 regex.workspace = true
 russh.workspace = true
+russh-sftp.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
 tokio-rustls.workspace = true

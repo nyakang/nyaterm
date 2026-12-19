@@ -2477,7 +2477,49 @@
     "ungroupedConnections": "Desagrupado"
   },
   "networktools": {
-    "hostScan": {
+    "ssh": {
+      "title": "Servidor SSH / SFTP",
+      "shortName": "SSH",
+      "description": "Oferece uma sessão de terminal e uma pasta SFTP restrita via SSH",
+      "section": {
+        "login": "Login",
+        "capabilities": "Recursos"
+      },
+      "field": {
+        "username": "Usuário",
+        "password": "Senha",
+        "authorizedKeys": "Arquivo de chaves públicas",
+        "shellProgram": "Programa de shell",
+        "allowShell": "Permitir terminal interativo",
+        "allowSftp": "Permitir SFTP",
+        "idleTimeout": "Tempo ocioso (segundos)",
+        "connections": "Conexões máximas",
+        "keepalive": "Intervalo de keepalive (segundos)",
+        "authAttempts": "Tentativas de autenticação",
+        "hostKey": "Chave do host"
+      },
+      "hint": {
+        "username": "A única conta com a qual um cliente pode entrar",
+        "password": "Deixe vazio para manter a senha salva",
+        "passwordUnset": "Nenhuma senha definida",
+        "passwordStored": "Senha salva",
+        "authorizedKeys": "Opcional: arquivo authorized_keys do OpenSSH para login por chave",
+        "shell": "Uma sessão de shell inicia um terminal local neste dispositivo",
+        "sftp": "O acesso a arquivos fica dentro da pasta compartilhada",
+        "hostKey": "Impressão digital que os clientes devem verificar",
+        "firewall": "A porta 22 geralmente exige direitos de administrador e pode já pertencer ao servidor SSH do sistema"
+      },
+      "error": {
+        "capability": "Ative o terminal interativo ou o SFTP, caso contrário o serviço não serve para nada",
+        "timeout": "O tempo de E/S deve ficar entre 1 e 255 segundos",
+        "idleTimeout": "O tempo ocioso deve ser de pelo menos 1 segundo",
+        "maxConnections": "Use de 1 a %{max} conexões",
+        "keepalive": "O keepalive deve ficar entre 0 e 3600 segundos",
+        "authAttempts": "Use de 1 a 10 tentativas de autenticação",
+        "login": "Defina usuário e senha, ou um arquivo de chaves públicas",
+        "rootDirRequired": "SFTP precisa de uma pasta compartilhada"
+      }
+    },    "hostScan": {
       "title": "Varredura de rede",
       "panel": {
         "open": "Varredura de rede",

@@ -2477,7 +2477,49 @@
     "ungroupedConnections": "未分组"
   },
   "networktools": {
-    "hostScan": {
+    "ssh": {
+      "title": "SSH / SFTP 服务器",
+      "shortName": "SSH",
+      "description": "通过 SSH 提供终端会话和受限目录的 SFTP 访问",
+      "section": {
+        "login": "登录",
+        "capabilities": "能力"
+      },
+      "field": {
+        "username": "用户名",
+        "password": "密码",
+        "authorizedKeys": "公钥文件",
+        "shellProgram": "Shell 程序",
+        "allowShell": "允许交互式终端",
+        "allowSftp": "允许 SFTP",
+        "idleTimeout": "空闲超时（秒）",
+        "connections": "最大连接数",
+        "keepalive": "保活间隔（秒）",
+        "authAttempts": "认证尝试次数",
+        "hostKey": "主机密钥"
+      },
+      "hint": {
+        "username": "客户端只能用这个账户登录",
+        "password": "留空则保留已保存的密码",
+        "passwordUnset": "未设置密码",
+        "passwordStored": "已保存密码",
+        "authorizedKeys": "可选：OpenSSH authorized_keys 文件，用于公钥登录",
+        "shell": "开启终端会话会在本机启动一个本地终端",
+        "sftp": "文件访问不会超出共享目录",
+        "hostKey": "客户端会核对这个指纹",
+        "firewall": "22 端口通常需要管理员权限，也可能已被系统 SSH 服务占用"
+      },
+      "error": {
+        "capability": "请开启交互式终端或 SFTP，否则服务无法使用",
+        "timeout": "I/O 超时必须在 1-255 秒之间",
+        "idleTimeout": "空闲超时至少 1 秒",
+        "maxConnections": "连接数必须在 1 到 %{max} 之间",
+        "keepalive": "保活间隔必须在 0-3600 秒之间",
+        "authAttempts": "认证尝试次数必须在 1 到 10 之间",
+        "login": "请设置用户名和密码，或指定公钥文件",
+        "rootDirRequired": "SFTP 需要共享目录"
+      }
+    },    "hostScan": {
       "title": "网络扫描",
       "panel": {
         "open": "网络扫描",

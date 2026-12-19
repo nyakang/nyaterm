@@ -2477,7 +2477,49 @@
     "ungroupedConnections": "Ungrouped"
   },
   "networktools": {
-    "hostScan": {
+    "ssh": {
+      "title": "SSH / SFTP Server",
+      "shortName": "SSH",
+      "description": "Serve a shell session and a jailed SFTP folder over SSH",
+      "section": {
+        "login": "Login",
+        "capabilities": "Capabilities"
+      },
+      "field": {
+        "username": "Username",
+        "password": "Password",
+        "authorizedKeys": "Authorized keys file",
+        "shellProgram": "Shell program",
+        "allowShell": "Allow interactive shell",
+        "allowSftp": "Allow SFTP",
+        "idleTimeout": "Idle timeout (seconds)",
+        "connections": "Max connections",
+        "keepalive": "Keepalive interval (seconds)",
+        "authAttempts": "Authentication attempts",
+        "hostKey": "Host key"
+      },
+      "hint": {
+        "username": "The only account a client may log in as",
+        "password": "Leave empty to keep the stored password",
+        "passwordUnset": "No password set",
+        "passwordStored": "Password stored",
+        "authorizedKeys": "Optional OpenSSH authorized_keys file for key login",
+        "shell": "A shell session runs a local terminal on this device",
+        "sftp": "File access stays inside the shared directory",
+        "hostKey": "Fingerprint clients are asked to verify",
+        "firewall": "Port 22 usually needs administrator rights and may already belong to the system SSH server"
+      },
+      "error": {
+        "capability": "Enable the interactive shell or SFTP, otherwise nobody can use the service",
+        "timeout": "I/O timeout must be 1-255 seconds",
+        "idleTimeout": "Idle timeout must be at least 1 second",
+        "maxConnections": "Use 1 to %{max} connections",
+        "keepalive": "Keepalive must be 0-3600 seconds",
+        "authAttempts": "Use 1 to 10 authentication attempts",
+        "login": "Set a username and password, or an authorized keys file",
+        "rootDirRequired": "SFTP needs a shared directory"
+      }
+    },    "hostScan": {
       "title": "Network Scan",
       "panel": {
         "open": "Network Scan",

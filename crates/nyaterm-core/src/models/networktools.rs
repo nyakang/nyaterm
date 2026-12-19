@@ -33,6 +33,20 @@ pub const DEFAULT_FTP_MAX_CONNECTIONS: u16 = 8;
 pub const FTP_MAX_CONNECTIONS_LIMIT: u16 = 64;
 pub const FTP_PASSWORD_SALT_BYTES: usize = 16;
 
+pub const DEFAULT_SSH_BIND_ADDRESS: &str = "127.0.0.1";
+pub const DEFAULT_SSH_PORT: u16 = 22;
+pub const DEFAULT_SSH_IO_TIMEOUT_SECS: u8 = 30;
+pub const DEFAULT_SSH_IDLE_TIMEOUT_SECS: u16 = 600;
+pub const DEFAULT_SSH_MAX_CONNECTIONS: u16 = 4;
+pub const SSH_MAX_CONNECTIONS_LIMIT: u16 = 16;
+pub const DEFAULT_SSH_KEEPALIVE_INTERVAL_SECS: u16 = 30;
+pub const DEFAULT_SSH_MAX_AUTH_ATTEMPTS: u8 = 3;
+/// Keepalive is sent at most once a minute; 0 disables it.
+pub const SSH_KEEPALIVE_INTERVAL_LIMIT_SECS: u16 = 3600;
+pub const SSH_MAX_AUTH_ATTEMPTS_LIMIT: u8 = 10;
+/// Terminal type advertised to the local shell when the client sends none.
+pub const DEFAULT_SSH_TERM: &str = "xterm-256color";
+
 pub const DEFAULT_HTTP_BIND_ADDRESS: &str = "127.0.0.1";
 pub const DEFAULT_HTTP_PORT: u16 = 8080;
 pub const DEFAULT_HTTP_IO_TIMEOUT_SECS: u8 = 30;
@@ -55,6 +69,9 @@ pub struct NetworkToolsSettings {
     pub ftp: FtpSettings,
     #[serde(default)]
     pub http: HttpSettings,
+    /// One SSH listener serving both the shell channel and the SFTP subsystem.
+    #[serde(default)]
+    pub ssh: SshSettings,
     /// The port scan is a diagnostic tool, not a listening service, but its
     /// edits belong to the same settings subtree.
     #[serde(default)]
@@ -68,6 +85,7 @@ impl NetworkToolsSettings {
         self.tftp.validate()?;
         self.ftp.validate()?;
         self.http.validate()?;
+        self.ssh.validate()?;
         self.port_scan.validate()
     }
 }
@@ -334,9 +352,230 @@ impl FtpSettings {
     }
 }
 
+/// SSH/SFTP server configuration.
+///
+/// One listener carries both the shell channel and the SFTP subsystem; each is
+/// gated by its own switch. The default listener answers on loopback only, has
+/// no login configured and refuses shell sessions, so nothing is reachable
+/// until the user opts in. Passwords are stored as a salted digest, and public
+/// key login only reads an `authorized_keys` file the user picks.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SshSettings {
+    #[serde(default = "default_ssh_bind_address")]
+    pub bind_address: String,
+    #[serde(default = "default_ssh_port")]
+    pub port: u16,
+    /// The SFTP jail and the shell working directory. Empty means the user's
+    /// home directory for the shell, and SFTP requires a directory.
+    #[serde(default)]
+    pub root_dir: String,
+    #[serde(default = "default_ssh_username")]
+    pub username: String,
+    /// Versioned Argon2id digest, the same format the FTP service writes.
+    #[serde(default)]
+    pub password_hash: String,
+    /// Hex-encoded random salt for [`Self::password_hash`].
+    #[serde(default)]
+    pub password_salt: String,
+    /// Optional OpenSSH `authorized_keys` file for public key login.
+    #[serde(default)]
+    pub authorized_keys_path: String,
+    /// Shell sessions open a local PTY only when this is enabled.
+    #[serde(default)]
+    pub allow_shell: bool,
+    /// The SFTP subsystem is the read-only default capability.
+    #[serde(default = "default_ssh_allow_sftp")]
+    pub allow_sftp: bool,
+    #[serde(default)]
+    pub allow_upload: bool,
+    #[serde(default)]
+    pub allow_overwrite: bool,
+    /// Shell to run for shell sessions. Empty uses the platform default login
+    /// shell.
+    #[serde(default)]
+    pub shell_program: String,
+    #[serde(default = "default_ssh_term")]
+    pub term: String,
+    #[serde(default = "default_ssh_io_timeout_secs")]
+    pub io_timeout_secs: u8,
+    #[serde(default = "default_ssh_idle_timeout_secs")]
+    pub idle_timeout_secs: u16,
+    #[serde(default = "default_ssh_max_connections")]
+    pub max_connections: u16,
+    /// Keepalive interval for idle sessions. Zero disables keepalives.
+    #[serde(default = "default_ssh_keepalive_interval_secs")]
+    pub keepalive_interval_secs: u16,
+    #[serde(default = "default_ssh_max_auth_attempts")]
+    pub max_auth_attempts: u8,
+    /// Device-local host key. The desktop fills this with a path under its
+    /// configuration directory; when empty the transport falls back to the same
+    /// platform directory. The file is generated on first start.
+    #[serde(default)]
+    pub host_key_path: String,
+}
+
+impl fmt::Debug for SshSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SshSettings")
+            .field("port", &self.port)
+            .field("allow_shell", &self.allow_shell)
+            .field("allow_sftp", &self.allow_sftp)
+            .field("allow_upload", &self.allow_upload)
+            .field("allow_overwrite", &self.allow_overwrite)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for SshSettings {
+    fn default() -> Self {
+        Self {
+            bind_address: default_ssh_bind_address(),
+            port: default_ssh_port(),
+            root_dir: String::new(),
+            username: default_ssh_username(),
+            password_hash: String::new(),
+            password_salt: String::new(),
+            authorized_keys_path: String::new(),
+            allow_shell: false,
+            allow_sftp: default_ssh_allow_sftp(),
+            allow_upload: false,
+            allow_overwrite: false,
+            shell_program: String::new(),
+            term: default_ssh_term(),
+            io_timeout_secs: default_ssh_io_timeout_secs(),
+            idle_timeout_secs: default_ssh_idle_timeout_secs(),
+            max_connections: default_ssh_max_connections(),
+            keepalive_interval_secs: default_ssh_keepalive_interval_secs(),
+            max_auth_attempts: default_ssh_max_auth_attempts(),
+            host_key_path: String::new(),
+        }
+    }
+}
+
+impl SshSettings {
+    /// A blank bind address falls back to the loopback default instead of
+    /// failing validation, which matches what the settings form shows.
+    pub fn effective_bind_address(&self) -> String {
+        let trimmed = self.bind_address.trim();
+        if trimmed.is_empty() {
+            DEFAULT_SSH_BIND_ADDRESS.to_string()
+        } else {
+            trimmed.to_string()
+        }
+    }
+
+    /// Resolve the address the listener will bind to.
+    pub fn parsed_bind_address(&self) -> Result<IpAddr, NetworkToolsSettingsError> {
+        self.effective_bind_address()
+            .parse::<IpAddr>()
+            .map_err(|_| NetworkToolsSettingsError::InvalidBindAddress(self.bind_address.clone()))
+    }
+
+    /// The configured password account, if one is complete.
+    pub fn credentials_configured(&self) -> bool {
+        !self.username.trim().is_empty() && self.stored_digest().is_some()
+    }
+
+    /// Whether an `authorized_keys` file is configured for public key login.
+    pub fn public_key_auth_available(&self) -> bool {
+        !self.authorized_keys_path.trim().is_empty()
+    }
+
+    /// Replace the stored digest with one for `password`. An empty password
+    /// clears the password account, so validation can report the half-configured
+    /// state instead of leaving a digest nobody can match.
+    pub fn set_password(&mut self, password: &str) {
+        if password.is_empty() {
+            self.password_hash.clear();
+            self.password_salt.clear();
+            return;
+        }
+        let salt: [u8; FTP_PASSWORD_SALT_BYTES] = rand::rng().random();
+        self.password_salt = hex::encode(salt);
+        let digest = password_digest(&salt, password);
+        self.password_hash = format!("{ARGON2_PREFIX}{}", hex::encode(digest));
+    }
+
+    fn stored_digest(&self) -> Option<([u8; FTP_PASSWORD_SALT_BYTES], [u8; 32], bool)> {
+        let mut salt = [0; FTP_PASSWORD_SALT_BYTES];
+        let mut digest = [0; 32];
+        let hash = self.password_hash.trim();
+        let current = hash.strip_prefix(ARGON2_PREFIX);
+        hex::decode_to_slice(self.password_salt.trim(), &mut salt).ok()?;
+        hex::decode_to_slice(current.unwrap_or(hash), &mut digest).ok()?;
+        Some((salt, digest, current.is_some()))
+    }
+
+    /// Verify a client password in constant time.
+    pub fn verify_password(&self, password: &str) -> bool {
+        let Some((salt, stored, current)) = self.stored_digest() else {
+            return false;
+        };
+        let digest = if current {
+            password_digest(&salt, password)
+        } else {
+            use sha2::{Digest, Sha256};
+            Sha256::new()
+                .chain_update(salt)
+                .chain_update(password.as_bytes())
+                .finalize()
+                .into()
+        };
+        constant_time_eq(&stored, &digest)
+    }
+
+    /// Whether a client may authenticate at all with the current configuration.
+    /// Validation stays permissive so documents written before this service
+    /// existed keep loading; the listener refuses to start without a method.
+    pub fn login_available(&self) -> bool {
+        self.credentials_configured() || self.public_key_auth_available()
+    }
+
+    /// Whether the terminal type is usable for a shell request.
+    pub fn effective_term(&self) -> &str {
+        let trimmed = self.term.trim();
+        if trimmed.is_empty() {
+            DEFAULT_SSH_TERM
+        } else {
+            trimmed
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), NetworkToolsSettingsError> {
+        self.parsed_bind_address()?;
+        if self.port == 0 {
+            return Err(NetworkToolsSettingsError::InvalidPort);
+        }
+        if self.io_timeout_secs == 0 {
+            return Err(NetworkToolsSettingsError::InvalidTimeout);
+        }
+        if self.idle_timeout_secs == 0 {
+            return Err(NetworkToolsSettingsError::InvalidIdleTimeout);
+        }
+        if self.max_connections == 0 || self.max_connections > SSH_MAX_CONNECTIONS_LIMIT {
+            return Err(NetworkToolsSettingsError::InvalidSshMaxConnections);
+        }
+        if self.keepalive_interval_secs > SSH_KEEPALIVE_INTERVAL_LIMIT_SECS {
+            return Err(NetworkToolsSettingsError::InvalidSshKeepalive);
+        }
+        if self.max_auth_attempts == 0 || self.max_auth_attempts > SSH_MAX_AUTH_ATTEMPTS_LIMIT {
+            return Err(NetworkToolsSettingsError::InvalidSshAuthAttempts);
+        }
+        if !self.allow_shell && !self.allow_sftp {
+            return Err(NetworkToolsSettingsError::SshNoSubsystem);
+        }
+        let named_username = !self.username.trim().is_empty();
+        let has_secret =
+            !self.password_hash.trim().is_empty() || !self.password_salt.trim().is_empty();
+        if (named_username || has_secret) && !self.credentials_configured() {
+            return Err(NetworkToolsSettingsError::SshIncompleteLogin);
+        }
+        Ok(())
+    }
+}
+
 // The version pins the cost independently of library defaults and untrusted input.
 const ARGON2_PREFIX: &str = "argon2id-v1:";
-
 fn password_digest(salt: &[u8; FTP_PASSWORD_SALT_BYTES], password: &str) -> [u8; 32] {
     use argon2::{Algorithm, Argon2, Params, Version};
     let params = Params::new(19 * 1024, 2, 1, Some(32)).expect("fixed Argon2id parameters");
@@ -447,6 +686,11 @@ pub enum NetworkToolsSettingsError {
     InvalidPassivePorts,
     IncompleteLogin,
     NoLoginMethod,
+    SshIncompleteLogin,
+    InvalidSshMaxConnections,
+    InvalidSshKeepalive,
+    InvalidSshAuthAttempts,
+    SshNoSubsystem,
     InvalidPortScanTimeout,
     InvalidPortScanConcurrency,
     InvalidPortScanPorts,
@@ -482,6 +726,24 @@ impl fmt::Display for NetworkToolsSettingsError {
             Self::NoLoginMethod => {
                 f.write_str("enable anonymous access or set an FTP username and password")
             }
+            Self::SshIncompleteLogin => {
+                f.write_str("an SSH username and password must be set together")
+            }
+            Self::InvalidSshMaxConnections => write!(
+                f,
+                "SSH max connections must be between 1 and {SSH_MAX_CONNECTIONS_LIMIT}"
+            ),
+            Self::InvalidSshKeepalive => write!(
+                f,
+                "SSH keepalive interval must be between 0 and \
+                 {SSH_KEEPALIVE_INTERVAL_LIMIT_SECS} seconds"
+            ),
+            Self::InvalidSshAuthAttempts => write!(
+                f,
+                "SSH authentication attempts must be between 1 and \
+                 {SSH_MAX_AUTH_ATTEMPTS_LIMIT}"
+            ),
+            Self::SshNoSubsystem => f.write_str("enable the SSH shell or the SFTP subsystem"),
             Self::InvalidPortScanTimeout => write!(
                 f,
                 "port scan timeout must be between {MIN_CONNECT_TIMEOUT_MS} and \
@@ -547,7 +809,6 @@ fn default_ftp_max_connections() -> u16 {
 fn default_http_bind_address() -> String {
     DEFAULT_HTTP_BIND_ADDRESS.to_string()
 }
-
 fn default_http_port() -> u16 {
     DEFAULT_HTTP_PORT
 }
@@ -564,12 +825,54 @@ fn default_http_max_connections() -> u16 {
     DEFAULT_HTTP_MAX_CONNECTIONS
 }
 
+fn default_ssh_bind_address() -> String {
+    DEFAULT_SSH_BIND_ADDRESS.to_string()
+}
+
+fn default_ssh_port() -> u16 {
+    DEFAULT_SSH_PORT
+}
+
+fn default_ssh_username() -> String {
+    String::new()
+}
+
+fn default_ssh_allow_sftp() -> bool {
+    true
+}
+
+fn default_ssh_term() -> String {
+    DEFAULT_SSH_TERM.to_string()
+}
+
+fn default_ssh_io_timeout_secs() -> u8 {
+    DEFAULT_SSH_IO_TIMEOUT_SECS
+}
+
+fn default_ssh_idle_timeout_secs() -> u16 {
+    DEFAULT_SSH_IDLE_TIMEOUT_SECS
+}
+
+fn default_ssh_max_connections() -> u16 {
+    DEFAULT_SSH_MAX_CONNECTIONS
+}
+
+fn default_ssh_keepalive_interval_secs() -> u16 {
+    DEFAULT_SSH_KEEPALIVE_INTERVAL_SECS
+}
+
+fn default_ssh_max_auth_attempts() -> u8 {
+    DEFAULT_SSH_MAX_AUTH_ATTEMPTS
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         DEFAULT_FTP_IDLE_TIMEOUT_SECS, DEFAULT_FTP_PORT, DEFAULT_HTTP_IDLE_TIMEOUT_SECS,
-        DEFAULT_HTTP_PORT, DEFAULT_TFTP_BLOCK_SIZE, FtpSettings, HttpSettings,
-        NetworkToolsSettings, NetworkToolsSettingsError, TftpSettings,
+        DEFAULT_HTTP_PORT, DEFAULT_SSH_MAX_AUTH_ATTEMPTS, DEFAULT_SSH_MAX_CONNECTIONS,
+        DEFAULT_SSH_PORT, DEFAULT_TFTP_BLOCK_SIZE, FtpSettings, HttpSettings, NetworkToolsSettings,
+        NetworkToolsSettingsError, SSH_KEEPALIVE_INTERVAL_LIMIT_SECS, SSH_MAX_CONNECTIONS_LIMIT,
+        SshSettings, TftpSettings,
     };
 
     #[test]
@@ -872,6 +1175,128 @@ mod tests {
         settings.passive_port_min = 0;
         settings.passive_port_max = 0;
         assert_eq!(settings.passive_port_range(), None);
+    }
+
+    #[test]
+    fn ssh_defaults_answer_on_loopback_with_sftp_only() {
+        let settings = SshSettings::default();
+        assert_eq!(settings.bind_address, "127.0.0.1");
+        assert_eq!(settings.port, 22);
+        assert_eq!(settings.port, DEFAULT_SSH_PORT);
+        assert!(settings.root_dir.is_empty());
+        assert!(settings.username.is_empty());
+        assert!(!settings.allow_shell);
+        assert!(settings.allow_sftp);
+        assert!(!settings.allow_upload);
+        assert!(!settings.allow_overwrite);
+        assert_eq!(settings.max_connections, DEFAULT_SSH_MAX_CONNECTIONS);
+        assert_eq!(settings.effective_term(), "xterm-256color");
+        assert!(!settings.login_available());
+        // Inert defaults must stay valid so older documents still load.
+        settings.validate().unwrap();
+    }
+
+    #[test]
+    fn a_document_written_before_ssh_existed_loads_inert_ssh_defaults() {
+        let settings: NetworkToolsSettings = serde_json::from_str(
+            r#"{"tftp":{"port":1069},"ftp":{"port":2121},"http":{"port":8088}}"#,
+        )
+        .unwrap();
+        assert_eq!(settings.ssh, SshSettings::default());
+        settings.validate().expect("legacy documents stay valid");
+    }
+
+    #[test]
+    fn ssh_round_trip_keeps_explicit_values_and_hashes_passwords() {
+        let mut ssh = SshSettings {
+            bind_address: "0.0.0.0".into(),
+            port: 2222,
+            root_dir: "/srv/files".into(),
+            username: "nyaterm".into(),
+            authorized_keys_path: "/home/nyaterm/.ssh/authorized_keys".into(),
+            allow_shell: true,
+            allow_sftp: true,
+            allow_upload: true,
+            allow_overwrite: true,
+            shell_program: "/bin/zsh".into(),
+            max_connections: 2,
+            keepalive_interval_secs: 15,
+            max_auth_attempts: 5,
+            host_key_path: "/tmp/ssh_host_ed25519".into(),
+            ..SshSettings::default()
+        };
+        ssh.set_password("fixture-password");
+        assert!(!ssh.password_hash.contains("fixture-password"));
+        assert!(ssh.verify_password("fixture-password"));
+        assert!(!ssh.verify_password("wrong"));
+        ssh.validate().unwrap();
+
+        let settings = NetworkToolsSettings {
+            ssh,
+            ..NetworkToolsSettings::default()
+        };
+        let encoded = serde_json::to_string(&settings).unwrap();
+        let decoded: NetworkToolsSettings = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, settings);
+        assert!(decoded.ssh.verify_password("fixture-password"));
+        assert_eq!(decoded.ssh.max_auth_attempts, 5);
+        let debug = format!("{:?}", decoded.ssh);
+        assert!(!debug.contains("fixture-password"));
+        assert!(!debug.contains(&decoded.ssh.password_hash));
+    }
+
+    #[test]
+    fn ssh_login_and_limits_are_validated() {
+        let mut settings = SshSettings::default();
+        settings.validate().unwrap();
+
+        settings.username = "nyaterm".into();
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::SshIncompleteLogin)
+        );
+        settings.set_password("fixture-password");
+        settings.validate().unwrap();
+        assert!(settings.login_available());
+
+        settings.allow_sftp = false;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::SshNoSubsystem)
+        );
+        settings.allow_sftp = true;
+
+        settings.max_connections = 0;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidSshMaxConnections)
+        );
+        settings.max_connections = SSH_MAX_CONNECTIONS_LIMIT + 1;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidSshMaxConnections)
+        );
+        settings.max_connections = DEFAULT_SSH_MAX_CONNECTIONS;
+
+        settings.max_auth_attempts = 0;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidSshAuthAttempts)
+        );
+        settings.max_auth_attempts = DEFAULT_SSH_MAX_AUTH_ATTEMPTS;
+
+        settings.keepalive_interval_secs = SSH_KEEPALIVE_INTERVAL_LIMIT_SECS + 1;
+        assert_eq!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidSshKeepalive)
+        );
+
+        settings.keepalive_interval_secs = 0;
+        settings.bind_address = "not-an-ip".into();
+        assert!(matches!(
+            settings.validate(),
+            Err(NetworkToolsSettingsError::InvalidBindAddress(_))
+        ));
     }
 
     #[test]

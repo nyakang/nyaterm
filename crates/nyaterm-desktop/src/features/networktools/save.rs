@@ -51,6 +51,7 @@ impl NyaTermApp {
                     NetworkToolKind::Ftp => NetworkToolDraft::Ftp(settings.ftp),
                     NetworkToolKind::Http => NetworkToolDraft::Http(settings.http),
                     NetworkToolKind::Tftp => NetworkToolDraft::Tftp(settings.tftp),
+                    NetworkToolKind::Ssh => NetworkToolDraft::Ssh(settings.ssh),
                 };
                 self.networktools.accept_saved_draft(draft, revision);
                 if was_running {

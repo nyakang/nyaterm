@@ -7,11 +7,12 @@
 //! snapshots; it never calls into a session thread.
 
 pub mod event;
-mod ftp;
+pub(crate) mod ftp;
 mod http;
 pub mod registry;
 pub mod runtime;
 mod socket;
+mod ssh;
 pub mod status;
 mod tftp;
 

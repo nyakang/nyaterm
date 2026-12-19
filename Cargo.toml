@@ -184,7 +184,7 @@ ssh-key = { version = "=0.7.0", features = ["sm2"] }
 pkcs8 = { version = "0.11", features = ["std", "pem", "pkcs5"] }
 thiserror = "2"
 time = { version = "0.3.47", features = ["formatting", "local-offset", "macros", "parsing"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "process", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "process", "io-util", "net"] }
 tokio-util = "=0.7.20"
 tokio-socks = "0.5.2"
 tracing = "0.1"
