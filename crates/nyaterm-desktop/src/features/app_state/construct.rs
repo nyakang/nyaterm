@@ -562,7 +562,6 @@ impl NyaTermApp {
         }
 
         app.update_custom_icons(custom_icons, cx);
-        app.ensure_networktools_pump(cx);
         // The cached settings panel starts on General, even before navigation
         // opens it. Build that tab's input before publishing its first snapshot.
         app.ensure_settings_tab_inputs(crate::models::SettingsTab::General, cx);

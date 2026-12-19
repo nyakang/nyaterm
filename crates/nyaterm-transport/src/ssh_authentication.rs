@@ -10,8 +10,29 @@ pub enum SshAuthenticationMethod {
     KeyboardInteractive,
 }
 
+/// Untrusted text for display during this hop's authentication only.
+#[derive(Default, Clone, PartialEq, Eq, Hash)]
+pub struct SshAuthMessages {
+    pub banner: String,
+    pub instructions: String,
+    pub disconnect: String,
+}
+
+impl std::fmt::Debug for SshAuthMessages {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SshAuthMessages(<redacted>)")
+    }
+}
+
+impl SshAuthMessages {
+    pub fn is_empty(&self) -> bool {
+        self.banner.is_empty() && self.instructions.is_empty() && self.disconnect.is_empty()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct SshAuthenticationRequest {
+    pub server: SshAuthMessages,
     pub prompt: SshCredentialPrompt,
     pub available_methods: Vec<SshAuthenticationMethod>,
     pub stage: SshAuthenticationStage,

@@ -1,6 +1,6 @@
 //! SSH authentication, connection routing, and channel ownership.
 use crate::ssh_algorithms::resolve_preferred_algorithms;
-use crate::ssh_auth::{authenticate_ssh, is_agent_retry};
+use crate::ssh_auth::{AuthReceiver, AuthSession, authenticate_ssh, is_agent_retry};
 use crate::x11::X11ChannelOpen;
 use crate::{
     ShellEnvironmentCache, SshAgentForwardingConfig, SshAgentForwardingPolicy,
@@ -132,6 +132,7 @@ pub(crate) type SshHandleChain = (
 );
 
 pub(crate) struct SshClientHandler {
+    auth: AuthReceiver,
     pub(crate) host: String,
     pub(crate) port: u16,
     pub(crate) host_key_alias: Option<String>,
@@ -583,6 +584,7 @@ pub(crate) async fn open_authenticated_ssh_handle_once(
     shell_environment: Arc<ShellEnvironmentCache>,
     agent_attempt: u32,
 ) -> anyhow::Result<SshHandleChain> {
+    let auth = AuthSession::new(config);
     if let Some(jump_config) = config.proxy_jump.as_deref() {
         let (jump_handle, mut jump_handles) = Box::pin(open_authenticated_ssh_handle_once(
             jump_config,
@@ -605,6 +607,7 @@ pub(crate) async fn open_authenticated_ssh_handle_once(
                 ssh_client_config(config)?,
                 direct_channel.into_stream(),
                 SshClientHandler {
+                    auth: auth.receiver(),
                     host: config.host.clone(),
                     port: config.port,
                     host_key_alias: config.host_key_alias.clone(),
@@ -631,7 +634,7 @@ pub(crate) async fn open_authenticated_ssh_handle_once(
         let auth_started = Instant::now();
         authenticate_ssh(
             &mut handle,
-            config,
+            &auth,
             agent_attempt,
             Arc::clone(&shell_environment),
         )
@@ -655,6 +658,7 @@ pub(crate) async fn open_authenticated_ssh_handle_once(
         config,
         connect_ssh_transport(
             config,
+            auth.receiver(),
             forwarded_tcpip.clone(),
             x11.clone(),
             Arc::clone(&shell_environment),
@@ -672,7 +676,7 @@ pub(crate) async fn open_authenticated_ssh_handle_once(
     );
 
     let auth_started = Instant::now();
-    authenticate_ssh(&mut handle, config, agent_attempt, shell_environment)
+    authenticate_ssh(&mut handle, &auth, agent_attempt, shell_environment)
         .await
         .map_err(login_failure)?;
     tracing::debug!(
@@ -687,13 +691,15 @@ pub(crate) async fn open_authenticated_ssh_handle_once(
     Ok((handle, Vec::new()))
 }
 
-pub(crate) async fn connect_ssh_transport(
+async fn connect_ssh_transport(
     config: &SshSessionConfig,
+    auth: AuthReceiver,
     forwarded_tcpip: Option<ForwardedTcpIpRegistry>,
     x11: Option<X11Registry>,
     shell_environment: Arc<ShellEnvironmentCache>,
 ) -> anyhow::Result<client::Handle<SshClientHandler>> {
     let handler = SshClientHandler {
+        auth,
         host: config.host.clone(),
         port: config.port,
         host_key_alias: config.host_key_alias.clone(),
@@ -861,6 +867,28 @@ pub(crate) fn local_shell_quote(value: &str) -> String {
 
 impl client::Handler for SshClientHandler {
     type Error = russh::Error;
+
+    async fn auth_banner(
+        &mut self,
+        banner: &str,
+        _: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        self.auth.banner(banner);
+        Ok(())
+    }
+
+    async fn disconnected(
+        &mut self,
+        reason: client::DisconnectReason<Self::Error>,
+    ) -> Result<(), Self::Error> {
+        match reason {
+            client::DisconnectReason::ReceivedDisconnect(info) => {
+                self.auth.disconnect(&info.message);
+                Ok(())
+            }
+            client::DisconnectReason::Error(error) => Err(error),
+        }
+    }
 
     async fn check_server_key(
         &mut self,

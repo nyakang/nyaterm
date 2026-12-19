@@ -81,6 +81,7 @@ fn authentication(root: &Path) -> CredentialPromptState {
         Default::default(),
     ));
     let request = SshAuthenticationRequest {
+        server: Default::default(),
         prompt: prompt(),
         available_methods: vec![
             SshAuthenticationMethod::Password,
@@ -186,6 +187,27 @@ fn password_prompt_grows_with_its_fields_at_each_windows_scale() {
         assert_contains(body, bounds(cx, "ssh-auth-remember-section"));
         assert_contains(card, body);
     }
+}
+
+#[test]
+fn server_explanation_is_above_the_password_and_keeps_the_footer_accessible() {
+    let root = TestConfigDir::new("nyaterm-auth-server-notice");
+    let mut cx = TestAppContext::single();
+    let _cleanup = TestAppCleanup::new(&cx);
+    let mut state = authentication(root.path());
+    state.prompt.reason = SshCredentialPromptReason::PasswordRejected;
+    let form = state.authentication.as_mut().unwrap();
+    form.request.prompt = state.prompt.clone();
+    form.request.server.banner = "Authorized users only".into();
+    form.request.server.instructions = "Password expired".into();
+    let text = super::server_message_text(&form.request.server);
+    assert!(text.find("Password expired").unwrap() < text.find("Authorized users only").unwrap());
+    let (app, cx) = hosted(&mut cx, root.path(), state, (600., 580.));
+    draw(&app, cx);
+    assert_card_fits(cx);
+    assert!(
+        bounds(cx, "ssh-server-messages").bottom() <= bounds(cx, "ssh-auth-secret-field").top()
+    );
 }
 
 #[test]
@@ -386,6 +408,8 @@ fn legacy_password_and_keyboard_interactive_prompts_keep_their_content_height() 
             .activate_keyboard_interactive(KeyboardInteractivePromptState {
                 id: "keyboard".into(),
                 request: SshKeyboardInteractiveRequest {
+                    server: Default::default(),
+                    password_change: false,
                     host: "example.test".into(),
                     port: 22,
                     username: "test".into(),

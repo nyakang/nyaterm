@@ -22,6 +22,7 @@ use crate::features::session::runtime_auth::state::{
 
 fn request() -> SshAuthenticationRequest {
     SshAuthenticationRequest {
+        server: Default::default(),
         prompt: SshCredentialPrompt {
             host: "localhost".into(),
             port: 22,

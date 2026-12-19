@@ -79,23 +79,30 @@ macro_rules! networktools_log {
 }
 
 impl NyaTermApp {
-    /// Start the 200 ms event pump once. The task is owned by the feature so it
-    /// is cancelled with the application state.
-    pub(in crate::features) fn ensure_networktools_pump(&mut self, cx: &mut Context<Self>) {
+    /// Share one timer across active services and diagnostics.
+    fn ensure_networktools_pump(&mut self, cx: &mut Context<Self>) {
         if self.networktools.pump.is_some() {
             return;
         }
         self.networktools.pump = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(PUMP_INTERVAL).await;
-                let Ok(windows) = this.update(cx, |this, cx| this.drain_networktools_events(cx))
-                else {
+                let Ok((windows, keep_running)) = this.update(cx, |this, cx| {
+                    let (windows, keep_running) = this.drain_networktools_events(cx);
+                    if !keep_running {
+                        this.networktools.pump.take();
+                    }
+                    (windows, keep_running)
+                }) else {
                     break;
                 };
                 // Refreshed after the update returns, so no window is entered
                 // while the application state is still borrowed.
                 for window in windows.into_iter().flatten() {
                     let _ = window.update(cx, |_, window, _| window.refresh());
+                }
+                if !keep_running {
+                    break;
                 }
             }
         }));
@@ -110,15 +117,16 @@ impl NyaTermApp {
     fn drain_networktools_events(
         &mut self,
         cx: &mut Context<Self>,
-    ) -> [Option<NyaWindowHandle>; 3] {
+    ) -> ([Option<NyaWindowHandle>; 3], bool) {
         // The worker publishes the corresponding snapshot before each result.
         // Collect results first so finishing an operation sees that snapshot.
         let results = self.networktools.take_runtime_results();
         let snapshot_changed = self.networktools.refresh_runtime_snapshot();
         let events = self.networktools.take_events();
-        let changed = snapshot_changed || !events.is_empty() || !results.is_empty();
+        let events_drained = events.len();
+        let mut changed = snapshot_changed || !results.is_empty();
         for event in events {
-            self.apply_networktools_event(event, cx);
+            changed |= self.apply_networktools_event(event, cx);
         }
         for result in results {
             self.networktools.finish_operation(result.kind);
@@ -138,14 +146,15 @@ impl NyaTermApp {
         }
         // The scans share the same PUMP_INTERVAL for consistent UI updates.
         let tools = &mut self.networktools;
-        [
+        let windows = [
             Self::drain_ping_events(&mut tools.ping).then(|| tools.ping.window.handle()),
             Self::drain_host_scan_events(&mut tools.host_scan)
                 .then(|| tools.host_scan.window.handle()),
             Self::drain_port_scan_events(&mut tools.port_scan)
                 .then(|| tools.port_scan.window.handle()),
         ]
-        .map(Option::flatten)
+        .map(Option::flatten);
+        (windows, tools.needs_pump(events_drained))
     }
 
     fn drain_port_scan_events(state: &mut state::PortScanState) -> bool {
@@ -159,11 +168,15 @@ impl NyaTermApp {
     }
 
     fn drain_host_scan_events(state: &mut state::HostScanState) -> bool {
-        let events = state
+        let (events, disconnected) = state
             .runner()
-            .map(|runner| runner.take_events())
+            .map(|runner| runner.drain_events())
             .unwrap_or_default();
-        let changed = state.apply_events(events);
+        let mut changed = state.apply_events(events);
+        if disconnected {
+            changed |= state.running;
+            state.stop();
+        }
         // Keep the header clock moving even on a tick with no host results.
         state.tick_elapsed() || changed
     }
@@ -180,8 +193,6 @@ impl NyaTermApp {
 
     /// Open the Ping Sweep child window; reopen if it was closed.
     pub(in crate::features) fn open_ping_window(&mut self, cx: &mut Context<Self>) {
-        self.ensure_networktools_pump(cx);
-
         // Already open: raise it to front. The deferred entry point owns the
         // raise so this call does not re-enter App while self is borrowed.
         if self.networktools.ping.is_open() {
@@ -224,8 +235,6 @@ impl NyaTermApp {
 
     /// Open the network scan child window; raise it if it is already open.
     pub(in crate::features) fn open_host_scan_window(&mut self, cx: &mut Context<Self>) {
-        self.ensure_networktools_pump(cx);
-
         if self.networktools.host_scan.is_open() {
             let app = cx.entity();
             cx.defer(move |cx| open_host_scan_window_now(app, cx));
@@ -262,8 +271,6 @@ impl NyaTermApp {
 
     /// Open the port scan child window; raise it if it is already open.
     pub(in crate::features) fn open_port_scan_window(&mut self, cx: &mut Context<Self>) {
-        self.ensure_networktools_pump(cx);
-
         if self.networktools.port_scan.is_open() {
             let app = cx.entity();
             cx.defer(move |cx| open_port_scan_window_now(app, cx));
@@ -365,7 +372,11 @@ impl NyaTermApp {
         cx.notify();
     }
 
-    fn apply_networktools_event(&mut self, event: NetworkToolEvent, cx: &mut Context<Self>) {
+    fn apply_networktools_event(
+        &mut self,
+        event: NetworkToolEvent,
+        cx: &mut Context<Self>,
+    ) -> bool {
         // Old instances still get lifecycle logs, but cannot mutate the current
         // service's status or transfer rows after a restart.
         let current = self.networktools.accept_event(&event);
@@ -541,6 +552,7 @@ impl NyaTermApp {
                 );
             }
         }
+        current
     }
 
     /// Render one service's configuration form in its own window.
