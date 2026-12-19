@@ -60,7 +60,7 @@
   line-height: 1.2;
 }
 
-.author:hover {
+a.author:hover {
   color: var(--ifm-color-primary);
   text-decoration: none;
 }
