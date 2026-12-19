@@ -4,14 +4,17 @@ import Layout from '@theme/Layout';
 import Heading from '@theme/Heading';
 import Link from '@docusaurus/Link';
 import Translate, {translate} from '@docusaurus/Translate';
+import useBaseUrl from '@docusaurus/useBaseUrl';
 
 import PageHero from '@site/src/components/PageHero';
 import {
   getPackageLabel,
+  latestReleaseUrl,
   releasesUrl,
   useDetectedPlatform,
   useLatestRelease,
   type LatestRelease,
+  type LinuxPackageKey,
   type PackageKey,
   type Remote,
 } from '@site/src/components/Download/release';
@@ -19,153 +22,81 @@ import {
 import styles from './download.module.css';
 
 type PackageRow = {
-  key: PackageKey;
+  key: PackageKey | LinuxPackageKey;
+  extension: string;
   kind: string;
   arch: string;
 };
 
-type PlatformGroup = {
+type Platform = {
   name: string;
-  requirement: string;
+  icon: string;
   rows: PackageRow[];
   notes: ReactNode[];
 };
 
-function fileName(url: string): string {
-  return url.slice(url.lastIndexOf('/') + 1);
-}
-
-function Checksum({value}: {value?: string}) {
-  if (!value) {
-    return null;
-  }
-
-  return (
-    <p className={styles.checksum}>
-      <span>SHA-256</span>
-      <code>{value}</code>
-    </p>
-  );
-}
-
-function Recommended({release}: {release: Remote<LatestRelease>}) {
+function HeroActions({release}: {release: Remote<LatestRelease>}) {
   const platformKey = useDetectedPlatform();
   const data = release.status === 'ready' ? release.data : undefined;
-  const item = data?.packages[platformKey];
 
   return (
-    <section className="container">
-      <div className={styles.recommended}>
-        <div className={styles.recommendedInfo}>
-          <span className={styles.recommendedLabel}>
-            <Translate>为你的系统推荐</Translate>
-          </span>
-          <Heading as="h2" className={styles.recommendedTitle}>
-            {getPackageLabel(platformKey)}
-          </Heading>
+    <>
+      <a
+        className={clsx('button button--lg', styles.downloadButton)}
+        href={data?.packages[platformKey] ?? latestReleaseUrl}>
+        <Translate values={{platform: getPackageLabel(platformKey)}}>{'下载 {platform}'}</Translate>
+      </a>
 
-          {release.status === 'loading' && (
-            <p className={styles.recommendedMeta}>
-              <Translate>正在读取最新版本…</Translate>
-            </p>
-          )}
-          {release.status === 'failed' && (
-            <p className={styles.recommendedMeta}>
-              <Translate>暂时无法读取最新版本信息，请前往 GitHub Releases 下载安装包。</Translate>
-            </p>
-          )}
-          {data && (
-            <p className={styles.recommendedMeta}>
-              <Translate values={{version: data.version}}>{'版本 {version}'}</Translate>
-              {data.date && (
-                <>
-                  {' · '}
-                  <Translate values={{date: data.date}}>{'发布于 {date}'}</Translate>
-                </>
-              )}
-              {' · '}
-              <Link to="/changelog">
-                <Translate>更新日志</Translate>
-              </Link>
-            </p>
-          )}
-          {data && !item && (
-            <p className={styles.recommendedMeta}>
-              <Translate>这个版本没有适用于该系统的安装包，请在下方选择其他安装包。</Translate>
-            </p>
-          )}
-          {item && (
-            <>
-              <p className={styles.fileName}>{fileName(item.url)}</p>
-              <Checksum value={item.sha256} />
-            </>
-          )}
-        </div>
+      <p className={styles.meta}>
+        {data && <strong>v{data.version}</strong>}
+        {data?.date && <span>{data.date}</span>}
+        <Link to="/changelog">
+          <Translate>更新日志</Translate>
+        </Link>
+        {data && <Link to={data.checksumsUrl}>SHA256SUMS</Link>}
+        <Link to={releasesUrl}>
+          <Translate>历史版本</Translate>
+        </Link>
+      </p>
 
-        <div className={styles.recommendedAction}>
-          {item && (
-            <a className={clsx('button button--lg', styles.downloadButton)} href={item.url}>
-              <Translate>下载</Translate>
-            </a>
-          )}
-          {release.status === 'failed' && (
-            <Link className={clsx('button button--lg', styles.downloadButton)} to={releasesUrl}>
-              GitHub Releases
-            </Link>
-          )}
-          {data && (
-            <p className={styles.recommendedHint}>
-              <Translate>检测结果不符？请在下方选择其他安装包。</Translate>
-            </p>
-          )}
-        </div>
-      </div>
-    </section>
+      {release.status === 'failed' && (
+        <p className={styles.notice}>
+          <Translate>暂时无法读取最新版本，本页的下载链接会打开 GitHub Releases。</Translate>
+        </p>
+      )}
+    </>
   );
 }
 
-function PackageGroup({group, release}: {group: PlatformGroup; release: Remote<LatestRelease>}) {
+function PlatformCard({platform, release}: {platform: Platform; release: Remote<LatestRelease>}) {
   const packages = release.status === 'ready' ? release.data.packages : undefined;
-  const rows = packages ? group.rows.filter((row) => packages[row.key]) : group.rows;
+  const rows = packages ? platform.rows.filter((row) => packages[row.key]) : platform.rows;
 
   return (
-    <article className={styles.group}>
-      <div className={styles.groupHead}>
-        <Heading as="h3" className={styles.groupTitle}>
-          {group.name}
+    <article className={styles.card}>
+      <header className={styles.cardHead}>
+        <span className={styles.osIcon}>
+          <img src={useBaseUrl(platform.icon)} alt="" width={22} height={22} />
+        </span>
+        <Heading as="h2" className={styles.cardTitle}>
+          {platform.name}
         </Heading>
-        <span className={styles.requirement}>{group.requirement}</span>
-      </div>
+      </header>
 
       <ul className={styles.rows}>
-        {rows.map((row) => {
-          const item = packages?.[row.key];
-          return (
-            <li key={row.key} className={styles.row}>
-              <div className={styles.rowMain}>
-                <p className={styles.rowTitle}>
-                  {row.kind}
-                  <span className={styles.arch}>{row.arch}</span>
-                </p>
-                {item && (
-                  <>
-                    <p className={styles.fileName}>{fileName(item.url)}</p>
-                    <Checksum value={item.sha256} />
-                  </>
-                )}
-              </div>
-              {item && (
-                <a className={styles.rowAction} href={item.url}>
-                  <Translate>下载</Translate>
-                </a>
-              )}
-            </li>
-          );
-        })}
+        {rows.map((row) => (
+          <li key={row.key}>
+            <a className={styles.row} href={packages?.[row.key] ?? latestReleaseUrl}>
+              <code className={styles.extension}>{row.extension}</code>
+              <span className={styles.kind}>{row.kind}</span>
+              <span className={styles.arch}>{row.arch}</span>
+            </a>
+          </li>
+        ))}
       </ul>
 
       <ul className={styles.notes}>
-        {group.notes.map((note, index) => (
+        {platform.notes.map((note, index) => (
           <li key={index}>{note}</li>
         ))}
       </ul>
@@ -180,22 +111,24 @@ export default function Download(): React.ReactElement {
   const msi = translate({message: 'MSI 安装包'});
   const portable = translate({message: '便携版'});
   const diskImage = translate({message: '磁盘映像'});
+  const deb = translate({message: 'Debian 包'});
+  const rpm = translate({message: 'RPM 包'});
 
-  const groups: PlatformGroup[] = [
+  const platforms: Platform[] = [
     {
       name: 'Windows',
-      requirement: translate({message: 'Windows 10 / 11，x64 或 ARM64'}),
+      icon: '/img/os/windows.svg',
       rows: [
-        {key: 'windows-x86_64', kind: installer, arch: 'x64'},
-        {key: 'windows-aarch64', kind: installer, arch: 'ARM64'},
-        {key: 'windows-x86_64-msi', kind: msi, arch: 'x64'},
-        {key: 'windows-aarch64-msi', kind: msi, arch: 'ARM64'},
-        {key: 'windows-x86_64-portable', kind: portable, arch: 'x64'},
-        {key: 'windows-aarch64-portable', kind: portable, arch: 'ARM64'},
+        {key: 'windows-x86_64', extension: '.exe', kind: installer, arch: 'x64'},
+        {key: 'windows-aarch64', extension: '.exe', kind: installer, arch: 'ARM64'},
+        {key: 'windows-x86_64-msi', extension: '.msi', kind: msi, arch: 'x64'},
+        {key: 'windows-aarch64-msi', extension: '.msi', kind: msi, arch: 'ARM64'},
+        {key: 'windows-x86_64-portable', extension: '.zip', kind: portable, arch: 'x64'},
+        {key: 'windows-aarch64-portable', extension: '.zip', kind: portable, arch: 'ARM64'},
       ],
       notes: [
-        <Translate key="portable" values={{exe: <code>NyaTerm.exe</code>, data: <code>data/</code>}}>
-          {'便携版解压后运行 {exe}，数据保存在程序旁的 {data} 目录。'}
+        <Translate key="portable" values={{data: <code>data/</code>}}>
+          {'Windows 10 / 11。便携版的数据保存在程序旁的 {data} 目录。'}
         </Translate>,
         <Translate
           key="migration"
@@ -206,134 +139,94 @@ export default function Download(): React.ReactElement {
               </Link>
             ),
           }}>
-          {'从 1.x 升级时，便携版和旧 MSI 需要手动迁移，请先阅读 {guide}。'}
+          {'从 1.x 升级前，请先阅读 {guide}。'}
         </Translate>,
       ],
     },
     {
       name: 'macOS',
-      requirement: translate({message: 'macOS 12 及以上，Intel 或 Apple Silicon'}),
+      icon: '/img/os/apple.svg',
       rows: [
-        {key: 'darwin-aarch64', kind: diskImage, arch: 'Apple Silicon'},
-        {key: 'darwin-x86_64', kind: diskImage, arch: 'Intel'},
+        {key: 'darwin-aarch64', extension: '.dmg', kind: diskImage, arch: 'Apple Silicon'},
+        {key: 'darwin-x86_64', extension: '.dmg', kind: diskImage, arch: 'Intel'},
       ],
       notes: [
-        <Translate key="homebrew" values={{command: <code>brew install nyakang/nyaterm/nyaterm</code>}}>
-          {'也可以通过 Homebrew 安装：{command}'}
+        <Translate key="homebrew" values={{command: <code className={styles.command}>brew install nyakang/nyaterm/nyaterm</code>}}>
+          {'macOS 12 及以上。也可以用 Homebrew 安装：{command}'}
         </Translate>,
-        <Translate key="quarantine" values={{command: <code>sudo xattr -cr /Applications/NyaTerm.app</code>}}>
-          {
-            'NyaTerm 目前还没有使用 Apple Developer 证书签名。如果系统提示应用已损坏或无法打开，可以移除 quarantine 属性后再打开：{command}'
-          }
+        <Translate key="quarantine" values={{command: <code className={styles.command}>sudo xattr -cr /Applications/NyaTerm.app</code>}}>
+          {'应用尚未使用 Apple 开发者证书签名。如果系统提示已损坏或无法打开，请执行 {command}'}
         </Translate>,
       ],
     },
     {
       name: 'Linux',
-      requirement: translate({message: 'x64 或 ARM64，Ubuntu 20.04+、Fedora 36+、Arch Linux 等'}),
+      icon: '/img/os/linux.svg',
       rows: [
-        {key: 'linux-x86_64', kind: 'AppImage', arch: 'x64'},
-        {key: 'linux-aarch64', kind: 'AppImage', arch: 'ARM64'},
+        {key: 'linux-x86_64', extension: '.AppImage', kind: 'AppImage', arch: 'x64'},
+        {key: 'linux-aarch64', extension: '.AppImage', kind: 'AppImage', arch: 'ARM64'},
+        {key: 'linux-x86_64-deb', extension: '.deb', kind: deb, arch: 'x64'},
+        {key: 'linux-aarch64-deb', extension: '.deb', kind: deb, arch: 'ARM64'},
+        {key: 'linux-x86_64-rpm', extension: '.rpm', kind: rpm, arch: 'x64'},
+        {key: 'linux-aarch64-rpm', extension: '.rpm', kind: rpm, arch: 'ARM64'},
       ],
       notes: [
+        <Translate key="requirements">需要 glibc 2.35 及以上、可用的 Vulkan 驱动，以及 X11 或 Wayland 会话。</Translate>,
         <Translate
-          key="vulkan"
-          values={{vulkan: <code>libvulkan1</code>, mesa: <code>mesa-vulkan-drivers</code>}}>
-          {'需要可用的 Vulkan 驱动（例如 {vulkan} 和 {mesa}），以及 X11 或 Wayland 会话。'}
-        </Translate>,
-        <Translate
-          key="packages"
+          key="alternatives"
           values={{
-            deb: <code>.deb</code>,
-            rpm: <code>.rpm</code>,
-            releases: <Link to={releasesUrl}>GitHub Releases</Link>,
+            compat: (
+              <Link to={latestReleaseUrl}>
+                <Translate>glibc 2.31 兼容包</Translate>
+              </Link>
+            ),
+            aur: (
+              <Link to="https://aur.archlinux.org/packages/nyaterm-bin">
+                <code>nyaterm-bin</code>
+              </Link>
+            ),
           }}>
-          {'{deb} 和 {rpm} 安装包在 {releases} 提供。'}
+          {'Ubuntu 20.04 请使用 {compat}；Arch Linux 可以从 AUR 安装 {aur}。'}
         </Translate>,
       ],
-    },
-  ];
-
-  const more = [
-    {
-      title: translate({message: '历史版本与其他格式'}),
-      description: translate({message: 'GitHub Releases 提供全部历史版本，以及 .deb、.rpm、.app.tar.gz 等其他格式。'}),
-      to: releasesUrl,
-      label: 'GitHub Releases',
-    },
-    {
-      title: translate({message: '安装说明'}),
-      description: translate({message: '系统要求、图形环境和各平台的安装步骤。'}),
-      to: '/docs/getting-started/installation',
-      label: translate({message: '查看安装指南'}),
-    },
-    {
-      title: translate({message: '原生组件'}),
-      description: translate({
-        message: '主安装包不包含 RDP、VNC、SPICE、Android 等原生组件，它们在第一次用到时按需安装。',
-      }),
-      to: '/plugins',
-      label: translate({message: '查看插件与组件'}),
     },
   ];
 
   return (
     <Layout
       title={translate({message: '下载'})}
-      description={translate({message: '下载适用于 Windows、macOS 和 Linux 的 NyaTerm 安装包，并核对 SHA-256 校验值'})}>
-      <PageHero eyebrow="Download" title={<Translate>下载 NyaTerm</Translate>}>
-        <Translate>NyaTerm 提供 Windows、macOS 和 Linux 安装包。这里列出最新版本的全部安装包及校验值。</Translate>
+      description={translate({message: '下载适用于 Windows、macOS 和 Linux 的 NyaTerm 安装包'})}>
+      <PageHero
+        eyebrow="Download"
+        title={<Translate>下载 NyaTerm</Translate>}
+        actions={<HeroActions release={release} />}>
+        <Translate>适用于 Windows、macOS 和 Linux。</Translate>
       </PageHero>
 
-      <main className={styles.page}>
-        <Recommended release={release} />
+      <main className={clsx('container', styles.page)}>
+        <div className={styles.grid}>
+          {platforms.map((platform) => (
+            <PlatformCard key={platform.name} platform={platform} release={release} />
+          ))}
+        </div>
 
-        <section className="container">
-          <div className={styles.sectionHead}>
-            <Heading as="h2" className={styles.sectionTitle}>
-              <Translate>全部安装包</Translate>
-            </Heading>
-            <p className={styles.sectionLead}>
-              <Translate>下载后可以比对文件的 SHA-256，确认它完整且未被改动。</Translate>
-            </p>
-          </div>
-
-          {release.status === 'failed' && (
-            <p className={styles.state}>
-              <Translate values={{releases: <Link to={releasesUrl}>GitHub Releases</Link>}}>
-                {'暂时无法读取最新版本的下载地址。全部安装包都可以在 {releases} 找到。'}
-              </Translate>
-            </p>
-          )}
-
-          <div className={styles.groups}>
-            {groups.map((group) => (
-              <PackageGroup key={group.name} group={group} release={release} />
-            ))}
-          </div>
-        </section>
-
-        <section className="container">
-          <div className={styles.sectionHead}>
-            <Heading as="h2" className={styles.sectionTitle}>
-              <Translate>更多</Translate>
-            </Heading>
-          </div>
-
-          <div className={styles.moreGrid}>
-            {more.map((entry) => (
-              <article key={entry.to} className={styles.moreCard}>
-                <Heading as="h3" className={styles.moreTitle}>
-                  {entry.title}
-                </Heading>
-                <p className={styles.moreBody}>{entry.description}</p>
-                <Link className={styles.moreLink} to={entry.to}>
-                  {entry.label}
+        <p className={styles.footnote}>
+          <Translate
+            values={{
+              guide: (
+                <Link to="/docs/getting-started/installation">
+                  <Translate>安装指南</Translate>
                 </Link>
-              </article>
-            ))}
-          </div>
-        </section>
+              ),
+              plugins: (
+                <Link to="/plugins">
+                  <Translate>插件与组件</Translate>
+                </Link>
+              ),
+            }}>
+            {'安装步骤见 {guide}。RDP、VNC、SPICE、Android 等原生组件不在安装包内，首次使用时按需安装，详见 {plugins}。'}
+          </Translate>
+        </p>
       </main>
     </Layout>
   );
