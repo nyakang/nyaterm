@@ -13,6 +13,32 @@ use nyaterm_ui::{
 use rust_i18n::t;
 
 use super::{AiPanel, AiPanelSnapshot};
+use crate::features::NyaTermApp;
+use crate::features::text_inputs::TextInputSetup;
+
+impl NyaTermApp {
+    pub(super) fn toggle_ai_model_picker(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let selected_index = self.ai_selected_model_index();
+        if self.ai.toggle_discovery_menu(selected_index) {
+            self.reset_text_input("ai.model-search", "", cx);
+            let field = self.text_input(
+                "ai.model-search",
+                "",
+                TextInputSetup::placeholder(t!("ai.searchModels")),
+                cx,
+            );
+            if !self.ai_enabled_models().is_empty() {
+                window.focus(&field.read(cx).focus_handle(), cx);
+            }
+        } else {
+            self.focus_text_input_if_present("ai.chat.prompt", window, cx);
+        }
+    }
+}
 
 pub(super) struct ReasoningSlider {
     state: Entity<NyaSliderState>,
@@ -99,7 +125,7 @@ impl AiPanel {
 
     pub(super) fn picker_height(&self) -> gpui::Pixels {
         // The editable body is behind the menu and does not consume its height budget.
-        (self.composer_layout.panel_height - self.composer_layout.footer_height - px(8.))
+        (self.composer_layout.panel_height - self.composer_layout.footer_height() - px(8.))
             .clamp(px(40.), px(360.))
     }
 
@@ -115,14 +141,25 @@ impl AiPanel {
             .child(
                 NyaButton::new(
                     "ai-reasoning-selector",
-                    super::super::reasoning_effort_label(&snapshot.reasoning_effort),
+                    format!(
+                        "{} · {}",
+                        t!("ai.reasoningIntensity"),
+                        super::super::reasoning_effort_label(&snapshot.reasoning_effort)
+                    ),
+                )
+                .full_width()
+                .label_left()
+                .content(
+                    gpui::svg()
+                        .size(px(12.))
+                        .flex_none()
+                        .path("icons/menu/chevron-right.svg"),
                 )
                 .variant(NyaButtonVariant::Ghost)
                 .small()
                 .compact()
                 .height(px(28.))
                 .tooltip(t!("ai.reasoningIntensity"))
-                .selected(snapshot.reasoning_menu_open)
                 .on_click(cx.listener(|panel, _, window, cx| {
                     let open = panel.with_app(cx, |app, cx| {
                         let open = app.ai.toggle_reasoning_menu();
@@ -180,7 +217,7 @@ impl AiPanel {
                     && !panel
                         .composer_layout
                         .toolbar
-                        .is_some_and(|toolbar| toolbar.bounds.contains(&event.position))
+                        .is_some_and(|toolbar| toolbar.bounds().contains(&event.position))
                 {
                     // A toolbar click owns the toggle/transition; dismissing on
                     // mouse-down would reopen the same menu on the later click.
@@ -231,6 +268,18 @@ impl AiPanel {
             .child(nyaterm_ai_gpui::composer::reasoning_content(
                 palette,
                 super::super::reasoning_effort_label(current),
+                div()
+                    .debug_selector(|| "ai-reasoning-back".to_string())
+                    .child(
+                        NyaIconButton::new("ai-reasoning-back", "icons/fe/arrow-left.svg")
+                            .size(px(28.))
+                            .tooltip(t!("ai.models"))
+                            .on_click(cx.listener(|panel, _, window, cx| {
+                                panel
+                                    .with_app(cx, |app, cx| app.toggle_ai_model_picker(window, cx));
+                            })),
+                    )
+                    .into_any_element(),
                 div()
                     .debug_selector(|| "ai-reasoning-reset-control".to_string())
                     .child(
