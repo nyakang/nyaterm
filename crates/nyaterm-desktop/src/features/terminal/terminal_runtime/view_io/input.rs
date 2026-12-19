@@ -368,9 +368,7 @@ impl NyaTermApp {
         let suggestion_started_at = Instant::now();
         if terminal_should_track_command_suggestion_input(
             track_suggestions,
-            self.settings
-                .summary()
-                .interaction_command_suggestions_enabled,
+            self.command_suggestions_enabled(),
         ) {
             self.note_command_suggestion_input(&bytes, cx);
         }
@@ -542,9 +540,7 @@ impl NyaTermApp {
         let suggestion_started_at = Instant::now();
         if terminal_should_track_command_suggestion_input(
             track_suggestions,
-            self.settings
-                .summary()
-                .interaction_command_suggestions_enabled,
+            self.command_suggestions_enabled(),
         ) {
             self.note_command_suggestion_input(logical_bytes, cx);
         }

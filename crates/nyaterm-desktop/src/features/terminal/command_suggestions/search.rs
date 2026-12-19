@@ -146,7 +146,7 @@ impl NyaTermApp {
                 CompletionSearchOutcome::Unavailable => {
                     let _ = this.update(cx, |this, cx| {
                         if this.terminal.assist.commands.search_generation == request.request_id {
-                            this.hide_command_suggestions_if_present(cx);
+                            this.dismiss_command_suggestions(cx);
                             this.settings
                                 .update_store_status("completion worker is unavailable", false);
                         }
@@ -186,32 +186,13 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn show_manual_command_suggestions(&mut self, cx: &mut Context<Self>) {
-        if self.terminal.assist.credential_suggestions.is_some()
-            || self.is_credential_prompt_input_mode()
-            || self.terminal.assist.commands.suppression.is_suppressed()
-            || !self
-                .settings
-                .summary()
-                .interaction_command_suggestions_enabled
-        {
-            self.hide_command_suggestions_if_present(cx);
-            return;
-        }
-        let Some(_session_id) = self
+        if !self
             .session
             .active_id()
-            .filter(|session_id| !session_id.is_empty())
-            .map(ToOwned::to_owned)
-        else {
-            self.hide_command_suggestions_if_present(cx);
-            return;
-        };
-        if !command_suggestion_input_can_defer_refresh(self.terminal.editing.assist_input()) {
-            self.hide_command_suggestions_if_present(cx);
-            return;
-        }
-        if self.active_terminal_uses_alternate_screen() {
-            self.hide_command_suggestions_if_present(cx);
+            .is_some_and(|id| !id.is_empty() && self.command_suggestion_session_available(id))
+            || !command_suggestion_input_can_defer_refresh(self.terminal.editing.assist_input())
+        {
+            self.dismiss_command_suggestions(cx);
             return;
         }
 
@@ -258,7 +239,7 @@ impl NyaTermApp {
             timing.hide_popup = hide_started_at.elapsed();
             finish_refresh!("no_active_session", 0, 0);
         };
-        if !self.command_suggestions_allowed_for_session(&session_id)
+        if !self.command_suggestion_mode_allowed(&session_id, mode)
             || !self.command_suggestion_input_is_confirmed()
         {
             self.log_command_suggestions_unavailable(&session_id);
@@ -370,7 +351,7 @@ impl NyaTermApp {
             return;
         }
         self.reconcile_command_suggestion_availability(cx);
-        if !self.command_suggestions_allowed_for_session(&request.session_id)
+        if !self.command_suggestion_mode_allowed(&request.session_id, request.mode)
             || !self.command_suggestion_input_is_confirmed()
         {
             self.hide_command_suggestions_if_present(cx);
@@ -409,7 +390,11 @@ impl NyaTermApp {
         let result_count = results.len();
         if results.is_empty() {
             let hide_started_at = Instant::now();
-            self.hide_command_suggestions_if_present(cx);
+            if mode == CompletionMode::History {
+                self.dismiss_command_suggestions(cx);
+            } else {
+                self.hide_command_suggestions_if_present(cx);
+            }
             timing.hide_popup = hide_started_at.elapsed();
             self.log_command_suggestion_refresh_diagnostic(
                 started_at,

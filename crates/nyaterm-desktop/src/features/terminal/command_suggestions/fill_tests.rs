@@ -2226,6 +2226,10 @@ fn reviewed_multiline_line_by_line_send_replaces_the_query_and_explicitly_submit
     let mut f = Fixture::new();
     f.suggest_in_shell("脚本", "echo first\necho second");
     f.update(|app, cx, _| {
+        let mut settings = app.settings.summary().clone();
+        settings.interaction_command_suggestions_enabled = false;
+        app.settings.replace_summary(settings);
+        app.terminal.assist.commands.mode = CompletionMode::History;
         assert_eq!(
             app.submit_selected_command_suggestion(false, cx),
             SuggestionSubmitResult::PasteReviewRequested
@@ -2931,4 +2935,59 @@ fn regression_reading_mode_writes_no_user_bytes_but_keeps_protocol_responses() {
         app.write_session_input_recorded(id, b"normal").unwrap();
     });
     f.receive(b"normal");
+}
+
+#[test]
+fn manual_history_filters_until_escape_with_automatic_suggestions_disabled() {
+    let mut fixture = Fixture::new();
+    fixture.suggest_in_shell("", "git status");
+    fixture.update(|app, cx, id| {
+        app.dismiss_command_suggestions(cx);
+        let mut settings = app.settings.summary().clone();
+        settings.interaction_command_suggestions_enabled = false;
+        app.settings.replace_summary(settings);
+        assert!(!app.command_suggestions_allowed_for_session(id));
+
+        app.show_manual_command_suggestions(cx);
+        for draft in ["", "git"] {
+            if !draft.is_empty() {
+                app.note_shell_editing_input(draft.as_bytes(), cx);
+                app.note_command_suggestion_input(draft.as_bytes(), cx);
+                echo(app, cx, id, draft);
+            }
+            assert!(app.terminal.assist.commands.refresh_task.take().is_some());
+            let request = app
+                .prepare_command_suggestion_search(
+                    app.terminal.assist.commands.search_generation,
+                    app.terminal.assist.commands.mode,
+                    cx,
+                )
+                .unwrap();
+            app.publish_command_suggestion_search(
+                request,
+                super::tests::history_search_fixture(
+                    "git status",
+                    draft,
+                    app.commands.completion_runtime().revision(),
+                ),
+                Duration::ZERO,
+                cx,
+            );
+            let popup = app.terminal.assist.commands.popup.as_ref().unwrap();
+            assert_eq!(popup.mode, CompletionMode::History);
+            assert_eq!(popup.draft, draft);
+        }
+        assert!(app.handle_command_suggestion_key(&key("escape"), cx));
+        app.note_shell_editing_input(b" s", cx);
+        echo(app, cx, id, "git s");
+        assert!(!app.command_suggestions_enabled());
+        assert!(app.terminal.assist.commands.refresh_task.is_none());
+        assert!(!app.terminal.command_suggestions_open());
+
+        app.show_manual_command_suggestions(cx);
+        assert!(app.command_suggestions_enabled());
+        app.note_shell_editing_input(b"\r", cx);
+        assert!(!app.command_suggestions_enabled());
+        assert!(app.terminal.assist.commands.refresh_task.is_none());
+    });
 }

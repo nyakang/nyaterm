@@ -7,7 +7,7 @@ use zeroize::Zeroize;
 use gpui::Context;
 use nyaterm_core::command_starts_suggestion_suppressing_program;
 use nyaterm_core::command_suggestion_suppression::command_starts_line_editor;
-use nyaterm_core::completion::types::ShellDialect;
+use nyaterm_core::completion::types::{CompletionMode, ShellDialect};
 use nyaterm_core::terminal::editing::{
     EDIT_CONFIRMATION_TIMEOUT, EditCapability, EditPhase, ShellLineEditing,
 };
@@ -102,6 +102,12 @@ impl NyaTermApp {
             .is_some_and(|state| state.browsing_history)
         {
             // Cancel queued searches as well as the visible popup before echo arrives.
+            self.dismiss_command_suggestions(cx);
+        }
+        // The shortcut may still be waiting for its first search result.
+        if self.terminal.assist.commands.mode == CompletionMode::History
+            && (text.contains(['\r', '\n']) || matches!(text, "\u{3}" | "\u{4}" | "\x1b"))
+        {
             self.dismiss_command_suggestions(cx);
         }
         let submitted_for_navigation =
