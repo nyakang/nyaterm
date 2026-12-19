@@ -2477,7 +2477,49 @@
     "ungroupedConnections": "グループなし"
   },
   "networktools": {
-    "hostScan": {
+    "ssh": {
+      "title": "SSH / SFTP サーバー",
+      "shortName": "SSH",
+      "description": "SSH でターミナルセッションと制限付きフォルダーの SFTP を提供します",
+      "section": {
+        "login": "ログイン",
+        "capabilities": "機能"
+      },
+      "field": {
+        "username": "ユーザー名",
+        "password": "パスワード",
+        "authorizedKeys": "公開鍵ファイル",
+        "shellProgram": "シェルプログラム",
+        "allowShell": "対話シェルを許可",
+        "allowSftp": "SFTP を許可",
+        "idleTimeout": "アイドルタイムアウト（秒）",
+        "connections": "最大接続数",
+        "keepalive": "キープアライブ間隔（秒）",
+        "authAttempts": "認証試行回数",
+        "hostKey": "ホスト鍵"
+      },
+      "hint": {
+        "username": "クライアントがログインできる唯一のアカウントです",
+        "password": "空欄のままにすると保存済みのパスワードを使います",
+        "passwordUnset": "パスワード未設定",
+        "passwordStored": "パスワード保存済み",
+        "authorizedKeys": "任意：公開鍵ログイン用の OpenSSH authorized_keys ファイル",
+        "shell": "シェルセッションはこの端末でローカルターミナルを起動します",
+        "sftp": "ファイルアクセスは共有ディレクトリ内に限定されます",
+        "hostKey": "クライアントが確認するフィンガープリント",
+        "firewall": "22 番ポートは管理者権限が必要で、システムの SSH サーバーが使用中の場合があります"
+      },
+      "error": {
+        "capability": "対話シェルか SFTP のどちらかを有効にしてください",
+        "timeout": "I/O タイムアウトは 1〜255 秒で指定してください",
+        "idleTimeout": "アイドルタイムアウトは 1 秒以上にしてください",
+        "maxConnections": "接続数は 1〜%{max} で指定してください",
+        "keepalive": "キープアライブは 0〜3600 秒で指定してください",
+        "authAttempts": "認証試行回数は 1〜10 で指定してください",
+        "login": "ユーザー名とパスワード、または公開鍵ファイルを設定してください",
+        "rootDirRequired": "SFTP には共有ディレクトリが必要です"
+      }
+    },    "hostScan": {
       "title": "ネットワークスキャン",
       "panel": {
         "open": "ネットワークスキャン",

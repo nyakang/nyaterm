@@ -2477,7 +2477,49 @@
     "ungroupedConnections": "未分組"
   },
   "networktools": {
-    "hostScan": {
+    "ssh": {
+      "title": "SSH / SFTP 伺服器",
+      "shortName": "SSH",
+      "description": "透過 SSH 提供終端機工作階段與受限目錄的 SFTP 存取",
+      "section": {
+        "login": "登入",
+        "capabilities": "能力"
+      },
+      "field": {
+        "username": "使用者名稱",
+        "password": "密碼",
+        "authorizedKeys": "公鑰檔案",
+        "shellProgram": "Shell 程式",
+        "allowShell": "允許互動式終端機",
+        "allowSftp": "允許 SFTP",
+        "idleTimeout": "閒置逾時（秒）",
+        "connections": "最大連線數",
+        "keepalive": "保活間隔（秒）",
+        "authAttempts": "驗證嘗試次數",
+        "hostKey": "主機金鑰"
+      },
+      "hint": {
+        "username": "用戶端只能用這個帳號登入",
+        "password": "留空則保留已儲存的密碼",
+        "passwordUnset": "尚未設定密碼",
+        "passwordStored": "已儲存密碼",
+        "authorizedKeys": "選用：OpenSSH authorized_keys 檔案，用於公鑰登入",
+        "shell": "開啟終端機工作階段會在本機啟動一個本機終端機",
+        "sftp": "檔案存取不會超出共用目錄",
+        "hostKey": "用戶端會核對這個指紋",
+        "firewall": "22 埠通常需要管理員權限，也可能已被系統 SSH 服務佔用"
+      },
+      "error": {
+        "capability": "請開啟互動式終端機或 SFTP，否則服務無法使用",
+        "timeout": "I/O 逾時必須在 1-255 秒之間",
+        "idleTimeout": "閒置逾時至少 1 秒",
+        "maxConnections": "連線數必須在 1 到 %{max} 之間",
+        "keepalive": "保活間隔必須在 0-3600 秒之間",
+        "authAttempts": "驗證嘗試次數必須在 1 到 10 之間",
+        "login": "請設定使用者名稱與密碼，或指定公鑰檔案",
+        "rootDirRequired": "SFTP 需要共用目錄"
+      }
+    },    "hostScan": {
       "title": "網路掃描",
       "panel": {
         "open": "網路掃描",

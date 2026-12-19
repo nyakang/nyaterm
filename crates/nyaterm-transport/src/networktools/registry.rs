@@ -19,6 +19,7 @@ use nyaterm_core::models::networktools::NetworkToolsSettings;
 use super::event::NetworkToolEvent;
 use super::ftp::FtpServer;
 use super::http::HttpServer;
+use super::ssh::SshServer;
 use super::status::{NetworkToolStatus, TransferSnapshot};
 use super::tftp::TftpServer;
 
@@ -29,6 +30,7 @@ pub enum NetworkToolKind {
     Tftp,
     Ftp,
     Http,
+    Ssh,
 }
 
 /// Transport a service listens on. Panel and form copy comes from the i18n
@@ -53,7 +55,7 @@ pub struct NetworkToolCapabilities {
 }
 
 impl NetworkToolKind {
-    pub const ALL: [Self; 3] = [Self::Tftp, Self::Ftp, Self::Http];
+    pub const ALL: [Self; 4] = [Self::Tftp, Self::Ftp, Self::Http, Self::Ssh];
 
     /// i18n keys only; the transport crate never loads a catalog.
     pub const fn name_key(self) -> &'static str {
@@ -61,6 +63,7 @@ impl NetworkToolKind {
             Self::Tftp => "networktools.tftp.title",
             Self::Ftp => "networktools.ftp.title",
             Self::Http => "networktools.http.title",
+            Self::Ssh => "networktools.ssh.title",
         }
     }
 
@@ -70,6 +73,7 @@ impl NetworkToolKind {
             Self::Tftp => "networktools.tftp.shortName",
             Self::Ftp => "networktools.ftp.shortName",
             Self::Http => "networktools.http.shortName",
+            Self::Ssh => "networktools.ssh.shortName",
         }
     }
 
@@ -78,6 +82,7 @@ impl NetworkToolKind {
             Self::Tftp => "networktools.tftp.description",
             Self::Ftp => "networktools.ftp.description",
             Self::Http => "networktools.http.description",
+            Self::Ssh => "networktools.ssh.description",
         }
     }
 
@@ -91,6 +96,7 @@ impl NetworkToolKind {
             Self::Tftp => "tftp",
             Self::Ftp => "ftp",
             Self::Http => "http",
+            Self::Ssh => "ssh",
         }
     }
 
@@ -116,6 +122,13 @@ impl NetworkToolKind {
                 uses_port: true,
                 needs_root_dir: true,
                 supports_upload: false,
+            },
+            Self::Ssh => NetworkToolCapabilities {
+                transport: NetworkToolTransport::Tcp,
+                uses_bind_address: true,
+                uses_port: true,
+                needs_root_dir: true,
+                supports_upload: true,
             },
         }
     }
@@ -184,6 +197,7 @@ enum ToolRuntime {
     Tftp(TftpServer),
     Ftp(FtpServer),
     Http(HttpServer),
+    Ssh(SshServer),
 }
 
 impl ToolRuntime {
@@ -192,6 +206,7 @@ impl ToolRuntime {
             Self::Tftp(server) => server.is_running(),
             Self::Ftp(server) => server.is_running(),
             Self::Http(server) => server.is_running(),
+            Self::Ssh(server) => server.is_running(),
         }
     }
 
@@ -200,6 +215,7 @@ impl ToolRuntime {
             Self::Tftp(server) => server.stop(),
             Self::Ftp(server) => server.stop(),
             Self::Http(server) => server.stop(),
+            Self::Ssh(server) => server.stop(),
         }
     }
 }
@@ -276,6 +292,16 @@ impl NetworkToolRegistry {
                     },
                 )
             }
+            NetworkToolKind::Ssh => SshServer::start(
+                settings.ssh.clone(),
+                self.events.clone(),
+                Arc::clone(&transfers),
+                generation,
+            )
+            .map(|server| {
+                let addr = server.local_addr();
+                (ToolRuntime::Ssh(server), addr)
+            }),
         };
         match started {
             Ok((runtime, addr)) => {

@@ -81,6 +81,13 @@ pub enum NetworkToolEvent {
         generation: u64,
         message: String,
     },
+    /// The SSH listener's host key fingerprint, so clients can be asked to
+    /// verify it against something the user has actually seen.
+    HostKey {
+        kind: NetworkToolKind,
+        generation: u64,
+        fingerprint: String,
+    },
 }
 
 impl NetworkToolEvent {
@@ -100,6 +107,9 @@ impl NetworkToolEvent {
                 kind, generation, ..
             }
             | Self::Failed {
+                kind, generation, ..
+            }
+            | Self::HostKey {
                 kind, generation, ..
             } => (*kind, *generation),
         }

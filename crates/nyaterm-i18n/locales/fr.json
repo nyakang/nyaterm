@@ -2477,7 +2477,49 @@
     "ungroupedConnections": "Non groupé"
   },
   "networktools": {
-    "hostScan": {
+    "ssh": {
+      "title": "Serveur SSH / SFTP",
+      "shortName": "SSH",
+      "description": "Expose une session de terminal et un dossier SFTP restreint via SSH",
+      "section": {
+        "login": "Connexion",
+        "capabilities": "Capacités"
+      },
+      "field": {
+        "username": "Nom d'utilisateur",
+        "password": "Mot de passe",
+        "authorizedKeys": "Fichier de clés publiques",
+        "shellProgram": "Programme de shell",
+        "allowShell": "Autoriser le terminal interactif",
+        "allowSftp": "Autoriser SFTP",
+        "idleTimeout": "Délai d'inactivité (secondes)",
+        "connections": "Connexions maximales",
+        "keepalive": "Intervalle de keepalive (secondes)",
+        "authAttempts": "Tentatives d'authentification",
+        "hostKey": "Clé d'hôte"
+      },
+      "hint": {
+        "username": "Le seul compte avec lequel un client peut se connecter",
+        "password": "Laisser vide conserve le mot de passe enregistré",
+        "passwordUnset": "Aucun mot de passe",
+        "passwordStored": "Mot de passe enregistré",
+        "authorizedKeys": "Facultatif : fichier authorized_keys OpenSSH pour la connexion par clé",
+        "shell": "Une session de terminal démarre un terminal local sur cet appareil",
+        "sftp": "L'accès aux fichiers reste dans le dossier partagé",
+        "hostKey": "Empreinte que les clients doivent vérifier",
+        "firewall": "Le port 22 exige généralement des droits administrateur et peut déjà être utilisé par le serveur SSH du système"
+      },
+      "error": {
+        "capability": "Activez le terminal interactif ou SFTP, sinon le service est inutilisable",
+        "timeout": "Le délai d'E/S doit être compris entre 1 et 255 secondes",
+        "idleTimeout": "Le délai d'inactivité doit être d'au moins 1 seconde",
+        "maxConnections": "Utilisez entre 1 et %{max} connexions",
+        "keepalive": "Le keepalive doit être compris entre 0 et 3600 secondes",
+        "authAttempts": "Utilisez entre 1 et 10 tentatives d'authentification",
+        "login": "Définissez un nom d'utilisateur et un mot de passe, ou un fichier de clés publiques",
+        "rootDirRequired": "SFTP nécessite un dossier partagé"
+      }
+    },    "hostScan": {
       "title": "Analyse réseau",
       "panel": {
         "open": "Analyse réseau",
