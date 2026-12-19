@@ -193,10 +193,12 @@ def test_failures(log: str, junit: Path | None) -> list[dict[str, str]]:
                     failures.append({"name": case.get("name", "unknown"), "kind": failure_kind(detail)})
                     break
         return failures
-    sections = re.split(r"^---- (.+?) stdout ----$", log, flags=re.M)
-    kinds = {name: failure_kind(body) for name, body in zip(sections[1::2], sections[2::2])}
-    return [{"name": name, "kind": kinds.get(name, "unknown")}
-            for name in re.findall(r"^test (.+) \.\.\. FAILED$", log, re.M)]
+    failed_names = re.findall(r"^test (.+) \.\.\. FAILED$", log, re.M)
+    failures = []
+    for name in failed_names:
+        section = re.search(rf"^---- {re.escape(name)} stdout ----\n(.*?)(?=^---- .+ stdout ----$|^test result:|^test .+ \.\.\. (?:ok|FAILED|ignored)$|\Z)", log, re.M | re.S)
+        failures.append({"name": name, "kind": failure_kind(section.group(1) if section else "")})
+    return failures
 
 
 def write_report(directory: Path, report: dict, environment: dict[str, str]) -> None:
