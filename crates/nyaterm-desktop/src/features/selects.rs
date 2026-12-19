@@ -459,6 +459,7 @@ impl NyaTermApp {
                 nyaterm_core::models::settings::TerminalWrapMode::from_compat_value(value),
                 cx,
             ),
+            "settings.terminal.local-shell-preset" => self.select_default_local_shell(value, cx),
             "settings.terminal.x11-mode" => {
                 self.set_x11_mode(nyaterm_core::x11::X11Mode::parse(value), cx)
             }

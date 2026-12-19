@@ -285,3 +285,95 @@ fn applying_a_draft_persists_word_separators() {
 
     assert_eq!(stored(&app, &mut cx), SEPARATORS);
 }
+
+#[test]
+fn local_shell_draft_validates_rolls_back_and_only_launches_committed_settings() {
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let app = app(&mut cx);
+    let (path, args) = app.update(&mut cx, |app, cx| {
+        app.begin_settings_draft(cx);
+        app.ensure_settings_tab_inputs(crate::models::SettingsTab::TerminalGeneral, cx);
+        app.on_select_changed("settings.terminal.local-shell-preset", Some("pwsh.exe"), cx);
+        let input = app
+            .existing_text_input("settings.terminal.local-shell")
+            .unwrap();
+        assert_eq!(input.read(cx).value(cx), "pwsh.exe");
+        (
+            input,
+            app.existing_text_input("settings.terminal.local-shell-args")
+                .unwrap(),
+        )
+    });
+    args.update(&mut cx, |_, cx| {
+        cx.emit(nyaterm_ui::NyaInputEvent::Changed("\"unterminated".into()))
+    });
+    cx.run_until_parked();
+    app.update(&mut cx, |app, cx| {
+        assert!(app.pending_settings_validation_error().is_some());
+        app.apply_settings_draft(false, cx);
+        assert!(app.settings_draft_dirty());
+        assert!(
+            app.temporary_local_config(None, None)
+                .unwrap()
+                .shell_path
+                .is_none()
+        );
+        app.cancel_settings(cx);
+        assert!(path.read(cx).value(cx).is_empty());
+        assert!(args.read(cx).value(cx).is_empty());
+        app.begin_settings_draft(cx);
+    });
+    path.update(&mut cx, |_, cx| {
+        cx.emit(nyaterm_ui::NyaInputEvent::Changed("wsl.exe".into()))
+    });
+    args.update(&mut cx, |_, cx| {
+        cx.emit(nyaterm_ui::NyaInputEvent::Changed(
+            r#"-d "Ubuntu Dev""#.into(),
+        ))
+    });
+    cx.run_until_parked();
+    app.update(&mut cx, |app, cx| {
+        assert!(app.pending_settings_validation_error().is_none());
+        assert!(
+            app.settings
+                .draft_dirty_domains()
+                .contains(&crate::features::settings::SettingsPersistenceDomain::Terminal)
+        );
+        app.apply_settings_draft(false, cx);
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        cx.run_until_parked();
+        if app.read_with(&cx, |app, _| !app.settings_draft_dirty()) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "local shell settings save did not finish"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    app.update(&mut cx, |app, _| {
+        let saved = app
+            .store_blocking_client()
+            .request_fn(nyaterm_store::StoreDomain::Settings, |store| {
+                store.load_app_settings_summary()
+            })
+            .unwrap();
+        assert_eq!(saved.default_local_shell, "wsl.exe");
+        let default = app.temporary_local_config(None, None).unwrap();
+        assert_eq!(default.shell_path.as_deref(), Some("wsl.exe"));
+        assert_eq!(default.shell_args, ["-d", "Ubuntu Dev"]);
+        let dir = r"D:\中文 Projects";
+        let custom = app
+            .temporary_local_config(Some("pwsh.exe".into()), Some(dir.into()))
+            .unwrap();
+        assert_eq!(custom.shell_path.as_deref(), Some("pwsh.exe"));
+        assert!(custom.shell_args.is_empty());
+        assert_eq!(
+            custom.working_dir.as_deref(),
+            Some(std::path::Path::new(dir))
+        );
+    });
+}

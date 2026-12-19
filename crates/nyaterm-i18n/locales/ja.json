@@ -3930,6 +3930,15 @@
     "connectionTypesSummary": "%{count} 種類を表示 · デフォルト: %{kind}",
     "basicPreferences": "基本設定",
     "windowConnectionBehavior": "ウィンドウと接続の動作",
+    "localTerminal": "ローカル端末",
+    "defaultLocalShell": "既定のローカルシェル",
+    "defaultLocalShellDesc": "このデバイスで新しく開くローカル端末に適用します。保存済みの接続には個別の設定を使用します。",
+    "localShellSystem": "システムの既定値",
+    "localShellCustom": "カスタム",
+    "localShellPath": "シェルのパス",
+    "localShellPathDesc": "プログラム名または実行ファイルのパスを入力します。空欄の場合はシステムの既定値を使用します。",
+    "localShellArgs": "シェルの起動引数",
+    "localShellArgsDesc": "例：-NoLogo、-d Ubuntu。--shell を指定した場合は無視されます。",
     "sessionBehavior": "セッションの動作",
     "cursorSettings": "カーソル",
     "fileTransferSettings": "ファイルとエディター",
@@ -6069,6 +6078,7 @@
     "commandPlaceholder": "tmux コマンド（例：resize-pane -Z）"
   },
   "externalOpen": {
+    "invalidShell": "--shell は --local と一緒に 1 回だけ使用し、プログラム名またはパスを指定してください。",
     "conflictingWindowOptions": "--new-window と --reuse-window は同時に指定できません。この呼び出しは実行されませんでした。",
     "queueFull": "外部接続リクエストが多すぎます。後で再試行してください。",
     "invalidUrl": "外部接続リクエストが拒否されました。パラメーターが無効か未対応です。",
