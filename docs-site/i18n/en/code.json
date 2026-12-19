@@ -59,11 +59,11 @@
   "功能展示": {
     "message": "Feature showcase"
   },
-  "查看文档": {
-    "message": "View docs"
+  "他们这么说": {
+    "message": "What users say"
   },
-  "开始使用 NyaTerm": {
-    "message": "Get started with NyaTerm"
+  "来自 GitHub Issues 和 Discussions 的用户原话。": {
+    "message": "Translated from GitHub issues and discussions."
   },
   "工作区": {
     "message": "Workspace"
@@ -79,24 +79,6 @@
   },
   "在侧边区域查看会话列表、文件和资源信息": {
     "message": "View session lists, files, and resource information in side panels"
-  },
-  "外观": {
-    "message": "Appearance"
-  },
-  "用背景图定制主窗口氛围": {
-    "message": "Customize the workspace mood with a background image"
-  },
-  "主窗口支持本地背景图，可在保留面板可读性的同时营造更个性化的工作区视觉效果。": {
-    "message": "The main window supports a local background image so you can create a more personal workspace look without sacrificing panel readability."
-  },
-  "使用本地图片作为主窗口的 Background Image": {
-    "message": "Use a local image as the main window Background Image"
-  },
-  "通过 cover、contain、stretch 和 tile 控制图片铺法": {
-    "message": "Control the image layout with cover, contain, stretch, and tile"
-  },
-  "分别调整 Image Opacity 和 Background Content Opacity": {
-    "message": "Adjust Image Opacity and Background Content Opacity separately"
   },
   "终端": {
     "message": "Terminal"
@@ -250,9 +232,6 @@
   },
   "除了终端、文件和认证，这些功能也在同一个工作区里。": {
     "message": "Beyond terminals, files, and authentication, these live in the same workspace too."
-  },
-  "查看主题与外观": {
-    "message": "Themes and appearance"
   },
   "不同会话类型的功能有什么区别？": {
     "message": "How do the session types differ?"

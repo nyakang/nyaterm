@@ -107,21 +107,6 @@
   text-align: left;
 }
 
-/* Near the end of a page a downward menu would run past the footer. Two columns
-   keep the upward one short enough to clear the navbar. Narrow layouts keep the
-   default, where the stacked footer leaves room below. */
-@media (min-width: 997px) {
-  .menuList.menuListAbove {
-    top: auto;
-    bottom: calc(100% + 0.5rem);
-    grid-template-columns: repeat(2, auto);
-  }
-
-  .menuListAbove .menuAll {
-    grid-column: 1 / -1;
-  }
-}
-
 [data-theme='dark'] .menuList {
   border-color: rgba(150, 163, 181, 0.22);
   background: #171c24;

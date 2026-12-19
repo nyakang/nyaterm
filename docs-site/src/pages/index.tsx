@@ -10,6 +10,7 @@ import Translate, {translate} from '@docusaurus/Translate';
 
 import DownloadButton from '@site/src/components/Download';
 import FeatureShowcase, {type ShowcaseFeature} from '@site/src/components/FeatureShowcase';
+import Testimonials from '@site/src/components/Testimonials';
 
 import styles from './index.module.css';
 
@@ -153,16 +154,13 @@ function CapabilityText({capability}: {capability: Capability}) {
 }
 
 function CapabilitySection() {
-  const monitoringShot = useBaseUrl('/img/home/monitoring-gpu.webp');
-
-  const featured: Capability = {
-    icon: 'monitor',
-    title: translate({message: '远程主机监控'}),
-    description: translate({message: '在 SSH 会话旁查看资源、NVIDIA GPU、Ascend NPU、进程和容器。'}),
-    to: '/docs/guide/remote-monitoring',
-  };
-
   const capabilities: Capability[] = [
+    {
+      icon: 'monitor',
+      title: translate({message: '远程主机监控'}),
+      description: translate({message: '在 SSH 会话旁查看资源、NVIDIA GPU、Ascend NPU、进程和容器。'}),
+      to: '/docs/guide/remote-monitoring',
+    },
     {
       icon: 'desktop',
       title: translate({message: '远程桌面'}),
@@ -220,69 +218,11 @@ function CapabilitySection() {
         </div>
 
         <div className={styles.capabilityGrid}>
-          <Link className={clsx(styles.capabilityCard, styles.capabilityFeatured)} to={featured.to}>
-            <span className={styles.capabilityShot}>
-              <img src={monitoringShot} alt="" width={1120} height={711} loading="lazy" decoding="async" />
-            </span>
-            <span className={styles.capabilityFeaturedText}>
-              <CapabilityText capability={featured} />
-            </span>
-          </Link>
           {capabilities.map((capability) => (
             <Link key={capability.to} className={styles.capabilityCard} to={capability.to}>
               <CapabilityText capability={capability} />
             </Link>
           ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function AppearanceSection() {
-  const coverLight = useBaseUrl('/img/home/cover-light.webp');
-  const coverDark = useBaseUrl('/img/home/cover-dark.webp');
-  const title = translate({message: '用背景图定制主窗口氛围'});
-
-  const bullets = [
-    translate({message: '使用本地图片作为主窗口的 Background Image'}),
-    translate({message: '通过 cover、contain、stretch 和 tile 控制图片铺法'}),
-    translate({message: '分别调整 Image Opacity 和 Background Content Opacity'}),
-  ];
-
-  return (
-    <section className={clsx(styles.section, styles.sectionTinted)}>
-      <div className="container">
-        <div className={styles.appearance}>
-          <div className={styles.appearanceShot}>
-            <ThemedImage
-              sources={{light: coverLight, dark: coverDark}}
-              alt={title}
-              width={1920}
-              height={1030}
-              loading="lazy"
-              decoding="async"
-            />
-          </div>
-          <div>
-            <span className={styles.sectionEyebrow}>
-              <Translate>外观</Translate>
-            </span>
-            <Heading as="h2" className={styles.appearanceTitle}>
-              {title}
-            </Heading>
-            <p className={styles.sectionDescription}>
-              <Translate>主窗口支持本地背景图，可在保留面板可读性的同时营造更个性化的工作区视觉效果。</Translate>
-            </p>
-            <ul className={styles.appearanceList}>
-              {bullets.map((bullet) => (
-                <li key={bullet}>{bullet}</li>
-              ))}
-            </ul>
-            <Link className={styles.inlineLink} to="/docs/guide/themes">
-              <Translate>查看主题与外观</Translate>
-            </Link>
-          </div>
         </div>
       </div>
     </section>
@@ -342,7 +282,7 @@ function FaqSection() {
   ];
 
   return (
-    <section className={styles.section}>
+    <section className={clsx(styles.section, styles.sectionTinted)}>
       <div className="container">
         <div className={styles.sectionHeading}>
           <Heading as="h2" className={styles.sectionTitle}>
@@ -372,24 +312,20 @@ function FaqSection() {
   );
 }
 
-function GetStartedSection() {
+function TestimonialSection() {
   return (
-    <section className={clsx(styles.section, styles.sectionTinted)}>
+    <section className={styles.section}>
       <div className="container">
-        <div className={styles.getStarted}>
+        <div className={styles.sectionHeading}>
           <Heading as="h2" className={styles.sectionTitle}>
-            <Translate>开始使用 NyaTerm</Translate>
+            <Translate>他们这么说</Translate>
           </Heading>
           <p className={styles.sectionDescription}>
-            <Translate>适用于 Windows、macOS 和 Linux。</Translate>
+            <Translate>来自 GitHub Issues 和 Discussions 的用户原话。</Translate>
           </p>
-          <div className={styles.getStartedButtons}>
-            <DownloadButton menuAbove />
-            <Link className={clsx('button button--lg', styles.secondaryButton)} to="/docs/">
-              <Translate>查看文档</Translate>
-            </Link>
-          </div>
         </div>
+
+        <Testimonials />
       </div>
     </section>
   );
@@ -472,9 +408,8 @@ export default function Home(): React.ReactElement {
       <main>
         <FeatureShowcase id="features" heading={translate({message: '功能展示'})} features={features} />
         <CapabilitySection />
-        <AppearanceSection />
         <FaqSection />
-        <GetStartedSection />
+        <TestimonialSection />
       </main>
     </Layout>
   );
