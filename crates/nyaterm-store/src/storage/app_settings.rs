@@ -776,6 +776,7 @@ impl ConnectionStore {
                 true,
             ),
             minimize_to_tray: json_bool(&value, &["general", "minimize_to_tray"], false),
+            launch_at_login: json_bool(&value, &["general", "launch_at_login"], false),
             confirm_on_close: json_bool(&value, &["general", "confirm_on_close"], true),
             action_layouts: json_path(&value, &["general", "action_layouts"])
                 .cloned()
@@ -1986,6 +1987,11 @@ impl ConnectionStore {
             &mut value,
             &["general", "minimize_to_tray"],
             serde_json::Value::Bool(settings.minimize_to_tray),
+        );
+        set_nested_json_value(
+            &mut value,
+            &["general", "launch_at_login"],
+            serde_json::Value::Bool(settings.launch_at_login),
         );
         set_nested_json_value(
             &mut value,

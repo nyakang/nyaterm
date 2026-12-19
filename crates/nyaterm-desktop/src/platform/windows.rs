@@ -1,4 +1,5 @@
 use std::ffi::c_void;
+use std::path::Path;
 use std::sync::Once;
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
@@ -11,6 +12,10 @@ use windows_sys::Win32::System::Power::{
     DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, HPOWERNOTIFY, PowerRegisterSuspendResumeNotification,
     PowerUnregisterSuspendResumeNotification,
 };
+use windows_sys::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WOW64_64KEY, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ,
+    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW,
+};
 use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DEVICE_NOTIFY_CALLBACK, FLASHW_ALL, FLASHW_STOP, FLASHW_TIMERNOFG, FLASHWINFO,
@@ -19,6 +24,139 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows_sys::core::{s, w};
 
 use super::SystemPowerEvent;
+
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+struct RegistryKey(HKEY);
+
+impl Drop for RegistryKey {
+    fn drop(&mut self) {
+        // SAFETY: the handle is returned by a successful registry open/create
+        // call and is closed exactly once here.
+        unsafe { RegCloseKey(self.0) };
+    }
+}
+
+fn wide(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(Some(0)).collect()
+}
+
+fn autostart_value_name() -> String {
+    format!(
+        "{}.autostart",
+        nyaterm_core::app_identity::AppFlavor::current().application_identifier()
+    )
+}
+
+fn open_run_key(create: bool) -> std::io::Result<Option<RegistryKey>> {
+    let mut key = std::ptr::null_mut();
+    let access = KEY_READ | KEY_WRITE | KEY_WOW64_64KEY;
+    let status = if create {
+        // SAFETY: all pointers reference nul-terminated buffers or valid output
+        // storage for the duration of the call.
+        unsafe {
+            RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                wide(RUN_KEY).as_ptr(),
+                0,
+                std::ptr::null(),
+                REG_OPTION_NON_VOLATILE,
+                access,
+                std::ptr::null(),
+                &mut key,
+                std::ptr::null_mut(),
+            )
+        }
+    } else {
+        // SAFETY: all pointers reference nul-terminated buffers or valid output
+        // storage for the duration of the call.
+        unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                wide(RUN_KEY).as_ptr(),
+                0,
+                access,
+                &mut key,
+            )
+        }
+    };
+
+    if status == windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND && !create {
+        return Ok(None);
+    }
+    if status != windows_sys::Win32::Foundation::ERROR_SUCCESS {
+        return Err(std::io::Error::from_raw_os_error(status as i32));
+    }
+    Ok(Some(RegistryKey(key)))
+}
+
+fn startup_command(executable: &Path) -> String {
+    // Windows executable paths cannot contain a double quote, so quoting the
+    // complete path is sufficient for the Run key command line.
+    format!("\"{}\"", executable.display())
+}
+
+fn set_launch_at_login_for(executable: &Path, enabled: bool) -> std::io::Result<()> {
+    let value_name = wide(&autostart_value_name());
+    if enabled {
+        let Some(key) = open_run_key(true)? else {
+            return Err(std::io::Error::other("could not open Windows startup key"));
+        };
+        let value = wide(&startup_command(executable));
+        // SAFETY: the registry key and UTF-16 buffers remain valid for the call.
+        let status = unsafe {
+            RegSetValueExW(
+                key.0,
+                value_name.as_ptr(),
+                0,
+                REG_SZ,
+                value.as_ptr().cast(),
+                (value.len() * std::mem::size_of::<u16>()) as u32,
+            )
+        };
+        if status != windows_sys::Win32::Foundation::ERROR_SUCCESS {
+            return Err(std::io::Error::from_raw_os_error(status as i32));
+        }
+        return Ok(());
+    }
+
+    let Some(key) = open_run_key(false)? else {
+        return Ok(());
+    };
+    // SAFETY: the registry key and UTF-16 value name remain valid for the call.
+    let status = unsafe { RegDeleteValueW(key.0, value_name.as_ptr()) };
+    if status != windows_sys::Win32::Foundation::ERROR_SUCCESS
+        && status != windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND
+    {
+        return Err(std::io::Error::from_raw_os_error(status as i32));
+    }
+    Ok(())
+}
+
+pub(crate) fn set_launch_at_login(enabled: bool) -> std::io::Result<()> {
+    let executable = std::env::current_exe()?;
+    set_launch_at_login_for(&executable, enabled)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{autostart_value_name, startup_command};
+    use std::path::Path;
+
+    #[test]
+    fn startup_command_quotes_paths_with_spaces() {
+        assert_eq!(
+            startup_command(Path::new(r"C:\Program Files\NyaTerm\nyaterm.exe")),
+            r#""C:\Program Files\NyaTerm\nyaterm.exe""#
+        );
+    }
+
+    #[test]
+    fn autostart_value_name_is_scoped_to_this_application_flavor() {
+        assert!(autostart_value_name().ends_with(".autostart"));
+        assert!(autostart_value_name().starts_with("com.kang.nyaterm"));
+    }
+}
 
 static NATIVE_MENU_THEME_INIT: Once = Once::new();
 

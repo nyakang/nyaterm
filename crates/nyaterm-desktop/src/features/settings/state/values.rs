@@ -115,6 +115,9 @@ impl SettingsFeatureState {
     pub(in crate::features) fn toggle_minimize_to_tray(&mut self) {
         self.summary.minimize_to_tray = !self.summary.minimize_to_tray;
     }
+    pub(in crate::features) fn set_launch_at_login(&mut self, enabled: bool) {
+        self.summary.launch_at_login = enabled;
+    }
     pub(in crate::features) fn set_diagnostics_level(&mut self, level: &str) -> bool {
         let level = match level {
             "warn" | "debug" => level,

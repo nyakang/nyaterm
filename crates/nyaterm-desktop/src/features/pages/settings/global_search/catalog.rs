@@ -114,6 +114,9 @@ pub(super) fn build_index(locale: &str, settings: &AppSettingsSummary) -> Vec<Se
             if def.key == "settings.windowDecorations" && !cfg!(target_os = "linux") {
                 continue;
             }
+            if def.key == "settings.launchAtLogin" && !cfg!(windows) {
+                continue;
+            }
             if matches!(def.key, "settings.fontRendering" | "settings.fontSmoothing")
                 && !cfg!(target_os = "macos")
             {
@@ -1076,6 +1079,14 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         tab: SettingsTab::General,
         key: "settings.minimizeToTray",
         description: Some("settings.minimizeToTrayDesc"),
+        parent: "settings.windowConnectionBehavior",
+        anchor: None,
+        aliases: "",
+    },
+    Definition {
+        tab: SettingsTab::General,
+        key: "settings.launchAtLogin",
+        description: Some("settings.launchAtLoginDesc"),
         parent: "settings.windowConnectionBehavior",
         anchor: None,
         aliases: "",
