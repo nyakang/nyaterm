@@ -320,9 +320,6 @@ function TestimonialSection() {
           <Heading as="h2" className={styles.sectionTitle}>
             <Translate>他们这么说</Translate>
           </Heading>
-          <p className={styles.sectionDescription}>
-            <Translate>来自 GitHub Issues 和 Discussions 的用户原话。</Translate>
-          </p>
         </div>
 
         <Testimonials />
