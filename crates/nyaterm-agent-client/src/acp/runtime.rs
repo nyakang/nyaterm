@@ -160,6 +160,15 @@ fn run_resolved(
                 .map_err(|_| AgentError::Configuration("Invalid Agent workspace"))?
         }
     };
+    // Keep the canonical spelling in saved session bindings, even when Codex
+    // needs a Win32 path for config discovery and ACP project trust.
+    let binding_cwd = cwd.to_string_lossy().into_owned();
+    #[cfg(windows)]
+    let cwd = if profile.strategy.0 == "codex" {
+        std::path::PathBuf::from(super::codex_policy::windows_path(&binding_cwd)?)
+    } else {
+        cwd
+    };
     let codex_launch = if profile.strategy.0 == "codex" {
         Some(super::codex_policy::CodexLaunch::prepare(
             profile,
@@ -247,13 +256,12 @@ fn run_resolved(
     let prompt_started = Arc::new(AtomicBool::new(false));
     let exchange_prompt_started = prompt_started.clone();
     let profile = profile.clone();
-    let cwd = cwd.to_string_lossy().into_owned();
-    let server = helper.map(|helper| {
+    let setup = helper.map(|helper| {
         let mut server = policy::mcp_server(helper, &mcp_environment);
         if profile.strategy.0 == "codex" {
             server["name"] = json!(super::codex_policy::SERVER_NAME);
         }
-        server
+        json!({"cwd":cwd.to_string_lossy(), "mcpServers":[server], "_meta":policy::session_metadata(&profile)})
     });
     let codex_permissions = Arc::new(Mutex::new(super::policy::CodexPermissions::default()));
     let notify_permissions = codex_permissions.clone();
@@ -338,8 +346,8 @@ fn run_resolved(
                     &connection,
                     &profile,
                     operation,
-                    &cwd,
-                    server,
+                    &binding_cwd,
+                    setup,
                     event_tx,
                     shared_session,
                     exchange_prompt_started,
@@ -490,8 +498,8 @@ async fn exchange(
     peer: &ConnectionTo<Agent>,
     profile: &ExternalAgentProfile,
     operation: AgentOperation,
-    cwd: &str,
-    server: Option<Value>,
+    binding_cwd: &str,
+    setup: Option<Value>,
     mut events: futures::channel::mpsc::Sender<AgentEvent>,
     active_session: Arc<Mutex<Option<String>>>,
     prompt_started: Arc<AtomicBool>,
@@ -616,7 +624,7 @@ async fn exchange(
             "attachment history exceeds ACP message limit; start a new conversation",
         ));
     }
-    let server = server.ok_or(AgentError::Configuration("NyaTerm MCP is required"))?;
+    let mut setup = setup.ok_or(AgentError::Configuration("NyaTerm MCP is required"))?;
     // Private-protocol histories have no evidence of strict launch policy. Preserve them
     // as readable transcripts and require an explicit new conversation from their text.
     if legacy_session_id.is_some() {
@@ -625,15 +633,13 @@ async fn exchange(
 
     if binding
         .as_ref()
-        .is_some_and(|binding| !binding.can_resume(profile, cwd))
+        .is_some_and(|binding| !binding.can_resume(profile, binding_cwd))
     {
         return Err(AgentError::Resume);
     }
     let existing = binding
         .map(|binding| binding.external_id)
         .or(legacy_session_id);
-    let mut setup =
-        json!({"cwd":cwd, "mcpServers":[server], "_meta":policy::session_metadata(profile)});
     let (session_id, options) = if let Some(id) = existing {
         setup["sessionId"] = json!(id);
         // Publish no active session until restore succeeds, so replay cannot duplicate local history.
@@ -702,7 +708,7 @@ async fn exchange(
         profile_id: profile.id.clone(),
         protocol: "acp_v1".into(),
         external_id: session_id.clone(),
-        working_directory: cwd.into(),
+        working_directory: binding_cwd.into(),
         config_directory: profile.config_directory.clone(),
         source_session_id: None,
         revision: profile.revision,
