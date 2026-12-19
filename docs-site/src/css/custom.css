@@ -17,7 +17,9 @@
   --docusaurus-highlighted-code-line-bg: rgba(37, 99, 235, 0.08);
 }
 
-[data-theme='dark'] {
+/* Infima sets its dark palette on html[data-theme='dark']; match that
+ * specificity or the background and emphasis overrides below are ignored. */
+html[data-theme='dark'] {
   --ifm-color-primary: #7db7ff;
   --ifm-color-primary-dark: #5f9ff1;
   --ifm-color-primary-darker: #4b8ee1;
@@ -54,37 +56,44 @@ html {
 }
 
 .navbar__inner {
-  position: relative;
   gap: 1rem;
 }
 
-.navbar__items--left {
-  flex: 0 0 auto;
-}
-
 .navbar__center-link {
-  position: absolute;
-  top: 50%;
   font-weight: 600;
-  transform: translate(-50%, -50%);
-}
-
-.navbar__center-link--features {
-  left: calc(50% - 4rem);
-}
-
-.navbar__center-link--docs {
-  left: 50%;
-}
-
-.navbar__center-link--changelog {
-  left: calc(50% + 4rem);
 }
 
 .navbar__items--right {
-  flex: 1;
-  justify-content: flex-end;
   flex-wrap: nowrap;
+}
+
+/*
+ * Desktop: the brand, the center links and the right cluster share one grid so
+ * the links sit in the middle of the bar. The repeat count is the number of
+ * `navbar__center-link` items in docusaurus.config.ts. Equal outer tracks keep
+ * the group centered while both sides fit; when the right cluster needs more
+ * room the group slides left instead of being overlapped.
+ */
+@media (min-width: 997px) {
+  .navbar__inner {
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) repeat(4, auto) minmax(max-content, 1fr);
+    align-items: center;
+    gap: 0 0.5rem;
+  }
+
+  .navbar__items:not(.navbar__items--right) {
+    display: contents;
+  }
+
+  .navbar__brand {
+    justify-self: start;
+  }
+
+  .navbar__items--right {
+    justify-self: end;
+    padding-left: 0.5rem;
+  }
 }
 
 /* Keep each navbar item on a single line so trailing carets/icons (locale
@@ -95,18 +104,16 @@ html {
 }
 
 /*
- * The center links stay absolutely centered on all desktop widths. To avoid the
- * right-side cluster (locale / GitHub / theme / search) colliding with them as
- * the window narrows, the search box itself shrinks with the viewport: full
- * width above ~1200px, collapsing toward an icon-sized box near the 996px
- * mobile breakpoint.
+ * To leave the center links room as the window narrows, the search box shrinks
+ * with the viewport: full width above ~1400px, collapsing toward an icon-sized
+ * box near the 996px mobile breakpoint.
  */
 .navbar__search {
   position: relative;
 }
 
 .navbar__search-input {
-  width: clamp(2.5rem, calc(0.784 * 100vw - 741px), 12.5rem);
+  width: clamp(2.5rem, calc(0.5 * 100vw - 500px), 12.5rem);
   min-width: 0;
 }
 
@@ -128,7 +135,7 @@ html {
 
 /* Hide the "Ctrl K" hint once the search box starts shrinking, otherwise the
  * absolutely-positioned hint overflows out of the narrowed input. */
-@media (max-width: 1200px) {
+@media (max-width: 1400px) {
   [class*='searchHintContainer'] {
     display: none;
   }
@@ -140,10 +147,10 @@ html {
  * anchored to the right so it stays usable. The container keeps its collapsed
  * width so floating the input out of flow does not shift the sibling items.
  */
-@media (min-width: 997px) and (max-width: 1200px) {
+@media (min-width: 997px) and (max-width: 1400px) {
   .navbar__search {
     flex: 0 0 auto;
-    width: clamp(2.5rem, calc(0.784 * 100vw - 741px), 12.5rem);
+    width: clamp(2.5rem, calc(0.5 * 100vw - 500px), 12.5rem);
   }
 
   .navbar__search-input {
@@ -180,11 +187,6 @@ html {
 }
 
 @media (max-width: 996px) {
-  .navbar__center-link {
-    position: static;
-    transform: none;
-  }
-
   /* Restore the full search box in the mobile drawer where width is ample. */
   .navbar__search-input {
     width: 100%;

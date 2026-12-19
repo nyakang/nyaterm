@@ -1,0 +1,48 @@
+.hero {
+  padding: 3.75rem 0 2.5rem;
+  background:
+    linear-gradient(180deg, rgba(37, 99, 235, 0.06) 0%, rgba(37, 99, 235, 0) 70%),
+    linear-gradient(180deg, #f8fbff 0%, #ffffff 100%);
+}
+
+[data-theme='dark'] .hero {
+  background:
+    linear-gradient(180deg, rgba(125, 183, 255, 0.08) 0%, rgba(125, 183, 255, 0) 64%),
+    linear-gradient(180deg, #101721 0%, #11151c 100%);
+}
+
+.inner {
+  max-width: 46rem;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.eyebrow {
+  display: inline-block;
+  margin-bottom: 0.75rem;
+  color: var(--ifm-color-primary);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.title {
+  margin-bottom: 0.9rem;
+  font-size: clamp(2.1rem, 4.4vw, 3rem);
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.description {
+  margin: 0 auto;
+  max-width: 42rem;
+  color: var(--ifm-color-emphasis-700);
+  line-height: 1.75;
+  text-wrap: pretty;
+}
+
+@media (max-width: 768px) {
+  .hero {
+    padding: 2.75rem 0 1.75rem;
+  }
+}

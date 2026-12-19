@@ -1,34 +1,4 @@
 {
-  "安全高效的 SSH 连接": {
-    "message": "Secure & Fast SSH"
-  },
-  "基于 Rust russh 库构建，提供安全、高性能的 SSH 连接。支持密码和密钥认证、代理转发、TOFU 主机密钥验证。": {
-    "message": "Built on Rust's russh library for secure, high-performance SSH connections. Supports password and key authentication, proxy forwarding, and TOFU host key verification."
-  },
-  "集成 SFTP 文件管理": {
-    "message": "Integrated SFTP File Manager"
-  },
-  "内置文件浏览器，直接在侧边栏管理远程文件。支持上传、下载、重命名、权限修改等操作，传输进度实时可见。": {
-    "message": "Built-in file explorer to manage remote files directly from the sidebar. Supports upload, download, rename, permission changes, and real-time transfer progress."
-  },
-  "多标签终端界面": {
-    "message": "Multi-Tab Terminal"
-  },
-  "加密同步与备份": {
-    "message": "Encrypted Cloud Sync"
-  },
-  "通过 WebDAV 或 S3 兼容存储同步 NyaTerm 的可移植配置，并为连接、凭据和常用设置创建可恢复的加密备份快照。": {
-    "message": "Sync NyaTerm's portable configuration through WebDAV, S3-compatible storage, Gist, or drive providers."
-  },
-  "高度可定制": {
-    "message": "Highly Customizable"
-  },
-  "深色/浅色主题切换、可调整面板布局、快捷命令管理、多语言翻译、快捷键自定义，打造专属工作流。": {
-    "message": "Dark/light theme switching, resizable panel layouts, quick command management, multi-language translation, customizable shortcuts — build your own workflow."
-  },
-  "现代高性能 SSH 客户端": {
-    "message": "Modern, High-Performance SSH Client"
-  },
   "快速开始": {
     "message": "Get Started"
   },
@@ -58,21 +28,6 @@
   },
   "macOS Apple Silicon": {
     "message": "macOS Apple Silicon"
-  },
-  "NyaTerm 日间主题功能截图": {
-    "message": "NyaTerm feature screenshot in light theme"
-  },
-  "NyaTerm 夜间主题功能截图": {
-    "message": "NyaTerm feature screenshot in dark theme"
-  },
-  "产品截图预览": {
-    "message": "Product screenshot preview"
-  },
-  "NyaTerm 日间主题产品截图": {
-    "message": "NyaTerm product screenshot in light theme"
-  },
-  "NyaTerm 夜间主题产品截图": {
-    "message": "NyaTerm product screenshot in dark theme"
   },
   "SSH": {
     "message": "SSH"
@@ -124,30 +79,6 @@
   },
   "继续了解 NyaTerm": {
     "message": "Continue exploring NyaTerm"
-  },
-  "多种终端会话": {
-    "message": "Multiple session types"
-  },
-  "支持 SSH、本地 shell、Telnet 和串口会话，可在标签页和分屏中同时工作。": {
-    "message": "Supports SSH, local shell, Telnet, and serial sessions, with tabs and split layouts for simultaneous work."
-  },
-  "终端输出阅读": {
-    "message": "Terminal output readability"
-  },
-  "提供搜索、命令历史建议、时间戳、关键词高亮和大输出保护。": {
-    "message": "Provides search, command history suggestions, timestamps, keyword highlighting, and large-output protection."
-  },
-  "文件、认证与网络": {
-    "message": "Files, auth, and networking"
-  },
-  "包含 SFTP、OTP、代理、跳板机、端口转发和主机密钥校验。": {
-    "message": "Includes SFTP, OTP, proxies, jump hosts, port forwarding, and host key verification."
-  },
-  "配置同步与备份": {
-    "message": "Cloud config sync"
-  },
-  "可通过 WebDAV 或 S3 兼容存储保存加密配置快照。": {
-    "message": "Save encrypted configuration snapshots through WebDAV or S3-compatible storage."
   },
   "工作区": {
     "message": "Workspace"
@@ -254,9 +185,6 @@
   "支持 `.nya` 导入导出，并处理远端与本地版本冲突": {
     "message": "Supports `.nya` import/export and handles version conflicts between remote and local data"
   },
-  "加载预览中": {
-    "message": "Loading preview"
-  },
   "更新日志": {
     "message": "Changelog"
   },
@@ -277,5 +205,320 @@
   },
   "home.migrationV2": {
     "message": "Upgrading from 1.x to 2.0: read the manual migration guide for portable and MSI installations"
+  },
+  "Windows ARM64": {
+    "message": "Windows ARM64"
+  },
+  "Linux ARM64": {
+    "message": "Linux ARM64"
+  },
+  "NyaTerm 产品截图": {
+    "message": "NyaTerm product screenshot"
+  },
+  "远程桌面": {
+    "message": "Remote desktop"
+  },
+  "连接 Windows 主机和提供 RFB 服务的图形桌面，与终端共用标签页、分屏和已保存连接。": {
+    "message": "Connect to Windows hosts and to graphical desktops that serve RFB, sharing tabs, split panes, and saved connections with terminals."
+  },
+  "远程主机监控": {
+    "message": "Remote host monitoring"
+  },
+  "在 SSH 会话旁查看资源、NVIDIA GPU、Ascend NPU、进程和容器。": {
+    "message": "View resources, NVIDIA GPUs, Ascend NPUs, processes, and containers beside an SSH session."
+  },
+  "AI 助手": {
+    "message": "AI assistant"
+  },
+  "从终端上下文、选中文本或文件操作发起请求，提供 Ask 和 Agent 两种模式。": {
+    "message": "Start a request from terminal context, selected text, or a file operation, in either Ask or Agent mode."
+  },
+  "快捷命令": {
+    "message": "Quick commands"
+  },
+  "把常用命令保存成可复用动作，快速发送到当前终端。": {
+    "message": "Save frequent commands as reusable actions and send them to the current terminal."
+  },
+  "终端自动化": {
+    "message": "Terminal automation"
+  },
+  "用 NyaScript 调用连接、终端和凭据，运行交互式任务。": {
+    "message": "Use NyaScript to drive connections, terminals, and credentials for interactive tasks."
+  },
+  "终端内翻译": {
+    "message": "In-terminal translation"
+  },
+  "选中日志、报错或命令说明，用内置的多个翻译引擎直接翻译。": {
+    "message": "Select a log line, an error, or command help and translate it with one of the built-in translation engines."
+  },
+  "会话导入": {
+    "message": "Session import"
+  },
+  "从 Xshell、MobaXterm、WindTerm、SecureCRT、FinalShell 和 Termius 导入已有会话。": {
+    "message": "Import existing sessions from Xshell, MobaXterm, WindTerm, SecureCRT, FinalShell, and Termius."
+  },
+  "插件与组件": {
+    "message": "Plugins and components"
+  },
+  "按需安装远程桌面、Android、X11 等原生组件，并支持 WASM 扩展。": {
+    "message": "Install native components for remote desktop, Android, X11, and more on demand, with support for WASM extensions."
+  },
+  "更多功能": {
+    "message": "More features"
+  },
+  "除了终端、文件和认证，这些功能也在同一个工作区里。": {
+    "message": "Beyond terminals, files, and authentication, these live in the same workspace too."
+  },
+  "查看主题与外观": {
+    "message": "Themes and appearance"
+  },
+  "不同会话类型的功能有什么区别？": {
+    "message": "How do the session types differ?"
+  },
+  "SSH 功能最完整，支持 SFTP、OTP、资源监控、代理、跳板机和隧道；本地终端、Telnet 和串口只提供文本终端；RDP 和 VNC 是图形远程桌面，不提供文本终端能力。": {
+    "message": "SSH is the most complete, with SFTP, OTP, resource monitoring, proxies, jump hosts, and tunnels. Local shell, Telnet, and Serial provide a text terminal only. RDP and VNC are graphical remote desktops and have no text-terminal features."
+  },
+  "会话类型说明": {
+    "message": "Session types"
+  },
+  "RDP、VNC 这些功能需要另外安装吗？": {
+    "message": "Do features like RDP and VNC need a separate install?"
+  },
+  "内置 RDP、VNC、SPICE、Android 和 X11 Server 等功能由独立的原生组件提供。第一次用到时 NyaTerm 会询问是否下载，也可以提前在应用的“插件”中安装，或者下载离线包后从文件导入。": {
+    "message": "Built-in RDP, VNC, SPICE, Android, and the X11 Server are provided by separate native components. NyaTerm asks before downloading one the first time it is needed; you can also install it ahead of time under Plugins in the app, or download an offline package and import it from a file."
+  },
+  "查看插件与组件": {
+    "message": "Plugins and components"
+  },
+  "配置数据保存在哪里？": {
+    "message": "Where is configuration data stored?"
+  },
+  "安装模式下主要数据默认保存在 {file}；便携模式使用程序旁 {directory} 下的配置数据。其中包括设置、连接、密钥、OTP、隧道、代理和历史等本地内容。": {
+    "message": "In installed mode, most data is stored in {file} by default; portable mode uses the configuration data under {directory} next to the program. That covers local content such as settings, connections, keys, OTP entries, tunnels, proxies, and history."
+  },
+  "同步与备份说明": {
+    "message": "Sync and backup"
+  },
+  "忘记主密码怎么办？": {
+    "message": "What if I forget the master password?"
+  },
+  "目前没有内建的找回主密码流程。无法提供正确密码时，受主密码保护的敏感配置将无法按原方式继续使用，锁屏解锁、云同步和 .nya 配置导入导出也会受影响。": {
+    "message": "There is currently no built-in way to recover a master password. Without the correct password, sensitive configuration protected by it can no longer be used as before, and lock-screen unlock, cloud sync, and .nya import and export are affected as well."
+  },
+  "安全说明": {
+    "message": "Security"
+  },
+  "常见问题": {
+    "message": "FAQ"
+  },
+  "查看全部常见问题": {
+    "message": "See all questions"
+  },
+  "设备": {
+    "message": "Devices"
+  },
+  "图形应用": {
+    "message": "Graphical apps"
+  },
+  "内置 RDP": {
+    "message": "Built-in RDP"
+  },
+  "跨平台独立远程桌面引擎（IronRDP）。": {
+    "message": "Cross-platform standalone remote desktop engine (IronRDP)."
+  },
+  "Windows 上也可以改用系统自带的 Windows Native RDP，无需安装此组件。": {
+    "message": "On Windows you can use the system-provided Windows Native RDP instead, which does not need this component."
+  },
+  "RDP 使用说明": {
+    "message": "RDP guide"
+  },
+  "RFB 图形远程桌面连接与剪贴板同步。": {
+    "message": "RFB graphical remote desktop connections with clipboard sync."
+  },
+  "VNC 使用说明": {
+    "message": "VNC guide"
+  },
+  "QEMU / Proxmox 虚拟机图形桌面协议。": {
+    "message": "Graphical desktop protocol for QEMU / Proxmox virtual machines."
+  },
+  "ADB 设备投屏与交互控制（scrcpy）。": {
+    "message": "Screen mirroring and interactive control of ADB devices (scrcpy)."
+  },
+  "组件内含 ADB、投屏 helper 和 FFmpeg。": {
+    "message": "The component bundles ADB, the mirroring helper, and FFmpeg."
+  },
+  "无需 USB 调试的 USB 文件浏览与传输。": {
+    "message": "Browse and transfer files over USB without USB debugging."
+  },
+  "SSH 远程图形应用显示支持。": {
+    "message": "Display support for remote graphical applications over SSH."
+  },
+  "仅用于 Windows x64（VcXsrv）；macOS 使用自行安装的 XQuartz，Linux 复用当前桌面的 X 服务。": {
+    "message": "Windows x64 only (VcXsrv). macOS uses an XQuartz you install yourself, and Linux reuses the X server of the current desktop."
+  },
+  "SSH 连接说明": {
+    "message": "SSH connection guide"
+  },
+  "浏览器": {
+    "message": "Browser"
+  },
+  "隔离运行的内嵌浏览器组件。": {
+    "message": "An embedded browser component that runs in isolation."
+  },
+  "访问指定网站": {
+    "message": "Access specific websites"
+  },
+  "读取本地目录": {
+    "message": "Read local directories"
+  },
+  "写入本地目录": {
+    "message": "Write local directories"
+  },
+  "读取远程文件": {
+    "message": "Read remote files"
+  },
+  "写入远程文件": {
+    "message": "Write remote files"
+  },
+  "查看连接列表": {
+    "message": "View the connection list"
+  },
+  "读取终端内容": {
+    "message": "Read terminal content"
+  },
+  "向终端输入": {
+    "message": "Send input to a terminal"
+  },
+  "执行远程命令": {
+    "message": "Run remote commands"
+  },
+  "启动本地程序": {
+    "message": "Launch local programs"
+  },
+  "保存插件设置": {
+    "message": "Store plugin settings"
+  },
+  "显示工具面板": {
+    "message": "Show a tool panel"
+  },
+  "最新版本": {
+    "message": "Latest version"
+  },
+  "读取中…": {
+    "message": "Loading…"
+  },
+  "请在应用内查看": {
+    "message": "See in the app"
+  },
+  "平台": {
+    "message": "Platforms"
+  },
+  "适用的 NyaTerm 版本": {
+    "message": "Compatible NyaTerm versions"
+  },
+  "离线安装包": {
+    "message": "Offline packages"
+  },
+  "正在读取官方扩展目录…": {
+    "message": "Loading the official extension catalog…"
+  },
+  "暂时无法读取官方扩展目录，请在应用的“发现”中查看。": {
+    "message": "The official extension catalog cannot be loaded right now. Check Discover in the app instead."
+  },
+  "官方扩展目录目前还没有上架扩展。目录更新后，这里和应用内的“发现”会同步显示。": {
+    "message": "The official catalog has no published extensions yet. Once it is updated, they will appear here and under Discover in the app."
+  },
+  "发布者": {
+    "message": "Publisher"
+  },
+  "在应用内安装": {
+    "message": "Install in the app"
+  },
+  "打开应用中的“插件”，在“官方组件”里选择需要的组件并安装，可以查看下载进度或随时取消。": {
+    "message": "Open Plugins in the app, pick the component you need under Official Components, and install it. You can watch the download progress or cancel at any time."
+  },
+  "或者等到用时再装": {
+    "message": "Or install when you need it"
+  },
+  "第一次使用需要组件的功能时，NyaTerm 会先询问是否下载；安装完成后继续刚才仍然有效的连接。": {
+    "message": "The first time you use a feature that needs a component, NyaTerm asks before downloading it, then resumes the connection you started if it is still valid."
+  },
+  "离线环境": {
+    "message": "Offline environments"
+  },
+  "在能联网的设备上下载与目标平台对应的组件 ZIP，再用“从文件导入组件”安装。应用会校验官方签名，校验失败的包不会被安装。": {
+    "message": "Download the component ZIP for the target platform on a connected device, then install it with Import Component from File. The app verifies the official signature and refuses packages that fail the check."
+  },
+  "插件": {
+    "message": "Plugins"
+  },
+  "NyaTerm 的官方原生组件与 WASM 扩展：按需安装、签名校验、按范围授权": {
+    "message": "Official native components and WASM extensions for NyaTerm: installed on demand, signature-verified, and authorized per scope"
+  },
+  "需要时再安装的组件与扩展": {
+    "message": "Components and extensions, installed when you need them"
+  },
+  "NyaTerm 的主安装包只包含应用本身和 MCP helper。远程桌面、Android、X11 和浏览器等能力以官方签名的原生组件提供，按需安装；WASM 扩展则在受限的权限范围内为工作区增加新动作。": {
+    "message": "The main NyaTerm installer contains only the application and the MCP helper. Remote desktop, Android, X11, and the browser are delivered as officially signed native components that you install on demand, while WASM extensions add new actions to the workspace within a restricted set of permissions."
+  },
+  "官方原生组件": {
+    "message": "Official native components"
+  },
+  "每个组件独立发布和更新，与应用版本解耦。兼容的已安装版本会在应用升级后保留，更新由你手动执行，也可以回退到上一个组件版本。": {
+    "message": "Each component is released and updated on its own, independent of the application version. A compatible installed version is kept when the app is upgraded; you update it manually and can roll back to the previous component version."
+  },
+  "暂时无法读取组件版本信息，上面显示的是固定说明；实际可用版本以应用内的“插件”为准。": {
+    "message": "Component version information cannot be loaded right now, so the cards above show fixed descriptions. Plugins in the app lists the versions that are actually available."
+  },
+  "安装文档中的“按需安装原生组件”": {
+    "message": "“Installing native components on demand” in the installation guide"
+  },
+  "WASM 扩展": {
+    "message": "WASM extensions"
+  },
+  "扩展使用 v2 清单声明自己需要的能力。每项能力都要由你针对具体范围授权，例如某个网站、某个目录、某个本地程序或某条连接，并且可以随时撤销。官方目录中的发布包带有独立签名，安装前会校验。": {
+    "message": "An extension declares the capabilities it needs in a v2 manifest. You grant each capability for a specific scope, such as one website, one directory, one local program, or one connection, and can revoke it at any time. Packages in the official catalog carry a detached signature that is verified before installation."
+  },
+  "扩展可以申请的能力": {
+    "message": "Capabilities an extension can request"
+  },
+  "开发与提交扩展": {
+    "message": "Developing and submitting extensions"
+  },
+  "扩展目录、提交记录和签名工具都在独立的 nyaterm-plugins 仓库中维护。应用内的“插件”也支持从文件安装和注册开发目录，便于本地调试。": {
+    "message": "The extension catalog, submission records, and signing tools are maintained in the separate nyaterm-plugins repository. Plugins in the app can also install from a file and register a development directory for local debugging."
+  },
+  "提交指南": {
+    "message": "Submission guide"
+  },
+  "信任与吊销说明": {
+    "message": "Trust and revocation"
+  },
+  "未发布": {
+    "message": "Unreleased"
+  },
+  "版本列表": {
+    "message": "Releases"
+  },
+  "跳转到版本": {
+    "message": "Jump to release"
+  },
+  "最新": {
+    "message": "Latest"
+  },
+  "预发布": {
+    "message": "Pre-release"
+  },
+  "本版内容": {
+    "message": "In this release"
+  },
+  "GitHub 发布页": {
+    "message": "GitHub release"
+  },
+  "1.x 升级到 2.x 指南": {
+    "message": "1.x to 2.x migration guide"
+  },
+  "2.x 为原生 GPUI 桌面应用；1.x 记录对应早期 Tauri/WebView 实现（含历史 Web 测试版）。1.x 稳定版与 2.0.0 预览版曾并行开发；未发布部分记录最新版本标签之后的改动。": {
+    "message": "2.x is the native GPUI desktop application. 1.x entries describe the earlier Tauri/WebView implementation, including its historical web beta. The 1.x stable line and 2.0.0 previews were developed in parallel; Unreleased covers changes after the latest release tag."
   }
 }

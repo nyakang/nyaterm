@@ -1,0 +1,28 @@
+import React, {type ReactNode} from 'react';
+import Heading from '@theme/Heading';
+
+import styles from './styles.module.css';
+
+export default function PageHero({
+  eyebrow,
+  title,
+  children,
+}: {
+  eyebrow: ReactNode;
+  title: ReactNode;
+  children: ReactNode;
+}): React.ReactElement {
+  return (
+    <header className={styles.hero}>
+      <div className="container">
+        <div className={styles.inner}>
+          <span className={styles.eyebrow}>{eyebrow}</span>
+          <Heading as="h1" className={styles.title}>
+            {title}
+          </Heading>
+          <p className={styles.description}>{children}</p>
+        </div>
+      </div>
+    </header>
+  );
+}

@@ -22,6 +22,8 @@ SITE = REPO_ROOT / "docs-site"
 ZH_ROOT = SITE / "docs"
 EN_ROOT = SITE / "i18n/en/docusaurus-plugin-content-docs/current"
 SIDEBARS = SITE / "sidebars.ts"
+EN_CHANGELOG = REPO_ROOT / "CHANGELOG.md"
+ZH_CHANGELOG = SITE / "i18n/CHANGELOG.zh-CN.md"
 
 # Authoring scaffolding that must not reach a published page. Each entry is a
 # (pattern, explanation) pair; the explanation is what the failure prints.
@@ -57,6 +59,44 @@ def headings(text: str) -> list[str]:
 
 def relative_docs(root: Path) -> set[str]:
     return {p.relative_to(root).as_posix() for p in root.rglob("*.md")}
+
+
+RELEASE = re.compile(r"^## \[([^\]]+)\]")
+
+
+def changelog_releases(path: Path) -> list[tuple[str, int]]:
+    """Each release in file order, with the number of `### ` sections it has."""
+    releases: list[tuple[str, int]] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        match = RELEASE.match(line)
+        if match:
+            releases.append((match.group(1), 0))
+        elif line.startswith("### ") and releases:
+            version, count = releases[-1]
+            releases[-1] = (version, count + 1)
+    return releases
+
+
+def changelog_failures() -> list[str]:
+    """The site publishes CHANGELOG.md in English and its mirror in Chinese;
+    a release added to only one of them would vanish from the other locale."""
+    en = changelog_releases(EN_CHANGELOG)
+    zh = changelog_releases(ZH_CHANGELOG)
+    en_name = EN_CHANGELOG.relative_to(REPO_ROOT).as_posix()
+    zh_name = ZH_CHANGELOG.relative_to(REPO_ROOT).as_posix()
+
+    en_versions = [version for version, _ in en]
+    zh_versions = [version for version, _ in zh]
+    if en_versions != zh_versions:
+        failures = [f"{zh_name}: release {v} is missing" for v in en_versions if v not in zh_versions]
+        failures += [f"{en_name}: release {v} is missing" for v in zh_versions if v not in en_versions]
+        return failures or [f"{zh_name}: releases are not in the same order as {en_name}"]
+
+    return [
+        f"changelog {version}: section count differs (en={en_count}, zh={zh_count})"
+        for (version, en_count), (_, zh_count) in zip(en, zh)
+        if en_count != zh_count
+    ]
 
 
 def main() -> int:
@@ -97,6 +137,8 @@ def main() -> int:
         doc_id = name[: -len(".md")]
         if doc_id not in referenced:
             failures.append(f"{name}: not referenced in sidebars.ts")
+
+    failures.extend(changelog_failures())
 
     if failures:
         print(f"docs-site checks failed ({len(failures)}):", file=sys.stderr)
