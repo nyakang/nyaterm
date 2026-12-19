@@ -577,6 +577,9 @@ fn conversation_panel_header_with_actions_body(
         actions,
         metrics,
     )
+    // Keep the conversation actions and floating close control on one row at 160px.
+    .px(px(8.))
+    .gap_x(px(4.))
 }
 #[inline(never)]
 fn panel_header_shell(
