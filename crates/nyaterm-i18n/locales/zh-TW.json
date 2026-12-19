@@ -956,6 +956,8 @@
     "quote": "引用",
     "reasoning": "推理過程",
     "recordHistory": "記錄 AI 對話歷史",
+    "terminalErrorDetection": "偵測終端錯誤輸出",
+    "terminalErrorDetectionDesc": "活動終端輸出符合常見錯誤訊息時顯示 AI 面板提示。",
     "redaction": "敏感資訊脫敏",
     "refreshModels": "重新整理模型清單",
     "rejectExecute": "跳過",

@@ -956,6 +956,8 @@
     "quote": "Citer",
     "reasoning": "Raisonnement",
     "recordHistory": "Enregistrer l'historique des conversations IA",
+    "terminalErrorDetection": "Détecter les erreurs du terminal",
+    "terminalErrorDetectionDesc": "Afficher une bannière dans le panneau IA lorsque la sortie du terminal actif correspond à des messages d’erreur courants.",
     "redaction": "Masquer les données sensibles",
     "refreshModels": "Actualiser la liste des modèles",
     "rejectExecute": "Ignorer",

@@ -956,6 +956,8 @@
     "quote": "引用",
     "reasoning": "推論",
     "recordHistory": "AI チャット履歴を記録",
+    "terminalErrorDetection": "ターミナルのエラー出力を検出",
+    "terminalErrorDetectionDesc": "アクティブなターミナル出力が一般的なエラーメッセージに一致したとき、AI パネルに通知を表示します。",
     "redaction": "機密データを秘匿",
     "refreshModels": "モデル一覧を更新",
     "rejectExecute": "スキップ",

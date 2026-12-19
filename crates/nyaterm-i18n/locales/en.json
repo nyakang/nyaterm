@@ -942,6 +942,8 @@
     "quote": "Quote",
     "reasoning": "Reasoning",
     "recordHistory": "Record AI chat history",
+    "terminalErrorDetection": "Detect terminal error output",
+    "terminalErrorDetectionDesc": "Show an AI panel banner when active terminal output matches common error messages.",
     "redaction": "Redact sensitive data",
     "refreshModels": "Refresh model list",
     "rejectExecute": "Skip",

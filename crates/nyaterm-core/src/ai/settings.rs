@@ -292,6 +292,7 @@ impl Default for AiSettings {
             redaction_enabled: true,
             allow_save_command: true,
             record_history: true,
+            terminal_error_detection_enabled: true,
             timeout_ms: default_timeout_ms(),
             request_user_agent: default_request_user_agent(),
             active_profile_id: default_active_profile_id(),

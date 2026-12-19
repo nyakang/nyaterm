@@ -454,6 +454,7 @@ forward_app_action!(
     toggle_ai_record_history,
     toggle_ai_agent_auto_match_skills,
     toggle_ai_redaction,
+    toggle_ai_terminal_error_detection,
     toggle_alt_as_meta,
     toggle_cloud_sync_auto_check,
     toggle_cloud_sync_auto_pull_remote_changes,

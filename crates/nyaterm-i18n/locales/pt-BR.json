@@ -942,6 +942,8 @@
     "quote": "Citação",
     "reasoning": "Raciocínio",
     "recordHistory": "Grave o histórico de bate-papo da IA",
+    "terminalErrorDetection": "Detectar erros do terminal",
+    "terminalErrorDetectionDesc": "Mostrar um aviso no painel de IA quando a saída do terminal ativo corresponder a mensagens de erro comuns.",
     "redaction": "Editar dados confidenciais",
     "refreshModels": "Atualizar lista de modelos",
     "rejectExecute": "Pular",

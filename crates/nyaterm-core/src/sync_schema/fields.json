@@ -531,6 +531,7 @@
       "redaction_enabled": "local",
       "allow_save_command": "local",
       "record_history": "local",
+      "terminal_error_detection_enabled": "local",
       "timeout_ms": "local",
       "request_user_agent": "local",
       "active_profile_id": "local",

@@ -994,7 +994,7 @@ impl NyaTermApp {
         data: &[u8],
         cx: &mut Context<Self>,
     ) {
-        if data.is_empty() {
+        if !self.ai.settings_config().terminal_error_detection_enabled || data.is_empty() {
             return;
         }
         let watched = self.session.active_id() == Some(session_id)
@@ -1093,6 +1093,44 @@ impl NyaTermApp {
         !self.xymodem_transfer_active(session_id)
             && self.zmodem_output_can_bypass_detector(session_id, data)
             && self.trzsz_output_can_bypass_detector(session_id, data)
+    }
+}
+
+#[cfg(test)]
+mod terminal_error_detection_tests {
+    use super::{ascii_word_present, terminal_output_has_error_keyword};
+    use crate::features::test_support::app_with_visible_local_session;
+    use gpui::{AppContext as _, TestAppContext};
+    use nyaterm_core::test_support::TestTempDir;
+
+    #[test]
+    fn detects_common_terminal_error_phrases() {
+        assert!(terminal_output_has_error_keyword("Permission denied"));
+        assert!(terminal_output_has_error_keyword("command failed"));
+        assert!(terminal_output_has_error_keyword("connection refused"));
+    }
+
+    #[test]
+    fn does_not_match_error_as_part_of_an_identifier() {
+        assert!(!ascii_word_present("error_code failed_task", "error"));
+        assert!(!ascii_word_present("error_code failed_task", "failed"));
+        assert!(terminal_output_has_error_keyword("request failed"));
+    }
+
+    #[test]
+    fn disabled_detection_does_not_create_an_error_banner() {
+        let root = TestTempDir::new("nyaterm-terminal-error-detection-disabled");
+        let mut cx = TestAppContext::single();
+        let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+        let app = app_with_visible_local_session(&mut cx, root.path(), "session");
+
+        cx.update_entity(&app, |app, cx| {
+            app.ai
+                .settings_config_mut()
+                .terminal_error_detection_enabled = false;
+            app.maybe_detect_ai_terminal_error("session", b"permission denied", cx);
+            assert!(app.ai.panel_detected_error().is_none());
+        });
     }
 }
 
