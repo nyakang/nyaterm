@@ -26,6 +26,32 @@
   gap: 1rem;
 }
 
+/* Seven components in category order: three remote desktop cards on the first
+   row, then the device and display pairs. */
+@media (min-width: 997px) {
+  .componentGrid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .componentGrid > * {
+    grid-column: span 3;
+  }
+
+  .componentGrid > :nth-child(-n + 3) {
+    grid-column: span 2;
+  }
+}
+
+@media (min-width: 1440px) {
+  .componentGrid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+
+  .componentGrid > :nth-child(-n + 3) {
+    grid-column: span 4;
+  }
+}
+
 .card {
   display: flex;
   flex-direction: column;
@@ -51,12 +77,16 @@
 .category {
   flex: none;
   padding: 0.1rem 0.55rem;
-  border: 1px solid var(--ifm-toc-border-color);
   border-radius: 999px;
-  color: var(--ifm-color-emphasis-700);
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--ifm-color-primary);
   font-size: 0.72rem;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.6;
+}
+
+[data-theme='dark'] .category {
+  background: rgba(125, 183, 255, 0.14);
 }
 
 .cardBody {

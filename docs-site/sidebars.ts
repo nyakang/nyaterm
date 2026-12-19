@@ -3,7 +3,6 @@ import type {SidebarsConfig} from '@docusaurus/plugin-content-docs';
 const sidebars: SidebarsConfig = {
   docs: [
     'intro',
-    'sponsor',
     {
       type: 'category',
       label: '快速开始',
@@ -15,26 +14,44 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: 'category',
-      label: '使用指南',
+      label: '连接与会话',
       items: [
         'guide/session-types',
         'guide/ssh-connection',
         'guide/rdp',
         'guide/vnc',
+        'guide/tunnels-and-proxy',
+      ],
+    },
+    {
+      type: 'category',
+      label: '终端与工作区',
+      items: [
         'guide/layout-and-workspace',
         'guide/terminal',
-        'guide/remote-monitoring',
         'guide/file-transfer',
+        'guide/remote-monitoring',
+        'guide/themes',
+        'guide/keyboard-shortcuts',
+      ],
+    },
+    {
+      type: 'category',
+      label: '效率与自动化',
+      items: [
         'guide/quick-commands',
         'guide/nyascript',
         'guide/ai-assistant',
-        'guide/tunnels-and-proxy',
+        'guide/translation',
+      ],
+    },
+    {
+      type: 'category',
+      label: '安全与同步',
+      items: [
         'guide/otp-and-auth',
         'guide/security',
-        'guide/themes',
-        'guide/translation',
         'guide/sync-and-backup',
-        'guide/keyboard-shortcuts',
       ],
     },
     {
@@ -49,6 +66,7 @@ const sidebars: SidebarsConfig = {
       ],
     },
     'faq',
+    'sponsor',
   ],
 };
 

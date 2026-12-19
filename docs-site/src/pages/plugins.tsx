@@ -1,4 +1,5 @@
 import React, {useEffect, useState} from 'react';
+import clsx from 'clsx';
 import Layout from '@theme/Layout';
 import Heading from '@theme/Heading';
 import Link from '@docusaurus/Link';
@@ -312,20 +313,14 @@ function ComponentCard({component, remote}: {component: NativeComponent; remote:
       {component.note ? <p className={styles.cardNote}>{component.note}</p> : null}
 
       <dl className={styles.facts}>
-        <div>
-          <dt>
-            <Translate>最新版本</Translate>
-          </dt>
-          <dd>
-            {latest ? (
-              `v${latest.version}`
-            ) : remote.status === 'loading' ? (
-              <Translate>读取中…</Translate>
-            ) : (
-              <Translate>请在应用内查看</Translate>
-            )}
-          </dd>
-        </div>
+        {latest || remote.status === 'loading' ? (
+          <div>
+            <dt>
+              <Translate>最新版本</Translate>
+            </dt>
+            <dd>{latest ? `v${latest.version}` : <Translate>读取中…</Translate>}</dd>
+          </div>
+        ) : null}
         <div>
           <dt>
             <Translate>平台</Translate>
@@ -454,7 +449,7 @@ export default function PluginsPage(): React.ReactElement {
     <Layout
       title={translate({message: '插件'})}
       description={translate({message: 'NyaTerm 的官方原生组件与 WASM 扩展：按需安装、签名校验、按范围授权'})}>
-      <PageHero eyebrow="Plugins" title={<Translate>需要时再安装的组件与扩展</Translate>}>
+      <PageHero eyebrow={<Translate>插件</Translate>} title={<Translate>需要时再安装的组件与扩展</Translate>}>
         <Translate>
           NyaTerm 的主安装包只包含应用本身和 MCP helper。远程桌面、Android、X11 和浏览器等能力以官方签名的原生组件提供，按需安装；WASM 扩展则在受限的权限范围内为工作区增加新动作。
         </Translate>
@@ -473,7 +468,7 @@ export default function PluginsPage(): React.ReactElement {
             </p>
           </div>
 
-          <div className={styles.grid}>
+          <div className={clsx(styles.grid, styles.componentGrid)}>
             {components.map((component) => (
               <ComponentCard key={component.id} component={component} remote={native} />
             ))}

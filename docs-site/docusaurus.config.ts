@@ -137,33 +137,7 @@ const config: Config = {
       style: 'dark',
       links: [
         {
-          title: '文档',
-          items: [
-            {
-              label: '快速开始',
-              to: '/docs/getting-started/installation',
-            },
-            {
-              label: '使用指南',
-              to: '/docs/guide/ssh-connection',
-            },
-          ],
-        },
-        {
-          title: '开发',
-          items: [
-            {
-              label: '架构说明',
-              to: '/docs/development/architecture',
-            },
-            {
-              label: '贡献指南',
-              to: '/docs/development/contributing',
-            },
-          ],
-        },
-        {
-          title: '更多',
+          title: '产品',
           items: [
             {
               label: '下载',
@@ -178,12 +152,50 @@ const config: Config = {
               to: '/changelog',
             },
             {
+              label: '赞助',
+              to: '/docs/sponsor',
+            },
+          ],
+        },
+        {
+          title: '文档',
+          items: [
+            {
+              label: '快速开始',
+              to: '/docs/getting-started/installation',
+            },
+            {
+              label: '使用指南',
+              to: '/docs/guide/ssh-connection',
+            },
+            {
+              label: '2.0 迁移指南',
+              to: '/docs/getting-started/migration-v2',
+            },
+            {
+              label: '常见问题',
+              to: '/docs/faq',
+            },
+          ],
+        },
+        {
+          title: '开发与社区',
+          items: [
+            {
               label: 'GitHub',
               href: 'https://github.com/nyakang/nyaterm',
             },
             {
               label: '问题反馈',
               href: 'https://github.com/nyakang/nyaterm/issues',
+            },
+            {
+              label: '贡献指南',
+              to: '/docs/development/contributing',
+            },
+            {
+              label: '架构说明',
+              to: '/docs/development/architecture',
             },
           ],
         },
@@ -192,7 +204,10 @@ const config: Config = {
     },
     prism: {
       theme: prismThemes.github,
-      darkTheme: prismThemes.dracula,
+      darkTheme: {
+        ...prismThemes.oneDark,
+        plain: {...prismThemes.oneDark.plain, backgroundColor: '#171c24'},
+      },
       additionalLanguages: ['rust', 'toml', 'bash', 'json'],
     },
   } satisfies Preset.ThemeConfig,

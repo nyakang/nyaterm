@@ -1,10 +1,11 @@
-import React, {type ReactNode} from 'react';
+import React, {useState, type ReactNode} from 'react';
 import clsx from 'clsx';
 import Layout from '@theme/Layout';
 import Heading from '@theme/Heading';
 import Link from '@docusaurus/Link';
 import Translate, {translate} from '@docusaurus/Translate';
 import useBaseUrl from '@docusaurus/useBaseUrl';
+import useIsBrowser from '@docusaurus/useIsBrowser';
 
 import PageHero from '@site/src/components/PageHero';
 import {
@@ -31,9 +32,34 @@ type PackageRow = {
 type Platform = {
   name: string;
   icon: string;
+  keyPrefix: string;
   rows: PackageRow[];
   notes: ReactNode[];
+  warning?: ReactNode;
 };
+
+function Command({children}: {children: string}) {
+  const [copied, setCopied] = useState(false);
+
+  const copy = () => {
+    navigator.clipboard?.writeText(children).then(
+      () => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1600);
+      },
+      () => {},
+    );
+  };
+
+  return (
+    <span className={styles.command}>
+      <code>{children}</code>
+      <button type="button" className={styles.copy} onClick={copy}>
+        {copied ? <Translate>已复制</Translate> : <Translate>复制</Translate>}
+      </button>
+    </span>
+  );
+}
 
 function HeroActions({release}: {release: Remote<LatestRelease>}) {
   const platformKey = useDetectedPlatform();
@@ -68,12 +94,20 @@ function HeroActions({release}: {release: Remote<LatestRelease>}) {
   );
 }
 
-function PlatformCard({platform, release}: {platform: Platform; release: Remote<LatestRelease>}) {
+function PlatformCard({
+  platform,
+  release,
+  current,
+}: {
+  platform: Platform;
+  release: Remote<LatestRelease>;
+  current: boolean;
+}) {
   const packages = release.status === 'ready' ? release.data.packages : undefined;
   const rows = packages ? platform.rows.filter((row) => packages[row.key]) : platform.rows;
 
   return (
-    <article className={styles.card}>
+    <article className={clsx(styles.card, current && styles.cardCurrent)}>
       <header className={styles.cardHead}>
         <span className={styles.osIcon}>
           <img src={useBaseUrl(platform.icon)} alt="" width={22} height={22} />
@@ -81,6 +115,11 @@ function PlatformCard({platform, release}: {platform: Platform; release: Remote<
         <Heading as="h2" className={styles.cardTitle}>
           {platform.name}
         </Heading>
+        {current && (
+          <span className={styles.currentBadge}>
+            <Translate>当前系统</Translate>
+          </span>
+        )}
       </header>
 
       <ul className={styles.rows}>
@@ -100,12 +139,17 @@ function PlatformCard({platform, release}: {platform: Platform; release: Remote<
           <li key={index}>{note}</li>
         ))}
       </ul>
+
+      {platform.warning && <p className={styles.warning}>{platform.warning}</p>}
     </article>
   );
 }
 
 export default function Download(): React.ReactElement {
   const release = useLatestRelease();
+  const detectedKey = useDetectedPlatform();
+  // The detected platform is only known in the browser; the server render marks none.
+  const platformKey = useIsBrowser() ? detectedKey : undefined;
 
   const installer = translate({message: '安装程序'});
   const msi = translate({message: 'MSI 安装包'});
@@ -118,6 +162,7 @@ export default function Download(): React.ReactElement {
     {
       name: 'Windows',
       icon: '/img/os/windows.svg',
+      keyPrefix: 'windows',
       rows: [
         {key: 'windows-x86_64', extension: '.exe', kind: installer, arch: 'x64'},
         {key: 'windows-aarch64', extension: '.exe', kind: installer, arch: 'ARM64'},
@@ -146,22 +191,26 @@ export default function Download(): React.ReactElement {
     {
       name: 'macOS',
       icon: '/img/os/apple.svg',
+      keyPrefix: 'darwin',
       rows: [
         {key: 'darwin-aarch64', extension: '.dmg', kind: diskImage, arch: 'Apple Silicon'},
         {key: 'darwin-x86_64', extension: '.dmg', kind: diskImage, arch: 'Intel'},
       ],
       notes: [
-        <Translate key="homebrew" values={{command: <code className={styles.command}>brew install nyakang/nyaterm/nyaterm</code>}}>
+        <Translate key="homebrew" values={{command: <Command>brew install nyakang/nyaterm/nyaterm</Command>}}>
           {'macOS 12 及以上。也可以用 Homebrew 安装：{command}'}
         </Translate>,
-        <Translate key="quarantine" values={{command: <code className={styles.command}>sudo xattr -cr /Applications/NyaTerm.app</code>}}>
-          {'应用尚未使用 Apple 开发者证书签名。如果系统提示已损坏或无法打开，请执行 {command}'}
-        </Translate>,
       ],
+      warning: (
+        <Translate values={{command: <Command>sudo xattr -cr /Applications/NyaTerm.app</Command>}}>
+          {'应用尚未使用 Apple 开发者证书签名。如果系统提示已损坏或无法打开，请执行 {command}'}
+        </Translate>
+      ),
     },
     {
       name: 'Linux',
       icon: '/img/os/linux.svg',
+      keyPrefix: 'linux',
       rows: [
         {key: 'linux-x86_64', extension: '.AppImage', kind: 'AppImage', arch: 'x64'},
         {key: 'linux-aarch64', extension: '.AppImage', kind: 'AppImage', arch: 'ARM64'},
@@ -197,7 +246,6 @@ export default function Download(): React.ReactElement {
       title={translate({message: '下载'})}
       description={translate({message: '下载适用于 Windows、macOS 和 Linux 的 NyaTerm 安装包'})}>
       <PageHero
-        eyebrow="Download"
         title={<Translate>下载 NyaTerm</Translate>}
         actions={<HeroActions release={release} />}>
         <Translate>适用于 Windows、macOS 和 Linux。</Translate>
@@ -206,7 +254,12 @@ export default function Download(): React.ReactElement {
       <main className={clsx('container', styles.page)}>
         <div className={styles.grid}>
           {platforms.map((platform) => (
-            <PlatformCard key={platform.name} platform={platform} release={release} />
+            <PlatformCard
+              key={platform.name}
+              platform={platform}
+              release={release}
+              current={platformKey?.startsWith(platform.keyPrefix) ?? false}
+            />
           ))}
         </div>
 
