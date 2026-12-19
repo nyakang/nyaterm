@@ -8,6 +8,7 @@ use std::io::Read;
 use std::path::Path;
 use thiserror::Error;
 
+pub mod dedupe;
 mod electerm;
 mod finalshell;
 pub mod mobaxterm;
