@@ -1,7 +1,7 @@
 # Changelog
 
 Notable changes are grouped by release tag. Unreleased entries, when present,
-cover changes after the latest tag, v2.1.4. Dates follow tagged commits;
+cover changes after the latest tag, v2.1.5. Dates follow tagged commits;
 a tag may exist before its GitHub Release is published.
 
 Version 2.x is the native GPUI desktop application. Version 1.x entries describe
@@ -11,6 +11,55 @@ are preserved from the original changelog and may retain historical release date
 
 The documentation site publishes the same releases in English and Simplified Chinese
 in `docs-site/src/data/changelogData.ts`; update both locations when preparing a release.
+
+## [2.1.5] - 2026-12-19
+
+### Added
+
+- **Network tools:** Add Ping sweep, network discovery and single-host port scan for connectivity and service status checks on authorized networks.
+- **Terminal:** Support unlimited scrollback via terminal settings.
+- **Terminal keyword highlighting:** Add automatic enhanced-regex fallback for look-around and backreferences, with a linear-only option (#1406).
+- **Command sending:** Add optional escape parsing for text sending and SSH, Mosh and ET post-login commands, including control characters and pauses; off by default, saved per tab or connection.
+- **RDP:** Add a per-connection Command/Control swap option on macOS (#1549).
+- **Security settings:** Add collapsible search in security tabs.
+
+### Fixed
+
+- **Embedded browser:** Fix page visibility in unfocused split panes, window visibility changes, overlays and tab drag previews; improve macOS keyboard focus and shortcuts, rejecting stale tab actions.
+- **Embedded browser:** Improve certificate failure feedback and handling of certificate exceptions after helper recreation.
+- **SSH:** Prefer keyboard-interactive for password authentication when offered and retain an unused saved password after OTP, improving multifactor login compatibility.
+- **SFTP:** Preserve symbolic links when editing remote files through them, verify regular-file replacement targets, and trim surrounding whitespace from typed browser paths.
+- **RDP:** Honor the backend specified by the session configuration and distinguish native Windows RDP logoff and disconnect messages.
+- **AI:** Restore keyboard navigation in prompt pickers.
+- **Settings and terminal:** Fix reentrant keyword-rule saves and stale asynchronous settings callbacks after edits or retries.
+
+### Performance
+
+- **Network tools:** Read neighbor tables natively on Windows, macOS and Linux, reducing subprocess use; improve hostname resolution, timing, cancellation and shutdown cleanup.
+- **Keyword highlighting:** Move regex compilation off the render path, prefer the linear engine and bound enhanced matching work.
+
+### Changed
+
+- **Desktop UI:** Make more text, forms, menus and layouts follow the configured UI font size; refresh activity, settings, menu and connection icons, including a Windows icon.
+- **Command history:** Introduce tabbed filters and compact rows with an AI execution indicator and tooltip.
+- **Inputs and rename:** Refine single-line cursor behavior and rename dialog selection.
+- **Security and transfers:** Identify requested actions in master-password prompts; clarify upload menu scopes and screen-reader hints, and localize upload cancellation.
+
+### Internationalization
+
+- Update terminal regex and command escape documentation and seven locales for services, network tools, transfers and RDP.
+
+### Contributors
+
+- @fonaix: Add network diagnostic tools, enhanced keyword regex and RDP key options; improve embedded browser visibility and keyboard interaction (PR #1563, PR #1584).
+- @lumpenop: Preserve SFTP editor symbolic links and trim typed browser paths (PR #1583, PR #1588).
+- @cpf23333: Improve upload menu hints and localize native Windows RDP disconnect reasons (PR #1555, PR #1567).
+- @Roger-Wang04: Improve SSH keyboard-interactive password compatibility (PR #1562).
+
+### Compatibility
+
+- Unlimited scrollback increases memory usage with continuous output; retain a finite limit for long-running, noisy sessions.
+- Escape parsing in command sending and post-login commands is off by default; review existing backslashes before enabling it.
 
 ## [2.1.4] - 2026-12-16
 
