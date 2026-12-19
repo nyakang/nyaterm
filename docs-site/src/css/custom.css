@@ -77,7 +77,7 @@ html {
 @media (min-width: 997px) {
   .navbar__inner {
     display: grid;
-    grid-template-columns: minmax(max-content, 1fr) repeat(4, auto) minmax(max-content, 1fr);
+    grid-template-columns: minmax(max-content, 1fr) repeat(5, auto) minmax(max-content, 1fr);
     align-items: center;
     gap: 0 0.5rem;
   }
@@ -105,7 +105,7 @@ html {
 
 /*
  * To leave the center links room as the window narrows, the search box shrinks
- * with the viewport: full width above ~1400px, collapsing toward an icon-sized
+ * with the viewport: full width above ~1510px, collapsing toward an icon-sized
  * box near the 996px mobile breakpoint.
  */
 .navbar__search {
@@ -113,7 +113,7 @@ html {
 }
 
 .navbar__search-input {
-  width: clamp(2.5rem, calc(0.5 * 100vw - 500px), 12.5rem);
+  width: clamp(2.5rem, calc(0.5 * 100vw - 555px), 12.5rem);
   min-width: 0;
 }
 
@@ -135,7 +135,7 @@ html {
 
 /* Hide the "Ctrl K" hint once the search box starts shrinking, otherwise the
  * absolutely-positioned hint overflows out of the narrowed input. */
-@media (max-width: 1400px) {
+@media (max-width: 1510px) {
   [class*='searchHintContainer'] {
     display: none;
   }
@@ -147,10 +147,10 @@ html {
  * anchored to the right so it stays usable. The container keeps its collapsed
  * width so floating the input out of flow does not shift the sibling items.
  */
-@media (min-width: 997px) and (max-width: 1400px) {
+@media (min-width: 997px) and (max-width: 1510px) {
   .navbar__search {
     flex: 0 0 auto;
-    width: clamp(2.5rem, calc(0.5 * 100vw - 500px), 12.5rem);
+    width: clamp(2.5rem, calc(0.5 * 100vw - 555px), 12.5rem);
   }
 
   .navbar__search-input {
