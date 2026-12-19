@@ -332,6 +332,24 @@ fn connection_import_report_banner(
         )
         .to_string(),
     ];
+    if report.merged > 0 {
+        parts.push(
+            t!(
+                "savedConnections.windtermImportReportMerged",
+                count = report.merged
+            )
+            .to_string(),
+        );
+    }
+    if report.replaced > 0 {
+        parts.push(
+            t!(
+                "savedConnections.windtermImportReportReplaced",
+                count = report.replaced
+            )
+            .to_string(),
+        );
+    }
     if report.skipped > 0 {
         parts.push(
             t!(
