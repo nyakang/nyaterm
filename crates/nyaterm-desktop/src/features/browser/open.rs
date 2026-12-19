@@ -242,22 +242,16 @@ impl NyaTermApp {
         // Typing must reach the page. Without this the keystrokes stay in a
         // terminal that is no longer visible, which reads as "the browser tab is
         // frozen".
-        self.focus_browser_page(id);
+        self.request_browser_focus(id);
         cx.notify();
     }
 
-    /// Hands the platform keyboard to a tab's page.
-    ///
-    /// The page is a native child window, so this is the only way back into it:
-    /// an overlay that took the keyboard and closed again must ask the host for
-    /// it, or the page stays deaf until the user clicks. Returns whether a live
-    /// helper accepted the request, which is what tells a caller whether the tab
-    /// still needs GPUI focus as a fallback.
-    pub(in crate::features) fn focus_browser_page(&self, id: &str) -> bool {
-        match self.browser.get(id).and_then(|tab| tab.helper.as_ref()) {
-            Some(helper) => helper.send(BrowserCommand::Focus).is_ok(),
-            None => false,
-        }
+    pub(in crate::features) fn request_browser_focus(&mut self, id: &str) -> bool {
+        let Some(tab) = self.browser.get_mut(id) else {
+            return false;
+        };
+        tab.focus_pending = true;
+        tab.helper.is_some()
     }
 
     /// Closes a browser tab and its helper.

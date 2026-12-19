@@ -31,6 +31,10 @@ impl WorkspaceTabId {
     const PLUGIN_PREFIX: &str = "\0plugin:";
     const SETTINGS_KEY: &str = "\0settings:";
 
+    pub(crate) fn browser_id(key: &str) -> Option<&str> {
+        key.strip_prefix(Self::BROWSER_PREFIX)
+    }
+
     pub(crate) fn from_layout_key(key: &str) -> Self {
         if let Some(id) = key.strip_prefix(Self::NOTE_PREFIX) {
             return Self::Note(id.to_string());
@@ -41,7 +45,7 @@ impl WorkspaceTabId {
         if let Some(id) = key.strip_prefix(Self::FILE_MANAGER_PREFIX) {
             return Self::FileManager(id.to_string());
         }
-        if let Some(id) = key.strip_prefix(Self::BROWSER_PREFIX) {
+        if let Some(id) = Self::browser_id(key) {
             return Self::Browser(id.to_string());
         }
         if let Some(id) = key.strip_prefix(Self::PLUGIN_PREFIX) {
