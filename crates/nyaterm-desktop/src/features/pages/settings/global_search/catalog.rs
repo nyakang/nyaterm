@@ -593,7 +593,7 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         description: Some("settings.timestampFormatDesc"),
         parent: "settings.sessionBehavior",
         anchor: None,
-        aliases: "",
+        aliases: "HH:mm:ss YYYY-MM-DD SSS",
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,
@@ -649,7 +649,7 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         description: Some("settings.actionLinksDesc"),
         parent: "__page__",
         anchor: None,
-        aliases: "",
+        aliases: "IP MAC host:port URL 压缩包 archive",
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,
@@ -673,7 +673,7 @@ pub(super) const DEFINITIONS: &[Definition] = &[
         description: Some("settings.lineRoleHighlightingHint"),
         parent: "settings.keywordHighlighting",
         anchor: None,
-        aliases: "",
+        aliases: "ip addr ps aux docker ps systemctl",
     },
     Definition {
         tab: SettingsTab::TerminalGeneral,

@@ -715,7 +715,7 @@ impl SettingsPanel {
                 settings_form_row(
                     palette,
                     t!("ai.acp.persistent"),
-                    Some(t!("ai.acp.persistentHint").into()),
+                    None,
                     NyaSwitch::new(format!("acp-{id}-persistent"))
                         .checked(profile.persistent)
                         .on_click(cx.listener(move |panel, _, _, cx| {

@@ -1,6 +1,40 @@
-use crate::presentation::forms::settings_form_row_body;
+use crate::presentation::forms::{caption_with_help, settings_form_row_body};
 use crate::theme::theme_palette;
 use gpui::{Context, IntoElement, Render, TestAppContext, Window, div, prelude::*, px, size};
+
+#[gpui::test]
+fn field_help_is_accessible_without_hovering_or_expanding_the_caption(cx: &mut TestAppContext) {
+    const HELP: &str = "The interval is capped at 32767 seconds. SSH jump hosts use SSH keepalive.";
+    struct HelpFixture;
+    impl Render for HelpFixture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let palette = theme_palette("github-dark");
+            div()
+                .w(px(180.))
+                .child(
+                    caption_with_help(palette, "interval", "Interval", HELP)
+                        .debug_selector(|| "interval".into()),
+                )
+                .child(
+                    caption_with_help(palette, "short", "Interval", "In seconds")
+                        .debug_selector(|| "short".into()),
+                )
+        }
+    }
+    let (_, cx) = cx.add_window_view(|_, _| HelpFixture);
+    assert!(cx.activate_accessibility());
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        let tree = window.last_a11y_tree_update().expect("accessibility tree");
+        assert!(tree.nodes.iter().any(|(_, node)| {
+            node.label() == Some("Interval") && node.description() == Some(HELP)
+        }));
+    });
+    assert_eq!(
+        cx.debug_bounds("interval").unwrap().size,
+        cx.debug_bounds("short").unwrap().size
+    );
+}
 
 struct FormFixture {
     width: f32,

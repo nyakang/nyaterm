@@ -1288,10 +1288,14 @@ fn ssh_terminal(
                     }),
                 ))
                 .child(
-                    div()
-                        .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
-                        .text_color(rgb(palette.text_muted))
-                        .child(t!("dialog.sshCompatibilityModeDesc")),
+                    nyaterm_ui::presentation::forms::caption_with_help(
+                        palette,
+                        "connection-ssh-compatibility-help",
+                        t!("dialog.sshCompatibilityModeHint"),
+                        t!("dialog.sshCompatibilityModeDesc"),
+                    )
+                    .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
+                    .text_color(rgb(palette.text_muted)),
                 )
                 .child(editor_switch_row(
                     palette,
