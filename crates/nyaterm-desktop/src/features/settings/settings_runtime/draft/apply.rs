@@ -29,7 +29,6 @@ impl NyaTermApp {
                 return;
             }
             let enabled = self.settings.summary().launch_at_login;
-            let app = cx.entity().downgrade();
             cx.spawn(async move |this, cx| {
                 let result = cx
                     .background_executor()
