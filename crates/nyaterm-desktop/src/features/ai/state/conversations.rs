@@ -207,6 +207,7 @@ impl AiFeatureState {
     pub(in crate::features) fn start_new_chat(&mut self) {
         self.visible_scope_epoch.fetch_add(1, Ordering::AcqRel);
         self.archive_current_session();
+        self.chat.codex_choices.clear();
         self.chat.prompt_draft.clear();
         self.chat.references = Default::default();
         self.chat.attachments = Default::default();

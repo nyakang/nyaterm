@@ -71,6 +71,9 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn open_panel(&mut self, item: NavItem, cx: &mut Context<Self>) {
+        if item == NavItem::AiAssistant {
+            self.defer_ai_panel_snapshot_flush(cx);
+        }
         if item == NavItem::Transfers {
             self.note_file_manager_manual_sidebar_open();
         }
@@ -147,6 +150,9 @@ impl NyaTermApp {
     }
 
     pub(in crate::features) fn ensure_panel_open(&mut self, item: NavItem, cx: &mut Context<Self>) {
+        if item == NavItem::AiAssistant {
+            self.defer_ai_panel_snapshot_flush(cx);
+        }
         let browser_was_visible = self.transfer_browser_is_visible();
         if self.shell.panel_is_floating()
             && let Some(side) = self.panel_side_for_item(item)
@@ -212,6 +218,9 @@ impl NyaTermApp {
         }
         self.persist_ui_layout();
         self.ensure_visible_notes_loaded(cx);
+        if self.panel_is_rendered(NavItem::AiAssistant) {
+            self.defer_ai_panel_snapshot_flush(cx);
+        }
         self.transfer_browser_visibility_changed(browser_was_visible, cx);
         self.sync_host_tools(cx);
         cx.notify();
@@ -248,6 +257,9 @@ impl NyaTermApp {
         }
         self.persist_ui_layout();
         self.ensure_visible_notes_loaded(cx);
+        if self.panel_is_rendered(NavItem::AiAssistant) {
+            self.defer_ai_panel_snapshot_flush(cx);
+        }
         self.transfer_browser_visibility_changed(browser_was_visible, cx);
         self.sync_host_tools(cx);
         cx.notify();
@@ -265,6 +277,9 @@ impl NyaTermApp {
             self.shell.panels.mobile_left_open = true;
         }
         self.ensure_visible_notes_loaded(cx);
+        if self.panel_is_rendered(NavItem::AiAssistant) {
+            self.defer_ai_panel_snapshot_flush(cx);
+        }
         self.transfer_browser_visibility_changed(browser_was_visible, cx);
         self.sync_host_tools(cx);
         cx.notify();
@@ -282,6 +297,9 @@ impl NyaTermApp {
             self.shell.panels.mobile_right_open = true;
         }
         self.ensure_visible_notes_loaded(cx);
+        if self.panel_is_rendered(NavItem::AiAssistant) {
+            self.defer_ai_panel_snapshot_flush(cx);
+        }
         self.transfer_browser_visibility_changed(browser_was_visible, cx);
         self.sync_host_tools(cx);
         cx.notify();

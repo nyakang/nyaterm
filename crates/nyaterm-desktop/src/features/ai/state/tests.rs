@@ -509,6 +509,93 @@ fn state(cx: &TestAppContext) -> AiFeatureState {
 }
 
 #[test]
+fn codex_choices_follow_the_conversation_and_validate_catalog_refreshes() {
+    use nyaterm_agent_client::acp::{CodexCatalog, CodexModel};
+    use nyaterm_core::ai::external_agents::{CodexSelection, ExternalAgentProfile};
+
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    let mut profile = ExternalAgentProfile::new("work".into(), "codex");
+    profile.enabled = true;
+    profile.default_model = Some("one".into());
+    let kind = profile.agent_kind();
+    state.settings.config.external_agents = Some(vec![profile]);
+    assert!(state.set_chat_run_mode(AiMode::Agent, kind.clone()));
+    let (_, first) = state.begin_codex_catalog(false).unwrap();
+    assert!(state.begin_codex_catalog(false).is_none());
+    let catalog = CodexCatalog {
+        default_model: Some("two".into()),
+        models: vec![
+            CodexModel {
+                id: "one".into(),
+                name: "One".into(),
+                efforts: vec!["high".into()],
+            },
+            CodexModel {
+                id: "two".into(),
+                name: "Two".into(),
+                efforts: vec!["low".into()],
+            },
+        ],
+    };
+    assert!(state.finish_codex_catalog("work", &first, Some(catalog)));
+    let controls = state.codex_controls().unwrap();
+    assert_eq!(controls.model_id(), Some("one"));
+    state.choose_codex_effort(&controls.target, Some("high".into()));
+    assert_eq!(
+        state.codex_selection().unwrap().effort.as_deref(),
+        Some("high")
+    );
+    state.choose_codex_model(&controls.target, Some("two".into()));
+    state.choose_codex_effort(&controls.target, Some("high".into()));
+    assert_eq!(state.codex_selection().unwrap().effort, None);
+    state.choose_codex_effort(&controls.target, Some("low".into()));
+    let chosen = state.codex_selection().unwrap();
+    assert_eq!(chosen.model.as_deref(), Some("two"));
+    assert_eq!(chosen.effort.as_deref(), Some("low"));
+    let (_, second) = state.begin_codex_catalog(true).unwrap();
+    assert!(!state.finish_codex_catalog("work", &first, None));
+    assert!(state.finish_codex_catalog("work", &second, None));
+    assert!(state.codex_controls().unwrap().failed);
+    assert_eq!(state.codex_controls().unwrap().efforts(), ["low"]);
+    state.switch_scope("terminal:other");
+    state.choose_codex_model(&controls.target, Some("two".into()));
+    assert_eq!(state.codex_selection().unwrap(), CodexSelection::default());
+    state.switch_scope("unbound:");
+    assert_eq!(state.codex_selection(), Some(chosen.clone()));
+    state.start_new_chat();
+    assert_eq!(state.codex_selection().unwrap(), CodexSelection::default());
+    state.history.sessions.push(AiSession {
+        id: "stored".into(),
+        agent_kind: kind,
+        scope: Default::default(),
+        connection_id: None,
+        title: "fixture".into(),
+        created_at: String::new(),
+        updated_at: String::new(),
+        external_session_id: None,
+        backend_metadata: None,
+        codex_selection: Some(chosen.clone()),
+    });
+    let job = state.begin_history_operation("load").unwrap();
+    let source = state.chat_session_id().to_owned();
+    assert!(state.finish_history_message_load(
+        job,
+        &source,
+        "stored".into(),
+        Ok(vec![]),
+        "loaded".into()
+    ));
+    assert_eq!(state.codex_selection(), Some(chosen));
+    assert_eq!(state.settings.config.default_model_id, None);
+    assert_eq!(
+        state.settings.config.default_reasoning_effort,
+        nyaterm_core::AiReasoningEffort::Auto
+    );
+}
+
+#[test]
 fn composer_resize_floors_at_auto_grow_and_caps_at_max() {
     let cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
@@ -1269,6 +1356,7 @@ fn history_and_auto_execution_confirmations_transition_on_the_owner() {
         scope: Default::default(),
         external_session_id: None,
         backend_metadata: None,
+        codex_selection: None,
         id: "history".to_string(),
         connection_id: None,
         title: "History".to_string(),
@@ -1352,6 +1440,7 @@ fn history_completion_updates_history_and_chat_atomically() {
         updated_at: String::new(),
         external_session_id: None,
         backend_metadata: None,
+        codex_selection: None,
     }];
     state.chat.messages.push(Arc::new(AiMessage {
         attachments: Vec::new(),
@@ -1379,6 +1468,7 @@ fn history_completion_updates_history_and_chat_atomically() {
         scope: Default::default(),
         external_session_id: None,
         backend_metadata: None,
+        codex_selection: None,
         id: state.chat_session_id().to_string(),
         connection_id: None,
         title: "Current".to_string(),

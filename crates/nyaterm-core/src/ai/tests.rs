@@ -74,6 +74,7 @@ fn trims_ai_history_to_session_and_message_limits() {
             scope: Default::default(),
             external_session_id: None,
             backend_metadata: None,
+            codex_selection: None,
             id: session_id.clone(),
             connection_id: None,
             title: session_id.clone(),

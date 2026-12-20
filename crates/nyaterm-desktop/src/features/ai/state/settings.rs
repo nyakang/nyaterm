@@ -543,6 +543,7 @@ impl AiFeatureState {
             .map(|profile| profile.id.clone())
             .collect::<Vec<_>>();
         for id in changed_profiles {
+            self.codex_catalogs.remove(&id);
             self.cancel_external_profile_runs(&id);
         }
         self.settings.agent_editor.clear();

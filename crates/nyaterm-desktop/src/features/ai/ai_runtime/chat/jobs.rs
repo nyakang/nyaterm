@@ -187,6 +187,7 @@ impl NyaTermApp {
             user_input: request_prompt.clone(),
             context,
             options: nyaterm_core::AiRequestOptions {
+                codex_selection: self.ai.codex_selection(),
                 skill,
                 note_references,
                 user_message_id,

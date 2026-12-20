@@ -31,6 +31,7 @@ fn prompt(binding: Option<ExternalSessionBinding>) -> AgentOperation {
         attachments: Vec::new(),
         text: "fixture".into(),
         model: Some("fixture".into()),
+        effort: None,
         binding: binding.map(Box::new),
         legacy_session_id: None,
     }

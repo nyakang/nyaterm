@@ -332,6 +332,15 @@ pub struct ExternalSessionBinding {
     pub extra: BTreeMap<String, Value>,
 }
 
+/// Per-conversation overrides. Absent values leave the profile and Codex defaults in control.
+/// Effort identifiers are model-specific and may be added by Codex independently of NyaTerm.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CodexSelection {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
 impl ExternalSessionBinding {
     pub fn can_resume(&self, profile: &ExternalAgentProfile, cwd: &str) -> bool {
         self.protocol == "acp_v1"

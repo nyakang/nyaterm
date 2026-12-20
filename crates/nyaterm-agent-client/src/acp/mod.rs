@@ -1,4 +1,5 @@
 //! ACP v1 transport. Desktop owns jobs, terminal authorization, and credential lifetime.
+mod catalog;
 mod codex_policy;
 pub mod discovery;
 mod generic_policy;
@@ -6,7 +7,8 @@ pub mod permissions;
 pub mod policy;
 mod runtime;
 
-pub use runtime::{AgentEvent, AgentOperation, AgentRunResult, run};
+pub use catalog::{CodexCatalog, CodexModel};
+pub use runtime::{AgentEvent, AgentOperation, AgentRunResult, codex_models, run};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {

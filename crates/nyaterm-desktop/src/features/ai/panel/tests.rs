@@ -704,6 +704,74 @@ fn narrowest_ai_panel_keeps_context_and_composer_controls_inside() {
 }
 
 #[test]
+fn narrow_codex_composer_keeps_both_dynamic_selectors_and_send_visible() {
+    use nyaterm_agent_client::acp::{CodexCatalog, CodexModel};
+    use nyaterm_core::ai::external_agents::ExternalAgentProfile;
+
+    let root = TestConfigDir::new("nyaterm-codex-composer");
+    let mut cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let (app, ref mut vcx) = sized_host(&mut cx, root.path(), 309.);
+    vcx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let mut profile = ExternalAgentProfile::new("work".into(), "codex");
+            profile.enabled = true;
+            let kind = profile.agent_kind();
+            let mut settings = app.ai.settings_config_cloned();
+            settings.external_agents = Some(vec![profile]);
+            app.ai.replace_settings_config(settings, true);
+            app.ai.set_chat_run_mode(AiMode::Agent, kind);
+            let (_, ticket) = app.ai.begin_codex_catalog(false).unwrap();
+            app.ai.finish_codex_catalog(
+                "work",
+                &ticket,
+                Some(CodexCatalog {
+                    default_model: Some("model".into()),
+                    models: vec![CodexModel {
+                        id: "model".into(),
+                        name: "Very long model name for compact windows".into(),
+                        efforts: vec!["low".into(), "high".into()],
+                    }],
+                }),
+            );
+            app.flush_ai_panel_snapshot(cx);
+        });
+    });
+    compact_draw(&app, vcx);
+    let host = vcx.debug_bounds("ai-compact-host").unwrap();
+    for id in [
+        "ai-codex-model-control",
+        "ai-codex-effort-control",
+        "ai-send-control",
+    ] {
+        let bounds = vcx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        assert_inside(host, bounds, id);
+        assert!(bounds.size.width > px(16.));
+    }
+    let model = vcx.debug_bounds("ai-codex-model-control").unwrap();
+    let effort = vcx.debug_bounds("ai-codex-effort-control").unwrap();
+    let send = vcx.debug_bounds("ai-send-control").unwrap();
+    let chip = vcx.debug_bounds("ai-execution-mode-chip").unwrap();
+    let runtime = vcx.debug_bounds("ai-agent-kind-control").unwrap();
+    assert!(model.right() <= effort.left() && effort.right() <= send.left());
+    assert!(chip.size.width > px(28.) && chip.left() >= runtime.right());
+    assert_inside(host, chip, "agent permissions");
+    vcx.simulate_click(model.center(), gpui::Modifiers::default());
+    // Start from Auto regardless of which item the popup initially highlights.
+    vcx.simulate_keystrokes("home down enter");
+    compact_draw(&app, vcx);
+    let effort = vcx.debug_bounds("ai-codex-effort-control").unwrap();
+    vcx.simulate_click(effort.center(), gpui::Modifiers::default());
+    vcx.simulate_keystrokes("end enter");
+    compact_draw(&app, vcx);
+    let selected = app.read_with(vcx, |app, _| app.ai.codex_selection().unwrap());
+    assert_eq!(selected.model.as_deref(), Some("model"));
+    assert_eq!(selected.effort.as_deref(), Some("high"));
+}
+
+#[test]
 fn execution_mode_menu_opens_from_the_composer_inside_the_panel() {
     let root = TestConfigDir::new("nyaterm-ai-exec-menu");
     let mut cx = TestAppContext::single();

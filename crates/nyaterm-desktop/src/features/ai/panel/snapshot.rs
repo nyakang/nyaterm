@@ -105,6 +105,9 @@ impl NyaTermApp {
 
     pub(in crate::features) fn flush_ai_panel_snapshot(&mut self, cx: &mut Context<Self>) {
         self.ai.clear_panel_refresh_request();
+        if self.panel_is_rendered(crate::models::NavItem::AiAssistant) {
+            self.ensure_codex_models(false, cx);
+        }
         let snapshot = self.build_ai_panel_snapshot(cx);
         let panel = self.ai_panel.clone();
         let pending_changed =
@@ -347,6 +350,7 @@ impl NyaTermApp {
                 .collect(),
             agent_label: display_name(self.ai.settings_config(), &self.ai.chat_agent_kind()),
             external_agent,
+            codex: self.ai.codex_controls(),
             external_model_label: model_label_for_agent(
                 self.ai.settings_config(),
                 &self.ai.chat_agent_kind(),
