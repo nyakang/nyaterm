@@ -550,7 +550,7 @@ impl NyaTermApp {
         items.extend([
             NyaMenuItem::separator(),
             NyaMenuItem::action(t!("common.delete"))
-                .icon("icons/net/delete.svg")
+                .icon("icons/settings/trash.svg")
                 .danger()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_delete_quick_command_confirm(delete_command_id.clone(), window, cx);
@@ -675,7 +675,7 @@ impl NyaTermApp {
                 })),
             NyaMenuItem::separator(),
             NyaMenuItem::action(t!("common.delete"))
-                .icon("icons/net/delete.svg")
+                .icon("icons/settings/trash.svg")
                 .danger()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_delete_quick_command_confirm(delete_command_id.clone(), window, cx);

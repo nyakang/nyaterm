@@ -437,7 +437,7 @@ impl NyaTermApp {
                                 })),
                             NyaMenuItem::separator(),
                             NyaMenuItem::action(t!("quickCommands.clearAll"))
-                                .icon("icons/net/delete.svg")
+                                .icon("icons/settings/trash.svg")
                                 .danger()
                                 .disabled(!app.commands.can_clear_quick_commands())
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -491,7 +491,7 @@ impl NyaTermApp {
             .child(quick_command_toolbar_icon_button(
                 palette,
                 "quick-command-sidebar-add",
-                "icons/conn/add.svg",
+                "icons/settings/plus.svg",
                 false,
                 t!("quickCommands.addCommand"),
                 cx.listener(|this, _, window, cx| {

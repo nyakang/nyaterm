@@ -442,7 +442,7 @@ impl NyaTermApp {
                     .child(quick_command_toolbar_icon_button(
                         palette,
                         "quick-command-add",
-                        "icons/conn/add.svg",
+                        "icons/settings/plus.svg",
                         false,
                         t!("quickCommands.addCommand"),
                         cx.listener(|this, _, window, cx| {
@@ -473,7 +473,7 @@ impl NyaTermApp {
                         }),
                     ))
                     .child(
-                        NyaIconButton::new("quick-command-clear-all", "icons/net/delete.svg")
+                        NyaIconButton::new("quick-command-clear-all", "icons/settings/trash.svg")
                             .size(px(24.))
                             .icon_size(px(15.))
                             .color(rgb(palette.text_muted))
