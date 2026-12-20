@@ -2,8 +2,8 @@ use gpui::{AnyElement, Context, FontWeight, KeyDownEvent, SharedString, div, pre
 use nyaterm_transport::SshCredentialPromptReason;
 use nyaterm_transport::ssh_authentication::{SshAuthMessages, SshAuthenticationMethod};
 use nyaterm_ui::{
-    NYA_FORM_CONTROL_HEIGHT_PX, NyaButton, NyaButtonVariant, NyaCheckbox, NyaScrollArea, NyaSelect,
-    NyaSelectOption, NyaTabItem, NyaTabs,
+    NyaButton, NyaButtonVariant, NyaCheckbox, NyaScrollArea, NyaSelect, NyaSelectOption,
+    NyaTabItem, NyaTabs,
 };
 use rust_i18n::t;
 
@@ -210,7 +210,7 @@ impl NyaTermApp {
                     .child(
                         div()
                             .w_full()
-                            .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
+                            .h(px(self.effective_ui_metrics().form_control_height()))
                             .debug_selector(|| "ssh-auth-secret-field".to_string())
                             .child(self.text_input_box(id, &state.value, setup, cx)),
                     ),
@@ -321,7 +321,7 @@ impl NyaTermApp {
                     .child(
                         div()
                             .w_full()
-                            .h(px(NYA_FORM_CONTROL_HEIGHT_PX))
+                            .h(px(self.effective_ui_metrics().form_control_height()))
                             .debug_selector(|| "ssh-auth-credential-select".to_string())
                             .child(NyaSelect::new(&select)),
                     )

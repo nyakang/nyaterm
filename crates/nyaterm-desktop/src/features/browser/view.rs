@@ -20,7 +20,6 @@ use crate::features::runtime_jobs::await_blocking_job;
 use crate::models::WorkspaceTabId;
 
 /// Height of the chrome above the page.
-const TOOLBAR_HEIGHT: f32 = 34.;
 
 /// What the tab knows that changes how a load failure reads.
 #[derive(Clone, Copy, Default)]
@@ -274,7 +273,7 @@ impl NyaTermApp {
             .map(|tab| tab.progress.clamp(0.0, 1.0))
             .unwrap_or(0.0);
         let mut toolbar = div()
-            .h(px(TOOLBAR_HEIGHT))
+            .h(px(self.effective_ui_metrics().toolbar_height()))
             .flex_none()
             .relative()
             .flex()
@@ -606,7 +605,7 @@ impl NyaTermApp {
         let next_id = id.to_string();
         let prev_id = id.to_string();
         let mut row = div()
-            .h(px(30.))
+            .h(px(self.effective_ui_metrics().form_control_height()))
             .flex_none()
             .flex()
             .items_center()
@@ -619,7 +618,7 @@ impl NyaTermApp {
             row = row.child(
                 div()
                     .w(px(220.))
-                    .h(px(24.))
+                    .h(px(self.effective_ui_metrics().form_control_height()))
                     .text_xs()
                     .capture_any_mouse_down(cx.listener(|_, _, window, _| {
                         crate::features::browser::focus_browser_chrome(window);

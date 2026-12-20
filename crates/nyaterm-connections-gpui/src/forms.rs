@@ -198,7 +198,7 @@ pub fn select_field(
         .child(
             div()
                 .id(SharedString::from(format!("{id}-container")))
-                .h(px(EDITOR_CONTROL_HEIGHT_PX))
+                .flex_shrink_0()
                 .min_w_0()
                 .child(control),
         )

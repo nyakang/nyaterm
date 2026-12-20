@@ -14,9 +14,6 @@ use nyaterm_ui::{NyaScrollable, NyaTooltip};
 use rust_i18n::t;
 use std::collections::HashSet;
 pub(in crate::features) const SUGGESTION_OVERLAY_HEADER_HEIGHT: f32 = 24.0;
-pub(in crate::features) const SUGGESTION_OVERLAY_FOOTER_HEIGHT: f32 = 24.0;
-const SUGGESTION_OVERLAY_CHROME_HEIGHT: f32 =
-    SUGGESTION_OVERLAY_HEADER_HEIGHT + SUGGESTION_OVERLAY_FOOTER_HEIGHT;
 const SUGGESTION_OVERLAY_MAX_HEIGHT: f32 = 272.0;
 const SUGGESTION_OVERLAY_CURSOR_GAP: f32 = 4.0;
 const SUGGESTION_OVERLAY_VIEWPORT_MARGIN: f32 = 8.0;
@@ -92,8 +89,10 @@ impl NyaTermApp {
         let Some(cursor) = self.suggestion_cursor_cell_for_session(&state.session_id, cx) else {
             return div().into_any_element();
         };
-        let menu_w = 380.0_f32;
-        let menu_h = command_suggestion_desired_height(state.items.len());
+        let metrics = self.effective_ui_metrics();
+        let layout = SuggestionLayout::commands(metrics);
+        let menu_w = metrics.menu_default_width(380.);
+        let menu_h = layout.desired_height(state.items.len());
         let title = t!("suggestions.title");
         let match_label = t!(if state.items.len() == 1 {
             "suggestions.match"
@@ -119,7 +118,7 @@ impl NyaTermApp {
             },
             viewport_bounds,
             SuggestionOverlayPolicy::BelowFirst {
-                minimum_height: command_suggestion_desired_height(1),
+                minimum_height: layout.desired_height(1),
             },
         ) else {
             return div().into_any_element();
@@ -133,30 +132,12 @@ impl NyaTermApp {
                     .map(|preview| (item.command.clone(), preview))
             });
         let scroll = &self.terminal.assist.commands.scroll;
-        let list_height =
-            placement.height - SUGGESTION_OVERLAY_CHROME_HEIGHT - COMMAND_SUGGESTION_BORDER_HEIGHT;
-        if let Some(index) = state.selected_index
-            && scroll.bounds().size.height != px(list_height)
-        {
-            // scroll_to_item uses the previous viewport during prepaint. Resolve
-            // a resize with the new height; ordinary redraws preserve wheel scrolling.
-            let mut offset = scroll.offset();
-            let row_top = px(index as f32 * COMMAND_SUGGESTION_ROW_HEIGHT);
-            let row_bottom = row_top + px(COMMAND_SUGGESTION_ROW_HEIGHT);
-            if row_top + offset.y < px(0.) {
-                offset.y = -row_top;
-            } else if row_bottom + offset.y > px(list_height) {
-                offset.y = px(list_height) - row_bottom;
-            }
-            scroll.set_offset(offset);
-        }
-        let mut list = div()
-            .id(SharedString::from("command-suggestions-list"))
-            .flex()
-            .flex_col()
-            .size_full()
-            .track_scroll(scroll)
-            .overflow_y_scroll();
+        let mut list = layout.list(
+            "command-suggestions-list",
+            scroll,
+            state.selected_index,
+            placement.height,
+        );
         for (index, item) in state.items.iter().enumerate() {
             let input_version = state.input_version;
             let selected = state.selected_index == Some(index);
@@ -178,7 +159,7 @@ impl NyaTermApp {
             let delete_command = item.command.clone();
             let mut row = div()
                 .id(SharedString::from(format!("command-suggestion-{index}")))
-                .h(px(COMMAND_SUGGESTION_ROW_HEIGHT))
+                .h(px(layout.row))
                 .flex_none()
                 .px_2()
                 .flex()
@@ -287,8 +268,7 @@ impl NyaTermApp {
                                 "command-suggestion-del-{index}"
                             )))
                             .flex_none()
-                            .w(px(20.))
-                            .h(px(20.))
+                            .size(px(metrics.text_height(20., 1)))
                             .rounded_sm()
                             .flex()
                             .items_center()
@@ -377,7 +357,7 @@ impl NyaTermApp {
             })
             .child(
                 div()
-                    .h(px(SUGGESTION_OVERLAY_HEADER_HEIGHT))
+                    .h(px(layout.bar))
                     .flex_none()
                     .px_2()
                     .border_b_1()
@@ -419,7 +399,7 @@ impl NyaTermApp {
             )
             .child(
                 div()
-                    .h(px(SUGGESTION_OVERLAY_FOOTER_HEIGHT))
+                    .h(px(layout.bar))
                     .flex_none()
                     .px_2()
                     .border_t_1()
@@ -428,7 +408,7 @@ impl NyaTermApp {
                     .items_center()
                     .text_size(nyaterm_ui::typography::UI_MICRO_REMS)
                     .text_color(rgb(palette.text_dimmed))
-                    .child(footer),
+                    .child(div().min_w_0().truncate().child(footer)),
             )
             .into_any_element();
         // Placement is already in window coordinates. An absolute child would
@@ -526,19 +506,63 @@ pub(super) fn completion_suggestion_item(
     }
 }
 
-pub(in crate::features) fn suggestion_overlay_desired_height(
-    item_count: usize,
-    row_height: f32,
-) -> f32 {
-    (item_count as f32 * row_height + SUGGESTION_OVERLAY_CHROME_HEIGHT)
-        .min(SUGGESTION_OVERLAY_MAX_HEIGHT)
+pub(in crate::features::terminal) struct SuggestionLayout {
+    pub(in crate::features::terminal) row: f32,
+    pub(in crate::features::terminal) bar: f32,
 }
 
-fn command_suggestion_desired_height(item_count: usize) -> f32 {
-    (item_count as f32 * COMMAND_SUGGESTION_ROW_HEIGHT
-        + SUGGESTION_OVERLAY_CHROME_HEIGHT
-        + COMMAND_SUGGESTION_BORDER_HEIGHT)
-        .min(SUGGESTION_OVERLAY_MAX_HEIGHT)
+impl SuggestionLayout {
+    fn commands(metrics: nyaterm_ui::sizing::UiMetrics) -> Self {
+        Self {
+            row: metrics.text_height(COMMAND_SUGGESTION_ROW_HEIGHT, 1),
+            bar: metrics.text_height(SUGGESTION_OVERLAY_HEADER_HEIGHT, 1),
+        }
+    }
+
+    pub(in crate::features::terminal) fn credentials(
+        metrics: nyaterm_ui::sizing::UiMetrics,
+    ) -> Self {
+        Self {
+            row: metrics.text_height(36., 2),
+            ..Self::commands(metrics)
+        }
+    }
+
+    fn chrome(&self) -> f32 {
+        2. * self.bar + COMMAND_SUGGESTION_BORDER_HEIGHT
+    }
+
+    pub(in crate::features::terminal) fn desired_height(&self, count: usize) -> f32 {
+        (self.row * count as f32 + self.chrome()).min(SUGGESTION_OVERLAY_MAX_HEIGHT)
+    }
+
+    pub(in crate::features::terminal) fn list(
+        &self,
+        id: &'static str,
+        scroll: &gpui::ScrollHandle,
+        selected: Option<usize>,
+        height: f32,
+    ) -> gpui::Stateful<gpui::Div> {
+        let viewport = px(height - self.chrome());
+        if let Some(index) = selected
+            && scroll.bounds().size.height != viewport
+        {
+            // scroll_to_item sees the old viewport during a resize. Only correct
+            // the offset here on resize so ordinary redraws preserve wheel input.
+            let mut offset = scroll.offset();
+            let top = px(index as f32 * self.row);
+            let bottom = top + px(self.row);
+            offset.y = offset.y.max(-top).min(viewport - bottom);
+            scroll.set_offset(offset);
+        }
+        div()
+            .id(id)
+            .flex()
+            .flex_col()
+            .size_full()
+            .track_scroll(scroll)
+            .overflow_y_scroll()
+    }
 }
 
 pub(in crate::features) fn suggestion_overlay_position(
@@ -732,10 +756,9 @@ mod overlay_position_tests {
     use gpui::{Bounds, point, px, size};
 
     use super::{
-        SuggestionOverlayDirection, SuggestionOverlayGeometry, SuggestionOverlayPlacement,
-        SuggestionOverlayPolicy, SuggestionOverlayTarget, command_suggestion_desired_height,
-        suggestion_overlay_desired_height, suggestion_overlay_position,
-        suggestion_preview_position,
+        SuggestionLayout, SuggestionOverlayDirection, SuggestionOverlayGeometry,
+        SuggestionOverlayPlacement, SuggestionOverlayPolicy, SuggestionOverlayTarget,
+        suggestion_overlay_position, suggestion_preview_position,
     };
 
     fn viewport(width: f32, height: f32) -> Bounds<gpui::Pixels> {
@@ -867,12 +890,24 @@ mod overlay_position_tests {
         assert_eq!(placement.y + placement.height, 322.0);
     }
 
+    fn command_suggestion_desired_height(count: usize) -> f32 {
+        SuggestionLayout::commands(Default::default()).desired_height(count)
+    }
+
     #[test]
-    fn suggestion_overlay_height_is_content_sized_and_capped() {
-        assert_eq!(suggestion_overlay_desired_height(1, 28.0), 76.0);
-        assert_eq!(suggestion_overlay_desired_height(10, 28.0), 272.0);
-        assert_eq!(suggestion_overlay_desired_height(1, 36.0), 84.0);
-        assert_eq!(suggestion_overlay_desired_height(8, 36.0), 272.0);
+    fn both_suggestion_lists_include_borders_and_fit_a_whole_row_at_every_size() {
+        for size in 12..=24 {
+            let metrics = nyaterm_ui::sizing::UiMetrics::default().with_ui_font_size(size);
+            for layout in [
+                SuggestionLayout::commands(metrics),
+                SuggestionLayout::credentials(metrics),
+            ] {
+                assert_eq!(layout.desired_height(1), layout.row + 2. * layout.bar + 2.);
+                assert_eq!(layout.desired_height(20), 272.);
+                assert!(layout.row >= f32::from(size) * 1.125);
+            }
+            assert!(SuggestionLayout::credentials(metrics).row >= f32::from(size) * 2.125);
+        }
     }
 
     fn command_placement(

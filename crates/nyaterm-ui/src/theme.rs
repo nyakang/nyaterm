@@ -67,12 +67,31 @@ impl ThemePalette {
         }
     }
 
+    /// The component kit uses one label color for normal, hover and pressed
+    /// states. Keep the palette fill intact and adjust only a failing state.
+    pub fn button_colors(self, fill: u32, hover: u32) -> (u32, u32) {
+        let label = ensure_contrast(self.on_primary, fill, 4.5);
+        let hover = if contrast_ratio(label, hover) >= 4.5 {
+            hover
+        } else {
+            self.hover_fill_for_text(fill, label)
+        };
+        (label, hover)
+    }
+
+    pub fn muted_text_on(self, background: u32) -> u32 {
+        ensure_contrast(self.text_muted, background, 4.5)
+    }
+
     /// Hover fill that improves contrast against the normal-state label color.
     ///
     /// Move a little toward white behind dark text, or toward black behind light
     /// text, instead of swapping to a hard-coded green that may lose contrast.
     pub fn hover_fill(self, fill: u32) -> u32 {
-        let text = self.text_on_fill(fill);
+        self.hover_fill_for_text(fill, self.text_on_fill(fill))
+    }
+
+    fn hover_fill_for_text(self, fill: u32, text: u32) -> u32 {
         let toward = if relative_luminance(text) < relative_luminance(fill) {
             0xffffff
         } else {
@@ -311,9 +330,8 @@ fn ensure_contrast(fg: u32, bg: u32, min_ratio: f32) -> u32 {
     if contrast_ratio(fg, bg) >= min_ratio {
         return fg;
     }
-    let bg_lum = relative_luminance(bg);
-    // Prefer lightening on dark bg, darkening on light bg.
-    let target_toward_white = bg_lum < 0.5;
+    // Mid-tone fills can be too bright for white even below 0.5 luminance.
+    let target_toward_white = contrast_ratio(0xffffff, bg) >= contrast_ratio(0, bg);
     let mut best = fg;
     let mut best_ratio = contrast_ratio(fg, bg);
     for step in 1..=24 {
@@ -1252,6 +1270,35 @@ mod tests {
             assert_eq!(palette.terminal_fg, fg, "{id} foreground");
             assert_eq!(palette.terminal_selection, selection, "{id} selection");
             assert_eq!(palette.terminal_ansi, ansi, "{id} ANSI colors");
+        }
+    }
+
+    #[test]
+    fn filled_buttons_and_secondary_labels_are_readable_for_all_themes() {
+        for &id in super::APPEARANCE_THEME_IDS {
+            let p = super::theme_palette(id);
+            for (fill, hover) in [
+                (p.primary, p.primary_hover),
+                (p.danger, p.danger_hover),
+                (p.success, p.success),
+                (p.warning, p.warning),
+            ] {
+                let (label, hot) = p.button_colors(fill, hover);
+                assert!(super::contrast_ratio(label, fill) >= 4.5, "{id} {fill:x}");
+                assert!(super::contrast_ratio(label, hot) >= 4.5, "{id} {hot:x}");
+                if super::contrast_ratio(p.on_primary, fill) >= 4.5 {
+                    assert_eq!(label, p.on_primary);
+                }
+                if super::contrast_ratio(label, hover) >= 4.5 {
+                    assert_eq!(hot, hover);
+                }
+            }
+            for surface in [p.surface, p.surface_elevated, p.input] {
+                assert!(
+                    super::contrast_ratio(p.muted_text_on(surface), surface) >= 4.5,
+                    "{id}"
+                );
+            }
         }
     }
 

@@ -18,8 +18,7 @@ use nyaterm_ui::{
 };
 
 pub const COMMAND_PREVIEW_LINES: usize = 6;
-pub const COMMAND_LINE_HEIGHT: f32 = 18.;
-pub const COMMAND_PREVIEW_HEIGHT: f32 = COMMAND_PREVIEW_LINES as f32 * COMMAND_LINE_HEIGHT + 8.;
+const COMMAND_LINE_HEIGHT: gpui::Rems = nyaterm_ui::typography::UI_CAPTION_LINE;
 
 /// Chrome title for a terminal tool call, e.g. `Terminal · production-ssh`.
 pub fn tool_call_title(target: &str) -> String {
@@ -222,11 +221,16 @@ pub fn command_surface(palette: ThemePalette, expanded: bool) -> Div {
         .px_2()
         .py_1()
         .text_size(nyaterm_ui::typography::UI_CAPTION_REMS)
-        .line_height(px(COMMAND_LINE_HEIGHT))
+        .line_height(COMMAND_LINE_HEIGHT)
         .text_color(rgb(palette.text))
         .bg(rgb(palette.input_surface()))
         .when(!expanded, |surface| {
-            surface.max_h(px(COMMAND_PREVIEW_HEIGHT)).overflow_hidden()
+            // py_1 reserves a quarter rem on each side.
+            surface
+                .max_h(gpui::rems(
+                    COMMAND_LINE_HEIGHT.0 * COMMAND_PREVIEW_LINES as f32 + 0.5,
+                ))
+                .overflow_hidden()
         })
 }
 
