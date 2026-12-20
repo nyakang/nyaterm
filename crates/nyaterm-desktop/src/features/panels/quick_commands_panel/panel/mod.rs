@@ -476,7 +476,7 @@ impl NyaTermApp {
                         NyaIconButton::new("quick-command-clear-all", "icons/net/delete.svg")
                             .size(px(24.))
                             .icon_size(px(15.))
-                            .color(rgb(palette.danger))
+                            .color(rgb(palette.text_muted))
                             .tooltip(t!("quickCommands.clearAllTitle"))
                             .disabled(!self.commands.can_clear_quick_commands())
                             .on_click(cx.listener(|this, _, window, cx| {
