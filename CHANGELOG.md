@@ -1,7 +1,7 @@
 # Changelog
 
 Notable changes are grouped by release tag. Unreleased entries, when present,
-cover changes after the latest tag, v2.1.5. Dates follow tagged commits;
+cover changes after the latest tag, v2.1.6. Dates follow tagged commits;
 a tag may exist before its GitHub Release is published.
 
 Version 2.x is the native GPUI desktop application. Version 1.x entries describe
@@ -12,6 +12,43 @@ are preserved from the original changelog and may retain historical release date
 The documentation site builds its changelog page from this file. The Simplified
 Chinese edition is `docs-site/i18n/CHANGELOG.zh-CN.md`; update both files when
 preparing a release and keep their releases and sections in step.
+
+## [2.1.6] - 2026-12-20
+
+### Added
+
+- **Quick commands and terminal macros:** Assign individual keyboard shortcuts with conflict checks against built-in shortcuts and other commands; add a confirmed Clear All action to the quick commands panel.
+- **Local terminal:** Configure the default shell, executable path and startup arguments, and select a shell using the `--shell` command-line option.
+- **Windows:** Add launch at login and system shutdown protection for active terminal or remote desktop sessions, with improved session cleanup during shutdown.
+- **Assets:** Add a shortcut to the assets workspace.
+- **AI:** Add a toggle to disable automatic terminal error detection.
+- **Themes:** Add the built-in Nya Dark and Nya Light themes.
+
+### Fixed
+
+- **SSH:** Improve authentication failure feedback and password-change handling for clearer login interactions.
+- **SPICE:** Improve state synchronization and input handling during capability transitions.
+- **AI:** Convert clipboard bitmaps to PNG before checking attachment size to avoid incorrectly rejecting images.
+- **Android:** Improve device directory hints and validation.
+- **Workspace:** Keep tab widths stable when switching tabs.
+
+### Performance and stability
+
+- **Terminal:** Reduce snapshot, keyword highlighting, search and input processing overhead.
+- **Remote desktop:** Avoid unnecessary tile scans for individual display updates and acknowledgments.
+- **Desktop and network tools:** Reduce idle scheduling, polling and redundant redraws.
+- **Dependencies:** Synchronize GPUI, GPUI Kit, SSH and native protocol component revisions.
+
+### UI and interaction
+
+- **AI:** Unify composer controls, keep execution permissions visible, and improve model selection, popup anchoring and header button spacing.
+- **Terminal and global UI:** Improve scrollbar contrast, layout scaling, theme contrast and quick command icons; simplify settings and connection descriptions.
+
+### Documentation and localization
+
+- **Website:** Refresh the home page and navigation, add download and plugin pages, and improve testimonials.
+- **Changelog:** Build the documentation site's changelog directly from English and Chinese Markdown files to keep release histories synchronized.
+- **Documentation and translations:** Expand SSH authentication documentation and improve embedded browser error messages and localized UI text.
 
 ## [2.1.5] - 2026-12-19
 
