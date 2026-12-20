@@ -1,4 +1,5 @@
 use crate::features::NyaTermApp;
+use crate::features::terminal::ai_execution::AutomatedCommand;
 use crate::models::recording::ExecutionRecordingEvent;
 use crate::terminal::{
     TerminalKeyMode, terminal_key_bytes_with_mode, terminal_key_release_bytes_with_mode,
@@ -10,6 +11,28 @@ use nyaterm_core::{
 };
 use std::borrow::Cow;
 use std::time::{Duration, Instant};
+
+fn visible_command_echo(command: &str, sensitive: bool) -> Option<String> {
+    if !nyaterm_core::completion::privacy::automatic_command_may_be_retained(command, sensitive) {
+        return None;
+    }
+    let command = command.replace("\r\n", "\n").replace('\r', "\n");
+    Some(format!(
+        "[AI] {}",
+        command.trim_end_matches('\n').replace('\n', "\n[AI] ")
+    ))
+}
+
+#[test]
+fn visible_command_echo_retains_lines_but_excludes_sensitive_commands_and_controls() {
+    assert_eq!(
+        visible_command_echo("pwd\r\nid\n", false).as_deref(),
+        Some("[AI] pwd\n[AI] id")
+    );
+    assert!(visible_command_echo("pwd", true).is_none());
+    assert!(visible_command_echo("curl -u example:fixture localhost", false).is_none());
+    assert!(visible_command_echo("echo \x1b[2J", false).is_none());
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum InputDelivery {
@@ -1189,7 +1212,7 @@ impl NyaTermApp {
         &mut self,
         session_id: &str,
         bytes: &[u8],
-        command: Option<&str>,
+        command: Option<AutomatedCommand<'_>>,
     ) -> Result<(), String> {
         self.ensure_terminal_input_allowed(session_id)?;
         if self.script_owns_terminal(session_id) {
@@ -1261,20 +1284,35 @@ impl NyaTermApp {
     pub(in crate::features) fn record_automated_terminal_command(
         &self,
         session_id: &str,
-        command: &str,
+        command: AutomatedCommand<'_>,
     ) {
-        let include = self
-            .recording
-            .writer()
-            .capture_policy(session_id)
-            .include_input
-            && !self.recording_input_is_sensitive(session_id);
+        let policy = self.recording.writer().capture_policy(session_id);
+        if policy.mode == nyaterm_recording::recording::RecordingMode::Raw {
+            return;
+        }
+        let sensitive = self.recording_input_is_sensitive(session_id);
+        // The terminal adds the command separately. Mirror only the command shown in
+        // the AI block, without recording the wrapper, preview or terminal styling.
+        let command = if command.visible {
+            visible_command_echo(command.text, sensitive)
+        } else {
+            (policy.include_input && !sensitive).then(|| command.text.to_owned())
+        };
+        let (input, echo) = if policy.include_input {
+            (command, None)
+        } else {
+            (None, command)
+        };
         self.terminal.submit_execution_recording(
             session_id,
-            ExecutionRecordingEvent::Boundary {
-                command: include.then(|| command.to_string()),
-            },
+            ExecutionRecordingEvent::Boundary { command: input },
         );
+        if let Some(echo) = echo {
+            self.terminal.submit_execution_recording(
+                session_id,
+                ExecutionRecordingEvent::Output(format!("{echo}\n")),
+            );
+        }
     }
 
     fn invalidate_terminal_shell_evidence_after_input(&mut self, session_id: &str, bytes: &[u8]) {
@@ -1295,7 +1333,7 @@ impl NyaTermApp {
         &mut self,
         session_id: &str,
         bytes: &[u8],
-        command: Option<&str>,
+        command: Option<AutomatedCommand<'_>>,
     ) -> Result<(), String> {
         self.write_terminal_input_recorded_typed(session_id, bytes, command)
             .map_err(StagedQuickCommandWriteError::message)
@@ -1305,7 +1343,7 @@ impl NyaTermApp {
         &mut self,
         session_id: &str,
         bytes: &[u8],
-        command: Option<&str>,
+        command: Option<AutomatedCommand<'_>>,
     ) -> Result<(), StagedQuickCommandWriteError> {
         self.ensure_terminal_input_allowed(session_id)?;
         if self.security.screen_locked() {

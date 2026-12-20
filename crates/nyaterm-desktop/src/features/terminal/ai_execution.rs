@@ -11,6 +11,12 @@ pub(in crate::features) enum TerminalExecutionStatus {
     Disconnected,
 }
 
+/// Captured with the write so independent jobs on one terminal keep their own visibility.
+pub(in crate::features) struct AutomatedCommand<'a> {
+    pub text: &'a str,
+    pub visible: bool,
+}
+
 pub(in crate::features) enum TerminalExecutionEvent {
     Started {
         id: String,

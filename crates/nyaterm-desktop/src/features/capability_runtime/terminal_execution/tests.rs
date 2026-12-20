@@ -166,12 +166,13 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
     cx.executor().allow_parking();
     let directory = TestConfigDir::new("nyaterm-execution-recording");
     let app = app_with_visible_local_session(cx, directory.path(), "fixture");
-    for (index, (profile, mode, include_input, sensitive, ending)) in [
+    for (index, (profile, mode, include_input, sensitive, max_lines, ending)) in [
         (
             AiExecutionProfile::Posix,
             RecordingMode::Transcript,
             true,
             false,
+            5,
             "complete",
         ),
         (
@@ -179,6 +180,7 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             RecordingMode::Transcript,
             true,
             false,
+            0,
             "complete",
         ),
         (
@@ -186,6 +188,7 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             RecordingMode::Transcript,
             true,
             false,
+            0,
             "complete",
         ),
         (
@@ -193,6 +196,7 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             RecordingMode::Transcript,
             false,
             false,
+            5,
             "complete",
         ),
         (
@@ -200,6 +204,7 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             RecordingMode::Transcript,
             true,
             true,
+            5,
             "complete",
         ),
         (
@@ -207,6 +212,7 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             RecordingMode::Raw,
             true,
             false,
+            5,
             "complete",
         ),
         (
@@ -214,6 +220,7 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             RecordingMode::Transcript,
             true,
             false,
+            5,
             "cancel",
         ),
         (
@@ -221,6 +228,7 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             RecordingMode::Transcript,
             true,
             false,
+            0,
             "timeout",
         ),
         (
@@ -228,12 +236,38 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             RecordingMode::Transcript,
             true,
             false,
+            0,
             "complete",
+        ),
+        (
+            AiExecutionProfile::Posix,
+            RecordingMode::Asciicast,
+            true,
+            false,
+            5,
+            "complete",
+        ),
+        (
+            AiExecutionProfile::Posix,
+            RecordingMode::Transcript,
+            true,
+            false,
+            5,
+            "manual",
+        ),
+        (
+            AiExecutionProfile::Posix,
+            RecordingMode::Transcript,
+            true,
+            false,
+            5,
+            "manual-raw",
         ),
     ]
     .into_iter()
     .enumerate()
     {
+        let visible = max_lines > 0;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let config = TelnetSessionConfig {
             host: "127.0.0.1".into(),
@@ -278,7 +312,7 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             let (mut request, receiver) = execution_request("audit", "external", &id, false);
             request.command = "echo fixture".into();
             request.mcp_owned = index % 2 == 0;
-            request.policy.max_lines = 0;
+            request.policy.max_lines = max_lines;
             let cancellation = request.cancellation.clone();
             app.start_terminal_execution(request, cx);
             let marker = app.mcp.capabilities.terminal_executions.tasks[&id]
@@ -356,17 +390,22 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             ]);
             app.drain_session_events(cx);
             if ending != "complete" {
-                if ending == "cancel" {
-                    cancellation.cancel();
-                } else {
-                    app.mcp
-                        .capabilities
-                        .terminal_executions
-                        .tasks
-                        .get_mut(&id)
-                        .unwrap()
-                        .started -= Duration::from_secs(31);
+                match ending {
+                    "cancel" => cancellation.cancel(),
+                    "manual" => app.write_session_input_recorded(&id, b"\x03").unwrap(),
+                    "manual-raw" => app.write_session_raw_input_recorded(&id, b"\x03").unwrap(),
+                    "timeout" => {
+                        app.mcp
+                            .capabilities
+                            .terminal_executions
+                            .tasks
+                            .get_mut(&id)
+                            .unwrap()
+                            .started -= Duration::from_secs(31);
+                    }
+                    _ => unreachable!(),
                 }
+                assert_eq!(cancellation.is_cancelled(), ending != "timeout");
                 app.poll_terminal_executions(cx);
                 app.session.extend_pending_events([SessionEvent::Output {
                     session_id: id.clone(),
@@ -389,8 +428,8 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             app.recording.writer().stop_complete(id.clone()).unwrap()
         });
         let result = receiver.try_recv().unwrap();
-        if ending == "cancel" {
-            assert!(result.is_err());
+        if matches!(ending, "cancel" | "manual" | "manual-raw") {
+            assert_eq!(result.unwrap_err().code, "cancelled");
         } else {
             assert_eq!(
                 result.unwrap()["timedOut"],
@@ -406,6 +445,18 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
                 std::fs::read(completion.input_file_path.unwrap()).unwrap(),
                 input.as_bytes()
             );
+        } else if mode == RecordingMode::Asciicast {
+            let mut cast = nyaterm_recording::asciicast::AsciicastReader::open(&path).unwrap();
+            let (mut sent, mut shown) = (String::new(), String::new());
+            while let Some(event) = cast.next_event().unwrap() {
+                match event.code.as_str() {
+                    "i" => sent.push_str(&event.data),
+                    "o" => shown.push_str(&event.data),
+                    _ => {}
+                }
+            }
+            assert_eq!(sent, input);
+            assert_eq!(shown, output);
         } else {
             let text = std::fs::read_to_string(&path).unwrap();
             assert!(!text.contains("__DF_CMD_"), "case {index}");
@@ -419,9 +470,30 @@ fn automatic_execution_records_logical_commands_and_streamed_output_without_chan
             }
             assert_eq!(
                 text.matches("[INPUT] echo fixture").count(),
-                usize::from(include_input && !sensitive),
+                usize::from(!visible && include_input && !sensitive),
                 "case {index}"
             );
+            assert_eq!(
+                text.matches("[AI] echo fixture").count(),
+                usize::from(visible && !sensitive)
+            );
+            if visible && !sensitive {
+                let label = if include_input { "INPUT" } else { "OUTPUT" };
+                let position = text
+                    .find(&format!("[{label}] [AI] echo fixture\n"))
+                    .unwrap();
+                assert!(text.find("before>").unwrap() < position);
+                assert!(
+                    position
+                        < text
+                            .find(if ending == "complete" {
+                                "[OUTPUT] echo fixture"
+                            } else {
+                                "[OUTPUT] partial"
+                            })
+                            .unwrap()
+                );
+            }
             if ending == "complete" {
                 let expected = if profile == AiExecutionProfile::SendOnly {
                     "fixture"
@@ -526,8 +598,7 @@ fn shared_entry_routes_native_codex_claude_and_external_calls_on_a_hidden_termin
             }, session.id.clone(), cx);
             assert_eq!(app.mcp.capabilities.terminal_executions.tasks[&session.id].request.policy.background, background);
             if !background {
-                assert!(app.write_session_input_recorded(&session.id, b"interference\r").is_err());
-                assert!(app.write_session_raw_input_recorded(&session.id, b"interference\r").is_err());
+                assert!(app.mcp.capabilities.terminal_executions.capturing(&session.id));
             }
             app.ai.switch_scope("terminal:unrelated");
             receiver
@@ -585,7 +656,7 @@ fn shared_entry_routes_native_codex_claude_and_external_calls_on_a_hidden_termin
     assert!(!transcript.contains("┌ AI #"));
     assert_eq!(
         transcript
-            .matches("[INPUT] echo %NYATERM_CAPTURE_FIXTURE%")
+            .matches("[INPUT] [AI] echo %NYATERM_CAPTURE_FIXTURE%")
             .count(),
         3
     );
