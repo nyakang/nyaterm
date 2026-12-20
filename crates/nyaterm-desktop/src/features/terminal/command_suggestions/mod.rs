@@ -13,7 +13,6 @@ pub(super) mod state;
 mod tests;
 mod view;
 
-pub(in crate::features) use view::{
-    SUGGESTION_OVERLAY_FOOTER_HEIGHT, SUGGESTION_OVERLAY_HEADER_HEIGHT, SuggestionOverlayPolicy,
-    SuggestionOverlayTarget, suggestion_overlay_desired_height,
-};
+#[cfg(test)]
+use view::SUGGESTION_OVERLAY_HEADER_HEIGHT;
+pub(super) use view::{SuggestionLayout, SuggestionOverlayPolicy, SuggestionOverlayTarget};

@@ -687,6 +687,7 @@ impl NyaTermApp {
             .editor_forwarding_endpoint_fields()
             .clone();
         let mut fields = ConnectionEditorFields::new(
+            self.effective_ui_metrics(),
             self.connection_state.editor_fields().clone(),
             self.connection_state.editor_number_fields().clone(),
             selects,

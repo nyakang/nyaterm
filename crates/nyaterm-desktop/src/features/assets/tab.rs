@@ -271,10 +271,10 @@ impl NyaTermApp {
 
 #[cfg(test)]
 mod tests {
-    use gpui::TestAppContext;
+    use gpui::{AppContext, TestAppContext};
 
-    use crate::models::WorkspaceTabId;
     use crate::features::test_support::app_with_visible_local_session;
+    use crate::models::WorkspaceTabId;
     use crate::test_support::{TestAppCleanup, TestConfigDir};
 
     #[test]

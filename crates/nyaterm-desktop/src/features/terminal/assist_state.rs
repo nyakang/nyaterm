@@ -23,6 +23,7 @@ pub(super) struct CredentialPromptInstance {
 /// Prompt classification caches patterns; candidate matching runs in the worker.
 pub(super) struct TerminalAssistState {
     pub(super) commands: CommandSuggestionFeatureState,
+    pub(super) credential_scroll: gpui::ScrollHandle,
     pub(super) credential_suggestions: Option<CredentialSuggestionState>,
     pub(super) credential_autofill_buffer: String,
     pub(super) credential_autofill_recent: Option<(CredentialPromptKind, String)>,
@@ -47,6 +48,7 @@ impl TerminalAssistState {
     pub(super) fn new() -> Self {
         Self {
             commands: CommandSuggestionFeatureState::default(),
+            credential_scroll: gpui::ScrollHandle::new(),
             credential_suggestions: None,
             credential_autofill_buffer: String::new(),
             credential_autofill_recent: None,

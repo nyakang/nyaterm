@@ -15,6 +15,16 @@ from scripts.ci import test_scripts
 
 
 class NativeTestRunnerTests(unittest.TestCase):
+    def test_common_suite_fails_when_discovery_returns_no_tests(self):
+        empty = unittest.TestSuite()
+        with patch.object(sys, "argv", ["test_scripts"]), patch.object(test_scripts.unittest.defaultTestLoader, "discover", return_value=empty), patch.object(test_scripts, "completion_tests", return_value=empty), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(test_scripts.main(), 1)
+
+    def test_common_suite_fails_when_every_discovered_test_is_skipped(self):
+        skipped = unittest.FunctionTestCase(lambda: (_ for _ in ()).throw(unittest.SkipTest("fixture")))
+        suite = unittest.TestSuite([skipped])
+        with patch.object(sys, "argv", ["test_scripts"]), patch.object(test_scripts.unittest.defaultTestLoader, "discover", return_value=suite), patch.object(test_scripts, "completion_tests", return_value=unittest.TestSuite()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(test_scripts.main(), 1)
     def test_android_ffmpeg_suite_requires_real_windows_build_tools(self):
         with patch.object(sys, "argv", ["test_scripts", "--suite", "android-ffmpeg"]), \
                 patch.object(sys, "platform", "win32"), \

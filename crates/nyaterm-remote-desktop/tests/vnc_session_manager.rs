@@ -118,7 +118,6 @@ fn a_live_session_id_cannot_be_created_twice() {
 }
 
 #[test]
-#[ignore = "requires independently built native helper"]
 fn invalid_configuration_fails_before_a_helper_is_spawned() {
     // Deliberately does not touch the helper override: validation must reject the
     // config before resolve_helper is ever consulted.

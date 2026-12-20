@@ -66,7 +66,7 @@ impl NyaTermApp {
                 conflict,
                 div()
                     .w_full()
-                    .h(px(nyaterm_ui::NYA_FORM_CONTROL_HEIGHT_PX))
+                    .h(px(self.effective_ui_metrics().form_control_height()))
                     .child(nyaterm_ui::NyaSelect::new(&select)),
             )
         });
