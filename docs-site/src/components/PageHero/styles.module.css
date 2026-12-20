@@ -37,7 +37,7 @@
   max-width: 42rem;
   color: var(--ifm-color-emphasis-700);
   line-height: 1.75;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 
 .actions {
