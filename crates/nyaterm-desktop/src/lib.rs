@@ -56,9 +56,7 @@ pub fn init(cx: &mut gpui::App) {
                 .map(|global| global.0.clone());
             controller
                 .map(|controller| {
-                    controller.update(cx, |controller, cx| {
-                        controller.prepare_system_shutdown(cx)
-                    })
+                    controller.update(cx, |controller, cx| controller.prepare_system_shutdown(cx))
                 })
                 .unwrap_or_default()
         } else {
