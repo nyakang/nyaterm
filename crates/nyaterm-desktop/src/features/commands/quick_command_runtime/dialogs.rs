@@ -154,6 +154,67 @@ impl NyaTermApp {
         cx.notify();
     }
 
+    pub(in crate::features) fn open_clear_quick_commands_confirm(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.commands.can_clear_quick_commands() {
+            return;
+        }
+        self.close_quick_command_toolbar_popovers();
+        self.open_confirm_dialog(
+            (
+                t!("quickCommands.clearAllTitle").to_string(),
+                t!(
+                    "quickCommands.clearAllConfirm",
+                    commands = self.commands.quick_commands().len(),
+                    categories = self.commands.quick_command_categories().len()
+                )
+                .to_string(),
+                t!("quickCommands.clearAll").to_string(),
+                true,
+                |app, _, cx| {
+                    if app.commands.can_clear_quick_commands() {
+                        app.confirm_clear_quick_commands(cx);
+                    }
+                    true
+                },
+            ),
+            window,
+            cx,
+        );
+    }
+
+    fn confirm_clear_quick_commands(&mut self, cx: &mut Context<Self>) {
+        self.submit_store_request(
+            0,
+            nyaterm_store::store_mutation(StoreDomain::Commands, |store| {
+                // Saving the empty catalog also detaches macros from removed categories.
+                store.save_quick_commands(Default::default())
+            }),
+            |this, event, cx| {
+                let (message, success) = match event.outcome {
+                    Ok(()) => {
+                        this.commands.reset_cleared_quick_command_state();
+                        this.reset_text_input("quick-command.search", "", cx);
+                        this.forget_text_inputs("quick-command.variable.");
+                        this.replace_quick_command_catalog(Vec::new(), Vec::new(), cx);
+                        (t!("quickCommands.clearAllSuccess").to_string(), true)
+                    }
+                    Err(error) => (
+                        t!("quickCommands.clearAllFailed", error = error).to_string(),
+                        false,
+                    ),
+                };
+                this.shell.set_status(message.clone());
+                this.settings.update_store_status(message, success);
+                cx.notify();
+            },
+            cx,
+        );
+    }
+
     pub(in crate::features) fn open_delete_quick_command_confirm(
         &mut self,
         command_id: String,

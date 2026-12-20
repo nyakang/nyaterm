@@ -435,6 +435,14 @@ impl NyaTermApp {
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.prompt_quick_command_export(cx);
                                 })),
+                            NyaMenuItem::separator(),
+                            NyaMenuItem::action(t!("quickCommands.clearAll"))
+                                .icon("icons/net/delete.svg")
+                                .danger()
+                                .disabled(!app.commands.can_clear_quick_commands())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_clear_quick_commands_confirm(window, cx);
+                                })),
                         ]);
                         items
                     })

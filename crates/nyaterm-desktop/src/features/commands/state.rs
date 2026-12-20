@@ -205,6 +205,20 @@ impl CommandFeatureState {
         self.reconcile_quick_category();
     }
 
+    pub(in crate::features) fn can_clear_quick_commands(&self) -> bool {
+        // The editor can save from a separate window and recreate a deleted command.
+        self.quick_editor().is_none()
+            && (!self.quick_commands().is_empty() || !self.quick_command_categories().is_empty())
+    }
+
+    pub(in crate::features) fn reset_cleared_quick_command_state(&mut self) {
+        self.clear_quick_filters();
+        self.clear_quick_details();
+        self.clear_quick_variable_prompt();
+        self.clear_quick_drop_target();
+        self.close_quick_command_bar_popup();
+    }
+
     pub(in crate::features) fn quick_command_config(&self) -> QuickCommandsConfig {
         QuickCommandsConfig {
             commands: self.catalog.commands.to_vec(),
@@ -1924,6 +1938,19 @@ mod tests {
             state.quick_editor().unwrap().segmented_send_interval_input,
             "2.50"
         );
+    }
+
+    #[test]
+    fn quick_command_clear_all_accepts_empty_categories_but_protects_open_editors() {
+        let dir = TestConfigDir::new("nyaterm-command-clear-all");
+        let mut state = command_state(dir.path());
+        assert!(!state.can_clear_quick_commands());
+        state.replace_quick_command_catalog(Vec::new(), vec![category("empty", None, 0)]);
+        assert!(state.can_clear_quick_commands());
+        state.open_quick_editor(QuickCommandEditorState::blank());
+        assert!(!state.can_clear_quick_commands());
+        state.close_quick_editor();
+        assert!(state.can_clear_quick_commands());
     }
 
     #[test]
