@@ -813,7 +813,14 @@ mod tests {
 
     #[test]
     fn env_override_must_name_an_existing_file() {
-        let error = resolve_helper("nyaterm-rdp-helper", "NYATERM_TEST_HELPER_OVERRIDE_MISSING")
+        let variable = format!(
+            "NYATERM_TEST_HELPER_OVERRIDE_MISSING_{}",
+            uuid::Uuid::new_v4().simple()
+        );
+        let previous = std::env::var_os(&variable);
+        // SAFETY: this generated variable is private to this test invocation.
+        unsafe { std::env::remove_var(&variable) };
+        let error = resolve_helper("nyaterm-rdp-helper", &variable)
             .expect_err("no helper sits beside the test binary");
         // The env var is unset, so the search falls through to the sibling lookup
         // and must name the package to build.
@@ -821,6 +828,10 @@ mod tests {
             error.contains("cargo build -p nyaterm-rdp-helper"),
             "unexpected error: {error}"
         );
+        if let Some(previous) = previous {
+            // SAFETY: restore the private variable after the assertion.
+            unsafe { std::env::set_var(&variable, previous) };
+        }
     }
 
     #[test]

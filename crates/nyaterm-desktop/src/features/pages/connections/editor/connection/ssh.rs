@@ -22,9 +22,8 @@ use crate::models::{
 };
 
 use super::super::super::list::{
-    ConnectionEditorChoice, ConnectionEditorRenderContext, EDITOR_CONTROL_HEIGHT_PX,
-    connection_editor_select, editor_field, editor_stepper_field, editor_switch_row,
-    forwarding_endpoint_editor_field, required,
+    ConnectionEditorChoice, ConnectionEditorRenderContext, connection_editor_select, editor_field,
+    editor_stepper_field, editor_switch_row, forwarding_endpoint_editor_field, required,
 };
 
 use super::{ConnectionEditorSectionContext, recording::connection_editor_recording_section};
@@ -475,7 +474,7 @@ fn ssh_authentication(
                                 div()
                                     .w(px(176.))
                                     .flex_none()
-                                    .h(px(EDITOR_CONTROL_HEIGHT_PX))
+                                    .h(px(fields.control_height))
                                     .child(NyaSelect::new(
                                         &fields.select(ConnectionEditorSelect::SshAgentEndpoint),
                                     )),
@@ -727,7 +726,7 @@ fn ssh_forwarding(
                                                     div()
                                                         .min_w_0()
                                                         .flex_1()
-                                                        .h(px(EDITOR_CONTROL_HEIGHT_PX))
+                                                        .h(px(fields.control_height))
                                                         .child(NyaSelect::new(
                                                             &fields.forwarding_endpoint_select(index),
                                                         )),

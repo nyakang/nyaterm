@@ -318,16 +318,13 @@ fn password_source_rows(
                         .child(t!("authForm.passwordOptional")),
                 )
                 .child(
-                    div()
-                        .w_full()
-                        .h(px(super::super::super::list::EDITOR_CONTROL_HEIGHT_PX))
-                        .child(
-                            NyaInputShell::new("connection-password-input", input)
-                                .height(px(super::super::super::list::EDITOR_CONTROL_HEIGHT_PX))
-                                .on_mask_toggle(cx.listener(|this, _, window, cx| {
-                                    this.toggle_connection_password_visibility(window, cx)
-                                })),
-                        ),
+                    div().w_full().h(px(fields.control_height)).child(
+                        NyaInputShell::new("connection-password-input", input)
+                            .height(px(fields.control_height))
+                            .on_mask_toggle(cx.listener(|this, _, window, cx| {
+                                this.toggle_connection_password_visibility(window, cx)
+                            })),
+                    ),
                 ),
         );
     }

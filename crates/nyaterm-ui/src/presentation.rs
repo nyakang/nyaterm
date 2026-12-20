@@ -292,7 +292,7 @@ fn menu_item_body(
     div()
         .id(SharedString::from(id.clone()))
         .debug_selector(move || id.clone())
-        .min_h(rems(1.875))
+        .min_h(FittedMenuRows::ROW_HEIGHT)
         .py_0p5()
         .flex_none()
         .px(ITEM_GAP)
@@ -342,7 +342,7 @@ pub fn menu_separator(palette: ThemePalette) -> impl IntoElement {
     div()
         .h(px(1.))
         .flex_none()
-        .my_1()
+        .my(FittedMenuRows::PADDING)
         .bg(rgba(palette.divider_border_rgba()))
 }
 

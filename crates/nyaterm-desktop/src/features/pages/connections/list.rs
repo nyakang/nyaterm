@@ -15,8 +15,8 @@ use crate::features::{
 };
 use crate::models::{ConnectionEditorField, ConnectionEditorSelect};
 use nyaterm_ui::{
-    NYA_FORM_CONTROL_HEIGHT_PX, NyaInput, NyaInputShell, NyaInputState, NyaNumberInput,
-    NyaNumberInputState, NyaSelect, NyaSelectState,
+    NyaInput, NyaInputShell, NyaInputState, NyaNumberInput, NyaNumberInputState, NyaSelect,
+    NyaSelectState,
 };
 
 pub(in crate::features) use nyaterm_connections_gpui::editor_options::ConnectionEditorChoice;
@@ -57,6 +57,7 @@ pub(in crate::features) use nyaterm_connections_gpui::forms::editor_switch_row;
 /// that already hold a `Context` — reading the app entity again from inside its
 /// own update panics.
 pub(in crate::features) struct ConnectionEditorFields {
+    pub(super) control_height: f32,
     pub(super) account: Option<nyaterm_core::SavedPassword>,
     pub(super) account_password_locked: bool,
     pub(super) errors: HashMap<ConnectionEditorField, String>,
@@ -70,6 +71,7 @@ pub(in crate::features) struct ConnectionEditorFields {
 
 impl ConnectionEditorFields {
     pub(super) fn new(
+        metrics: nyaterm_ui::sizing::UiMetrics,
         fields: HashMap<ConnectionEditorField, Entity<NyaInputState>>,
         number_fields: HashMap<ConnectionEditorField, Entity<NyaNumberInputState>>,
         selects: HashMap<ConnectionEditorSelect, Entity<NyaSelectState>>,
@@ -77,6 +79,7 @@ impl ConnectionEditorFields {
         forwarding_endpoint_fields: HashMap<(usize, ConnectionEditorField), Entity<NyaInputState>>,
     ) -> Self {
         Self {
+            control_height: metrics.form_control_height(),
             account: None,
             account_password_locked: false,
             errors: HashMap::new(),
@@ -129,9 +132,6 @@ impl ConnectionEditorFields {
 pub(in crate::features) use nyaterm_connections_gpui::forms::{
     FieldLabel, field_caption, required,
 };
-
-/// The height every input, select and stepper in the editor shares.
-pub(in crate::features) const EDITOR_CONTROL_HEIGHT_PX: f32 = NYA_FORM_CONTROL_HEIGHT_PX;
 
 /// A caption above one editable field.
 ///
@@ -237,7 +237,7 @@ pub(super) fn forwarding_endpoint_editor_field(
         })
         .child(
             div()
-                .h(px(EDITOR_CONTROL_HEIGHT_PX))
+                .h(px(fields.control_height))
                 .id(SharedString::from(format!(
                     "connection-agent-endpoint-{index}-field"
                 )))
@@ -298,7 +298,7 @@ pub(in crate::features) fn editor_field_box(
         .h(px(if field == ConnectionEditorField::Description {
             112.
         } else {
-            EDITOR_CONTROL_HEIGHT_PX
+            fields.control_height
         }))
         .id("connection-list-search-input-shell")
         .min_w_0()
@@ -369,7 +369,7 @@ fn editor_stepper_field_body(
         })
         .child(
             div()
-                .h(px(EDITOR_CONTROL_HEIGHT_PX))
+                .h(px(fields.control_height))
                 .min_w_0()
                 .flex()
                 .items_center()

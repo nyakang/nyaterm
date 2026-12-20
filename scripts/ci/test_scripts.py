@@ -26,6 +26,10 @@ def cases(suite):
         else:
             yield item
 
+def completion_tests():
+    """Load completion importer tests kept outside the normal scripts tree."""
+    return unittest.defaultTestLoader.loadTestsFromName("scripts.completion.test_generate_catalog")
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -45,13 +49,15 @@ def main() -> int:
         discovered = unittest.defaultTestLoader.discover(str(ROOT / "scripts/tests"), top_level_dir=str(ROOT))
         excluded = tuple(name + "." for name, _ in NATIVE.values())
         suite = unittest.TestSuite(test for test in cases(discovered) if not test.id().startswith(excluded))
+        suite.addTests(completion_tests())
     result = unittest.TextTestRunner(verbosity=2).run(suite)
+    covered = result.testsRun - len(result.skipped)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as stream:
             stream.write(f"\nScript tests ({args.suite}): {result.testsRun} run, "
                          f"{len(result.skipped)} skipped, {len(result.failures)} failures, "
-                         f"{len(result.errors)} errors.\n")
-    return 0 if result.wasSuccessful() else 1
+                         f"{len(result.errors)} errors, {covered} covered.\n")
+    return 0 if result.wasSuccessful() and covered > 0 else 1
 
 
 if __name__ == "__main__":

@@ -52,7 +52,9 @@ impl UiMetrics {
         base_at_16 * (self.ui_font_size as f32 / 16.0)
     }
 
-    const fn text_height(self, baseline: f32, lines: u16) -> f32 {
+    /// Grow fixed-height text regions in step with their line boxes. The
+    /// baseline includes the normal padding and any icon hit target.
+    pub const fn text_height(self, baseline: f32, lines: u16) -> f32 {
         if self.ui_font_size > 16 {
             baseline + (((self.ui_font_size - 16) as u32) * 3).div_ceil(2) as f32 * lines as f32
         } else {

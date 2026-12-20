@@ -17,7 +17,6 @@ use nyaterm_ui::icons::resolve_connection_icon;
 
 const NEW_SESSION_MENU_WIDTH: f32 = 300.;
 const NEW_SESSION_SUBMENU_WIDTH: f32 = 260.;
-const NEW_SESSION_MENU_ROW_HEIGHT: f32 = 32.;
 
 fn new_session_shell_connections(connections: &[SavedConnection]) -> Vec<SavedConnection> {
     let mut shell = connections
@@ -456,7 +455,7 @@ impl NyaTermApp {
                 list = list.child(
                     div()
                         .id(SharedString::from(format!("open-tabs-menu-{session_id}")))
-                        .h(px(32.))
+                        .h(px(self.effective_ui_metrics().menu_row_height()))
                         .flex_shrink_0()
                         .px_3()
                         .flex()
@@ -603,7 +602,7 @@ impl NyaTermApp {
             .id(SharedString::from(format!(
                 "new-session-connections-{menu_id_suffix}"
             )))
-            .h(px(32.))
+            .h(px(self.effective_ui_metrics().menu_row_height()))
             .px_3()
             .flex()
             .items_center()
@@ -672,7 +671,7 @@ impl NyaTermApp {
                     .id(SharedString::from(format!(
                         "new-session-new-{menu_id_suffix}"
                     )))
-                    .h(px(32.))
+                    .h(px(self.effective_ui_metrics().menu_row_height()))
                     .px_3()
                     .flex()
                     .items_center()
@@ -830,7 +829,7 @@ impl NyaTermApp {
         if groups.is_empty() && connections.is_empty() {
             menu = menu.child(
                 div()
-                    .h(px(NEW_SESSION_MENU_ROW_HEIGHT))
+                    .h(px(self.effective_ui_metrics().menu_row_height()))
                     .px_3()
                     .flex()
                     .items_center()
@@ -940,7 +939,7 @@ impl NyaTermApp {
             .id(SharedString::from(format!(
                 "new-session-group-{menu_id_suffix}-{depth}-{group_id}"
             )))
-            .h(px(NEW_SESSION_MENU_ROW_HEIGHT))
+            .h(px(self.effective_ui_metrics().menu_row_height()))
             .px_3()
             .flex()
             .items_center()
@@ -1003,7 +1002,7 @@ impl NyaTermApp {
             .id(SharedString::from(format!(
                 "new-session-all-connection-{menu_id_suffix}-{connection_id}"
             )))
-            .h(px(NEW_SESSION_MENU_ROW_HEIGHT))
+            .h(px(self.effective_ui_metrics().menu_row_height()))
             .px_3()
             .flex()
             .items_center()
@@ -1100,7 +1099,7 @@ impl NyaTermApp {
             .id(SharedString::from(format!(
                 "new-session-conn-{menu_id_suffix}-{connection_id}"
             )))
-            .h(px(32.))
+            .h(px(self.effective_ui_metrics().menu_row_height()))
             .px_3()
             .flex()
             .items_center()

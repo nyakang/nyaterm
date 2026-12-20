@@ -26,7 +26,7 @@ impl NyaTermApp {
         }
         let palette = self.theme_palette();
         let (viewport_w, viewport_h) = self.shell.viewport_size();
-        let height = 232_f32.min((viewport_h - 16.).max(0.));
+        let max_height = px((viewport_h - 16.).max(0.));
         let (x, y) = self
             .session
             .dialog_tab_actions_anchor()
@@ -39,7 +39,7 @@ impl NyaTermApp {
             px(viewport_w - 16.),
         );
         let mut items = div()
-            .max_h(px(height))
+            .max_h((max_height - FittedMenuRows::BORDER * 2.).max(px(0.)))
             .overflow_y_scrollbar()
             .p(FittedMenuRows::PADDING)
             .flex()
@@ -75,6 +75,7 @@ impl NyaTermApp {
             let snapshot = snapshot.clone();
             items = items.child(
                 div()
+                    .flex_none()
                     .debug_selector(move || id.to_string())
                     .child(rows.item(
                         id,
@@ -93,6 +94,7 @@ impl NyaTermApp {
             );
         }
         let width = rows.width();
+        let height = f32::from(rows.height().min(max_height));
         let (x, y) = clamp_tab_actions_position(x, y, width.into(), height, viewport_w, viewport_h);
         div()
             .id("start-tab-actions-overlay")
