@@ -1617,7 +1617,9 @@ mod tests {
     #[test]
     fn ctrl_insert_in_nested_input_preserves_input_shortcuts_without_terminal_bytes() {
         let overrides = HashMap::from([("terminal.copy".into(), "ctrl+alt+c".into())]);
-        assert_terminal_shortcut_dispatch(&overrides, "ctrl-insert", TestShortcutEffect::InputCopy);
+        for chord in ["ctrl-insert", "ctrl-c"] {
+            assert_terminal_shortcut_dispatch(&overrides, chord, TestShortcutEffect::InputCopy);
+        }
     }
 
     #[test]
@@ -2064,19 +2066,6 @@ mod tests {
             vcx.simulate_keystrokes(chord);
         }
         vcx.run_until_parked();
-
-        #[cfg(not(target_os = "macos"))]
-        if matches!(effect, TestShortcutEffect::InputCopy) {
-            // NyaInput's current baseline uses Ctrl+C, not Ctrl+Insert. An
-            // unbound Ctrl+Insert must leave both clipboard and session alone.
-            assert_eq!(
-                vcx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
-                    .as_deref(),
-                Some("paste payload")
-            );
-            vcx.simulate_keystrokes("ctrl-c");
-            vcx.run_until_parked();
-        }
 
         let copied = vcx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()));
         match effect {

@@ -3421,7 +3421,7 @@ mod tests {
         );
         cx.update(|_, cx| {
             cx.write_to_clipboard(
-                gpui::Image::from_bytes(gpui::ImageFormat::Png, vec![1, 2, 3]).into(),
+                gpui::Image::from_bytes(gpui::ImageFormat::PNG, vec![1, 2, 3]).into(),
             )
         });
         cx.simulate_keystrokes(if cfg!(target_os = "macos") {
