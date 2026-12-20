@@ -444,3 +444,66 @@ fn category_creation_persists_once_only_after_explicit_editor_save() {
         app.read_with(cx, |app, _| assert!(app.commands.quick_editor().is_none()));
     }
 }
+
+#[test]
+fn shortcut_recording_appends_deduplicates_and_cancels_without_submitting_the_editor() {
+    for native in [false, true] {
+        let root = TestConfigDir::new("nyaterm-quick-shortcut");
+        let mut cx = TestAppContext::single();
+        let _cleanup = TestAppCleanup::new(&cx);
+        let (app, cx) = hosted_editor(&mut cx, &root, native, vec![]);
+        let handle = cx.update(|window, _| window.window_handle().downcast().unwrap());
+        app.update(cx, |app, cx| {
+            app.shell.remember_main_window(handle);
+            app.ensure_shortcut_interceptor(cx);
+        });
+        for (key, expected, conflict) in [
+            ("ctrl-alt-1", "ctrl+alt+1", false),
+            ("ctrl-alt-1", "ctrl+alt+1", false),
+            ("ctrl-alt-2", "ctrl+alt+1,ctrl+alt+2", false),
+            ("escape", "ctrl+alt+1,ctrl+alt+2", false),
+            ("secondary-shift-c", "ctrl+alt+1,ctrl+alt+2", true),
+        ] {
+            draw(cx);
+            let bounds = cx.debug_bounds("quick-command-shortcut-record").unwrap();
+            cx.simulate_click(bounds.center(), Modifiers::none());
+            draw(cx);
+            cx.update(|window, cx| {
+                assert!(
+                    app.read(cx)
+                        .commands
+                        .quick_shortcut_recorder()
+                        .is_focused(window)
+                );
+            });
+            cx.simulate_keystrokes(key);
+            draw(cx);
+            app.read_with(cx, |app, _| {
+                let draft = app.commands.quick_editor().unwrap();
+                assert_eq!(draft.shortcut, expected, "{key}");
+                assert_eq!(draft.error.is_some(), conflict, "{key}");
+                assert!(!app.commands.quick_editor_save_in_flight());
+            });
+        }
+        assert!(stored(&app, cx).commands.is_empty());
+        let clear = cx.debug_bounds("quick-command-shortcut-clear").unwrap();
+        cx.simulate_click(clear.center(), Modifiers::none());
+        draw(cx);
+        app.read_with(cx, |app, _| {
+            let draft = app.commands.quick_editor().unwrap();
+            assert!(draft.shortcut.is_empty());
+            assert!(draft.error.is_none());
+        });
+        let record = cx.debug_bounds("quick-command-shortcut-record").unwrap();
+        cx.simulate_click(record.center(), Modifiers::none());
+        draw(cx);
+        cx.simulate_keystrokes("ctrl-s");
+        draw(cx);
+        assert!(stored(&app, cx).commands.is_empty());
+        cx.simulate_keystrokes("secondary-s");
+        draw(cx);
+        let config = stored(&app, cx);
+        assert_eq!(config.commands.len(), 1);
+        assert_eq!(config.commands[0].shortcut.as_deref(), Some("ctrl+s"));
+    }
+}

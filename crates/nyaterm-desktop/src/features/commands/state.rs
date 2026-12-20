@@ -848,6 +848,10 @@ impl CommandFeatureState {
         &self.quick.editor.focus
     }
 
+    pub(in crate::features) fn quick_shortcut_recorder(&self) -> &FocusHandle {
+        &self.quick.editor.shortcut_recorder
+    }
+
     pub(in crate::features) fn open_quick_editor(&mut self, editor: QuickCommandEditorState) {
         self.quick.editor.draft = Some(editor);
         self.quick.editor.save_in_flight = None;
@@ -1494,6 +1498,7 @@ impl CommandCatalogState {
 pub(in crate::features) struct QuickCommandFeatureFocus {
     pub editor: FocusHandle,
     pub category_trigger: FocusHandle,
+    pub shortcut_recorder: FocusHandle,
     pub details: FocusHandle,
     pub variable: FocusHandle,
 }
@@ -1552,6 +1557,7 @@ struct QuickCommandEditorFeatureState {
     category_highlight: usize,
     category_scroll: ScrollHandle,
     category_trigger_focus: FocusHandle,
+    shortcut_recorder: FocusHandle,
     save_generation: u64,
     /// Generation of the in-flight save; cleared when the draft is replaced or
     /// closed, so a late store reply cannot close or fail a different draft.
@@ -1620,6 +1626,7 @@ impl QuickCommandFeatureState {
                 category_highlight: 0,
                 category_scroll: ScrollHandle::new(),
                 category_trigger_focus: focus.category_trigger,
+                shortcut_recorder: focus.shortcut_recorder,
                 save_generation: 0,
                 save_in_flight: None,
             },
@@ -1719,6 +1726,7 @@ mod tests {
             focus: QuickCommandFeatureFocus {
                 editor: focus(),
                 category_trigger: focus(),
+                shortcut_recorder: focus(),
                 details: focus(),
                 variable: focus(),
             },
