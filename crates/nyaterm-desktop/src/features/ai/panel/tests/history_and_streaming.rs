@@ -308,6 +308,7 @@ fn history_exposes_all_two_hundred_sessions_and_scrolls_in_a_short_panel() {
                     updated_at: "2000-01-01T00:00:00Z".into(),
                     external_session_id: None,
                     backend_metadata: None,
+                    codex_selection: None,
                 })
                 .collect::<Vec<_>>()
                 .into();

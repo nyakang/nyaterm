@@ -39,6 +39,7 @@ pub enum AgentOperation {
         attachments: Vec<nyaterm_core::ai::AiAttachment>,
         text: String,
         model: Option<String>,
+        effort: Option<String>,
         binding: Option<Box<ExternalSessionBinding>>,
         legacy_session_id: Option<String>,
     },
@@ -95,6 +96,30 @@ pub fn run(
     on_event: &mut dyn FnMut(AgentEvent) -> Result<(), String>,
     on_cancel: &mut dyn FnMut(),
 ) -> Result<AgentRunResult, AgentError> {
+    let (executable, engine) = resolve_agent(
+        profile,
+        cancel,
+        matches!(operation, AgentOperation::Prompt { .. }),
+    )?;
+    run_resolved(
+        profile,
+        &executable,
+        engine.as_deref(),
+        operation,
+        helper,
+        mcp_environment,
+        cancel,
+        setup_timeout,
+        on_event,
+        on_cancel,
+    )
+}
+
+fn resolve_agent(
+    profile: &ExternalAgentProfile,
+    cancel: &AtomicBool,
+    execution: bool,
+) -> Result<(std::path::PathBuf, Option<std::path::PathBuf>), AgentError> {
     if !policy::platform_supported(profile) {
         return Err(AgentError::UnsupportedPlatform);
     }
@@ -102,7 +127,7 @@ pub fn run(
         return Err(AgentError::Cancelled);
     }
     profile.validate().map_err(AgentError::Configuration)?;
-    if matches!(operation, AgentOperation::Prompt { .. }) {
+    if execution {
         if !profile.enabled {
             return Err(AgentError::Configuration("Agent is disabled"));
         }
@@ -122,33 +147,12 @@ pub fn run(
     } else {
         None
     };
-    run_resolved(
-        profile,
-        &executable,
-        engine.as_deref(),
-        operation,
-        helper,
-        mcp_environment,
-        cancel,
-        setup_timeout,
-        on_event,
-        on_cancel,
-    )
+    Ok((executable, engine))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn run_resolved(
+fn working_directory(
     profile: &ExternalAgentProfile,
-    executable: &Path,
-    engine: Option<&Path>,
-    operation: AgentOperation,
-    helper: Option<&Path>,
-    mcp_environment: HashMap<String, String>,
-    cancel: &AtomicBool,
-    setup_timeout: Duration,
-    on_event: &mut dyn FnMut(AgentEvent) -> Result<(), String>,
-    on_cancel: &mut dyn FnMut(),
-) -> Result<AgentRunResult, AgentError> {
+) -> Result<(std::path::PathBuf, String), AgentError> {
     let cwd = match &profile.working_directory {
         Some(directory) => std::fs::canonicalize(directory)
             .map_err(|_| AgentError::Configuration("Working directory does not exist"))?,
@@ -171,6 +175,42 @@ fn run_resolved(
     } else {
         cwd
     };
+    Ok((cwd, binding_cwd))
+}
+
+/// Read the verified engine's catalog without creating a chat, sending a prompt
+/// or issuing terminal credentials. The ACP session remains authoritative at send time.
+pub fn codex_models(
+    profile: &ExternalAgentProfile,
+    cancel: &AtomicBool,
+) -> Result<super::CodexCatalog, AgentError> {
+    if profile.strategy.0 != "codex" {
+        return Err(AgentError::UnsupportedStrategy);
+    }
+    let (_, engine) = resolve_agent(profile, cancel, true)?;
+    let (cwd, _) = working_directory(profile)?;
+    super::codex_policy::catalog(
+        profile,
+        &engine.ok_or(AgentError::UnsupportedVersion)?,
+        &cwd,
+        cancel,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_resolved(
+    profile: &ExternalAgentProfile,
+    executable: &Path,
+    engine: Option<&Path>,
+    operation: AgentOperation,
+    helper: Option<&Path>,
+    mcp_environment: HashMap<String, String>,
+    cancel: &AtomicBool,
+    setup_timeout: Duration,
+    on_event: &mut dyn FnMut(AgentEvent) -> Result<(), String>,
+    on_cancel: &mut dyn FnMut(),
+) -> Result<AgentRunResult, AgentError> {
+    let (cwd, binding_cwd) = working_directory(profile)?;
     let codex_launch = if profile.strategy.0 == "codex" {
         Some(super::codex_policy::CodexLaunch::prepare(
             profile,
@@ -537,7 +577,7 @@ async fn exchange(
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
     }
-    let (text, attachments, history, model, binding, legacy_session_id) = match operation {
+    let (text, attachments, history, model, effort, binding, legacy_session_id) = match operation {
         AgentOperation::Inspect => return Ok(()),
         AgentOperation::Authenticate { method } => {
             peer.send_request(decode::<AuthenticateRequest>(json!({"methodId":method}))?)
@@ -561,6 +601,7 @@ async fn exchange(
             attachments,
             text,
             model,
+            effort,
             binding,
             legacy_session_id,
         } => (
@@ -568,6 +609,7 @@ async fn exchange(
             attachments,
             history,
             model,
+            effort,
             binding,
             legacy_session_id,
         ),
@@ -719,6 +761,7 @@ async fn exchange(
         .send(AgentEvent::Models(models.clone()))
         .await
         .map_err(|_| AgentError::Transport)?;
+    let mut updated_options = None;
     if let Some(model) = model
         .or_else(|| profile.default_model.clone())
         .filter(|value| !value.is_empty())
@@ -727,12 +770,19 @@ async fn exchange(
             return Err(AgentError::Protocol("model is not available"));
         }
         if let Some(config_id) = model_config.and_then(|c| c["id"].as_str()) {
-            peer.send_request(decode::<SetSessionConfigOptionRequest>(
-                json!({"sessionId":session_id,"configId":config_id,"value":model}),
-            )?)
-            .block_task()
-            .await
-            .map_err(|_| AgentError::Protocol("model selection"))?;
+            let changed = peer
+                .send_request(decode::<SetSessionConfigOptionRequest>(
+                    json!({"sessionId":session_id,"configId":config_id,"value":model}),
+                )?)
+                .block_task()
+                .await
+                .map_err(|_| AgentError::Protocol("model selection"))?;
+            if effort.is_some() {
+                updated_options = Some(
+                    serde_json::to_value(changed)
+                        .map_err(|_| AgentError::Protocol("model options"))?,
+                );
+            }
         } else {
             peer.send_request(
                 UntypedMessage::new(
@@ -744,6 +794,29 @@ async fn exchange(
             .block_task()
             .await
             .map_err(|_| AgentError::Protocol("model selection"))?;
+        }
+    }
+
+    if let Some(effort) = effort {
+        // Changing the model can replace both the list and the active effort.
+        // Validate against the live session on every turn, including resume.
+        let config_id = effort_config_id(updated_options.as_ref().unwrap_or(&options), &effort)?;
+        let changed = peer
+            .send_request(decode::<SetSessionConfigOptionRequest>(
+                json!({"sessionId":session_id,"configId":config_id,"value":effort}),
+            )?)
+            .block_task()
+            .await
+            .map_err(|_| AgentError::Protocol("reasoning effort selection"))?;
+        let confirmed = serde_json::to_value(changed)
+            .map_err(|_| AgentError::Protocol("reasoning effort response"))?;
+        if !confirmed["configOptions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|o| o["id"] == config_id && o["currentValue"] == effort)
+        {
+            return Err(AgentError::Protocol("reasoning effort was not applied"));
         }
     }
 
@@ -762,6 +835,38 @@ async fn exchange(
         Some("cancelled") => Err(AgentError::Cancelled),
         _ => Err(AgentError::Incomplete),
     }
+}
+
+fn effort_config_id<'a>(options: &'a Value, effort: &str) -> Result<&'a str, AgentError> {
+    options["configOptions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|option| option["id"] == "reasoning_effort" || option["category"] == "thought_level")
+        .filter(|option| {
+            !effort.is_empty()
+                && model_choices(option)
+                    .iter()
+                    .any(|(value, _)| value == effort)
+        })
+        .and_then(|option| option["id"].as_str())
+        .ok_or(AgentError::Protocol(
+            "reasoning effort is unavailable for this model",
+        ))
+}
+
+#[test]
+fn effort_must_be_offered_by_the_active_model() {
+    let options = json!({"configOptions":[
+        {"id":"model","options":[{"value":"low","name":"Low"}]},
+        {"id":"reasoning_effort","category":"thought_level","options":[{"value":"high","name":"High"}]}
+    ]});
+    assert_eq!(
+        effort_config_id(&options, "high").unwrap(),
+        "reasoning_effort"
+    );
+    assert!(effort_config_id(&options, "low").is_err());
+    assert!(effort_config_id(&json!({}), "high").is_err());
 }
 
 fn model_choices(config: &Value) -> Vec<(String, String)> {

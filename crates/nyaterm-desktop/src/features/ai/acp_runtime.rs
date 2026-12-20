@@ -133,7 +133,17 @@ pub(super) fn run_external(
             history: prompt_history,
             attachments: request.attachments.clone(),
             text: nyaterm_core::ai::build_agent_prompt(request, settings),
-            model: request.model_name.clone(),
+            model: request
+                .options
+                .codex_selection
+                .as_ref()
+                .and_then(|s| s.model.clone())
+                .or_else(|| request.model_name.clone()),
+            effort: request
+                .options
+                .codex_selection
+                .as_ref()
+                .and_then(|s| s.effort.clone()),
             binding: binding.map(Box::new),
             legacy_session_id,
         },

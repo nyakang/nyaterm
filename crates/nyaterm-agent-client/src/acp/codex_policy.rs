@@ -251,6 +251,46 @@ fn read_config(
     cwd: &Path,
     cancel: &AtomicBool,
 ) -> Result<Value, AgentError> {
+    inspect_engine(profile, engine, cwd, cancel, |query| {
+        query("config/read", json!({"cwd":cwd,"includeLayers":true}))
+    })
+}
+
+pub(super) fn catalog(
+    profile: &ExternalAgentProfile,
+    engine: &Path,
+    cwd: &Path,
+    cancel: &AtomicBool,
+) -> Result<super::CodexCatalog, AgentError> {
+    inspect_engine(profile, engine, cwd, cancel, |query| {
+        let config = query("config/read", json!({"cwd":cwd,"includeLayers":false}))?;
+        let mut catalog = super::CodexCatalog::default();
+        let mut cursor = None::<String>;
+        for _ in 0..16 {
+            let page = query("model/list", json!({"cursor":cursor,"limit":100}))?;
+            catalog.append_page(&page)?;
+            cursor = page["nextCursor"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            if cursor.is_none() {
+                catalog.select_default(config["config"]["model"].as_str());
+                return Ok(catalog);
+            }
+        }
+        Err(AgentError::Protocol("too many model pages"))
+    })
+}
+
+type Query<'a> = dyn FnMut(&str, Value) -> Result<Value, AgentError> + 'a;
+
+fn inspect_engine<T>(
+    profile: &ExternalAgentProfile,
+    engine: &Path,
+    cwd: &Path,
+    cancel: &AtomicBool,
+    read: impl FnOnce(&mut Query<'_>) -> Result<T, AgentError>,
+) -> Result<T, AgentError> {
     let mut command = Command::new(engine);
     policy::configure(&mut command, profile)?;
     command
@@ -278,14 +318,9 @@ fn read_config(
     }).map_err(|_| AgentError::Transport)?);
     let deadline = Instant::now() + Duration::from_secs(20);
     let result = (|| {
-        for (id, method, params) in [
-            (
-                1,
-                "initialize",
-                json!({"clientInfo":{"name":"nyaterm","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}),
-            ),
-            (2, "config/read", json!({"cwd":cwd,"includeLayers":true})),
-        ] {
+        let mut id = 0u32;
+        let mut query = |method: &str, params: Value| {
+            id += 1;
             serde_json::to_writer(
                 &mut stdin,
                 &json!({"id":id,"method":method,"params":params}),
@@ -313,20 +348,23 @@ fn read_config(
                 if response.get("error").is_some() {
                     return Err(AgentError::PolicyUnavailable);
                 }
-                if id == 2 {
-                    return response
-                        .get("result")
-                        .cloned()
-                        .ok_or(AgentError::PolicyUnavailable);
+                if id == 1 {
+                    stdin
+                        .write_all(b"{\"method\":\"initialized\"}\n")
+                        .and_then(|_| stdin.flush())
+                        .map_err(|_| AgentError::Transport)?;
                 }
-                stdin
-                    .write_all(b"{\"method\":\"initialized\"}\n")
-                    .and_then(|_| stdin.flush())
-                    .map_err(|_| AgentError::Transport)?;
-                break;
+                return response
+                    .get("result")
+                    .cloned()
+                    .ok_or(AgentError::PolicyUnavailable);
             }
-        }
-        Err(AgentError::PolicyUnavailable)
+        };
+        query(
+            "initialize",
+            json!({"clientInfo":{"name":"nyaterm","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}),
+        )?;
+        read(&mut query)
     })();
     // Release the bounded channel before joining the reader during child cleanup.
     drop(rx);

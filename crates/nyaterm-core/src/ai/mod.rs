@@ -699,6 +699,8 @@ pub struct AiSession {
     pub external_session_id: Option<String>,
     #[serde(default)]
     pub backend_metadata: Option<AiSessionBackendMetadata>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codex_selection: Option<external_agents::CodexSelection>,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -863,6 +865,8 @@ pub enum AiAction {
 #[serde(rename_all = "camelCase")]
 pub struct AiRequestOptions {
     #[serde(skip)]
+    pub codex_selection: Option<external_agents::CodexSelection>,
+    #[serde(skip)]
     pub skill: Option<skills::SkillContext>,
     #[serde(skip)]
     pub note_references: skills::NoteReferences,
@@ -893,6 +897,7 @@ pub struct AiRequestOptions {
 impl Default for AiRequestOptions {
     fn default() -> Self {
         Self {
+            codex_selection: None,
             skill: None,
             note_references: Default::default(),
             user_message_id: None,

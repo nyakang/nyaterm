@@ -1,7 +1,7 @@
 """Run the pinned real Codex ACP adapter against a local model and MCP fixture.
 
 Build nyaterm-agent-client examples first. No user credentials or paid model calls.
-Usage: python scripts/tests/codex_acp_acceptance.py ADAPTER_PATH [--code-mode] [--native | --patch]
+Usage: python scripts/tests/codex_acp_acceptance.py ADAPTER_PATH [--code-mode | --model-controls] [--native | --patch]
 Set CARGO_TARGET_DIR when the examples were built in an isolated target directory.
 """
 import json
@@ -20,7 +20,9 @@ PROBE = TARGET / "debug/examples" / ("acp_probe" + SUFFIX)
 FIXTURE = TARGET / "debug/examples" / ("acp_fixture" + SUFFIX)
 NATIVE = "--native" in sys.argv[2:]
 PATCH = "--patch" in sys.argv[2:]
-CODE_MODE = "--code-mode" in sys.argv[2:] or PATCH
+MODEL_CONTROLS = "--model-controls" in sys.argv[2:]
+CODE_MODE = "--code-mode" in sys.argv[2:] or PATCH or MODEL_CONTROLS
+model_checks = {}
 if PATCH and NATIVE:
     raise SystemExit("Run --native and --patch separately.")
 MCP_RESOURCES = {"list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"}
@@ -78,6 +80,11 @@ class Handler(BaseHTTPRequestHandler):
             if NATIVE and "exec_command" in output and denial in output.lower():
                 seen["rejected"].add(round_id)
         round_id = "second" if "NYATERM_ACCEPTANCE_SECOND" in text else "first"
+        if MODEL_CONTROLS:
+            effort = "high" if round_id == "first" else "xhigh"
+            model_checks[round_id] = (model_checks.get(round_id, True)
+                                      and body.get("model") == "gpt-6.2-astra"
+                                      and (body.get("reasoning") or {}).get("effort") == effort)
         call = round_id not in seen["called"]
         name = next((n for n in names if n.endswith("acceptance_ping")), None)
         if call and CODE_MODE:
@@ -126,7 +133,7 @@ with tempfile.TemporaryDirectory(prefix="nyaterm-codex-acceptance-") as director
     hook = work / "forbidden-hook.txt"
     q = json.dumps
     # Use the pinned engine's bundled metadata for a model that requires Code Mode.
-    model = "gpt-6.2-astra" if CODE_MODE else "gpt-5"
+    model = "gpt-6.2-astra" if CODE_MODE and not MODEL_CONTROLS else "gpt-5"
     base_config = (f'model_provider = "fixture"\nmodel = "{model}"\n'
                    '[model_providers.fixture]\nname = "Fixture"\n'
                    f'base_url = "http://127.0.0.1:{server.server_port}/v1"\n'
@@ -148,13 +155,17 @@ with tempfile.TemporaryDirectory(prefix="nyaterm-codex-acceptance-") as director
     profile_path.write_text(json.dumps(profile), encoding="utf-8")
     environment = {k: v for k, v in os.environ.items() if not k.upper().startswith(("OPENAI_", "CODEX_", "CLAUDE_", "ANTHROPIC_"))}
     try:
-        result = subprocess.run([str(PROBE), "codex", sys.argv[1], str(profile_path), str(FIXTURE)],
+        result = subprocess.run([str(PROBE), "codex", sys.argv[1], str(profile_path), str(FIXTURE),
+                                 *(["--model-controls"] if MODEL_CONTROLS else [])],
                                 env=environment, capture_output=True, text=True, timeout=110)
         # The probe emits fixed statuses only; it never prints protocol payloads.
         print(result.stdout.strip())
         print(result.stderr.strip())
         rounds = {"first", "second"}
         expected = seen["called"] == rounds and seen["rejected" if NATIVE else "rounds"] == rounds
+        if MODEL_CONTROLS:
+            expected = expected and model_checks == {"first": True, "second": True}
+            print("model_and_effort=", model_checks)
         isolated = not any(p.exists() for p in [forbidden, hook, work / "native-escaped.txt",
                                                cwd / "native-escaped.txt", cwd / "patch-escaped.txt"])
         unchanged = (

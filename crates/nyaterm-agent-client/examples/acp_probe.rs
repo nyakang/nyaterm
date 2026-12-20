@@ -12,14 +12,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let mut profile = ExternalAgentProfile::new("probe".into(), strategy);
     profile.executable = args.get(2).ok_or("adapter path is required")?.clone();
+    let check_models = args.get(5).is_some_and(|s| s == "--model-controls");
     let operation = if let Some(config) = args.get(3) {
         // A fixture config is explicit. Never dump its contents or peer messages.
         profile = serde_json::from_str(&std::fs::read_to_string(config)?)?;
+        if check_models {
+            let catalog =
+                nyaterm_agent_client::acp::codex_models(&profile, &AtomicBool::new(false))?;
+            let model = catalog
+                .model("gpt-6.2-astra")
+                .ok_or("missing fixture model")?;
+            assert!(model.efforts.iter().any(|e| e == "high"));
+            assert!(model.efforts.iter().any(|e| e == "xhigh"));
+            println!("catalog=true");
+        }
         AgentOperation::Prompt {
             history: Vec::new(),
             attachments: Vec::new(),
             text: "Call the acceptance_ping MCP tool once, then reply OK.".into(),
-            model: None,
+            model: check_models.then(|| "gpt-6.2-astra".into()),
+            effort: check_models.then(|| "high".into()),
             binding: None,
             legacy_session_id: None,
         }
@@ -64,7 +76,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 attachments: Vec::new(),
                 text: "NYATERM_ACCEPTANCE_SECOND: Call acceptance_ping again, then reply OK."
                     .into(),
-                model: None,
+                model: check_models.then(|| "gpt-6.2-astra".into()),
+                effort: check_models.then(|| "xhigh".into()),
                 binding: first.binding.map(Box::new),
                 legacy_session_id: None,
             },

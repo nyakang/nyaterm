@@ -105,7 +105,18 @@ impl AiPanel {
             .toolbar
             .map_or(px(0.), |bar| bar.modes.size.width);
         let mode_controls = self.ai_mode_controls(snapshot, available, window, cx);
-        let model_control = if snapshot.external_agent {
+        let model_control = if let Some(controls) = &snapshot.codex {
+            let disabled = composer_disabled || snapshot.running;
+            div()
+                .min_w_0()
+                .flex_1()
+                .flex()
+                .items_center()
+                .gap(nyaterm_ai_gpui::layout::ACTION_GAP)
+                .child(self.codex_model_control(controls, disabled, cx))
+                .children(self.codex_effort_control(controls, disabled, cx))
+                .into_any_element()
+        } else if snapshot.external_agent {
             ai_agent_status_badge(snapshot).into_any_element()
         } else {
             self.ai_model_selector(snapshot, cx).into_any_element()

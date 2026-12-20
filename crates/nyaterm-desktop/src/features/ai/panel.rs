@@ -27,6 +27,7 @@ mod actions;
 mod activity;
 mod approvals;
 pub(super) mod attachments;
+mod codex;
 mod command_syntax;
 mod components;
 mod composer;
@@ -102,6 +103,7 @@ pub(in crate::features) struct AiPanelSnapshot {
     pub reasoning_effort: AiReasoningEffort,
     pub reasoning_choices: Arc<[AiReasoningEffort]>,
     pub external_agent: bool,
+    pub(super) codex: Option<super::state::CodexControls>,
     pub external_model_label: String,
     pub selected_model_id: Option<String>,
     pub selected_model_exists: bool,
