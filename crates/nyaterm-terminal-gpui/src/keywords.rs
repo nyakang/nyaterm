@@ -1019,8 +1019,12 @@ fn terminal_keyword_ranges_for_wrapped_group(
         return row_ranges;
     }
 
-    let mut line = String::new();
-    let mut byte_cells = Vec::new();
+    let cell_count = snapshot.rows()[rows.clone()]
+        .iter()
+        .map(|row| row.cells.len())
+        .sum();
+    let mut line = String::with_capacity(cell_count);
+    let mut byte_cells = Vec::with_capacity(cell_count);
     let mut context = SemanticContext {
         suppress_line_roles,
         continuation: snapshot.row(rows.start).is_some_and(|row| row.wrapped),
@@ -1232,15 +1236,8 @@ fn keyword_layer_matches(
     let mut regex_pending = regex_rules()
         .map(|rule| pending_regex_match(rule, line, 0))
         .collect::<Vec<_>>();
-    let mut matches = Vec::new();
-    let mut cursor = 0usize;
-    loop {
-        for (rule, pending) in regex_rules().zip(&mut regex_pending) {
-            if pending.is_some_and(|candidate| candidate.start < cursor) {
-                *pending = pending_regex_match(rule, line, cursor);
-            }
-        }
-        let literal = layer
+    let next_literal = |cursor: usize| {
+        layer
             .literal_automaton
             .as_ref()
             .and_then(|automaton| automaton.find(&line[cursor..]))
@@ -1253,7 +1250,13 @@ fn keyword_layer_matches(
                     background: rule.background,
                     priority: rule.priority,
                 })
-            });
+            })
+    };
+    // A regex match before the next literal leaves that candidate (including
+    // an exhausted scan) valid. Only overlapping candidates need a new scan.
+    let mut literal = next_literal(0);
+    let mut matches = Vec::new();
+    loop {
         let best = regex_pending
             .iter()
             .flatten()
@@ -1270,9 +1273,17 @@ fn keyword_layer_matches(
             break;
         };
         matches.push((best.start, best.end, best.color, best.background));
-        cursor = best.end;
+        let cursor = best.end;
         if cursor >= line.len() {
             break;
+        }
+        if literal.is_some_and(|candidate| candidate.start < cursor) {
+            literal = next_literal(cursor);
+        }
+        for (rule, pending) in regex_rules().zip(&mut regex_pending) {
+            if pending.is_some_and(|candidate| candidate.start < cursor) {
+                *pending = pending_regex_match(rule, line, cursor);
+            }
         }
     }
     matches
@@ -2892,6 +2903,36 @@ mod tests {
                 "line: {line}"
             );
         }
+    }
+
+    #[test]
+    fn regex_hits_keep_future_literals_and_refresh_overlapped_literals() {
+        let rules = [
+            scoped_rule(
+                "literal",
+                KeywordHighlightScope::Global,
+                &["abc", "bc"],
+                "#111111",
+                None,
+            ),
+            scoped_rule(
+                "regex",
+                KeywordHighlightScope::Global,
+                &["[0-9]a?"],
+                "#222222",
+                None,
+            ),
+        ];
+        let highlighter = compile_terminal_keyword_highlighter(&rules, Default::default());
+        assert_eq!(
+            keyword_matches_highlighter("123abc abc4", &highlighter),
+            vec![
+                (0, 4, 0x222222),
+                (4, 6, 0x111111),
+                (7, 10, 0x111111),
+                (10, 11, 0x222222)
+            ]
+        );
     }
 
     #[test]

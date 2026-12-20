@@ -8,6 +8,7 @@ use nyaterm_core::{
     TerminalMouseReportEligibility, TerminalWireWriteKind, terminal_input_fanout_status,
     terminal_mouse_report_should_send, terminal_wire_write_disposition,
 };
+use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1321,7 +1322,8 @@ impl NyaTermApp {
         if sensitive {
             self.commands.mark_completion_sensitive(session_id);
         }
-        if bytes.contains(&b'\r') || bytes.contains(&b'\n') {
+        let submits = bytes.contains(&b'\r') || bytes.contains(&b'\n');
+        if submits {
             let confirmed = self
                 .terminal
                 .editing
@@ -1352,9 +1354,9 @@ impl NyaTermApp {
             .then(|| self.read_terminal_input_line_for_session(session_id))
             .flatten();
         let encoded = if disposition.encode_session_charset {
-            self.encode_session_outgoing(session_id, bytes)?
+            self.encode_session_outgoing_cow(session_id, bytes)?
         } else {
-            bytes.to_vec()
+            Cow::Borrowed(bytes)
         };
         if let Err(error) = self.session.manager().write(session_id, &encoded) {
             if error.is_backpressure() {
@@ -1369,44 +1371,29 @@ impl NyaTermApp {
             self.terminal.cancel_pending_automatic_input(session_id);
         }
         self.record_macro_input(session_id, bytes, macro_line.as_deref(), sensitive);
-        if bytes.contains(&b'\r') || bytes.contains(&b'\n') {
+        if submits {
             self.commands.complete_completion_submission(session_id);
         }
-        if self.session.active_id() == Some(session_id)
-            && bytes.iter().any(|byte| matches!(byte, b'\r' | b'\n'))
-        {
+        if submits && self.session.active_id() == Some(session_id) {
             // Covers typed Enter, paste, and autofill through the shared write path.
             self.terminal.assist.credential_prompt_awaiting_output = true;
         }
+        let policy = self.recording.writer().capture_policy(session_id);
         if let Some(command) = command {
-            if self.recording.writer().capture_policy(session_id).mode
-                == nyaterm_recording::recording::RecordingMode::Raw
-            {
-                if self
-                    .recording
-                    .writer()
-                    .capture_policy(session_id)
-                    .include_input
-                    && !sensitive
-                {
-                    self.recording.write_raw_input(session_id, encoded);
+            if policy.mode == nyaterm_recording::recording::RecordingMode::Raw {
+                if policy.include_input && !sensitive {
+                    self.recording
+                        .write_raw_input(session_id, encoded.into_owned());
                 }
             } else {
                 self.record_automated_terminal_command(session_id, command);
             }
             return Ok(());
         }
-        if disposition.record_logical_input
-            && self
-                .recording
-                .writer()
-                .capture_policy(session_id)
-                .include_input
-            && !sensitive
-        {
-            let policy = self.recording.writer().capture_policy(session_id);
+        if disposition.record_logical_input && policy.include_input && !sensitive {
             if policy.mode == nyaterm_recording::recording::RecordingMode::Raw {
-                self.recording.write_raw_input(session_id, encoded);
+                self.recording
+                    .write_raw_input(session_id, encoded.into_owned());
                 return Ok(());
             }
             if let Some(line) = terminal_line {
@@ -1808,8 +1795,17 @@ impl NyaTermApp {
         session_id: &str,
         bytes: &[u8],
     ) -> Result<Vec<u8>, String> {
-        let label = self.effective_session_encoding(session_id);
-        let encoding = nyaterm_core::character_encoding::CharacterEncoding::parse(&label)
+        self.encode_session_outgoing_cow(session_id, bytes)
+            .map(Cow::into_owned)
+    }
+
+    fn encode_session_outgoing_cow<'a>(
+        &self,
+        session_id: &str,
+        bytes: &'a [u8],
+    ) -> Result<Cow<'a, [u8]>, String> {
+        let label = self.session_encoding_label(session_id);
+        let encoding = nyaterm_core::character_encoding::CharacterEncoding::parse(label)
             .map_err(crate::features::terminal::encoding_error_text)?;
         let text = std::str::from_utf8(bytes).map_err(|_| {
             crate::features::terminal::encoding_error_text(
@@ -1817,24 +1813,26 @@ impl NyaTermApp {
             )
         })?;
         encoding
-            .encode(text)
+            .encode_cow(text)
             .map_err(crate::features::terminal::encoding_error_text)
     }
 
     pub(in crate::features) fn effective_session_encoding(&self, session_id: &str) -> String {
+        self.session_encoding_label(session_id).to_owned()
+    }
+
+    fn session_encoding_label(&self, session_id: &str) -> &str {
         self.session
-            .metadata_entries()
-            .find(|(id, _)| *id == session_id)
-            .and_then(|(_, metadata)| metadata.effective_encoding())
-            .map(ToString::to_string)
+            .metadata(session_id)
+            .and_then(|metadata| metadata.effective_encoding())
             .or_else(|| {
                 self.terminal
                     .view
                     .views
                     .get(session_id)
-                    .map(|view| view.screen.encoding_label().to_string())
+                    .map(|view| view.screen.encoding_label())
             })
-            .unwrap_or_else(|| self.settings.summary().interaction_default_encoding.clone())
+            .unwrap_or_else(|| &self.settings.summary().interaction_default_encoding)
     }
 
     /// Reapply effective encodings; the global default only affects future sessions.
