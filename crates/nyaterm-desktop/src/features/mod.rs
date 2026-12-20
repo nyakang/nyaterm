@@ -43,6 +43,7 @@ pub(crate) use mcp::approval_notifications::{
     McpApprovalNotificationEffect, parse_mcp_approval_notification_tag,
 };
 pub(crate) use sync::{AutoSyncResult, AutoSyncTrigger, run_auto_sync};
+pub(crate) mod system_shutdown;
 mod tab_transfer;
 mod terminal;
 #[cfg(test)]

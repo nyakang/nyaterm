@@ -1,7 +1,6 @@
 use std::ffi::c_void;
 use std::path::Path;
 use std::sync::Once;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -140,7 +139,7 @@ pub(crate) fn set_launch_at_login(enabled: bool) -> std::io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+mod autostart_tests {
     use super::{autostart_value_name, startup_command};
     use std::path::Path;
 
@@ -160,25 +159,73 @@ mod tests {
 }
 
 static NATIVE_MENU_THEME_INIT: Once = Once::new();
-static SYSTEM_SHUTDOWN_BLOCKED: AtomicBool = AtomicBool::new(false);
-static SYSTEM_SHUTDOWN_ENDING: AtomicBool = AtomicBool::new(false);
+// The hidden HWND and these callbacks all belong to the UI thread. Win32
+// messages can arrive with App borrowed, so read only the published snapshot.
+#[derive(Default)]
+struct ShutdownStatus {
+    blocked: std::cell::Cell<bool>,
+    ending: std::cell::Cell<bool>,
+}
 
-const SYSTEM_SHUTDOWN_REASON: &str = "NyaTerm has active sessions";
+struct WindowsShutdown(std::rc::Rc<ShutdownStatus>);
+impl gpui::Global for WindowsShutdown {}
 
-pub(crate) fn init_system_shutdown(cx: &gpui::App) {
-    cx.on_system_shutdown(|critical| critical || !SYSTEM_SHUTDOWN_BLOCKED.load(Ordering::Acquire));
-    cx.on_system_shutdown_end(|ending| {
-        SYSTEM_SHUTDOWN_ENDING.store(ending, Ordering::Release);
-    });
+impl ShutdownStatus {
+    fn allow(&self, kind: gpui::WindowsShutdownKind) -> bool {
+        kind != gpui::WindowsShutdownKind::ShutdownOrRestart
+            || !self.blocked.get()
+            || self.ending.get()
+    }
+}
+
+#[cfg(test)]
+mod shutdown_status_tests {
+    use super::ShutdownStatus;
+    use gpui::WindowsShutdownKind;
+
+    #[test]
+    fn only_shutdown_and_restart_are_vetoable() {
+        let status = ShutdownStatus::default();
+        status.blocked.set(true);
+        assert!(!status.allow(WindowsShutdownKind::ShutdownOrRestart));
+        assert!(status.allow(WindowsShutdownKind::Logoff));
+        assert!(status.allow(WindowsShutdownKind::CloseApp));
+        assert!(status.allow(WindowsShutdownKind::Critical));
+    }
+
+    #[test]
+    fn cancellation_preserves_the_published_activity_snapshot() {
+        let status = ShutdownStatus::default();
+        status.blocked.set(true);
+        status.ending.set(false);
+        assert!(!status.allow(WindowsShutdownKind::ShutdownOrRestart));
+        status.ending.set(true);
+        assert!(status.allow(WindowsShutdownKind::ShutdownOrRestart));
+        status.blocked.set(false);
+        status.ending.set(false);
+        assert!(status.allow(WindowsShutdownKind::ShutdownOrRestart));
+    }
+}
+
+pub(crate) fn init_system_shutdown(cx: &mut gpui::App) {
+    let status = std::rc::Rc::new(ShutdownStatus::default());
+    cx.set_global(WindowsShutdown(status.clone()));
+    let query = status.clone();
+    cx.on_windows_shutdown_query(move |kind| query.allow(kind));
+    cx.on_system_shutdown_end(move |ending| status.ending.set(ending));
 }
 
 pub(crate) fn set_system_shutdown_blocked(cx: &gpui::App, blocked: bool) {
-    SYSTEM_SHUTDOWN_BLOCKED.store(blocked, Ordering::Release);
-    cx.set_system_shutdown_reason(blocked.then_some(SYSTEM_SHUTDOWN_REASON));
+    if let Some(status) = cx.try_global::<WindowsShutdown>()
+        && status.0.blocked.replace(blocked) != blocked
+    {
+        cx.set_system_shutdown_reason(blocked.then_some("NyaTerm has active sessions"));
+    }
 }
 
-pub(crate) fn system_shutdown_ending() -> bool {
-    SYSTEM_SHUTDOWN_ENDING.load(Ordering::Acquire)
+pub(crate) fn system_shutdown_ending(cx: &gpui::App) -> bool {
+    cx.try_global::<WindowsShutdown>()
+        .is_some_and(|status| status.0.ending.get())
 }
 
 pub(crate) fn request_continuous_window_attention(window: &impl HasWindowHandle) -> Option<isize> {
@@ -196,7 +243,7 @@ fn win32_hwnd(window: &impl HasWindowHandle) -> Option<isize> {
     let RawWindowHandle::Win32(handle) = handle.as_raw() else {
         return None;
     };
-    Some(handle.hwnd.get() as isize)
+    Some(handle.hwnd.get())
 }
 
 fn flash_window(hwnd: isize, flags: FLASHWINFO_FLAGS) {

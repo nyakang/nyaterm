@@ -44,13 +44,14 @@ pub use app_shell::{
 pub fn init(cx: &mut gpui::App) {
     // Loading and recovery can render before the saved language is available.
     i18n::apply_locale(&i18n::detect_system_locale());
-    platform::init_system_shutdown(cx);
+    #[cfg(windows)]
+    platform::windows::init_system_shutdown(cx);
     app_shell::init(cx);
     features::init(cx);
     app_shell::android_shutdown::init(cx);
     #[cfg(windows)]
     cx.on_app_quit(|cx| {
-        let tasks = if platform::system_shutdown_ending() {
+        let tasks = if platform::windows::system_shutdown_ending(cx) {
             let controller = cx
                 .try_global::<DesktopControllerGlobal>()
                 .map(|global| global.0.clone());
@@ -63,9 +64,7 @@ pub fn init(cx: &mut gpui::App) {
             Vec::new()
         };
         async move {
-            for task in tasks {
-                task.await;
-            }
+            futures::future::join_all(tasks).await;
         }
     })
     .detach();

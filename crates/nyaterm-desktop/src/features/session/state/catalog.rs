@@ -257,6 +257,7 @@ impl SessionFeatureState {
             self.input_instances.remove(session_id);
             self.invalidate_tray_sessions();
             let metadata = self.metadata.remove(session_id)?;
+            self.activity.changed();
             if let Some(files) = self.protocols.remote_files.get_mut(session_id) {
                 files.cancel_pending();
             }
@@ -341,6 +342,7 @@ impl SessionFeatureState {
             self.renew_input_instance(&session_id);
             self.invalidate_tray_sessions();
             self.metadata.insert(session_id.clone(), entry.metadata);
+            self.activity.changed();
             if let Some(notices) = entry.notices {
                 self.notices.insert(session_id.clone(), notices);
             }
@@ -445,6 +447,7 @@ impl SessionFeatureState {
             return false;
         }
         self.busy_actions.insert(session_id, action.to_string());
+        self.activity.changed();
         true
     }
     pub(in crate::features) fn begin_disconnect_action(&mut self, session_id: String) -> bool {
@@ -455,6 +458,7 @@ impl SessionFeatureState {
     }
     pub(in crate::features) fn finish_busy_action(&mut self, session_id: &str) {
         self.busy_actions.remove(session_id);
+        self.activity.changed();
     }
     pub(in crate::features) fn retain_busy_actions_for_live_sessions(&mut self) {
         self.busy_actions
@@ -717,6 +721,7 @@ impl SessionFeatureState {
         self.renew_input_instance(session_id);
         self.invalidate_tray_sessions();
         self.metadata.insert(session_id.to_string(), metadata);
+        self.activity.changed();
         if let Some(tab_placement) =
             tab_placement.map(|placement| self.start.resolve_placement(placement))
         {
@@ -751,6 +756,7 @@ impl SessionFeatureState {
         metadata.temporary_encoding = None;
         self.invalidate_tray_sessions();
         self.metadata.insert(session_id.to_string(), metadata);
+        self.activity.changed();
     }
     pub(in crate::features) fn replace_session_order_id(&mut self, old_id: &str, new_id: &str) {
         if let Some(id) = self.order.iter_mut().find(|id| id.as_str() == old_id) {
@@ -1068,6 +1074,7 @@ impl SessionFeatureState {
         };
         let was_disconnected = metadata.disconnected;
         metadata.disconnected = false;
+        self.activity.changed();
         if was_disconnected {
             metadata.temporary_encoding = None;
             self.renew_input_instance(session_id);

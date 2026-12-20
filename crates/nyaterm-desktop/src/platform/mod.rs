@@ -171,30 +171,6 @@ pub fn init_native_menu_theme() {
     windows::enable_native_menu_dark_mode();
 }
 
-/// Installs the process-level system shutdown query used by the Windows
-/// shutdown blocker. Other platforms retain their native default behavior.
-pub(crate) fn init_system_shutdown(cx: &gpui::App) {
-    #[cfg(windows)]
-    windows::init_system_shutdown(cx);
-}
-
-/// Updates the process-level Windows shutdown blocker and its native reason.
-pub(crate) fn set_system_shutdown_blocked(cx: &gpui::App, blocked: bool) {
-    #[cfg(windows)]
-    windows::set_system_shutdown_blocked(cx, blocked);
-}
-
-pub(crate) fn system_shutdown_ending() -> bool {
-    #[cfg(windows)]
-    {
-        return windows::system_shutdown_ending();
-    }
-    #[cfg(not(windows))]
-    {
-        false
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{RendererKind, is_software_renderer};

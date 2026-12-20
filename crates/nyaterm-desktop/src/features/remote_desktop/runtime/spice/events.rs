@@ -240,12 +240,12 @@ impl NyaTermApp {
                         },
                     );
                 }
-                session.state = match state {
+                session.set_state(match state {
                     SpiceSessionState::Connecting => RemoteDesktopViewState::Connecting,
                     SpiceSessionState::Connected => RemoteDesktopViewState::Connected,
                     SpiceSessionState::Migrating => RemoteDesktopViewState::Reconnecting,
                     SpiceSessionState::Disconnected => RemoteDesktopViewState::Disconnected,
-                };
+                });
                 if let Some(metadata) = self.session.metadata_mut(id) {
                     metadata.disconnected = state == SpiceSessionState::Disconnected;
                 }
@@ -413,9 +413,9 @@ impl NyaTermApp {
                 std::time::Instant::now()
                     + std::time::Duration::from_secs(1 << session.reconnect_attempts.min(5)),
             );
-            session.state = RemoteDesktopViewState::Reconnecting;
+            session.set_state(RemoteDesktopViewState::Reconnecting);
         } else {
-            session.state = RemoteDesktopViewState::Failed;
+            session.set_state(RemoteDesktopViewState::Failed);
         }
         if let Some(metadata) = self.session.metadata_mut(id) {
             metadata.disconnected = true;

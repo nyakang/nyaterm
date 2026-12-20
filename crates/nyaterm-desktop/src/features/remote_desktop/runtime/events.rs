@@ -490,7 +490,7 @@ impl NyaTermApp {
                         session.vnc_key_request = None;
                     }
                     session.vnc_server_capabilities = vnc_server_capabilities;
-                    session.state = state;
+                    session.set_state(state);
                 }
                 if let Some(message) = message {
                     self.shell.set_status(message);
@@ -668,7 +668,7 @@ impl NyaTermApp {
                         session.certificate_request = None;
                     }
                     session.server_capabilities = server_capabilities;
-                    session.state = view_state;
+                    session.set_state(view_state);
                 }
                 if let Some(message) = message {
                     self.shell.set_status(message);
@@ -825,7 +825,7 @@ impl NyaTermApp {
                     && !retried_with_nla
                     && let Some(session) = self.remote_desktop.sessions.get_mut(session_id)
                 {
-                    session.state = RemoteDesktopViewState::Failed;
+                    session.set_state(RemoteDesktopViewState::Failed);
                     cancel_rdp_reconnect_schedule(session);
                 }
                 if !should_reconnect && !retried_with_nla {
@@ -845,7 +845,7 @@ pub(super) fn set_rdp_view_error(
 ) {
     let error = RdpError::new(kind, message);
     session.error = Some(error.into());
-    session.state = RemoteDesktopViewState::Failed;
+    session.set_state(RemoteDesktopViewState::Failed);
 }
 
 pub(super) fn set_remote_view_error(
@@ -853,7 +853,7 @@ pub(super) fn set_remote_view_error(
     error: RemoteDesktopError,
 ) {
     session.error = Some(error);
-    session.state = RemoteDesktopViewState::Failed;
+    session.set_state(RemoteDesktopViewState::Failed);
 }
 
 pub(super) fn vnc_capabilities_for_state(
