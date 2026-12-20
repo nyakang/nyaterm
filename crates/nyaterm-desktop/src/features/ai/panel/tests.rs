@@ -805,7 +805,7 @@ fn execution_mode_menu_opens_from_the_composer_inside_the_panel() {
 }
 
 #[test]
-fn codex_toolbar_auto_requires_its_own_confirmation_when_native_is_already_auto() {
+fn codex_toolbar_requires_its_own_full_access_confirmation_and_can_edit_custom_rules() {
     use nyaterm_ui::{NyaDialogWindowExt as _, nya_root};
 
     let root = TestConfigDir::new("nyaterm-codex-toolbar-policy");
@@ -813,7 +813,7 @@ fn codex_toolbar_auto_requires_its_own_confirmation_when_native_is_already_auto(
     let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
     let app = compact_app(&mut cx, root.path());
     let panel = app.read_with(&cx, |app, _| app.ai_panel.clone());
-    let (_, vcx) = cx.add_window_view(move |window, cx| {
+    let (_, ref mut vcx) = cx.add_window_view(move |window, cx| {
         let view = cx.new(|_| CompactAiHost {
             panel,
             width: 420.,
@@ -873,6 +873,41 @@ fn codex_toolbar_auto_requires_its_own_confirmation_when_native_is_already_auto(
             AgentCommandExecutionMode::Auto
         );
     });
+    use nyaterm_core::AiPermissionMode;
+    use nyaterm_core::ai::external_agents::permissions::Rule;
+    let current = |vcx: &mut VisualTestContext| {
+        app.read_with(vcx, |app, _| app.ai.profile_policy().unwrap().current)
+    };
+    click(vcx, "ai-execution-mode-chip");
+    click(vcx, "ai-exec-observer");
+    assert_eq!(
+        current(vcx).matching_preset(),
+        Some(AiPermissionMode::Observer)
+    );
+    // Profile-level Observer can be changed back without lifting the shared restriction.
+    click(vcx, "ai-execution-mode-chip");
+    click(vcx, "ai-exec-confirm");
+    for action in ["ai-rules-cancel", "ai-rules-apply"] {
+        click(vcx, "ai-execution-mode-chip");
+        click(vcx, "ai-exec-custom");
+        click(vcx, "ai-rule-ReadFiles-Allow");
+        assert_eq!(current(vcx).read_files, Rule::Ask);
+        click(vcx, action);
+        assert!(vcx.debug_bounds("ai-execution-mode-menu").is_none());
+    }
+    assert_eq!(current(vcx).matching_preset(), None);
+    assert_eq!(current(vcx).read_files, Rule::Allow);
+    assert_eq!(current(vcx).commands, Rule::Ask);
+    assert_eq!(current(vcx).delete_files, Rule::Ask);
+    click(vcx, "ai-execution-mode-chip");
+    click(vcx, "ai-exec-custom");
+    click(vcx, "ai-rule-Commands-Allow");
+    click(vcx, "ai-rules-apply");
+    vcx.update(|window, cx| assert!(window.has_active_nya_dialog(cx)));
+    click(vcx, "nya-dialog-action-button");
+    assert_eq!(current(vcx).commands, Rule::Allow);
+    assert_eq!(current(vcx).read_files, Rule::Allow);
+    assert_eq!(current(vcx).delete_files, Rule::Ask);
 }
 
 #[test]

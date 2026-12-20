@@ -6921,7 +6921,24 @@ fn ai_settings_profile_command_policy_survives_reopen_and_can_be_cleared() {
         command_execution_mode(&settings, &AiAgentKind::Codex),
         Some(Mode::Auto)
     );
-    settings.external_agents.as_mut().unwrap()[0].terminal_command_policy = None;
+    use nyaterm_core::ai::external_agents::permissions::Rule;
+    let profile = &mut settings.external_agents.as_mut().unwrap()[0];
+    let mut permissions = profile.permissions(&settings.external_agent_permission_mode);
+    assert_eq!(permissions.matching_preset(), None);
+    assert_eq!(permissions.read_files, Rule::Ask);
+    permissions.read_files = Rule::Allow;
+    permissions.delete_files = Rule::Deny;
+    profile.terminal_command_policy = None;
+    profile.tool_permissions = Some(permissions);
+    store.save_ai_settings(settings).unwrap();
+    drop(store);
+
+    let store = ConnectionStore::open(&dir).unwrap();
+    let mut settings = store.load_ai_settings().unwrap();
+    let profile = &mut settings.external_agents.as_mut().unwrap()[0];
+    assert_eq!(profile.tool_permissions, Some(permissions));
+    assert_eq!(profile.extra["futureField"], 123);
+    profile.reset_permissions();
     store.save_ai_settings(settings).unwrap();
     drop(store);
 

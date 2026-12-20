@@ -102,7 +102,7 @@ impl AiFeatureState {
             return false;
         }
         self.discovery.menu_open = false;
-        self.panel.execution_menu_open = false;
+        self.close_execution_menu();
         self.panel.reasoning_menu_open = false;
         true
     }
@@ -122,7 +122,7 @@ impl AiFeatureState {
     }
 
     pub(in crate::features) fn toggle_history(&mut self) -> bool {
-        self.panel.execution_menu_open = false;
+        self.close_execution_menu();
         self.panel.reasoning_menu_open = false;
         self.history.open = !self.history.open;
         if self.history.open {

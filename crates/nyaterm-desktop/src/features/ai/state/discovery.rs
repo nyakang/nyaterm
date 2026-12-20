@@ -54,7 +54,7 @@ impl AiFeatureState {
         if self.discovery.menu_open {
             self.discovery.index = selected_index;
             self.history.open = false;
-            self.panel.execution_menu_open = false;
+            self.close_execution_menu();
             self.panel.reasoning_menu_open = false;
         } else {
             self.discovery.query.clear();

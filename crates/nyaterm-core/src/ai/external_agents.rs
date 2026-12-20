@@ -1,13 +1,13 @@
-//! Persisted external-agent identities and policy-neutral ACP contracts.
+//! Persisted external-agent identities and ACP contracts.
+pub mod permissions;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::SecretString;
-use crate::ai::{
-    AgentCommandExecutionMode, AiAgentKind, AiPermissionMode, AiSettings, CodexThreadMode,
-};
+use crate::ai::{AgentCommandExecutionMode, AiAgentKind, AiSettings, CodexThreadMode};
 
 pub const CODEX_PROFILE_ID: &str = "builtin-codex";
 pub const CLAUDE_PROFILE_ID: &str = "builtin-claude";
@@ -138,6 +138,9 @@ pub struct ExternalAgentProfile {
     // Persist null on reset. The store preserves omitted fields from earlier saves.
     #[serde(default)]
     pub terminal_command_policy: Option<AgentCommandExecutionMode>,
+    /// Overrides the legacy combination of shared and command-only settings.
+    #[serde(default)]
+    pub tool_permissions: Option<permissions::AgentPermissions>,
     #[serde(default = "persistent_default")]
     pub persistent: bool,
     /// A legacy engine path is not an ACP executable and must never be launched as one.
@@ -181,6 +184,7 @@ impl ExternalAgentProfile {
             config_directory: None,
             default_model: None,
             terminal_command_policy: None,
+            tool_permissions: None,
             persistent: true,
             legacy_engine_path: None,
             extra: BTreeMap::new(),
@@ -298,13 +302,10 @@ pub fn command_execution_mode(
         return Some(settings.agent_command_execution_mode.clone());
     }
     let profile = resolve_profile(settings, kind)?;
-    let inherited = match settings.external_agent_permission_mode {
-        AiPermissionMode::Observer => return None,
-        AiPermissionMode::Confirm => AgentCommandExecutionMode::ConfirmEach,
-        AiPermissionMode::Auto => AgentCommandExecutionMode::Smart,
-        AiPermissionMode::FullAccess => AgentCommandExecutionMode::Auto,
-    };
-    Some(profile.terminal_command_policy.clone().unwrap_or(inherited))
+    profile
+        .permissions(&settings.external_agent_permission_mode)
+        .commands
+        .command_mode()
 }
 
 pub fn display_name(settings: &AiSettings, kind: &AiAgentKind) -> String {

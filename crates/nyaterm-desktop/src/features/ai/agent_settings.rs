@@ -86,9 +86,7 @@ impl AgentSettingsEditor {
                     .flatten()
                     .find(|saved| saved.id == profile.id && saved.revision == profile.revision)
                 {
-                    profile
-                        .terminal_command_policy
-                        .clone_from(&saved.terminal_command_policy);
+                    profile.copy_permissions_from(saved);
                 }
             }
             settings.external_agents = Some(projected);
@@ -138,7 +136,7 @@ impl AgentSettingsEditor {
                 "copy" => {
                     let mut profile = profiles[index].clone();
                     profile.id = nyaterm_core::uuid();
-                    profile.terminal_command_policy = None;
+                    profile.reset_permissions();
                     profile.name = format!("{} ({})", profile.name, rust_i18n::t!("ai.copy"));
                     profile.enabled = false;
                     for variable in &mut profile.environment {
@@ -226,14 +224,12 @@ impl AgentSettingsEditor {
                         comparable.name.clone_from(&original.name);
                         comparable.enabled = original.enabled;
                         comparable.default_model.clone_from(&original.default_model);
-                        comparable
-                            .terminal_command_policy
-                            .clone_from(&original.terminal_command_policy);
+                        comparable.copy_permissions_from(original);
                         comparable.revision = original.revision;
                         profile.revision = if comparable == *original {
                             original.revision
                         } else {
-                            profile.terminal_command_policy = None;
+                            profile.reset_permissions();
                             original
                                 .revision
                                 .checked_add(1)
