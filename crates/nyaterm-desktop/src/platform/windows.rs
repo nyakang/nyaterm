@@ -166,9 +166,7 @@ static SYSTEM_SHUTDOWN_ENDING: AtomicBool = AtomicBool::new(false);
 const SYSTEM_SHUTDOWN_REASON: &str = "NyaTerm has active sessions";
 
 pub(crate) fn init_system_shutdown(cx: &gpui::App) {
-    cx.on_system_shutdown(|critical| {
-        critical || !SYSTEM_SHUTDOWN_BLOCKED.load(Ordering::Acquire)
-    });
+    cx.on_system_shutdown(|critical| critical || !SYSTEM_SHUTDOWN_BLOCKED.load(Ordering::Acquire));
     cx.on_system_shutdown_end(|ending| {
         SYSTEM_SHUTDOWN_ENDING.store(ending, Ordering::Release);
     });
