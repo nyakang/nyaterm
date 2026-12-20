@@ -289,6 +289,12 @@ impl AppShell {
     }
 
     fn begin_bootstrap(&mut self, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        if self.app.is_some() {
+            self.controller.update(cx, |controller, cx| {
+                controller.forget_session_activity(self.workspace_id, cx)
+            });
+        }
         self.app = None;
         self.lifecycle = AppShellLifecycle::Loading;
         let controller = self.controller.clone();
@@ -458,6 +464,13 @@ impl AppShell {
             }));
         self.controller
             .update(cx, |controller, cx| controller.request_tray_refresh(cx));
+        #[cfg(windows)]
+        {
+            let sender = self.controller.read(cx).session_activity_sender();
+            app.update(cx, |app, _| {
+                app.observe_session_activity(self.workspace_id, sender)
+            });
+        }
         self.app = Some(app);
         let update_subscription = cx.observe(&update_store, move |this, _, cx| {
             if let Some(app) = this.app.clone() {

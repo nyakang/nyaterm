@@ -32,9 +32,6 @@ impl NyaTermApp {
         !self.session.ordered_sessions().is_empty()
     }
 
-    pub(crate) fn has_active_system_sessions(&self) -> bool {
-        self.has_live_sessions() || self.remote_desktop.has_connected_sessions()
-    }
     pub(crate) fn live_session_count(&self) -> usize {
         self.session.ordered_sessions().len()
     }

@@ -304,7 +304,7 @@ impl NyaTermApp {
             .cloned();
         self.remote_desktop.renew_start(id);
         if let Some(session) = self.remote_desktop.sessions.get_mut(id) {
-            session.state = RemoteDesktopViewState::Connecting;
+            session.set_state(RemoteDesktopViewState::Connecting);
             session.error = None;
             session.reconnect_at = None;
             session.uploads_stopped = false;

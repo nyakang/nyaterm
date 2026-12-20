@@ -14,35 +14,6 @@ use nyaterm_store::StoreTask;
 use nyaterm_store::store_request;
 
 impl DesktopController {
-    pub(super) fn refresh_system_shutdown_blocker(&mut self, cx: &mut Context<Self>) {
-        let blocked = !self.process_quitting
-            && self.windows.values().any(|entry| {
-                entry
-                    .shell
-                    .update(cx, |shell, cx| {
-                        shell
-                            .app
-                            .as_ref()
-                            .is_some_and(|app| app.read(cx).has_active_system_sessions())
-                    })
-                    .unwrap_or(false)
-            });
-        if blocked == self.system_shutdown_blocked {
-            return;
-        }
-        self.system_shutdown_blocked = blocked;
-        crate::platform::set_system_shutdown_blocked(cx, blocked);
-    }
-
-    pub(crate) fn prepare_system_shutdown(&mut self, cx: &mut Context<Self>) -> Vec<Task<()>> {
-        if !self.begin_process_quit(cx) {
-            return Vec::new();
-        }
-        self.system_shutdown_blocked = false;
-        crate::platform::set_system_shutdown_blocked(cx, false);
-        self.shutdown_workspaces_except(None, cx)
-    }
-
     pub fn submit_window_state(
         &mut self,
         workspace_id: WorkspaceId,
@@ -239,6 +210,9 @@ impl DesktopController {
     ) {
         self.http_mcp_owner_closed(workspace_id, cx);
         self.tab_drag.close(workspace_id);
+        #[cfg(windows)]
+        self.system_shutdown
+            .forget(workspace_id, self.process_quitting, cx);
         let Some(entry) = self.windows.remove(&workspace_id) else {
             self.closing_workspaces.remove(&workspace_id);
             self.request_tray_refresh(cx);

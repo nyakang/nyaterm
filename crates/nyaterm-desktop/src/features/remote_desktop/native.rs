@@ -101,13 +101,13 @@ impl NyaTermApp {
                 native.set_visible(true);
                 native.set_local_input(overlay.obscured, overlay.restore_focus);
                 session.native_rdp = Some(native);
-                session.state = RemoteDesktopViewState::Connecting;
+                session.set_state(RemoteDesktopViewState::Connecting);
                 session.native_surface_ready = false;
                 session.error = None;
                 self.ensure_presentation_clock(cx);
             }
             Err(message) => {
-                session.state = RemoteDesktopViewState::Failed;
+                session.set_state(RemoteDesktopViewState::Failed);
                 session.error = Some(RdpError::new(RdpErrorKind::Unsupported, message).into());
             }
         }
@@ -165,7 +165,7 @@ impl NyaTermApp {
                 for session in self.remote_desktop.sessions.values_mut() {
                     if session.native_rdp_config.take().is_some() || session.native_rdp.is_some() {
                         session.native_rdp = None;
-                        session.state = RemoteDesktopViewState::Failed;
+                        session.set_state(RemoteDesktopViewState::Failed);
                         session.error = Some(RdpError::new(RdpErrorKind::Unsupported,
                             format!("Windows Native presentation unavailable: {error}. Switch to Builtin manually.")).into());
                     }
@@ -377,21 +377,21 @@ pub(super) fn apply_native_connection_event(
                 session.state,
                 RemoteDesktopViewState::Connecting | RemoteDesktopViewState::Reconnecting
             ) {
-                session.state = RemoteDesktopViewState::Connected;
+                session.set_state(RemoteDesktopViewState::Connected);
                 session.native_surface_ready = true;
             }
         }
         NativeRdpConnectionEvent::Connected => {
-            session.state = RemoteDesktopViewState::Connected;
+            session.set_state(RemoteDesktopViewState::Connected);
             session.native_surface_ready = true;
             session.error = None;
         }
         NativeRdpConnectionEvent::Reconnecting => {
-            session.state = RemoteDesktopViewState::Reconnecting;
+            session.set_state(RemoteDesktopViewState::Reconnecting);
             session.native_surface_ready = false;
         }
         NativeRdpConnectionEvent::Disconnected(info) => {
-            session.state = RemoteDesktopViewState::Failed;
+            session.set_state(RemoteDesktopViewState::Failed);
             session.error = Some(
                 RdpError::new(
                     native_disconnect_error_kind(&info),
@@ -402,7 +402,7 @@ pub(super) fn apply_native_connection_event(
             session.native_surface_ready = false;
         }
         NativeRdpConnectionEvent::Failed(error) => {
-            session.state = RemoteDesktopViewState::Failed;
+            session.set_state(RemoteDesktopViewState::Failed);
             session.error = Some(error.into());
             session.native_surface_ready = false;
         }
