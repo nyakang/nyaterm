@@ -494,6 +494,8 @@ impl DesktopController {
             return false;
         }
         self.process_quitting = true;
+        self.system_shutdown_blocked = false;
+        crate::platform::set_system_shutdown_blocked(cx, false);
         self.idle_lock.suspend();
         self.auto_sync.operations.pause_and_cancel();
         true
@@ -502,6 +504,7 @@ impl DesktopController {
     pub fn cancel_process_quit(&mut self, cx: &mut Context<Self>) {
         self.restart.cancel();
         self.process_quitting = false;
+        self.refresh_system_shutdown_blocker(cx);
         self.request_idle_lock_refresh(cx);
         self.auto_sync.operations.resume();
     }

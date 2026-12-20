@@ -47,6 +47,7 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .gap_6()
+            .child(self.local_shell_settings_section(cx))
             .child(settings_search_item(
                 "settings.sessionBehavior",
                 settings_preference_section(

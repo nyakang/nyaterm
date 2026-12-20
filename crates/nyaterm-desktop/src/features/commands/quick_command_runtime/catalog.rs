@@ -124,6 +124,7 @@ impl NyaTermApp {
     ) {
         self.commands
             .replace_quick_command_catalog(commands, categories);
+        self.refresh_command_shortcuts();
         self.sync_quick_command_selected_category(cx);
         self.sync_quick_command_sidebar_expanded_categories(cx);
         if self.commands.automation.window.is_open_or_pending() {

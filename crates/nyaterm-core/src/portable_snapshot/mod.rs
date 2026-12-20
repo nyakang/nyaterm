@@ -300,7 +300,13 @@ const DEVICE_LOCAL_APPEARANCE_FIELDS: &[&str] = &[
     "background_image_opacity",
 ];
 
-const DEVICE_LOCAL_X11_FIELDS: &[&str] = &["x11_display", "x11_mode", "x11_clipboard"];
+const DEVICE_LOCAL_TERMINAL_FIELDS: &[&str] = &[
+    "default_local_shell",
+    "default_local_shell_args",
+    "x11_display",
+    "x11_mode",
+    "x11_clipboard",
+];
 
 const DEVICE_LOCAL_TRANSFER_FIELDS: &[&str] =
     &["download_path", "default_editor", "recording_path"];
@@ -316,7 +322,7 @@ pub fn project_sync_settings(settings: &mut serde_json::Value) {
         .get_mut("terminal")
         .and_then(serde_json::Value::as_object_mut)
     {
-        for field in DEVICE_LOCAL_X11_FIELDS {
+        for field in DEVICE_LOCAL_TERMINAL_FIELDS {
             terminal.remove(*field);
         }
     }
@@ -356,6 +362,15 @@ pub fn preserve_device_local_sync_settings(
     incoming: &mut serde_json::Value,
     current: &serde_json::Value,
 ) {
+    // A legacy device may have no local shell keys yet. Never install a
+    // remote executable or startup arguments in that case either.
+    if let Some(terminal) = incoming
+        .get_mut("terminal")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        terminal.remove("default_local_shell");
+        terminal.remove("default_local_shell_args");
+    }
     for field in ["cloud_sync", "keybindings", "android"] {
         if field == "android"
             && let Some(root) = incoming.as_object_mut()
@@ -370,7 +385,7 @@ pub fn preserve_device_local_sync_settings(
         ("ui", DEVICE_LOCAL_UI_FIELDS),
         ("appearance", DEVICE_LOCAL_APPEARANCE_FIELDS),
         ("transfer", DEVICE_LOCAL_TRANSFER_FIELDS),
-        ("terminal", DEVICE_LOCAL_X11_FIELDS),
+        ("terminal", DEVICE_LOCAL_TERMINAL_FIELDS),
     ] {
         for field in fields {
             if let Some(value) = current.get(section).and_then(|value| value.get(*field)) {

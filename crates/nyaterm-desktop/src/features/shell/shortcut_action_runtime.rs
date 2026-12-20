@@ -3,7 +3,7 @@ use gpui::{Context, Div, InteractiveElement, Stateful, Window};
 use crate::features::NyaTermApp;
 use crate::models::{NavItem, StartupCommandAction};
 use crate::shortcuts::{
-    CloseTab, CopySelectedConnections, DownloadFiles, DuplicateSession,
+    CloseTab, CommandShortcutTarget, CopySelectedConnections, DownloadFiles, DuplicateSession,
     DuplicateSessionWithCommand, LockScreen, ManageSyncGroups, MultiplexSsh,
     MultiplexSshWithCommand, NewLocalTerminal, NewSession, NextTab, NextTerminalGroup, OpenChat,
     OpenLayoutMenu, OpenNewSessionMenu, OpenSettings, PreviousTab, PreviousTerminalGroup,
@@ -77,6 +77,32 @@ impl NyaTermApp {
                         return false;
                     }
                     if main_window && this.try_focus_security_search(&event.keystroke, window, cx) {
+                        return true;
+                    }
+                    if main_window
+                        && let Some(target) = this
+                            .commands
+                            .shortcut_registry
+                            .resolve(&event.keystroke, &event.context_stack)
+                    {
+                        match target {
+                            CommandShortcutTarget::QuickCommand(id) => {
+                                this.apply_quick_command_by_id(&id, false, cx)
+                            }
+                            CommandShortcutTarget::TerminalMacro(id) => {
+                                if let Some(document) = this
+                                    .commands
+                                    .macros
+                                    .catalog
+                                    .macros
+                                    .iter()
+                                    .find(|d| d.id == id)
+                                    .cloned()
+                                {
+                                    this.request_macro_run(document, cx);
+                                }
+                            }
+                        }
                         return true;
                     }
                     let Some(invocation) = crate::shortcuts::resolve_shortcut_invocation(

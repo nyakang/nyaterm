@@ -3931,6 +3931,15 @@
     "connectionTypesSummary": "已显示 %{count} 种 · 默认 %{kind}",
     "basicPreferences": "基础设置",
     "windowConnectionBehavior": "窗口与连接行为",
+    "localTerminal": "本地终端",
+    "defaultLocalShell": "默认本地 Shell",
+    "defaultLocalShellDesc": "用于此设备上新建的本地终端。已保存的连接使用各自的配置。",
+    "localShellSystem": "跟随系统",
+    "localShellCustom": "自定义",
+    "localShellPath": "Shell 路径",
+    "localShellPathDesc": "输入程序名或可执行文件路径，留空跟随系统。",
+    "localShellArgs": "Shell 启动参数",
+    "localShellArgsDesc": "例如 -NoLogo 或 -d Ubuntu。使用 --shell 时忽略此项。",
     "sessionBehavior": "会话行为",
     "cursorSettings": "光标",
     "fileTransferSettings": "文件与编辑器",
@@ -6070,6 +6079,7 @@
     "commandPlaceholder": "tmux 命令，例如 resize-pane -Z"
   },
   "externalOpen": {
+    "invalidShell": "请配合 --local 使用一次 --shell，并指定程序名或路径。",
     "conflictingWindowOptions": "--new-window 与 --reuse-window 不能同时使用；本次调用未执行。",
     "queueFull": "外部连接请求过多，请稍后重试。",
     "invalidUrl": "外部连接请求被拒绝：参数无效或不受支持。",

@@ -21,6 +21,19 @@ fn cold_start_restores_workspaces_and_adds_only_an_explicit_new_window() {
         (0, vec!["--new-window", "ssh://host"], 1),
         (2, vec![], 2),
         (2, vec!["--reuse-window"], 2),
+        (
+            0,
+            vec![
+                "--reuse-window",
+                "--local",
+                "--shell",
+                "pwsh.exe",
+                "--cwd",
+                r"D:\Projects",
+            ],
+            1,
+        ),
+        (2, vec!["--local", "--shell=pwsh.exe"], 2),
         (2, vec!["--new-window", "ssh://host"], 3),
     ] {
         let root = TestTempDir::new("nyaterm-cold-window-routing");
@@ -299,6 +312,29 @@ fn external_routing_reuses_plain_launches_and_opens_only_explicit_new_windows() 
                 .unwrap()
                 .has_conflicting_window_options()
         );
+        controller.route_activation(
+            request(
+                11,
+                &[
+                    "--reuse-window",
+                    "--local",
+                    "--shell",
+                    "pwsh.exe",
+                    "--cwd",
+                    r"D:\Projects",
+                ],
+            ),
+            cx,
+        );
+        assert_eq!(controller.windows.len(), 4);
+        assert!(matches!(
+            new_shell.read(cx).pending_activations.back().unwrap().actions.as_slice(),
+            [Ok(nyaterm_core::activation::ActivationAction::Connect(
+                nyaterm_core::activation::ExternalConnectionRequest::Local {
+                    shell: Some(shell), cwd: Some(cwd),
+                },
+            ))] if shell == "pwsh.exe" && cwd == r"D:\Projects"
+        ));
         controller.closing_workspaces.extend(ids);
         controller.closing_workspaces.insert(third);
         controller.closing_workspaces.insert(fourth);

@@ -680,7 +680,10 @@ mod tests {
         };
         assert!(startup.allows_specified_startup(&request));
         request.actions.push(Ok(ActivationAction::Connect(
-            ExternalConnectionRequest::Local { cwd: None },
+            ExternalConnectionRequest::Local {
+                shell: None,
+                cwd: None,
+            },
         )));
         assert!(!startup.allows_specified_startup(&request));
     }

@@ -18,3 +18,26 @@ pub(in crate::features) use state::{
     CommandFeatureInit, CommandFeatureState, CompletionSessionTransfer, QuickCommandDropPosition,
     QuickCommandDropTarget, QuickCommandFeatureFocus,
 };
+
+use crate::features::NyaTermApp;
+impl NyaTermApp {
+    pub(in crate::features) fn refresh_command_shortcuts(&mut self) {
+        let keys = self.settings.summary().keybindings.clone();
+        let commands = self.commands.quick_commands().to_vec();
+        let macros = self.commands.macros.catalog.clone();
+        self.commands
+            .shortcut_registry
+            .rebuild(&commands, &macros, &keys);
+        if self.commands.shortcut_registry.disabled_count() > 0 {
+            self.shell
+                .set_status("Some command shortcuts were disabled due to conflicts".to_string());
+        }
+    }
+    pub(in crate::features) fn replace_terminal_macro_catalog(
+        &mut self,
+        catalog: nyaterm_core::terminal_macro::MacroCatalog,
+    ) {
+        self.commands.macros.catalog = catalog;
+        self.refresh_command_shortcuts();
+    }
+}

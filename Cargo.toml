@@ -109,11 +109,11 @@ reqwest = { version = "0.13.5", default-features = false, features = ["json", "q
 same-file = "1"
 tempfile = "3"
 glob = "0.3.4"
-gpui = { version = "=0.3.0", git = "https://github.com/nyakang/gpui", rev = "a44f906eb77d42f80200953f44ea97026aa7076c" }
-gpui-base = { git = "https://github.com/nyakang/gpui-kit", rev = "e441017a427dd89ff030c34f66484c6393fc3746" }
-gpui-kit = { git = "https://github.com/nyakang/gpui-kit", rev = "e441017a427dd89ff030c34f66484c6393fc3746" }
-gpui-kit-assets = { git = "https://github.com/nyakang/gpui-kit", rev = "e441017a427dd89ff030c34f66484c6393fc3746" }
-gpui_platform = { git = "https://github.com/nyakang/gpui", rev = "a44f906eb77d42f80200953f44ea97026aa7076c" }
+gpui = { version = "=0.3.0", git = "https://github.com/nyakang/gpui", rev = "b091839907bb8b30bd5214f10622809d3627eb64" }
+gpui-base = { git = "https://github.com/nyakang/gpui-kit", rev = "893a9d60b0d5c447d78a5f59dbb41d8aaa553cdc" }
+gpui-kit = { git = "https://github.com/nyakang/gpui-kit", rev = "893a9d60b0d5c447d78a5f59dbb41d8aaa553cdc" }
+gpui-kit-assets = { git = "https://github.com/nyakang/gpui-kit", rev = "893a9d60b0d5c447d78a5f59dbb41d8aaa553cdc" }
+gpui_platform = { git = "https://github.com/nyakang/gpui", rev = "b091839907bb8b30bd5214f10622809d3627eb64" }
 # Pure-Rust, `#![forbid(unsafe)]` PDF rasterizer (MIT OR Apache-2.0). Pinned
 # exactly: the crate is pre-1.0 and explicitly experimental, so a caret range
 # could pull in a breaking 0.8 without review. `embed-fonts` bundles the 14
@@ -165,7 +165,7 @@ rmcp = "=3.1.4"
 rustls = { version = "0.23.43", default-features = false, features = ["aws_lc_rs", "std"] }
 rustls-native-certs = "0.8.4"
 tokio-rustls = "0.26.5"
-russh = { git = "https://github.com/nyakang/russh", rev = "59e47e36df512753b17d11683b2d131c76391f81", features = ["des", "dsa"] }
+russh = { git = "https://github.com/nyakang/russh", rev = "56911e12bb8debd5846ceba37ab359b38c4d8254", features = ["des", "dsa"] }
 russh-sftp = { git = "https://github.com/nyakang/russh-sftp", rev = "47b921570c0342f5de5b8094fe0ab6a3f01f87e5" }
 rusty-leveldb = "4.0"
 rust-embed = { version = "8.11", features = ["include-exclude", "debug-embed"] }
@@ -256,6 +256,6 @@ codegen-units = 16
 opt-level = 1
 
 [patch.crates-io]
-ssh-key = { git = "https://github.com/nyakang/ssh-key", rev = "525d856d6259af253a35f0c66af7a72a73106a68" }
+ssh-key = { git = "https://github.com/nyakang/ssh-key", rev = "7d6fba6714fe8ad6e0109d5843a79fbd80b5b467" }
 suppaftp = { git = "https://github.com/nyakang/suppaftp", rev = "8d8ea39d79579b80111f2050aff17dcbce02b303" }
 alacritty_terminal = { git = "https://github.com/nyakang/alacritty", rev = "df680099a3843f3878ca173648e2e99cb665d166" }

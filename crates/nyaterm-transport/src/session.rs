@@ -499,10 +499,18 @@ impl SessionManager {
             .master
             .take_cancellable_writer()
             .map_err(SessionError::TakeWriter)?;
-        let mut child = pair
-            .slave
-            .spawn_command(command)
-            .map_err(SessionError::Spawn)?;
+        let mut child = pair.slave.spawn_command(command).map_err(|error| {
+            // PTY backends can include the entire command line in an error.
+            // Keep the OS error when available without exposing arguments.
+            let cause = error
+                .downcast_ref::<std::io::Error>()
+                .and_then(std::io::Error::raw_os_error)
+                .map(std::io::Error::from_raw_os_error);
+            SessionError::Spawn(match cause {
+                Some(cause) => cause.into(),
+                None => anyhow::anyhow!("could not start the configured shell"),
+            })
+        })?;
         drop(pair.slave);
 
         let info = SessionInfo {
