@@ -212,10 +212,10 @@ impl NyaTermApp {
                 target_session_ids.clone(),
                 target_session_id.clone(),
                 request.permission_mode.clone(),
-                crate::features::capability_runtime::terminal_execution::TerminalExecutionPolicy {
-                    background: settings.agent_background_execution_enabled,
-                    max_lines: settings.terminal_output_lines,
-                },
+                crate::features::mcp::AgentTerminalPolicy::for_agent(
+                    &settings,
+                    &request.agent_kind,
+                ),
             ) {
                 Ok(credential) => Some(credential),
                 Err(error) => {

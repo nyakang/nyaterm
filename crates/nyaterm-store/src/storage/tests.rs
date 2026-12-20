@@ -6889,6 +6889,57 @@ fn ai_settings_encrypt_and_merge_masked_provider_secrets() {
 }
 
 #[test]
+fn ai_settings_profile_command_policy_survives_reopen_and_can_be_cleared() {
+    use nyaterm_core::ai::external_agents::command_execution_mode;
+    use nyaterm_core::{AgentCommandExecutionMode as Mode, AiAgentKind};
+
+    let dir = unique_temp_dir("ai-command-policy");
+    let store = ConnectionStore::open(&dir).unwrap();
+    let mut raw = default_settings_value();
+    raw["ai"] = serde_json::json!({
+        "schema_version": 8,
+        "agent_command_execution_mode": "auto",
+        "external_agent_permission_mode": "confirm",
+        "external_agents": [{
+            "id": "builtin-codex", "name": "Codex", "strategy": "codex",
+            "executable": "codex-acp", "enabled": true, "futureField": 123
+        }]
+    });
+    store.save_settings_value(&raw).unwrap();
+    let mut settings = store.load_ai_settings().unwrap();
+    assert_eq!(
+        command_execution_mode(&settings, &AiAgentKind::Codex),
+        Some(Mode::ConfirmEach)
+    );
+    settings.external_agents.as_mut().unwrap()[0].terminal_command_policy = Some(Mode::Auto);
+    store.save_ai_settings(settings).unwrap();
+    drop(store);
+
+    let store = ConnectionStore::open(&dir).unwrap();
+    let mut settings = store.load_ai_settings().unwrap();
+    assert_eq!(
+        command_execution_mode(&settings, &AiAgentKind::Codex),
+        Some(Mode::Auto)
+    );
+    settings.external_agents.as_mut().unwrap()[0].terminal_command_policy = None;
+    store.save_ai_settings(settings).unwrap();
+    drop(store);
+
+    let store = ConnectionStore::open(&dir).unwrap();
+    let settings = store.load_ai_settings().unwrap();
+    assert_eq!(
+        command_execution_mode(&settings, &AiAgentKind::Codex),
+        Some(Mode::ConfirmEach)
+    );
+    assert_eq!(
+        settings.external_agents.unwrap()[0].extra["futureField"],
+        123
+    );
+    drop(store);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn ai_settings_loads_and_normalizes_legacy_embedded_settings() {
     let dir = unique_temp_dir("ai-settings-legacy");
     let store = ConnectionStore::open(&dir).expect("store");

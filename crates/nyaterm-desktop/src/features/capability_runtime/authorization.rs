@@ -217,6 +217,22 @@ impl NyaTermApp {
                 }
             }
         }
+        // Only a live, embedded agent generation can carry a toolbar policy.
+        // Keep the host permission for all other tools and for public MCP clients.
+        let agent_mode = if matches!(request.caller, CapabilityCaller::Mcp)
+            && matches!(
+                request.tool.as_str(),
+                tool::TERMINAL_START | tool::TERMINAL_EXECUTE
+            )
+            && request.permission_mode != nyaterm_core::AiPermissionMode::Observer
+        {
+            self.mcp.agent_command_mode(&request.generation)
+        } else {
+            None
+        };
+        if let Some(mode) = &agent_mode {
+            request.permission_mode = mode.permission_mode();
+        }
         let mut assessment = self.assess_capability_request_risk(&request);
         if saved_target.is_some()
             && request
@@ -243,6 +259,13 @@ impl NyaTermApp {
         ) || known_operation
         {
             PolicyDecision::Allow
+        } else if let Some(mode) = &agent_mode {
+            decide_native_policy(
+                mode,
+                &RiskLevel::Low,
+                definition.access,
+                assessment.as_ref(),
+            )
         } else {
             match &request.caller {
                 CapabilityCaller::Mcp => decide_policy(
@@ -276,10 +299,13 @@ impl NyaTermApp {
             policy
         };
         let single_approval = requires_single_approval(definition.access, assessment.as_ref());
-        let confirm_each = matches!(request.caller, CapabilityCaller::Native { .. })
-            && request.tool == tool::TERMINAL_EXECUTE
-            && self.ai.run_settings().agent_command_execution_mode
-                == nyaterm_core::AgentCommandExecutionMode::ConfirmEach;
+        // A session-wide grant for terminal_start could also cover a different,
+        // higher-risk command later in a Smart turn.
+        let confirm_each = agent_mode.is_some()
+            || (matches!(request.caller, CapabilityCaller::Native { .. })
+                && request.tool == tool::TERMINAL_EXECUTE
+                && self.ai.run_settings().agent_command_execution_mode
+                    == nyaterm_core::AgentCommandExecutionMode::ConfirmEach);
         self.mcp.capabilities.owners.insert(
             request.connection_id.clone(),
             (request.caller.clone(), request.generation.clone()),

@@ -1320,6 +1320,78 @@ fn action_and_discovery_catalog_updates_stay_on_settings_owner() {
 }
 
 #[test]
+fn agent_auto_confirmation_is_bound_to_the_profile_and_does_not_change_other_permissions() {
+    use nyaterm_core::{AgentCommandExecutionMode as Mode, AiPermissionMode};
+
+    let cx = TestAppContext::single();
+    let _cleanup = crate::test_support::TestAppCleanup::new(&cx);
+    let mut state = state(&cx);
+    for id in ["builtin-codex", "builtin-claude"] {
+        state
+            .edit_external_profile(id, "enabled", String::new())
+            .unwrap();
+    }
+    state.replace_settings_config(state.pending_settings(), true);
+    state.set_settings_command_mode(Mode::Auto);
+    let codex = AiAgentKind::Acp("builtin-codex".into());
+    assert!(state.set_chat_run_mode(AiMode::Agent, codex.clone()));
+    assert_eq!(state.command_execution_mode(), Some(Mode::ConfirmEach));
+    let stale = state.request_agent_auto_confirm().unwrap();
+    assert!(state.set_chat_run_mode(AiMode::Agent, AiAgentKind::ClaudeCode));
+    assert!(!state.confirm_agent_auto_execution(&stale));
+    assert_eq!(state.command_execution_mode(), Some(Mode::ConfirmEach));
+    assert!(state.set_chat_run_mode(AiMode::Agent, codex.clone()));
+    assert!(state.set_settings_command_mode(Mode::Smart));
+    assert!(!state.confirm_agent_auto_execution(&stale));
+    let pending = state.request_agent_auto_confirm().unwrap();
+    assert_eq!(state.command_execution_mode(), Some(Mode::Smart));
+    assert!(state.confirm_agent_auto_execution(&pending));
+    assert!(!state.confirm_agent_auto_execution(&pending));
+    assert_eq!(state.command_execution_mode(), Some(Mode::Auto));
+    state
+        .edit_external_profile("builtin-claude", "name", "Test".into())
+        .unwrap();
+    let saved = state.pending_settings();
+    assert_eq!(
+        saved.external_mcp.permission_mode,
+        AiPermissionMode::Confirm
+    );
+    assert_eq!(
+        saved.external_agent_permission_mode,
+        AiPermissionMode::Confirm
+    );
+    assert_eq!(saved.agent_command_execution_mode, Mode::Auto);
+    assert_eq!(
+        nyaterm_core::ai::external_agents::command_execution_mode(&saved, &codex),
+        Some(Mode::Auto)
+    );
+    state
+        .edit_external_profile("builtin-codex", "copy", String::new())
+        .unwrap();
+    assert_eq!(
+        state
+            .pending_settings()
+            .external_agents
+            .unwrap()
+            .last()
+            .unwrap()
+            .terminal_command_policy,
+        None
+    );
+    state
+        .edit_external_profile("builtin-codex", "executable", "different-agent".into())
+        .unwrap();
+    let changed = state.pending_settings();
+    assert_eq!(
+        nyaterm_core::ai::external_agents::command_execution_mode(&changed, &codex),
+        Some(Mode::ConfirmEach)
+    );
+    state.settings.config.external_agent_permission_mode = AiPermissionMode::Observer;
+    assert_eq!(state.command_execution_mode(), None);
+    assert!(!state.set_settings_command_mode(Mode::Auto));
+}
+
+#[test]
 fn transient_ai_menus_are_mutually_exclusive() {
     let cx = TestAppContext::single();
     let _test_app_cleanup = crate::test_support::TestAppCleanup::new(&cx);
@@ -1367,8 +1439,8 @@ fn history_and_auto_execution_confirmations_transition_on_the_owner() {
     assert!(state.request_history_clear_confirm());
     assert!(state.confirm_history_clear());
 
-    state.request_agent_auto_confirm();
-    assert!(state.confirm_agent_auto_execution());
+    let target = state.request_agent_auto_confirm().unwrap();
+    assert!(state.confirm_agent_auto_execution(&target));
     assert_eq!(
         state.panel_status(),
         rust_i18n::t!("ai.status.agentModeAuto")

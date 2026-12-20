@@ -163,7 +163,8 @@ fn mcp_notification_controller_routes_allow_once_to_owning_workspace_and_rejects
                 TerminalExecutionPolicy {
                     background: false,
                     max_lines: 100,
-                },
+                }
+                .into(),
             );
             let pending = app
                 .mcp

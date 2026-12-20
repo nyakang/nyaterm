@@ -537,6 +537,10 @@ impl AiFeatureState {
                 next.is_none_or(|next| {
                     let mut old = (**old).clone();
                     old.name.clone_from(&next.name);
+                    // A different window can change the next turn's policy. Keep
+                    // this turn's credential and model catalog until it finishes.
+                    old.terminal_command_policy
+                        .clone_from(&next.terminal_command_policy);
                     old != *next
                 })
             })
@@ -760,12 +764,45 @@ impl AiFeatureState {
         self.panel.status = "AI reasoning effort updated".to_string();
     }
 
+    pub(in crate::features) fn command_execution_mode(&self) -> Option<AgentCommandExecutionMode> {
+        nyaterm_core::ai::external_agents::command_execution_mode(
+            &self.settings.config,
+            &self.chat_agent_kind(),
+        )
+    }
+
     pub(in crate::features) fn set_settings_command_mode(
         &mut self,
         mode: AgentCommandExecutionMode,
-    ) {
-        self.settings.config.agent_command_execution_mode = mode;
-        self.panel.status = "Agent command policy updated".to_string();
+    ) -> bool {
+        if self.chat_or_agent_is_running() || self.command_execution_mode().is_none() {
+            return false;
+        }
+        let kind = self.chat_agent_kind();
+        if let Some(id) = nyaterm_core::ai::external_agents::profile_id(&kind) {
+            let Some(profile) = self
+                .settings
+                .config
+                .external_agents
+                .iter_mut()
+                .flatten()
+                .find(|profile| profile.id == id)
+            else {
+                return false;
+            };
+            profile.terminal_command_policy = Some(mode.clone());
+        } else {
+            self.settings.config.agent_command_execution_mode = mode.clone();
+        }
+        self.panel.status = match mode {
+            AgentCommandExecutionMode::ConfirmEach => {
+                rust_i18n::t!("ai.status.agentModeConfirmEach")
+            }
+            AgentCommandExecutionMode::Smart => rust_i18n::t!("ai.status.agentModeSmart"),
+            AgentCommandExecutionMode::Auto => rust_i18n::t!("ai.status.agentModeAuto"),
+        }
+        .to_string();
+        true
     }
 
     pub(in crate::features) fn toggle_settings_background_execution(&mut self) {

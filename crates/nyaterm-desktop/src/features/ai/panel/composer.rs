@@ -482,7 +482,11 @@ impl AiPanel {
         let inner_height = (session_height - 4.).max(18.);
         let ask_label = t!("ai.modeAsk").to_string();
         let agent_label = t!("ai.modeAgent").to_string();
-        let label = execution_mode_label(&snapshot.command_execution_mode);
+        let label = snapshot
+            .command_execution_mode
+            .as_ref()
+            .map(execution_mode_label)
+            .unwrap_or_else(|| t!("ai.permission.observer").to_string());
         let font_size = nyaterm_ui::typography::UI_CAPTION_REMS.to_pixels(window.rem_size());
         let shape_width = |text: &str| {
             let run = window.text_style().to_run(text.len());
@@ -711,13 +715,16 @@ impl AiPanel {
             .metrics
             .text_height(nyaterm_ai_gpui::layout::SESSION_CONTROL_HEIGHT, 1);
         let tray_bg = nyaterm_ai_gpui::composer::session_tray_surface(palette);
-        let mode = &snapshot.command_execution_mode;
+        let mode = snapshot
+            .command_execution_mode
+            .as_ref()
+            .unwrap_or(&AgentCommandExecutionMode::ConfirmEach);
         let icon = match mode {
             AgentCommandExecutionMode::Auto => "icons/ai/exec-auto.svg",
             AgentCommandExecutionMode::Smart => "icons/ai/exec-smart.svg",
             AgentCommandExecutionMode::ConfirmEach => "icons/shield-check.svg",
         };
-        let label = if short {
+        let label = if short && snapshot.command_execution_mode.is_some() {
             t!(match mode {
                 AgentCommandExecutionMode::ConfirmEach => "ai.executionShortConfirm",
                 AgentCommandExecutionMode::Smart => "ai.executionShortSmart",
@@ -775,9 +782,10 @@ impl AiPanel {
             .text_color(rgb(fg))
             .variant(NyaButtonVariant::Ghost)
             .selected(snapshot.execution_menu_open)
-            .disabled(snapshot.running)
+            .disabled(snapshot.running || snapshot.command_execution_mode.is_none())
             .tooltip(format!(
-                "{} · {}",
+                "{} · {} · {}",
+                snapshot.agent_label,
                 t!("ai.agentCommandExecutionMode"),
                 full_label
             ))
